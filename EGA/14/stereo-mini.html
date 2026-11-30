@@ -254,7 +254,7 @@ function renderTask(){let t=current();
    $('section-bank').append(link,' ');
   }
  }
-clearTimeout(numericTimer);lastWork=null;lastFeedback=null;shownProgress={};selected=null;chain=[];addedPoints={};addedCounter=0;locked=false;reveal=false;opts=[...t.options];$('method-open').hidden=t.group!==6;$('chapter').textContent=groups[t.group];$('tasknum').textContent=`Мини-задача ${t.id}`;$('mode').textContent=t.order?'Построение сечения':opts.length?'Один правильный ответ':'Ввод ответа';$('shape').textContent=names[t.shape];$('question').innerHTML=mathText(t.q);$('feedback').className='feedback hidden';$('theory').className='theory hidden';$('hint').textContent='Теория / подсказка';$('solution').disabled=false;if(t.order){renderVertices()}else if(opts.length){$('answers').innerHTML='<div class="options">'+opts.map((o,i)=>`<button data-o="${i}">${mathText(o)}</button>`).join('')+'</div>';$('answers').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{if(locked)return;selected=opts[Number(b.dataset.o)];result(selected===t.answer);updateChoice()})}else{$('answers').innerHTML='<input class="textinput" id="typed" inputmode="decimal" placeholder="Введи число" aria-label="Ответ">';const input=$('typed');
+clearTimeout(numericTimer);localRevision=null;lastWork=null;lastFeedback=null;shownProgress={};selected=null;chain=[];addedPoints={};addedCounter=0;locked=false;reveal=false;opts=[...t.options];$('method-open').hidden=t.group!==6;$('chapter').textContent=groups[t.group];$('tasknum').textContent=`Мини-задача ${t.id}`;$('mode').textContent=t.order?'Построение сечения':opts.length?'Один правильный ответ':'Ввод ответа';$('shape').textContent=names[t.shape];$('question').innerHTML=mathText(t.q);$('feedback').className='feedback hidden';$('theory').className='theory hidden';$('hint').textContent='Теория / подсказка';$('solution').disabled=false;if(t.order){renderVertices()}else if(opts.length){$('answers').innerHTML='<div class="options">'+opts.map((o,i)=>`<button data-o="${i}">${mathText(o)}</button>`).join('')+'</div>';$('answers').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{if(locked)return;selected=opts[Number(b.dataset.o)];result(selected===t.answer);updateChoice()})}else{$('answers').innerHTML='<input class="textinput" id="typed" inputmode="decimal" placeholder="Введи число" aria-label="Ответ">';const input=$('typed');
  const submit=()=>{const raw=input.value.trim().replace(',','.');if(raw&&Number.isFinite(Number(raw))&&raw!==selected){selected=raw;result(Number(raw)===Number(t.answer));}};
  input.oninput=()=>{clearTimeout(numericTimer);numericTimer=setTimeout(submit,550);};
  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(numericTimer);submit();}}}$('position').textContent=`${idx+1} из ${pool.length}`;$('prev').disabled=idx===0;$('next').textContent=idx===pool.length-1?'Завершить':'Следующая →';stats();draw()}
@@ -494,6 +494,7 @@ function publishCamera(panel,view){
 const viewProgress=key=>roomState?.work?.[key]||null;
 const workKey=(panel=mainPanel())=>String(basePage())+panel;
 let newestWork=null;
+let localRevision=null;
 let lastWork=null;
 let lastFeedback=null;
 let lastVariantBFeedback=null;
@@ -501,7 +502,8 @@ const pointCamera=(angle,tilt)=>({angle,tilt});
 function publishProgress(){
  if(!role||!rt)return;
  const key=workKey(),variant=current().id;
- const state={task:variant,actor:member,selected,chain:[...chain],points:{...addedPoints},feedback:shownProgress,
+ localRevision=uuid();
+ const state={task:variant,actor:member,revision:localRevision,selected,chain:[...chain],points:{...addedPoints},feedback:shownProgress,
   hint:!$('theory').classList.contains('hidden'),reveal,view:pointCamera(previewA.angle,previewA.tilt),
  };
  newestWork={key,state};
@@ -516,7 +518,7 @@ function pullProgress(){
  const data=viewProgress(workKey());
  if(!data||data.task!==current().id||data===lastWork)return;
  lastWork=data;
- if(data.actor===member)return;
+ if(data.actor===member&&localRevision)return;
  selected=data.selected??null;
  chain=Array.isArray(data.chain)?data.chain.filter(k=>typeof k==='string'&&/^[A-Za-z]\w{0,8}$/.test(k)).slice(0,12):[];
  addedPoints=data.points||{};addedCounter=Math.max(0,...Object.keys(addedPoints).map(k=>Number(k.slice(1))).filter(Number.isFinite));
