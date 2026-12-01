@@ -4,7 +4,7 @@
 Deliver working changes to the existing repository with the least necessary context, tool calls, documentation, and tests. The actual Git code is the source of truth. Prefer implementation over planning paperwork. Do not mistake a committed change for a verified one.
 
 ## Scope and context
-- For TEACHER AI STUDENT (TAS), first read `.ai/tas/HANDOFF.md` on `main`; resume `ACTIVE_BRANCH` if present, otherwise use `NEXT_ACTION`. The active product queue is `.ai/tas/RELEASE_PLAN.md`; old Mxx/Pxx boards are historical. For Meleto UI work, use `.ai/tas/MELETO_REFERENCE.md` and only the relevant screen IDs.
+- For TEACHER AI STUDENT (TAS), first read `.ai/tas/HANDOFF.md` on `main`; resume `ACTIVE_BRANCH` if present, otherwise use `NEXT_ACTION`. For architecture, use `docs/architecture/platform-foundation.md` and the index in `docs/architecture/README.md`. The agreed Meleto UI-01–UI-08 scope is complete; its release plan and old Mxx/Pxx boards are references. For Meleto UI work, use `.ai/tas/MELETO_REFERENCE.md` and only the relevant screen IDs.
 - Use `.ai/CONTEXT_MAP.md` to find files; read only related code, dependencies, and existing tests. Never scan all `EGA/`, `OGA/`, or `platform/` just to start.
 - Prefer symbol searches and bounded line ranges. Do not print large source files, full logs, JSON API responses, or whole diffs into chat. Fetch/process large files inside a tool call and return only findings.
 - Avoid rereading unchanged code. If source or instructions disagree with a stale handoff, verify in Git and correct the pointer.
@@ -51,11 +51,10 @@ Additional research, architecture review, independent review, and agents are **o
 - Keep HANDOFF on main current after release or interruption: ACTIVE_BRANCH/PR, implementation status, release evidence, live tests and any blocker must reflect reality. Never leave main saying ACTIVE_BRANCH=none while unfinished work exists. Main's release requirements also apply while resuming an older task branch; retain them when merging branch instructions.
 - Documentation-only updates require content/diff verification and commit/push, not an application redeploy or live data writes. Distinguish these from application releases.
 
-## TAS board prototype — owner decision 2026-11-17
+## TAS collaborative boards
 
-- Before the next visual UI-06 block, implement and validate the isolated free-software board prototype described in `docs/architecture/tas-board-prototype.md`; then resume the Meleto queue. This is an explicit owner-approved plan, not a requirement to plan every ordinary UI task.
-- Only commercially usable free/open-source components with no mandatory vendor subscription, SDK key or per-user/board fee. Excalidraw and excalidraw-room are candidates; verify pinned dependencies/licences. Infrastructure and integration costs remain separate.
-- Prototype only on isolated synthetic workspaces; acceptance includes 1 teacher + 20 pupils, parallel rooms, access isolation and persistence after restart. Do not deploy a new production service, switch legacy Firebase writers, or claim realtime readiness before the plan's checks pass.
+- The agreed UI-06 rollout is complete. Use the current architecture and implementation in `docs/architecture/platform-foundation.md` and `platform/board-prototype/README.md`. The prototype plan and load-test evidence are in `docs/architecture/archive/tas-board-prototype.md`.
+- Keep commercially usable free/open-source components without a mandatory vendor subscription, SDK key or per-user/board fee. Use synthetic workspaces for checks of permissions, concurrent edits and recovery.
 
 ## Git and continuation
 - Before writing, verify the current target branch and file revision. Never overwrite concurrent edits, use force-push, or include unrelated files.

@@ -6,9 +6,9 @@
 
 - `EGA/`, `OGA/` — действующие страницы ЕГЭ и ОГЭ. Не переделывать без отдельной задачи.
 - `shared/interactive/v1/` — общие интерактивные и realtime-компоненты.
-- `platform/` — существующий ASP.NET Core backend и тесты; он ещё не заменил все legacy-интеграции.
+- `platform/` — опубликованные кабинеты, ASP.NET Core API, миграции PostgreSQL и тесты.
 - `compose.yaml` — локальная инфраструктура PostgreSQL/API.
-- `docs/architecture/` — подтверждённые архитектурные решения и миграция.
+- [`docs/architecture/`](docs/architecture/README.md) — действующая архитектура, миграция и архив.
 - `.ai/START_HERE.md`, `AGENTS.md` — правила работы ИИ со scoped-контекстом.
 - **`.ai/tas/README.md` — ТЗ, чеклисты, доска задач и передача контекста между чатами.**
 

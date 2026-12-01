@@ -10,7 +10,7 @@
 
 ### Что уже есть
 
-`platform/teacher.html`, `platform/student.html`, `platform/src/Platform.Api/`, импортированные ранее данные и часть student/lesson/homework/subscription сценариев. Код не равен готовности Meleto UI: перед галочкой проверить полный сценарий.
+`platform/teacher.html`, `platform/student.html`, `platform/src/Platform.Api/`, импортированные ранее данные и часть student/lesson/homework/subscription сценариев. Согласованный этап Meleto UI-01–UI-08 завершён. [Текущая архитектура](../../docs/architecture/platform-foundation.md) описывает рабочие компоненты, а HANDOFF фиксирует статус релиза.
 
 ### Что читать только по необходимости
 

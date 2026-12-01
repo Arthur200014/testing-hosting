@@ -59,7 +59,7 @@ browser API client без переключения production.
 - `compose.yaml`
 - `.env.example`
 - `shared/interactive/v1/`
-- `docs/architecture/platform-foundation.md`
+- `docs/architecture/archive/platform-foundation-initial.md`
 
 ## Выполнено
 
