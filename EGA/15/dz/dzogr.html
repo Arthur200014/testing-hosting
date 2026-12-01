@@ -134,8 +134,8 @@ function updateProgress(){
   $("#progressFill").style.width=percent+"%";
   $("#submitButton").disabled=submittedNow||submissionLocked||!state.student?.verified;
   const blank=CONFIG.tasks.length-complete;
-  if(submittedNow)$("#submitStatus").textContent=pendingStatus();
-  else if(!state.student?.verified)$("#submitStatus").textContent="Проверяем код ученика. Отправка станет доступна после подтверждения.";
+  if(submittedNow){const msg=pendingStatus();$("#submitStatus").textContent=msg;const banner=document.getElementById("receiptStatus");if(banner)banner.textContent=msg;}
+  else if(!state.student?.verified)$("#submitStatus").textContent=(state.student?.validationError?"Код не подтверждён. Проверьте соединение или смените ученика; повторная проверка автоматическая.":"Проверяем код ученика. Отправка станет доступна после подтверждения.");
   else if(submissionLocked)$("#submitStatus").textContent="Повторная отправка в этом месяце закрыта. Задания и решения можно просматривать.";
   else if(blank)$("#submitStatus").textContent=`Можно завершить сейчас. Не полностью выполненных номеров: ${blank} — они будут засчитаны как неверные.`;
   else $("#submitStatus").textContent="Все 8 номеров заполнены — можно завершать.";
@@ -260,19 +260,24 @@ function parseValidatedStudent(data,code){
   return valid&&id?{id:String(id),name:String(name||"Ученик"),code}:null;
 }
 async function validateInBackground(code){
-  try{
-    const raw=await validateStudentCode(code),found=parseValidatedStudent(raw,code);
-    if(!found||!state.student||state.student.code!==code)return;
-    state.student={...state.student,...found,verified:true};storeStudent(state.student);$("#studentName").textContent=state.student.name||"Ученик";
-    upgradeQueuedStudentId(code,state.student.id);await checkAvailability();updateProgress();sendQueuedResults();
-  }catch(_){}
+  if(!state.student||state.student.code!==code||state.student.verifying)return;
+  state.student.verifying=true;state.student.validationError=false;updateProgress();
+  try{const raw=await validateStudentCode(code),found=parseValidatedStudent(raw,code);
+    if(!found)throw Error("invalid");
+    if(state.student?.code!==code)return;
+    state.student={...state.student,...found};storeStudent(state.student);$("#studentName").textContent=state.student.name||"Ученик";
+    upgradeQueuedStudentId(code,state.student.id);await checkAvailability();
+    if(state.student?.code!==code)return;
+    state.student.verified=true;sendQueuedResults();
+  }catch(_){if(state.student?.code===code)state.student.validationError=true}
+  finally{if(state.student?.code===code){state.student.verifying=false;updateProgress()}}
 }
+function retryPending(){if(state.student&&!state.student.verified)validateInBackground(state.student.code);else sendQueuedResults()}
 async function checkAvailability(){
   if(!state.student)return;
   if(localLocked())submissionLocked=true;
   try{
-    const d=await postApi({action:"checkHomeworkSubmission",studentId:state.student.id||state.student.code,assignmentId:HOMEWORK_META.assignmentId});
-    if(saysSubmitted(d))submissionLocked=true;
+    const d=await statusJsonp({studentId:state.student.id,assignmentId:HOMEWORK_META.assignmentId});if(submissionReceipt(d,{eventId:"",assignmentId:HOMEWORK_META.assignmentId},true))submissionLocked=true;
   }catch(_){}
   if(submissionLocked&&!submittedNow)enableLockedReview();
   updateProgress();
@@ -311,7 +316,7 @@ function showInlineResult(correct,duration,selections){
   box.innerHTML=`<div class="score-orbit"><div><b>${percent}%</b><span>результат</span></div></div>
     <div class="stats"><div class="stat"><span>Полностью верных номеров</span><b>${correct} из ${CONFIG.tasks.length}</b></div>
     <div class="stat"><span>Полное время</span><b>${formatDuration(duration)}</b></div></div>
-    <p class="lead">Разбор каждого номера открывается кнопкой прямо под ним.</p>`;
+    <p id="receiptStatus" role="status" class="lead" style="font-weight:800"></p><p class="lead">Разбор каждого номера открывается кнопкой прямо под ним.</p>`;
   box.hidden=false;decorateSubmitted(selections,true);
 }
 function restoreSubmittedResult(d){
@@ -333,7 +338,7 @@ function beginSession(s){
 
 class AudioEngine{
   constructor(){this.enabled=safeGet("egeSoundOff")!=="1";this.context=null;this.timer=null;this.step=0}
-  ensure(){if(!this.context)this.context=new(window.AudioContext||window.webkitAudioContext)();if(this.context.state==="suspended")this.context.resume()}
+  ensure(){if(!this.context){const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;this.context=new Audio()}if(this.context?.state==="suspended")this.context.resume()}
   tone(f,d=.11,type="sine",v=.035){if(!this.enabled)return;this.ensure();const o=this.context.createOscillator(),g=this.context.createGain(),n=this.context.currentTime;o.type=type;o.frequency.setValueAtTime(f,n);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.0001,n+d);o.connect(g).connect(this.context.destination);o.start(n);o.stop(n+d)}
   click(){this.tone(520,.07,"triangle",.04)} good(){[523,659,784].forEach((n,i)=>setTimeout(()=>this.tone(n,.18,"triangle",.05),i*85))} bad(){this.tone(150,.25,"sawtooth",.025)}
   startMusic(){if(!this.enabled||this.timer)return;this.ensure();const m=[294,370,440,370,330,392,494,392];this.timer=setInterval(()=>this.tone(m[this.step++%m.length],.25,"sine",.012),450)}
@@ -358,7 +363,7 @@ $("#homeworkForm").addEventListener("submit",e=>{
   e.preventDefault();if(submittedNow||submissionLocked||!state.student?.verified)return;
   const selections=collectSelections(),result=grade(selections),durationSeconds=Math.max(1,Math.floor((Date.now()-state.startedAt)/1000)),eventId=makeEventId();
   const payload={action:"submitHomework",programId:"EGE_MATH",eventId,studentId:state.student.id||state.student.code,assignmentId:HOMEWORK_META.assignmentId,taskNumber:HOMEWORK_META.taskNumber,topicId:HOMEWORK_META.topicId,topicName:HOMEWORK_META.topicName,scorePercent:result.scorePercent,durationSeconds,schemaVersion:1};
-  enqueueResult(payload);safeStore(monthLockKey(),JSON.stringify({eventId,sentAt:new Date().toISOString(),scorePercent:result.scorePercent,durationSeconds}));
+  enqueueResult(payload);if(!getQueue().some(p=>p.eventId===eventId)){$("#submitStatus").textContent="Не удалось сохранить очередь отправки. Разрешите локальное хранилище браузера и попробуйте снова.";return}safeStore(monthLockKey(),JSON.stringify({eventId,sentAt:new Date().toISOString(),scorePercent:result.scorePercent,durationSeconds}));
   const submittedResult={eventId,correct:result.correct,scorePercent:result.scorePercent,durationSeconds,selections,submittedAt:Date.now()};
   saveDraft({submittedResult});submittedNow=true;submissionLocked=true;state.submitted=true;state.correct=result.correct;state.scorePercent=result.scorePercent;state.durationSeconds=durationSeconds;
   showInlineResult(result.correct,durationSeconds,selections);updateProgress();result.correct===CONFIG.tasks.length?audio.good():audio.bad();audio.stopMusic();$("#inlineResult").scrollIntoView({behavior:"smooth",block:"start"});sendQueuedResults();
@@ -367,10 +372,10 @@ $("#soundButton").addEventListener("click",()=>{const on=audio.toggle();$("#soun
 function setScreenshotMode(on){document.body.classList.toggle("screenshot-mode",on);document.documentElement.style.scrollBehavior=on?"auto":"smooth";if(on)window.scrollTo(0,0)}
 $("#screenshotButton").addEventListener("click",()=>setScreenshotMode(!document.body.classList.contains("screenshot-mode")));
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("screenshot-mode"))setScreenshotMode(false)});
-window.addEventListener("online",sendQueuedResults);
+window.addEventListener("online",retryPending);
 window.addEventListener("pagehide",()=>{saveDraft();flushQueueKeepalive()});
 window.addEventListener("beforeunload",()=>saveDraft());
-setInterval(sendQueuedResults,60000);
+setInterval(retryPending,60000);
 
 (function init(){
   renderTasks();updateProgress();
