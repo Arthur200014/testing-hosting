@@ -1,10 +1,18 @@
-# Architecture memory
+# Архитектура TAS и учебных интерактивов
 
-Architecture documents preserve stable, verified decisions beyond one
-implementation task. They describe current boundaries and invariants, not daily
-progress. Task-specific history belongs in `.ai/tasks/`.
+Состояние релиза и следующий шаг зафиксированы в [HANDOFF](../../.ai/tas/HANDOFF.md). Для работы с конкретной функцией используй соответствующие исходники и тесты.
 
-Possible future topics include realtime, data storage, interactive core, and
-authentication. Create a topic file from `_TEMPLATE.md` only when current code
-and accepted decisions provide enough evidence to describe it accurately. Keep
-the document concise and revisit its facts when the code changes.
+## Рабочие компоненты
+
+- [Архитектура TAS](platform-foundation.md) — кабинеты, API, PostgreSQL, доступы, доски и старые формы.
+- [Запуск кабинетов и кэш](tas-cabinet-cache.md) — сессии, кэш программ и работа с PostgreSQL при отключённом Redis.
+- [Общий слой интерактивов](ega6-shared-runtime.md) — общие модули авторизации, отправки результатов и синхронизации.
+- [Перевод баллов пробников](mock-exam-score-conversion.md) — конвертация, контракт со старой таблицей и команды проверки.
+
+## Миграция Google Sheets
+
+- [Аудит Apps Script и порядок перехода](gas-postgres-migration-audit.md) — старые контракты и условия переключения записи.
+- [Импорт справочника учеников](student-directory-import.md) — инструкция для XLSX-импортёра.
+- [История миграции и испытаний, отложенные проекты](archive/README.md) — исходные аудиты, первый релиз авторизации, прототип доски и проектные материалы.
+
+[_TEMPLATE.md](_TEMPLATE.md) — шаблон для нового архитектурного документа.

@@ -1,5 +1,8 @@
 # M01-03 — server-side teacher authentication baseline
 
+> Архив. Ранний релиз авторизации преподавателя до публичной регистрации и восстановления сессии из браузера.
+> [Текущая архитектура TAS](../platform-foundation.md) · [Оглавление](../README.md)
+
 **Date:** 2026-11-11. **Status:** isolated PostgreSQL + API integration PASS; staging/production NOT_RUN.
 
 ## What exists
@@ -40,7 +43,7 @@ For the **local loopback only** API, use JSON `POST /api/v1/teacher-sessions` wi
 - Teacher auth currently uses the platform JWT issuer/audience/signing key with a distinct `role` and DB authorization. Configure keys via secret management; future independent teacher auth issuer/key rotation is an optional security hardening.
 - The `manage` browser's single-user `localStorage` cache is still **not tenant-safe**. M04 must clear/isolate it on teacher login/logout before providing any private package. Never treat old client-side verifyTeacher or GAS admin hash as server auth.
 - Session rows are retained for revocation checks; add privacy-conscious expiry cleanup and audited operations in M02/M04 before scale. The current session row is an auth event, not a complete CRUD audit trail.
-- Multi-subject `Subject`/`StudentEnrollment` from [M01-02](./tenant-subject-model-v1.md) remain designed, **not migrated**. Do not loosen workspace boundaries.
+- Multi-subject `Subject`/`StudentEnrollment` from [M01-02](tenant-subject-model-v1.md) remain designed, **not migrated**. Do not loosen workspace boundaries.
 
 ## Verification
 

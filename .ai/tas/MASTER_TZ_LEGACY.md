@@ -129,5 +129,5 @@ flowchart LR
 - `.ai/tas/DECISIONS.md` и `.ai/tas/TEST_RESULTS.md` — принятые решения и результаты проверок.
 - `AGENTS.md` и `.ai/START_HERE.md` — глобальные правила работы и коммитов.
 - `.ai/CONTEXT_MAP.md` — выборочный поиск нужных файлов.
-- `platform/README.md`, `docs/architecture/platform-foundation.md`, `compose.yaml` — существующий сервер и тесты.
+- `platform/README.md`, `docs/architecture/archive/platform-foundation-initial.md`, `compose.yaml` — существующий сервер и тесты.
 - `shared/interactive/v1/` — общий интерактивный runtime.

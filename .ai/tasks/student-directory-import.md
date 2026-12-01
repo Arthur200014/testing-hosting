@@ -70,7 +70,7 @@ Status: DONE
 - `platform/tests/`
 - `compose.yaml`
 - `platform/README.md`
-- `docs/architecture/platform-foundation.md`
+- `docs/architecture/archive/platform-foundation-initial.md`
 - `EGA/6/`
 
 ## Чек-лист задач

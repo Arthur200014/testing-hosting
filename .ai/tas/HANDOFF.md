@@ -1,5 +1,7 @@
 # TEACHER AI STUDENT — HANDOFF
 
+[Текущая архитектура](../../docs/architecture/platform-foundation.md) · [Оглавление технических документов](../../docs/architecture/README.md)
+
 **UPDATED:** 2026-11-25
 **ACTIVE_TASK:** The UI-01–UI-08 cabinet transition is complete for the agreed scope. The last two scenarios, class announcements and a read-only representative invitation, are published and verified on synthetic data.
 **ACTIVE_BRANCH:** None. PRs #121–#124 are merged. The Redis rollout is prepared. Live use remains off while the managed service decision is paused.
@@ -153,7 +155,7 @@
 - 40-editor sustained profile: **2 rooms ×20**,40 distinct authenticated users (2 teachers+38 pupils),2 workspaces, **909954ms**; delivery p50 **100ms**, p95 **290ms**; durable ack p95 **453ms**. **8560 delivery samples, all40 receivers,0 dropped metrics,0 unexpected JS/crash errors**. Artifact14376645377 JSON independently read/asserted. 38 pupil logins,77 ordinary session renewals; unchanged JWT/permit expiry and IP limiter. Expected fault-injection negative acknowledgements are retained in metrics.
 - Both sustained profiles pass >=15min mixed text/image/delete/undo/checkpoint actions, exact full-field/order/tombstone/file convergence, offline retry/lost ack, PNG/PDF, relay/pool restart, cold reload/PDF retrieval, tab close during pending commit, actual isolated DB pause/recovery and cross-workspace denial. Gates remain delivery p95<=500ms and durable ack<=2s. Results establish these test profiles only.
 - Previous210 run44170721900 opened all210 contexts but hit a Chromium Rectangle click timeout before steady load. The owner explicitly replaced that acceptance gate with40 on18 November. No claim of210 capacity or demonstrated OOM.
-- Final adjustment paths: platform/board-prototype/parallel-browser.mjs, its README, .github/workflows/board-prototype.yml and docs/architecture/tas-board-prototype.md. Reproduction, evidence and GO scope are in the architecture document and prototype README. Production live board acceptance NOT_RUN; acceptance above uses actual isolated API/PostgreSQL/Chromium.
+- Final adjustment paths: platform/board-prototype/parallel-browser.mjs, its README, .github/workflows/board-prototype.yml and docs/architecture/archive/tas-board-prototype.md. Reproduction, evidence and GO scope are in the architecture document and prototype README. Production live board acceptance NOT_RUN; acceptance above uses actual isolated API/PostgreSQL/Chromium.
 
 ## Standing owner instructions / limits
 

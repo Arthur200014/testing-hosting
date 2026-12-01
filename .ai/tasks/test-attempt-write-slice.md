@@ -72,7 +72,7 @@ PostgreSQL write-срезом: аутентифицированно сохран
 - `platform/src/Platform.Api/StudentSessions/`
 - `platform/tests/Platform.Api.IntegrationTests/`
 - `docs/architecture/gas-postgres-migration-audit.md`
-- `docs/architecture/platform-foundation.md`
+- `docs/architecture/archive/platform-foundation-initial.md`
 - `platform/README.md`
 
 ## Выполнено

@@ -1,5 +1,8 @@
 # TAS history reconciliation — 2026-11-12
 
+> Архив. Сверка срезов импорта на 12 ноября 2026 года.
+> [Текущая архитектура TAS](../platform-foundation.md) · [Оглавление](../README.md)
+
 Read-only comparison at 2026-11-11 23:44 UTC. The private import XLSX snapshots were compared with the current Google Sheets tabs by their source keys. No student names, identifiers, answer JSON, credentials or raw rows are included here. Excel date serials and explicit-offset timestamps were normalized; numeric time comparisons tolerate less than 1 ms of spreadsheet precision.
 
 | Source tab | Current nonblank rows | Imported snapshot rows | Current change against snapshot |

@@ -37,14 +37,12 @@ For a new shared realtime/data integration, reuse the public entry points in
 - `.ai/tasks/`: short, task-specific continuation notes.
 - `docs/architecture/`: stable, verified architectural decisions.
 - For migration from Google Apps Script/Sheets to ASP.NET Core/PostgreSQL,
-  start at `docs/architecture/gas-postgres-migration-audit.md` and
-  `.ai/tasks/gas-postgres-audit.md`; these record the audited API actions,
-  sheet headers, auth risks, business rules, and safe migration order without
-  containing row values or credentials.
-- For the implemented ASP.NET Core/PostgreSQL foundation, start at
-  `docs/architecture/platform-foundation.md`, `.ai/tasks/platform-foundation.md`,
-  `platform/`, and `compose.yaml`. The first student-session API and the optional
-  browser adapter exist, but legacy Apps Script/Firebase remain active by default.
+  start at `docs/architecture/gas-postgres-migration-audit.md`. Dated snapshots
+  and the earlier coverage matrix are in `docs/architecture/archive/`; verify
+  the current code and source data before using them for a migration decision.
+- For the deployed ASP.NET Core/PostgreSQL platform, start at
+  `docs/architecture/platform-foundation.md`. New TAS cabinets use its API.
+  Legacy Apps Script and Firebase remain in use on separate older pages.
 - For the safe first migration slice of the `Ученики` sheet, start at
   `docs/architecture/student-directory-import.md` and
   `.ai/tasks/student-directory-import.md`. The local XLSX importer is not a
@@ -66,11 +64,9 @@ only the files that the task and search results make relevant.
 
 ## TEACHER AI STUDENT — действующий Meleto UI
 
-- Start: `.ai/tas/HANDOFF.md` → `.ai/tas/RELEASE_PLAN.md` → relevant stage in `.ai/tas/PHASE_CHECKLISTS.md`. Old Mxx/Pxx boards and `FOCUS_FIRST.md` from 11 November no longer set NEXT_ACTION.
+- Start: `.ai/tas/HANDOFF.md` → `docs/architecture/platform-foundation.md` as needed. For the completed Meleto release, use `.ai/tas/RELEASE_PLAN.md` and `.ai/tas/PHASE_CHECKLISTS.md`.
 - Reference: `.ai/tas/MELETO_REFERENCE.md` → `.ai/tas/MELETO_SCREEN_INDEX.md` → only the needed PNGs and `screen_specs.json` entries in the Library archive.
-- Current teacher UI: `platform/teacher.html`, `platform/teacher-data.mjs`, `platform/teacher-mutation.mjs`, `platform/teacher-report.mjs`. Student UI: `platform/student.html`. Reuse existing session/auth and data patterns; these pages are not already Meleto-complete.
+- Current teacher UI: `platform/teacher.html`, `platform/teacher-data.mjs`, `platform/teacher-mutation.mjs`, `platform/teacher-report.mjs`. Student UI: `platform/student.html`. Reuse existing session, authorization and data modules.
 - Backend: `platform/src/Platform.Api/Program.cs`, `platform/src/Platform.Api/Persistence/PlatformDbContext.cs` and the relevant model/migration files. `LearningProgram` is not assumed to be a Meleto class; check its semantics before reusing it.
 - Teacher and browser tests: relevant `platform/tests/` and `platform/*.test.mjs` only. Timeweb deployment behavior: `docs/ops/timeweb-autodeploy.md`. Existing API/schema foundations: `docs/architecture/platform-foundation.md`.
 - Legacy `EGA/config/manage.html`/GAS remain separate. For data migration questions, use `docs/architecture/gas-postgres-migration-audit.md` and importer task notes; no new production import as part of UI work.
-
-For UI-01 specifically: inspect the teacher page's navigation/rendering, data fetch, teacher read endpoints, workspace and program/student relations, then the two reference states `01_classes` / `02_learning_type`. Do not scan all of `platform/` or all 74 images.

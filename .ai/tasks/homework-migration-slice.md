@@ -61,7 +61,7 @@ Status: DONE
 - `.github/workflows/homework-import-integration.yml`
 - `.ai/tasks/homework-import-source-audit.md`
 - `docs/architecture/gas-postgres-migration-audit.md`
-- `docs/architecture/platform-foundation.md`
+- `docs/architecture/archive/platform-foundation-initial.md`
 
 ## Выполнено
 

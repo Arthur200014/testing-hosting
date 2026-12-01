@@ -1,6 +1,9 @@
 # M01-02 — универсальная модель tenant / преподаватель / предмет / курс / ученик
 
-**Статус:** техническая схема v1 (2026-11-11), проектирование PASS; **EF migrations, реальная БД и API НЕ изменены**. Основана на [фактической M01-01 карте](./manage-postgres-coverage.md) и [PlatformDbContext](../../platform/src/Platform.Api/Persistence/PlatformDbContext.cs). Вводится после отдельной миграции и focused PostgreSQL tests.
+> Архив. Предложение по многопредметной модели. Описанные Subject и StudentEnrollment не входят в текущую схему EF.
+> [Текущая архитектура TAS](../platform-foundation.md) · [Оглавление](../README.md)
+
+**Статус:** техническая схема v1 (2026-11-11), проектирование PASS; **EF migrations, реальная БД и API НЕ изменены**. Основана на [фактической M01-01 карте](manage-postgres-coverage.md) и [PlatformDbContext](../../../platform/src/Platform.Api/Persistence/PlatformDbContext.cs). Вводится после отдельной миграции и focused PostgreSQL tests.
 
 ## Принципы
 
