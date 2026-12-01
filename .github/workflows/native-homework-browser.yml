@@ -3,6 +3,9 @@ name: Native homework browser
 on:
   push:
     paths:
+      - 'platform/index.html'
+      - 'platform/landing.css'
+      - 'platform/landing.mjs'
       - 'platform/teacher.html'
       - 'platform/teacher-report*.mjs'
       - 'platform/homework-deadline*.mjs'

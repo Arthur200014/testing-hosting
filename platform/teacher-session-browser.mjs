@@ -91,7 +91,7 @@ async function login(workspace) {
 }
 try {
   await page.goto(base + '/platform/');
-  await page.getByRole('heading', { name: 'Возможности платформы' }).waitFor({state:'attached'});
+  await page.getByRole('heading', { name: 'Рабочий кабинет репетитора' }).waitFor({state:'attached'});
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '#main');
   await page.keyboard.press('Enter');
@@ -100,6 +100,10 @@ try {
     await page.setViewportSize({width, height:844});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   }
+  await page.getByRole('button', { name: 'ЕГЭ, четверг, 17:00' }).press('Enter');
+  assert.match(await page.locator('#lesson-detail').textContent(), /Профильная математика/);
+  await page.getByRole('button', { name: 'Показать высоту' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Скрыть высоту' }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('link', { name: 'Войти ученику' }).click();
   await page.locator('#loginForm [name="code"]').waitFor();
   await page.getByRole('link', { name: 'О платформе' }).press('Enter');
