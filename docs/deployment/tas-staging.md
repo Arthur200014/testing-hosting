@@ -20,7 +20,7 @@ PostgreSQL (database/internal network) -> НЕ имеет опубликован
 
 Один принадлежащий владельцу домен вида `api-staging.example.org` с A/AAAA DNS на IP VPS; доступ администратора по SSH; Docker Engine + **Docker Compose v2**, Python 3 и `curl` на Linux-хосте. Открыть firewall **только TCP 80/443 и ограниченный по IP SSH 22**; 443/udp опционален. Не открывать PostgreSQL 5432, API 8080/18080 или pgAdmin.
 
-Если выбран управляемый Timeweb App с ограниченной Docker-конфигурацией, **этот overlay там может быть недоступен**; нужен VPS, где разрешены собственные compose-сервисы, сети, persistent volumes и порты. Предыдущая [попытка Timeweb](../../.ai/tasks/timeweb-deployment.md) была BLOCKED — не считать сервер работающим без нового доступа/health checks.
+Если выбран управляемый Timeweb App с ограниченной Docker-конфигурацией, **этот overlay там может быть недоступен**; нужен VPS, где разрешены собственные compose-сервисы, сети, persistent volumes и порты. Предыдущая [попытка Timeweb](https://github.com/Arthur200014/testing-hosting/blob/058474fe55c20a968eb7492edac8ca7cbf3d2f0a/.ai/tasks/timeweb-deployment.md) была BLOCKED — не считать сервер работающим без нового доступа/health checks.
 
 ## Создать секреты *на сервере*, вне Git
 

@@ -5,7 +5,7 @@
 
 **Статус:** DONE (целевая сверка кода, 2026-11-11). **NOT_RUN:** свежий XLSX export, runtime, настоящий импорт и сервер. Не считать старые количества актуальными.
 
-**Основания:** [действующая manage](../../../EGA/config/manage.html), [аудит GAS и Sheets](../gas-postgres-migration-audit.md), [EF model](../../../platform/src/Platform.Api/Persistence/PlatformDbContext.cs), [API Program.cs](../../../platform/src/Platform.Api/Program.cs), [student importer](../../../platform/src/Platform.StudentImport/), [homework importer](../../../platform/src/Platform.HomeworkImport/), [source audit](../../../.ai/tasks/homework-import-source-audit.md). Никаких реальных строк, ученических кодов и credentials в Git не перенесено.
+**Основания:** [действующая manage](../../../EGA/config/manage.html), [аудит GAS и Sheets](../gas-postgres-migration-audit.md), [EF model](../../../platform/src/Platform.Api/Persistence/PlatformDbContext.cs), [API Program.cs](../../../platform/src/Platform.Api/Program.cs), [student importer](../../../platform/src/Platform.StudentImport/), [homework importer](../../../platform/src/Platform.HomeworkImport/), [source audit](https://github.com/Arthur200014/testing-hosting/blob/058474fe55c20a968eb7492edac8ca7cbf3d2f0a/.ai/tasks/homework-import-source-audit.md). Никаких реальных строк, ученических кодов и credentials в Git не перенесено.
 
 ## 1. Реальные запросы нынешней manage
 

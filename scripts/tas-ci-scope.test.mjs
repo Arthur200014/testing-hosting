@@ -24,7 +24,7 @@ test('EGA page change requires task-specific test', () => {
   assert.equal(r.run_backend, false);
 });
 test('docs-only change does not run unrelated application suites', () => {
-  const r = pick(['.ai/tas/HANDOFF.md', '.ai/tasks/tas-P08-03.md']);
+  const r = pick(['.ai/memory.md', '.ai/tasks.md', 'docs/reference/meleto/screens/01_classes.png']);
   assert.equal(r.run_shared || r.run_backend || r.run_task || r.run_web, false);
 });
 test('workflow change runs only the selector self-tests', () => {
