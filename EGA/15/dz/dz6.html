@@ -195,7 +195,7 @@ const EXAM_SOLUTIONS=["<div class=\"exam-solution\"><div class=\"exam-solution-h
     return '<fieldset class="answer-choices"><legend>Выберите один ответ</legend><input type="hidden" class="answer-input" id="answer-'+index+'" name="answer-'+index+'">'+shuffledOptions(task,index).map((value,k)=>'<label class="answer-choice"><input type="radio" name="choice-'+index+'" value="'+escapeHtml(value)+'"><span class="choice-letter">'+String.fromCharCode(65+k)+'</span><span class="choice-math">'+answerDisplay(value)+'</span></label>').join('')+'<p class="legacy-choice" hidden></p><button type="button" class="clear-choice">Снять выбор</button></fieldset>';
   }
   function syncChoices(){
-    $('.task').forEach((card,i)=>{
+    $$('.task').forEach((card,i)=>{
       const stored=card.querySelector('.answer-input'),radios=[...card.querySelectorAll('input[type="radio"]')],legacy=card.querySelector('.legacy-choice');
       if(!stored)return;
       const match=radios.find(r=>normalize(r.value)===normalize(stored.value))||(stored.value&&isCorrect(PART_CONFIG.tasks[i],stored.value)?radios.find(r=>r.value===PART_CONFIG.tasks[i].answer):null);
