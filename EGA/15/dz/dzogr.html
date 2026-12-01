@@ -132,9 +132,10 @@ function updateProgress(){
   const percent=Math.round(complete/CONFIG.tasks.length*100);
   $("#progressText").textContent=`${complete} из ${CONFIG.tasks.length} · ${percent}%`;
   $("#progressFill").style.width=percent+"%";
-  $("#submitButton").disabled=submittedNow||submissionLocked;
+  $("#submitButton").disabled=submittedNow||submissionLocked||!state.student?.verified;
   const blank=CONFIG.tasks.length-complete;
-  if(submittedNow)$("#submitStatus").textContent="Работа завершена. Решение каждого номера открывается под ним.";
+  if(submittedNow)$("#submitStatus").textContent=pendingStatus();
+  else if(!state.student?.verified)$("#submitStatus").textContent="Проверяем код ученика. Отправка станет доступна после подтверждения.";
   else if(submissionLocked)$("#submitStatus").textContent="Повторная отправка в этом месяце закрыта. Задания и решения можно просматривать.";
   else if(blank)$("#submitStatus").textContent=`Можно завершить сейчас. Не полностью выполненных номеров: ${blank} — они будут засчитаны как неверные.`;
   else $("#submitStatus").textContent="Все 8 номеров заполнены — можно завершать.";
@@ -169,7 +170,7 @@ function restoreDraft(){
 async function postApi(payload){
   const r=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow"});
   const tx=await r.text(); let d;
-  try{d=JSON.parse(tx)}catch(_){d={success:r.ok,raw:tx}}
+  try{d=JSON.parse(tx)}catch(_){d={ok:false,error:'invalid-response'}}
   if(!r.ok)throw new Error("network");
   return d;
 }
@@ -181,13 +182,59 @@ function getQueue(){const q=readJson(queueKey(),[]);return Array.isArray(q)?q:[]
 function setQueue(q){q.length?safeStore(queueKey(),JSON.stringify(q)):safeRemove(queueKey())}
 function enqueueResult(p){const q=getQueue(),i=q.findIndex(x=>x&&x.eventId===p.eventId);i>=0?q[i]=p:q.push(p);setQueue(q)}
 function upgradeQueuedStudentId(code,id){if(!code||!id||code===id)return;const q=getQueue();let changed=false;q.forEach(p=>{if(p&&p.studentId===code){p.studentId=id;changed=true}});if(changed)setQueue(q)}
-async function sendQueuedResults(){
-  if(sendingQueue)return; const q=getQueue(); if(!q.length)return;
-  sendingQueue=true;
-  try{const remain=[];for(const p of q){try{const d=await postApi(p);if(saysError(d)&&!saysSubmitted(d))remain.push(p)}catch(_){remain.push(p)}}setQueue(remain)}
-  finally{sendingQueue=false}
+
+function submissionBodies(data){return [data,data?.data,data?.result,data?.data?.result,data?.result?.data].filter(x=>x&&typeof x==="object"&&!Array.isArray(x))}
+function submissionReceipt(data,p,check=false){
+  const b=submissionBodies(data),ids=b.flatMap(x=>[x.homeworkEventId,x.submissionEventId,x.eventId]).filter(Boolean).map(String);
+  const repeat=b.some(x=>x.alreadySubmitted===true||x.duplicate===true||x.canSubmit===false);
+  if(!check&&repeat)return ids.includes(p.eventId)?"saved":"repeat";
+  if(b.some(x=>x.ok===false||x.success===false||x.error))return null;
+  if(!check)return b.some(x=>x.ok===true&&x.saved===true&&(!x.assignmentId||x.assignmentId===p.assignmentId))?"saved":null;
+  const exists=repeat||b.some(x=>[x.submitted,x.hasSubmitted,x.hasSubmission,x.exists,x.found,x.isSubmitted,x.submittedThisMonth].includes(true)||["submitted","submitted_late"].includes(x.status));
+  return exists?(ids.includes(p.eventId)?"saved":ids.length?"repeat":"unconfirmed"):null;
 }
-function flushQueueKeepalive(){for(const p of getQueue()){try{fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p),keepalive:true,redirect:"follow"})}catch(_){}}}
+function statusJsonp(p){
+  return new Promise((resolve,reject)=>{
+    const cb="ege15Status_"+Date.now()+"_"+Math.random().toString(36).slice(2),script=document.createElement("script");let timer;
+    function finish(err,data){clearTimeout(timer);delete window[cb];script.remove();err?reject(err):resolve(data)}
+    timer=setTimeout(()=>finish(new Error("timeout")),12000);window[cb]=d=>finish(null,d);script.onerror=()=>finish(new Error("network"));
+    script.src=API_URL+"?"+new URLSearchParams({action:"checkHomeworkSubmission",studentId:p.studentId,assignmentId:p.assignmentId,callback:cb});document.head.appendChild(script);
+  });
+}
+function receiptKey(eventId){return "ege15Receipt:"+eventId}
+function pendingStatus(){
+  const eventId=getDraft()?.submittedResult?.eventId;if(!eventId)return "Работа завершена. Разбор доступен.";
+  const receipt=safeGet(receiptKey(eventId));
+  if(receipt==="saved")return "Результат сохранён на сервере. Разбор доступен.";
+  if(receipt==="repeat")return "Работа уже была учтена сервером. Этот результат — локальная тренировка.";
+  if(receipt==="unconfirmed")return "На сервере есть сдача, но именно этот результат пока не подтверждён.";
+  return getQueue().some(p=>p.eventId===eventId)?"Результат рассчитан. Запись на сервер ещё не подтверждена; не закрывайте страницу, повторная отправка автоматическая.":"Локальный результат. Подтверждение записи на сервер не найдено.";
+}
+async function sendHomeworkPayload(p){
+  const options={method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p),redirect:"follow"};
+  const verify=async()=>{try{return submissionReceipt(await statusJsonp(p),p,true)}catch(_){return null}};
+  if(safeGet(receiptKey(p.eventId))==="unconfirmed")return await verify()||"unconfirmed";
+  let r;
+  try{r=await fetch(API_URL,options)}catch(err){
+    const before=await verify();if(before)return before;
+    if(!(err instanceof TypeError)&&err?.name!=="NetworkError")throw err;
+    try{await fetch(API_URL,{...options,mode:"no-cors"})}catch(_){}
+    return await verify();
+  }
+  if(!r.ok)throw Error("HTTP "+r.status);
+  let d;try{d=JSON.parse(await r.text())}catch(_){return await verify()}
+  return submissionReceipt(d,p)||await verify();
+}
+async function sendQueuedResults(){
+  if(sendingQueue||!state.student?.verified)return;
+  const student={...state.student},q=getQueue().filter(p=>p.studentId===student.id||p.studentId===student.code);
+  if(!q.length)return;sendingQueue=true;
+  try{for(const old of q){
+    const p={action:"submitHomework",programId:"EGE_MATH",eventId:old.eventId,studentId:student.id,assignmentId:old.assignmentId,taskNumber:old.taskNumber,topicId:old.topicId,topicName:old.topicName,scorePercent:old.scorePercent,durationSeconds:old.durationSeconds,schemaVersion:1};
+    try{const receipt=await sendHomeworkPayload(p);if(receipt){safeStore(receiptKey(p.eventId),receipt);if(receipt!=="unconfirmed")setQueue(getQueue().filter(x=>x.eventId!==p.eventId))}}catch(_){}
+  }}finally{sendingQueue=false;updateProgress()}
+}
+function flushQueueKeepalive(){/* Retain pending payload on disk; do not make a second unconfirmed write on unload. */}
 
 function readStudent(){const code=normalizeCode(safeGet("egeStudentCode"));if(!code)return null;return{id:safeGet("egeStudentId")||code,name:safeGet("egeStudentName")||"Ученик",code}}
 function storeStudent(s){safeStore("egeStudentCode",s.code);safeStore("egeStudentId",s.id||s.code);safeStore("egeStudentName",s.name||"Ученик")}
@@ -206,7 +253,7 @@ function validateStudentCode(code){
   });
 }
 function parseValidatedStudent(data,code){
-  const src=data?.student||data?.data?.student||data?.data||data?.result||data||{};
+  const src=data?.student||data?.data?.student||data?.result?.student||data?.data||data?.result||data||{};if([data,src].some(x=>x?.ok===false||x?.success===false||x?.valid===false))return null;
   const id=src.id||src.studentId||data?.studentId;
   const name=src.name||src.studentName||data?.studentName;
   const valid=data?.valid===true||data?.success===true||data?.ok===true||data?.status==="ok"||Boolean(id);
@@ -216,8 +263,8 @@ async function validateInBackground(code){
   try{
     const raw=await validateStudentCode(code),found=parseValidatedStudent(raw,code);
     if(!found||!state.student||state.student.code!==code)return;
-    state.student={...state.student,...found};storeStudent(state.student);$("#studentName").textContent=state.student.name||"Ученик";
-    upgradeQueuedStudentId(code,state.student.id);checkAvailability();sendQueuedResults();
+    state.student={...state.student,...found,verified:true};storeStudent(state.student);$("#studentName").textContent=state.student.name||"Ученик";
+    upgradeQueuedStudentId(code,state.student.id);await checkAvailability();updateProgress();sendQueuedResults();
   }catch(_){}
 }
 async function checkAvailability(){
@@ -281,7 +328,7 @@ function beginSession(s){
   storeStudent(state.student);$("#studentName").textContent=state.student.name||"Ученик";$("#studentBar").hidden=false;
   renderTasks();state.startedAt=Date.now();
   const d=restoreDraft();if(!d)saveDraft();
-  restoreSubmittedResult(d);showScreen("workScreen");audio.startMusic();checkAvailability();sendQueuedResults();validateInBackground(state.student.code);
+  restoreSubmittedResult(d);showScreen("workScreen");audio.startMusic();validateInBackground(state.student.code);
 }
 
 class AudioEngine{
@@ -308,9 +355,9 @@ $("#taskList").addEventListener("click",e=>{
   const open=box.classList.toggle("open");btn.textContent=open?"Скрыть решение":"Показать решение";audio.click();
 });
 $("#homeworkForm").addEventListener("submit",e=>{
-  e.preventDefault();if(submittedNow||submissionLocked)return;
+  e.preventDefault();if(submittedNow||submissionLocked||!state.student?.verified)return;
   const selections=collectSelections(),result=grade(selections),durationSeconds=Math.max(1,Math.floor((Date.now()-state.startedAt)/1000)),eventId=makeEventId();
-  const payload={action:"submitHomework",eventId,studentId:state.student.id||state.student.code,assignmentId:HOMEWORK_META.assignmentId,taskNumber:HOMEWORK_META.taskNumber,topicId:HOMEWORK_META.topicId,topicName:HOMEWORK_META.topicName,scorePercent:result.scorePercent,durationSeconds,schemaVersion:1};
+  const payload={action:"submitHomework",programId:"EGE_MATH",eventId,studentId:state.student.id||state.student.code,assignmentId:HOMEWORK_META.assignmentId,taskNumber:HOMEWORK_META.taskNumber,topicId:HOMEWORK_META.topicId,topicName:HOMEWORK_META.topicName,scorePercent:result.scorePercent,durationSeconds,schemaVersion:1};
   enqueueResult(payload);safeStore(monthLockKey(),JSON.stringify({eventId,sentAt:new Date().toISOString(),scorePercent:result.scorePercent,durationSeconds}));
   const submittedResult={eventId,correct:result.correct,scorePercent:result.scorePercent,durationSeconds,selections,submittedAt:Date.now()};
   saveDraft({submittedResult});submittedNow=true;submissionLocked=true;state.submitted=true;state.correct=result.correct;state.scorePercent=result.scorePercent;state.durationSeconds=durationSeconds;
