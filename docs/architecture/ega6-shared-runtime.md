@@ -116,5 +116,5 @@ transport с GAS/Google Sheets по умолчанию. Общий suite про�
 
 ## Связанная задача
 
-`.ai/tasks/shared-ega6-rollout.md`, `.ai/tasks/ega6-public-runtime-facade.md`,
-`.ai/tasks/shared-interactive-package.md`, `.ai/tasks/ege-homework-gas-rollout.md`.
+[shared-ega6-rollout.md](https://github.com/Arthur200014/testing-hosting/blob/058474fe55c20a968eb7492edac8ca7cbf3d2f0a/.ai/tasks/shared-ega6-rollout.md), [ega6-public-runtime-facade.md](https://github.com/Arthur200014/testing-hosting/blob/058474fe55c20a968eb7492edac8ca7cbf3d2f0a/.ai/tasks/ega6-public-runtime-facade.md),
+[shared-interactive-package.md](https://github.com/Arthur200014/testing-hosting/blob/058474fe55c20a968eb7492edac8ca7cbf3d2f0a/.ai/tasks/shared-interactive-package.md), [ege-homework-gas-rollout.md](https://github.com/Arthur200014/testing-hosting/blob/058474fe55c20a968eb7492edac8ca7cbf3d2f0a/.ai/tasks/ege-homework-gas-rollout.md).
