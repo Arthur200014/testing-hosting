@@ -255,7 +255,7 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
   ]);
   if (path === 'teacher/homework/catalog') return send([]);
   if (path === 'teacher/lessons') return send(lessons);
-  if (path === 'teacher/tuition-invoices') return send([]);
+  if (path === 'teacher/tuition-invoices' || path === 'teacher/subscriptions') return send([]);
   if (path === 'teacher/homework/assignments') return send(homeworkAssignments);
   if (path === 'teacher/homework/native/assignments') return send([]);
   throw new Error('Unexpected UI-01 read: ' + path);
