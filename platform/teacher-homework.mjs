@@ -52,12 +52,12 @@ export function renderHomeworkRecipients(d,draft){
 export function renderHomeworkDrawer(d,draft,gradeControls){
  if(!draft)return '';
  let title='Для кого задание?',body='';
- const busy=draft.busy,locked=Boolean(draft.createdTaskId||draft.retryLocked),disable=busy||locked?'disabled':'';
+ const busy=draft.busy||draft.gradeBusy,locked=Boolean(draft.createdTaskId||draft.retryLocked),disable=busy||locked?'disabled':'';
  if(draft.step==='audience'){
   body='<div class="hw-switch" role="group" aria-label="Получатель">'+['student','group'].map(k=>button(k==='student'?'Ученик':'Группа','data-hw-kind="'+k+'" aria-pressed="'+(k===draft.kind)+'"')).join('')+'</div><label class="hw-search"><span class="sr-only">Поиск получателя</span><input id="hwRecipientSearch" data-hw-search placeholder="Поиск" value="'+safe(draft.query)+'">'+icons.search+'</label><h3>Выберите '+(draft.kind==='student'?'ученика':'группу')+' из списка ниже</h3><div id="hwRecipients">'+renderHomeworkRecipients(d,draft)+'</div>';
  }else if(draft.step==='detail'){
   title='Домашнее задание';const card=homeworkCards(d).find(c=>c.key===draft.detailKey);
-  body=card?'<h2>'+safe(card.title)+'</h2>'+card.rows.map(x=>'<section class="hw-detail"><div class="hw-identity">'+avatar(name(d,x.membershipId))+'<strong>'+safe(name(d,x.membershipId))+'</strong></div><p>Дедлайн: '+safe(fmt(x.deadlineAt))+' · '+safe(nativeHomeworkDeadlineStatus(x).label)+'</p>'+(x.prompt?'<h3>Условие</h3><p class="hw-prompt">'+safe(x.prompt)+'</p>':'')+(x.answer?'<h3>Ответ ученика</h3><p class="hw-prompt">'+safe(x.answer)+'</p>':'')+(x.source==='native'?gradeControls(x):'<p>Результаты внешней работы доступны в истории.</p>')+(x.scorePercent!=null?'<strong>'+safe(x.scorePercent)+'%</strong>':'')+'</section>').join(''):'<p class="hw-empty">Задание недоступно. Обновите список.</p>';
+  body=(draft.error?'<p class="hw-error" role="alert">'+safe(draft.error)+'</p>':'')+(card?'<h2>'+safe(card.title)+'</h2>'+card.rows.map(x=>'<section class="hw-detail"><div class="hw-identity">'+avatar(name(d,x.membershipId))+'<strong>'+safe(name(d,x.membershipId))+'</strong></div><p>Дедлайн: '+safe(fmt(x.deadlineAt))+' · '+safe(nativeHomeworkDeadlineStatus(x).label)+'</p>'+(x.prompt?'<h3>Условие</h3><p class="hw-prompt">'+safe(x.prompt)+'</p>':'')+(x.answer?'<h3>Ответ ученика</h3><p class="hw-prompt">'+safe(x.answer)+'</p>':'')+(x.source==='native'?gradeControls(x):'<p>Результаты внешней работы доступны в истории.</p>')+(x.scorePercent!=null?'<strong>'+safe(x.scorePercent)+'%</strong>':'')+'</section>').join(''):'<p class="hw-empty">Задание недоступно. Обновите список.</p>');
  }else{
   title='Новое ДЗ';const recipient=homeworkAudienceOptions(d,draft.kind).find(x=>x.id===draft.recipientId);
   const templateOptions=(d.nativeTasks||[]).filter(x=>x.programId===recipient?.programId);

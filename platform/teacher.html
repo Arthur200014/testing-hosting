@@ -604,6 +604,7 @@
       }
       function setView(view) {
         if(state.view==='homework'&&view!=='homework'&&state.hwDraft&&!closeHomeworkDrawer())return Promise.resolve();
+        if(state.view==='homework'&&view!=='homework'&&document.querySelector('.reference-homework form[data-dirty="1"]')&&!confirm('Отменить несохранённое задание?'))return Promise.resolve();
         if(state.view==='students'&&view!=='students'&&(state.newStudentOpen||state.inviteCode)&&!closeNewStudent()) return Promise.resolve();
         if (state.view !== view && document.querySelector('#teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"]') &&
             !confirm('Отменить несохранённые изменения?')) return Promise.resolve();
@@ -1794,7 +1795,7 @@
         focusCabinetReturn('[data-open-learning]');
       }
       function dialogFields(dialog) {
-        return [...dialog.querySelectorAll('button,input,select,textarea,summary')].filter(el => !el.disabled && el.offsetParent !== null);
+        return [...dialog.querySelectorAll('button,input,select,textarea,summary')].filter(el => !el.matches(':disabled') && el.offsetParent !== null);
       }
       function cancelLessonPlan() {
         if (document.querySelector('#lessonPlannerForm[data-dirty="1"]') &&
@@ -2002,7 +2003,7 @@
         const d=state.data,panel=state.homeworkPanel||'queue',cards=homeworkCards(d),current=cards.filter(x=>x.status!=='graded').length;
         const tabs=[['queue','Текущие'],['checked','Проверенные'],['catalog','Шаблоны']];
         const legacyPanel=panel==='catalog'?'catalog':panel==='history'?'history':panel==='create'?'create':'';
-        const templates=`<section class="hw-templates" ${panel==='catalog'?'':'hidden'}><h2>Шаблоны заданий</h2><div class="hw-grid">${(d.nativeTasks||[]).map(t=>`<article class="hw-card item"><header><strong>${safe(t.title)}</strong></header><p class="hw-card-title">${safe(t.prompt.slice(0,160))}</p><button class="hw-button hw-outline" type="button" data-hw-use-template="${safe(t.id)}">Назначить</button></article>`).join('')||'<p class="hw-empty">Шаблонов пока нет.</p>'}</div></section>`;
+        const templates=`<section class="hw-templates" ${panel==='catalog'?'':'hidden'}><h2>Шаблоны заданий</h2><div class="hw-grid">${(d.nativeTasks||[]).map(t=>`<article class="hw-card item"><header><strong>${safe(t.title)}</strong></header><p class="hw-card-title">${safe(String(t.prompt||'').slice(0,160))}</p><button class="hw-button hw-outline" type="button" data-hw-use-template="${safe(t.id)}">Назначить</button></article>`).join('')||'<p class="hw-empty">Шаблонов пока нет.</p>'}</div></section>`;
         return `<div class="reference-homework" ${state.hwDraft?'inert aria-hidden="true"':''}><header class="hw-toolbar"><h1>Домашние задания <span class="hw-count">${panel==='checked'?cards.length-current:panel==='catalog'?(d.nativeTasks||[]).length:current}</span></h1><nav class="homework-tabs" aria-label="Разделы заданий">${tabs.map(([id,label])=>`<button type="button" data-homework-panel="${id}" aria-pressed="${panel===id}">${label}</button>`).join('')}</nav><button type="button" class="hw-button hw-solid" data-hw-add>Добавить ДЗ</button></header>
           <div data-homework-section="queue" ${['queue','checked'].includes(panel)?'':'hidden'}>${renderHomeworkQueue(d,panel)}</div>${templates}
           <details class="hw-aux" ${legacyPanel?'open':''}><summary>Дополнительные действия и история</summary><div class="row"><button type="button" class="secondary" data-homework-panel="create">Создать шаблон / назначить</button><button type="button" class="secondary" data-homework-panel="catalog">Внешний каталог</button><button type="button" class="secondary" data-homework-panel="history">История сдач</button></div>
@@ -2036,8 +2037,8 @@
       }
       function closeHomeworkDrawer(force=false){
         const draft=state.hwDraft;if(!draft)return true;
-        if(draft.busy)return false;
-        if(!force&&(draft.dirty||draft.createdTaskId)&&!confirm(draft.createdTaskId?'Шаблон уже сохранён. Закрыть без назначения?':'Отменить несохранённое домашнее задание?'))return false;
+        if(draft.busy||draft.gradeBusy)return false;
+        if(!force&&(draft.dirty||draft.createdTaskId||draft.retryLocked)&&!confirm(draft.createdTaskId?'Шаблон уже сохранён. Закрыть без назначения?':'Отменить несохранённое домашнее задание?'))return false;
         const target=draft.returnTo||'[data-hw-add]';uiMotion.cancel($('hwDrawer'));state.hwDraft=null;render();focusCabinetReturn(target);return true;
       }
       function openHomeworkDrawer(draft){state.hwDraft=draft;render();}
@@ -2373,7 +2374,7 @@
           $('teacherRoleLabel').textContent = teacherRoleLabel(state.data.profile.role);
         }
         // Related reads may finish while the teacher is already typing in a lesson form.
-        const drafts=[...document.querySelectorAll('#studentForm[data-dirty="1"], #teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
+        const drafts=[...document.querySelectorAll(' #nativeTaskForm[data-dirty="1"], #nativeAssignForm[data-dirty="1"], #homeworkForm[data-dirty="1"], #catalogForm[data-dirty="1"], #studentForm[data-dirty="1"], #teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
           id:form.id, classId:form.dataset.classId, lessonId:form.dataset.lessonId, libraryItem:form.dataset.libraryItem, studentId:form.dataset.studentId, revision:form.dataset.revision,
           fields:[...form.querySelectorAll('input[name],textarea[name],select[name]')].map(input=>({
             name:input.name,type:input.type,value:input.value,checked:input.checked
@@ -2425,7 +2426,7 @@
           if(form.matches('[data-context-assign]')) updateGroupAssignmentChoices(form,state.data);
         }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
-        if(homeworkOpen){const node=$('hwDrawer');if(node){node.dataset.step=state.hwDraft.step;const same=hwStep===state.hwDraft.step;node.querySelector('.hw-drawer-scroll').scrollTop=same?hwScroll:0;const controls=dialogFields(node);const preferred=same&&hwFocus>=0?controls[hwFocus]:node.querySelector('#hwRecipientSearch,[data-hw-field="title"],[data-hw-close]');preferred?.focus({preventScroll:true});if(!oldHw)uiMotion.enter(node,'drawer');}}
+        if(homeworkOpen){const node=$('hwDrawer');if(node){node.dataset.step=state.hwDraft.step;for(const form of node.querySelectorAll('[data-native-grade]')){const values=state.hwDraft.grades?.[form.dataset.nativeGrade];if(values)for(const [k,v] of Object.entries(values))if(form.elements[k])form.elements[k].value=v;}const same=hwStep===state.hwDraft.step;node.querySelector('.hw-drawer-scroll').scrollTop=same?hwScroll:0;const controls=dialogFields(node);const preferred=(same&&hwFocus>=0?controls[hwFocus]:null)||node.querySelector('#hwRecipientSearch,[data-hw-field="title"], [data-hw-close]:not(:disabled)')||controls[0];preferred?.focus({preventScroll:true});if(!oldHw)uiMotion.enter(node,'drawer');}}
         if (state.view === 'students') studentRows();
         if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
         if (choosing) document.querySelector('#content > .classes-layout')?.setAttribute('inert', '');
@@ -2782,7 +2783,8 @@
       $('openTeacherProfile').addEventListener('click', () => setView('profile'));
       $('content').addEventListener('input', event => {
         const target = event.target;
-        if(target.closest('#hwDrawer')){updateHomeworkDraft(target);return;}
+        if(target.closest('#nativeTaskForm,#nativeAssignForm,#homeworkForm,#catalogForm'))target.form.dataset.dirty='1';
+        if(target.closest('#hwDrawer')){if(target.closest('[data-native-grade]')){target.form.dataset.dirty='1';state.hwDraft.dirty=true;state.hwDraft.grades||={};const g=state.hwDraft.grades[target.form.dataset.nativeGrade]||={};g[target.name]=target.value;}else updateHomeworkDraft(target);return;}
         if (target.matches('[data-sub-search]')) {
           billingFilters.query = target.value;
           $('subscriptionRows').innerHTML = subscriptionRows();
@@ -2988,7 +2990,7 @@
         const rosterHomework=event.target.closest('[data-roster-homework]');
         if(rosterHomework){try{const card=beginStudentCard(state.data,rosterHomework.dataset.rosterHomework);card.tab='tasks';state.studentCard=card;await refresh();}catch(error){showNotice(error.message,true);}return;}
         const homeworkTab=event.target.closest('[data-homework-panel]');
-        if(homeworkTab){state.homeworkPanel=homeworkTab.dataset.homeworkPanel;render();document.querySelector('[data-homework-panel="'+state.homeworkPanel+'"]')?.focus();return;}
+        if(homeworkTab){if(document.querySelector('.reference-homework form[data-dirty="1"]')&&!confirm('Отменить несохранённые изменения задания?'))return;for(const form of document.querySelectorAll('.reference-homework form[data-dirty="1"]'))delete form.dataset.dirty;state.homeworkPanel=homeworkTab.dataset.homeworkPanel;render();document.querySelector('[data-homework-panel="'+state.homeworkPanel+'"]')?.focus();return;}
         const hwAdd=event.target.closest('[data-hw-add],[data-hw-use-template]');
         if(hwAdd){const draft=newHomeworkDraft();if(hwAdd.dataset.hwUseTemplate){draft.mode='template';draft.taskId=hwAdd.dataset.hwUseTemplate;draft.returnTo='[data-hw-use-template="'+CSS.escape(draft.taskId)+'"]';}openHomeworkDrawer(draft);return;}
         const hwOpen=event.target.closest('[data-hw-open]');
@@ -4027,6 +4029,10 @@
           await mutation('pupilFeedback:'+id,'students/'+encodeURIComponent(id)+'/feedback',()=>feedbackSave(values));
           if(generation===state.generation && state.studentCard===card) card.feedbackEditor=null;
         });
+        if(form.matches('#hwDrawer [data-native-grade]')){
+          const draft=state.hwDraft,generation=state.generation;if(!draft||draft.gradeBusy)return;draft.gradeBusy=true;draft.error='';setBusy(form,true);
+          try{const id=form.dataset.nativeGrade;await mutation('nativeGrade:'+id,'homework/native/grades',()=>({assignmentId:id,scorePercent:Number(formValue(form,'scorePercent')),feedback:formValue(form,'feedback')||null}));if(state.generation!==generation||state.hwDraft!==draft)return;draft.dirty=false;draft.grades={};draft.gradeBusy=false;invalidate(['nativeAssignments']);invalidate([...new Set([...Object.keys(state.data),...Object.keys(state.inflight)])].filter(key=>/^((group|class|lesson)Homework:|studentHomework:|studentHistory:)/.test(key)));await refresh();if(state.hwDraft===draft)showNotice('Оценка сохранена.');}catch(error){if(state.hwDraft===draft){draft.gradeBusy=false;draft.error=error.message;render();}}return;
+        }
         if (form.matches('[data-native-grade]')) onForm(form, async () => {
           const assignmentId = form.dataset.nativeGrade;
           if(form.hasAttribute('data-student-grade')) {

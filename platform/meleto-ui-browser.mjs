@@ -849,7 +849,7 @@ try {
   assert.equal(await page.locator('#lessonPlannerForm [name="lessonDate"]').inputValue(),'2026-11-18');
   assert.equal(await page.locator('#lessonPlannerForm [name="lessonStart"]').inputValue(),'16:00');
   await page.locator('#lessonPlannerForm [data-cancel-lesson-plan]').click();
-  await page.locator('[data-calendar-add-day="2026-11-22"]').click();
+  await page.locator('[data-calendar-slot="2026-11-22"][data-slot-minute="540"]').click();
   assert.equal(await page.locator('#lessonPlannerForm [name="lessonDate"]').inputValue(),'2026-11-22');
   assert.equal(await page.locator('#lessonPlannerForm [name="lessonStart"]').inputValue(),'09:00');
   await page.locator('#lessonPlannerForm [data-cancel-lesson-plan]').click();
@@ -860,7 +860,7 @@ try {
   assert.equal(await page.locator('#calendarDate').inputValue(),'2026-11-22');
   await page.locator('[data-calendar-lesson="calendar-sunday"]').waitFor();
   await page.locator('[data-calendar-mode="week"]').click();
-  await page.locator('[data-calendar-add-day="2026-11-22"]').click();
+  await page.locator('[data-calendar-slot="2026-11-22"][data-slot-minute="540"]').click();
   await page.locator('#lessonPlannerForm [name="title"]').fill('Недельное занятие');
   await page.locator('#lessonPlannerForm [name="planMember"][value="'+students[0].membershipId+'"]').check();
   await page.locator('#lessonPlannerForm button[type="submit"]').click();
