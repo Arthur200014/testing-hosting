@@ -1888,7 +1888,8 @@
         const titleFormat = new Intl.DateTimeFormat('ru-RU', {timeZone:'UTC', ...(!monthMode?{day:'numeric'}:{}),month:'long',year:'numeric',...(!weekMode&&!monthMode?{weekday:'long'}:{})});
         const dayLabel = date => titleFormat.format(new Date(date+'T12:00:00Z'));
         const title = weekMode ? dayLabel(days[0].date)+' — '+dayLabel(days[6].date) : dayLabel(day);
-        const firstHour = Math.min(8, ...entries.map(e=>Number(calendarTime(e.visibleStart).slice(0,2))));
+        const eventHours = entries.map(e=>Number(calendarTime(e.visibleStart).slice(0,2))).filter(Number.isFinite);
+        const firstHour = eventHours.length ? Math.max(0,Math.min(...eventHours)-1) : 8;
         const dayHours = state.calendarAllHours ? Array.from({length:24},(_,h)=>h) : Array.from({length:24-firstHour},(_,h)=>h+firstHour);
         return `<section class="calendar-day ${monthMode?'calendar-month':weekMode?'calendar-week':''}" aria-label="Календарь на ${monthMode?'месяц':weekMode?'неделю':'день'}">
           <div class="calendar-toolbar"><div><h2>${safe(title)}</h2><p class="muted small">${monthMode?'Месяц':weekMode?'Неделя':'День'} · время по Москве (${calendarZone})</p></div>

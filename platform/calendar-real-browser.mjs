@@ -643,9 +643,17 @@ try {
   await page.locator('[data-view="lessons"]').click();
   const countBeforeCancel=all.length;
   await page.locator('[data-calendar-new]').click();
+  for(const width of [320,375,390,768,1440]) {
+    await page.setViewportSize({width,height:844});
+    await page.waitForFunction(()=>{const d=document.querySelector('#calendarLessonDialog');return d && d.getBoundingClientRect().right<=innerWidth+1;});
+    const dialog=await page.locator('#calendarLessonDialog').boundingBox();
+    const actions=await page.locator('.calendar-plan-actions').boundingBox();
+    assert.ok(dialog.x>=-1 && dialog.x+dialog.width<=width+1,'planner width '+width);
+    assert.ok(actions.y+actions.height<=845,'planner actions remain visible at '+width);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'modal fits '+width);
+  }
   await page.setViewportSize({width:390,height:844});
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'modal fits mobile');
-  await page.screenshot({path:output+'/40_calendar_create_real_mobile.png'});
+  await page.screenshot({path:output+'/40_calendar_create_real_mobile.png',animations:'disabled'});
   await page.locator('[aria-label="Закрыть окно занятия"]').click();
   assert.equal((await call('teacher/lessons',north.token)).length,countBeforeCancel);
   console.log('PASS: real calendar one-time/individual/group dialog, draft/date/duration/members, class schedules, archived-class error/retry and cancel without writes');

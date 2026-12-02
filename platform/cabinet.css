@@ -321,3 +321,13 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
 .teacher-cabinet #lessonCorrectionForm { scroll-margin-top: 144px; }
 .teacher-cabinet :is(.class-detail-tabs, .class-tabs) > button { min-height: 44px; }
 .teacher-cabinet .check-list label:has(input:disabled) { color: var(--muted-ink); }
+
+.teacher-cabinet .calendar-legend { color: var(--accent); }
+.teacher-cabinet :is(.lesson-title-suggestions, .lesson-duration-options) button { color: var(--accent); background: var(--selected); min-height: 44px; }
+.teacher-cabinet :is(.lesson-title-suggestions, .lesson-duration-options) button:hover { background: var(--rail); }
+.teacher-cabinet .calendar-plan-dialog { min-width: 0; }
+@media (max-width:760px) {
+  .teacher-cabinet .calendar-plan-backdrop[data-entering] .calendar-plan-dialog { animation: none; }
+  .teacher-cabinet .calendar-plan-actions { gap:8px; }
+  .teacher-cabinet .calendar-plan-actions > button { flex-basis:100px; min-width:0; }
+}
