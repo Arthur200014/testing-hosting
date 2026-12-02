@@ -2733,7 +2733,7 @@
         mobileMenuOrigin=origin;
         mobileNavToggle.setAttribute('aria-expanded',String(open));
         mobileMore.setAttribute('aria-expanded',String(open));
-        if(open&&!wasOpen&&mobileLayout.matches)uiMotion.enter($('teacherNav'),'dialog');
+        if(open&&!wasOpen&&mobileLayout.matches)uiMotion.feedback($('teacherNav'));
       }
       function toggleMobileMenu(event) {
         const opening=mobileNavToggle.getAttribute('aria-expanded')!=='true';

@@ -32,7 +32,7 @@ export async function verifyUnifiedNavigation({teacher,auditRendered,folderWrite
  for(const width of [320,375,390,768,1440,1712]){
    await teacher.setViewportSize({width,height:width===320?568:844});if(width<=760){
     await more.tap();await rail.waitFor();assert.deepEqual(await order(),expected);
-    assert.ok(await rail.locator('[data-nav-primary]').evaluateAll(ns=>ns.every(x=>x.getBoundingClientRect().height>=44)));
+    const targets=await rail.locator('[data-nav-primary]').evaluateAll(ns=>ns.map(x=>({route:x.dataset.view,height:x.getBoundingClientRect().height,width:x.getBoundingClientRect().width})));assert.ok(targets.every(x=>x.height>=44&&x.width>=44),JSON.stringify(targets));
     const m=await metrics();assert.ok(m.scroll<=width+1,JSON.stringify(m));if(width===390){await shot('navigation-mobile');await auditRendered(teacher,'navigation-mobile-390','teacher.html');}
     await teacher.keyboard.press('Escape');await rail.waitFor({state:'hidden'});assert.ok(await more.evaluate(x=>x===document.activeElement));
     for(let i=0;i<3;i++){await more.tap();await rail.waitFor();await more.tap();await rail.waitFor({state:'hidden'});assert.equal(await rail.evaluate(x=>x.getAnimations().length),0);}

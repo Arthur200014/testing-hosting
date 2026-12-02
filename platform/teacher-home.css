@@ -146,7 +146,7 @@ body.teacher-cabinet #teacherMain {background:#fff}
 
 /* Unified primary rail: operational routes first, secondary unavailable services last. */
 body.teacher-cabinet #teacherNav > button[data-nav-primary]{min-height:44px;transition:background-color 120ms cubic-bezier(.23,1,.32,1),color 120ms cubic-bezier(.23,1,.32,1),scale 120ms cubic-bezier(.23,1,.32,1);touch-action:manipulation}
-body.teacher-cabinet #teacherNav > button[data-nav-primary]:not(:disabled):active:not(:focus-visible){scale:.98}
+body.teacher-cabinet #teacherNav > button[data-nav-primary]:not(:disabled):active:not(:focus-visible){background:#e8e8e8}
 body.teacher-cabinet #teacherNav > button:focus-visible,body.teacher-cabinet #collapseRail:focus-visible{outline:2px solid #7957d5;outline-offset:-3px}
 body.teacher-cabinet #teacherNav > button:disabled{color:#666;cursor:not-allowed;opacity:1}
 body.teacher-cabinet #teacherNav > button:disabled .nav-icon{color:#666}
