@@ -1594,10 +1594,10 @@
       }
       function workClassCard(item) {
         const [lessonDay, lessonTime] = lessonLabel(item.nextLesson?.lessonAt);
-        const group=item.kind==='group', count=group?(item.members||[]).length:1;
+        const group=item.kind==='group';
         const label=group?'Групповое':item.persistent?'Индивидуальное':'Без оформленного класса';
         return `<article class="class-card work-class-card">
-          <div class="work-class-identity"><span class="work-avatar ${group?'lavender':'neutral'}">${safe(initials(item.title||item.student.studentName))}</span><div><h2>${safe(item.title)}</h2><p>${safe(item.student.studentName)} · ${safe(item.student.programName||'')}</p><span class="work-tag">${label}${group?' · '+count:''}</span></div></div>
+          <div class="work-class-identity"><span class="work-avatar ${group?'lavender':'neutral'}">${safe(initials(item.title||item.student.studentName))}</span><div><h2>${safe(item.title)}</h2><p>${safe(item.student.studentName)}${group?'':' · '+safe(item.student.programName||'')}</p><span class="work-tag">${label}</span></div></div>
           <div class="work-class-next"><div><small>Следующее занятие · МСК</small><strong>${item.nextLesson?safe(lessonDay+' · '+lessonTime):'Не запланировано'}</strong></div><button class="secondary" type="button" data-schedule-class="${safe(item.id)}" aria-label="Запланировать занятие: ${safe(item.title)}">${item.nextLesson?'К расписанию':'Запланировать'}</button></div>
           <footer class="work-class-actions">${lessonBoard.enabled&&item.persistent?`<button class="secondary" type="button" data-open-class-board="${safe(item.id)}" data-class-kind="${group?'group':'individual'}" aria-label="Доска: ${safe(item.title)}">Доска</button>`:''}<button class="class-open primary" type="button" data-open-class="${safe(item.id)}" aria-label="Открыть: ${safe(item.title)}">Открыть класс <span aria-hidden="true">↗</span></button></footer>
         </article>`;
