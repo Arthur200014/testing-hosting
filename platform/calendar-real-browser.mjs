@@ -190,6 +190,7 @@ try {
 
   // Create a student invoice and record a confirmed manual receipt through the cabinet.
   await page.locator('.nav [data-view="invoices"]').click();
+  await page.locator('[data-new-invoice]').click();
   const invoiceForm = page.locator('#invoiceForm');
   await invoiceForm.locator('[name="membershipId"]').selectOption(pupil);
   await invoiceForm.locator('[name="description"]').fill('Обучение за ноябрь');
