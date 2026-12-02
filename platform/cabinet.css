@@ -300,3 +300,12 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
   .teacher-cabinet .calendar-plan-fields { padding: 12px 16px 18px; }
   .teacher-cabinet .calendar-plan-actions { padding-inline: 16px; }
 }
+
+.teacher-cabinet .library-tools > summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-weight: 600; color: var(--accent); }
+.student-cabinet :is(.card, section, details, form, label) { min-width: 0; overflow-wrap: anywhere; }
+.student-cabinet :is(input, textarea, button) { max-width: 100%; }
+.student-cabinet .student-account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.student-cabinet .student-account-actions .secondary { background: var(--surface); color: var(--accent); border: 1px solid var(--line); }
+.student-cabinet .student-account-actions .secondary:not(:disabled):hover { background: var(--selected); }
+.student-cabinet .student-deadline { background: var(--selected); color: var(--ink); padding: 12px; border-radius: 10px; }
+.student-cabinet details.card > summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-weight: 600; color: var(--accent); }
