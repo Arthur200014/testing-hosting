@@ -35,8 +35,9 @@
     [hidden] { display: none !important; }
     #studentFiles { overflow-wrap:anywhere; }
   </style>
+  <link rel="stylesheet" href="./cabinet.css">
 </head>
-<body>
+<body class="student-cabinet">
   <main><a class="entry-link" href="./">О платформе</a><h1>Мои домашние задания</h1><p id="notice" role="status" tabindex="-1" class="muted"></p>
     <section id="sessionStartup" class="card" aria-label="Открытие кабинета">
       <p id="sessionStartupStatus" role="status">Открываем кабинет…</p>
@@ -65,6 +66,7 @@
       <p><a href="./student.html">Вход ученика</a></p>
     </section>
     <section id="dashboard" aria-label="Кабинет ученика" tabindex="-1" hidden><p><span id="studentName"></span> · <button id="refreshStudent" type="button">Обновить данные</button> <button id="logout" type="button">Выйти</button></p>
+      <div id="assignments"></div>
       <details class="card" id="studentAnnouncements"><summary>Объявления классов</summary>
         <div id="studentAnnouncementRows" aria-live="polite"></div>
       </details>
@@ -78,7 +80,7 @@
       <section class="card" id="studentBoards" hidden><h2>Доски классов</h2>
         <button type="button" data-refresh-student-boards>Обновить доски</button><p id="boardLinkStatus" role="status" tabindex="-1" hidden></p><div id="studentBoardList"></div>
       </section>
-      <section class="card"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section><div id="assignments"></div></section>
+      <section class="card"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section></section>
   </main>
   <script type="module">
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';

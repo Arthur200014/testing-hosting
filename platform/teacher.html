@@ -291,8 +291,9 @@
     @media(max-width:760px) {.student-card-layout,.student-card-details {grid-template-columns:minmax(0,1fr);}main:has([data-student-card]) > .top {margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px;}}
   </style>
   <link rel="stylesheet" href="./meleto-fidelity.css">
+  <link rel="stylesheet" href="./cabinet.css">
 </head>
-<body>
+<body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
     <div class="card login-card">
       <p id="sessionStartupStatus" role="status">Открываем кабинет…</p>
@@ -2266,6 +2267,8 @@
           }
         }
         $('content').innerHTML = ({ overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        if (planning && oldDialog?.id !== 'calendarLessonDialog')
+          document.querySelector('[data-calendar-plan-backdrop]')?.setAttribute('data-entering', '');
         for(const draft of drafts) {
           const form=document.getElementById(draft.id);
           if(!form || form.dataset.classId!==draft.classId || form.dataset.lessonId!==draft.lessonId || form.dataset.libraryItem!==draft.libraryItem || form.dataset.studentId!==draft.studentId) continue;

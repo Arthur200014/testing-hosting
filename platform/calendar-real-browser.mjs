@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { calendarDay } from './teacher-calendar.mjs';
 const api = process.env.TAS_REAL_API, site = process.env.TAS_REAL_SITE;
 const password = process.env.TAS_REAL_TEST_PASSWORD;
 for(const address of [api,site]) {
@@ -1482,7 +1483,12 @@ try {
   assert.equal(process.env.POSTGRES_DB,'calendar_browser_test');assert.equal(process.env.POSTGRES_USER,'calendar_browser_test');
   assert.match(pupilCardId,/^[0-9a-f-]{36}$/);
   execFileSync('docker',['compose','--env-file','.env.example','-p',fixtureProject,'exec','-T','db','psql','-v','ON_ERROR_STOP=1','-U','calendar_browser_test','-d','calendar_browser_test','-v','pupil_membership='+pupilCardId],{input:await readFile('platform/test-fixtures/pupil-history.sql','utf8'),stdio:['pipe','ignore','pipe']});
-  await page.locator('[data-pupil-work-month]').fill('2026-11');await page.locator('[data-pupil-work-month]').dispatchEvent('change');await page.locator('[data-pupil-work-class]').selectOption('group~'+group.id);await page.locator('[data-student-work="'+workId+'"]').waitFor();
+  const currentWork = (await call(workPath, north.token)).items.find(item => item.id === workId);
+  assert.ok(currentWork?.assignedAt, 'persisted native homework has an assignment date');
+  await page.locator('[data-pupil-work-month]').fill(calendarDay(Date.parse(currentWork.assignedAt)).slice(0, 7));
+  await page.locator('[data-pupil-work-month]').dispatchEvent('change');
+  await page.locator('[data-pupil-work-class]').selectOption('group~'+group.id);
+  await page.locator('[data-student-work="'+workId+'"]').waitFor();
   await page.locator('[data-pupil-work-class]').selectOption('individual~'+north.item.id);await page.locator('#notice').waitFor({state:'hidden'});assert.equal(await page.locator('[data-student-work="'+workId+'"]').count(),0,'group work excluded from individual class');
   await page.locator('[data-pupil-work-clear]').click();await page.locator('[data-student-work="'+workId+'"]').waitFor();
   await page.locator('[data-pupil-work-source]').selectOption('imported');await page.locator('[data-student-history]').waitFor();
