@@ -21,10 +21,10 @@ export function rosterRows(data,query='',archived=false){
   const invite=individual&&individual.invitationStatus!=='accepted';
   return `<article class="roster-student item" data-roster-student="${id}">
    <div class="roster-person"><span class="roster-avatar">${initials(s.studentName)}</span><div><button class="roster-name" type="button" data-open-student="${id}">${name}</button>
-   ${invite?button('Пригласить в TAS','data-roster-class="'+safe(individual.id)+'" data-roster-tab="information"','link'):button(safe(s.programName||'Карточка ученика'),'data-open-student="'+id+'"','link')}</div></div>
+   ${invite?button('Пригласить в TAS','data-roster-class="'+safe(individual.id)+'" data-roster-tab="information"','link'):button(safe(s.programName||'Карточка ученика'),'data-roster-open="'+id+'"','link')}</div></div>
    <div class="roster-meters"><button type="button" class="roster-meter" data-roster-invoice="${id}" aria-label="Счета: ${name}"><strong>${money(invoiceBalance(s.membershipId))}</strong>${homeIcon('plus')}</button>
     <button type="button" class="roster-meter" data-roster-sub="${id}" aria-label="Абонемент: ${name}"><span>${sub?safe(sub.packageSize)+' занятий':'Абонемента нет'}</span>${homeIcon('plus')}</button></div>
-   <div class="roster-card-actions">${round(icons.bell,'disabled aria-label="Напоминания пока недоступны" title="Напоминания пока недоступны"')}${button('ДЗ','data-roster-homework="'+id+'" aria-label="Домашние задания: '+name+'"')}${round(homeIcon('arrow'),'data-open-student="'+id+'" aria-label="Открыть карточку: '+name+'"')}</div>
+   <div class="roster-card-actions">${round(icons.bell,'disabled aria-label="Напоминания пока недоступны" title="Напоминания пока недоступны"')}${button('ДЗ','data-roster-homework="'+id+'" aria-label="Домашние задания: '+name+'"')}${round(homeIcon('arrow'),'data-roster-open="'+id+'" aria-label="Открыть карточку: '+name+'"')}</div>
    <div class="roster-extra"><button type="button" data-edit-student="${id}">Изменить</button><button type="button" data-report="${id}">Отчёт</button></div>
   </article>`;
  });
@@ -47,7 +47,7 @@ export function renderRoster(state,programOptions,editForm){
  </div>
  <div class="roster-drawer-backdrop" id="newStudentPanel" ${open?'':'hidden'}><section class="roster-drawer" id="newStudentDialog" role="dialog" aria-modal="true" aria-labelledby="newStudentTitle">
   <header class="roster-drawer-head"><h2 id="newStudentTitle">Добавить ученика</h2><button class="roster-close" type="button" data-close-new-student aria-label="Закрыть">×</button></header>
-  ${state.inviteCode?`<div class="roster-created" role="status"><h3>Ученик создан</h3><p>Передайте ученику код входа в TAS. Он показывается сейчас.</p><code>${safe(state.inviteCode)}</code>${button('Скопировать код','data-roster-copy-code','solid')}${button('Готово','data-close-new-student')}</div>`:`<form id="studentForm" class="roster-create-form" autocomplete="off">
+  ${state.inviteCode?`<div class="roster-created" role="status"><h3>Ученик создан</h3><p>Передайте ученику код входа в TAS. Он показывается сейчас.</p><code>${safe(state.inviteCode)}</code>${button('Скопировать код','data-roster-copy-code','solid')}${state.createdStudentMembership?button('Настроить обучение','data-roster-new-class'):''}${button('Готово','data-close-new-student')}</div>`:`<form id="studentForm" class="roster-create-form" autocomplete="off">
     <div class="roster-drawer-scroll">
       <section><h3>Имя ученика</h3><label><span class="roster-sr">Имя ученика</span><input name="studentName" maxlength="200" placeholder="Имя ученика*" required></label></section>
       <section><h3>Обучение</h3><label><span>Программа *</span><select name="programId" required>${programOptions}</select></label><div class="roster-form-pair"><label><span>Класс</span><input name="grade" maxlength="32" placeholder="Например, 11"></label><label><span>Целевой балл</span><input name="targetScore" maxlength="32" placeholder="Например, 85+"></label></div><div class="roster-form-pair"><label><span>Начальный балл</span><input name="initialScore" maxlength="32" placeholder="Например, 45"></label><label><span>Целевая оценка</span><input name="targetGrade" maxlength="32" placeholder="Например, 5"></label></div></section>

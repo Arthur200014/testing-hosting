@@ -3,6 +3,7 @@ import { chromium } from 'playwright';
 import { verifyDesignMotion } from './design-motion-browser.mjs';
 import { verifyMobile } from './mobile-browser.mjs';
 import { verifyTeacherHome } from './teacher-home-browser.mjs';
+import { verifyRoster } from './teacher-students-browser.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -32,6 +33,11 @@ const programs = [{ id: programId, displayName: 'Synthetic language', isActive: 
 const students = [{ membershipId: memberId, studentId, studentName: 'Test Student',
   programId, programName: 'Synthetic language', grade: '10', parentName: 'Synthetic parent',
   notes: 'Before edit' }];
+const rosterMode=process.env.TAS_STUDENTS_ONLY==='1';
+const rosterMember='55555555-5555-4555-8555-555555555555';
+if(rosterMode){students[0].studentName='Тест TAS — Борис';students[0].programName='Профильная математика';students.push({...students[0],membershipId:rosterMember,studentId:'77777777-7777-4777-8777-777777777777',studentName:'Тест TAS — Анна'});}
+const rosterGroups=rosterMode?[{id:'99999999-9999-4999-8999-999999999999',kind:'group',title:'Тест TAS — Алгебра',isArchived:false,capacity:4,members:students.map(s=>({...s,isApproved:true})),revision:1},{id:'88888888-8888-4888-8888-888888888888',kind:'group',title:'Архивная группа',isArchived:true,capacity:4,members:[],revision:1}]:[];
+let createCount=0;
 let editCount = 0;
 const tasks = [], assignments = [];
 const lessons = [{
@@ -42,7 +48,7 @@ const lessons = [{
     durationMinutes: 60, taskNumbers: null, topicComment: 'Synthetic lesson' }]
 }];
 if(process.env.TAS_HOME_ONLY==='1') lessons.push({id:'55555555-5555-4555-8555-555555555555',title:'Тест TAS — Алгебра',lessonAt:new Date().toISOString(),participants:[{membershipId:memberId,durationMinutes:60,attendanceStatus:'Unknown'}]});
-const homeInvoices=process.env.TAS_HOME_ONLY==='1'?[{id:'66666666-6666-4666-8666-666666666666',membershipId:memberId,studentName:'Тест TAS — Анна',description:'Синтетический счёт',amount:1000,paid:0,dueOn:'2020-01-01'}]:[];
+const homeInvoices=(process.env.TAS_HOME_ONLY==='1'||rosterMode)?[{id:'66666666-6666-4666-8666-666666666666',membershipId:memberId,studentName:'Тест TAS — Анна',description:'Синтетический счёт',amount:1000,paid:0,dueOn:'2020-01-01'}]:[];
 let correctedCount = 0;
 let submissionCount = 0, gradingCount = 0, failSubmissionRefresh = false;
 const teacherReads = [];
@@ -71,6 +77,11 @@ async function mockApi(page) {
       if (body.code === 'incorrect') return send({ title: 'Invalid synthetic student code' }, 401);
       assert.equal(body.code, 'SYNTHETIC-CODE');
       return send({ accessToken: 'student-test-token', student: { displayName: 'Test Student' } });
+    }
+    if(rosterMode&&path==='teacher/students'&&request.method()==='POST'){
+      assert.equal(body.studentName,'Новый синтетический ученик');assert.equal(body.programId,programId);assert.ok(body.requestId);assert.equal(body.profile.grade,'11');assert.equal(body.profile.targetScore,'90+');assert.equal(body.profile.initialScore,'45');assert.equal(body.profile.parentName,'Тестовый родитель');assert.equal(body.profile.notes,'Пробное занятие');assert.equal(body.profile.targetGrade,'5');
+      const created={membershipId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',studentId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',programId,programName:programs[0].displayName,studentName:body.studentName,...body.profile};
+      createCount++;students.push(created);return send({...created,inviteCode:'SYNTHETIC-NEW-CODE'},201);
     }
     if (path === 'teacher/students/' + memberId + '/edit' && request.method() === 'POST') {
       assert.equal(body.expectedStudentName, 'Test Student');
@@ -147,7 +158,7 @@ async function mockApi(page) {
       if (path.startsWith('teacher/')) teacherReads.push(path);
       const reads = {
         'teacher/classes': [],
-        'teacher/groups': [],
+        'teacher/groups': rosterGroups,
         'teacher/schedule-rules': [],
         'teacher/students': students,
         'teacher/programs': programs,
@@ -194,7 +205,9 @@ try {
   await teacher.locator('#loginForm button[type="submit"]').click();
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
-  if(process.env.TAS_HOME_ONLY==='1') {
+  if(rosterMode) {
+    await verifyRoster({teacher}); assert.equal(createCount,1,'one create request');
+  } else if(process.env.TAS_HOME_ONLY==='1') {
     await verifyTeacherHome({teacher});
   } else if(process.env.TAS_MOBILE_ONLY==='1') {
     await verifyMobile({teacher,student,browser,base});
@@ -202,6 +215,7 @@ try {
     await verifyDesignMotion({teacher,student,browser,base});
   } else {
   await teacher.locator('[data-view="students"]').click();
+  await teacher.locator('[data-roster-student="'+memberId+'"]').hover();
   await teacher.locator('[data-edit-student="' + memberId + '"]').click();
   await teacher.locator('#studentEditForm [name="studentName"]').fill('Renamed Student');
   await teacher.locator('#studentEditForm [name="grade"]').fill('11');
@@ -210,7 +224,7 @@ try {
   await teacher.locator('#studentEditForm button[type="submit"]').click();
   await teacher.locator('#studentRows').getByText('Renamed Student').waitFor({ state: 'attached' });
   assert.equal(editCount, 1);
-  assert.deepEqual(teacherReads.slice(readsBeforeEdit), ['teacher/students']);
+  assert.deepEqual(teacherReads.slice(readsBeforeEdit).sort(), ['teacher/classes','teacher/groups','teacher/students']);
   await teacher.locator('[data-view="lessons"]').click();
   await teacher.locator('.calendar-history summary').click();
   await teacher.getByRole('button', { name: 'Исправить', exact: true })
@@ -366,6 +380,7 @@ try {
   await check('report','#reportStudent');
   await check('students','#studentRows',()=>nav('students'));
   await check('new-student','#studentForm',async()=>{await teacher.locator('[data-new-student]').click();});
+  await teacher.keyboard.press('Escape');
   await check('classes','.classes-layout',()=>nav('overview'));
   await check('homework-review','[data-homework-queue]',async()=>{await nav('homework');await teacher.locator('[data-homework-panel="queue"]').click();await teacher.locator('#homeworkStatusFilter').selectOption('all');});
   await check('homework-create','#nativeAssignForm',()=>teacher.locator('[data-homework-panel="create"]').click());

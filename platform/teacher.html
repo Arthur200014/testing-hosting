@@ -510,7 +510,7 @@
         $('classRepresentativesDialog').close();
         Object.assign(boardFilters, { search:'', classId:'' });
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
-        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.studentSaving=false;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;
+        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;
         state.selectedLesson=null; state.lessonFilter='all';
         state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = new Date().toISOString().slice(0,7); state.classStatsExpanded = ''; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.periodPreview=null;
         document.body.classList.remove('calendar-plan-open','roster-drawer-open');
@@ -1670,7 +1670,9 @@
         if(state.studentSaving) return false;
         const form=$('studentForm');
         if(!force && form?.dataset.dirty==='1'&&!confirm('Отменить несохранённого ученика?')) return false;
-        state.newStudentOpen=false; state.inviteCode=''; uiMotion.cancel($('newStudentDialog'));
+        if(form) delete form.dataset.dirty;
+        if(state.inviteCode) $('notice').hidden=true;
+        state.newStudentOpen=false; state.inviteCode='';state.createdStudentMembership=''; uiMotion.cancel($('newStudentDialog'));
         render(); focusCabinetReturn('[data-new-student]'); return true;
       }
       function participantList() {
@@ -2315,6 +2317,7 @@
             name:input.name,type:input.type,value:input.value,checked:input.checked
           }))
         }));
+        const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
         const studentFocus= document.activeElement?.closest('#newStudentDialog') ? (document.activeElement.name||document.activeElement.getAttribute('aria-label')) : null;
         const focusedClassBoard = document.activeElement?.dataset.openClassBoard;
         const oldDialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
@@ -2356,7 +2359,7 @@
         }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
         if (state.view === 'students') studentRows();
-        if(creatingStudent){ const dialog=$('newStudentDialog'); if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
+        if(creatingStudent){ const dialog=$('newStudentDialog'); if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
         if (choosing) document.querySelector('#content > .classes-layout')?.setAttribute('inert', '');
         const dialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
         if (dialog) {
@@ -2902,6 +2905,7 @@
         const addStudent=event.target.closest('[data-new-student]');
         if(addStudent){state.rosterArchived=false;state.newStudentOpen=true;render();uiMotion.enter($('newStudentDialog'),'drawer');return;}
         if(event.target.closest('[data-close-new-student]')||event.target.id==='newStudentPanel'){closeNewStudent();return;}
+        if(event.target.closest('[data-roster-new-class]')){const id=state.createdStudentMembership;if(!id||!closeNewStudent())return;state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.classCreate=true;render();const form=$('classForm');if(form){form.elements.studentMembershipId.value=id;form.elements.title.value=studentName(id).slice(0,50);form.querySelector('[data-choose-student]')?.click();form.elements.title.focus();}}return;}
         if(event.target.closest('[data-roster-copy-code]')){try{await navigator.clipboard.writeText(state.inviteCode);showNotice('Код скопирован');}catch{showNotice('Выделите и скопируйте код вручную.',true);}return;}
         const filter=event.target.closest('[data-roster-filter]');
         if(filter){state.rosterArchived=filter.dataset.rosterFilter==='archive';render();document.querySelector('[data-roster-filter="'+filter.dataset.rosterFilter+'"]')?.focus();return;}
@@ -3550,10 +3554,10 @@
           captureCalendarPlanDraft(form);
           return;
         }
-        const openStudent = event.target.closest('[data-open-student]');
+        const openStudent = event.target.closest('[data-open-student], [data-roster-open]');
         if (openStudent) {
           if(!canLeaveStudentEdit() || !canLeaveProgramDrafts()) return;
-          const generation=state.generation,id=openStudent.dataset.openStudent;
+          const generation=state.generation,id=openStudent.dataset.openStudent||openStudent.dataset.rosterOpen;
           const owner=state.view==='overview'?teacherClasses().find(c=>c.id===(openStudent.dataset.studentOriginClass || state.selectedClass)):null;
           const origin=owner?{classId:owner.id,classKind:owner.kind || 'individual',legacy:owner.persistent===false,lessonId:owner.id===state.selectedClass?(state.selectedLesson || null):null,tab:state.classDetailTab}:null;
           try {const card=beginStudentCard(state.data,id,origin);await setView('students');if(generation!==state.generation || state.view!=='students') return;state.studentCard=card;await refresh();}
@@ -4072,7 +4076,7 @@
           const generation=state.generation; state.studentSaving=true;
           try {const result = await mutation('student', 'students', () => ({ studentName: formValue(form, 'studentName'), programId: formValue(form, 'programId'), profile }));
             if(generation!==state.generation)return;
-            state.inviteCode=result.inviteCode;state.rosterArchived=false;state.studentSearch='';form.reset();
+            state.inviteCode=result.inviteCode;state.createdStudentMembership=result.membershipId||'';state.rosterArchived=false;state.studentSearch='';form.reset();
           } finally {if(generation===state.generation)state.studentSaving=false;}
         });
         if (form.id === 'classScheduleRuleForm') onForm(form, async () => {

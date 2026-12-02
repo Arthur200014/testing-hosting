@@ -10,6 +10,8 @@ on:
       - 'platform/index.html'
       - 'platform/teacher.html'
       - 'platform/teacher-home.*'
+      - 'platform/teacher-students.*'
+      - 'platform/teacher-students-browser.mjs'
       - 'platform/teacher-home-browser.mjs'
       - 'platform/home-*.webp'
       - 'platform/student.html'
@@ -48,6 +50,14 @@ jobs:
             sleep 1
           done
           exit 1
+      - name: Reference student roster and create drawer
+        env:
+          TAS_STUDENTS_ONLY: '1'
+          TAS_DESIGN_ARTIFACTS: ${{ runner.temp }}/tas-design
+        run: |
+          node --check platform/teacher-students.mjs
+          node --check platform/teacher-students-browser.mjs
+          node platform/native-homework-browser.mjs
       - name: Reference home geometry, real browser and existing actions
         env:
           TAS_HOME_ONLY: '1'
