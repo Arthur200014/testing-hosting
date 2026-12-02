@@ -425,3 +425,72 @@ body:is(.teacher-cabinet,.student-cabinet) { font-family: var(--tas-font); line-
 @media (max-width:760px) {
   .teacher-cabinet #content > .grid { --tas-grid-gap:var(--tas-space-4); }
 }
+
+/* Mobile workspace: retain the original desktop menu and existing handlers. */
+.mobile-shortcuts,.student-mobile-links,.calendar-mobile-label,.calendar-mobile-only { display:none; }
+@media (max-width:760px) {
+  .teacher-cabinet { --tas-mobile-nav-height:68px; }
+  .teacher-cabinet #app > aside { padding:8px 12px; overflow:visible; height:auto; z-index:40; }
+  .teacher-cabinet #app > aside .side-foot { top:8px; right:12px; }
+  .teacher-cabinet #teacherMain { padding-bottom:calc(var(--tas-mobile-nav-height) + env(safe-area-inset-bottom) + 24px); }
+  .teacher-cabinet #teacherMain > .top { position:static; min-height:64px; gap:8px; padding-inline:16px; }
+  .teacher-cabinet .top-heading { min-width:0; overflow-wrap:anywhere; }
+  .teacher-cabinet .top h1 { font-size:17px; line-height:1.3; }
+  .teacher-cabinet #refresh { font-size:12px; padding-inline:10px; }
+  .teacher-cabinet #openTeacherProfile { min-width:44px; min-height:44px; padding:4px; justify-content:center; }
+  .teacher-cabinet #teacherNavToggle[aria-expanded="true"] + #teacherNav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; max-height:calc(100dvh - 160px); overscroll-behavior:contain; }
+  .teacher-cabinet #teacherNav button { min-width:0; font-size:13px; overflow-wrap:anywhere; }
+  .teacher-cabinet #teacherNav .nav-extra { margin:0; }
+  .teacher-cabinet .mobile-shortcuts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); position:fixed; z-index:40; bottom:0; left:0; right:0; min-height:var(--tas-mobile-nav-height); padding:4px 8px max(4px,env(safe-area-inset-bottom)); gap:4px; background:var(--surface); border-top:1px solid var(--line); }
+  .mobile-shortcuts button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:54px; min-width:0; padding:4px 1px; border:1px solid transparent; border-radius:12px; background:transparent; color:var(--muted-ink); font-size:11px; line-height:1.3; font-weight:600; }
+  .mobile-shortcuts svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  .mobile-shortcuts :is([aria-current="page"],.active,[aria-expanded="true"]) { color:var(--accent); background:var(--selected); }
+  .teacher-cabinet #app > aside[inert] .mobile-shortcuts { visibility:hidden; }
+  .teacher-cabinet .classes-heading { gap:8px; }
+  .teacher-cabinet .classes-toolbar { gap:10px; }
+  .teacher-cabinet .class-search { width:100%; max-width:none; }
+  .teacher-cabinet .class-search:focus-within { width:100%; }
+  .teacher-cabinet .class-search input::placeholder { color:var(--muted-ink); }
+  .teacher-cabinet .class-search:not(:focus-within) input::placeholder { color:var(--muted-ink); }
+  .teacher-cabinet .class-card-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:8px; }
+  .teacher-cabinet .class-date { min-width:0; }
+  .teacher-cabinet .class-open { grid-column:1/-1; margin:0; min-height:44px; text-align:center; border:1px solid var(--line); border-radius:var(--tas-radius-control); }
+  .teacher-cabinet .class-action button { min-height:44px; }
+  .teacher-cabinet .calendar-toolbar { gap:12px; }
+  .teacher-cabinet .calendar-toolbar > .row { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:8px; align-items:end; }
+  .teacher-cabinet .calendar-toolbar [data-calendar-shift] { padding:0; font-size:22px; }
+  .teacher-cabinet .calendar-date-label { grid-column:1/-1; }
+  .teacher-cabinet .calendar-date-label input { max-width:none; width:100%; }
+  .teacher-cabinet [data-calendar-new] { grid-column:1/-1; width:100%; }
+  .teacher-cabinet .calendar-modes { width:100%; gap:4px; margin-top:12px; }
+  .teacher-cabinet .calendar-modes button { flex:1 1 0; min-width:0; min-height:44px; padding:6px; font-size:13px; overflow-wrap:anywhere; }
+  .teacher-cabinet .calendar-legend { gap:6px 12px; margin:12px 0; }
+  .teacher-cabinet .calendar-hours[data-all-hours="false"] .calendar-hour[data-has-event="false"] { display:none; }
+  .teacher-cabinet .calendar-desktop-label { display:none; }
+  .teacher-cabinet .calendar-mobile-label,.teacher-cabinet .calendar-mobile-only { display:inline; }
+  .teacher-cabinet .calendar-hours > button { width:100%; margin:8px 0; }
+  .teacher-cabinet .calendar-event { padding:10px; }
+  .teacher-cabinet .calendar-event button { width:100%; }
+  .teacher-cabinet .learning-modal { max-height:calc(100dvh - 24px); overflow:auto; overscroll-behavior:contain; }
+  .teacher-cabinet .modal-backdrop { padding:12px; }
+  .teacher-cabinet .modal-close { min-width:44px; min-height:44px; }
+  .teacher-cabinet .calendar-plan-dialog { height:100dvh; max-height:100dvh; }
+  .teacher-cabinet :is(#lessonMaterialSection,#lessonHomeworkSection,[id^="profile"],#lessonCorrectionForm) { scroll-margin-top:76px; }
+  .teacher-cabinet .homework-tabs button { flex:1 1 120px; min-width:0; }
+  .student-cabinet .student-mobile-links { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:12px 0 20px; }
+  .student-mobile-links a { display:grid; place-items:center; min-height:44px; border:1px solid var(--line); border-radius:var(--tas-radius-control); background:var(--surface); color:var(--accent); font-size:12px; font-weight:600; text-decoration:none; text-align:center; overflow-wrap:anywhere; padding:4px; }
+  .student-cabinet :is(#assignments,#studentMaterials,#studentAccount) { scroll-margin-top:12px; }
+  .student-cabinet :is(#loginForm,#representativeForm,[data-assignment],#classInvitationForm,#groupInvitationForm) button { width:100%; }
+  .student-cabinet .student-account-actions button { flex:1 1 120px; }
+  .student-cabinet #submittedWorks > article { padding:12px; margin:8px 0; }
+}
+@media print { .mobile-shortcuts,.student-mobile-links { display:none!important; } }
+
+/* Hidden menu controls never consume a row at desktop widths. */
+@media (min-width:761px) { .teacher-cabinet .calendar-hours > .calendar-mobile-only { display:none; } }
+@media (max-width:760px) {
+  .teacher-cabinet #app > aside:has(#teacherNavToggle[aria-expanded="true"]) { z-index:41; }
+  .teacher-cabinet .mobile-shortcuts { min-height:calc(var(--tas-mobile-nav-height) + env(safe-area-inset-bottom)); }
+  .teacher-cabinet #app > aside[inert] { pointer-events:none; }
+  .teacher-cabinet .calendar-hours[data-all-hours="false"] { min-height:0; }
+}

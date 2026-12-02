@@ -11,6 +11,8 @@ on:
       - 'platform/teacher.html'
       - 'platform/student.html'
       - 'platform/design-motion-browser.mjs'
+      - 'platform/mobile-browser.mjs'
+      - 'platform/native-homework-browser.mjs'
       - '.github/workflows/tas-design-browser.yml'
   workflow_dispatch:
 permissions:
@@ -35,6 +37,7 @@ jobs:
           node --check platform/ui-motion.mjs
           node --check platform/landing.mjs
           node --check platform/design-motion-browser.mjs
+          node --check platform/mobile-browser.mjs
           node --check platform/native-homework-browser.mjs
           python3 -m http.server 8766 --bind 127.0.0.1 > /tmp/tas-design-http.log 2>&1 &
           for attempt in {1..20}; do
@@ -45,6 +48,11 @@ jobs:
       - name: Real browser, synthetic data only — motion and responsive UI
         env:
           TAS_MOTION_ONLY: '1'
+          TAS_DESIGN_ARTIFACTS: ${{ runner.temp }}/tas-design
+        run: node platform/native-homework-browser.mjs
+      - name: Mobile touch workflow — navigation, calendar and forms
+        env:
+          TAS_MOBILE_ONLY: '1'
           TAS_DESIGN_ARTIFACTS: ${{ runner.temp }}/tas-design
         run: node platform/native-homework-browser.mjs
       - uses: actions/upload-artifact@v4

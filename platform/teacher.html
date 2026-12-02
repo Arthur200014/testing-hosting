@@ -361,6 +361,12 @@
         <button type="button" data-view="results" class="nav-extra"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 19 5M9 5h10v10"/></svg></span>Результаты</button>
         <button type="button" data-view="report"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>Отчёт</button>
       </nav>
+      <nav class="mobile-shortcuts" id="mobileShortcuts" aria-label="Быстрые разделы">
+        <button type="button" data-mobile-view="overview" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-.9 5.7-.8 9 1.2 3.3-2 6-2.1 9-1.2v13c-3-.8-5.7-.7-9 1.3-3.3-2-6-2.1-9-1.3zM12 6.7v13.1"/></svg><span>Классы</span></button>
+        <button type="button" data-mobile-view="lessons"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7 3v5M17 3v5M3.5 10h17"/></svg><span>Календарь</span></button>
+        <button type="button" data-mobile-view="homework"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3 3V20H6zM15 3.5v3h3m-9 6.5 2 2 4-4"/></svg><span>Задания</span></button>
+        <button type="button" id="mobileMore" aria-controls="teacherNav" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>Ещё</span></button>
+      </nav>
       <div class="side-foot"><button id="logout" class="secondary small-button" type="button">Выйти</button></div>
     </aside>
     <main id="teacherMain" tabindex="-1" aria-label="Содержимое кабинета">
@@ -497,6 +503,9 @@
         $('app').hidden = true; $('loginScreen').hidden = false;
         $('loginError').textContent = message; $('loginError').hidden = !message;
         $('teacherNavToggle').setAttribute('aria-expanded', 'false');
+        $('mobileMore').setAttribute('aria-expanded','false');
+        $('mobileMore').classList.remove('active');
+        document.querySelectorAll('[data-mobile-view]').forEach(button=>{if(button.dataset.mobileView==='overview') button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
         (message ? $('loginError') : $('loginForm').elements.email).focus();
       }
       async function api(path, { method = 'GET', body, token = state.token } = {}) {
@@ -611,6 +620,11 @@
           if (current) button.setAttribute('aria-current', 'page');
           else button.removeAttribute('aria-current');
         });
+        document.querySelectorAll('[data-mobile-view]').forEach(button=>{
+          if(button.dataset.mobileView===view) button.setAttribute('aria-current','page');
+          else button.removeAttribute('aria-current');
+        });
+        $('mobileMore').classList.toggle('active', !['overview','lessons','homework'].includes(view));
         $('viewTitle').textContent = names[view][0]; $('viewSubtitle').textContent = names[view][1];
         return refresh();
       }
@@ -1916,7 +1930,7 @@
           <p class="calendar-legend"><span>● Сохранённое занятие</span><span>◌ Регулярный слот — без посещаемости</span></p>
           ${!ready ? '<p class="empty" role="status">Данные календаря ещё не загружены. При ошибке нажмите «Обновить».</p>' :
             `${!entries.length ? `<p class="empty" data-calendar-empty>На ${monthMode?'этот месяц':weekMode?'эту неделю':'этот день'} занятий и регулярных слотов нет.</p>` : ''}
-            ${monthMode ? calendarMonthGrid(days) : weekMode ? calendarWeekGrid(days) : `<div class="calendar-hours">${firstHour>0? `<button class="secondary small-button" type="button" data-calendar-all-hours aria-pressed="${Boolean(state.calendarAllHours)}">${state.calendarAllHours?'Скрыть пустые ранние часы':'Показать часы 00:00–'+String(firstHour-1).padStart(2,'0')+':00'}</button>`:''}${dayHours.map(hour=>`<div class="calendar-hour"><time>${String(hour).padStart(2,'0')}:00</time>
+            ${monthMode ? calendarMonthGrid(days) : weekMode ? calendarWeekGrid(days) : `<div class="calendar-hours" data-all-hours="${Boolean(state.calendarAllHours)}"><button class="secondary small-button ${firstHour===0?'calendar-mobile-only':''}" type="button" data-calendar-all-hours aria-pressed="${Boolean(state.calendarAllHours)}"><span class="calendar-desktop-label">${state.calendarAllHours?'Скрыть пустые ранние часы':'Показать часы 00:00–'+String(Math.max(0,firstHour-1)).padStart(2,'0')+':00'}</span><span class="calendar-mobile-label">${state.calendarAllHours?'Только занятия':'Показать все часы'}</span></button>${dayHours.map(hour=>`<div class="calendar-hour" data-has-event="${entries.some(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour)}"><time>${String(hour).padStart(2,'0')}:00</time>
               <div>${entries.filter(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour).map(calendarCard).join('')}</div></div>`).join('')}</div>`}`}
           <p class="muted small">Слоты отражают текущее расписание, а не историю проведённых занятий. При переводе часов несуществующее местное время пропускается; повторяющееся показывается один раз.</p>
         </section>`;
@@ -2591,21 +2605,37 @@
         boardFilters.classId = event.target.value;
         updateBoardCards();
       });
-      const mobileNavToggle = $('teacherNavToggle');
-      mobileNavToggle.addEventListener('click', () => {
-        mobileNavToggle.setAttribute('aria-expanded', String(mobileNavToggle.getAttribute('aria-expanded') !== 'true'));
+      const mobileNavToggle = $('teacherNavToggle'), mobileMore = $('mobileMore');
+      const mobileLayout=matchMedia('(max-width:760px)');
+      let mobileMenuOrigin=mobileNavToggle;
+      function setMobileMenu(open, origin=mobileMenuOrigin) {
+        mobileMenuOrigin=origin;
+        mobileNavToggle.setAttribute('aria-expanded',String(open));
+        mobileMore.setAttribute('aria-expanded',String(open));
+      }
+      function toggleMobileMenu(event) {
+        const opening=mobileNavToggle.getAttribute('aria-expanded')!=='true';
+        setMobileMenu(opening,event.currentTarget);
+        if(opening && event.currentTarget===mobileMore) $('teacherNav').querySelector('[aria-current="page"],button:not(:disabled)')?.focus({preventScroll:true});
+      }
+      mobileNavToggle.addEventListener('click',toggleMobileMenu);
+      mobileMore.addEventListener('click',toggleMobileMenu);
+      mobileLayout.addEventListener('change',()=>setMobileMenu(false,mobileNavToggle));
+      document.addEventListener('pointerdown',event=>{
+        if(mobileLayout.matches && mobileNavToggle.getAttribute('aria-expanded')==='true' && !event.target.closest('#app > aside')) setMobileMenu(false);
+      });
+      $('mobileShortcuts').addEventListener('click',event=>{
+        const shortcut=event.target.closest('[data-mobile-view]');
+        if(shortcut) navigateCabinet(shortcut.dataset.mobileView);
       });
       mobileNavToggle.closest('aside').addEventListener('keydown', event => {
         if (event.key !== 'Escape' || !mobileNavToggle.getClientRects().length ||
             mobileNavToggle.getAttribute('aria-expanded') !== 'true') return;
         event.preventDefault();
-        mobileNavToggle.setAttribute('aria-expanded','false');
-        mobileNavToggle.focus();
+        setMobileMenu(false);
+        mobileMenuOrigin.focus();
       });
-      $('teacherNav').addEventListener('click', event => {
-        const button = event.target.closest('[data-view]');
-        if (!button) return;
-        const view = button.dataset.view;
+      function navigateCabinet(view) {
         if (view === 'students' && state.view === 'students' && state.studentCard) {
           if (!canLeaveStudentEdit()) return;
           state.studentCard = null;
@@ -2616,9 +2646,14 @@
           if (state.view !== view) return;
         }
         if (mobileNavToggle.getClientRects().length) {
-          mobileNavToggle.setAttribute('aria-expanded','false');
-          $('teacherMain').focus();
+          setMobileMenu(false);
+          $('teacherMain').focus({preventScroll:true});
+          window.scrollTo({top:0,behavior:'instant'});
         }
+      }
+      $('teacherNav').addEventListener('click',event=>{
+        const button=event.target.closest('[data-view]');
+        if(button) navigateCabinet(button.dataset.view);
       });
       document.addEventListener('reset',event=>{if(event.target.matches('[data-student-grade]')) {if(event.target.querySelector('button[type="submit"]')?.disabled) event.preventDefault();else delete event.target.dataset.dirty;}});
       $('refresh').addEventListener('click', () => refresh(true));
