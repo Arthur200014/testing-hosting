@@ -78,6 +78,14 @@ jobs:
           node --check platform/teacher-homework.mjs
           node --check platform/teacher-homework-browser.mjs
           node platform/native-homework-browser.mjs
+      - name: Reference analytics and finance
+        env:
+          TAS_FINANCE_ONLY: '1'
+          TAS_DESIGN_ARTIFACTS: ${{ runner.temp }}/tas-design
+        run: |
+          node --check platform/teacher-finance.mjs
+          node --check platform/teacher-finance-browser.mjs
+          node platform/native-homework-browser.mjs
       - name: Real browser, synthetic data only — motion and responsive UI
         env:
           TAS_MOTION_ONLY: '1'

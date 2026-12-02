@@ -1,0 +1,45 @@
+name: TAS finance Impeccable audit
+on:
+  push:
+    paths:
+      - 'platform/teacher.html'
+      - 'platform/teacher-finance.*'
+      - 'platform/teacher-finance-browser.mjs'
+      - '.github/workflows/tas-finance-impeccable.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Load pinned Impeccable skill
+        run: |
+          skill="$(bash .ai/skills/fetch-design-skill.sh impeccable)"
+          test -s "$skill/SKILL.md"
+          echo "TAS_IMPECCABLE=$skill/scripts/impeccable" >> "$GITHUB_ENV"
+          "$skill/scripts/impeccable" context --target platform/teacher.html
+      - run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Render and audit finance states in Chromium
+        env:
+          TAS_FINANCE_ONLY: '1'
+          TAS_DESIGN_ARTIFACTS: ${{ runner.temp }}/finance-audit
+          TAS_UX_ARTIFACTS: ${{ runner.temp }}/finance-audit
+        run: |
+          python3 -m http.server 8766 --bind 127.0.0.1 > /tmp/tas-finance-audit.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do curl --fail --silent http://127.0.0.1:8766/platform/teacher.html >/dev/null && break; sleep 1; done
+          node platform/native-homework-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: finance-impeccable-audit
+          path: ${{ runner.temp }}/finance-audit/
+          if-no-files-found: warn

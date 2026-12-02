@@ -593,7 +593,7 @@
         render();
         const results = await Promise.allSettled(loading);
         if (!state.token || loadId !== state.viewLoadId) return;
-        if(view==='report'&&Array.isArray(state.data.invoices)){await loadFinancePayments(force);if(!state.token||loadId!==state.viewLoadId)return;}
+        if(view==='report'&&Array.isArray(state.data.invoices)&&state.finance.tab!=='pupil'){await loadFinancePayments(force);if(!state.token||loadId!==state.viewLoadId)return;}
         $('refresh').disabled = false;
         const failed = results.find(result => result.status === 'rejected');
         if (failed) showNotice(failed.reason.message, true);
@@ -2391,6 +2391,7 @@
             name:input.name,type:input.type,value:input.value,checked:input.checked
           }))
         }));
+        const financeDateFocus=document.activeElement?.closest('#financeHistoryForm')?document.activeElement.name:'';
         const oldFinance=$('financeDialog');const financeFocus=oldFinance?dialogFields(oldFinance).indexOf(document.activeElement):-1;const financeHistory=document.getElementById('financeHistoryForm');if(financeHistory&&state.view==='report'){state.finance.from=financeHistory.elements.from.value;state.finance.to=financeHistory.elements.to.value;}if(oldFinance)uiMotion.cancel(oldFinance);
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
         const oldWeekScroll=document.querySelector('.calendar-week-scroll');const calendarScroll=oldWeekScroll?{top:oldWeekScroll.scrollTop,left:oldWeekScroll.scrollLeft}:null;
@@ -2440,6 +2441,7 @@
         }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
         if(homeworkOpen){const node=$('hwDrawer');if(node){node.dataset.step=state.hwDraft.step;for(const form of node.querySelectorAll('[data-native-grade]')){const values=state.hwDraft.grades?.[form.dataset.nativeGrade];if(values)for(const [k,v] of Object.entries(values))if(form.elements[k])form.elements[k].value=v;}const same=hwStep===state.hwDraft.step;node.querySelector('.hw-drawer-scroll').scrollTop=same?hwScroll:0;const controls=dialogFields(node);const preferred=(same&&hwFocus>=0?controls[hwFocus]:null)||node.querySelector('#hwRecipientSearch,[data-hw-field="title"], [data-hw-close]:not(:disabled)')||controls[0];preferred?.focus({preventScroll:true});if(!oldHw)uiMotion.enter(node,'drawer');}}
+        if(financeDateFocus&&!financeOpen&&state.view==='report')$('financeHistoryForm')?.elements[financeDateFocus]?.focus({preventScroll:true});
         if(financeOpen){const node=$('financeDialog');if(node){const controls=dialogFields(node);(controls[financeFocus]||controls[0])?.focus({preventScroll:true});if(!oldFinance)uiMotion.enter(node,'drawer');}}
         if (state.view === 'students') studentRows();
         if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
@@ -2464,6 +2466,7 @@
       function setBusy(form, value) { form.querySelector('button[type="submit"]').disabled = value; }
       async function enterSession(session, restoring = false) {
         clearWorkspaceChoice();
+        state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;
         const workspace = session.workspace;
         invalidate();
         state.token = session.accessToken; state.expiresAt = session.expiresAt; state.workspace = workspace;
@@ -3031,7 +3034,7 @@
         if (classBoard) { lessonBoard.openClass(classBoard.dataset.openClassBoard, classBoard.dataset.classKind, state.view === 'boards' ? 'Назад к доскам' : 'Назад к классу'); return; }
 
         if (event.target.closest('[data-retry-section]')) { await refresh(true); return; }
-        const financeTab=event.target.closest('[data-finance-tab]');if(financeTab){state.finance.tab=financeTab.dataset.financeTab;render();focusCabinetReturn('[data-finance-tab="'+state.finance.tab+'"]');return;}
+        const financeTab=event.target.closest('[data-finance-tab]');if(financeTab){state.finance.tab=financeTab.dataset.financeTab;render();focusCabinetReturn('[data-finance-tab="'+state.finance.tab+'"]');if(state.finance.tab!=='pupil'&&!state.financeLoading&&(state.data.invoices||[]).some(x=>Number(x.paid)>0&&!Array.isArray(state.data[invoicePaymentsKey(x.id)])))await loadFinancePayments();return;}
         const financePeriod=event.target.closest('[data-finance-period]');if(financePeriod){state.finance.period=financePeriod.dataset.financePeriod;render();focusCabinetReturn('[data-finance-period="'+state.finance.period+'"]');return;}
         const financeShift=event.target.closest('[data-finance-shift],[data-finance-week],[data-finance-year]');if(financeShift){const s=state.finance;if(financeShift.dataset.financeShift){s.date=shiftFinanceDate(s.date,s.period,Number(financeShift.dataset.financeShift));}else if(financeShift.dataset.financeWeek){s.weekDate=shiftFinanceDate(s.weekDate,'week',Number(financeShift.dataset.financeWeek));}else{s.chartYear=String(Math.max(1900,Math.min(2200,Number(s.chartYear)+Number(financeShift.dataset.financeYear))));}const attr=[...financeShift.attributes].find(a=>a.name.startsWith('data-finance-'));render();focusCabinetReturn('['+attr.name+'="'+attr.value+'"]');return;}
         if(event.target.closest('[data-finance-retry]')){await loadFinancePayments(true);return;}
