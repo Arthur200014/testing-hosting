@@ -111,3 +111,20 @@ export function previewClassPeriod(startDate, endDate, item, lessons, rules) {
     calendarEntries(day,[],active,[item]).filter(row=>calendarDay(row.start)===day)
       .map(row=>({...row,isScheduled:saved.some(l=>Date.parse(l.lessonAt)===row.start)})));
 }
+
+// The reference calendar always displays six full weeks without changing existing month projection semantics.
+export function referenceMonthDays(day){const days=calendarMonthDays(day);if(!days.length)return days;return Array.from({length:42},(_,i)=>shiftCalendarDay(days[0],i));}
+// Place actual durations on the time axis, clipping overnight occurrences to the visible day.
+// Independent overlapping entries occupy lanes and keep separate actions.
+export function calendarWeekLayout(day,entries,zone=calendarZone){
+  const start=localSlotInstant(day,0,zone),end=localSlotInstant(shiftCalendarDay(day,1),0,zone);if(start===null||end===null)return [];
+  const minutes=at=>{const [h,m]=calendarTime(at,zone).split(':').map(Number);return h*60+m;};
+  const laneEnds=[];const rows=[];
+  for(const entry of [...entries].sort((a,b)=>a.visibleStart-b.visibleStart||a.end-b.end)){
+    const from=Math.max(start,entry.start),to=Math.min(end,entry.end);if(to<=from)continue;
+    const first=from===start?0:minutes(from),last=to===end?1440:minutes(to);const duration=Math.max(15,last-first);
+    let lane=laneEnds.findIndex(t=>t<=from);if(lane<0)lane=laneEnds.length;laneEnds[lane]=to;
+    rows.push({...entry,hour:Math.floor(first/60),offset:first%60/60*100,hours:duration/60,lane});
+  }
+  return rows.map(row=>({...row,lanes:Math.max(1,laneEnds.length)}));
+}
