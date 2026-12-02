@@ -620,9 +620,9 @@
       };
       const initials = value => String(value || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
       const avatarColor = value => {
-        const palette = ['#ef5a3c', '#4054b7', '#f2c640', '#43a899', '#8a67d5'];
-        const hash = [...String(value)].reduce((total, char) => total + char.charCodeAt(0), 0);
-        return palette[hash % palette.length];
+        const colors=['#245848','#315779','#674e82','#78542b','#3d6557'];
+        let hash=0; for(const c of String(value || '')) hash=(hash*31+c.charCodeAt(0))>>>0;
+        return colors[hash % colors.length];
       };
       const participantLesson = (membershipId, futureOnly = false) => (state.data.lessons || [])
         .filter(x => (!futureOnly || new Date(x.lessonAt) >= new Date())

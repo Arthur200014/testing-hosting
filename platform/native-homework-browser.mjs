@@ -340,7 +340,8 @@ try {
     await teacher.locator('#notice').waitFor({state:'hidden'});
     for(const width of [320,375,390,768,1440]) {
       await teacher.setViewportSize({width,height:844});
-      const m=await teacher.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
+      const m=await teacher.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,offenders:[...document.querySelectorAll('#content *')].filter(el=>el.getClientRects().length && el.getBoundingClientRect().right>innerWidth+1 && !el.closest('.table-wrap,.calendar-week-scroll,.calendar-month-scroll')).slice(0,12).map(el=>({tag:el.tagName,cls:el.className,id:el.id,right:Math.round(el.getBoundingClientRect().right)}))}));
+      if(m.scroll>m.width+1 && auditOut){await mkdir(auditOut,{recursive:true});await teacher.screenshot({path:auditOut+'/'+label+'-'+width+'-overflow.png',fullPage:true});}
       assert.ok(m.scroll<=m.width+1,label+' horizontal overflow at '+width+': '+JSON.stringify(m));
       if(width===390) {
         if(auditOut) {await mkdir(auditOut,{recursive:true});await teacher.screenshot({path:auditOut+'/'+label+'-390.png',fullPage:true});}

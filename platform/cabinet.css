@@ -331,3 +331,16 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
   .teacher-cabinet .calendar-plan-actions { gap:8px; }
   .teacher-cabinet .calendar-plan-actions > button { flex-basis:100px; min-width:0; }
 }
+
+/* Findings from the rendered Impeccable scan and 320 px library regression. */
+.teacher-cabinet [data-library] .class-tabs {
+  display:flex; flex-wrap:wrap; width:100%; min-width:0; max-width:100%; border-radius:12px;
+}
+.teacher-cabinet [data-library] .class-tabs button { white-space:normal; overflow-wrap:anywhere; flex:1 1 auto; }
+.teacher-cabinet [data-library] :is(section, aside, details, .library-layout, .library-tools, .form-row, nav) { min-width:0; max-width:100%; }
+.teacher-cabinet [data-library] :is(input, select, progress) { min-width:0; max-width:100%; }
+.teacher-cabinet [data-library] .form-row { grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+.teacher-cabinet :is(.access-chip,.pill.warn) { color:#704712; background:#fff2df; }
+.teacher-cabinet :is(.class-action span,.today-lesson small) { color:var(--muted-ink); }
+.teacher-cabinet :is(.class-avatar,.class-stats-avatar,.group-roster-avatar) { color:#fff; }
+.teacher-cabinet .top h1 { font-size:clamp(1.25rem,2vw,1.5rem); }
