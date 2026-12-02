@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'platform/teacher.html'
+      - 'platform/tas-workspace.css'
+      - 'platform/teacher-result-journal.mjs'
       - 'platform/cabinet.css'
       - 'platform/landing.css'
       - 'platform/index.html'

@@ -3,6 +3,11 @@ on:
   push:
     paths:
       - 'platform/teacher.html'
+      - 'platform/tas-workspace.css'
+      - 'platform/teacher-result-journal.mjs'
+      - 'platform/student.html'
+      - 'platform/teacher-library.mjs'
+      - 'platform/board-catalog-ui.mjs'
       - 'platform/teacher-home.css'
       - 'platform/teacher-navigation-browser.mjs'
       - '.github/workflows/tas-navigation-impeccable.yml'
