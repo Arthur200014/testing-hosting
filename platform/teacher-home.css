@@ -140,3 +140,6 @@ body.teacher-cabinet {--canvas:#fff;--surface:#fff;--rail:#f4f4f4;--ink:#222;--m
 body.teacher-cabinet #teacherMain {background:#fff}
 @media (min-width:761px){body.teacher-cabinet #teacherMain>.top {margin-bottom:calc(22 * var(--home-u))}}
 @media (max-width:760px){body.teacher-cabinet #teacherMain>.top {background:#fff;border-color:#e6e6e6}.teacher-cabinet .mobile-shortcuts button[aria-current="page"]{color:#7957d5;background:#f4f6f7;border-color:#8366dc}}
+
+/* Preserve the toolbar on long class forms and calendar pages without changing the reference Home/roster geometry. */
+@media (min-width:761px){body.teacher-cabinet:not([data-tas-view="home"]):not([data-tas-view="students"]) #teacherMain>.top{position:sticky;top:0;z-index:10;background:#fff}}
