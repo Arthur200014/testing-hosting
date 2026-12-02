@@ -43,6 +43,7 @@ export function teacherResourcePath(key) {
 }
 
 export const teacherNeeds = {
+  home: ['students','lessons','invoices'],
   profile: ['profile'], workspaceAccess: ['profile','workspaceAccess'],
   invoices: ['students','invoices'],
   boards: ['classes', 'groups'],

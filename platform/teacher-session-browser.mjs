@@ -71,6 +71,7 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
     'teacher/schedule-rules': [],
     'teacher/students': fixtures[workspace].students,
     'teacher/lessons': [],
+    'teacher/tuition-invoices': [],
     'teacher/homework/assignments': [],
     'teacher/homework/native/assignments': [],
     'teacher/subscriptions': [],
@@ -177,6 +178,7 @@ try {
   await page.locator('#loginScreen:not([hidden])').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.name), 'email');
   await login('south');
+  await page.locator('[data-view="overview"]').click();
   await page.locator('[data-open-class]').first().waitFor();
   assert.equal(await page.locator('[data-open-class]').count(), 2);
   await page.waitForTimeout(500); // previous North lesson response has now arrived

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { verifyDesignMotion } from './design-motion-browser.mjs';
 import { verifyMobile } from './mobile-browser.mjs';
+import { verifyTeacherHome } from './teacher-home-browser.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -40,6 +41,8 @@ const lessons = [{
   participants: [{ membershipId: memberId, studentId, programId, attendanceStatus: 'Present',
     durationMinutes: 60, taskNumbers: null, topicComment: 'Synthetic lesson' }]
 }];
+if(process.env.TAS_HOME_ONLY==='1') lessons.push({id:'55555555-5555-4555-8555-555555555555',title:'Тест TAS — Алгебра',lessonAt:new Date().toISOString(),participants:[{membershipId:memberId,durationMinutes:60,attendanceStatus:'Unknown'}]});
+const homeInvoices=process.env.TAS_HOME_ONLY==='1'?[{id:'66666666-6666-4666-8666-666666666666',membershipId:memberId,studentName:'Тест TAS — Анна',description:'Синтетический счёт',amount:1000,paid:0,dueOn:'2020-01-01'}]:[];
 let correctedCount = 0;
 let submissionCount = 0, gradingCount = 0, failSubmissionRefresh = false;
 const teacherReads = [];
@@ -156,7 +159,7 @@ async function mockApi(page) {
         'teacher/homework/native/assignments': assignments,
         'teacher/subscriptions': [],
         'teacher/profile': {workspace:'synthetic',role:'owner',displayName:'Тестовый преподаватель',email:'teacher@example.invalid'},
-        'teacher/tuition-invoices': [],
+        'teacher/tuition-invoices': homeInvoices,
         'teacher/recordings': [],
         'teacher/library-folders': [],
         'teacher/materials': [],
@@ -191,7 +194,9 @@ try {
   await teacher.locator('#loginForm button[type="submit"]').click();
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
-  if(process.env.TAS_MOBILE_ONLY==='1') {
+  if(process.env.TAS_HOME_ONLY==='1') {
+    await verifyTeacherHome({teacher});
+  } else if(process.env.TAS_MOBILE_ONLY==='1') {
     await verifyMobile({teacher,student,browser,base});
   } else if(process.env.TAS_MOTION_ONLY==='1') {
     await verifyDesignMotion({teacher,student,browser,base});

@@ -293,6 +293,7 @@
   <link rel="stylesheet" href="./meleto-fidelity.css">
   <link rel="stylesheet" href="./design-tokens.css">
   <link rel="stylesheet" href="./cabinet.css">
+  <link rel="stylesheet" href="./teacher-home.css">
 </head>
 <body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
@@ -348,19 +349,29 @@
   <div id="app" class="shell" hidden>
     <a class="skip-content" href="#teacherMain">Перейти к содержанию</a>
     <aside>
-      <div class="brand"><span class="brand-mark">T</span><span>Teacher AI Student<small>ОБРАЗОВАНИЕ</small></span></div>
+      <div class="brand"><span class="brand-mark">T</span><span>TAS</span><button type="button" id="collapseRail" aria-label="Свернуть меню" aria-expanded="true" aria-controls="teacherNav">«</button></div>
       <button id="teacherNavToggle" class="secondary small-button" type="button" aria-expanded="false" aria-controls="teacherNav">Разделы</button>
       <nav id="teacherNav" class="nav" aria-label="Разделы кабинета">
-        <button type="button" data-view="overview" class="active" aria-current="page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-.9 5.7-.8 9 1.2 3.3-2 6-2.1 9-1.2v13c-3-.8-5.7-.7-9 1.3-3.3-2-6-2.1-9-1.3z"/><path d="M12 6.7v13.1"/></svg></span>Мои классы</button>
-        <button type="button" data-view="homework"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3 3V20H6z"/><path d="M15 3.5v3h3"/><path d="m9 13 2 2 4-4"/></svg></span>Задания</button>
-        <button type="button" data-view="lessons"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7 3v5M17 3v5M3.5 10h17"/></svg></span>Календарь</button>
-        <button type="button" data-coming="Доски" disabled title="Доски пока недоступны"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="13" rx="2"/><path d="M9 20.5h6M12 17.5v3"/></svg></span>Доски</button>
+        <button type="button" data-view="home" class="active" aria-current="page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7M5.5 9v11h13V9M10 20v-6h4v6"/></svg></span>Главная</button>
+        <button type="button" data-view="students"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 18c0-3.1 3.1-5 7-5s7 1.9 7 5c0 3-14 3-14 0Z"/></svg></span>Ученики</button>
+        <button type="button" data-view="lessons"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7 3v5M17 3v5M3.5 10h17"/></svg></span>Расписание</button>
+        <button type="button" data-view="homework"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 10-5 10 5-10 5zM6 11.5v5c3 2 9 2 12 0v-5M21 10v6"/></svg></span>ДЗ</button>
+        <button type="button" data-view="report"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="3" width="4" height="18" rx="1"/><rect x="17" y="8" width="4" height="13" rx="1"/></svg></span><span>Аналитика<br>и финансы</span></button>
+        <button type="button" disabled title="Функция пока недоступна в TAS"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0v5l2 3H4l2-3ZM10 21h4"/></svg></span><span>Уведомления</span></button>
+        <button type="button" data-view="invoices" aria-label="Пэй — счета и оплата"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M17 14h2"/></svg></span>Пэй</button>
+        <span class="home-rail-caption">TAS Social</span>
+        <button type="button" disabled title="Функция пока недоступна в TAS"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M6 20v-2a6 6 0 0 1 12 0v2"/></svg></span><span>Социальная<br>страница</span></button>
+        <span class="home-rail-caption">Активировать бота</span>
+        <div class="home-bot-links"><button type="button" disabled title="Telegram пока недоступен" aria-label="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="white" stroke="none" d="m3 11 18-7-4 17-6-5-3 3v-6l9-6-12 5Z"/></svg></button><button type="button" disabled title="VK пока недоступен" aria-label="VK">ᴠκ</button></div>
+        <span class="home-rail-caption">Другое</span>
+        <button type="button" disabled title="Функция пока недоступна в TAS"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-5a8 8 0 1 1 4 4Z"/><path d="M9 10a3 3 0 1 1 5 2l-2 2m0 3h.01"/></svg></span><span>Чат поддержки</span></button>
+        <span class="home-rail-caption">Разделы TAS</span>
+        <button type="button" data-view="overview"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-.9 5.7-.8 9 1.2 3.3-2 6-2.1 9-1.2v13c-3-.8-5.7-.7-9 1.3-3.3-2-6-2.1-9-1.3z"/><path d="M12 6.7v13.1"/></svg></span>Мои классы</button>
         <button type="button" data-view="library"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v11H3z"/></svg></span>Библиотека</button>
-        <button type="button" data-view="students"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 10-5 10 5-10 5z"/><path d="M6 12.5v4c4 3 8 3 12 0v-4M21 9v7"/></svg></span>Ученики</button>
-        <button type="button" data-view="invoices"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M17 14h2"/></svg></span>Оплата</button>
         <button type="button" data-view="results" class="nav-extra"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 19 5M9 5h10v10"/></svg></span>Результаты</button>
-        <button type="button" data-view="report"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>Отчёт</button>
+        <button type="button" data-coming="Доски" disabled title="Доски пока недоступны"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="13" rx="2"/><path d="M9 20.5h6M12 17.5v3"/></svg></span>Доски</button>
       </nav>
+      <div class="home-chat-shortcut"><button type="button" disabled title="Чаты пока недоступны"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-5a8 8 0 1 1 4 4Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg></span>Чаты</button></div>
       <nav class="mobile-shortcuts" id="mobileShortcuts" aria-label="Быстрые разделы">
         <button type="button" data-mobile-view="overview" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-.9 5.7-.8 9 1.2 3.3-2 6-2.1 9-1.2v13c-3-.8-5.7-.7-9 1.3-3.3-2-6-2.1-9-1.3zM12 6.7v13.1"/></svg><span>Классы</span></button>
         <button type="button" data-mobile-view="lessons"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7 3v5M17 3v5M3.5 10h17"/></svg><span>Календарь</span></button>
@@ -372,6 +383,7 @@
     <main id="teacherMain" tabindex="-1" aria-label="Содержимое кабинета">
       <div class="top">
         <div class="top-heading"><p class="eyebrow">Teacher AI Student</p><h1 id="viewTitle">Мои классы</h1><p id="viewSubtitle" class="subtitle"></p></div>
+        <button type="button" class="home-header-bot" disabled title="Функция пока недоступна в TAS">Активировать бота <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0v5l2 3H4l2-3ZM10 21h4"/></svg></button><span class="home-header-heart" aria-hidden="true">♥</span>
         <button id="refresh" class="secondary" type="button" title="Обновить данные">Обновить</button>
         <button type="button" id="openTeacherProfile" class="teacher-chip" aria-label="Открыть профиль"><span class="teacher-avatar" aria-hidden="true">T</span><span><strong id="workspaceName"></strong><small id="teacherRoleLabel">Преподаватель</small></span></button>
       </div>
@@ -420,6 +432,7 @@
     import {pupilAllowedSources} from './pupil-history.mjs';
     import {studentProfileKeys, studentProfileSnapshot, studentMemberships, studentClassRelations, studentLessonRows, studentLessonTarget, resolveStudentOrigin, beginStudentCard, studentEditAction, studentHomeworkKey, renderStudentCard} from './student-card.mjs';
     import { buildTeacherReport, collectTeacherHomework } from './teacher-report.mjs';
+    import { renderTeacherHome } from './teacher-home.mjs';
     import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey } from './teacher-data.mjs';
     import { performTeacherMutation } from './teacher-mutation.mjs';
     import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod } from './teacher-calendar.mjs';
@@ -439,7 +452,7 @@
       'use strict';
       const API = 'https://arthur200014-testing-hosting-8c4e.twc1.net';
       const browserSession = createBrowserSession(API, 'teacher');
-      const state = { token: '', expiresAt: '', workspace: '', view: 'overview', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: new Date().toISOString().slice(0, 7), classStatsType: 'all', classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', periodPreview: null };
+      const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: new Date().toISOString().slice(0, 7), classStatsType: 'all', classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', periodPreview: null };
       const lessonBoard = createLessonBoard(API, () => state.token);
       const boardFilters = { search:'', classId:'' };
       if (lessonBoard.enabled) {
@@ -463,7 +476,7 @@
       const invoicePaymentsKey = id => 'invoicePayments:' + id;
       const moscowToday = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Moscow',
         year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
-      const names = { workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Отчёт ученика', 'Последние восемь занятий и результаты за этот период'] };
+      const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Отчёт ученика', 'Последние восемь занятий и результаты за этот период'] };
       const needs = teacherNeeds;
       const list = (items, empty, item) => items.length ? `<div class="list">${items.map(item).join('')}</div>` : `<div class="empty">${safe(empty)}</div>`;
       const studentName = id => state.data.students?.find(x => x.membershipId === id)?.studentName || 'Ученик';
@@ -499,6 +512,8 @@
         state.selectedLesson=null; state.lessonFilter='all';
         state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = new Date().toISOString().slice(0,7); state.classStatsExpanded = ''; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.periodPreview=null;
         document.body.classList.remove('calendar-plan-open');
+        $('app').classList.remove('home-rail-collapsed');
+        $('collapseRail').setAttribute('aria-expanded','true'); $('collapseRail').setAttribute('aria-label','Свернуть меню'); $('collapseRail').textContent='«';
         $('content').replaceChildren();
         $('app').hidden = true; $('loginScreen').hidden = false;
         $('loginError').textContent = message; $('loginError').hidden = !message;
@@ -611,6 +626,8 @@
         if(view!=='students') state.studentCard=null;
         if (view !== 'workspaceAccess') teacherInvitation = null;
         state.view = view;
+        document.body.dataset.tasView=view;
+        syncHomeChrome();
         if (view !== 'lessons') state.lessonPlan = null;
         if (view !== 'overview') state.scheduleEdit = null;
         if (view !== 'overview') { state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; }
@@ -2314,7 +2331,7 @@
             return;
           }
         }
-        $('content').innerHTML = ({ overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        $('content').innerHTML = ({ home:()=>renderTeacherHome(state.data,studentName), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
 
         for(const draft of drafts) {
           const form=document.getElementById(draft.id);
@@ -2367,7 +2384,7 @@
         restoringCabinet = restoring;
         const generation = state.generation;
         const view = position && Object.hasOwn(names, position.view) &&
-          (position.view !== 'boards' || lessonBoard.enabled) ? position.view : 'overview';
+          (position.view !== 'boards' || lessonBoard.enabled) ? position.view : 'home';
         if (view === 'lessons') {
           if (['day','week','month'].includes(position.calendarMode)) state.calendarMode = position.calendarMode;
           if (typeof position.calendarDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(position.calendarDate) &&
@@ -2656,6 +2673,25 @@
         if(button) navigateCabinet(button.dataset.view);
       });
       document.addEventListener('reset',event=>{if(event.target.matches('[data-student-grade]')) {if(event.target.querySelector('button[type="submit"]')?.disabled) event.preventDefault();else delete event.target.dataset.dirty;}});
+      for(const button of $('teacherNav').querySelectorAll('button[data-view],button[data-coming]')) if(!button.hasAttribute('aria-label')) button.setAttribute('aria-label',button.textContent.trim());
+      function syncHomeChrome(){
+        const desktopHome=state.view==='home'&&matchMedia('(min-width:761px)').matches;
+        const nav=$('teacherNav'), footer=$('logout').closest('.side-foot'), refreshButton=$('refresh'), top=$('teacherMain').querySelector('.top');
+        if(desktopHome){
+          if(refreshButton.parentNode!==nav) nav.append(refreshButton);
+          if(footer.parentNode!==nav) nav.append(footer);
+        } else {
+          if(refreshButton.parentNode!==top) top.insertBefore(refreshButton,$('openTeacherProfile'));
+          if(footer.parentNode!==nav.closest('aside')) nav.closest('aside').append(footer);
+        }
+      }
+      matchMedia('(min-width:761px)').addEventListener('change',syncHomeChrome);
+      $('collapseRail').addEventListener('click',()=>{
+        const collapsed=$('app').classList.toggle('home-rail-collapsed');
+        $('collapseRail').setAttribute('aria-expanded',String(!collapsed));
+        $('collapseRail').setAttribute('aria-label',collapsed?'Развернуть меню':'Свернуть меню');
+        $('collapseRail').textContent=collapsed?'»':'«';
+      });
       $('refresh').addEventListener('click', () => refresh(true));
       $('openTeacherProfile').addEventListener('click', () => setView('profile'));
       $('content').addEventListener('input', event => {
@@ -2830,6 +2866,24 @@
         }
       });
       $('content').addEventListener('click', async event => {
+        const homeTarget=event.target.closest('[data-home-action]');
+        if(homeTarget && state.view==='home') {
+          const action=homeTarget.dataset.homeAction, lessonId=homeTarget.dataset.homeLesson, generation=state.generation;
+          if(['calendar','add-lesson','lesson'].includes(action)) {
+            state.calendarDate=calendarDay();state.calendarMode='day';
+            await setView('lessons');
+            if(state.generation!==generation||state.view!=='lessons') return;
+            if(action==='add-lesson') document.querySelector('[data-calendar-new]')?.click();
+            if(action==='lesson') document.querySelector('.calendar-day [data-edit-lesson="'+CSS.escape(lessonId)+'"]')?.click();
+          } else if(action==='students') await setView('students');
+          else if(action==='invoices'||action==='overdue') {
+            ledger=blankLedger();
+            if(action==='overdue') ledger.status='overdue';
+            await setView('invoices');
+          }
+          if(action!=='lesson') window.scrollTo({top:0,behavior:'instant'});
+          return;
+        }
         if (event.target.closest('[data-calendar-all-hours]')) {
           state.calendarAllHours = !state.calendarAllHours; render();
           document.querySelector('[data-calendar-all-hours]')?.focus(); return;
