@@ -221,10 +221,10 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
 .teacher-cabinet #content .item { flex-wrap: wrap; }
 .teacher-cabinet #content .row > label { max-width: 100%; }
 .teacher-cabinet #content .grid.two {
-  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 300px), calc((100% - 16px) / 2)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 300px), calc((100% - var(--tas-grid-gap,16px)) / 2)), 1fr));
 }
 .teacher-cabinet #content .grid.four {
-  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 170px), calc((100% - 48px) / 4)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 170px), calc((100% - 3 * var(--tas-grid-gap,16px)) / 4)), 1fr));
 }
 .teacher-cabinet #content .form-row {
   grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 175px), calc((100% - 13px) / 2)), 1fr));
@@ -417,4 +417,11 @@ body:is(.teacher-cabinet,.student-cabinet) { font-family: var(--tas-font); line-
   .teacher-cabinet #content > :is(.grid,.stack) { gap:var(--tas-space-4); }
   .teacher-cabinet .class-list { gap:var(--tas-space-4); }
   .teacher-cabinet .nav button { font-size:14px; line-height:20px; }
+}
+
+/* Grid column count and gap are coupled: 24px spacing must not drop a column. */
+.teacher-cabinet #content .grid { --tas-grid-gap:var(--tas-space-4); gap:var(--tas-grid-gap); }
+.teacher-cabinet #content > .grid { --tas-grid-gap:var(--tas-space-5); gap:var(--tas-grid-gap); }
+@media (max-width:760px) {
+  .teacher-cabinet #content > .grid { --tas-grid-gap:var(--tas-space-4); }
 }

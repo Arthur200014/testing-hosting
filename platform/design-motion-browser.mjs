@@ -100,10 +100,15 @@ export async function verifyDesignMotion({teacher, student, browser, base}) {
   await measure(teacher,'calendar');
   for(const [view,selector] of [['overview','.classes-layout'],['students','#studentRows'],['homework','[data-homework-queue]'],['library','#libraryResults'],['invoices','#invoiceRows'],['results','#resultStudent'],['report','#reportStudent']]){
     await nav(view,selector); await measure(teacher,view);
+    if(view==='report'){
+      assert.equal(await teacher.locator('#content > .grid.four').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),4,'desktop report retains four metrics');
+      assert.equal(await teacher.locator('#content > .grid.two').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'desktop report retains two columns');
+    }
   }
   await teacher.locator('#openTeacherProfile').click();
   await teacher.locator('#teacherProfileForm').waitFor();
   await measure(teacher,'profile');
+  assert.equal(await teacher.locator('#content > .grid.two').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'desktop profile retains two columns');
   await student.goto(base+'/platform/student.html');
   await student.locator('#loginForm').waitFor();
   await measure(student,'student-entry');
