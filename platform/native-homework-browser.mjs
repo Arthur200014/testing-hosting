@@ -246,6 +246,32 @@ try {
   await teacher.locator('#content').getByText('Сдано с опозданием').waitFor({ state: 'attached' });
   assert.match(await teacher.locator('#content').textContent(), /Без оценки/);
   assert.equal(assignments[0].scorePercent, null);
+  // UX audit: measure the real page, including a long Russian pupil name,
+  // with synthetic API data only. Do not mask overflow using overflow-x:hidden.
+  const originalName = students[0].studentName;
+  students[0].studentName = 'Александрова-Воронцова Елизавета Константиновна';
+  await teacher.locator('#refresh').click();
+  await teacher.locator('[data-homework-queue]').getByText(/Александрова-Воронцова/).waitFor();
+  const teacherSize = teacher.viewportSize(), studentSize = student.viewportSize();
+  for (const width of [320,375,390,768,1440]) {
+    await teacher.setViewportSize({width,height:900});
+    await student.setViewportSize({width,height:900});
+    for (const [label,page] of [['teacher review queue',teacher],['student assignments',student]]) {
+      const metrics = await page.evaluate(() => ({
+        scroll:document.documentElement.scrollWidth,
+        viewport:document.documentElement.clientWidth
+      }));
+      assert.ok(metrics.scroll <= metrics.viewport + 1, label + ' horizontal overflow at ' + width + ': ' + JSON.stringify(metrics));
+    }
+    await teacher.locator('#homeworkStatusFilter').focus();
+    assert.equal(await teacher.evaluate(()=>document.activeElement.id),'homeworkStatusFilter');
+    assert.ok(await teacher.locator('[data-homework-section="queue"]').isVisible());
+  }
+  await teacher.setViewportSize(teacherSize);
+  await student.setViewportSize(studentSize);
+  students[0].studentName = originalName;
+  await teacher.locator('#refresh').click();
+  await teacher.locator('[data-homework-queue]').getByText(/Renamed Student/).waitFor();
   await teacher.locator('[data-native-grade] input[name="scorePercent"]').fill('85');
   await setTextArea(teacher.locator('[data-native-grade] textarea[name="feedback"]'), 'Well explained');
   const readsBeforeGrade = readTotal();
