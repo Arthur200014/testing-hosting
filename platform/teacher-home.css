@@ -143,3 +143,29 @@ body.teacher-cabinet #teacherMain {background:#fff}
 
 /* Preserve the toolbar on long class forms and calendar pages without changing the reference Home/roster geometry. */
 @media (min-width:761px){body.teacher-cabinet:not([data-tas-view="home"]):not([data-tas-view="students"]) #teacherMain>.top{position:sticky;top:0;z-index:10;background:#fff}}
+
+/* Unified primary rail: operational routes first, secondary unavailable services last. */
+body.teacher-cabinet #teacherNav > button[data-nav-primary]{min-height:44px;transition:background-color 120ms cubic-bezier(.23,1,.32,1),color 120ms cubic-bezier(.23,1,.32,1),scale 120ms cubic-bezier(.23,1,.32,1);touch-action:manipulation}
+body.teacher-cabinet #teacherNav > button[data-nav-primary]:not(:disabled):active:not(:focus-visible){scale:.98}
+body.teacher-cabinet #teacherNav > button:focus-visible,body.teacher-cabinet #collapseRail:focus-visible{outline:2px solid #7957d5;outline-offset:-3px}
+body.teacher-cabinet #teacherNav > button:disabled{color:#666;cursor:not-allowed;opacity:1}
+body.teacher-cabinet #teacherNav > button:disabled .nav-icon{color:#666}
+body.teacher-cabinet #teacherNav .nav-icon svg{stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:761px){
+body.teacher-cabinet #teacherNav{scroll-padding-top:calc(52 * var(--home-u));overscroll-behavior:contain}
+body.teacher-cabinet #teacherNav > button[data-nav-primary]{min-height:max(44px,calc(48 * var(--home-u)));font-size:max(13px,calc(14 * var(--home-u)));gap:calc(19 * var(--home-u));padding-left:calc(25 * var(--home-u))}
+body.teacher-cabinet #teacherNav > button[data-nav-group-start]{margin-top:calc(7 * var(--home-u))}
+body.teacher-cabinet #teacherNav > .nav-secondary-caption{border-top:1px solid #dedede;margin:calc(10 * var(--home-u)) 0 0 calc(12 * var(--home-u));padding-left:0}
+body.teacher-cabinet #collapseRail{min-width:44px;min-height:44px;border-radius:12px;line-height:1}
+body.teacher-cabinet #app.home-rail-collapsed #teacherNav > button[data-nav-primary]{font-size:0;gap:0;padding:10px;justify-content:center}
+}
+@media(max-width:760px){
+body.teacher-cabinet #teacherNav{transform-origin:top left}
+body.teacher-cabinet #teacherNav > button[data-nav-primary]{justify-content:flex-start;text-align:left;gap:8px;line-height:1.3;padding:9px 10px;font:500 13px/1.3 Montserrat,system-ui,sans-serif}
+body.teacher-cabinet #teacherNav > button[data-nav-primary].active{font-weight:700;background:white;border-color:#8366dc}
+body.teacher-cabinet #teacherNav > button[data-nav-primary] .nav-icon{flex:none;width:20px;height:20px}
+body.teacher-cabinet #teacherNav > button[data-nav-primary] .nav-icon svg{width:100%;height:100%}
+body.teacher-cabinet #teacherNav > button[data-nav-primary] span{min-width:0}
+}
+@media(prefers-reduced-motion:reduce){body.teacher-cabinet #teacherNav > button[data-nav-primary]{transition:none!important;scale:none!important}}
+:root[data-tas-input=keyboard] body.teacher-cabinet #teacherNav > button[data-nav-primary]{transition:none!important;scale:none!important}

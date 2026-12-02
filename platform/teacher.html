@@ -356,24 +356,24 @@
       <div class="brand"><span class="brand-mark">T</span><span>TAS</span><button type="button" id="collapseRail" aria-label="Свернуть меню" aria-expanded="true" aria-controls="teacherNav">«</button></div>
       <button id="teacherNavToggle" class="secondary small-button" type="button" aria-expanded="false" aria-controls="teacherNav">Разделы</button>
       <nav id="teacherNav" class="nav" aria-label="Разделы кабинета">
-        <button type="button" data-view="home" class="active" aria-current="page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7M5.5 9v11h13V9M10 20v-6h4v6"/></svg></span>Главная</button>
-        <button type="button" data-view="students"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 18c0-3.1 3.1-5 7-5s7 1.9 7 5c0 3-14 3-14 0Z"/></svg></span>Ученики</button>
-        <button type="button" data-view="lessons"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7 3v5M17 3v5M3.5 10h17"/></svg></span>Расписание</button>
-        <button type="button" data-view="homework"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 10-5 10 5-10 5zM6 11.5v5c3 2 9 2 12 0v-5M21 10v6"/></svg></span>ДЗ</button>
-        <button type="button" data-view="report"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="3" width="4" height="18" rx="1"/><rect x="17" y="8" width="4" height="13" rx="1"/></svg></span><span>Аналитика<br>и финансы</span></button>
+        <button type="button" data-nav-primary data-view="home" class="active" aria-current="page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7M5.5 9v11h13V9M10 20v-6h4v6"/></svg></span>Главная</button>
+        <button type="button" data-nav-primary data-view="students"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 18c0-3.1 3.1-5 7-5s7 1.9 7 5c0 3-14 3-14 0Z"/></svg></span>Ученики</button>
+        <button type="button" data-nav-primary data-view="overview"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-.9 5.7-.8 9 1.2 3.3-2 6-2.1 9-1.2v13c-3-.8-5.7-.7-9 1.3-3.3-2-6-2.1-9-1.3z"/><path d="M12 6.7v13.1"/></svg></span>Мои классы</button>
+        <button type="button" data-nav-primary data-view="lessons"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7 3v5M17 3v5M3.5 10h17"/></svg></span>Расписание</button>
+        <button type="button" data-nav-primary data-nav-group-start data-coming="Доски" disabled title="Доски пока недоступны"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="13" rx="2"/><path d="M9 20.5h6M12 17.5v3"/></svg></span>Доски</button>
+        <button type="button" data-nav-primary data-view="homework"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 10-5 10 5-10 5zM6 11.5v5c3 2 9 2 12 0v-5M21 10v6"/></svg></span>ДЗ</button>
+        <button type="button" data-nav-primary data-view="library"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v11H3z"/></svg></span>Библиотека</button>
+        <button type="button" data-nav-primary data-view="results"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h11l3 3V20H5zM15 3.5V8h4M8 13l2.5 2.5L16 10"/></svg></span>Результаты</button>
+        <button type="button" data-nav-primary data-nav-group-start data-view="report"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="3" width="4" height="18" rx="1"/><rect x="17" y="8" width="4" height="13" rx="1"/></svg></span><span>Аналитика<br>и финансы</span></button>
+        <button type="button" data-nav-primary data-view="invoices" aria-label="Пэй — счета и оплата"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M17 14h2"/></svg></span>Пэй</button>
+        <span class="home-rail-caption nav-secondary-caption">Дополнительно</span>
         <button type="button" disabled title="Функция пока недоступна в TAS"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0v5l2 3H4l2-3ZM10 21h4"/></svg></span><span>Уведомления</span></button>
-        <button type="button" data-view="invoices" aria-label="Пэй — счета и оплата"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M17 14h2"/></svg></span>Пэй</button>
         <span class="home-rail-caption">TAS Social</span>
         <button type="button" disabled title="Функция пока недоступна в TAS"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M6 20v-2a6 6 0 0 1 12 0v2"/></svg></span><span>Социальная<br>страница</span></button>
         <span class="home-rail-caption">Активировать бота</span>
         <div class="home-bot-links"><button type="button" disabled title="Telegram пока недоступен" aria-label="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="white" stroke="none" d="m3 11 18-7-4 17-6-5-3 3v-6l9-6-12 5Z"/></svg></button><button type="button" disabled title="VK пока недоступен" aria-label="VK">ᴠκ</button></div>
         <span class="home-rail-caption">Другое</span>
         <button type="button" disabled title="Функция пока недоступна в TAS"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-5a8 8 0 1 1 4 4Z"/><path d="M9 10a3 3 0 1 1 5 2l-2 2m0 3h.01"/></svg></span><span>Чат поддержки</span></button>
-        <span class="home-rail-caption">Разделы TAS</span>
-        <button type="button" data-view="overview"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-.9 5.7-.8 9 1.2 3.3-2 6-2.1 9-1.2v13c-3-.8-5.7-.7-9 1.3-3.3-2-6-2.1-9-1.3z"/><path d="M12 6.7v13.1"/></svg></span>Мои классы</button>
-        <button type="button" data-view="library"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v11H3z"/></svg></span>Библиотека</button>
-        <button type="button" data-view="results" class="nav-extra"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 19 5M9 5h10v10"/></svg></span>Результаты</button>
-        <button type="button" data-coming="Доски" disabled title="Доски пока недоступны"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="13" rx="2"/><path d="M9 20.5h6M12 17.5v3"/></svg></span>Доски</button>
       </nav>
       <div class="home-chat-shortcut"><button type="button" disabled title="Чаты пока недоступны"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-5a8 8 0 1 1 4 4Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg></span>Чаты</button></div>
       <nav class="mobile-shortcuts" id="mobileShortcuts" aria-label="Быстрые разделы">
@@ -526,7 +526,7 @@
         $('loginError').textContent = message; $('loginError').hidden = !message;
         $('teacherNavToggle').setAttribute('aria-expanded', 'false');
         $('mobileMore').setAttribute('aria-expanded','false');
-        $('mobileMore').classList.remove('active');
+        $('mobileMore').classList.remove('active');$('mobileMore').setAttribute('aria-label','Ещё разделы');
         document.querySelectorAll('[data-mobile-view]').forEach(button=>{if(button.dataset.mobileView==='overview') button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
         (message ? $('loginError') : $('loginForm').elements.email).focus();
       }
@@ -654,6 +654,8 @@
           else button.removeAttribute('aria-current');
         });
         $('mobileMore').classList.toggle('active', !['overview','lessons','homework'].includes(view));
+        $('mobileMore').setAttribute('aria-label', ['overview','lessons','homework'].includes(view)?'Ещё разделы':'Ещё разделы — сейчас '+names[view][0]);
+        const activeNav=$('teacherNav').querySelector('[aria-current="page"]');if(activeNav&&matchMedia('(min-width:761px)').matches){const rail=$('teacherNav'),r=activeNav.getBoundingClientRect(),p=rail.getBoundingClientRect(),home=rail.querySelector('[data-view="home"]').getBoundingClientRect();if(r.top<Math.max(p.top,home.bottom)&&activeNav.dataset.view!=='home')rail.scrollTop-=Math.max(p.top,home.bottom)-r.top;else if(r.bottom>p.bottom)rail.scrollTop+=r.bottom-p.bottom;}
         $('viewTitle').textContent = names[view][0]; $('viewSubtitle').textContent = names[view][1];
         return refresh();
       }
@@ -2726,14 +2728,17 @@
       const mobileLayout=matchMedia('(max-width:760px)');
       let mobileMenuOrigin=mobileNavToggle;
       function setMobileMenu(open, origin=mobileMenuOrigin) {
+        const wasOpen=mobileNavToggle.getAttribute('aria-expanded')==='true';
+        uiMotion.cancel($('teacherNav'));
         mobileMenuOrigin=origin;
         mobileNavToggle.setAttribute('aria-expanded',String(open));
         mobileMore.setAttribute('aria-expanded',String(open));
+        if(open&&!wasOpen&&mobileLayout.matches)uiMotion.enter($('teacherNav'),'dialog');
       }
       function toggleMobileMenu(event) {
         const opening=mobileNavToggle.getAttribute('aria-expanded')!=='true';
         setMobileMenu(opening,event.currentTarget);
-        if(opening && event.currentTarget===mobileMore) $('teacherNav').querySelector('[aria-current="page"],button:not(:disabled)')?.focus({preventScroll:true});
+        if(opening) {const nav=$('teacherNav'),target=nav.querySelector('[aria-current="page"]:not(:disabled)')||nav.querySelector('button[data-nav-primary]:not(:disabled)');target?.focus({preventScroll:true});if(target)target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});}
       }
       mobileNavToggle.addEventListener('click',toggleMobileMenu);
       mobileMore.addEventListener('click',toggleMobileMenu);
@@ -2777,7 +2782,7 @@
         if(button) navigateCabinet(button.dataset.view);
       });
       document.addEventListener('reset',event=>{if(event.target.matches('[data-student-grade]')) {if(event.target.querySelector('button[type="submit"]')?.disabled) event.preventDefault();else delete event.target.dataset.dirty;}});
-      for(const button of $('teacherNav').querySelectorAll('button[data-view],button[data-coming]')) if(!button.hasAttribute('aria-label')) button.setAttribute('aria-label',button.textContent.trim());
+      for(const button of $('teacherNav').querySelectorAll('button[data-nav-primary]')) {if(!button.hasAttribute('aria-label')) button.setAttribute('aria-label',button.textContent.trim());if(!button.hasAttribute('title'))button.title=button.getAttribute('aria-label');}
       function syncHomeChrome(){
         const desktopHome=matchMedia('(min-width:761px)').matches;
         const nav=$('teacherNav'), footer=$('logout').closest('.side-foot'), refreshButton=$('refresh'), top=$('teacherMain').querySelector('.top');
