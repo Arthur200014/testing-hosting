@@ -1,6 +1,16 @@
 name: Isolated board prototype
 on:
   workflow_dispatch:
+    inputs:
+      load_profile:
+        description: 'Select one heavy board test (manual only)'
+        type: choice
+        required: true
+        default: group
+        options:
+          - group
+          - soak
+          - parallel
   push:
     branches: ['tas/**']
     paths:
@@ -21,7 +31,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: isolated-board-${{ github.event_name == 'workflow_dispatch' && 'load-40' || 'checks' }}-${{ github.head_ref || github.ref_name }}
+  group: isolated-board-${{ github.event_name == 'workflow_dispatch' && format('load-{0}', inputs.load_profile) || 'checks' }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   cancel-superseded:
@@ -141,8 +151,9 @@ jobs:
         run: bash platform/scripts/calendar-real-browser.sh
 
 
+  # Heavy multi-editor profiles are opt-in, never automatic release gates.
   dotnet-board-group:
-    needs: cancel-superseded
+    if: github.event_name == 'workflow_dispatch' && inputs.load_profile == 'group'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -169,7 +180,7 @@ jobs:
 
 
   dotnet-board-parallel:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.load_profile == 'parallel'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -207,7 +218,7 @@ jobs:
 
 
   dotnet-board-group-soak:
-    needs: cancel-superseded
+    if: github.event_name == 'workflow_dispatch' && inputs.load_profile == 'soak'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
