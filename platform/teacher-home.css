@@ -122,3 +122,10 @@
   body:is([data-tas-view="home"],[data-tas-view="students"]) .home-rail-collapsed #teacherNav>#refresh {font-size:11px;padding:4px;overflow-wrap:anywhere}
   body:is([data-tas-view="home"],[data-tas-view="students"]) .home-rail-collapsed .side-foot {padding:4px}
 }
+
+/* Keep the existing Home action reachable when the rail is scrolled. */
+@media (min-width:761px) {
+  .teacher-cabinet #teacherNav > button[data-view="home"] {position:sticky;top:0;z-index:3;flex:none;}
+  body:is([data-tas-view="home"],[data-tas-view="students"]) #teacherNav > button[data-view="home"]:not(.active):not(:hover) {background:#f4f4f4;}
+  body:is([data-tas-view="home"],[data-tas-view="students"]) #teacherNav > button[data-view="home"].active {background:#fff;border-color:#8366dc;}
+}
