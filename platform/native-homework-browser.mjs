@@ -313,7 +313,7 @@ try {
   await teacher.locator('[data-homework-panel="queue"]').click();
   await teacher.locator('[data-hw-card]').first().locator('[data-hw-open]').last().click();
   await teacher.locator('#hwDrawer').getByText('My explanation').waitFor({state:'attached'});
-  await teacher.locator('#content').getByText('Сдано с опозданием').waitFor({ state: 'attached' });
+  await teacher.locator('#hwDrawer').getByText('Сдано с опозданием').waitFor({ state: 'attached' });
   assert.ok(await teacher.locator('#hwDrawer [data-native-grade]').isVisible());
   await teacher.keyboard.press('Escape');
   assert.equal(assignments[0].scorePercent, null);
