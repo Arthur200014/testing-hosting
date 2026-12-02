@@ -1927,10 +1927,11 @@
       function homework() {
         const d = state.data;
         const all = d.nativeAssignments || [];
-        const review = all.filter(x => x.submittedAt && x.scorePercent == null);
-        const filters = {review, waiting: all.filter(x => !x.submittedAt), graded: all.filter(x => x.scorePercent != null), all: [...review, ...all.filter(x => !review.includes(x))]};
+        const needsReview = x => Boolean(x.submittedAt) && x.scorePercent == null;
+        const review = all.filter(needsReview);
+        const filters = {review, waiting: all.filter(x => !x.submittedAt), graded: all.filter(x => x.scorePercent != null), all: [...review, ...all.filter(x => !needsReview(x))]};
         const filter = state.homeworkFilter || 'review';
-        const assignments = filter === 'review' ? review : filters[filter];
+        const assignments = filters[filter] || review;
         const panel = state.homeworkPanel || 'queue';
         const tabs = [['queue', `На проверку (${review.length})`], ['create', 'Создать / назначить'], ['catalog', 'Каталог'], ['history', 'История']];
         return `<div class="stack"><nav class="homework-tabs" aria-label="Разделы заданий">${tabs.map(([id,label]) => `<button type="button" class="secondary" data-homework-panel="${id}" aria-pressed="${panel === id}">${safe(label)}</button>`).join('')}</nav>
@@ -1958,6 +1959,7 @@
           <div class="form-row"><label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label><label><span>Номер задания</span><input name="taskNumber" type="number" min="1" max="1000" required></label></div>
           <label><span>Название</span><input name="name" maxlength="200" required></label><label><span>Ссылка на готовую работу (HTTPS)</span><input name="url" type="url" pattern="https://.*" maxlength="2048" placeholder="https://…" required></label>
           <button class="primary" type="submit" ${d.programs?.length ? '' : 'disabled'}>Добавить в каталог</button></form></div>
+<div class="card stack"><div class="section-head"><h2>Каталог ДЗ</h2><span class="muted small">${d.catalog?.length || 0}</span></div>${list((d.catalog || []).slice(0, 80), 'Работ пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(programName(x.programId))} · задание ${safe(x.taskNumber)}</small></div>${/^https?:\/\//i.test(x.url) ? `<a class="link" href="${safe(x.url)}" target="_blank" rel="noopener noreferrer">Открыть</a>` : '<span class="muted small">Нет ссылки</span>'}</div>`)}</div>
           </section><section class="homework-panel grid two" data-homework-section="history" ${panel === 'history' ? '' : 'hidden'} aria-label="История заданий">
 <div class="card stack"><div class="section-head"><h2>Недавние назначения</h2><span class="muted small">${d.assignments?.length || 0}</span></div>${list((d.assignments || []).slice(0, 80), 'Назначений пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(studentName(x.membershipId))} · до ${safe(date(x.deadlineAt))}</small></div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.submittedAt ? 'Сдано' : 'Ожидается'}</span></div>`)}</div>
 <div class="card stack" style="grid-column:1 / -1"><div class="section-head"><h2>Сдачи домашних работ</h2><span class="muted small">${d.submissions?.length || 0}</span></div>${list((d.submissions || []).slice(0, 80), 'Сдач пока нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))}</strong><small>${safe(date(x.completedAt))}${x.isLate ? ' · после срока' : ''}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div>
