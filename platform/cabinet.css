@@ -309,3 +309,15 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
 .student-cabinet .student-account-actions .secondary:not(:disabled):hover { background: var(--selected); }
 .student-cabinet .student-deadline { background: var(--selected); color: var(--ink); padding: 12px; border-radius: 10px; }
 .student-cabinet details.card > summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-weight: 600; color: var(--accent); }
+
+/* Keep mobile context and work actions legible without obscuring the current form. */
+.teacher-cabinet .class-detail-banner .muted { color: var(--ink); }
+.teacher-cabinet .class-card-title small { white-space: normal; }
+.teacher-cabinet .calendar-plan-fields :is(label, section, details, .lesson-member-choices) { min-width: 0; overflow-wrap: anywhere; }
+.teacher-cabinet .calendar-plan-fields :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.teacher-cabinet .calendar-plan-fields .lesson-member-choices label { min-width: 0; }
+.teacher-cabinet .calendar-plan-fields .lesson-member-choices label > span { min-width: 0; overflow-wrap: anywhere; }
+.teacher-cabinet .class-detail-banner-body h2 { overflow-wrap: anywhere; }
+.teacher-cabinet #lessonCorrectionForm { scroll-margin-top: 144px; }
+.teacher-cabinet :is(.class-detail-tabs, .class-tabs) > button { min-height: 44px; }
+.teacher-cabinet .check-list label:has(input:disabled) { color: var(--muted-ink); }

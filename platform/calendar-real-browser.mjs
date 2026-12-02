@@ -1567,7 +1567,7 @@ try {
     const accessPath='teacher/workspace-access';
     const teacher={workspace:south.workspace,email:'calendar-coteacher@example.invalid'};
     await page.locator('#openTeacherProfile').click();
-    await page.getByRole('button',{name:'Управление доступом'}).click();
+    await page.getByRole('button',{name:'Доступ команды',exact:true}).click();
     const inviteForm=page.locator('#teacherInviteForm');
     await inviteForm.locator('[name="email"]').fill(teacher.email);
     await inviteForm.getByRole('button',{name:'Создать код'}).click();
@@ -1599,7 +1599,7 @@ try {
     assert.equal(invitedSession.workspaceRole,'teacher');
     await invitedPage.locator('#openTeacherProfile').click();
     await invitedPage.getByText('Преподаватель · '+south.workspace,{exact:true}).waitFor();
-    assert.equal(await invitedPage.getByRole('button',{name:'Управление доступом'}).count(),0);
+    assert.equal(await invitedPage.getByRole('button',{name:'Доступ команды',exact:true}).count(),0);
     await call(accessPath,invitedSession.accessToken,undefined,403);
     assert.equal((await call('teacher/students',invitedSession.accessToken)).length,1);
     await call(acceptPath,null,{...teacher,code,password},404);

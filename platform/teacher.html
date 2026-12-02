@@ -1624,7 +1624,7 @@
       function studentRows(query = state.studentSearch || '') {
         if(!$('studentRows')) return;
         const filtered = (state.data.students || []).filter(x => x.studentName.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru')));
-        $('studentRows').innerHTML = list(filtered, 'Ученики не найдены.', x => `<div class="item"><div><button type="button" class="class-text-link" data-open-student="${safe(x.membershipId)}">${safe(x.studentName)}</button><small>${safe(x.programName)}${x.grade ? ' · ' + safe(x.grade) + ' класс' : ''}${x.groupId ? ' · ' + safe(x.groupId) : ''}</small></div><div class="row"><button class="secondary small-button" data-report="${safe(x.membershipId)}" type="button">Отчёт</button><button class="secondary small-button" data-edit-student="${safe(x.membershipId)}" type="button">Изменить</button><details class="student-row-menu"><summary class="secondary small-button" aria-label="Действия: ${safe(x.studentName)}">Ещё</summary><button class="danger small-button" data-archive="${safe(x.membershipId)}" type="button">В архив</button></details></div></div>`);
+        $('studentRows').innerHTML = list(filtered, 'Ученики не найдены.', x => `<div class="item"><div><button type="button" class="class-text-link" data-open-student="${safe(x.membershipId)}">${safe(x.studentName)}</button><small>${safe(x.programName)}${x.grade ? ' · ' + safe(x.grade) + ' класс' : ''}${x.groupId ? ' · ' + safe(x.groupId) : ''}</small></div><div class="row"><button class="secondary small-button" data-report="${safe(x.membershipId)}" type="button">Отчёт</button><button class="secondary small-button" data-edit-student="${safe(x.membershipId)}" type="button">Изменить</button></div></div>`);
       }
       function participantList() {
         const selected = studentChoices();
@@ -2027,7 +2027,6 @@
           </section></div>
           <div class="stack"><section class="card stack"><h2>Роль и пространство</h2>
             <p>${safe(teacherRoleLabel(account.role))} · ${safe(account.workspace)}</p>
-            ${account.role === 'owner' ? '<button type="button" class="secondary" data-class-section="workspaceAccess">Доступ команды</button>' : ''}
             <a href="./student.html">Вход в кабинет ученика</a>
           </section>
           <section class="card stack"><h2>Подписка платформы</h2>
@@ -3526,7 +3525,7 @@
           const student = state.data.students.find(x => x.membershipId === archive.dataset.archive);
           if (!student || !confirm(`Перенести «${student.studentName}» в архив? История сохранится, код перестанет работать.`)) return;
           archive.disabled = true;
-          try { await api('teacher/students/' + encodeURIComponent(student.membershipId) + '/archive', { method: 'POST' }); invalidate(['students']); await refresh(); }
+          try { await api('teacher/students/' + encodeURIComponent(student.membershipId) + '/archive', { method: 'POST' }); if(state.studentCard?.membershipId===student.membershipId) state.studentCard=null; invalidate(['students']); await refresh(); focusCabinetReturn('#studentSearch'); }
           catch (error) { showNotice(error.message, true); archive.disabled = false; }
         }
       });
