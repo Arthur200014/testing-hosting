@@ -296,6 +296,7 @@
   <link rel="stylesheet" href="./teacher-home.css">
   <link rel="stylesheet" href="./teacher-students.css">
   <link rel="stylesheet" href="./teacher-calendar.css">
+  <link rel="stylesheet" href="./teacher-homework.css">
 </head>
 <body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
@@ -440,6 +441,7 @@
     import { performTeacherMutation } from './teacher-mutation.mjs';
     import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays } from './teacher-calendar.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
+    import { homeworkCards, renderHomeworkQueue, renderHomeworkDrawer, homeworkAudienceOptions, renderHomeworkRecipients, newHomeworkDraft, homeworkPrompt } from './teacher-homework.mjs';
     import { groupHomeworkKey, contextHomeworkKey } from './teacher-data.mjs';
     import { individualClassNativeHomework, taskMatchesClass, renderGroupHomework, renderContextHomework, homeworkAudience, updateGroupAssignmentChoices } from './class-native-homework.mjs';
     import { renderClassMaterials } from './class-materials-ui.mjs';
@@ -511,10 +513,10 @@
         $('classRepresentativesDialog').close();
         Object.assign(boardFilters, { search:'', classId:'' });
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
-        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
+        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
         state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = new Date().toISOString().slice(0,7); state.classStatsExpanded = ''; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.periodPreview=null;
-        document.body.classList.remove('calendar-plan-open','roster-drawer-open');
+        document.body.classList.remove('calendar-plan-open','roster-drawer-open','hw-drawer-open');
         $('app').classList.remove('home-rail-collapsed');
         $('collapseRail').setAttribute('aria-expanded','true'); $('collapseRail').setAttribute('aria-label','Свернуть меню'); $('collapseRail').textContent='«';
         $('content').replaceChildren();
@@ -601,6 +603,7 @@
           body => api('teacher/' + path, { method: 'POST', body }));
       }
       function setView(view) {
+        if(state.view==='homework'&&view!=='homework'&&state.hwDraft&&!closeHomeworkDrawer())return Promise.resolve();
         if(state.view==='students'&&view!=='students'&&(state.newStudentOpen||state.inviteCode)&&!closeNewStudent()) return Promise.resolve();
         if (state.view !== view && document.querySelector('#teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"]') &&
             !confirm('Отменить несохранённые изменения?')) return Promise.resolve();
@@ -1996,20 +1999,14 @@
         return `<form class="stack" data-native-grade="${safe(x.id)}" style="margin-top:12px"><div class="form-row"><label><span>Оценка, %</span><input name="scorePercent" type="number" min="0" max="100" required></label><label><span>Комментарий</span><textarea name="feedback" maxlength="2000" placeholder="Что получилось и что исправить"></textarea></label></div><button class="primary small-button" type="submit">Оценить ответ</button><button class="secondary small-button" type="reset">Отмена</button></form>`;
       }
       function homework() {
-        const d = state.data;
-        const all = d.nativeAssignments || [];
-        const needsReview = x => Boolean(x.submittedAt) && x.scorePercent == null;
-        const review = all.filter(needsReview);
-        const filters = {review, waiting: all.filter(x => !x.submittedAt), graded: all.filter(x => x.scorePercent != null), all: [...review, ...all.filter(x => !needsReview(x))]};
-        const filter = state.homeworkFilter || 'review';
-        const assignments = filters[filter] || review;
-        const panel = state.homeworkPanel || 'queue';
-        const tabs = [['queue', `На проверку (${review.length})`], ['create', 'Создать / назначить'], ['catalog', 'Каталог'], ['history', 'История']];
-        return `<div class="stack"><nav class="homework-tabs" aria-label="Разделы заданий">${tabs.map(([id,label]) => `<button type="button" class="secondary" data-homework-panel="${id}" aria-pressed="${panel === id}">${safe(label)}</button>`).join('')}</nav>
-          <section class="homework-panel stack" data-homework-section="queue" ${panel === 'queue' ? '' : 'hidden'} aria-label="Очередь проверки">
-            <label>Статус задания<select id="homeworkStatusFilter"><option value="review" ${filter === 'review' ? 'selected' : ''}>На проверку</option><option value="waiting" ${filter === 'waiting' ? 'selected' : ''}>Ожидается</option><option value="graded" ${filter === 'graded' ? 'selected' : ''}>Проверено</option><option value="all" ${filter === 'all' ? 'selected' : ''}>Все задания</option></select></label>
-            <div class="card stack" data-homework-queue><div class="section-head"><h2>Встроенные ДЗ и ответы</h2><span class="muted small">${assignments.length}</span></div>${list(assignments, 'Нет назначений с выбранным статусом.', x => `<div class="item"><div><strong>${safe(x.title)} · ${safe(studentName(x.membershipId))}</strong><small>До ${safe(date(x.deadlineAt))} · ${safe(nativeHomeworkDeadlineStatus(x).label)}${x.submittedAt ? ' · сдано ' + safe(date(x.submittedAt)) : ''}</small>${x.answer ? `<p style="white-space:pre-wrap;margin-top:9px">${safe(x.answer)}</p>` : ''}${nativeGradeControls(x)}</div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.scorePercent == null ? x.submittedAt ? 'Без оценки' : 'Ожидается' : safe(x.scorePercent) + '%'}</span></div>`)}</div>
-          </section><section class="homework-panel grid two" data-homework-section="create" ${panel === 'create' ? '' : 'hidden'} aria-label="Создание и назначение заданий">
+        const d=state.data,panel=state.homeworkPanel||'queue',cards=homeworkCards(d),current=cards.filter(x=>x.status!=='graded').length;
+        const tabs=[['queue','Текущие'],['checked','Проверенные'],['catalog','Шаблоны']];
+        const legacyPanel=panel==='catalog'?'catalog':panel==='history'?'history':panel==='create'?'create':'';
+        const templates=`<section class="hw-templates" ${panel==='catalog'?'':'hidden'}><h2>Шаблоны заданий</h2><div class="hw-grid">${(d.nativeTasks||[]).map(t=>`<article class="hw-card item"><header><strong>${safe(t.title)}</strong></header><p class="hw-card-title">${safe(t.prompt.slice(0,160))}</p><button class="hw-button hw-outline" type="button" data-hw-use-template="${safe(t.id)}">Назначить</button></article>`).join('')||'<p class="hw-empty">Шаблонов пока нет.</p>'}</div></section>`;
+        return `<div class="reference-homework" ${state.hwDraft?'inert aria-hidden="true"':''}><header class="hw-toolbar"><h1>Домашние задания <span class="hw-count">${panel==='checked'?cards.length-current:panel==='catalog'?(d.nativeTasks||[]).length:current}</span></h1><nav class="homework-tabs" aria-label="Разделы заданий">${tabs.map(([id,label])=>`<button type="button" data-homework-panel="${id}" aria-pressed="${panel===id}">${label}</button>`).join('')}</nav><button type="button" class="hw-button hw-solid" data-hw-add>Добавить ДЗ</button></header>
+          <div data-homework-section="queue" ${['queue','checked'].includes(panel)?'':'hidden'}>${renderHomeworkQueue(d,panel)}</div>${templates}
+          <details class="hw-aux" ${legacyPanel?'open':''}><summary>Дополнительные действия и история</summary><div class="row"><button type="button" class="secondary" data-homework-panel="create">Создать шаблон / назначить</button><button type="button" class="secondary" data-homework-panel="catalog">Внешний каталог</button><button type="button" class="secondary" data-homework-panel="history">История сдач</button></div>
+          <section class="homework-panel grid two" data-homework-section="create" ${panel === 'create' ? '' : 'hidden'} aria-label="Создание и назначение заданий">
 <div class="card stack"><h2>Создать ДЗ на платформе</h2><form id="nativeTaskForm" class="stack">
           <label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label>
           <label><span>Название</span><input name="title" maxlength="200" required></label>
@@ -2034,7 +2031,57 @@
           </section><section class="homework-panel grid two" data-homework-section="history" ${panel === 'history' ? '' : 'hidden'} aria-label="История заданий">
 <div class="card stack"><div class="section-head"><h2>Недавние назначения</h2><span class="muted small">${d.assignments?.length || 0}</span></div>${list((d.assignments || []).slice(0, 80), 'Назначений пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(studentName(x.membershipId))} · до ${safe(date(x.deadlineAt))}</small></div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.submittedAt ? 'Сдано' : 'Ожидается'}</span></div>`)}</div>
 <div class="card stack" style="grid-column:1 / -1"><div class="section-head"><h2>Сдачи домашних работ</h2><span class="muted small">${d.submissions?.length || 0}</span></div>${list((d.submissions || []).slice(0, 80), 'Сдач пока нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))}</strong><small>${safe(date(x.completedAt))}${x.isLate ? ' · после срока' : ''}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div>
-          </section><p class="muted small">Страница ученика: <a class="link" href="./student.html" target="_blank" rel="noopener noreferrer">открыть кабинет ДЗ</a>. Ученик входит по своему коду и видит только свои задания.</p></div>`;
+          </section>
+          </details><p class="hw-aux">Кабинет ученика: <a class="link" href="./student.html" target="_blank" rel="noopener noreferrer">открыть</a>. Статус «В работе» используется только при наличии данных о начале работы или частичной сдаче.</p></div>${renderHomeworkDrawer(d,state.hwDraft,nativeGradeControls)}`;
+      }
+      function closeHomeworkDrawer(force=false){
+        const draft=state.hwDraft;if(!draft)return true;
+        if(draft.busy)return false;
+        if(!force&&(draft.dirty||draft.createdTaskId)&&!confirm(draft.createdTaskId?'Шаблон уже сохранён. Закрыть без назначения?':'Отменить несохранённое домашнее задание?'))return false;
+        const target=draft.returnTo||'[data-hw-add]';uiMotion.cancel($('hwDrawer'));state.hwDraft=null;render();focusCabinetReturn(target);return true;
+      }
+      function openHomeworkDrawer(draft){state.hwDraft=draft;render();}
+      function updateHomeworkDraft(target){
+        const draft=state.hwDraft;if(!draft||draft.busy||draft.retryLocked)return;
+        if(target.matches('[data-hw-search]')){draft.query=target.value;$('hwRecipients').innerHTML=renderHomeworkRecipients(state.data,draft);return;}
+        if(target.dataset.hwField){draft[target.dataset.hwField]=target.value;draft.dirty=true;}
+        if(target.dataset.hwPrompt!==undefined){draft.tasks[Number(target.dataset.hwPrompt)].prompt=target.value;draft.dirty=true;}
+        if(target.dataset.hwLink){const [i,j]=target.dataset.hwLink.split(':').map(Number);draft.tasks[i].links[j]=target.value;draft.dirty=true;}
+      }
+      async function sendHomeworkDraft(){
+        const draft=state.hwDraft;if(!draft||draft.busy||draft.step!=='compose')return;
+        const generation=state.generation;
+        const alive=()=>state.generation===generation&&state.hwDraft===draft;
+        try{
+          const recipient=homeworkAudienceOptions(state.data,draft.kind).find(x=>x.id===draft.recipientId);
+          if(!recipient||recipient.disabled)throw Error('Получатель больше недоступен.');
+          if(![24,48,72].includes(Number(draft.deadlineHours)))throw Error('Выберите срок сдачи.');
+          const deadlineHours=Number(draft.deadlineHours),membershipIds=recipient.memberIds;
+          if(draft.mode==='new'&&!draft.createdTaskId){
+            const title=draft.title.trim(),prompt=homeworkPrompt(draft);
+            if(!title||draft.tasks.some(t=>!t.prompt.trim())||!prompt||prompt.length>10000)throw Error('Заполните название и условия заданий (до 10 000 символов).');
+          }
+          if(draft.mode==='template'&&!(state.data.nativeTasks||[]).some(t=>t.id===draft.taskId&&t.programId===recipient.programId))throw Error('Выберите подходящий шаблон.');
+          if(draft.mode==='catalog'&&!(state.data.catalog||[]).some(t=>t.id===draft.catalogItemId&&t.programId===recipient.programId&&t.isActive))throw Error('Выберите работу из каталога.');
+          draft.busy=true;draft.error='';render();
+          if(draft.mode==='catalog'){
+            draft.assignedAt ||= new Date().toISOString();
+            await mutation('hwAssign:'+draft.id,'homework/assignments',()=>({catalogItemId:draft.catalogItemId,assignedAt:draft.assignedAt,deadlineHours,membershipIds}));
+          }else{
+            if(draft.mode==='new'&&!draft.createdTaskId){
+              const task=await mutation('hwTask:'+draft.id,'homework/native/tasks',()=>({programId:recipient.programId,title:draft.title.trim(),prompt:homeworkPrompt(draft)}));
+              if(!alive())return;
+              if(!task?.id)throw Error('Сервер не вернул идентификатор шаблона.');
+              draft.createdTaskId=task.id;
+            }
+            if(!alive())return;
+            await mutation('hwAssign:'+draft.id,draft.kind==='group'?'homework/native/context-assignments':'homework/native/assignments',()=>({taskId:draft.createdTaskId||draft.taskId,membershipIds,deadlineHours,...(draft.kind==='group'?{groupClassId:recipient.id}:{})}));
+          }
+          if(!alive())return;
+          state.hwDraft=null;state.homeworkPanel='queue';invalidate(['nativeTasks','nativeAssignments','assignments']);
+          invalidate([...new Set([...Object.keys(state.data),...Object.keys(state.inflight)])].filter(key=>/^((group|class|lesson)Homework:|studentHomework:|studentHistory:)/.test(key)));
+          await refresh();if(state.generation===generation&&state.view==='homework'){showNotice('ДЗ отправлено.');focusCabinetReturn('[data-hw-add]');}
+        }catch(error){if(!alive())return;draft.busy=false;draft.retryLocked=Boolean(error.retrySameRequest||draft.createdTaskId);draft.error=error.retrySameRequest?'Не удалось подтвердить отправку. Повторите с прежними данными — дубликат не создастся.':error.message;render();$('hwError')?.scrollIntoView({block:'nearest'});}
       }
       const teacherRoleLabel = role => ({owner:'Владелец пространства',teacher:'Преподаватель'})[role] || role;
       function profileSettings() {
@@ -2332,6 +2379,7 @@
             name:input.name,type:input.type,value:input.value,checked:input.checked
           }))
         }));
+        const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
         const oldWeekScroll=document.querySelector('.calendar-week-scroll');const calendarScroll=oldWeekScroll?{top:oldWeekScroll.scrollTop,left:oldWeekScroll.scrollLeft}:null;
         const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
         const rosterDetails=$('newStudentDialog')?.querySelector('.roster-training-details')?.open;
@@ -2343,10 +2391,12 @@
         const planning = state.view==='lessons' && !!state.lessonPlan?.fromCalendar;
         const choosing = state.view==='overview' && state.learningModal;
         const creatingStudent=state.view==='students'&&!state.studentCard&&Boolean(state.newStudentOpen||state.inviteCode);
+        const homeworkOpen=state.view==='homework'&&Boolean(state.hwDraft);
+        document.body.classList.toggle('hw-drawer-open',homeworkOpen);
         document.body.classList.toggle('roster-drawer-open',creatingStudent);
         document.body.classList.toggle('calendar-plan-open', planning);
         for (const node of document.querySelectorAll('#app > aside, #app > .skip-content, #teacherMain > .top'))
-          node.inert = planning || choosing || creatingStudent;
+          node.inert = planning || choosing || creatingStudent || homeworkOpen;
         if (state.view !== 'overview') {
           const missing = needs[state.view].filter(key => !Object.hasOwn(state.data, key));
           if (missing.length) {
@@ -2375,6 +2425,7 @@
           if(form.matches('[data-context-assign]')) updateGroupAssignmentChoices(form,state.data);
         }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
+        if(homeworkOpen){const node=$('hwDrawer');if(node){node.dataset.step=state.hwDraft.step;const same=hwStep===state.hwDraft.step;node.querySelector('.hw-drawer-scroll').scrollTop=same?hwScroll:0;const controls=dialogFields(node);const preferred=same&&hwFocus>=0?controls[hwFocus]:node.querySelector('#hwRecipientSearch,[data-hw-field="title"],[data-hw-close]');preferred?.focus({preventScroll:true});if(!oldHw)uiMotion.enter(node,'drawer');}}
         if (state.view === 'students') studentRows();
         if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
         if (choosing) document.querySelector('#content > .classes-layout')?.setAttribute('inert', '');
@@ -2731,6 +2782,7 @@
       $('openTeacherProfile').addEventListener('click', () => setView('profile'));
       $('content').addEventListener('input', event => {
         const target = event.target;
+        if(target.closest('#hwDrawer')){updateHomeworkDraft(target);return;}
         if (target.matches('[data-sub-search]')) {
           billingFilters.query = target.value;
           $('subscriptionRows').innerHTML = subscriptionRows();
@@ -2743,14 +2795,7 @@
         if (form) form.dataset.dirty = '1';
       });
       $('content').addEventListener('change', event => {
-        if (event.target.id === 'homeworkStatusFilter') {
-          state.homeworkFilter = event.target.value;
-          const current = document.querySelector('[data-homework-queue]');
-          const template = document.createElement('template');
-          template.innerHTML = homework();
-          current?.replaceWith(template.content.querySelector('[data-homework-queue]'));
-          return;
-        }
+        if(event.target.closest('#hwDrawer')){updateHomeworkDraft(event.target);if(event.target.matches('select[data-hw-field]'))render();return;}
         if (event.target.matches('[data-invoice-filter]')) {
           ledger[event.target.dataset.invoiceFilter] = event.target.value;
           $('invoiceRows').innerHTML = invoiceRows();
@@ -2942,14 +2987,25 @@
         if(rosterSub){await setView('subscriptions');if(state.view==='subscriptions'){const select=$('subscriptionForm')?.elements.membershipId;if(select){select.value=rosterSub.dataset.rosterSub;select.dispatchEvent(new Event('change',{bubbles:true}));select.focus();}}return;}
         const rosterHomework=event.target.closest('[data-roster-homework]');
         if(rosterHomework){try{const card=beginStudentCard(state.data,rosterHomework.dataset.rosterHomework);card.tab='tasks';state.studentCard=card;await refresh();}catch(error){showNotice(error.message,true);}return;}
-        const homeworkTab = event.target.closest('[data-homework-panel]');
-        if (homeworkTab) {
-          state.homeworkPanel = homeworkTab.dataset.homeworkPanel;
-          for (const button of $('content').querySelectorAll('[data-homework-panel]'))
-            button.setAttribute('aria-pressed', String(button === homeworkTab));
-          for (const section of $('content').querySelectorAll('[data-homework-section]'))
-            section.hidden = section.dataset.homeworkSection !== state.homeworkPanel;
-          return;
+        const homeworkTab=event.target.closest('[data-homework-panel]');
+        if(homeworkTab){state.homeworkPanel=homeworkTab.dataset.homeworkPanel;render();document.querySelector('[data-homework-panel="'+state.homeworkPanel+'"]')?.focus();return;}
+        const hwAdd=event.target.closest('[data-hw-add],[data-hw-use-template]');
+        if(hwAdd){const draft=newHomeworkDraft();if(hwAdd.dataset.hwUseTemplate){draft.mode='template';draft.taskId=hwAdd.dataset.hwUseTemplate;draft.returnTo='[data-hw-use-template="'+CSS.escape(draft.taskId)+'"]';}openHomeworkDrawer(draft);return;}
+        const hwOpen=event.target.closest('[data-hw-open]');
+        if(hwOpen){openHomeworkDrawer({...newHomeworkDraft(),step:'detail',detailKey:hwOpen.dataset.hwOpen,returnTo:'[data-hw-open="'+CSS.escape(hwOpen.dataset.hwOpen)+'"]'});return;}
+        const hd=state.hwDraft;
+        if(hd&&event.target.closest('#hwBackdrop')){
+          if(event.target.id==='hwBackdrop'||event.target.closest('[data-hw-close]')){closeHomeworkDrawer();return;}
+          if(hd.busy||hd.retryLocked||hd.createdTaskId)return;
+          const kind=event.target.closest('[data-hw-kind]'),recipient=event.target.closest('[data-hw-recipient]'),mode=event.target.closest('[data-hw-mode]');
+          if(kind){hd.kind=kind.dataset.hwKind;hd.query='';render();$('hwRecipientSearch')?.focus();return;}
+          if(recipient){const selected=homeworkAudienceOptions(state.data,hd.kind).find(x=>x.id===recipient.dataset.hwRecipient);if(!selected||selected.disabled)return;hd.recipientId=selected.id;hd.step='compose';render();document.querySelector('[data-hw-field="title"],[data-hw-field="taskId"]')?.focus();return;}
+          if(event.target.closest('[data-hw-back]')){hd.step='audience';render();$('hwRecipientSearch')?.focus();return;}
+          if(mode){hd.mode=mode.dataset.hwMode;hd.dirty=true;render();return;}
+          if(event.target.closest('[data-hw-add-task]')){if(hd.tasks.length<20){hd.tasks.push({prompt:'',links:['']});hd.dirty=true;render();document.querySelector('[data-hw-prompt="'+(hd.tasks.length-1)+'"]')?.focus();}return;}
+          const removeTask=event.target.closest('[data-hw-remove-task]');if(removeTask){hd.tasks.splice(Number(removeTask.dataset.hwRemoveTask),1);hd.dirty=true;render();return;}
+          const addLink=event.target.closest('[data-hw-add-link]');if(addLink){const i=Number(addLink.dataset.hwAddLink);if(hd.tasks[i].links.length<20){hd.tasks[i].links.push('');hd.dirty=true;render();document.querySelector('[data-hw-link="'+i+':'+(hd.tasks[i].links.length-1)+'"]')?.focus();}return;}
+          const removeLink=event.target.closest('[data-hw-remove-link]');if(removeLink){const [i,j]=removeLink.dataset.hwRemoveLink.split(':').map(Number);hd.tasks[i].links.splice(j,1);hd.dirty=true;render();return;}
         }
         const announcements = event.target.closest('[data-class-announcements]');
         if (announcements) { showClassAnnouncements(announcements); return; }
@@ -3688,6 +3744,7 @@
         }
       });
       document.addEventListener('keydown', event => {
+        const hw=$('hwDrawer');if(hw){if(event.key==='Escape'){event.preventDefault();closeHomeworkDrawer();}else if(event.key==='Tab'){const fields=dialogFields(hw),first=fields[0],last=fields.at(-1);if(!hw.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}return;}
         const studentDialog=$('newStudentDialog');
         if(studentDialog&&!$('newStudentPanel').hidden){
           if(event.key==='Escape'){event.preventDefault();closeNewStudent();}
@@ -3777,6 +3834,7 @@
       }
       $('content').addEventListener('submit', async event => {
         event.preventDefault(); const form = event.target;
+        if(form.id==='hwComposeForm'){await sendHomeworkDraft();return;}
         if(form.id==='recordingForm') {
           if(!canLeaveLibraryDraft(form)) return;
           const current=form.dataset.recordingId?(state.data.recordings || []).find(r=>r.id===form.dataset.recordingId):null;
