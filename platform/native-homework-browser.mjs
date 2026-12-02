@@ -183,6 +183,7 @@ try {
   await teacher.locator('[data-view="report"]').click();
   await teacher.locator('#content').getByText('Corrected lesson').waitFor({ state: 'attached' });
   await teacher.locator('[data-view="homework"]').click();
+  await teacher.locator('[data-homework-panel="create"]').click();
   await teacher.locator('#nativeTaskForm [name="title"]').fill('Explain the rule');
   await setTextArea(teacher.locator('#nativeTaskForm [name="prompt"]'), 'Write an explanation with an example.');
   const readsBeforeTask = readTotal();
@@ -193,6 +194,8 @@ try {
   await teacher.locator('#nativeAssignForm input[name="membershipId"]').check();
   const readsBeforeAssignment = readTotal();
   await teacher.locator('#nativeAssignForm button[type="submit"]').click();
+  await teacher.locator('[data-homework-panel="queue"]').click();
+  await teacher.locator('#homeworkStatusFilter').selectOption('all');
   await teacher.locator('#content').getByText('Ожидает сдачи').waitFor({ state: 'attached' });
   assert.deepEqual(teacherReads.slice(readsBeforeAssignment), ['teacher/homework/native/assignments']);
   assert.equal(assignments.length, 1);
@@ -237,6 +240,8 @@ try {
   assert.match(await student.locator('#assignments').textContent(), /без оценки/);
 
   await teacher.locator('#refresh').click();
+  await teacher.locator('[data-homework-panel="queue"]').click();
+  await teacher.locator('#homeworkStatusFilter').selectOption('review');
   await teacher.locator('#content .item').getByText('My explanation').waitFor({ state: 'attached' });
   await teacher.locator('#content').getByText('Сдано с опозданием').waitFor({ state: 'attached' });
   assert.match(await teacher.locator('#content').textContent(), /Без оценки/);
@@ -245,6 +250,7 @@ try {
   await setTextArea(teacher.locator('[data-native-grade] textarea[name="feedback"]'), 'Well explained');
   const readsBeforeGrade = readTotal();
   await teacher.locator('[data-native-grade] button[type="submit"]').click();
+  await teacher.locator('#homeworkStatusFilter').selectOption('graded');
   await teacher.locator('#content').getByText('85%').waitFor({ state: 'attached' });
   assert.equal(gradingCount, 1);
   assert.deepEqual(teacherReads.slice(readsBeforeGrade), ['teacher/homework/native/assignments']);
