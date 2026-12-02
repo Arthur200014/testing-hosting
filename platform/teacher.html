@@ -2318,6 +2318,7 @@
           }))
         }));
         const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
+        const rosterDetails=$('newStudentDialog')?.querySelector('.roster-training-details')?.open;
         const studentFocus= document.activeElement?.closest('#newStudentDialog') ? (document.activeElement.name||document.activeElement.getAttribute('aria-label')) : null;
         const focusedClassBoard = document.activeElement?.dataset.openClassBoard;
         const oldDialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
@@ -2359,7 +2360,7 @@
         }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
         if (state.view === 'students') studentRows();
-        if(creatingStudent){ const dialog=$('newStudentDialog'); if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
+        if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
         if (choosing) document.querySelector('#content > .classes-layout')?.setAttribute('inert', '');
         const dialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
         if (dialog) {

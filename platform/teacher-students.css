@@ -112,3 +112,6 @@ body.roster-drawer-open #notice:not([hidden]) {position:fixed;right:12px;bottom:
 .roster-drawer-footer{padding:16px 20px 28px;border-top:0;gap:16px}
 .roster-drawer-footer .roster-button{min-height:40px;font-size:15px}
 @media(max-width:760px){.roster-drawer{border-radius:0}.teacher-cabinet #content .roster-drawer-scroll input:not([type=checkbox]),.teacher-cabinet #content .roster-drawer-scroll select{height:44px;min-height:44px}.roster-drawer-footer .roster-button{min-height:44px}.roster-payment{gap:6px;grid-template-columns:minmax(0,1fr) auto minmax(0,.8fr) minmax(0,.75fr)}.roster-drawer-footer{padding:12px}.roster-drawer-scroll{padding:16px}}
+
+/* Full roster reference (1728×883), while the rail itself remains identical to Home. */
+@media(min-width:761px){body[data-tas-view="students"] #teacherMain{padding-left:calc(54 * var(--home-u));padding-right:calc(30 * var(--home-u))}body[data-tas-view="students"] #app.home-rail-collapsed #teacherMain{padding-left:calc(30 * var(--home-u))}.roster-tools{min-height:calc(47 * var(--ru));margin-bottom:calc(39 * var(--ru))}.teacher-cabinet .roster-search input{height:calc(47 * var(--ru))}.roster-switch button{min-height:calc(39 * var(--ru))}}

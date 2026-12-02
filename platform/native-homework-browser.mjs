@@ -79,7 +79,7 @@ async function mockApi(page) {
       return send({ accessToken: 'student-test-token', student: { displayName: 'Test Student' } });
     }
     if(rosterMode&&path==='teacher/students'&&request.method()==='POST'){
-      assert.equal(body.studentName,'Новый синтетический ученик');assert.equal(body.programId,programId);assert.ok(body.requestId);assert.equal(body.profile.grade,'11');assert.equal(body.profile.targetScore,'90+');assert.equal(body.profile.initialScore,'45');assert.equal(body.profile.parentName,'Тестовый родитель');assert.equal(body.profile.notes,'Пробное занятие');assert.equal(body.profile.targetGrade,'5');
+      assert.equal(body.studentName,'Новый синтетический ученик');assert.equal(body.programId,programId);assert.ok(body.requestId);assert.equal(body.profile.grade,'11');assert.equal(body.profile.targetScore,'90+');assert.equal(body.profile.initialScore,'45');assert.equal(body.profile.parentName,'Тестовый родитель');assert.equal(body.profile.notes,'Телефон: 000-TEST\nМессенджер: @synthetic\nИсточник: Тест\nУсловия для настройки обучения: 1500 RUB за 90 мин.\nПробное занятие');assert.equal(body.profile.targetGrade,'5');
       const created={membershipId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',studentId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',programId,programName:programs[0].displayName,studentName:body.studentName,...body.profile};
       createCount++;students.push(created);return send({...created,inviteCode:'SYNTHETIC-NEW-CODE'},201);
     }

@@ -515,5 +515,5 @@ body:is(.teacher-cabinet,.student-cabinet) :is(input,select,textarea):focus{bord
 .teacher-cabinet #content :is(.item,.empty,.check-list){border-color:#e6e6e6;background:#fff;color:#222}
 .teacher-cabinet #content :is(th,td){border-color:#e6e6e6}.teacher-cabinet #content th{color:#707070;font-weight:600}
 .teacher-cabinet #content :is(.class-text-link,.text-button,.link){color:#7957d5}
-.teacher-cabinet #content :is(.card,.class-card) {padding:24px}
-@media(max-width:760px){.teacher-cabinet #content :is(.card,.class-card){padding:16px}}
+.teacher-cabinet #content .card:not(.class-card) {padding:24px}
+@media(max-width:760px){.teacher-cabinet #content .card:not(.class-card){padding:16px}}
