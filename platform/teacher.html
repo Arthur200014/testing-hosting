@@ -2797,7 +2797,7 @@
         if (form) form.dataset.dirty = '1';
       });
       $('content').addEventListener('change', event => {
-        if(event.target.closest('#hwDrawer')){updateHomeworkDraft(event.target);if(event.target.matches('select[data-hw-field]'))render();return;}
+        if(event.target.closest('#hwDrawer')){if(!event.target.matches('[data-hw-search]'))updateHomeworkDraft(event.target);if(event.target.matches('select[data-hw-field]'))render();return;}
         if (event.target.matches('[data-invoice-filter]')) {
           ledger[event.target.dataset.invoiceFilter] = event.target.value;
           $('invoiceRows').innerHTML = invoiceRows();
