@@ -63,7 +63,7 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
   color: var(--accent);
 }
 
-.teacher-cabinet .shell { background: var(--canvas); grid-template-columns: 220px minmax(0, 1fr); }
+.teacher-cabinet .shell { background: var(--canvas); grid-template-columns: var(--tas-sidebar-width) minmax(0, 1fr); }
 .teacher-cabinet .shell > aside {
   color: var(--ink);
   background: var(--rail);
@@ -375,4 +375,46 @@ body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):no
     animation: none !important;
     scale: none !important;
   }
+}
+
+/* SecRep measurements from the earlier visual audit, translated into TAS colours. */
+html:has(body.teacher-cabinet), html:has(body.student-cabinet) { font-size: var(--tas-text); }
+body:is(.teacher-cabinet,.student-cabinet) { font-family: var(--tas-font); line-height: 1.5; }
+.teacher-cabinet .nav button { font-size:var(--tas-nav-text); line-height:16px; border-radius:var(--tas-radius-action); }
+.teacher-cabinet .top h1, .teacher-cabinet .classes-heading h1,
+.teacher-cabinet #content h2, .student-cabinet h2 { font-size:var(--tas-title); line-height:1.5; }
+.teacher-cabinet #content h3, .teacher-cabinet .class-card-title strong { font-size:var(--tas-section); line-height:1.3; }
+.teacher-cabinet #content .card { padding:20px; }
+.teacher-cabinet #content > :is(.grid,.stack) { gap:var(--tas-space-5); }
+.teacher-cabinet .class-list { gap:var(--tas-space-5); }
+.teacher-cabinet .homework-panel .stack { gap:var(--tas-space-3); }
+.teacher-cabinet .class-card-head { padding-inline:20px; }
+.teacher-cabinet :is(.primary,.secondary,.danger):not(.small-button),
+.student-cabinet button:not([data-refresh-files]):not([data-refresh-recordings]):not([data-refresh-student-boards]) { border-radius:var(--tas-radius-action); }
+.teacher-cabinet .calendar-plan-dialog { width:min(700px,100%); }
+.teacher-cabinet .class-ref-section { border-color:var(--line); background:var(--surface); border-radius:var(--panel-radius); }
+.teacher-cabinet .class-ref-section .class-count { color:var(--muted-ink); }
+.teacher-cabinet :is(.class-detail-tabs button.active,.class-detail-tabs button[aria-selected="true"]) { color:var(--accent); border-color:var(--accent); }
+.teacher-cabinet .class-ref-section .class-switch input:checked { background:var(--accent); }
+.teacher-cabinet :is(input[type="checkbox"],input[type="radio"]) { accent-color:var(--accent); }
+.teacher-cabinet :is(.class-section-label,.class-detail,.group-settings,.class-stats-type select,.lesson-topic-choice span) { color:var(--ink); }
+.teacher-cabinet :is(.calendar-add-day,.class-back,.class-foot-links button:hover,.lesson-history-event small) { color:var(--accent); }
+.teacher-cabinet :is(.class-foot-mark,.calendar-month-date button[aria-current="date"],.lesson-detail-status) { background:var(--accent); color:#fff; }
+.teacher-cabinet :is(.calendar-lesson,.group-student-chip) { background:var(--selected); color:var(--ink); }
+.teacher-cabinet .calendar-event { border-left-color:var(--accent); }
+.teacher-cabinet .calendar-week-grid thead .is-today { box-shadow:inset 0 3px var(--accent); }
+.teacher-cabinet .calendar-week-scroll:focus-visible, .teacher-cabinet .calendar-month-scroll:focus-visible { outline-color:var(--accent); }
+.teacher-cabinet .learning-type:last-child .learning-type-icon svg { stroke:var(--accent); }
+.teacher-cabinet .learning-type:last-child .learning-type-icon { color:var(--accent); background:var(--selected); }
+.teacher-cabinet .class-detail-menu-actions { background:var(--surface); border-color:var(--line); border-radius:var(--tas-radius-control); }
+.teacher-cabinet .lesson-detail-hero { background:var(--surface); border:1px solid var(--line); border-radius:var(--panel-radius); }
+.teacher-cabinet .class-invite-code { background:var(--canvas); color:var(--ink); border-color:var(--line); }
+@media (min-width:1181px) {
+  .teacher-cabinet .classes-layout { gap:var(--tas-space-6); }
+}
+@media (max-width:760px) {
+  .teacher-cabinet #content .card { padding:16px; }
+  .teacher-cabinet #content > :is(.grid,.stack) { gap:var(--tas-space-4); }
+  .teacher-cabinet .class-list { gap:var(--tas-space-4); }
+  .teacher-cabinet .nav button { font-size:14px; line-height:20px; }
 }

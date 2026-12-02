@@ -40,16 +40,16 @@ h1 { font-size: clamp(3.2rem, 6.35vw, 6.15rem); }
 h1 em, .section-copy h2 em { display: block; color: var(--pine); font-weight: inherit; }
 .hero-copy p { margin-top: 24px; max-width: 39ch; font-size: clamp(1rem, 1.4vw, 1.2rem); color: var(--muted); line-height: 1.6; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 19px; margin-top: 28px; }
-.action { display: inline-flex; justify-content: center; align-items: center; gap: 14px; min-height: 48px; padding: 10px 17px; border: 1px solid var(--pine); border-radius: var(--tas-radius-control); font-size: .92rem; font-weight: 650; text-decoration: none; transition: background-color var(--tas-motion-state) var(--tas-ease-out), scale var(--tas-motion-press) var(--tas-ease-out); }
+.action { display: inline-flex; justify-content: center; align-items: center; gap: 14px; min-height: 48px; padding: 10px 17px; border: 1px solid var(--pine); border-radius: var(--tas-radius-action); font-size: .92rem; font-weight: 650; text-decoration: none; transition: background-color var(--tas-motion-state) var(--tas-ease-out), scale var(--tas-motion-press) var(--tas-ease-out); }
 .action-primary { background: var(--pine); color: #fff; }
 .action-primary:hover { background: var(--pine-dark); }
 .action-outline { color: var(--pine); background: transparent; cursor: pointer; margin-top: 24px; }
 .action-outline:hover { background: var(--sage); }
 .text-action { display: inline-flex; align-items: center; min-height: 44px; color: var(--pine); text-underline-offset: .24em; font-size: .92rem; font-weight: 600; }
 
-.calendar { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--white); --gutter: 56px; --grid-row: 59px; }
+.calendar { overflow: hidden; border: 1px solid var(--line); border-radius: var(--tas-radius-panel); background: var(--white); --gutter: 56px; --grid-row: 59px; }
 .calendar-head, .calendar-detail { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 21px; }
-.calendar-head h2 { font: 650 1.2rem/1.25 system-ui, sans-serif; letter-spacing: -.025em; }
+.calendar-head h2 { font: 650 1.2rem/1.25 var(--tas-font); letter-spacing: -.025em; }
 .calendar-head > span, .lesson-detail > span, .example-label { color: var(--muted); font-size: .8rem; }
 .calendar-days, .calendar-grid { display: grid; grid-template-columns: var(--gutter) repeat(5, minmax(0, 1fr)); }
 .calendar-days { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }

@@ -12,9 +12,13 @@ export async function verifyDesignMotion({teacher, student, browser, base}) {
       const result=await page.evaluate(()=>({
         width:innerWidth, scroll:document.documentElement.scrollWidth,
         palette:getComputedStyle(document.documentElement).getPropertyValue('--tas-accent').trim(),
+        font:getComputedStyle(document.body).fontFamily,
+        panel:getComputedStyle(document.documentElement).getPropertyValue('--tas-radius-panel').trim(),
         offenders:[...document.querySelectorAll('body *')].filter(el=>el.getClientRects().length&&el.getBoundingClientRect().right>innerWidth+1&&!el.closest('.table-wrap,.calendar-week-scroll,.calendar-month-scroll')).slice(0,8).map(el=>[el.tagName,el.id,String(el.className).slice(0,90)])
       }));
       assert.equal(result.palette,'#245848',label+' shared design tokens');
+      assert.match(result.font,/Montserrat/,label+' shared font');
+      assert.equal(result.panel,'20px',label+' panel radius');
       assert.ok(result.scroll<=result.width+1,label+' width '+width+': '+JSON.stringify(result));
       if(width===390||width===1440)await shot(page,label+'-'+width);
     }
