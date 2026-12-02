@@ -295,6 +295,7 @@
   <link rel="stylesheet" href="./cabinet.css">
   <link rel="stylesheet" href="./teacher-home.css">
   <link rel="stylesheet" href="./teacher-students.css">
+  <link rel="stylesheet" href="./teacher-calendar.css">
 </head>
 <body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
@@ -437,7 +438,7 @@
     import { renderRoster, rosterRows } from './teacher-students.mjs';
     import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey } from './teacher-data.mjs';
     import { performTeacherMutation } from './teacher-mutation.mjs';
-    import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod } from './teacher-calendar.mjs';
+    import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays } from './teacher-calendar.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
     import { groupHomeworkKey, contextHomeworkKey } from './teacher-data.mjs';
     import { individualClassNativeHomework, taskMatchesClass, renderGroupHomework, renderContextHomework, homeworkAudience, updateGroupAssignmentChoices } from './class-native-homework.mjs';
@@ -510,7 +511,7 @@
         $('classRepresentativesDialog').close();
         Object.assign(boardFilters, { search:'', classId:'' });
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
-        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;
+        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
         state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = new Date().toISOString().slice(0,7); state.classStatsExpanded = ''; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.periodPreview=null;
         document.body.classList.remove('calendar-plan-open','roster-drawer-open');
@@ -1812,7 +1813,7 @@
         const title=draft.title ?? (item?'Занятие':'');
         return `<div class="calendar-plan-backdrop" data-calendar-plan-backdrop>
           <section class="calendar-plan-dialog" id="calendarLessonDialog" role="dialog" aria-modal="true" aria-labelledby="calendarPlanTitle">
-            <header class="calendar-plan-head"><h2 id="calendarPlanTitle">Новое занятие</h2>
+            <header class="calendar-plan-head"><h2 id="calendarPlanTitle">Добавить занятие</h2>
               <button type="button" data-cancel-lesson-plan aria-label="Закрыть окно занятия">×</button></header>
             <form id="lessonPlannerForm" class="calendar-plan-form calendar-plan-body" data-class-id="${safe(item?.id || '')}" data-class-kind="${safe(item?.kind || '')}" data-dirty="${draft.dirty?'1':'0'}"><div class="calendar-plan-fields">
               <div class="calendar-modes" role="group" aria-label="Формат занятия">
@@ -1857,19 +1858,32 @@
           <button type="button" class="secondary small-button" data-plan-rule="${safe(entry.id)}" data-slot-start="${entry.start}">Запланировать занятие</button>
         </article>`;
       }
+      const calendarShortDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+      const calendarMonthName=day=>new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(day+'T12:00Z')).replace(/ г\.$/,'');
+      const calendarDayName=day=>new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'}).format(new Date(day+'T12:00Z')).replace('.','');
+      const calIcon=paths=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';
+      const calIcons={clock:calIcon('<path d="M3 12a9 9 0 1 1 2.7 6.4M3 5v7h7M12 7v5l4 2"/>'),calendar:calIcon('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01M16 17h.01"/>'),menu:calIcon('<rect x="3" y="3" width="15" height="17" rx="2"/><path d="M7 7h7M7 11h7M7 15h3M14 20l6-6 2 2-6 6h-3z"/>'),settings:calIcon('<circle cx="12" cy="12" r="3"/><path d="m9 3-1 3-3 1-2 4 2 2v3l3 2 1 3h6l1-3 3-2v-3l2-2-2-4-3-1-1-3z"/>'),plus:calIcon('<path d="M12 4v16M4 12h16"/>'),arrow:calIcon('<path d="M5 19 19 5M9 5h10v10"/>')};
+      function calendarSlot(day,minute){
+        const clock=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
+        return `<button type="button" class="calendar-time-slot" data-calendar-slot="${day}" data-slot-minute="${minute}" aria-label="Добавить занятие ${safe(calendarDayName(day))}, ${clock}" title="${clock}"><span>${clock} ＋</span></button>`;
+      }
+      function calendarWeekEvent(entry){
+        const title=entry.kind==='lesson'?entry.lesson.title||'Занятие':entry.item.title;
+        const time=calendarTime(entry.start)+' – '+calendarTime(entry.end);
+        const attrs=entry.kind==='lesson'?`data-edit-lesson="${safe(entry.id)}"`:`data-plan-rule="${safe(entry.id)}" data-slot-start="${entry.start}"`;
+        const desc=entry.kind==='lesson'?'Сохранённое занятие':'Регулярный слот';
+        return `<article class="calendar-event calendar-week-event calendar-${entry.kind==='lesson'?'lesson':'rule'}" data-calendar-${entry.kind}="${safe(entry.id)}" style="--slot-top:${entry.offset}%;--slot-hours:${entry.hours};--lane:${entry.lane};--lanes:${entry.lanes}"><button type="button" ${attrs} title="${safe(desc+' · '+title+' · '+time)}" aria-label="${safe(desc+' · '+title+' · '+time)}"><strong>${safe(title)}</strong><small>${safe(time)}</small></button></article>`;
+      }
       function calendarWeekGrid(days) {
-        const today = calendarDay();
-        const label = day => new Intl.DateTimeFormat('ru-RU', {timeZone:'UTC',weekday:'short',day:'numeric',month:'short'})
-          .format(new Date(day+'T12:00:00Z'));
-        return `<p class="muted small calendar-scroll-hint">Прокрутите сетку, чтобы увидеть все дни и часы. Нажмите дату, чтобы открыть день.</p>
-          <div class="calendar-week-scroll" tabindex="0" role="region" aria-label="Недельная сетка, прокрутка по дням и часам">
-          <table class="calendar-week-grid"><caption class="sr-only">Занятия и регулярные слоты по дням недели</caption>
+        const today=calendarDay(), layouts=days.map(({date,entries})=>calendarWeekLayout(date,entries));
+        return `<div class="calendar-week-scroll" tabindex="0" role="region" aria-label="Недельная сетка, прокрутка по дням и часам">
+          <table class="calendar-week-grid"><caption class="sr-only">Занятия и регулярные слоты по дням недели. Нажмите свободное время для создания занятия.</caption>
             <colgroup><col class="calendar-week-time-col">${days.map(()=>'<col>').join('')}</colgroup>
-            <thead><tr><th scope="col">МСК</th>${days.map(({date})=>`<th scope="col" class="${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}">
-              <button type="button" class="secondary small-button" data-calendar-open-day="${date}" ${date===today?'aria-current="date"':''}>${safe(label(date))}</button>
-              <button type="button" class="calendar-add-day" data-calendar-add-day="${date}" aria-label="Запланировать на ${safe(label(date))}">＋ Занятие</button></th>`).join('')}</tr></thead>
-            <tbody>${Array.from({length:24},(_,hour)=>`<tr data-calendar-hour="${hour}"><th scope="row">${String(hour).padStart(2,'0')}:00</th>
-              ${days.map(({date,entries})=>`<td data-calendar-cell="${date}"><div class="calendar-week-events">${entries.filter(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour).map(calendarCard).join('')}</div></td>`).join('')}</tr>`).join('')}</tbody>
+            <thead><tr><th scope="col"><span class="calendar-zone-label">МСК</span></th>${days.map(({date},index)=>`<th scope="col" class="${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}">
+              <button type="button" class="calendar-week-day" data-calendar-open-day="${date}" aria-label="Открыть ${safe(calendarDayName(date))}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span><small>${calendarShortDays[index].toLowerCase()}</small></button>
+              <button type="button" class="calendar-add-day calendar-sr-action" data-calendar-add-day="${date}" aria-label="Запланировать на ${safe(calendarDayName(date))}">＋ Занятие</button></th>`).join('')}</tr></thead>
+            <tbody>${Array.from({length:24},(_,hour)=>`<tr data-calendar-hour="${hour}"><th scope="row"><span>${String(hour).padStart(2,'0')}:00</span></th>
+              ${days.map(({date},i)=>`<td data-calendar-cell="${date}"><div class="calendar-week-slots">${calendarSlot(date,hour*60)}${calendarSlot(date,hour*60+30)}</div>${layouts[i].filter(e=>e.hour===hour).map(calendarWeekEvent).join('')}</td>`).join('')}</tr>`).join('')}</tbody>
           </table></div>`;
       }
       function updateCalendarClock() {
@@ -1912,51 +1926,52 @@
       setInterval(updateCalendarClock, 60000);
       function calendarMonthGrid(days) {
         const today=calendarDay(), selectedMonth=state.calendarDate.slice(0,7);
-        const label=date=>new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'}).format(new Date(date+'T12:00Z'));
         const preview=(entry,date)=>`<button type="button" class="calendar-month-event ${entry.kind==='lesson'?'is-saved':'is-rule'}" data-calendar-open-day="${date}"
           title="${safe(entry.kind==='lesson'?'Сохранённое занятие':'Регулярный слот')} · ${safe(entry.kind==='lesson'?entry.lesson.title || 'Занятие':entry.item.title)}">
           <strong>${safe(calendarTime(entry.visibleStart))}</strong> ${safe(entry.kind==='lesson'?entry.lesson.title || 'Занятие':entry.item.title)}</button>`;
-        return `<div class="calendar-month-scroll" tabindex="0" role="region" aria-label="Календарь на месяц, прокрутка по дням">
+        return `<div class="calendar-month-scroll" tabindex="0" role="region" aria-label="Календарь на месяц">
           <table class="calendar-month-grid"><caption>Сохранённые занятия и регулярные слоты</caption>
-            <thead><tr>${['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'].map(day=>`<th scope="col">${day}</th>`).join('')}</tr></thead>
-            <tbody>${Array.from({length:days.length/7},(_,week)=>`<tr>${days.slice(week*7,week*7+7).map(({date,entries})=>`<td data-calendar-month-day="${date}" class="${date.slice(0,7)!==selectedMonth?'is-other-month':''}">
-              <div class="calendar-month-cell"><div class="calendar-month-date"><small>${entries.length?'События: '+entries.length:''}</small>
-                <button type="button" data-calendar-open-day="${date}" aria-label="Открыть ${safe(label(date))}" ${date===today?'aria-current="date"':''}>${Number(date.slice(8))}</button></div>
-                ${entries.slice(0,2).map(entry=>preview(entry,date)).join('')}
-                ${entries.length>2?`<button type="button" class="calendar-more" data-calendar-more data-calendar-open-day="${date}">ещё ${entries.length-2}</button>`:''}
+            <thead><tr>${calendarShortDays.map(day=>`<th scope="col">${day}</th>`).join('')}</tr></thead>
+            <tbody>${Array.from({length:days.length/7},(_,week)=>`<tr>${days.slice(week*7,week*7+7).map(({date,entries})=>`<td data-calendar-month-day="${date}" class="${date.slice(0,7)!==selectedMonth?'is-other-month':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}">
+              <div class="calendar-month-cell"><button type="button" class="calendar-month-pick" data-calendar-select-day="${date}" aria-label="Выбрать ${safe(calendarDayName(date))}" aria-pressed="${date===state.calendarDate}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span>${entries.length?`<b class="calendar-count">${entries.length}</b>`:''}</button>
+              <div class="calendar-month-previews">${entries.slice(0,2).map(entry=>preview(entry,date)).join('')}
+                ${entries.length>2?`<button type="button" class="calendar-more" data-calendar-more data-calendar-open-day="${date}">ещё ${entries.length-2}</button>`:''}</div>
               </div></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
       }
+      function calendarHint(){
+        return state.calendarHintHidden?'':`<section class="calendar-social-hint"><h3>Помогите новым ученикам найти вас</h3><p>Создайте страницу в Social, чтобы ученики могли находить вас и сами записываться на занятия</p><button type="button" class="calendar-white-action" disabled title="Social пока недоступен">Создать страницу</button><button type="button" class="calendar-hide-hint" data-calendar-hide-hint>Скрыть подсказку</button></section>`;
+      }
+      function calendarMini(ready){
+        const day=state.calendarMiniDate||state.calendarDate,today=calendarDay(),month=day.slice(0,7),week=calendarWeekDays(state.calendarDate);
+        const d=state.data;
+        return `<section class="calendar-mini" aria-label="Быстрый выбор даты"><div class="calendar-mini-head"><button type="button" data-calendar-mini-shift="-1" aria-label="Предыдущий месяц мини-календаря">‹</button><strong>${safe(calendarMonthName(day))}</strong><button type="button" data-calendar-mini-shift="1" aria-label="Следующий месяц мини-календаря">›</button></div><div class="calendar-mini-grid">
+          ${calendarShortDays.map(s=>`<span class="calendar-mini-weekday">${s}</span>`).join('')}
+          ${referenceMonthDays(day).map(date=>{const count=ready?calendarEntries(date,d.lessons,d.scheduleRules,teacherClasses()).length:0;return `<button type="button" data-calendar-mini-day="${date}" class="${date.slice(0,7)!==month?'is-other-month':''} ${week.includes(date)&&state.calendarMode==='week'?'is-current-week':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}" aria-label="Выбрать ${safe(calendarDayName(date))}" aria-pressed="${date===state.calendarDate}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span>${count?`<b class="calendar-count">${count}</b>`:''}</button>`}).join('')}</div></section>`;
+      }
+      function calendarSide(ready,dayEntries){
+        const day=state.calendarDate;
+        if(state.calendarSide==='add')return `<aside class="calendar-right" aria-label="Добавить событие"><section class="calendar-side-card calendar-add-panel"><header><h2>Добавить событие</h2><button type="button" data-calendar-side="default" aria-label="Закрыть панель событий">×</button></header><button type="button" class="calendar-add-choice is-lesson" data-create-one-time data-calendar-side-new>Занятие ${calIcons.arrow}</button><button type="button" class="calendar-add-choice is-task" disabled title="Дела пока недоступны">Дело ${calIcons.arrow}</button><button type="button" class="calendar-add-choice is-window" disabled title="Самостоятельная запись учеников пока недоступна"><span>Окна ${calIcons.arrow}</span><small>Создайте окна — и ученики смогут сами записываться на уроки</small></button></section></aside>`;
+        if(state.calendarMode!=='month'||state.calendarSide==='mini')return `<aside class="calendar-right" aria-label="Мини-календарь">${calendarMini(ready)}${calendarHint()}</aside>`;
+        const actual=dayEntries.filter(e=>e.kind==='lesson'),rules=dayEntries.filter(e=>e.kind==='rule');
+        return `<aside class="calendar-right" aria-label="События выбранного дня">${calendarHint()}<section class="calendar-side-card calendar-day-summary"><header><h2>${safe(calendarDayName(day))}</h2><button type="button" data-calendar-open-day="${day}" aria-label="Открыть день">↗</button></header><div class="calendar-summary-row"><span>Занятия <b>${actual.length}</b></span><button type="button" data-create-one-time data-calendar-side-new aria-label="Добавить занятие на выбранную дату">${calIcons.plus}</button></div>${actual.map(e=>`<button type="button" class="calendar-summary-event" data-edit-lesson="${safe(e.id)}"><span>${safe(e.lesson.title||'Занятие')}</span><small>${safe(calendarTime(e.start))}–${safe(calendarTime(e.end))}</small></button>`).join('')}${rules.length?`<div class="calendar-summary-row"><span>Регулярные слоты <b>${rules.length}</b></span><button type="button" data-calendar-open-day="${day}" aria-label="Открыть регулярные слоты">↗</button></div>`:''}<div class="calendar-summary-row"><span>Дела <b>—</b></span><button type="button" disabled title="Дела пока недоступны" aria-label="Дела пока недоступны">${calIcons.plus}</button></div><div class="calendar-summary-row"><span>Заметки <b>—</b></span><button type="button" disabled title="Заметки пока недоступны" aria-label="Заметки пока недоступны">${calIcons.plus}</button></div></section></aside>`;
+      }
       function calendarView() {
-        const d = state.data;
-        const day = state.calendarDate, weekMode = state.calendarMode === 'week', monthMode = state.calendarMode === 'month';
-        const ready = ['lessons','scheduleRules','classes','groups'].every(key => Array.isArray(d[key]));
-        const days = monthMode ? (ready ? calendarMonth(day,d.lessons,d.scheduleRules,teacherClasses()) : calendarMonthDays(day).map(date=>({date,entries:[]}))) : weekMode ? (ready ? calendarWeek(day, d.lessons, d.scheduleRules, teacherClasses()) :
-          calendarWeekDays(day).map(date=>({date,entries:[]}))) :
-          [{date:day,entries:ready ? calendarEntries(day, d.lessons, d.scheduleRules, teacherClasses()) : []}];
-        const entries = days.flatMap(d=>d.entries);
-        const titleFormat = new Intl.DateTimeFormat('ru-RU', {timeZone:'UTC', ...(!monthMode?{day:'numeric'}:{}),month:'long',year:'numeric',...(!weekMode&&!monthMode?{weekday:'long'}:{})});
-        const dayLabel = date => titleFormat.format(new Date(date+'T12:00:00Z'));
-        const title = weekMode ? dayLabel(days[0].date)+' — '+dayLabel(days[6].date) : dayLabel(day);
-        const eventHours = entries.map(e=>Number(calendarTime(e.visibleStart).slice(0,2))).filter(Number.isFinite);
-        const firstHour = eventHours.length ? Math.max(0,Math.min(...eventHours)-1) : 8;
-        const dayHours = state.calendarAllHours ? Array.from({length:24},(_,h)=>h) : Array.from({length:24-firstHour},(_,h)=>h+firstHour);
-        return `<section class="calendar-day ${monthMode?'calendar-month':weekMode?'calendar-week':''}" aria-label="Календарь на ${monthMode?'месяц':weekMode?'неделю':'день'}">
-          <div class="calendar-toolbar"><div><h2>${safe(title)}</h2><p class="muted small">${monthMode?'Месяц':weekMode?'Неделя':'День'} · время по Москве (${calendarZone})</p></div>
-            <div class="row"><button type="button" class="secondary" data-calendar-shift="-1" aria-label="${monthMode?'Предыдущий месяц':weekMode?'Предыдущая неделя':'Предыдущий день'}">‹</button>
-              <button type="button" class="secondary" data-calendar-today>Сегодня</button>
-              <button type="button" class="secondary" data-calendar-shift="1" aria-label="${monthMode?'Следующий месяц':weekMode?'Следующая неделя':'Следующий день'}">›</button>
-              <label class="calendar-date-label">Дата<input id="calendarDate" type="date" value="${safe(day)}" required></label>
-              <button type="button" class="primary" data-create-one-time data-calendar-new>＋ Занятие</button></div></div>
-          <div class="calendar-modes" role="group" aria-label="Вид календаря">
-            <button type="button" data-calendar-mode="day" aria-pressed="${!weekMode&&!monthMode}">День</button>
-            <button type="button" data-calendar-mode="week" aria-pressed="${weekMode}">Неделя</button>
-            <button type="button" data-calendar-mode="month" aria-pressed="${monthMode}">Месяц</button></div>
-          <p class="calendar-legend"><span>● Сохранённое занятие</span><span>◌ Регулярный слот — без посещаемости</span></p>
-          ${!ready ? '<p class="empty" role="status">Данные календаря ещё не загружены. При ошибке нажмите «Обновить».</p>' :
-            `${!entries.length ? `<p class="empty" data-calendar-empty>На ${monthMode?'этот месяц':weekMode?'эту неделю':'этот день'} занятий и регулярных слотов нет.</p>` : ''}
-            ${monthMode ? calendarMonthGrid(days) : weekMode ? calendarWeekGrid(days) : `<div class="calendar-hours" data-all-hours="${Boolean(state.calendarAllHours)}"><button class="secondary small-button ${firstHour===0?'calendar-mobile-only':''}" type="button" data-calendar-all-hours aria-pressed="${Boolean(state.calendarAllHours)}"><span class="calendar-desktop-label">${state.calendarAllHours?'Скрыть пустые ранние часы':'Показать часы 00:00–'+String(Math.max(0,firstHour-1)).padStart(2,'0')+':00'}</span><span class="calendar-mobile-label">${state.calendarAllHours?'Только занятия':'Показать все часы'}</span></button>${dayHours.map(hour=>`<div class="calendar-hour" data-has-event="${entries.some(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour)}"><time>${String(hour).padStart(2,'0')}:00</time>
-              <div>${entries.filter(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour).map(calendarCard).join('')}</div></div>`).join('')}</div>`}`}
-          <p class="muted small">Слоты отражают текущее расписание, а не историю проведённых занятий. При переводе часов несуществующее местное время пропускается; повторяющееся показывается один раз.</p>
+        const d=state.data,day=state.calendarDate,weekMode=state.calendarMode==='week',monthMode=state.calendarMode==='month';
+        const ready=['lessons','scheduleRules','classes','groups'].every(key=>Array.isArray(d[key]));
+        const getEntries=date=>ready?calendarEntries(date,d.lessons,d.scheduleRules,teacherClasses()):[];
+        const dates=monthMode?referenceMonthDays(day):weekMode?calendarWeekDays(day):[day];
+        const days=dates.map(date=>({date,entries:getEntries(date)})),entries=days.flatMap(d=>d.entries);
+        const title=monthMode?calendarMonthName(day):weekMode?(days[0].date.slice(0,7)===days[6].date.slice(0,7)?Number(days[0].date.slice(8))+' - '+Number(days[6].date.slice(8))+' '+new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',month:'short',year:'numeric'}).format(new Date(days[6].date+'T12:00Z')).replace(/\.?\sг\.$/,''):calendarDayName(days[0].date)+' — '+calendarDayName(days[6].date)):calendarDayName(day);
+        const eventHours=entries.map(e=>Number(calendarTime(e.visibleStart).slice(0,2))).filter(Number.isFinite);
+        const firstHour=eventHours.length?Math.max(0,Math.min(...eventHours)-1):8;
+        const dayHours=state.calendarAllHours?Array.from({length:24},(_,h)=>h):Array.from({length:24-firstHour},(_,h)=>h+firstHour);
+        return `<section class="calendar-day reference-calendar ${monthMode?'calendar-month':weekMode?'calendar-week':''}" aria-label="Календарь на ${monthMode?'месяц':weekMode?'неделю':'день'}">
+          <div class="calendar-reference-toolbar"><div class="calendar-modes" role="group" aria-label="Вид календаря">${[['month','Месяц'],['week','Неделя'],['day','День']].map(([mode,label])=>`<button type="button" data-calendar-mode="${mode}" aria-pressed="${state.calendarMode===mode}">${label}</button>`).join('')}</div>
+            <div class="calendar-reference-date"><button type="button" data-calendar-shift="-1" aria-label="Предыдущий период">‹</button><label class="calendar-date-picker"><strong>${safe(title)}</strong><input id="calendarDate" aria-label="Дата календаря" type="date" value="${safe(day)}" required></label><button type="button" data-calendar-shift="1" aria-label="Следующий период">›</button><button type="button" class="calendar-tool-circle" data-calendar-today aria-label="Сегодня" title="Сегодня">${calIcons.clock}</button></div>
+            <div class="calendar-reference-tools"><button type="button" class="calendar-tool-circle" data-calendar-side="mini" aria-label="Мини-календарь" title="Мини-календарь" aria-pressed="${state.calendarSide!=='add'&&(!monthMode||state.calendarSide==='mini')}">${calIcons.calendar}</button><button type="button" class="calendar-tool-circle" data-calendar-side="add" aria-label="Добавить событие" title="Добавить событие" aria-pressed="${state.calendarSide==='add'}">${calIcons.menu}</button><button type="button" class="calendar-tool-circle" data-class-section="profile" aria-label="Настройки кабинета" title="Настройки кабинета">${calIcons.settings}</button><button type="button" class="calendar-reference-add" data-create-one-time data-calendar-new>Добавить ${calIcons.plus}</button></div></div>
+          <div class="calendar-reference-body"><div class="calendar-reference-main">${!ready?'<p class="empty" role="status">Данные календаря ещё не загружены. При ошибке нажмите «Обновить».</p>':
+          monthMode?calendarMonthGrid(days):weekMode?calendarWeekGrid(days):`<div class="calendar-hours" data-all-hours="${Boolean(state.calendarAllHours)}"><button class="secondary small-button ${firstHour===0?'calendar-mobile-only':''}" type="button" data-calendar-all-hours aria-pressed="${Boolean(state.calendarAllHours)}"><span class="calendar-desktop-label">${state.calendarAllHours?'Скрыть пустые ранние часы':'Показать часы 00:00–'+String(Math.max(0,firstHour-1)).padStart(2,'0')+':00'}</span><span class="calendar-mobile-label">${state.calendarAllHours?'Только занятия':'Показать все часы'}</span></button>${!entries.length?'<p class="calendar-day-empty" data-calendar-empty>Нет занятий. Выберите время, чтобы добавить урок.</p>':''}${dayHours.map(hour=>`<div class="calendar-hour" data-has-event="${entries.some(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour)}"><time>${String(hour).padStart(2,'0')}:00</time><div>${entries.filter(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour).map(calendarCard).join('')}<div class="calendar-day-slots">${calendarSlot(day,hour*60)}${calendarSlot(day,hour*60+30)}</div></div></div>`).join('')}</div>`}</div>${calendarSide(ready,getEntries(day))}</div>
+          <p class="calendar-reference-caption">МСК · Сохранённые занятия и регулярные слоты. Регулярный слот сам по себе не создаёт занятие.</p>
         </section>`;
       }
 
@@ -2317,6 +2332,7 @@
             name:input.name,type:input.type,value:input.value,checked:input.checked
           }))
         }));
+        const oldWeekScroll=document.querySelector('.calendar-week-scroll');const calendarScroll=oldWeekScroll?{top:oldWeekScroll.scrollTop,left:oldWeekScroll.scrollLeft}:null;
         const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
         const rosterDetails=$('newStudentDialog')?.querySelector('.roster-training-details')?.open;
         const studentFocus= document.activeElement?.closest('#newStudentDialog') ? (document.activeElement.name||document.activeElement.getAttribute('aria-label')) : null;
@@ -2368,6 +2384,7 @@
           preferred?.focus();
           if(!oldDialog || oldDialog.id!==dialog.id) uiMotion.enter(dialog, planning ? 'drawer' : 'dialog');
         }
+        const nextWeekScroll=document.querySelector('.calendar-week-scroll');if(nextWeekScroll&&calendarScroll){nextWeekScroll.scrollTop=calendarScroll.top;nextWeekScroll.scrollLeft=calendarScroll.left;}
         updateCalendarClock();
       }
       const formValue = (form, name) => form.elements.namedItem(name)?.value?.trim() || '';
@@ -2789,7 +2806,7 @@
           updateLibraryResults();return;
         }
         if (event.target.id === 'calendarDate') {
-          if (shiftCalendarDay(event.target.value, 0)) state.calendarDate = event.target.value;
+          if (shiftCalendarDay(event.target.value, 0)) {state.calendarDate = event.target.value;state.calendarMiniDate='';}
           render(); return;
         }
         if (event.target.matches('[data-group-homework-filter]')) {
@@ -3495,19 +3512,28 @@
         }
         if (event.target.matches('[data-calendar-plan-backdrop]')) { cancelLessonPlan(); return; }
         const calendarMode = event.target.closest('[data-calendar-mode]');
-        if (calendarMode) { state.calendarMode = calendarMode.dataset.calendarMode; render(); return; }
+        if (calendarMode) { state.calendarMode = calendarMode.dataset.calendarMode;state.calendarSide='';state.calendarMiniDate='';render(); return; }
+        const side=event.target.closest('[data-calendar-side]');
+        if(side){const kind=side.dataset.calendarSide;state.calendarSide=kind==='default'||state.calendarSide===kind?'':kind;render();return;}
+        if(event.target.closest('[data-calendar-hide-hint]')){state.calendarHintHidden=true;render();return;}
+        const miniShift=event.target.closest('[data-calendar-mini-shift]');
+        if(miniShift){state.calendarMiniDate=shiftCalendarMonth(state.calendarMiniDate||state.calendarDate,Number(miniShift.dataset.calendarMiniShift));render();return;}
+        const picked=event.target.closest('[data-calendar-mini-day],[data-calendar-select-day]');
+        if(picked){state.calendarDate=picked.dataset.calendarMiniDay||picked.dataset.calendarSelectDay;state.calendarMiniDate='';render();document.querySelector('[data-calendar-mini-day="'+state.calendarDate+'"],[data-calendar-select-day="'+state.calendarDate+'"]')?.focus({preventScroll:true});return;}
+        const slot=event.target.closest('[data-calendar-slot]');
+        if(slot){const day=slot.dataset.calendarSlot,minute=Number(slot.dataset.slotMinute),at=localSlotInstant(day,minute,calendarZone);if(at===null)return;state.calendarDate=day;state.calendarMiniDate='';state.lessonPlan={kind:'one-time',fromCalendar:true,createKind:'one-time',returnTo:'[data-calendar-slot="'+day+'"][data-slot-minute="'+minute+'"]',startAt:at,timeZone:calendarZone};render();return;}
         const openCalendarDay = event.target.closest('[data-calendar-open-day]');
-        if (openCalendarDay) { state.calendarDate = openCalendarDay.dataset.calendarOpenDay; state.calendarMode = 'day'; render(); return; }
+        if (openCalendarDay) { state.calendarDate = openCalendarDay.dataset.calendarOpenDay; state.calendarMode = 'day';state.calendarMiniDate='';state.calendarSide=''; render(); return; }
         const addCalendarDay = event.target.closest('[data-calendar-add-day]');
         if (addCalendarDay) {
-          state.calendarDate = addCalendarDay.dataset.calendarAddDay;
+          state.calendarDate = addCalendarDay.dataset.calendarAddDay;state.calendarMiniDate='';
           state.lessonPlan = {kind:'one-time',fromCalendar:true,createKind:'one-time',returnTo:`[data-calendar-add-day="${CSS.escape(state.calendarDate)}"]`,startAt:localSlotInstant(state.calendarDate,9*60,calendarZone),timeZone:calendarZone};
           render(); return;
         }
         const calendarShift = event.target.closest('[data-calendar-shift]');
         if (calendarShift || event.target.closest('[data-calendar-today]')) {
           state.calendarDate = calendarShift ? (state.calendarMode==='month'?shiftCalendarMonth(state.calendarDate,Number(calendarShift.dataset.calendarShift)):shiftCalendarDay(state.calendarDate,Number(calendarShift.dataset.calendarShift)*(state.calendarMode==='week'?7:1))) : calendarDay();
-          render(); return;
+          state.calendarMiniDate='';render(); return;
         }
         const ruleSlot = event.target.closest('[data-plan-rule]');
         if (ruleSlot) {
@@ -3519,8 +3545,8 @@
         }
         const createOneTime = event.target.closest('[data-create-one-time]');
         if (createOneTime) {
-          state.lessonPlan = createOneTime.hasAttribute('data-calendar-new')
-            ? {kind:'one-time',fromCalendar:true,createKind:'one-time',returnTo:'[data-calendar-new]',startAt:localSlotInstant(state.calendarDate,9*60,calendarZone),timeZone:calendarZone}
+          state.lessonPlan = (createOneTime.hasAttribute('data-calendar-new')||createOneTime.hasAttribute('data-calendar-side-new'))
+            ? {kind:'one-time',fromCalendar:true,createKind:'one-time',returnTo:createOneTime.hasAttribute('data-calendar-side-new')?'[data-calendar-side-new]':'[data-calendar-new]',startAt:localSlotInstant(state.calendarDate,9*60,calendarZone),timeZone:calendarZone}
             : {kind:'one-time'};
           render(); document.querySelector('#calendarLessonDialog [name="title"]')?.focus(); return;
         }

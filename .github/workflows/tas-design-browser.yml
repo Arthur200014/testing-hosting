@@ -10,6 +10,7 @@ on:
       - 'platform/index.html'
       - 'platform/teacher.html'
       - 'platform/teacher-home.*'
+      - 'platform/teacher-calendar.*'
       - 'platform/teacher-students.*'
       - 'platform/teacher-students-browser.mjs'
       - 'platform/teacher-home-browser.mjs'
