@@ -2662,6 +2662,10 @@
           setView(view);
           if (state.view !== view) return;
         }
+        if (view === 'home') {
+          $('teacherNav').scrollTop = 0;
+          window.scrollTo({top:0,behavior:'instant'});
+        }
         if (mobileNavToggle.getClientRects().length) {
           setMobileMenu(false);
           $('teacherMain').focus({preventScroll:true});
@@ -2675,7 +2679,7 @@
       document.addEventListener('reset',event=>{if(event.target.matches('[data-student-grade]')) {if(event.target.querySelector('button[type="submit"]')?.disabled) event.preventDefault();else delete event.target.dataset.dirty;}});
       for(const button of $('teacherNav').querySelectorAll('button[data-view],button[data-coming]')) if(!button.hasAttribute('aria-label')) button.setAttribute('aria-label',button.textContent.trim());
       function syncHomeChrome(){
-        const desktopHome=state.view==='home'&&matchMedia('(min-width:761px)').matches;
+        const desktopHome=matchMedia('(min-width:761px)').matches;
         const nav=$('teacherNav'), footer=$('logout').closest('.side-foot'), refreshButton=$('refresh'), top=$('teacherMain').querySelector('.top');
         if(desktopHome){
           if(refreshButton.parentNode!==nav) nav.append(refreshButton);
