@@ -13,7 +13,7 @@
   <title>Teacher AI Student — кабинет преподавателя</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <style>
     :root { font: 15px/1.45 Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #e8edf7; background: #0a1020; }
     * { box-sizing: border-box; }
@@ -291,6 +291,7 @@
     @media(max-width:760px) {.student-card-layout,.student-card-details {grid-template-columns:minmax(0,1fr);}main:has([data-student-card]) > .top {margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px;}}
   </style>
   <link rel="stylesheet" href="./meleto-fidelity.css">
+  <link rel="stylesheet" href="./design-tokens.css">
   <link rel="stylesheet" href="./cabinet.css">
 </head>
 <body class="teacher-cabinet">
@@ -407,6 +408,7 @@
   </dialog>
 
   <script type="module">
+    import {createUiMotion} from './ui-motion.mjs';
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
     import {pupilFeedbackKey, feedbackEditor, feedbackSave} from './pupil-feedback.mjs';
     import {pupilAllowedSources} from './pupil-history.mjs';
@@ -463,10 +465,14 @@
       const options = (items, value, label) => items.map(x => `<option value="${safe(x[value])}">${safe(x[label])}</option>`).join('');
       const studentChoices = (programId = '') => (state.data.students || []).filter(x => !programId || x.programId === programId);
 
+      const uiMotion = createUiMotion();
       function showNotice(message, error = false) {
         const modalError=document.querySelector('[data-calendar-plan-error]');
         if (modalError) { modalError.textContent=error?message:''; modalError.hidden=!error || !message; if (error && message) modalError.scrollIntoView({block:'nearest'}); }
-        const element = $('notice'); element.textContent = message; element.classList.toggle('error', error); element.hidden = !message;
+        const element = $('notice'); const changed=element.hidden || element.textContent!==message;
+        element.textContent = message; element.classList.toggle('error', error); element.hidden = !message;
+        if(error || !message) uiMotion.cancel(element);
+        else if(changed) uiMotion.feedback(element);
       }
       function logout(message = '') {
         cabinetPositionKey = "";
@@ -477,6 +483,7 @@
         document.querySelector('[data-invitation-code-card]')?.remove();
         setLoginMode('login');
         $('teacherRoleLabel').textContent = 'Преподаватель';
+        uiMotion.cancelAll();
         lessonBoard.close();
         $('classAnnouncementsDialog').close();
         $('classRepresentativesDialog').close();
@@ -901,6 +908,8 @@
         announcementForm.reset();
         announcementRows.replaceChildren();
         announcementDialog.showModal();
+        announcementDialog.addEventListener('close', () => { if (!announcementDialog.open) uiMotion.cancel(announcementDialog); }, {once:true});
+        uiMotion.enter(announcementDialog);
         void loadClassAnnouncements(announcementContext);
       }
       function renderClassAnnouncements(context) {
@@ -1030,6 +1039,8 @@
         $('representativeLinkValue').value = '';
         representativeRows.replaceChildren();
         representativeDialog.showModal();
+        representativeDialog.addEventListener('close', () => { if (!representativeDialog.open) uiMotion.cancel(representativeDialog); }, {once:true});
+        uiMotion.enter(representativeDialog);
         void loadClassRepresentatives(representativeContext);
       }
       function renderClassRepresentatives(context) {
@@ -2271,6 +2282,7 @@
         const focusedClassBoard = document.activeElement?.dataset.openClassBoard;
         const oldDialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
         const focusIndex = oldDialog ? dialogFields(oldDialog).indexOf(document.activeElement) : -1;
+        if(oldDialog) uiMotion.cancel(oldDialog);
         const planning = state.view==='lessons' && !!state.lessonPlan?.fromCalendar;
         const choosing = state.view==='overview' && state.learningModal;
         document.body.classList.toggle('calendar-plan-open', planning);
@@ -2289,8 +2301,7 @@
           }
         }
         $('content').innerHTML = ({ overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
-        if (planning && oldDialog?.id !== 'calendarLessonDialog')
-          document.querySelector('[data-calendar-plan-backdrop]')?.setAttribute('data-entering', '');
+
         for(const draft of drafts) {
           const form=document.getElementById(draft.id);
           if(!form || form.dataset.classId!==draft.classId || form.dataset.lessonId!==draft.lessonId || form.dataset.libraryItem!==draft.libraryItem || form.dataset.studentId!==draft.studentId) continue;
@@ -2311,6 +2322,7 @@
         if (dialog) {
           const preferred = dialogFields(dialog)[focusIndex] || dialog.querySelector('[name="title"], .modal-close');
           preferred?.focus();
+          if(!oldDialog || oldDialog.id!==dialog.id) uiMotion.enter(dialog, planning ? 'drawer' : 'dialog');
         }
         updateCalendarClock();
       }

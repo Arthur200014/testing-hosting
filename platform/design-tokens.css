@@ -1,0 +1,33 @@
+/* Shared TAS design contract. Editorial display typography is intentionally separate. */
+:root {
+  --tas-canvas: #f7f5ef;
+  --tas-surface: #fffdf8;
+  --tas-rail: #eeece2;
+  --tas-ink: #242a23;
+  --tas-muted: #555d51;
+  --tas-line: #dfdfd2;
+  --tas-accent: #245848;
+  --tas-accent-hover: #194538;
+  --tas-selected: #e2ece3;
+  --tas-font: Montserrat, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tas-space-1: 4px;
+  --tas-space-2: 8px;
+  --tas-space-3: 12px;
+  --tas-space-4: 16px;
+  --tas-space-5: 24px;
+  --tas-space-6: 32px;
+  --tas-radius-control: 10px;
+  --tas-radius-panel: 20px;
+  --tas-radius-action: 999px;
+  --tas-sidebar-width: 215px;
+  --tas-text: 16px;
+  --tas-title: 20px;
+  --tas-section: 17px;
+  --tas-nav-text: 12px;
+  --tas-target: 44px;
+  --tas-ease-out: cubic-bezier(.23,1,.32,1);
+  --tas-ease-drawer: cubic-bezier(.32,.72,0,1);
+  --tas-motion-press: 120ms;
+  --tas-motion-state: 160ms;
+  --tas-motion-dialog: 200ms;
+}

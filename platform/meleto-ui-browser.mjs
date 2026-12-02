@@ -305,6 +305,8 @@ try {
 
   await page.locator('[data-open-learning]').click();
   await page.locator('.learning-modal').waitFor();
+  // Geometry is a settled-state assertion; interruption is covered separately in design-motion-browser.
+  await page.locator('.learning-modal').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{}))));
   const modal = await page.locator('.learning-modal').boundingBox();
   assert.ok(modal.width > 620 && modal.width < 645, 'reference modal should be ~632px wide');
   await page.screenshot({ path: output + '/02_learning_type.png' });

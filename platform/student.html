@@ -35,6 +35,10 @@
     [hidden] { display: none !important; }
     #studentFiles { overflow-wrap:anywhere; }
   </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./design-tokens.css">
   <link rel="stylesheet" href="./cabinet.css">
 </head>
 <body class="student-cabinet">
@@ -82,11 +86,13 @@
       <section class="card"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section><div class="card student-account-actions"><button id="refreshStudent" class="secondary" type="button">Обновить данные</button><button id="logout" class="secondary" type="button">Выйти</button></div></section>
   </main>
   <script type="module">
+    import {createUiMotion} from './ui-motion.mjs';
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
     import { boardApiPath, boardIdFromLink, createLessonBoard } from './lesson-board-ui.mjs';
     import { materialAction, saveProtectedFile, fileSize } from './material-file.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
     import {renderStudentRecordings,recordingSourceLink} from './lesson-recordings.mjs';
+    const uiMotion=createUiMotion();
     const API = 'https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/';
     const $ = id => document.getElementById(id);
     let token = '', sessionVersion = 0;
@@ -104,7 +110,11 @@
     const pending = new Map();
     const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const date = value => new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
-    function message(value, error = false) { $('notice').textContent = value; $('notice').classList.toggle('error', error); }
+    function message(value, error = false) {
+      const node=$('notice'), changed=node.textContent!==value;
+      node.textContent=value; node.classList.toggle('error',error);
+      if(error||!value) uiMotion.cancel(node); else if(changed) uiMotion.feedback(node);
+    }
     async function api(path, body, authorized = true) {
       if (authorized) {
         const expected = sessionVersion;

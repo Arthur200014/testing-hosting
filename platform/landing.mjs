@@ -1,7 +1,7 @@
-const motion = matchMedia('(prefers-reduced-motion: reduce)');
+import { createUiMotion } from './ui-motion.mjs';
+const motion = createUiMotion();
 const lessonDetail = document.getElementById('lesson-detail');
 const lessonButtons = document.querySelectorAll('.event');
-let detailAnimation;
 
 for (const button of lessonButtons) {
   button.addEventListener('click', () => {
@@ -11,13 +11,7 @@ for (const button of lessonButtons) {
     }
     lessonDetail.querySelector('strong').textContent = button.dataset.title;
     lessonDetail.querySelector('span').textContent = button.dataset.meta;
-    detailAnimation?.cancel();
-    if (!motion.matches) {
-      detailAnimation = lessonDetail.animate(
-        [{ opacity: 0.55, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }],
-        { duration: 180, easing: 'ease-out' },
-      );
-    }
+    motion.feedback(lessonDetail);
   });
 }
 
@@ -32,12 +26,12 @@ heightButton.addEventListener('click', () => {
   geometry.setAttribute('aria-label', active ? 'Треугольник ABC. AD — высота к стороне BC.' : 'Треугольник ABC');
 });
 
-if ('IntersectionObserver' in window && !motion.matches) {
+if ('IntersectionObserver' in window && !motion.reduced) {
   const observer = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting) continue;
       observer.unobserve(target);
-      if (!motion.matches) target.classList.add('appear');
+      if (!motion.reduced) target.classList.add('appear');
     }
   }, { threshold: 0.18 });
 

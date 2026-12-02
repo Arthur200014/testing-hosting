@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { verifyDesignMotion } from './design-motion-browser.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -189,6 +190,9 @@ try {
   await teacher.locator('#loginForm button[type="submit"]').click();
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
+  if(process.env.TAS_MOTION_ONLY==='1') {
+    await verifyDesignMotion({teacher,student,browser,base});
+  } else {
   await teacher.locator('[data-view="students"]').click();
   await teacher.locator('[data-edit-student="' + memberId + '"]').click();
   await teacher.locator('#studentEditForm [name="studentName"]').fill('Renamed Student');
@@ -369,6 +373,7 @@ try {
   await student.setViewportSize({width:390,height:844});
   await auditRendered(student,'student-dashboard-390','student.html');
   console.log('PASS: teacher UX matrix completed');
+  }
 } finally {
   await browser.close();
 }
