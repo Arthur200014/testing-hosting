@@ -324,6 +324,7 @@
         const wasFocused = form.contains(document.activeElement);
         if (!await refresh() || sessionVersion !== expected) return;
         pending.delete(id);
+        if ($('submittedWorks')) $('submittedWorks').open = true;
         message('Ответ отправлен.');
         if (wasFocused && document.activeElement === document.body)
           document.querySelector(`[data-work-card="${CSS.escape(id)}"]`)?.focus();
