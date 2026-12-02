@@ -32,11 +32,11 @@
 .teacher-cabinet #content .roster-student {position:relative;display:flex;flex-direction:column;justify-content:flex-start;min-width:0;gap:calc(19 * var(--ru));padding:calc(24 * var(--ru));border:1px solid var(--rline);border-radius:calc(36 * var(--ru));background:white;min-height:calc(243 * var(--ru));overflow-wrap:anywhere}
 .roster-person,.roster-group-person {display:flex;gap:calc(14 * var(--ru));align-items:center;min-width:0}
 .roster-person>div,.roster-group-person>div {min-width:0}
-.roster-avatar {display:grid;place-items:center;width:calc(48 * var(--ru));height:calc(48 * var(--ru));border-radius:50%;flex:none;background:#e7e7e7;color:#777;font-weight:650;font-size:calc(18 * var(--ru))}
+.roster-avatar {display:grid;place-items:center;width:calc(48 * var(--ru));height:calc(48 * var(--ru));border-radius:50%;flex:none;background:#e7e7e7;color:#646464;font-weight:650;font-size:calc(18 * var(--ru))}
 .teacher-cabinet .roster-name {border:0;background:transparent;padding:0;color:#222;font:650 calc(18 * var(--ru))/1.35 Montserrat,system-ui,sans-serif;text-align:left;min-height:0;overflow-wrap:anywhere;white-space:normal}
 .teacher-cabinet .roster-person .roster-button.roster-link {display:block;min-height:0;font-size:calc(15 * var(--ru));font-weight:600;margin-top:3px}
 .roster-meters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(10 * var(--ru))}
-.teacher-cabinet .roster-meter {display:flex;justify-content:space-between;align-items:center;gap:4px;min-width:0;min-height:calc(60 * var(--ru));background:#f4f6f7;border:0;border-radius:999px;color:#222;font:400 calc(14 * var(--ru))/1.3 Montserrat,system-ui,sans-serif;padding:calc(12 * var(--ru)) calc(14 * var(--ru));text-align:left;overflow-wrap:anywhere}
+.teacher-cabinet .roster-meter {display:flex;justify-content:space-between;align-items:center;gap:4px;min-width:0;min-height:calc(60 * var(--ru));background:#f4f6f7;border:0;border-radius:999px;color:#222;font:400 calc(16 * var(--ru))/1.3 Montserrat,system-ui,sans-serif;padding:calc(12 * var(--ru)) calc(14 * var(--ru));text-align:left;overflow-wrap:anywhere}
 .roster-meter strong {font-weight:650;font-size:calc(16 * var(--ru))}
 .roster-meter svg {width:calc(24 * var(--ru));height:calc(24 * var(--ru));flex:none}
 .roster-card-actions {display:grid;grid-template-columns:calc(48 * var(--ru)) minmax(0,1fr) calc(48 * var(--ru));gap:calc(10 * var(--ru));align-items:center}
@@ -58,21 +58,21 @@
 .roster-drawer-backdrop[hidden] {display:none!important}
 .roster-drawer-backdrop {position:fixed;inset:0;z-index:120;display:flex;justify-content:flex-end;background:#0005}
 .roster-drawer {width:min(496px,100%);height:100dvh;background:#fff;display:flex;flex-direction:column;box-shadow:-8px 0 35px #0001;--ru:1px}
-.roster-drawer-head {display:flex;justify-content:space-between;align-items:center;flex:none;min-height:68px;padding:12px 16px;border-bottom:1px solid #e6e6e6}
+.roster-drawer-head {display:flex;justify-content:space-between;align-items:center;flex:none;min-height:68px;padding:8px 24px 8px 16px;border-bottom:1px solid #e6e6e6}
 .teacher-cabinet #content .roster-drawer-head h2 {font-size:15px;color:#767676;font-weight:600;margin:0}
 .teacher-cabinet .roster-close {border:0;background:none;color:#767676;font-size:32px;line-height:1;min-width:44px;min-height:44px;padding:0}
 .roster-create-form {display:flex;flex-direction:column;min-height:0;flex:1}
-.roster-drawer-scroll {overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;padding:16px;scrollbar-width:thin;scrollbar-color:#d6d6d6 transparent}
-.roster-drawer-scroll section {display:grid;gap:20px;margin:0 0 30px}
-.teacher-cabinet #content .roster-drawer-scroll h3 {font-size:16px;font-weight:650;margin:2px 0 0;letter-spacing:normal}
-.roster-drawer-scroll label {display:grid;gap:7px;font-size:13px;color:#555;min-width:0}
-.teacher-cabinet .roster-drawer-scroll :is(input,textarea,select) {border:1px solid #d6d6d6;border-radius:10px;min-height:40px;padding:10px 12px;background:white;color:#222;width:100%;font:400 15px/1.35 Montserrat,system-ui,sans-serif}
+.roster-drawer-scroll {overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;padding:18px 24px 20px 16px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#d6d6d6 #f2f2f2}
+.roster-drawer-scroll section {display:grid;gap:20px;margin:0 0 30px}.roster-drawer-scroll section:last-of-type {margin-bottom:0}
+.teacher-cabinet #content .roster-drawer-scroll h3 {font-size:16px;font-weight:650;margin:0;line-height:1.35;letter-spacing:normal;display:flex;align-items:center;gap:12px;color:#222}
+.roster-drawer-scroll label {display:grid;gap:7px;font-size:13px;font-weight:500;color:#555;min-width:0}
+.teacher-cabinet .roster-drawer-scroll :is(input,textarea,select) {border:1px solid #d6d6d6;border-radius:10px;min-height:40px;padding:9px 12px;background:white;color:#222;width:100%;font:400 16px/1.25 Montserrat,system-ui,sans-serif;box-sizing:border-box;box-shadow:none}
 .teacher-cabinet .roster-drawer-scroll textarea {resize:vertical;min-height:112px}
 .roster-drawer-scroll ::placeholder {color:#767676;opacity:1}
 .roster-form-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .roster-form-hint {font-size:12px;color:#666;margin:0}
-.roster-drawer-footer {flex:none;display:flex;gap:12px;padding:16px;align-items:center;background:white;border-top:1px solid #eee;padding-bottom:max(16px,env(safe-area-inset-bottom))}
-.roster-drawer-footer .roster-solid {flex:1}.roster-created {display:grid;align-content:start;gap:16px;padding:24px;overflow:auto}.roster-created code {overflow-wrap:anywhere;background:#f4f6f7;border-radius:10px;padding:16px;font-size:15px}
+.roster-drawer-footer {flex:none;display:flex;gap:16px;padding:16px 24px 16px 16px;align-items:center;background:white;border-top:1px solid #eee;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.roster-drawer-footer .roster-solid {flex:0 1 auto;min-width:176px}.roster-drawer-footer .roster-outline {min-width:106px}.roster-created {display:grid;align-content:start;gap:16px;padding:24px;overflow:auto}.roster-created code {overflow-wrap:anywhere;background:#f4f6f7;border-radius:10px;padding:16px;font-size:15px}
 body.roster-drawer-open {overflow:hidden}
 body.roster-drawer-open #notice:not([hidden]) {position:fixed;right:12px;bottom:80px;width:min(460px,calc(100vw - 24px));z-index:130;box-shadow:0 4px 18px #0002}
 @media(min-width:761px){body[data-tas-view="students"] #teacherMain {padding-right:calc(55 * var(--home-u))}body[data-tas-view="students"] #teacherMain>.top {margin-bottom:22px}}
@@ -80,3 +80,17 @@ body.roster-drawer-open #notice:not([hidden]) {position:fixed;right:12px;bottom:
 @media(max-width:900px){.roster-promo-art{opacity:.55}.roster-tools{flex-wrap:wrap}.roster-search{flex:1 1 200px}.roster-jump{margin-left:0}.roster-promo>div:first-child{max-width:100%}.roster-promo-art{display:none}.roster-student-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.reference-roster{--ru:1px;font-size:15px}.roster-tools{gap:10px;margin-bottom:20px}.roster-search{flex-basis:100%}.roster-switch{min-width:0;flex:1}.roster-switch button{min-height:40px!important}.roster-jump{font-size:13px!important}.roster-promo{padding:18px;min-height:0}.roster-promo p{font-size:15px!important}.roster-promo-actions{gap:10px}.roster-heading{margin-bottom:18px}.roster-heading .roster-button{font-size:14px;padding:9px 13px}.roster-section,.roster-groups{margin-top:24px}.teacher-cabinet #content .roster-student{border-radius:28px;padding:18px;min-height:0;gap:16px}.roster-extra{position:static;visibility:visible}.roster-group{grid-template-columns:minmax(0,1fr);gap:10px;padding:18px;border-radius:28px}.roster-group-meta,.roster-group-actions{grid-column:auto;grid-row:auto}.roster-group-actions{flex-wrap:wrap;gap:8px}.roster-group-actions .roster-button{flex:1;min-width:70px}.roster-drawer-footer .roster-button{font-size:15px}.roster-drawer{width:100%}}
 @media(hover:none){.roster-extra {position:static;visibility:visible}}
+
+/* Match the supplied roster crop, not the home dashboard rail. */
+@media (min-width:761px){
+ body[data-tas-view="students"] #app:not(.home-rail-collapsed){grid-template-columns:calc(226 * var(--home-u)) minmax(0,1fr)}
+ body[data-tas-view="students"] #app:not(.home-rail-collapsed) #teacherMain{padding-left:calc(54 * var(--home-u))}
+ body[data-tas-view="students"] #app:not(.home-rail-collapsed) #teacherNav>button{padding-left:calc(8 * var(--home-u));gap:calc(22 * var(--home-u));min-height:calc(54 * var(--home-u))}
+ body[data-tas-view="students"] #app:not(.home-rail-collapsed) #teacherNav .nav-icon{width:calc(18 * var(--home-u));height:calc(18 * var(--home-u))}
+ body[data-tas-view="students"] #app:not(.home-rail-collapsed) .home-chat-shortcut button{padding-left:calc(8 * var(--home-u))}
+}
+.roster-drawer-scroll .roster-info-title{margin-top:20px!important;margin-bottom:8px!important}
+.roster-info-title svg{width:22px;height:22px;flex:none}
+.roster-drawer-scroll :is(input,textarea,select):focus-visible{outline:2px solid #7957d5;outline-offset:2px}
+.roster-meter span{min-width:0;overflow-wrap:normal}
+@media(max-width:380px){.roster-drawer-footer{gap:8px;padding-inline:12px}.roster-drawer-footer .roster-solid{min-width:0;flex:1}.roster-drawer-footer .roster-outline{min-width:0}.roster-drawer-scroll{padding-right:16px}.roster-form-pair{gap:8px}.teacher-cabinet .roster-meter{font-size:14px}}
