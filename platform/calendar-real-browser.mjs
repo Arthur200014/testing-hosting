@@ -906,6 +906,8 @@ try {
   assert.equal(lessonHomework.individualClassId,north.item.id);assert.equal(lessonHomework.lessonId,linkedLessonId);
   assert.equal(lessonHomework.taskId,individualTask.id);
   await page.reload();await login(north);
+  await page.locator('#teacherNav [data-view="overview"]').click();
+  await page.locator('[data-open-class]').first().waitFor();
   await page.locator('[data-open-class="'+north.item.id+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="homework"]').click();
   await page.locator('[data-group-assignment="'+lessonHomework.id+'"]').waitFor();
@@ -974,6 +976,8 @@ try {
   assert.equal((await call('teacher/classes/'+libraryClass.id+'/homework',north.token))[0].taskId,individualTask.id);
   assert.equal((await call('teacher/homework/native/tasks',north.token)).length,taskCountBeforeLibrary);
   await page.reload();await login(north);
+  await page.locator('#teacherNav [data-view="overview"]').click();
+  await page.locator('[data-open-class]').first().waitFor();
   await page.locator('[data-open-class="'+libraryClass.id+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="materials"]').click();
   await page.locator('[data-class-materials] a[href="https://example.org/study-notes"]').waitFor();
@@ -1031,6 +1035,8 @@ try {
   assert.equal((await call('teacher/materials',north.token)).filter(m=>m.fileId===uploaded.fileId).length,1);
   assert.equal((await call('teacher/materials',north.token)).length,materialsBeforeFile.length+1);
   await page.reload();await login(north);
+  await page.locator('#teacherNav [data-view="overview"]').click();
+  await page.locator('[data-open-class]').first().waitFor();
   await page.locator('[data-open-class="'+north.item.id+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="materials"]').click();
   await page.locator('[data-class-materials] [data-file-download="'+uploaded.fileId+'"]').waitFor();

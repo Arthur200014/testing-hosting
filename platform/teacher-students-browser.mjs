@@ -41,7 +41,7 @@ export async function verifyRoster({teacher}){
  console.log('DRAWER GEOMETRY',JSON.stringify(drawerGeometry));
  assert.ok(Math.abs(drawerGeometry.header.height-68)<=2,'reference drawer header');
  assert.ok(Math.abs(drawerGeometry.name.height-40)<=3,'reference name field height');
- assert.ok(Math.abs(drawerGeometry.name.x-r.x-16)<=2,'reference left inset');
+ assert.ok(Math.abs(drawerGeometry.name.x-r.x-20)<=2,'reference left inset');
  assert.ok(drawerGeometry.notes.height>=112,'reference notes area');
  if(out)await writeFile(out+'/drawer-geometry.json',JSON.stringify(drawerGeometry,null,2));
  await shot('student-create-1712');
@@ -55,6 +55,9 @@ export async function verifyRoster({teacher}){
  assert.ok(await teacher.locator('[data-new-student]').evaluate(el=>document.activeElement===el));
  await teacher.locator('[data-new-student]').click();
  assert.equal(await form.locator('[name="studentName"]').inputValue(),'');
+ await form.locator('.roster-training-details summary').click();
+ assert.ok(await form.locator('[name="priceAmount"]').isVisible());
+ assert.ok(await form.locator('[name="contactPhone"]').isVisible());
  for(const [name,value] of Object.entries({studentName:'Новый синтетический ученик',grade:'11',targetScore:'90+',initialScore:'45',targetGrade:'5',parentName:'Тестовый родитель',notes:'Пробное занятие'}))await form.locator('[name="'+name+'"]').fill(value);
  await form.locator('button[type="submit"]').click();
  await teacher.locator('.roster-created code').filter({hasText:'SYNTHETIC-NEW-CODE'}).waitFor();

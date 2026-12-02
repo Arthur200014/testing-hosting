@@ -81,14 +81,7 @@ body.roster-drawer-open #notice:not([hidden]) {position:fixed;right:12px;bottom:
 @media(max-width:760px){.reference-roster{--ru:1px;font-size:15px}.roster-tools{gap:10px;margin-bottom:20px}.roster-search{flex-basis:100%}.roster-switch{min-width:0;flex:1}.roster-switch button{min-height:40px!important}.roster-jump{font-size:13px!important}.roster-promo{padding:18px;min-height:0}.roster-promo p{font-size:15px!important}.roster-promo-actions{gap:10px}.roster-heading{margin-bottom:18px}.roster-heading .roster-button{font-size:14px;padding:9px 13px}.roster-section,.roster-groups{margin-top:24px}.teacher-cabinet #content .roster-student{border-radius:28px;padding:18px;min-height:0;gap:16px}.roster-extra{position:static;visibility:visible}.roster-group{grid-template-columns:minmax(0,1fr);gap:10px;padding:18px;border-radius:28px}.roster-group-meta,.roster-group-actions{grid-column:auto;grid-row:auto}.roster-group-actions{flex-wrap:wrap;gap:8px}.roster-group-actions .roster-button{flex:1;min-width:70px}.roster-drawer-footer .roster-button{font-size:15px}.roster-drawer{width:100%}}
 @media(hover:none){.roster-extra {position:static;visibility:visible}}
 
-/* Match the supplied roster crop, not the home dashboard rail. */
-@media (min-width:761px){
- body[data-tas-view="students"] #app:not(.home-rail-collapsed){grid-template-columns:calc(226 * var(--home-u)) minmax(0,1fr)}
- body[data-tas-view="students"] #app:not(.home-rail-collapsed) #teacherMain{padding-left:calc(54 * var(--home-u))}
- body[data-tas-view="students"] #app:not(.home-rail-collapsed) #teacherNav>button{padding-left:calc(8 * var(--home-u));gap:calc(22 * var(--home-u));min-height:calc(54 * var(--home-u))}
- body[data-tas-view="students"] #app:not(.home-rail-collapsed) #teacherNav .nav-icon{width:calc(18 * var(--home-u));height:calc(18 * var(--home-u))}
- body[data-tas-view="students"] #app:not(.home-rail-collapsed) .home-chat-shortcut button{padding-left:calc(8 * var(--home-u))}
-}
+/* The roster uses the same left rail and width as every other tab. */
 .roster-drawer-scroll .roster-info-title{margin-top:20px!important;margin-bottom:8px!important}
 .roster-info-title svg{width:22px;height:22px;flex:none}
 .roster-drawer-scroll :is(input,textarea,select):focus-visible{outline:2px solid #7957d5;outline-offset:2px}
@@ -98,3 +91,24 @@ body.roster-drawer-open #notice:not([hidden]) {position:fixed;right:12px;bottom:
 /* Legacy .item layout must not stretch roster person to 180px in a column. */
 .teacher-cabinet #content .roster-student.item > .roster-person{flex:0 0 auto;min-height:calc(48 * var(--ru))}
 .teacher-cabinet #content .roster-student.item{flex-wrap:nowrap}
+
+/* Drawer geometry, in CSS pixels: reference image is captured at 2x. */
+.roster-drawer{border-radius:16px 0 0 16px;overflow:hidden}
+.roster-drawer-head{padding-inline:20px;min-height:69px}
+.roster-drawer-scroll{padding:18px 20px 20px;scrollbar-gutter:auto}
+.roster-drawer-scroll section{margin-bottom:30px;gap:18px}
+.teacher-cabinet #content .roster-drawer-scroll input:not([type=checkbox]),.teacher-cabinet #content .roster-drawer-scroll select{height:40px;min-height:40px;padding:8px 12px;font-size:16px}
+.roster-payment{display:grid;grid-template-columns:minmax(0,1.3fr) auto minmax(0,1.2fr) minmax(0,.95fr);gap:10px;align-items:center}
+.roster-payment label{position:relative;min-width:0}
+.roster-payment .roster-unit{position:absolute;top:-7px;left:12px;padding:0 6px;background:#fff;border:1px solid #eee;border-radius:999px;color:#929292;font-size:9px}
+.roster-payment .roster-per{font-size:15px}
+.roster-payment-note{font-size:11px;color:#707070;margin:0}
+.roster-drawer-scroll .roster-contact-section{gap:19px;margin-top:30px}
+.roster-drawer-scroll .roster-info-title{margin:0 0 8px!important}
+.roster-drawer-scroll .roster-contact-section textarea{min-height:110px}
+.roster-drawer-scroll .roster-training-details{border:1px solid #e6e6e6;border-radius:12px;padding:12px;font-size:13px}
+.roster-training-details summary{cursor:pointer;color:#7957d5;font-weight:600;min-height:24px}
+.roster-training-details>section{margin:12px 0 0;gap:12px}
+.roster-drawer-footer{padding:16px 20px 28px;border-top:0;gap:16px}
+.roster-drawer-footer .roster-button{min-height:40px;font-size:15px}
+@media(max-width:760px){.roster-drawer{border-radius:0}.teacher-cabinet #content .roster-drawer-scroll input:not([type=checkbox]),.teacher-cabinet #content .roster-drawer-scroll select{height:44px;min-height:44px}.roster-drawer-footer .roster-button{min-height:44px}.roster-payment{gap:6px;grid-template-columns:minmax(0,1fr) auto minmax(0,.8fr) minmax(0,.75fr)}.roster-drawer-footer{padding:12px}.roster-drawer-scroll{padding:16px}}

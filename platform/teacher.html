@@ -510,7 +510,7 @@
         $('classRepresentativesDialog').close();
         Object.assign(boardFilters, { search:'', classId:'' });
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
-        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;
+        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;
         state.selectedLesson=null; state.lessonFilter='all';
         state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = new Date().toISOString().slice(0,7); state.classStatsExpanded = ''; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.periodPreview=null;
         document.body.classList.remove('calendar-plan-open','roster-drawer-open');
@@ -1672,7 +1672,7 @@
         if(!force && form?.dataset.dirty==='1'&&!confirm('Отменить несохранённого ученика?')) return false;
         if(form) delete form.dataset.dirty;
         if(state.inviteCode) $('notice').hidden=true;
-        state.newStudentOpen=false; state.inviteCode='';state.createdStudentMembership=''; uiMotion.cancel($('newStudentDialog'));
+        state.newStudentOpen=false; state.inviteCode='';state.createdStudentMembership='';state.createdStudentPricing=null; uiMotion.cancel($('newStudentDialog'));
         render(); focusCabinetReturn('[data-new-student]'); return true;
       }
       function participantList() {
@@ -2909,7 +2909,7 @@
         const addStudent=event.target.closest('[data-new-student]');
         if(addStudent){state.rosterArchived=false;state.newStudentOpen=true;render();uiMotion.enter($('newStudentDialog'),'drawer');return;}
         if(event.target.closest('[data-close-new-student]')||event.target.id==='newStudentPanel'){closeNewStudent();return;}
-        if(event.target.closest('[data-roster-new-class]')){const id=state.createdStudentMembership;if(!id||!closeNewStudent())return;state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.classCreate=true;render();const form=$('classForm');if(form){form.elements.studentMembershipId.value=id;form.elements.title.value=studentName(id).slice(0,50);form.querySelector('[data-choose-student]')?.click();form.elements.title.focus();}}return;}
+        if(event.target.closest('[data-roster-new-class]')){const id=state.createdStudentMembership,pricing=state.createdStudentPricing;if(!id||!closeNewStudent())return;state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.classCreate=true;render();const form=$('classForm');if(form){form.elements.studentMembershipId.value=id;form.elements.title.value=studentName(id).slice(0,50);form.querySelector('[data-choose-student]')?.click();if(pricing){for(const [name,enabled] of [['price',pricing.amount!==''],['duration',true]]){const toggle=form.elements[name+'Enabled'];toggle.checked=enabled;toggle.dispatchEvent(new Event('change',{bubbles:true}));}form.elements.priceAmount.value=pricing.amount||'0';form.elements.priceCurrency.value=pricing.currency;form.elements.durationMinutes.value=pricing.duration;}form.elements.title.focus();}}return;}
         if(event.target.closest('[data-roster-copy-code]')){try{await navigator.clipboard.writeText(state.inviteCode);showNotice('Код скопирован');}catch{showNotice('Выделите и скопируйте код вручную.',true);}return;}
         const filter=event.target.closest('[data-roster-filter]');
         if(filter){state.rosterArchived=filter.dataset.rosterFilter==='archive';render();document.querySelector('[data-roster-filter="'+filter.dataset.rosterFilter+'"]')?.focus();return;}
@@ -4077,10 +4077,16 @@
         });
         if (form.id === 'studentForm') onForm(form, async () => {
           const profile = Object.fromEntries(studentProfileFields.map(k => [k, formValue(form, k) || null]));
+          const pricing={amount:formValue(form,'priceAmount'),currency:formValue(form,'priceCurrency'),duration:formValue(form,'durationMinutes')};
+          const contactLines=[['Телефон','contactPhone'],['Мессенджер','contactMessenger'],['Источник','contactSource']].map(([label,key])=>formValue(form,key)?label+': '+formValue(form,key):'').filter(Boolean);
+          if(pricing.amount!=='') contactLines.push('Условия для настройки обучения: '+pricing.amount+' '+pricing.currency+' за '+pricing.duration+' мин.');
+          const notes=[...contactLines,profile.notes].filter(Boolean).join('\n');
+          if(notes.length>4096)throw new Error('Сократите дополнительную информацию до 4096 символов.');
+          profile.notes=notes||null;
           const generation=state.generation; state.studentSaving=true;
           try {const result = await mutation('student', 'students', () => ({ studentName: formValue(form, 'studentName'), programId: formValue(form, 'programId'), profile }));
             if(generation!==state.generation)return;
-            state.inviteCode=result.inviteCode;state.createdStudentMembership=result.membershipId||'';state.rosterArchived=false;state.studentSearch='';form.reset();
+            state.inviteCode=result.inviteCode;state.createdStudentMembership=result.membershipId||'';state.createdStudentPricing=pricing;state.rosterArchived=false;state.studentSearch='';form.reset();
           } finally {if(generation===state.generation)state.studentSaving=false;}
         });
         if (form.id === 'classScheduleRuleForm') onForm(form, async () => {

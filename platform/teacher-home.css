@@ -1,4 +1,4 @@
-/* Home structure is independent of the legacy class page.
+/* Reference dashboard and the shared cabinet shell.
    Reference: two user screenshots 02.12.2026, first normalized to 1712×863.
    Dimensions scale with the supplied screenshot; white cards, graphite actions,
    purple outlines and the white reference workspace background. */
@@ -67,19 +67,19 @@
 .home-finance-link {grid-column:1/-1}
 @media(min-width:761px){
   body.teacher-cabinet .shell {--home-u:clamp(.84px,calc(100vw / 1712),1.2px);grid-template-columns:calc(250 * var(--home-u)) minmax(0,1fr)}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) #teacherMain {padding:0 calc(38 * var(--home-u)) 48px calc(30 * var(--home-u));max-width:none}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) #teacherMain>.top {position:static;min-height:calc(76 * var(--home-u));margin:0 0 calc(22 * var(--home-u));padding:calc(14 * var(--home-u)) calc(20 * var(--home-u)) calc(14 * var(--home-u)) 0;gap:calc(24 * var(--home-u));border:0;align-items:center;justify-content:flex-end}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) .top-heading {order:3;flex:0 0 auto;margin:0}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) .top-heading :is(.eyebrow,.subtitle){display:none}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) #viewTitle {font-size:calc(16 * var(--home-u));font-weight:750;font-style:italic;line-height:1.2;margin:0}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) #teacherMain>.top #refresh {order:0;padding:4px 8px;min-height:32px;font-size:11px;border:0;background:transparent;color:#626262}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) .home-header-bot {display:flex;align-items:center;gap:8px;order:1;border:0;background:#222;color:white;border-radius:999px;padding:0 calc(20 * var(--home-u));min-height:calc(47 * var(--home-u));font-weight:650;font-size:calc(17 * var(--home-u))}
+  body.teacher-cabinet #teacherMain {padding:0 calc(38 * var(--home-u)) 48px calc(30 * var(--home-u));max-width:none}
+  body.teacher-cabinet #teacherMain>.top {position:static;min-height:calc(76 * var(--home-u));margin:0 0 calc(22 * var(--home-u));padding:calc(14 * var(--home-u)) calc(20 * var(--home-u)) calc(14 * var(--home-u)) 0;gap:calc(24 * var(--home-u));border:0;align-items:center;justify-content:flex-end}
+  body.teacher-cabinet .top-heading {order:3;flex:0 0 auto;margin:0}
+  body.teacher-cabinet .top-heading :is(.eyebrow,.subtitle){display:none}
+  body.teacher-cabinet #viewTitle {font-size:calc(16 * var(--home-u));font-weight:750;font-style:italic;line-height:1.2;margin:0}
+  body.teacher-cabinet #teacherMain>.top #refresh {order:0;padding:4px 8px;min-height:32px;font-size:11px;border:0;background:transparent;color:#626262}
+  body.teacher-cabinet .home-header-bot {display:flex;align-items:center;gap:8px;order:1;border:0;background:#222;color:white;border-radius:999px;padding:0 calc(20 * var(--home-u));min-height:calc(47 * var(--home-u));font-weight:650;font-size:calc(17 * var(--home-u))}
   .home-header-bot svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) .home-header-heart {display:block;order:2;font-size:calc(35 * var(--home-u));line-height:1;color:#eaa3ce}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) #openTeacherProfile {order:4;display:flex;border:0;background:none;padding:0;gap:12px;min-width:0}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) #openTeacherProfile>span:nth-child(2){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) #openTeacherProfile::after {content:'⌄';font-size:22px;color:#777}
-  body:is([data-tas-view="home"],[data-tas-view="students"]) .teacher-avatar {width:calc(46 * var(--home-u));height:calc(46 * var(--home-u));background:#e6e6e6;color:#fff;font-size:calc(18 * var(--home-u))}
+  body.teacher-cabinet .home-header-heart {display:block;order:2;font-size:calc(35 * var(--home-u));line-height:1;color:#eaa3ce}
+  body.teacher-cabinet #openTeacherProfile {order:4;display:flex;border:0;background:none;padding:0;gap:12px;min-width:0}
+  body.teacher-cabinet #openTeacherProfile>span:nth-child(2){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  body.teacher-cabinet #openTeacherProfile::after {content:'⌄';font-size:22px;color:#777}
+  body.teacher-cabinet .teacher-avatar {width:calc(46 * var(--home-u));height:calc(46 * var(--home-u));background:#e6e6e6;color:#fff;font-size:calc(18 * var(--home-u))}
   body.teacher-cabinet #app>aside {--home-u:clamp(.84px,calc(100vw / 1712),1.2px);position:sticky;top:calc(40 * var(--home-u));margin-top:calc(40 * var(--home-u));height:calc(100dvh - 40 * var(--home-u));max-height:none;display:flex;flex-direction:column;padding:0;overflow:visible;background:transparent;border:0;gap:0;min-width:0;align-self:start}
   body.teacher-cabinet #app>aside>.brand {display:flex;flex:none;gap:12px;align-items:center;min-height:calc(69 * var(--home-u));padding:calc(13 * var(--home-u)) calc(20 * var(--home-u));background:#f4f4f4;border-radius:0 calc(24 * var(--home-u)) 0 0;color:#202020;font-size:calc(20 * var(--home-u));font-weight:800;font-style:italic;margin:0}
   body.teacher-cabinet .brand-mark {display:grid;place-items:center;width:calc(38 * var(--home-u));height:calc(32 * var(--home-u));border-radius:12px;background:#222;color:#fff;font-size:18px}
@@ -123,15 +123,20 @@
   body.teacher-cabinet .home-rail-collapsed .side-foot {padding:4px}
 }
 
-/* Keep the existing Home action reachable when the rail is scrolled. */
-@media (min-width:761px) {
-  .teacher-cabinet #teacherNav > button[data-view="home"] {position:sticky;top:0;z-index:3;flex:none;}
-  body.teacher-cabinet #teacherNav > button[data-view="home"]:not(.active):not(:hover) {background:#f4f4f4;}
-  body.teacher-cabinet #teacherNav > button[data-view="home"].active {background:#fff;border-color:#8366dc;}
+/* Shared reference navigation: never switch the left rail back to the legacy layout. */
+body.teacher-cabinet {--canvas:#fff;--surface:#fff;--rail:#f4f4f4;--ink:#222;--muted-ink:#707070;--line:#e6e6e6;--accent:#7957d5;--accent-hover:#6546bd;--selected:#f4f6f7;background:#fff;color:#222}
+@media(min-width:761px){
+  body.teacher-cabinet #teacherNav > button[data-view="home"]{position:sticky;top:0;z-index:3;flex:none;background:#f4f4f4}
+  body.teacher-cabinet #teacherNav > button[data-view="home"].active{background:#fff;border-color:#8366dc}
+  body.teacher-cabinet #teacherNav > button[data-view="home"]:hover{background:#fff}
+  body.teacher-cabinet #teacherNav > button.nav-extra{margin-top:0}
+}
+@media(max-width:760px){
+  body.teacher-cabinet #teacherNav button{color:#222;border-radius:20px}
+  body.teacher-cabinet #teacherNav button.active{background:#fff;border-color:#8366dc;color:#222}
 }
 
-/* SecRep reference is now the teacher workspace palette, not the former TAS colors. */
-body.teacher-cabinet{--canvas:#fff;--surface:#fff;--rail:#f4f4f4;--ink:#222;--muted-ink:#707070;--line:#e6e6e6;--accent:#7957d5;--accent-hover:#6546bd;--selected:#f4f6f7;background:#fff;color:#222}
-body.teacher-cabinet .primary{background:#222;border-color:#222;color:#fff;border-radius:999px}
-body.teacher-cabinet .primary:not(:disabled):hover{background:#353535;border-color:#353535}
-@media(min-width:761px){body.teacher-cabinet #teacherNav > button[data-view="home"]:not(.active):not(:hover){background:#f4f4f4}body.teacher-cabinet #teacherNav > button[data-view="home"].active{background:#fff;border-color:#8366dc}}
+/* Every teacher route shares the same reference top bar and neutral background. */
+body.teacher-cabinet #teacherMain {background:#fff}
+@media (min-width:761px){body.teacher-cabinet #teacherMain>.top {margin-bottom:calc(22 * var(--home-u))}}
+@media (max-width:760px){body.teacher-cabinet #teacherMain>.top {background:#fff;border-color:#e6e6e6}.teacher-cabinet .mobile-shortcuts button[aria-current="page"]{color:#7957d5;background:#f4f6f7;border-color:#8366dc}}
