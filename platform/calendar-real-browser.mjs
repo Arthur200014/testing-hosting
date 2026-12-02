@@ -540,6 +540,8 @@ try {
   assert.equal(saved.length,4);
   assert.equal(saved.find(l=>l.title==='Урок через настоящий браузер').lessonAt.slice(0,19),'2026-11-16T06:00:00');
   await page.reload(); await login(north);
+  await page.locator('#teacherNav [data-view="overview"]').click();
+  await page.locator('[data-open-class]').first().waitFor();
   // Class program topics, order and link survive a fresh session/reload.
   await page.locator('[data-open-class="'+north.item.id+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="program"]').click();
@@ -814,6 +816,8 @@ try {
   assert.equal(groupRows.length,1); assert.equal(groupRows[0].membershipId,north.students[0].membershipId);
   assert.equal(Date.parse(groupRows[0].deadlineAt)-Date.parse(groupRows[0].assignedAt),72*3600000);
   await page.reload(); await login(north);
+  await page.locator('#teacherNav [data-view="overview"]').click();
+  await page.locator('[data-open-class]').first().waitFor();
   await page.locator('[data-open-class="'+group.id+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="homework"]').click();
   await page.locator('[data-group-assignment="'+groupRows[0].id+'"]').waitFor();
@@ -840,6 +844,8 @@ try {
   await gradeForm.locator('button[type="submit"]').click();
   await page.locator('[data-group-assignment][data-homework-status="graded"]').waitFor();
   await page.reload(); await login(north);
+  await page.locator('#teacherNav [data-view="overview"]').click();
+  await page.locator('[data-open-class]').first().waitFor();
   await page.locator('[data-open-class="'+group.id+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="homework"]').click();
   await page.locator('[data-group-homework-filter]').selectOption('submitted');
