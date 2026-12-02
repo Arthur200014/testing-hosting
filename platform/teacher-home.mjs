@@ -32,7 +32,7 @@ export function renderTeacherHome(data,studentName,now=new Date()) {
       </section>
       <section class="home-journey-card" data-home-card="lessons">
         ${title('Занятия','calendar',numberLabel(students.length),'blue')}
-        <h3>Назначьте занятие</h3><p class="home-card-description">Создайте урок — он появится<br class="home-desktop-break"> в расписании</p>
+        <h3>Назначьте занятие</h3><p class="home-card-description">Создайте урок — он появится<br class="home-desktop-break"> в расписании, а TAS поможет<br class="home-desktop-break"> с напоминаниями</p>
         ${action('Добавить занятие','add-lesson')}
         <img class="home-illustration home-lesson-art" src="./home-lesson.webp" alt="" width="201" height="173">
       </section>

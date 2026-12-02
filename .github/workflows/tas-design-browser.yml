@@ -9,6 +9,9 @@ on:
       - 'platform/landing.mjs'
       - 'platform/index.html'
       - 'platform/teacher.html'
+      - 'platform/teacher-home.*'
+      - 'platform/teacher-home-browser.mjs'
+      - 'platform/home-*.webp'
       - 'platform/student.html'
       - 'platform/design-motion-browser.mjs'
       - 'platform/mobile-browser.mjs'
@@ -45,6 +48,14 @@ jobs:
             sleep 1
           done
           exit 1
+      - name: Reference home geometry, real browser and existing actions
+        env:
+          TAS_HOME_ONLY: '1'
+          TAS_DESIGN_ARTIFACTS: ${{ runner.temp }}/tas-design
+        run: |
+          node --check platform/teacher-home.mjs
+          node --check platform/teacher-home-browser.mjs
+          node platform/native-homework-browser.mjs
       - name: Real browser, synthetic data only — motion and responsive UI
         env:
           TAS_MOTION_ONLY: '1'

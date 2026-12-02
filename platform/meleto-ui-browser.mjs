@@ -255,6 +255,7 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
   ]);
   if (path === 'teacher/homework/catalog') return send([]);
   if (path === 'teacher/lessons') return send(lessons);
+  if (path === 'teacher/tuition-invoices') return send([]);
   if (path === 'teacher/homework/assignments') return send(homeworkAssignments);
   if (path === 'teacher/homework/native/assignments') return send([]);
   throw new Error('Unexpected UI-01 read: ' + path);
@@ -265,6 +266,8 @@ try {
   await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
   await page.locator('#loginForm [name="password"]').fill('synthetic-password');
   await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#app:not([hidden])').waitFor();
+  await page.locator('[data-view="overview"]').click();
   await page.locator('[data-open-class]').first().waitFor();
   await page.locator('#notice').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('[data-open-class]').count(), 3);
@@ -382,6 +385,8 @@ try {
   await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
   await page.locator('#loginForm [name="password"]').fill('synthetic-password');
   await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#app:not([hidden])').waitFor();
+  await page.locator('[data-view="overview"]').click();
   await page.locator(`[data-open-class="${createdClassId}"]`).waitFor({ state: 'attached' });
   assert.equal(await page.locator('[data-open-class]').count(), 3, 'persisted class replaces its legacy projection');
   await page.locator(`[data-open-class="${createdClassId}"]`).click();
@@ -465,6 +470,8 @@ try {
   await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
   await page.locator('#loginForm [name="password"]').fill('synthetic-password');
   await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#app:not([hidden])').waitFor();
+  await page.locator('[data-view="overview"]').click();
   await page.locator(`[data-open-class="${createdClassId}"]`).click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
   await page.getByText('Класс после редактирования', { exact: true }).waitFor();
@@ -487,6 +494,8 @@ try {
   await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
   await page.locator('#loginForm [name="password"]').fill('synthetic-password');
   await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#app:not([hidden])').waitFor();
+  await page.locator('[data-view="overview"]').click();
   await page.locator(`[data-open-class="${createdClassId}"]`).click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
   await page.getByText('Ожидает подтверждения').waitFor();
@@ -612,6 +621,8 @@ try {
   await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
   await page.locator('#loginForm [name="password"]').fill('synthetic-password');
   await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#app:not([hidden])').waitFor();
+  await page.locator('[data-view="overview"]').click();
   await page.locator('[data-open-class="'+createdGroupId+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
   assert.equal(await page.locator('[data-invite-code]').count(),0,'group invite secret must not leak on refresh');
@@ -712,6 +723,8 @@ try {
   await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
   await page.locator('#loginForm [name="password"]').fill('synthetic-password');
   await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#app:not([hidden])').waitFor();
+  await page.locator('[data-view="overview"]').click();
   await page.locator('[data-open-class="'+createdClassId+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
   await page.locator('.class-rule-row').getByText(/16:00/).waitFor();
@@ -750,6 +763,8 @@ try {
   await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
   await page.locator('#loginForm [name="password"]').fill('synthetic-password');
   await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#app:not([hidden])').waitFor();
+  await page.locator('[data-view="overview"]').click();
   await page.locator('[data-view="lessons"]').click();
   const chooseDay = async day => {
     await page.locator('#calendarDate').fill(day);
@@ -804,6 +819,8 @@ try {
   await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
   await page.locator('#loginForm [name="password"]').fill('synthetic-password');
   await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#app:not([hidden])').waitFor();
+  await page.locator('[data-view="overview"]').click();
   await page.locator('[data-view="lessons"]').click();
   await chooseDay('2026-11-18');
   await page.locator('[data-calendar-mode="week"]').click();

@@ -2672,6 +2672,7 @@
         if(button) navigateCabinet(button.dataset.view);
       });
       document.addEventListener('reset',event=>{if(event.target.matches('[data-student-grade]')) {if(event.target.querySelector('button[type="submit"]')?.disabled) event.preventDefault();else delete event.target.dataset.dirty;}});
+      for(const button of $('teacherNav').querySelectorAll('button[data-view],button[data-coming]')) if(!button.hasAttribute('aria-label')) button.setAttribute('aria-label',button.textContent.trim());
       $('collapseRail').addEventListener('click',()=>{
         const collapsed=$('app').classList.toggle('home-rail-collapsed');
         $('collapseRail').setAttribute('aria-expanded',String(!collapsed));
@@ -2860,7 +2861,7 @@
             await setView('lessons');
             if(state.generation!==generation||state.view!=='lessons') return;
             if(action==='add-lesson') document.querySelector('[data-calendar-new]')?.click();
-            if(action==='lesson') document.querySelector('[data-edit-lesson="'+CSS.escape(lessonId)+'"]')?.click();
+            if(action==='lesson') document.querySelector('.calendar-day [data-edit-lesson="'+CSS.escape(lessonId)+'"]')?.click();
           } else if(action==='students') await setView('students');
           else if(action==='invoices'||action==='overdue') {
             ledger=blankLedger();
