@@ -51,6 +51,38 @@ export async function verifyTeacherHome({teacher}) {
  await teacher.locator('#studentRows').waitFor();
  await go('overview','.classes-layout');
  await go('home','.reference-home');
+ // All existing routes keep the same reference rail, not a legacy copy.
+ const signature=()=>teacher.locator('#teacherNav').evaluate(nav=>{
+   const style=getComputedStyle(nav), aside=nav.closest('aside'), b=aside.getBoundingClientRect();
+   return {background:style.backgroundColor,display:style.display,width:b.width,top:getComputedStyle(aside).top,buttonRadius:getComputedStyle(nav.querySelector('[data-view="home"]')).borderTopRightRadius};
+ });
+ const expectedRail=await signature();
+ assert.equal(expectedRail.background,'rgb(244, 244, 244)');
+ assert.equal(expectedRail.display,'flex');
+ const routes=await teacher.locator('#teacherNav button[data-view]:not(:disabled)').evaluateAll(nodes=>nodes.map(n=>n.dataset.view));
+ for(const route of routes){
+   await go(route,'#content > *');
+   assert.equal(await teacher.locator('#teacherNav [data-view="'+route+'"]').getAttribute('aria-current'),'page');
+   assert.deepEqual(await signature(),expectedRail,'shared sidebar on '+route);
+   assert.equal(await teacher.locator('#teacherNav #refresh').count(),1);
+   assert.equal(await teacher.locator('#teacherNav #logout').count(),1);
+   await shot('shared-rail-'+route);
+ }
+ assert.equal(await teacher.locator('#teacherNav button[data-coming="Доски"], #teacherNav button[data-view="boards"]').count(),1);
+ await teacher.locator('#openTeacherProfile').click();
+ await teacher.locator('#teacherProfileForm').waitFor();
+ await teacher.locator('#notice').waitFor({state:'hidden'});
+ assert.deepEqual(await signature(),expectedRail,'shared sidebar on profile');
+ await go('home','.reference-home');
+ await teacher.locator('#collapseRail').click();
+ await go('overview','.classes-layout');
+ assert.ok((await measure('#app > aside')).width<=80,'collapsed rail persists on route change');
+ await teacher.locator('#collapseRail').click();
+ assert.deepEqual(await signature(),expectedRail);
+ await teacher.locator('#teacherNav').evaluate(n=>n.scrollTop=n.scrollHeight);
+ assert.ok(await teacher.locator('#teacherNav [data-view="home"]').evaluate(el=>{const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return r.top>=p.top-1&&r.bottom<=p.bottom+1}));
+ await go('home','.reference-home');
+ assert.equal(await teacher.evaluate(()=>window.scrollY),0);
  for(const width of [1440,768,390,320]){
    await teacher.setViewportSize({width,height:844});
    const info=await teacher.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth}));
