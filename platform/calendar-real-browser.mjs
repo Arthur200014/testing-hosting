@@ -1134,7 +1134,7 @@ try {
   await page.locator('[data-library-folder-create]').click();
   await page.locator('#libraryFolderForm [name="title"]').fill('Материалы к урокам');
   await page.locator('#libraryFolderForm button[type="submit"]').click();
-  await page.locator('[data-library-folders] h3').filter({hasText:'Материалы к урокам'}).waitFor();
+  await page.locator('[data-library-folders] h2').filter({hasText:'Материалы к урокам'}).waitFor();
   const folder=(await call('teacher/library-folders',north.token))[0];
   assert.equal(await page.locator('[data-library-entry]').count(),0,'new folder is empty');
   await page.locator('[data-library-folder-rename]').click();
@@ -1144,7 +1144,7 @@ try {
   await page.locator('[data-library-folder-rename]').click();
   await page.locator('#libraryFolderForm [name="title"]').fill('Алгебра и геометрия');
   await page.locator('#libraryFolderForm button[type="submit"]').click();
-  await page.locator('[data-library-folders] h3').filter({hasText:'Алгебра и геометрия'}).waitFor();
+  await page.locator('[data-library-folders] h2').filter({hasText:'Алгебра и геометрия'}).waitFor();
   await page.locator('[data-library-folder=""]').click();
   const folderFile=(await call('teacher/materials',north.token)).find(m=>m.fileName==='quota-reuse.txt');
   const linksBeforeMove=await call('teacher/class-materials',north.token);
