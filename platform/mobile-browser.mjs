@@ -74,6 +74,8 @@ export async function verifyMobile({teacher,student,browser,base}) {
     await teacher.locator('#studentForm').waitFor();
     await noOverflow(teacher,'student form');
     await shot(teacher,'student-form-'+width);
+    await teacher.keyboard.press('Escape');
+    await teacher.locator('#newStudentPanel').waitFor({state:'hidden'});
     await nav('library','#libraryResults');
     await noOverflow(teacher,'library');
     await nav('invoices','#invoiceRows');

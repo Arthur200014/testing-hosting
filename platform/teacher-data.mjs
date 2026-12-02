@@ -48,7 +48,7 @@ export const teacherNeeds = {
   invoices: ['students','invoices'],
   boards: ['classes', 'groups'],
   overview: ['classes', 'groups', 'students', 'lessons', 'scheduleRules'],
-  students: ['students', 'programs'],
+  students: ['students', 'programs','classes','groups','lessons','invoices','subscriptions'],
   lessons: ['classes', 'groups', 'scheduleRules', 'students', 'programs', 'lessons', 'catalog'],
   homework: ['students', 'programs', 'catalog', 'assignments', 'submissions', 'nativeTasks', 'nativeAssignments'],
   library: ['recordings','libraryFolders','programs','students','classes','groups','lessons','nativeTasks','materials','classMaterialLinks','lessonMaterialLinks','classTopics','topicMaterialLinks','topicTaskLinks'],

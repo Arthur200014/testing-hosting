@@ -294,6 +294,7 @@
   <link rel="stylesheet" href="./design-tokens.css">
   <link rel="stylesheet" href="./cabinet.css">
   <link rel="stylesheet" href="./teacher-home.css">
+  <link rel="stylesheet" href="./teacher-students.css">
 </head>
 <body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
@@ -433,6 +434,7 @@
     import {studentProfileKeys, studentProfileSnapshot, studentMemberships, studentClassRelations, studentLessonRows, studentLessonTarget, resolveStudentOrigin, beginStudentCard, studentEditAction, studentHomeworkKey, renderStudentCard} from './student-card.mjs';
     import { buildTeacherReport, collectTeacherHomework } from './teacher-report.mjs';
     import { renderTeacherHome } from './teacher-home.mjs';
+    import { renderRoster, rosterRows } from './teacher-students.mjs';
     import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey } from './teacher-data.mjs';
     import { performTeacherMutation } from './teacher-mutation.mjs';
     import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod } from './teacher-calendar.mjs';
@@ -508,10 +510,10 @@
         $('classRepresentativesDialog').close();
         Object.assign(boardFilters, { search:'', classId:'' });
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
-        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.calendarAllHours=false;
+        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;
         state.selectedLesson=null; state.lessonFilter='all';
         state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = new Date().toISOString().slice(0,7); state.classStatsExpanded = ''; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.periodPreview=null;
-        document.body.classList.remove('calendar-plan-open');
+        document.body.classList.remove('calendar-plan-open','roster-drawer-open');
         $('app').classList.remove('home-rail-collapsed');
         $('collapseRail').setAttribute('aria-expanded','true'); $('collapseRail').setAttribute('aria-label','Свернуть меню'); $('collapseRail').textContent='«';
         $('content').replaceChildren();
@@ -598,6 +600,7 @@
           body => api('teacher/' + path, { method: 'POST', body }));
       }
       function setView(view) {
+        if(state.view==='students'&&view!=='students'&&(state.newStudentOpen||state.inviteCode)&&!closeNewStudent()) return Promise.resolve();
         if (state.view !== view && document.querySelector('#teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"]') &&
             !confirm('Отменить несохранённые изменения?')) return Promise.resolve();
         if (view === 'boards' && !lessonBoard.enabled) return Promise.resolve();
@@ -1651,22 +1654,26 @@
           </form></div>`;
       }
       function students() {
-        const d = state.data;
+        const d=state.data;
         if(state.studentCard) return renderStudentCard(d,state.studentCard,safe,state.editStudent===state.studentCard.membershipId?editStudentForm():'',nativeGradeControls);
-        return `<div class="row spread" style="margin-bottom:14px"><p class="muted">${d.students?.length || 0} активных учеников</p><button class="primary" type="button" data-new-student aria-expanded="${Boolean(state.newStudentOpen || state.inviteCode)}" aria-controls="newStudentPanel">Добавить ученика</button></div><div class="grid two"><div class="card stack"><h2>Ученики</h2>
-          <label><span>Поиск по имени</span><input id="studentSearch" type="search" value="${safe(state.studentSearch || '')}" placeholder="Начните вводить имя"></label><div id="studentRows"></div></div>
-          <div class="card stack" id="newStudentPanel" ${state.newStudentOpen || state.inviteCode ? "" : "hidden"}><div><h2>Новый ученик</h2><p class="muted small">Код доступа появится после создания. Скопируйте его ученику.</p></div>
-          <form id="studentForm" class="stack">
-            <div class="form-row"><label><span>Имя ученика</span><input name="studentName" maxlength="200" required></label><label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label></div>
-            <div class="form-row three"><label><span>Класс</span><input name="grade" maxlength="32"></label><label><span>Группа</span><input name="groupId" maxlength="128"></label><label><span>Цель</span><input name="targetScore" maxlength="32"></label></div>
-            <div class="form-row"><label><span>Имя родителя</span><input name="parentName" maxlength="200"></label><label><span>Заметки</span><input name="notes" maxlength="4096"></label></div>
-            <button class="primary" type="submit" ${d.programs?.length ? '' : 'disabled'}>Создать ученика</button>
-          </form>${state.inviteCode ? `<div class="banner" role="status">Код нового ученика: <strong>${safe(state.inviteCode)}</strong>. Скопируйте его сейчас.</div>` : ''}${d.programs?.length ? '' : '<p class="muted small">В пространстве пока нет активных программ.</p>'}</div></div>` + editStudentForm();
+        return renderRoster(state,options(d.programs||[],'id','displayName'),editStudentForm());
       }
-      function studentRows(query = state.studentSearch || '') {
+      function studentRows(query=state.studentSearch||'') {
         if(!$('studentRows')) return;
-        const filtered = (state.data.students || []).filter(x => x.studentName.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru')));
-        $('studentRows').innerHTML = list(filtered, 'Ученики не найдены.', x => `<div class="item"><div><button type="button" class="class-text-link" data-open-student="${safe(x.membershipId)}">${safe(x.studentName)}</button><small>${safe(x.programName)}${x.grade ? ' · ' + safe(x.grade) + ' класс' : ''}${x.groupId ? ' · ' + safe(x.groupId) : ''}</small></div><div class="row"><button class="secondary small-button" data-report="${safe(x.membershipId)}" type="button">Отчёт</button><button class="secondary small-button" data-edit-student="${safe(x.membershipId)}" type="button">Изменить</button></div></div>`);
+        const rows=rosterRows(state.data,query,state.rosterArchived);
+        $('studentRows').innerHTML=rows.students;
+        $('rosterGroupRows').innerHTML=rows.groups;
+        $('rosterStudentCount').textContent=rows.studentCount;
+        $('rosterGroupCount').textContent=rows.groupCount;
+      }
+      function closeNewStudent(force=false) {
+        if(state.studentSaving) return false;
+        const form=$('studentForm');
+        if(!force && form?.dataset.dirty==='1'&&!confirm('Отменить несохранённого ученика?')) return false;
+        if(form) delete form.dataset.dirty;
+        if(state.inviteCode) $('notice').hidden=true;
+        state.newStudentOpen=false; state.inviteCode='';state.createdStudentMembership='';state.createdStudentPricing=null; uiMotion.cancel($('newStudentDialog'));
+        render(); focusCabinetReturn('[data-new-student]'); return true;
       }
       function participantList() {
         const selected = studentChoices();
@@ -2304,21 +2311,26 @@
           $('teacherRoleLabel').textContent = teacherRoleLabel(state.data.profile.role);
         }
         // Related reads may finish while the teacher is already typing in a lesson form.
-        const drafts=[...document.querySelectorAll('#teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
+        const drafts=[...document.querySelectorAll('#studentForm[data-dirty="1"], #teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
           id:form.id, classId:form.dataset.classId, lessonId:form.dataset.lessonId, libraryItem:form.dataset.libraryItem, studentId:form.dataset.studentId, revision:form.dataset.revision,
           fields:[...form.querySelectorAll('input[name],textarea[name],select[name]')].map(input=>({
             name:input.name,type:input.type,value:input.value,checked:input.checked
           }))
         }));
+        const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
+        const rosterDetails=$('newStudentDialog')?.querySelector('.roster-training-details')?.open;
+        const studentFocus= document.activeElement?.closest('#newStudentDialog') ? (document.activeElement.name||document.activeElement.getAttribute('aria-label')) : null;
         const focusedClassBoard = document.activeElement?.dataset.openClassBoard;
         const oldDialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
         const focusIndex = oldDialog ? dialogFields(oldDialog).indexOf(document.activeElement) : -1;
         if(oldDialog) uiMotion.cancel(oldDialog);
         const planning = state.view==='lessons' && !!state.lessonPlan?.fromCalendar;
         const choosing = state.view==='overview' && state.learningModal;
+        const creatingStudent=state.view==='students'&&!state.studentCard&&Boolean(state.newStudentOpen||state.inviteCode);
+        document.body.classList.toggle('roster-drawer-open',creatingStudent);
         document.body.classList.toggle('calendar-plan-open', planning);
         for (const node of document.querySelectorAll('#app > aside, #app > .skip-content, #teacherMain > .top'))
-          node.inert = planning || choosing;
+          node.inert = planning || choosing || creatingStudent;
         if (state.view !== 'overview') {
           const missing = needs[state.view].filter(key => !Object.hasOwn(state.data, key));
           if (missing.length) {
@@ -2348,6 +2360,7 @@
         }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
         if (state.view === 'students') studentRows();
+        if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
         if (choosing) document.querySelector('#content > .classes-layout')?.setAttribute('inert', '');
         const dialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
         if (dialog) {
@@ -2421,6 +2434,7 @@
       }
       function canLeaveStudentEdit() {
         const form=document.querySelector('#studentEditForm, [data-student-grade], #pupilFeedbackForm');
+        if(state.studentSaving) return false;
         if(state.studentCard && state.pending['pupilFeedback:'+state.studentCard.membershipId]) {showNotice('Дождитесь сохранения отчёта.',true);return false;}
         if(form?.querySelector('button[type="submit"]')?.disabled) {showNotice('Дождитесь сохранения.',true);return false;}
         if(form?.dataset.dirty==='1' && !confirm('Отменить несохранённые изменения ученика?')) return false;
@@ -2755,6 +2769,7 @@
           if (label) label.textContent = event.target.value.length + ' / 50';
         }
         if (draft && state.lessonPlan?.fromCalendar) captureCalendarPlanDraft(draft);
+        if (event.target.closest('#studentForm')) event.target.closest('#studentForm').dataset.dirty='1';
         if (event.target.id === 'studentSearch') {state.studentSearch=event.target.value;studentRows(event.target.value.trim());}
         if (event.target.id === 'classSearch') {
           const position = event.target.selectionStart;
@@ -2892,13 +2907,24 @@
           state.calendarAllHours = !state.calendarAllHours; render();
           document.querySelector('[data-calendar-all-hours]')?.focus(); return;
         }
-        const addStudent = event.target.closest('[data-new-student]');
-        if (addStudent) {
-          state.newStudentOpen = true;
-          const panel = $('newStudentPanel');
-          if (panel) { panel.hidden = false; addStudent.setAttribute('aria-expanded','true'); panel.querySelector('input')?.focus(); }
-          return;
-        }
+        const addStudent=event.target.closest('[data-new-student]');
+        if(addStudent){state.rosterArchived=false;state.newStudentOpen=true;render();uiMotion.enter($('newStudentDialog'),'drawer');return;}
+        if(event.target.closest('[data-close-new-student]')||event.target.id==='newStudentPanel'){closeNewStudent();return;}
+        if(event.target.closest('[data-roster-new-class]')){const id=state.createdStudentMembership,pricing=state.createdStudentPricing;if(!id||!closeNewStudent())return;state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.classCreate=true;render();const form=$('classForm');if(form){form.elements.studentMembershipId.value=id;form.elements.title.value=studentName(id).slice(0,50);form.querySelector('[data-choose-student]')?.click();if(pricing){for(const [name,enabled] of [['price',pricing.amount!==''],['duration',true]]){const toggle=form.elements[name+'Enabled'];toggle.checked=enabled;toggle.dispatchEvent(new Event('change',{bubbles:true}));}form.elements.priceAmount.value=pricing.amount||'0';form.elements.priceCurrency.value=pricing.currency;form.elements.durationMinutes.value=pricing.duration;}form.elements.title.focus();}}return;}
+        if(event.target.closest('[data-roster-copy-code]')){try{await navigator.clipboard.writeText(state.inviteCode);showNotice('Код скопирован');}catch{showNotice('Выделите и скопируйте код вручную.',true);}return;}
+        const filter=event.target.closest('[data-roster-filter]');
+        if(filter){state.rosterArchived=filter.dataset.rosterFilter==='archive';render();document.querySelector('[data-roster-filter="'+filter.dataset.rosterFilter+'"]')?.focus();return;}
+        if(event.target.closest('[data-roster-hide-hint]')){state.rosterHintHidden=true;render();$('studentSearch')?.focus();return;}
+        if(event.target.closest('[data-roster-jump]')){$('rosterGroups')?.scrollIntoView({block:'start',behavior:'instant'});$('rosterGroups')?.focus({preventScroll:true});return;}
+        if(event.target.closest('[data-roster-add-group]')){state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.groupCreate=true;render();document.querySelector('#groupForm input')?.focus();}return;}
+        const rosterClass=event.target.closest('[data-roster-class]');
+        if(rosterClass){const item=teacherClasses().find(c=>c.id===rosterClass.dataset.rosterClass);if(!item)return;state.classTab=item.isArchived?'archive':'classes';state.selectedClass=item.id;state.selectedLesson=null;state.classDetailTab=rosterClass.dataset.rosterTab||'summary';await setView('overview');if(state.view==='overview'&&rosterClass.hasAttribute('data-roster-edit')&&!item.isArchived){state.groupEdit=item.id;render();}return;}
+        const rosterInvoice=event.target.closest('[data-roster-invoice]');
+        if(rosterInvoice){ledger={...blankLedger(),membership:rosterInvoice.dataset.rosterInvoice,creating:true};await setView('invoices');return;}
+        const rosterSub=event.target.closest('[data-roster-sub]');
+        if(rosterSub){await setView('subscriptions');if(state.view==='subscriptions'){const select=$('subscriptionForm')?.elements.membershipId;if(select){select.value=rosterSub.dataset.rosterSub;select.dispatchEvent(new Event('change',{bubbles:true}));select.focus();}}return;}
+        const rosterHomework=event.target.closest('[data-roster-homework]');
+        if(rosterHomework){try{const card=beginStudentCard(state.data,rosterHomework.dataset.rosterHomework);card.tab='tasks';state.studentCard=card;await refresh();}catch(error){showNotice(error.message,true);}return;}
         const homeworkTab = event.target.closest('[data-homework-panel]');
         if (homeworkTab) {
           state.homeworkPanel = homeworkTab.dataset.homeworkPanel;
@@ -3533,10 +3559,10 @@
           captureCalendarPlanDraft(form);
           return;
         }
-        const openStudent = event.target.closest('[data-open-student]');
+        const openStudent = event.target.closest('[data-open-student], [data-roster-open]');
         if (openStudent) {
           if(!canLeaveStudentEdit() || !canLeaveProgramDrafts()) return;
-          const generation=state.generation,id=openStudent.dataset.openStudent;
+          const generation=state.generation,id=openStudent.dataset.openStudent||openStudent.dataset.rosterOpen;
           const owner=state.view==='overview'?teacherClasses().find(c=>c.id===(openStudent.dataset.studentOriginClass || state.selectedClass)):null;
           const origin=owner?{classId:owner.id,classKind:owner.kind || 'individual',legacy:owner.persistent===false,lessonId:owner.id===state.selectedClass?(state.selectedLesson || null):null,tab:state.classDetailTab}:null;
           try {const card=beginStudentCard(state.data,id,origin);await setView('students');if(generation!==state.generation || state.view!=='students') return;state.studentCard=card;await refresh();}
@@ -3636,6 +3662,12 @@
         }
       });
       document.addEventListener('keydown', event => {
+        const studentDialog=$('newStudentDialog');
+        if(studentDialog&&!$('newStudentPanel').hidden){
+          if(event.key==='Escape'){event.preventDefault();closeNewStudent();}
+          if(event.key==='Tab'){const fields=dialogFields(studentDialog),first=fields[0],last=fields.at(-1);if(!studentDialog.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}
+          return;
+        }
         if (state.resultDraft) {
           if (event.key==='Escape' && !state.resultDraft.saving) { event.preventDefault(); state.resultDraft=null; render(); document.querySelector('[data-open-lesson-result]')?.focus(); return; }
           if (event.key==='Tab') {
@@ -4045,10 +4077,18 @@
           form.reset();
         });
         if (form.id === 'studentForm') onForm(form, async () => {
-          const profile = Object.fromEntries(['grade', 'groupId', 'targetScore', 'parentName', 'notes'].map(k => [k, formValue(form, k) || null]));
-          const result = await mutation('student', 'students', () => ({ studentName: formValue(form, 'studentName'), programId: formValue(form, 'programId'), profile }));
-          state.inviteCode = result.inviteCode;
-          form.reset();
+          const profile = Object.fromEntries(studentProfileFields.map(k => [k, formValue(form, k) || null]));
+          const pricing={amount:formValue(form,'priceAmount'),currency:formValue(form,'priceCurrency'),duration:formValue(form,'durationMinutes')};
+          const contactLines=[['Телефон','contactPhone'],['Мессенджер','contactMessenger'],['Источник','contactSource']].map(([label,key])=>formValue(form,key)?label+': '+formValue(form,key):'').filter(Boolean);
+          if(pricing.amount!=='') contactLines.push('Условия для настройки обучения: '+pricing.amount+' '+pricing.currency+' за '+pricing.duration+' мин.');
+          const notes=[...contactLines,profile.notes].filter(Boolean).join('\n');
+          if(notes.length>4096)throw new Error('Сократите дополнительную информацию до 4096 символов.');
+          profile.notes=notes||null;
+          const generation=state.generation; state.studentSaving=true;
+          try {const result = await mutation('student', 'students', () => ({ studentName: formValue(form, 'studentName'), programId: formValue(form, 'programId'), profile }));
+            if(generation!==state.generation)return;
+            state.inviteCode=result.inviteCode;state.createdStudentMembership=result.membershipId||'';state.createdStudentPricing=pricing;state.rosterArchived=false;state.studentSearch='';form.reset();
+          } finally {if(generation===state.generation)state.studentSaving=false;}
         });
         if (form.id === 'classScheduleRuleForm') onForm(form, async () => {
           const item = teacherClasses().find(x=>x.id===form.dataset.classId &&
