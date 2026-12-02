@@ -52,10 +52,11 @@ export async function verifyHomeworkReference({teacher,student,base,memberId,ros
  await close();await teacher.locator('.homework-tabs [data-homework-panel="checked"]').click();await teacher.locator('[data-hw-status="graded"] [data-hw-card]').waitFor();assert.equal(counts().hwGradeWrites,1);
  await teacher.locator('.homework-tabs [data-homework-panel="queue"]').click();
  // Focus, interruptibility, contrast and layout.
- for(const width of [320,375,390,768,1440,1714]){
+ await auditRendered(teacher,'homework-current-1714','teacher.html');
+ for(const width of [390,320,375,768,1440,1714]){
   await teacher.setViewportSize({width,height:844});await open.press('Enter');await dialog.waitFor();
   assert.equal(await dialog.evaluate(el=>el.getAnimations().length),0,'keyboard opens instantly');
-  const metrics=await teacher.evaluate(()=>({w:innerWidth,scroll:document.documentElement.scrollWidth,rect:document.querySelector('#hwDrawer').getBoundingClientRect().toJSON()}));assert.ok(metrics.scroll<=width+1&&metrics.rect.left>=-1&&metrics.rect.right<=width+1,JSON.stringify(metrics));
+  const metrics=await teacher.evaluate(()=>({w:innerWidth,scroll:document.documentElement.scrollWidth,rect:document.querySelector('#hwDrawer').getBoundingClientRect().toJSON(),offenders:[...document.querySelectorAll('body *')].filter(el=>el.getClientRects().length&&el.getBoundingClientRect().right>innerWidth+1).slice(0,25).map(el=>({tag:el.tagName,id:el.id,cls:String(el.className),right:Math.round(el.getBoundingClientRect().right),width:Math.round(el.getBoundingClientRect().width),scroll:el.scrollWidth}))}));if(metrics.scroll>width+1){console.log('HOMEWORK OVERFLOW',JSON.stringify(metrics));await shot('homework-overflow-'+width);}assert.ok(metrics.scroll<=width+1&&metrics.rect.left>=-1&&metrics.rect.right<=width+1,JSON.stringify(metrics));
   const controls=dialog.locator('button:not(:disabled),input:not(:disabled)');await controls.first().focus();await teacher.keyboard.press('Shift+Tab');assert.ok(await controls.last().evaluate(el=>el===document.activeElement));
   await teacher.locator('[data-hw-recipient="'+memberId+'"]').click();await teacher.locator('#hwComposeForm').waitFor();
   assert.equal(await teacher.locator('#hwComposeForm').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);

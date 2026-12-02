@@ -65,3 +65,17 @@ body.hw-drawer-open{overflow:hidden}.hw-backdrop{position:fixed;inset:0;z-index:
 
 /* Prevent the reference toolbar and segmented control imposing a min-content width on phones. */
 @media(max-width:760px){.teacher-cabinet #content .reference-homework,.teacher-cabinet #content .reference-homework>*{min-width:0;max-width:100%}.hw-toolbar h1{min-width:0;flex-wrap:wrap}.teacher-cabinet #content .reference-homework .homework-tabs{width:100%;max-width:100%;min-width:0}.teacher-cabinet #content .reference-homework .homework-tabs button{min-width:0;white-space:normal;overflow-wrap:anywhere;flex:1 1 0}.hw-identity{min-width:0}.hw-card{max-width:100%}.hw-aux .row>*{min-width:0;max-width:100%;white-space:normal}.hw-drawer-scroll>*{min-width:0;max-width:100%}.hw-recipient>span:last-child{min-width:0;overflow-wrap:anywhere}.hw-send-box,.hw-compose fieldset{min-width:0;max-width:100%}}
+
+/* Accessible field names remain available to assistive technology. */
+.hw-drawer .sr-only{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap!important;padding:0!important;margin:-1px!important;border:0!important}
+.hw-drawer,.hw-drawer-scroll,.hw-queue,.hw-status-section,.hw-grid,.hw-compose,.hw-task,.hw-send-box,.hw-detail{min-width:0;max-width:100%}
+.hw-drawer-scroll,.hw-compose,.hw-compose fieldset,.hw-task,.hw-send-box,.hw-detail,#hwRecipients{grid-template-columns:minmax(0,1fr)}
+.hw-card header,.hw-card footer{max-width:100%}.hw-card .hw-identity>div{flex:1;min-width:0}
+@media(max-width:760px){
+.teacher-cabinet #content .hw-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+.teacher-cabinet #content .hw-toolbar .homework-tabs{grid-column:1/-1}
+.teacher-cabinet #content .hw-toolbar>.hw-solid{margin:0;padding-inline:12px}
+.teacher-cabinet #content .hw-toolbar h1{font-size:18px!important;overflow-wrap:anywhere;gap:6px}
+.teacher-cabinet #content .hw-switch .hw-button{min-height:44px}
+.hw-drawer-scroll{width:100%;box-sizing:border-box}
+}
