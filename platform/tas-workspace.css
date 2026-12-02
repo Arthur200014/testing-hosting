@@ -53,3 +53,6 @@
 .teacher-cabinet #content .work-results .work-heading h1{font-size:clamp(25px,2.1vw,30px)}
 @media(max-width:1100px){.teacher-cabinet #content .work-classes.classes-layout{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.teacher-cabinet #content .work-classes .class-search{width:100%!important;flex:1 1 100%}}
+
+/* Full-width search below tabs on compact screens. */
+@media(max-width:760px){.teacher-cabinet #content .work-classes .classes-toolbar{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-auto-columns:minmax(0,1fr)!important;gap:12px}.teacher-cabinet #content .work-classes .classes-toolbar>*{grid-column:1!important;min-width:0!important;max-width:100%!important}.teacher-cabinet #content .work-classes .classes-toolbar .class-search{width:100%!important;grid-template-columns:minmax(0,1fr)!important}.teacher-cabinet #content .work-classes .classes-toolbar .class-search input{width:100%!important;min-width:0!important;max-width:100%!important}}
