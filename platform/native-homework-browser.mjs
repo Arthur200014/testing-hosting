@@ -393,7 +393,7 @@ try {
     console.log('PASS: five-width UX matrix '+label);
   };
   const nav=async view=>teacher.locator('[data-view="'+view+'"]').click();
-  await check('report','#reportStudent');
+  await check('report','.reference-finance');
   await check('students','#studentRows',()=>nav('students'));
   await check('new-student','#studentForm',async()=>{await teacher.locator('[data-new-student]').click();});
   await teacher.keyboard.press('Escape');

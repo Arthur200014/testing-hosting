@@ -2,7 +2,7 @@ name: TAS published navigation check
 on:
   push:
     branches: [main]
-    paths: ['platform/teacher-home.css','platform/teacher-calendar.css','platform/teacher-homework.css','platform/teacher.html','.github/workflows/tas-live-navigation.yml']
+    paths: ['platform/teacher-home.css','platform/teacher-calendar.css','platform/teacher-homework.css','platform/teacher-finance.css','platform/teacher.html','.github/workflows/tas-live-navigation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,8 +28,9 @@ jobs:
                   html=read('teacher.html')
                   calendar_ok=not pathlib.Path('platform/teacher-calendar.css').exists() or (read('teacher-calendar.css')==pathlib.Path('platform/teacher-calendar.css').read_bytes() and b'data-calendar-mini-day' in html and b'data-calendar-slot' in html)
                   homework_ok=not pathlib.Path('platform/teacher-homework.css').exists() or (read('teacher-homework.css')==pathlib.Path('platform/teacher-homework.css').read_bytes() and b'data-hw-add' in html and b'./teacher-homework.mjs' in html)
-                  matches=homework_ok and calendar_ok and live==css and b'data-view="home"' in html and b"const desktopHome=matchMedia('(min-width:761px)').matches;" in html
-                  print('Live navigation', attempt+1, 'CSS byte match:',live==css,'shared desktop rail:',matches,'calendar update:',calendar_ok,'homework update:',homework_ok,flush=True)
+                  finance_ok=not pathlib.Path('platform/teacher-finance.css').exists() or (read('teacher-finance.css')==pathlib.Path('platform/teacher-finance.css').read_bytes() and read('teacher-finance.mjs')==pathlib.Path('platform/teacher-finance.mjs').read_bytes() and b'./teacher-finance.mjs' in html)
+                  matches=finance_ok and homework_ok and calendar_ok and live==css and b'data-view="home"' in html and b"const desktopHome=matchMedia('(min-width:761px)').matches;" in html
+                  print('Live navigation', attempt+1, 'CSS byte match:',live==css,'shared desktop rail:',matches,'calendar update:',calendar_ok,'homework update:',homework_ok,'finance update:',finance_ok,flush=True)
                   if matches:
                       print('PASS: new shared navigation is published on Timeweb',flush=True)
                       break

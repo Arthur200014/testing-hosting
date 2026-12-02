@@ -133,11 +133,12 @@ export async function verifyDesignMotion({teacher, student, browser, base}) {
   await teacher.locator('[data-calendar-mode="day"]').click();
   console.log('PASS: six-week month, mini calendar changes week without changing mode, 10:30 slot prefill, event panel and focus return');
   await measure(teacher,'calendar');
-  for(const [view,selector] of [['overview','.classes-layout'],['students','#studentRows'],['homework','[data-homework-queue]'],['library','#libraryResults'],['invoices','#invoiceRows'],['results','#resultStudent'],['report','#reportStudent']]){
+  for(const [view,selector] of [['overview','.classes-layout'],['students','#studentRows'],['homework','[data-homework-queue]'],['library','#libraryResults'],['invoices','#invoiceRows'],['results','#resultStudent'],['report','.reference-finance']]){
     await nav(view,selector); await measure(teacher,view);
     if(view==='report'){
-      assert.equal(await teacher.locator('#content > .grid.four').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),4,'desktop report retains four metrics');
-      assert.equal(await teacher.locator('#content > .grid.two').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'desktop report retains two columns');
+      await teacher.locator('[data-finance-tab="pupil"]').click();
+      assert.equal(await teacher.locator('.reference-finance > .grid.four').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),4,'desktop report retains four metrics');
+      assert.equal(await teacher.locator('.reference-finance > .grid.two').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'desktop report retains two columns');
     }
   }
   await teacher.locator('#openTeacherProfile').click();

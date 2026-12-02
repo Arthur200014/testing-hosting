@@ -12,6 +12,7 @@ on:
       - 'platform/teacher-home.*'
       - 'platform/teacher-calendar.*'
       - 'platform/teacher-students.*'
+      - 'platform/teacher-finance.*'
       - 'platform/teacher-homework.*'
       - 'platform/teacher-homework-browser.mjs'
       - 'platform/teacher-students-browser.mjs'
