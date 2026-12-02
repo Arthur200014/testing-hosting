@@ -37,6 +37,13 @@ export async function verifyRoster({teacher}){
  const r=await panel.boundingBox(); assert.ok(Math.abs(r.width-496)<=1);assert.ok(Math.abs(r.x+496-1712)<=1);
  assert.equal(await teacher.locator('.reference-roster').evaluate(el=>el.inert),true);
  assert.equal(await teacher.locator('#app>aside').evaluate(el=>el.inert),true);
+ const drawerGeometry={header:await measure('.roster-drawer-head'),name:await measure('#studentForm [name="studentName"]'),notes:await measure('#studentForm [name="notes"]')};
+ console.log('DRAWER GEOMETRY',JSON.stringify(drawerGeometry));
+ assert.ok(Math.abs(drawerGeometry.header.height-68)<=2,'reference drawer header');
+ assert.ok(Math.abs(drawerGeometry.name.height-40)<=3,'reference name field height');
+ assert.ok(Math.abs(drawerGeometry.name.x-r.x-16)<=2,'reference left inset');
+ assert.ok(drawerGeometry.notes.height>=112,'reference notes area');
+ if(out)await writeFile(out+'/drawer-geometry.json',JSON.stringify(drawerGeometry,null,2));
  await shot('student-create-1712');
  await form.locator('[name="studentName"]').fill('Черновик');
  teacher.once('dialog',d=>d.dismiss());
