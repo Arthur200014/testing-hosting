@@ -304,7 +304,6 @@
   <main id="loginScreen" class="login-screen" aria-labelledby="loginTitle" hidden>
     <div class="card login-card">
       <div class="brand"><span class="brand-mark">✦</span><span>Teacher AI Student<small>КАБИНЕТ ПРЕПОДАВАТЕЛЯ</small></span></div>
-      <p class="eyebrow">Новая платформа</p>
       <h1 id="loginTitle">Ваши занятия в одном месте</h1>
       <p class="subtitle">Войдите в кабинет, чтобы работать с учениками и занятиями.</p>
       <form id="loginForm" class="stack">
@@ -1927,7 +1926,19 @@
       }
       function homework() {
         const d = state.data;
-        return `<p class="muted" style="margin-bottom:14px">Страница ученика: <a class="link" href="./student.html" target="_blank" rel="noopener noreferrer">открыть кабинет ДЗ</a>. Ученик входит по своему коду и видит только свои задания.</p><div class="grid two" style="margin-bottom:20px"><div class="card stack"><h2>Создать ДЗ на платформе</h2><form id="nativeTaskForm" class="stack">
+        const all = d.nativeAssignments || [];
+        const review = all.filter(x => x.submittedAt && x.scorePercent == null);
+        const filters = {review, waiting: all.filter(x => !x.submittedAt), graded: all.filter(x => x.scorePercent != null), all: [...review, ...all.filter(x => !review.includes(x))]};
+        const filter = state.homeworkFilter || 'review';
+        const assignments = filter === 'review' ? review : filters[filter];
+        const panel = state.homeworkPanel || 'queue';
+        const tabs = [['queue', `На проверку (${review.length})`], ['create', 'Создать / назначить'], ['catalog', 'Каталог'], ['history', 'История']];
+        return `<div class="stack"><nav class="homework-tabs" aria-label="Разделы заданий">${tabs.map(([id,label]) => `<button type="button" class="secondary" data-homework-panel="${id}" aria-pressed="${panel === id}">${safe(label)}</button>`).join('')}</nav>
+          <section class="homework-panel stack" data-homework-section="queue" ${panel === 'queue' ? '' : 'hidden'} aria-label="Очередь проверки">
+            <label>Статус задания<select id="homeworkStatusFilter"><option value="review" ${filter === 'review' ? 'selected' : ''}>На проверку</option><option value="waiting" ${filter === 'waiting' ? 'selected' : ''}>Ожидается</option><option value="graded" ${filter === 'graded' ? 'selected' : ''}>Проверено</option><option value="all" ${filter === 'all' ? 'selected' : ''}>Все задания</option></select></label>
+            <div class="card stack" data-homework-queue><div class="section-head"><h2>Встроенные ДЗ и ответы</h2><span class="muted small">${assignments.length}</span></div>${list(assignments, 'Нет назначений с выбранным статусом.', x => `<div class="item"><div><strong>${safe(x.title)} · ${safe(studentName(x.membershipId))}</strong><small>До ${safe(date(x.deadlineAt))} · ${safe(nativeHomeworkDeadlineStatus(x).label)}${x.submittedAt ? ' · сдано ' + safe(date(x.submittedAt)) : ''}</small>${x.answer ? `<p style="white-space:pre-wrap;margin-top:9px">${safe(x.answer)}</p>` : ''}${nativeGradeControls(x)}</div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.scorePercent == null ? x.submittedAt ? 'Без оценки' : 'Ожидается' : safe(x.scorePercent) + '%'}</span></div>`)}</div>
+          </section><section class="homework-panel grid two" data-homework-section="create" ${panel === 'create' ? '' : 'hidden'} aria-label="Создание и назначение заданий">
+<div class="card stack"><h2>Создать ДЗ на платформе</h2><form id="nativeTaskForm" class="stack">
           <label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label>
           <label><span>Название</span><input name="title" maxlength="200" required></label>
           <label><span>Условие задания</span><textarea name="prompt" maxlength="10000" required></textarea></label>
@@ -1937,19 +1948,20 @@
           <div><span class="muted small">Ученики той же программы</span><div class="check-list" style="margin-top:7px">${studentChoices().map(x => `<label><input type="checkbox" name="membershipId" value="${safe(x.membershipId)}" data-program="${safe(x.programId)}">${safe(x.studentName)} · ${safe(x.programName)}</label>`).join('') || 'Добавьте ученика.'}</div></div>
           <label><span>Срок</span><select name="deadlineHours"><option value="24">24 часа</option><option value="48">48 часов</option><option value="72">72 часа</option></select></label>
           <button class="primary" type="submit" ${d.nativeTasks?.length && d.students?.length ? '' : 'disabled'}>Назначить ученикам</button></form></div>
-          <div class="card stack" style="grid-column:1 / -1"><div class="section-head"><h2>Встроенные ДЗ и ответы</h2><span class="muted small">${d.nativeAssignments?.length || 0}</span></div>${list((d.nativeAssignments || []).slice(0, 100), 'Пока нет назначений.', x => `<div class="item"><div><strong>${safe(x.title)} · ${safe(studentName(x.membershipId))}</strong><small>До ${safe(date(x.deadlineAt))} · ${safe(nativeHomeworkDeadlineStatus(x).label)}${x.submittedAt ? ' · сдано ' + safe(date(x.submittedAt)) : ''}</small>${x.answer ? `<p style="white-space:pre-wrap;margin-top:9px">${safe(x.answer)}</p>` : ''}${nativeGradeControls(x)}</div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.scorePercent == null ? x.submittedAt ? 'Без оценки' : 'Ожидается' : safe(x.scorePercent) + '%'}</span></div>`)}</div></div>
-          <div class="grid two"><div class="card stack"><div><h2>Добавить внешнюю работу</h2><p class="muted small">Только для уже готовой страницы ДЗ по HTTPS.</p></div><form id="catalogForm" class="stack">
-          <div class="form-row"><label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label><label><span>Номер задания</span><input name="taskNumber" type="number" min="1" max="1000" required></label></div>
-          <label><span>Название</span><input name="name" maxlength="200" required></label><label><span>Ссылка на готовую работу (HTTPS)</span><input name="url" type="url" pattern="https://.*" maxlength="2048" placeholder="https://…" required></label>
-          <button class="primary" type="submit" ${d.programs?.length ? '' : 'disabled'}>Добавить в каталог</button></form></div>
-          <div class="card stack"><div class="section-head"><h2>Каталог ДЗ</h2><span class="muted small">${d.catalog?.length || 0}</span></div>${list((d.catalog || []).slice(0, 80), 'Работ пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(programName(x.programId))} · задание ${safe(x.taskNumber)}</small></div>${/^https?:\/\//i.test(x.url) ? `<a class="link" href="${safe(x.url)}" target="_blank" rel="noopener noreferrer">Открыть</a>` : '<span class="muted small">Нет ссылки</span>'}</div>`)}</div>
           <div class="card stack"><h2>Назначить ДЗ</h2><form id="homeworkForm" class="stack">
           <label><span>Работа из каталога</span><select name="catalogItemId" required><option value="">Выберите ДЗ</option>${(d.catalog || []).filter(x => x.isActive).map(x => `<option value="${safe(x.id)}" data-program="${safe(x.programId)}">${safe(x.name)} · ${safe(programName(x.programId))}</option>`).join('')}</select></label>
           <div><span class="muted small">Ученики</span><div id="homeworkStudents" class="check-list" style="margin-top:7px">${studentChoices().map(x => `<label><input type="checkbox" name="membershipId" value="${safe(x.membershipId)}" data-program="${safe(x.programId)}">${safe(x.studentName)} · ${safe(x.programName)}</label>`).join('') || 'Добавьте ученика.'}</div></div>
           <div class="form-row"><label><span>Назначено</span><input name="assignedAt" type="datetime-local" value="${nowLocal()}" required></label><label><span>Срок</span><select name="deadlineHours"><option value="24">24 часа</option><option value="48">48 часов</option><option value="72">72 часа</option></select></label></div>
           <button class="primary" type="submit" ${(d.catalog || []).some(x => x.isActive) && d.students?.length ? '' : 'disabled'}>Назначить</button></form></div>
-          <div class="card stack"><div class="section-head"><h2>Недавние назначения</h2><span class="muted small">${d.assignments?.length || 0}</span></div>${list((d.assignments || []).slice(0, 80), 'Назначений пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(studentName(x.membershipId))} · до ${safe(date(x.deadlineAt))}</small></div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.submittedAt ? 'Сдано' : 'Ожидается'}</span></div>`)}</div></div>
-          <div class="card stack" style="grid-column:1 / -1"><div class="section-head"><h2>Сдачи домашних работ</h2><span class="muted small">${d.submissions?.length || 0}</span></div>${list((d.submissions || []).slice(0, 80), 'Сдач пока нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))}</strong><small>${safe(date(x.completedAt))}${x.isLate ? ' · после срока' : ''}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div></div>`;
+          </section><section class="homework-panel grid two" data-homework-section="catalog" ${panel === 'catalog' ? '' : 'hidden'} aria-label="Каталог заданий">
+<div class="card stack"><div><h2>Добавить внешнюю работу</h2><p class="muted small">Только для уже готовой страницы ДЗ по HTTPS.</p></div><form id="catalogForm" class="stack">
+          <div class="form-row"><label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label><label><span>Номер задания</span><input name="taskNumber" type="number" min="1" max="1000" required></label></div>
+          <label><span>Название</span><input name="name" maxlength="200" required></label><label><span>Ссылка на готовую работу (HTTPS)</span><input name="url" type="url" pattern="https://.*" maxlength="2048" placeholder="https://…" required></label>
+          <button class="primary" type="submit" ${d.programs?.length ? '' : 'disabled'}>Добавить в каталог</button></form></div>
+          </section><section class="homework-panel grid two" data-homework-section="history" ${panel === 'history' ? '' : 'hidden'} aria-label="История заданий">
+<div class="card stack"><div class="section-head"><h2>Недавние назначения</h2><span class="muted small">${d.assignments?.length || 0}</span></div>${list((d.assignments || []).slice(0, 80), 'Назначений пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(studentName(x.membershipId))} · до ${safe(date(x.deadlineAt))}</small></div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.submittedAt ? 'Сдано' : 'Ожидается'}</span></div>`)}</div>
+<div class="card stack" style="grid-column:1 / -1"><div class="section-head"><h2>Сдачи домашних работ</h2><span class="muted small">${d.submissions?.length || 0}</span></div>${list((d.submissions || []).slice(0, 80), 'Сдач пока нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))}</strong><small>${safe(date(x.completedAt))}${x.isLate ? ' · после срока' : ''}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div>
+          </section><p class="muted small">Страница ученика: <a class="link" href="./student.html" target="_blank" rel="noopener noreferrer">открыть кабинет ДЗ</a>. Ученик входит по своему коду и видит только свои задания.</p></div>`;
       }
       const teacherRoleLabel = role => ({owner:'Владелец пространства',teacher:'Преподаватель'})[role] || role;
       function profileSettings() {
@@ -2603,6 +2615,14 @@
         if (form) form.dataset.dirty = '1';
       });
       $('content').addEventListener('change', event => {
+        if (event.target.id === 'homeworkStatusFilter') {
+          state.homeworkFilter = event.target.value;
+          const current = document.querySelector('[data-homework-queue]');
+          const template = document.createElement('template');
+          template.innerHTML = homework();
+          current?.replaceWith(template.content.querySelector('[data-homework-queue]'));
+          return;
+        }
         if (event.target.matches('[data-invoice-filter]')) {
           ledger[event.target.dataset.invoiceFilter] = event.target.value;
           $('invoiceRows').innerHTML = invoiceRows();
@@ -2753,6 +2773,15 @@
         }
       });
       $('content').addEventListener('click', async event => {
+        const homeworkTab = event.target.closest('[data-homework-panel]');
+        if (homeworkTab) {
+          state.homeworkPanel = homeworkTab.dataset.homeworkPanel;
+          for (const button of $('content').querySelectorAll('[data-homework-panel]'))
+            button.setAttribute('aria-pressed', String(button === homeworkTab));
+          for (const section of $('content').querySelectorAll('[data-homework-section]'))
+            section.hidden = section.dataset.homeworkSection !== state.homeworkPanel;
+          return;
+        }
         const announcements = event.target.closest('[data-class-announcements]');
         if (announcements) { showClassAnnouncements(announcements); return; }
         const representatives = event.target.closest('[data-class-representatives]');
