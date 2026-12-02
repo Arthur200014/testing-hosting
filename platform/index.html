@@ -4,92 +4,114 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Teacher AI Student — кабинет репетитора и ученика. Классы, календарь, задания, доски и учёт оплат.">
+  <meta name="theme-color" content="#f7f5ed">
   <title>Teacher AI Student — платформа для репетиторов</title>
-  <style>
-    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #1c253b; background: #f4f3f8; }
-    * { box-sizing: border-box; }
-    body { margin: 0; }
-    a { color: inherit; }
-    a:focus-visible { outline: 3px solid #7446fa; outline-offset: 4px; }
-    .wrap { width: min(1120px, calc(100% - 48px)); margin-inline: auto; }
-    .skip { position: absolute; top: 8px; left: 8px; z-index: 2; padding: 10px; background: white; transform: translateY(-150%); }
-    .skip:focus { transform: none; }
-    .header { border-bottom: 1px solid #dedbea; }
-    .header .wrap, .footer .wrap { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; padding-block: 16px; }
-    .brand { font-weight: 800; letter-spacing: -.035em; text-decoration: none; }
-    .mark { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-right: 8px; border-radius: 9px; color: white; background: #26213e; }
-    .nav, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
-    .nav a, .footer a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: .25em; }
-    .hero { display: grid; grid-template-columns: 1.08fr .92fr; gap: clamp(24px, 5vw, 88px); align-items: center; padding-block: clamp(44px, 8vw, 108px); }
-    h1, h2, h3, p { margin: 0; }
-    h1 { max-width: 14ch; font-size: clamp(2.55rem, 5vw, 4.8rem); line-height: 1.02; letter-spacing: -.065em; text-wrap: balance; }
-    h1 span { color: #523bb4; }
-    .intro { max-width: 48ch; margin-block: 22px 26px; line-height: 1.6; color: #4d5369; }
-    .action { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; border: 1px solid #a4a1b3; border-radius: 9px; padding: 10px 17px; font-weight: 700; text-decoration: none; }
-    .action-primary { color: white; background: #4f36b5; border-color: #4f36b5; }
-    .action:hover { background: #e5dff7; }
-    .action-primary:hover { background: #3e288e; }
-    .flow { margin: 0; padding: clamp(20px, 4vw, 40px); border-radius: 22px; color: #f5f1ff; background: #26213e; }
-    .flow h2 { font-size: 1.4rem; }
-    .flow ol { display: grid; gap: 14px; margin: 18px 0 0; padding-inline-start: 24px; }
-    .flow li { padding: 0 0 12px 4px; border-bottom: 1px solid #59516f; }
-    .flow li::marker { color: #e1cdff; font-weight: 700; }
-    .flow li:last-child { padding-bottom: 0; border: 0; }
-    .flow strong, .flow span { display: block; }
-    .flow span { margin-top: 4px; color: #d5cdea; font-size: .92rem; line-height: 1.5; }
-    .features { padding-block: 28px 64px; }
-    .features h2 { margin-bottom: 17px; font-size: clamp(1.55rem, 3vw, 2.3rem); letter-spacing: -.035em; }
-    .feature-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-    .feature-list li { padding: 19px; border: 1px solid #dedbea; border-radius: 12px; background: white; }
-    .feature-list p { margin-top: 6px; color: #4d5369; line-height: 1.5; }
-    .footer { border-top: 1px solid #dedbea; }
-    @media (max-width: 720px) {
-      .wrap { width: calc(100% - 32px); }
-      .hero, .feature-list { grid-template-columns: minmax(0, 1fr); }
-      .features { padding-block: 8px 34px; }
-    }
-  </style>
+  <link rel="stylesheet" href="./landing.css">
+  <script type="module" src="./landing.mjs"></script>
 </head>
 <body>
   <a class="skip" href="#main">Перейти к содержанию</a>
-  <header class="header">
-    <div class="wrap">
-      <a class="brand" href="./"><span class="mark" aria-hidden="true">T</span>Teacher AI Student</a>
-      <nav class="nav" aria-label="Основная навигация">
-        <a href="#features">Возможности</a>
-        <a href="./teacher.html">Преподавателю</a>
-        <a href="./student.html">Ученику</a>
-      </nav>
-    </div>
+  <header class="site-header wrap">
+    <a class="brand" href="./" aria-label="Teacher AI Student, главная"><strong>TAS</strong><span>Teacher AI Student</span></a>
+    <nav aria-label="Основная навигация">
+      <a href="#features">Возможности</a>
+      <a href="#questions">Вопросы</a>
+    </nav>
+    <a class="header-login" href="./teacher.html">Войти <span aria-hidden="true">→</span></a>
   </header>
-  <main id="main" class="wrap" tabindex="-1">
-    <section class="hero" aria-labelledby="hero-heading">
-      <div>
-        <h1 id="hero-heading">Занятия и задания <span>в одном кабинете</span></h1>
-        <p class="intro">Планируйте уроки, работайте на доске и проверяйте домашние задания. Ученики входят по коду, который выдаёт преподаватель.</p>
+
+  <main id="main" tabindex="-1">
+    <section class="hero wrap" aria-labelledby="hero-heading">
+      <div class="hero-copy">
+        <h1 id="hero-heading">Рабочий кабинет <em>репетитора</em></h1>
+        <p>Планируйте занятия, решайте задачи на общей доске и проверяйте домашние работы в одном месте.</p>
         <div class="actions">
-          <a class="action action-primary" href="./teacher.html">Войти преподавателю</a>
-          <a class="action" href="./student.html">Войти ученику</a>
+          <a class="action action-primary" href="./teacher.html">Войти преподавателю <span aria-hidden="true">→</span></a>
+          <a class="text-action" href="./student.html">Войти ученику</a>
         </div>
       </div>
-      <section class="flow" aria-labelledby="flow-heading">
-        <h2 id="flow-heading">От урока до проверки</h2>
-        <ol>
-          <li><strong>Запланируйте занятие</strong><span>Выберите класс, время и участников в календаре.</span></li>
-          <li><strong>Откройте доску и материалы</strong><span>Соберите то, что понадобится на уроке.</span></li>
-          <li><strong>Назначьте и проверьте задание</strong><span>Ответ ученика и комментарий преподавателя доступны в кабинете.</span></li>
-        </ol>
-      </section>
+      <div class="calendar-visual">
+        <div class="calendar" aria-label="Демонстрационный календарь">
+          <div class="calendar-head">
+            <h2>Рабочая неделя</h2>
+            <span>18–22 января</span>
+          </div>
+          <div class="calendar-days" aria-hidden="true">
+            <span></span><span>Пн <b>18</b></span><span>Вт <b>19</b></span><span>Ср <b>20</b></span><span>Чт <b>21</b></span><span>Пт <b>22</b></span>
+          </div>
+          <div class="calendar-grid">
+            <span class="time" style="--row:1">14:00</span>
+            <span class="time" style="--row:2">15:00</span>
+            <span class="time" style="--row:3">16:00</span>
+            <span class="time" style="--row:4">17:00</span>
+            <button type="button" class="event" style="--day:3;--row:2" aria-label="ОГЭ, вторник, 15:00" aria-pressed="false" aria-controls="lesson-detail" data-title="Подготовка к ОГЭ" data-meta="Вт, 15:00 · Индивидуальное занятие">ОГЭ</button>
+            <button type="button" class="event" style="--day:4;--row:3" aria-label="Парный урок, среда, 16:00" aria-pressed="true" aria-controls="lesson-detail" data-title="Парный урок" data-meta="Ср, 16:00 · 2 ученика">Парный урок</button>
+            <button type="button" class="event" style="--day:5;--row:4" aria-label="ЕГЭ, четверг, 17:00" aria-pressed="false" aria-controls="lesson-detail" data-title="Профильная математика" data-meta="Чт, 17:00 · Индивидуальное занятие">ЕГЭ</button>
+          </div>
+          <div class="calendar-detail">
+            <div id="lesson-detail" class="lesson-detail" aria-live="polite">
+              <strong>Парный урок</strong>
+              <span>Ср, 16:00 · 2 ученика</span>
+            </div>
+            <a href="#board">К доске <span aria-hidden="true">↓</span></a>
+          </div>
+        </div>
+        <p class="example-label">Пример расписания</p>
+      </div>
     </section>
-    <section class="features" id="features" aria-labelledby="features-heading" tabindex="-1">
-      <h2 id="features-heading">Возможности платформы</h2>
-      <ul class="feature-list">
-        <li><h3>Классы и расписание</h3><p>Индивидуальные и групповые занятия, календарь и посещаемость.</p></li>
-        <li><h3>Доски и домашние задания</h3><p>Материалы урока, ответы учеников и обратная связь.</p></li>
-        <li><h3>Отчёты и учёт оплат</h3><p>История занятий, результаты, счета и ручная запись поступлений.</p></li>
-      </ul>
+
+    <section class="board-section section wrap" id="features" aria-labelledby="board">
+      <div class="section-copy" data-reveal>
+        <h2 id="board">Разбирайте задачи <em>на общей доске</em></h2>
+        <p>У класса своя доска. Преподаватель и ученики могут рисовать одновременно и вернуться к записям после урока.</p>
+        <button type="button" class="action action-outline" id="height-toggle" aria-pressed="false" aria-controls="geometry" hidden>Показать высоту</button>
+      </div>
+      <div class="board-demo" data-reveal>
+        <div class="board-toolbar"><span>Доска класса</span><span>Планиметрия</span></div>
+        <div class="geometry" id="geometry" role="img" aria-label="Треугольник ABC">
+          <span class="edge edge-left"></span><span class="edge edge-right"></span><span class="edge edge-base"></span>
+          <span class="geometry-label label-a">A</span><span class="geometry-label label-b">B</span><span class="geometry-label label-c">C</span>
+          <span class="altitude line"></span><span class="altitude angle"></span><span class="altitude geometry-label label-d">D</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="work-section section wrap" aria-labelledby="work-heading">
+      <div class="work-demo" data-reveal>
+        <div class="work-header"><strong>Домашние задания</strong><span>Пример журнала</span></div>
+        <ul class="work-list">
+          <li><span>Тригонометрия</span><span class="work-status checked">Проверено</span></li>
+          <li><span>Планиметрия</span><span class="work-status submitted">Сдано</span></li>
+          <li><span>Неравенства</span><span class="work-status assigned">Назначено</span></li>
+        </ul>
+      </div>
+      <div class="section-copy" data-reveal>
+        <h2 id="work-heading">От задания <em>до результата</em></h2>
+        <p>Назначайте домашнюю работу, проверяйте решения и смотрите историю результатов в карточке ученика.</p>
+      </div>
+    </section>
+
+    <section class="questions section wrap" id="questions" aria-labelledby="questions-heading">
+      <h2 id="questions-heading" data-reveal>Перед первым уроком</h2>
+      <div class="question-list">
+        <details>
+          <summary>Как ученику войти в TAS?</summary>
+          <p>Откройте кабинет ученика и введите код, который выдал преподаватель.</p>
+        </details>
+        <details>
+          <summary>Можно ли вести занятия в парах и группах?</summary>
+          <p>Да. Вы можете планировать урок для нескольких учеников и отмечать посещение каждого отдельно.</p>
+        </details>
+        <details>
+          <summary>Можно ли вести учёт оплат?</summary>
+          <p>Да. В кабинете преподавателя можно выставлять счета и вручную отмечать поступления.</p>
+        </details>
+      </div>
     </section>
   </main>
-  <footer class="footer"><div class="wrap"><span>Teacher AI Student</span><a href="#main">К началу страницы</a></div></footer>
+  <footer class="site-footer wrap">
+    <span>Teacher AI Student</span>
+    <div><a href="./teacher.html">Преподавателю</a><a href="./student.html">Ученику</a><a href="#main">Наверх ↑</a></div>
+  </footer>
 </body>
 </html>

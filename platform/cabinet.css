@@ -1,0 +1,193 @@
+:root {
+  color-scheme: light;
+  --canvas: #f7f5ef;
+  --surface: #fffdf8;
+  --rail: #eeece2;
+  --ink: #242a23;
+  --muted-ink: #555d51;
+  --line: #dfdfd2;
+  --accent: #245848;
+  --accent-hover: #194538;
+  --selected: #e2ece3;
+  --panel-radius: 16px;
+  --cabinet-font: Onest, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+body { background: var(--canvas); color: var(--ink); font-family: var(--cabinet-font); }
+body :is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+body :is(input, select, textarea) {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+}
+body :is(input, select, textarea):focus { border-color: var(--accent); box-shadow: none; }
+body :is(.muted, .subtitle, .metric-note, label, label > span, .item small) { color: var(--muted-ink); }
+body :is(.card, .item, .empty, .class-card) {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: none;
+}
+body :is(.card, .class-card) { border-radius: var(--panel-radius); }
+body :is(.pill:not(.warn), .banner:not(.error)) {
+  color: var(--accent);
+  background: var(--selected);
+  border-color: var(--line);
+}
+
+body :is(.primary, .secondary, .danger) {
+  min-height: 42px;
+  border-radius: 11px;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+body .primary, .student-cabinet button {
+  color: #fff;
+  border-color: var(--accent);
+  background: var(--accent);
+}
+body .primary:not(:disabled):hover, .student-cabinet button:not(:disabled):hover { background: var(--accent-hover); }
+body .secondary, .teacher-cabinet .side-foot .secondary {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--surface);
+}
+body .secondary:not(:disabled):hover { background: var(--selected); }
+body .danger { color: #8c373a; background: #f9eae7; border-color: #e8c6c1; }
+body .danger:not(:disabled):hover { background: #f3d9d4; }
+body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title button, .calendar-more, .class-text-link) {
+  color: var(--accent);
+}
+
+.teacher-cabinet .shell { background: var(--canvas); grid-template-columns: 220px minmax(0, 1fr); }
+.teacher-cabinet .shell > aside {
+  color: var(--ink);
+  background: var(--rail);
+  border-right: 1px solid var(--line);
+}
+.teacher-cabinet .brand { color: var(--ink); }
+.teacher-cabinet .brand small, .teacher-cabinet .teacher-chip small { color: var(--muted-ink); }
+.teacher-cabinet :is(.brand-mark, .teacher-avatar) { color: #fff; background: var(--accent); }
+.teacher-cabinet .nav button {
+  min-height: 44px;
+  border-radius: 10px;
+  color: var(--muted-ink);
+  transition: color 140ms ease-out, background-color 140ms ease-out;
+}
+.teacher-cabinet .nav button:hover { color: var(--ink); background: var(--surface); }
+.teacher-cabinet .nav button.active {
+  color: var(--accent);
+  background: var(--selected);
+  border-color: #cbd9cc;
+  font-weight: 700;
+}
+.teacher-cabinet .nav-icon { color: inherit; }
+.teacher-cabinet #teacherMain { background: var(--canvas); padding-bottom: 48px; }
+.teacher-cabinet #teacherMain > .top {
+  min-height: 72px;
+  background: var(--canvas);
+  border-color: var(--line);
+}
+.teacher-cabinet .top h1 { font-size: clamp(1.15rem, 2vw, 1.4rem); }
+.teacher-cabinet .teacher-chip { color: var(--ink); background: var(--surface); border: 1px solid var(--line); }
+.teacher-cabinet :is(.class-tabs, .calendar-modes, .today-count, .today-plan) {
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.teacher-cabinet :is(.class-tabs, .calendar-modes) button { color: var(--muted-ink); }
+.teacher-cabinet :is(.class-tabs, .calendar-modes) button:is(.active, [aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--accent);
+  background: var(--selected);
+  box-shadow: none;
+}
+.teacher-cabinet .class-card-head { min-height: 72px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.teacher-cabinet .class-card-head::after { display: none; }
+.teacher-cabinet .class-card-title strong { color: var(--ink); }
+.teacher-cabinet .class-card-title small, .teacher-cabinet .class-date { color: var(--muted-ink); }
+.teacher-cabinet .class-date { background: var(--canvas); border-color: var(--line); }
+.teacher-cabinet .today-panel { min-height: 0; padding: 0; }
+.teacher-cabinet .today-inner {
+  margin-top: 15px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+}
+.teacher-cabinet .today-count { background: var(--canvas); }
+.teacher-cabinet .today-plan { min-height: 56px; padding: 10px 12px; }
+.teacher-cabinet :is(.class-create, .calendar-day, .learning-modal, .lesson-detail-hero, dialog) {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+}
+.teacher-cabinet .calendar-plan-backdrop {
+  justify-content: flex-end;
+  padding: 0;
+  background: #18251e66;
+}
+.teacher-cabinet .calendar-plan-dialog {
+  width: min(620px, 100%);
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 20px 0 0 20px;
+  background: var(--surface);
+  box-shadow: -8px 0 36px #152b2122;
+}
+.teacher-cabinet .calendar-plan-backdrop[data-entering] { animation: cabinet-shade-in 200ms ease-out; }
+.teacher-cabinet .calendar-plan-backdrop[data-entering] .calendar-plan-dialog {
+  animation: cabinet-panel-in 220ms cubic-bezier(.2, .75, .3, 1);
+}
+.teacher-cabinet .calendar-plan-head { border-bottom: 1px solid var(--line); }
+.teacher-cabinet .calendar-plan-head button { min-width: 44px; min-height: 44px; color: var(--muted-ink); }
+@keyframes cabinet-panel-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@keyframes cabinet-shade-in {
+  from { background-color: transparent; }
+  to { background-color: #18251e66; }
+}
+
+.student-cabinet { padding: clamp(16px, 4vw, 44px); }
+.student-cabinet main { max-width: 880px; margin: 0 auto; }
+.student-cabinet h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); letter-spacing: -.035em; }
+.student-cabinet h2 { font-size: 1.125rem; }
+.student-cabinet .card { padding: clamp(16px, 3vw, 24px); }
+.student-cabinet button { min-height: 44px; border-radius: 11px; }
+.student-cabinet .error { color: #8c373a; }
+.student-cabinet #dashboard > p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.student-cabinet #dashboard > p:first-child button, .student-cabinet [data-refresh-files],
+.student-cabinet [data-refresh-recordings], .student-cabinet [data-refresh-student-boards] {
+  border: 1px solid var(--line);
+  color: var(--accent);
+  background: var(--surface);
+}
+.student-cabinet #dashboard > p:first-child button:hover,
+.student-cabinet button[data-refresh-files]:hover,
+.student-cabinet button[data-refresh-recordings]:hover,
+.student-cabinet button[data-refresh-student-boards]:hover { background: var(--selected); }
+
+@media (max-width: 760px) {
+  .teacher-cabinet .shell > aside { border-right: 0; border-bottom: 1px solid var(--line); }
+  .teacher-cabinet .calendar-plan-dialog { border-radius: 0; }
+  .teacher-cabinet .today-inner { margin-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .teacher-cabinet .calendar-plan-backdrop[data-entering],
+  .teacher-cabinet .calendar-plan-backdrop[data-entering] .calendar-plan-dialog { animation: none; }
+  body :is(.primary, .secondary, .danger, .nav button) { transition: none; }
+}
+@media print {
+  .teacher-cabinet #teacherMain, .teacher-cabinet #teacherMain > .top { background: #fff; }
+}
