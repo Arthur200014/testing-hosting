@@ -1,0 +1,33 @@
+name: TAS live cabinet revision diagnosis
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/tas-live-cabinet-check.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Inspect public cabinet without login or writes
+        run: |
+          python3 - <<'PY'
+          import urllib.request, time, hashlib
+          base = 'https://arthur200014-testing-hosting-8c4e.twc1.net/board-pilot/cabinet/'
+          urls = {
+            'timeweb teacher': base+'teacher.html',
+            'timeweb home CSS': base+'teacher-home.css',
+            'timeweb home JS': base+'teacher-home.mjs',
+            'timeweb students CSS': base+'teacher-students.css',
+            'pages teacher': 'https://arthur200014.github.io/testing-hosting/platform/teacher.html',
+          }
+          for label,url in urls.items():
+            try:
+              with urllib.request.urlopen(urllib.request.Request(url+'?diagnostic='+str(int(time.time())),headers={'Cache-Control':'no-cache','User-Agent':'TAS-public-revision-check'}),timeout=10) as response:
+                data=response.read()
+                print(label, 'HTTP',response.status,'final URL',response.url,'sha256',hashlib.sha256(data).hexdigest(),'cache',response.headers.get('Cache-Control'),'home nav',b'data-view="home"' in data,'home module',b'teacher-home.mjs' in data,'roster module',b'teacher-students.mjs' in data,'new white palette',b'--canvas:#fff' in data)
+            except Exception as exc:
+              print(label, type(exc).__name__, str(exc))
+          PY
