@@ -4,7 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import {homeworkCards} from './teacher-homework.mjs';
 export async function verifyHomeworkReference({teacher,student,base,memberId,rosterGroups,assignments,tasks,counts,auditRendered}){
  const shot=async(name)=>{if(process.env.TAS_DESIGN_ARTIFACTS){await mkdir(process.env.TAS_DESIGN_ARTIFACTS,{recursive:true});await teacher.screenshot({path:process.env.TAS_DESIGN_ARTIFACTS+'/'+name+'.png',animations:'disabled'});}};
- const pageErrors=[];teacher.on('pageerror',e=>pageErrors.push(e.message));
+ const pageErrors=[];teacher.on('pageerror',e=>{pageErrors.push(e.message);console.error('HOMEWORK PAGE ERROR',e.message);});
  const dialog=teacher.locator('#hwDrawer'),open=teacher.locator('[data-hw-add]');
  const close=async()=>{await teacher.keyboard.press('Escape');await dialog.waitFor({state:'detached'});};
  await teacher.setViewportSize({width:1714,height:896});

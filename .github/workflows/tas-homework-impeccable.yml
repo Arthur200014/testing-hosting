@@ -2,6 +2,7 @@ name: TAS homework Impeccable audit
 on:
   push:
     paths:
+      - 'platform/teacher.html'
       - 'platform/teacher-homework.*'
       - 'platform/teacher-homework-browser.mjs'
       - '.github/workflows/tas-homework-impeccable.yml'

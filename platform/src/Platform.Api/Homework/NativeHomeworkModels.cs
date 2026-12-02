@@ -42,4 +42,4 @@ public sealed record NativeTaskView(Guid Id, Guid ProgramId, string Title, strin
 public sealed record StudentHomeworkPage(IReadOnlyList<NativeAssignmentView> Items, int Total, int Page, int PageSize);
 public sealed record NativeAssignmentView(Guid Id, Guid TaskId, Guid MembershipId, Guid ProgramId,
     string Title, string Prompt, DateTimeOffset AssignedAt, DateTimeOffset DeadlineAt,
-    string? Answer, DateTimeOffset? SubmittedAt, int? ScorePercent, string? TeacherFeedback, DateTimeOffset? GradedAt, Guid? GroupClassId = null, Guid? IndividualClassId = null, Guid? LessonId = null);
+    string? Answer, DateTimeOffset? SubmittedAt, int? ScorePercent, string? TeacherFeedback, DateTimeOffset? GradedAt, Guid? GroupClassId = null, Guid? IndividualClassId = null, Guid? LessonId = null, Guid? AssignmentBatchId = null);
