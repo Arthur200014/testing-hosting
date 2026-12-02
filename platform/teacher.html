@@ -2675,6 +2675,10 @@
           setView(view);
           if (state.view !== view) return;
         }
+        if (view === 'home') {
+          $('teacherNav').scrollTop = 0;
+          window.scrollTo({top:0,behavior:'instant'});
+        }
         if (mobileNavToggle.getClientRects().length) {
           setMobileMenu(false);
           $('teacherMain').focus({preventScroll:true});
