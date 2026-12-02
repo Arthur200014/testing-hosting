@@ -14,6 +14,16 @@ function App() {
   const [status, setStatus] = React.useState('Загрузка доски');
   const [checkpointBusy,setCheckpointBusy]=React.useState(false),[checkpointStatus,setCheckpointStatus]=React.useState('');
   const [loaded,setLoaded]=React.useState(false),[attachments,setAttachments]=React.useState([]),[fileError,setFileError]=React.useState('');
+  const [filesOpen,setFilesOpen]=React.useState(false);
+  const filesToggle=React.useRef(null),filesClose=React.useRef(null);
+  const closeFiles=()=>{setFilesOpen(false);filesToggle.current?.focus();};
+  React.useEffect(()=>{
+    if(!filesOpen || !window.matchMedia('(max-width:760px)').matches) return;
+    filesClose.current?.focus();
+    const onKey=event=>{if(event.key==='Escape'){event.preventDefault();closeFiles();}};
+    document.addEventListener('keydown',onKey);
+    return ()=>document.removeEventListener('keydown',onKey);
+  },[filesOpen]);
   if (!config) return <p>Откройте доску через изолированный тестовый runner.</p>;
   return <><Excalidraw viewModeEnabled={!loaded||readOnly} excalidrawAPI={api => {
     if (client || starting) return;
@@ -48,7 +58,7 @@ function App() {
     };
     start().catch(() => setStatus('Нет доступа к занятию'));
   }} onChange={(elements,appState,files) => client?.changed(elements,files)} initialData={{appState:{currentItemFontFamily:1}}}
-    UIOptions={{canvasActions:{loadScene:false,saveAsImage:false,export:false}}}/><output id="status">{status}</output><aside id="files">{readOnly&&<p data-testid="board-read-only">Только просмотр</p>}{config.session?.role==='teacher'&&<><button data-testid="board-checkpoint" disabled={!loaded||readOnly||checkpointBusy} onClick={async()=>{setCheckpointBusy(true);try{const base=await client.checkpoint();setCheckpointStatus(`Контрольная точка: ${base}`);}catch(e){setCheckpointStatus(e.message);}finally{setCheckpointBusy(false);}}}>Создать контрольную точку</button><output data-testid="checkpoint-status">{checkpointStatus}</output></>}<label>Добавить PNG, JPEG или PDF<input data-testid="board-file" type="file" accept="image/png,image/jpeg,application/pdf" disabled={!loaded||readOnly} onChange={async e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file){setFileError('');try{await client.addFile(file);}catch(error){setFileError(error.message);}}}}/></label>{fileError&&<p role="alert">{fileError}</p>}{attachments.map(f=><div key={f.id}><button data-testid="board-download" onClick={async()=>{setFileError('');try{await client.downloadFile(f.id);}catch{setFileError('Нет доступа к файлу');}}}>{f.name}</button></div>)}</aside></>;
+    UIOptions={{canvasActions:{loadScene:false,saveAsImage:false,export:false}}}/><output id="status">{status}</output><button type="button" className="board-files-toggle" ref={filesToggle} aria-expanded={filesOpen} aria-controls="files" onClick={()=>setFilesOpen(open=>!open)}>Вложения{attachments.length?` (${attachments.length})`:''}</button><aside id="files" aria-label="Вложения доски" data-open={filesOpen}><button type="button" className="board-files-close" ref={filesClose} onClick={closeFiles}>Закрыть вложения</button>{readOnly&&<p data-testid="board-read-only">Только просмотр</p>}{config.session?.role==='teacher'&&<><button data-testid="board-checkpoint" disabled={!loaded||readOnly||checkpointBusy} onClick={async()=>{setCheckpointBusy(true);try{const base=await client.checkpoint();setCheckpointStatus(`Контрольная точка: ${base}`);}catch(e){setCheckpointStatus(e.message);}finally{setCheckpointBusy(false);}}}>Создать контрольную точку</button><output data-testid="checkpoint-status">{checkpointStatus}</output></>}<label>Добавить PNG, JPEG или PDF<input data-testid="board-file" type="file" accept="image/png,image/jpeg,application/pdf" disabled={!loaded||readOnly} onChange={async e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file){setFileError('');try{await client.addFile(file);}catch(error){setFileError(error.message);}}}}/></label>{fileError&&<p role="alert">{fileError}</p>}{attachments.map(f=><div key={f.id}><button data-testid="board-download" onClick={async()=>{setFileError('');try{await client.downloadFile(f.id);}catch{setFileError('Нет доступа к файлу');}}}>{f.name}</button></div>)}</aside></>;
 }
 const root = createRoot(document.getElementById('root'));
 function renderEditor() {

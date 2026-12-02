@@ -138,8 +138,11 @@ h1 em, .section-copy h2 em { display: block; color: var(--pine); font-weight: in
   .calendar-head, .calendar-detail { padding-inline: 12px; }
   .calendar-head h2 { font-size: 1rem; }
   .calendar-days > span { font-size: .69rem; }
-  .event { margin-inline: 2px; padding-inline: 3px; font-size: .68rem; }
-  .lesson-detail > span { font-size: .7rem; }
+  .calendar-days, .calendar-grid .time { display: none; }
+  .calendar-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto; padding: 8px; gap: 6px; border-block: 1px solid var(--line); }
+  .calendar-grid::before, .calendar-grid::after { display: none; }
+  .event { grid-column: auto; grid-row: auto; margin: 0; min-height: 48px; padding: 6px; font-size: 13px; overflow-wrap: anywhere; text-align: center; }
+  .lesson-detail > span { font-size: 13px; }
   .geometry { margin-block: 21px; }
 }
 @media (prefers-reduced-motion: reduce) {

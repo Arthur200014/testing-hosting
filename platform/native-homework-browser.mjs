@@ -1,5 +1,25 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdir, writeFile } from 'node:fs/promises';
+const exec=promisify(execFile);
+const auditOut=process.env.TAS_UX_ARTIFACTS;
+async function auditRendered(page,label,fragment) {
+  if(!process.env.TAS_IMPECCABLE || !auditOut) return;
+  await mkdir(auditOut,{recursive:true});
+  await page.bringToFront();
+  try {
+    const {stdout,stderr}=await exec(process.env.TAS_IMPECCABLE,['detect','--cdp','9222','--target',fragment,'--json'],{timeout:60000,maxBuffer:16*1024*1024});
+    await writeFile(auditOut+'/'+label+'.json',stdout);
+    if(stderr) console.log(stderr);
+  } catch(error) {
+    if(error.code!==2) throw error;
+    await writeFile(auditOut+'/'+label+'.json',error.stdout);
+    if(error.stderr) console.log(error.stderr);
+  }
+  console.log('Impeccable rendered scan: '+label);
+}
 
 const base = process.env.TAS_BROWSER_BASE || 'http://127.0.0.1:8766';
 const programId = '11111111-1111-4111-8111-111111111111';
@@ -26,7 +46,7 @@ const setTextArea = (locator, value) => locator.evaluate((input, next) => {
   input.value = next;
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }, value);
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, ...(process.env.TAS_IMPECCABLE?{args:['--remote-debugging-port=9222','--remote-debugging-address=127.0.0.1']}: {}) });
 
 async function mockApi(page) {
   await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**', async route => {
@@ -133,6 +153,17 @@ async function mockApi(page) {
         'teacher/homework/native/tasks': tasks,
         'teacher/homework/native/assignments': assignments,
         'teacher/subscriptions': [],
+        'teacher/profile': {workspace:'synthetic',role:'owner',displayName:'Тестовый преподаватель',email:'teacher@example.invalid'},
+        'teacher/tuition-invoices': [],
+        'teacher/recordings': [],
+        'teacher/library-folders': [],
+        'teacher/materials': [],
+        'teacher/class-materials': [],
+        'teacher/lesson-materials': [],
+        'teacher/class-topics': [],
+        'teacher/topic-materials': [],
+        'teacher/topic-tasks': [],
+        'teacher/mocks/sessions': [],
         'teacher/profile/settings': {lessonReminders:false,overdueInvoiceReminders:false,paymentRecipient:null,paymentBank:null,paymentUrl:null},
         'teacher/tests/history': [],
         'teacher/tests/attempts': [],
@@ -183,6 +214,7 @@ try {
   await teacher.locator('[data-view="report"]').click();
   await teacher.locator('#content').getByText('Corrected lesson').waitFor({ state: 'attached' });
   await teacher.locator('[data-view="homework"]').click();
+  await teacher.locator('[data-homework-panel="create"]').click();
   await teacher.locator('#nativeTaskForm [name="title"]').fill('Explain the rule');
   await setTextArea(teacher.locator('#nativeTaskForm [name="prompt"]'), 'Write an explanation with an example.');
   const readsBeforeTask = readTotal();
@@ -193,6 +225,8 @@ try {
   await teacher.locator('#nativeAssignForm input[name="membershipId"]').check();
   const readsBeforeAssignment = readTotal();
   await teacher.locator('#nativeAssignForm button[type="submit"]').click();
+  await teacher.locator('[data-homework-panel="queue"]').click();
+  await teacher.locator('#homeworkStatusFilter').selectOption('all');
   await teacher.locator('#content').getByText('Ожидает сдачи').waitFor({ state: 'attached' });
   assert.deepEqual(teacherReads.slice(readsBeforeAssignment), ['teacher/homework/native/assignments']);
   assert.equal(assignments.length, 1);
@@ -237,14 +271,43 @@ try {
   assert.match(await student.locator('#assignments').textContent(), /без оценки/);
 
   await teacher.locator('#refresh').click();
+  await teacher.locator('[data-homework-panel="queue"]').click();
+  await teacher.locator('#homeworkStatusFilter').selectOption('review');
   await teacher.locator('#content .item').getByText('My explanation').waitFor({ state: 'attached' });
   await teacher.locator('#content').getByText('Сдано с опозданием').waitFor({ state: 'attached' });
   assert.match(await teacher.locator('#content').textContent(), /Без оценки/);
   assert.equal(assignments[0].scorePercent, null);
+  // UX audit: measure the real page, including a long Russian pupil name,
+  // with synthetic API data only. Do not mask overflow using overflow-x:hidden.
+  const originalName = students[0].studentName;
+  students[0].studentName = 'Александрова-Воронцова Елизавета Константиновна';
+  await teacher.locator('#refresh').click();
+  await teacher.locator('[data-homework-queue]').getByText(/Александрова-Воронцова/).waitFor();
+  const teacherSize = teacher.viewportSize(), studentSize = student.viewportSize();
+  for (const width of [320,375,390,768,1440]) {
+    await teacher.setViewportSize({width,height:900});
+    await student.setViewportSize({width,height:900});
+    for (const [label,page] of [['teacher review queue',teacher],['student assignments',student]]) {
+      const metrics = await page.evaluate(() => ({
+        scroll:document.documentElement.scrollWidth,
+        viewport:document.documentElement.clientWidth
+      }));
+      assert.ok(metrics.scroll <= metrics.viewport + 1, label + ' horizontal overflow at ' + width + ': ' + JSON.stringify(metrics));
+    }
+    await teacher.locator('#homeworkStatusFilter').focus();
+    assert.equal(await teacher.evaluate(()=>document.activeElement.id),'homeworkStatusFilter');
+    assert.ok(await teacher.locator('[data-homework-section="queue"]').isVisible());
+  }
+  await teacher.setViewportSize(teacherSize);
+  await student.setViewportSize(studentSize);
+  students[0].studentName = originalName;
+  await teacher.locator('#refresh').click();
+  await teacher.locator('[data-homework-queue]').getByText(/Renamed Student/).waitFor();
   await teacher.locator('[data-native-grade] input[name="scorePercent"]').fill('85');
   await setTextArea(teacher.locator('[data-native-grade] textarea[name="feedback"]'), 'Well explained');
   const readsBeforeGrade = readTotal();
   await teacher.locator('[data-native-grade] button[type="submit"]').click();
+  await teacher.locator('#homeworkStatusFilter').selectOption('graded');
   await teacher.locator('#content').getByText('85%').waitFor({ state: 'attached' });
   assert.equal(gradingCount, 1);
   assert.deepEqual(teacherReads.slice(readsBeforeGrade), ['teacher/homework/native/assignments']);
@@ -261,6 +324,51 @@ try {
   assert.match(await teacher.locator('#content').textContent(), /85%/);
   assert.match(await teacher.locator('#content').textContent(), /Для расчёта нужны оценённые ДЗ и тесты/);
   console.log('PASS: synthetic lesson correction, student edit, homework grading and report; selective reads: seven-to-one per native mutation');
+
+  // UX acceptance matrix on actual browser DOM, not CSS string matches.
+  students[0].studentName='Александрова-Воронцова Елизавета Константиновна';
+  programs[0].displayName='Подготовка к профильной математике и олимпиадным заданиям';
+  students[0].programName=programs[0].displayName;
+  tasks[0].title='Самостоятельная работа по логарифмическим неравенствам повышенной сложности';
+  assignments[0].title=tasks[0].title;
+  await teacher.locator('#refresh').click();
+  await teacher.locator('#notice').waitFor({state:'hidden'});
+  const check=async (label,selector,action=null)=>{
+    await teacher.setViewportSize({width:1440,height:900});
+    if(action) await action();
+    await teacher.locator(selector).first().waitFor();
+    await teacher.locator('#notice').waitFor({state:'hidden'});
+    for(const width of [320,375,390,768,1440]) {
+      await teacher.setViewportSize({width,height:844});
+      const m=await teacher.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,offenders:[...document.querySelectorAll('#content *')].filter(el=>el.getClientRects().length && el.getBoundingClientRect().right>innerWidth+1 && !el.closest('.table-wrap,.calendar-week-scroll,.calendar-month-scroll')).slice(0,12).map(el=>({tag:el.tagName,cls:el.className,id:el.id,right:Math.round(el.getBoundingClientRect().right)}))}));
+      if(m.scroll>m.width+1 && auditOut){await mkdir(auditOut,{recursive:true});await teacher.screenshot({path:auditOut+'/'+label+'-'+width+'-overflow.png',fullPage:true});}
+      assert.ok(m.scroll<=m.width+1,label+' horizontal overflow at '+width+': '+JSON.stringify(m));
+      if(width===390) {
+        if(auditOut) {await mkdir(auditOut,{recursive:true});await teacher.screenshot({path:auditOut+'/'+label+'-390.png',fullPage:true});}
+        await auditRendered(teacher,label+'-390','teacher.html');
+      }
+    }
+    console.log('PASS: five-width UX matrix '+label);
+  };
+  const nav=async view=>teacher.locator('[data-view="'+view+'"]').click();
+  await check('report','#reportStudent');
+  await check('students','#studentRows',()=>nav('students'));
+  await check('new-student','#studentForm',async()=>{await teacher.locator('[data-new-student]').click();});
+  await check('classes','.classes-layout',()=>nav('overview'));
+  await check('homework-review','[data-homework-queue]',async()=>{await nav('homework');await teacher.locator('[data-homework-panel="queue"]').click();await teacher.locator('#homeworkStatusFilter').selectOption('all');});
+  await check('homework-create','#nativeAssignForm',()=>teacher.locator('[data-homework-panel="create"]').click());
+  await check('homework-catalog','#catalogForm',()=>teacher.locator('[data-homework-panel="catalog"]').click());
+  await check('invoices','#invoiceRows',()=>nav('invoices'));
+  await check('new-invoice','#invoiceForm',()=>teacher.locator('[data-new-invoice]').click());
+  await check('library','#libraryResults',()=>nav('library'));
+  await check('recordings','[data-recording-library]',()=>teacher.locator('[data-library-section="recordings"]').click());
+  await check('results','#resultStudent',()=>nav('results'));
+  await check('profile','#teacherProfileForm',()=>teacher.locator('#openTeacherProfile').click());
+  await teacher.setViewportSize({width:1440,height:900});
+  await check('calendar','.calendar-day',()=>nav('lessons'));
+  await student.setViewportSize({width:390,height:844});
+  await auditRendered(student,'student-dashboard-390','student.html');
+  console.log('PASS: teacher UX matrix completed');
 } finally {
   await browser.close();
 }

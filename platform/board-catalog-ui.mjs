@@ -14,6 +14,6 @@ export function renderBoardCards(entries, filters, safe) {
   if (!matches.length) return '<p class="empty">' + (entries.length ? 'Доски по этим условиям не найдены.' : 'Доска появится после создания класса.') + '</p>';
   return matches.map(item => `<article class="card stack">
     <h2>${safe(item.title)}</h2>
-    <div class="class-banner-buttons"><button type="button" class="primary" data-open-class-board="${safe(item.classId)}" data-class-kind="${safe(item.kind)}">Перейти на доску</button></div>
+    <div class="class-banner-buttons"><button type="button" class="primary" data-open-class-board="${safe(item.classId)}" data-class-kind="${safe(item.kind)}" aria-label="Перейти на доску: ${safe(item.title)}">Перейти на доску</button></div>
   </article>`).join('');
 }

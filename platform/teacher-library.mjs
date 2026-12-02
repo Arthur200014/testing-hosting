@@ -157,14 +157,11 @@ export function renderLibrary(data,state,safe,upload=null) {
   const url=entry?.kind==='material'?webUrl(entry.url):null;
   const count=entry ? (entry.kind==='task' ? (data.topicTaskLinks || []).filter(l=>l.taskId===entry.id).length :
     [...(data.classMaterialLinks || []),...(data.lessonMaterialLinks || []),...(data.topicMaterialLinks || [])].filter(l=>l.materialId===entry.id).length) : 0;
-  return `<section class="stack" data-library><div class="section-head"><div><h2>Библиотека</h2><p class="muted small">Шаблоны, файлы и ссылки для повторного использования в классах и занятиях.</p></div><button type="button" class="secondary" data-library-create>Создать шаблон</button></div>
+  return `<section class="stack" data-library><div class="section-head"><div><p class="muted small">Шаблоны, файлы и ссылки для повторного использования в классах и занятиях.</p></div><button type="button" class="primary" data-library-create>Создать шаблон</button></div>
     <div class="class-tabs" role="group" aria-label="Раздел библиотеки"><button type="button" class="active" aria-pressed="true" data-library-section="materials">Материалы</button><button type="button" data-library-section="recordings">Записи занятий</button></div>
-    <div class="class-tabs" role="group" aria-label="Тип содержимого">${[['all','Всё'],['task','Шаблоны'],['file','Файлы'],['material','Ссылки']].map(([id,label])=>`<button type="button" class="${state.kind===id?'active':''}" aria-pressed="${state.kind===id}" data-library-type="${id}">${label}</button>`).join('')}</div>
-    <div class="stack" data-library-used-bytes="${libraryUsedBytes(data)}"><span class="muted small">Файлы: ${safe(fileSize(libraryUsedBytes(data)))} из 100 МБ</span><progress max="104857600" value="${libraryUsedBytes(data)}" aria-label="Занято места файлами" style="width:100%"></progress></div>
-    ${upload?renderFileUpload(upload,safe):''}
-    ${renderLibraryFolders(data,state,safe)}
     <div class="form-row"><label>Поиск<input id="librarySearch" type="search" value="${safe(state.query)}" placeholder="Название, условие или адрес ссылки"></label><label>Программа<select data-library-program><option value="">Все программы</option>${(data.programs || []).map(p=>`<option value="${safe(p.id)}" ${state.programId===p.id?'selected':''}>${safe(p.displayName)}</option>`).join('')}<option value="unlinked" ${state.programId==='unlinked'?'selected':''}>Без программы</option></select></label><label>Сортировка<select data-library-sort><option value="newest" ${state.sort==='newest'?'selected':''}>Сначала новые</option><option value="title" ${state.sort==='title'?'selected':''}>По названию</option></select></label></div>
-    <p class="muted small">Программа ссылки определяется по классам, темам и занятиям, где она используется. Новые ссылки добавляются на вкладке «Материалы» класса.</p>
+    <div class="class-tabs" role="group" aria-label="Тип содержимого">${[['all','Всё'],['task','Шаблоны'],['file','Файлы'],['material','Ссылки']].map(([id,label])=>`<button type="button" class="${state.kind===id?'active':''}" aria-pressed="${state.kind===id}" data-library-type="${id}">${label}</button>`).join('')}</div>
+
     <div class="library-layout"><section class="card stack" id="libraryResults">${renderLibraryResults(data,state,safe)}</section>
       <section class="card stack" aria-label="Предпросмотр" data-library-detail style="min-width:0;overflow-wrap:anywhere">${entry?`
         <div class="section-head"><h3>${safe(entry.title)}</h3><button type="button" class="secondary small-button" data-library-close>Закрыть</button></div>
@@ -174,5 +171,10 @@ export function renderLibrary(data,state,safe,upload=null) {
         <form id="libraryAttachForm" class="stack" data-library-item="${safe(entry.key)}"><h3>Использовать готовое</h3><label>Куда прикрепить<select name="target" required>${options(targets)}</select></label><p class="muted small">Добавляется привязка. Сам ${entry.kind==='task'?'шаблон':'материал'} остаётся в библиотеке.</p><div class="row"><button type="submit" class="primary" ${targets.length?'':'disabled'}>Прикрепить</button><button type="button" class="secondary" data-library-cancel>Отмена</button></div>${targets.length?'':'<p class="muted small">Нет подходящих мест для новой привязки.</p>'}</form>
         ${entry.kind==='task'?`<form id="libraryAssignJumpForm" class="stack" data-library-item="${safe(entry.key)}"><h3>Назначить ученикам</h3><label>Класс или занятие<select name="target" required>${options(destinations)}</select></label><button type="submit" class="secondary" ${destinations.length?'':'disabled'}>Перейти к назначению</button><p class="muted small">Получателей и срок выберите на следующем экране.</p></form>`:''}
       `:'<h3>Предпросмотр</h3><p class="muted">Выберите шаблон или ссылку в списке.</p>'}</section>
-    </div></section>`;
+    </div>    <section class="stack library-tools" aria-label="Файлы и папки">
+    <div class="stack" data-library-used-bytes="${libraryUsedBytes(data)}"><span class="muted small">Файлы: ${safe(fileSize(libraryUsedBytes(data)))} из 100 МБ</span><progress max="104857600" value="${libraryUsedBytes(data)}" aria-label="Занято места файлами" style="width:100%"></progress></div>
+    ${upload?renderFileUpload(upload,safe):''}
+    ${renderLibraryFolders(data,state,safe)}
+    <p class="muted small">Программа ссылки определяется по классам, темам и занятиям, где она используется. Новые ссылки добавляются на вкладке «Материалы» класса.</p>
+</section></section>`;
 }

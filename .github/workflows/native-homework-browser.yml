@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - 'platform/teacher.html'
+      - 'platform/cabinet.css'
+      - 'platform/landing.css'
+      - 'platform/index.html'
+      - 'platform/board-catalog-ui.mjs'
       - 'platform/teacher-report*.mjs'
       - 'platform/homework-deadline*.mjs'
       - 'platform/teacher-data*.mjs'
@@ -70,6 +74,26 @@ jobs:
           done
           cat /tmp/tas-native-homework-http.log
           exit 1
+      - name: Materialize pinned Impeccable and scan source and public entry screens
+        shell: bash
+        run: |
+          set -euo pipefail
+          skill="$(bash .ai/skills/fetch-design-skill.sh impeccable)"
+          test -s "$skill/SKILL.md"
+          mkdir -p "$RUNNER_TEMP/tas-ux-audit"
+          cli="$skill/scripts/impeccable"
+          "$cli" context > "$RUNNER_TEMP/tas-ux-audit/context.txt"
+          scan() {
+            local name="$1"; shift
+            local code=0
+            "$cli" detect --json "$@" > "$RUNNER_TEMP/tas-ux-audit/$name.json" || code=$?
+            if [[ "$code" != 0 && "$code" != 2 ]]; then return "$code"; fi
+            printf '%s: detector exit %s (2 = findings, not clean)\n' "$name" "$code"
+          }
+          scan source platform/index.html platform/landing.css platform/teacher.html platform/student.html platform/cabinet.css platform/teacher-library.mjs platform/student-card.mjs platform/lesson-recordings.mjs platform/board-catalog-ui.mjs platform/board-prototype/editor/main.jsx platform/board-prototype/editor/index.html
+          scan entry-390 --viewport 390x844 http://127.0.0.1:8766/platform/ http://127.0.0.1:8766/platform/teacher.html http://127.0.0.1:8766/platform/student.html http://127.0.0.1:8766/platform/student.html?view=representative
+          echo "TAS_IMPECCABLE=$cli" >> "$GITHUB_ENV"
+          echo "TAS_UX_ARTIFACTS=$RUNNER_TEMP/tas-ux-audit" >> "$GITHUB_ENV"
       - name: Check changed browser module syntax
         run: |
           node --check platform/pupil-feedback.mjs
@@ -94,6 +118,13 @@ jobs:
         env:
           TAS_SCREENSHOT_DIR: ${{ runner.temp }}/meleto-ui02
         run: bash platform/scripts/calendar-real-browser.sh
+      - name: Upload Impeccable and UX matrix artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tas-ux-audit
+          path: ${{ runner.temp }}/tas-ux-audit/
+          if-no-files-found: warn
       - name: Upload Meleto UI screenshots
         if: always()
         uses: actions/upload-artifact@v4

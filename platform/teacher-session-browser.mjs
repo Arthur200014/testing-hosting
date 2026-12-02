@@ -96,10 +96,12 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '#main');
   await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'main');
-  for (const width of [320, 390]) {
+  for (const width of [320, 375, 390, 768, 1440]) {
     await page.setViewportSize({width, height:844});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   }
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.locator('.event').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=12));
   await page.getByRole('button', { name: 'ЕГЭ, четверг, 17:00' }).press('Enter');
   assert.match(await page.locator('#lesson-detail').textContent(), /Профильная математика/);
   await page.getByRole('button', { name: 'Показать высоту' }).click();
@@ -109,6 +111,18 @@ try {
   await page.getByRole('link', { name: 'О платформе' }).press('Enter');
   await page.getByRole('link', { name: 'Войти преподавателю' }).click();
   const loginForm = page.locator('#loginForm');
+  for(const width of [320,375,390,768,1440]) {
+    await page.setViewportSize({width,height:844});
+    for(const [id,form] of [['toggleRegistration','#registerForm'],['toggleTeacherInvitation','#acceptTeacherInvitationForm'],['toggleClaimOwner','#claimOwnerForm']]) {
+      await page.locator('#'+id).click();
+      await page.locator(form).waitFor();
+      const bounds=await page.locator('#'+id).boundingBox();
+      assert.ok(bounds.height>=44,'login switch touch area at '+width);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'login overflow at '+width);
+      await page.locator('#'+id).click();
+    }
+  }
+  await page.setViewportSize({width:390,height:844});
   await loginForm.locator('[name="email"]').fill('north@example.invalid');
   await loginForm.locator('[name="password"]').fill('incorrect');
   await loginForm.getByRole('button', {name:'Войти', exact:true}).click();

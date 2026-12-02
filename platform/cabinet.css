@@ -191,3 +191,156 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
 @media print {
   .teacher-cabinet #teacherMain, .teacher-cabinet #teacherMain > .top { background: #fff; }
 }
+
+/* TAS UX audit: readable controls and layouts sized by the cabinet, not viewport. */
+.teacher-cabinet :is(.link, .text-button) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+.teacher-cabinet .login-card .text-button {
+  min-height: 44px;
+  padding: 8px 4px;
+  font-weight: 600;
+  white-space: normal;
+}
+.teacher-cabinet :is(.eyebrow, th, .metric-note) { color: var(--muted-ink); }
+.teacher-cabinet .check-list {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+  overflow-wrap: anywhere;
+}
+.teacher-cabinet .check-list label { color: var(--ink); min-width: 0; min-height: 44px; flex-wrap: wrap; }
+.teacher-cabinet .check-list input[type="checkbox"] {
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+}
+.teacher-cabinet .check-list label:has(input:checked) { background: var(--selected); border-radius: 6px; }
+.teacher-cabinet .check-list label:has(input:disabled) { color: var(--muted-ink); }
+.teacher-cabinet .check-list label:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.teacher-cabinet #content {
+  min-width: 0;
+}
+.teacher-cabinet #content :is(.grid, .stack, .list, .card, .item, .row, .form-row, .section-head, label),
+.teacher-cabinet #content :is(.grid, .stack, .list, .item, .row, .form-row, .section-head) > * {
+  min-width: 0;
+}
+.teacher-cabinet #content :is(input, select, textarea, button, .pill) { max-width: 100%; }
+.teacher-cabinet #content :is(.item, .card, label, .section-head) { overflow-wrap: anywhere; }
+.teacher-cabinet #content :is(.pill, .class-text-link, .section-head button) { white-space: normal; }
+.teacher-cabinet #content .section-head { flex-wrap: wrap; }
+.teacher-cabinet #content .item > div:first-child { flex: 1 1 180px; }
+.teacher-cabinet #content .item { flex-wrap: wrap; }
+.teacher-cabinet #content .row > label { max-width: 100%; }
+.teacher-cabinet #content .grid.two {
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 300px), calc((100% - 16px) / 2)), 1fr));
+}
+.teacher-cabinet #content .grid.four {
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 170px), calc((100% - 48px) / 4)), 1fr));
+}
+.teacher-cabinet #content .form-row {
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 175px), calc((100% - 13px) / 2)), 1fr));
+}
+.teacher-cabinet #content .form-row.one { grid-template-columns: minmax(0, 1fr); }
+.teacher-cabinet #content .form-row.three {
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 150px), calc((100% - 26px) / 3)), 1fr));
+}
+@media (max-width: 950px) {
+  .teacher-cabinet #content .item > .row { flex: 1 1 100%; }
+}
+@media (max-width: 760px) {
+  .teacher-cabinet #content .grid.four,
+  .teacher-cabinet #content :is(.grid.three, .form-row, .form-row.three) { grid-template-columns: minmax(0, 1fr); }
+}
+.teacher-cabinet .homework-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.teacher-cabinet .homework-tabs button[aria-pressed="true"] { background: var(--selected); color: var(--accent); border-color: var(--accent); }
+.teacher-cabinet .homework-panel { min-width: 0; }
+.teacher-cabinet .homework-panel details > summary {
+  cursor: pointer; min-height: 44px; padding: 10px 0; font-weight: 600; color: var(--accent);
+}
+.teacher-cabinet .homework-panel details[open] > summary { margin-bottom: 12px; }
+
+/* Workflow refinements: keep the current task visible while working in a panel. */
+.teacher-cabinet .mobile-today { display: none; }
+.teacher-cabinet .class-card-title strong {
+  white-space: normal; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.teacher-cabinet .class-card-title small { overflow-wrap: anywhere; }
+.teacher-cabinet .class-detail-banner-body { min-width: 0; overflow-wrap: anywhere; }
+.teacher-cabinet .class-detail-tabs { flex-wrap: wrap; }
+.teacher-cabinet .lesson-quick-nav { margin-block: 12px; }
+.teacher-cabinet .lesson-quick-nav a {
+  display: inline-flex; align-items: center; padding: 10px 15px; border: 1px solid var(--line); text-decoration: none;
+}
+.teacher-cabinet :is(#lessonMaterialSection, #lessonHomeworkSection, [id^="profile"]) { scroll-margin-top: 144px; }
+.teacher-cabinet [data-profile-section][aria-pressed="true"] { background: var(--selected); color: var(--accent); border-color: var(--accent); }
+.teacher-cabinet section[id^="profile"]:focus { outline: 2px solid var(--accent); outline-offset: 3px; }
+.teacher-cabinet .student-row-menu { max-width: 100%; }
+.teacher-cabinet .student-row-menu summary { cursor: pointer; min-height: 42px; display: flex; align-items: center; }
+.teacher-cabinet .student-row-menu[open] > summary { margin-bottom: 8px; }
+.teacher-cabinet .calendar-plan-dialog .calendar-plan-body {
+  display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; gap: 0; padding: 0;
+}
+.teacher-cabinet .calendar-plan-fields {
+  display: grid; align-content: start; gap: 18px; min-height: 0; overflow-y: auto;
+  padding: 12px 24px 24px; flex: 1 1 auto; overscroll-behavior: contain;
+}
+.teacher-cabinet .calendar-plan-actions {
+  flex: 0 0 auto; padding: 12px 24px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); background: var(--surface);
+}
+.teacher-cabinet .calendar-plan-actions > button { flex: 1 1 120px; }
+.teacher-cabinet .calendar-hours > [data-calendar-all-hours] { margin: 8px; justify-self: start; }
+@media (max-width: 760px) {
+  .teacher-cabinet .mobile-today { display: grid; margin-bottom: 14px; padding: 14px; }
+  .teacher-cabinet .classes-layout > .today-panel { display: none; }
+  .teacher-cabinet .calendar-plan-fields { padding: 12px 16px 18px; }
+  .teacher-cabinet .calendar-plan-actions { padding-inline: 16px; }
+}
+
+.teacher-cabinet .library-tools > summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-weight: 600; color: var(--accent); }
+.student-cabinet :is(.card, section, details, form, label) { min-width: 0; overflow-wrap: anywhere; }
+.student-cabinet :is(input, textarea, button) { max-width: 100%; }
+.student-cabinet .student-account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.student-cabinet .student-account-actions .secondary { background: var(--surface); color: var(--accent); border: 1px solid var(--line); }
+.student-cabinet .student-account-actions .secondary:not(:disabled):hover { background: var(--selected); }
+.student-cabinet .student-deadline { background: var(--selected); color: var(--ink); padding: 12px; border-radius: 10px; }
+.student-cabinet details.card > summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-weight: 600; color: var(--accent); }
+
+/* Keep mobile context and work actions legible without obscuring the current form. */
+.teacher-cabinet .class-detail-banner .muted { color: var(--ink); }
+.teacher-cabinet .class-card-title small { white-space: normal; }
+.teacher-cabinet .calendar-plan-fields :is(label, section, details, .lesson-member-choices) { min-width: 0; overflow-wrap: anywhere; }
+.teacher-cabinet .calendar-plan-fields :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.teacher-cabinet .calendar-plan-fields .lesson-member-choices label { min-width: 0; }
+.teacher-cabinet .calendar-plan-fields .lesson-member-choices label > span { min-width: 0; overflow-wrap: anywhere; }
+.teacher-cabinet .class-detail-banner-body h2 { overflow-wrap: anywhere; }
+.teacher-cabinet #lessonCorrectionForm { scroll-margin-top: 144px; }
+.teacher-cabinet :is(.class-detail-tabs, .class-tabs) > button { min-height: 44px; }
+.teacher-cabinet .check-list label:has(input:disabled) { color: var(--muted-ink); }
+
+.teacher-cabinet .calendar-legend { color: var(--accent); }
+.teacher-cabinet :is(.lesson-title-suggestions, .lesson-duration-options) button { color: var(--accent); background: var(--selected); min-height: 44px; }
+.teacher-cabinet :is(.lesson-title-suggestions, .lesson-duration-options) button:hover { background: var(--rail); }
+.teacher-cabinet .calendar-plan-dialog { min-width: 0; }
+@media (max-width:760px) {
+  .teacher-cabinet .calendar-plan-backdrop[data-entering] .calendar-plan-dialog { animation: none; }
+  .teacher-cabinet .calendar-plan-actions { gap:8px; }
+  .teacher-cabinet .calendar-plan-actions > button { flex-basis:100px; min-width:0; }
+}
+
+/* Findings from the rendered Impeccable scan and 320 px library regression. */
+.teacher-cabinet [data-library] .class-tabs {
+  display:flex; flex-wrap:wrap; width:100%; min-width:0; max-width:100%; border-radius:12px;
+}
+.teacher-cabinet [data-library] .class-tabs button { white-space:normal; overflow-wrap:anywhere; flex:1 1 auto; }
+.teacher-cabinet [data-library] :is(section, aside, details, .library-layout, .library-tools, .form-row, nav) { min-width:0; max-width:100%; }
+.teacher-cabinet [data-library] :is(input, select, progress) { min-width:0; max-width:100%; }
+.teacher-cabinet [data-library] .form-row { grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+.teacher-cabinet :is(.access-chip,.pill.warn) { color:#704712; background:#fff2df; }
+.teacher-cabinet :is(.class-action span,.today-lesson small) { color:var(--muted-ink); }
+.teacher-cabinet :is(.class-avatar,.class-stats-avatar,.group-roster-avatar) { color:#fff; }
+.teacher-cabinet .top h1 { font-size:clamp(1.25rem,2vw,1.5rem); }

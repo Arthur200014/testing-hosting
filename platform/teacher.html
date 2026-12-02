@@ -304,7 +304,6 @@
   <main id="loginScreen" class="login-screen" aria-labelledby="loginTitle" hidden>
     <div class="card login-card">
       <div class="brand"><span class="brand-mark">✦</span><span>Teacher AI Student<small>КАБИНЕТ ПРЕПОДАВАТЕЛЯ</small></span></div>
-      <p class="eyebrow">Новая платформа</p>
       <h1 id="loginTitle">Ваши занятия в одном месте</h1>
       <p class="subtitle">Войдите в кабинет, чтобы работать с учениками и занятиями.</p>
       <form id="loginForm" class="stack">
@@ -449,7 +448,7 @@
       const money = value => value == null ? '—' : new Intl.NumberFormat('ru-RU').format(Number(value)) + ' ₽';
       const nowLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
       const billingFilters = {query:'', status:''};
-      const blankLedger = () => ({ query:'', status:'', membership:'', selected:'' });
+      const blankLedger = () => ({ query:'', status:'', membership:'', selected:'', creating:false });
       let ledger = blankLedger();
       let cabinetPositionKey = "", restoringCabinet = false;
       let teacherInvitation = null;
@@ -483,7 +482,7 @@
         $('classRepresentativesDialog').close();
         Object.assign(boardFilters, { search:'', classId:'' });
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
-        state.resultDraft=null;state.studentCard=null;state.studentSearch='';
+        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.newStudentOpen=false;state.calendarAllHours=false;
         state.selectedLesson=null; state.lessonFilter='all';
         state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = new Date().toISOString().slice(0,7); state.classStatsExpanded = ''; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.periodPreview=null;
         document.body.classList.remove('calendar-plan-open');
@@ -621,9 +620,9 @@
       };
       const initials = value => String(value || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
       const avatarColor = value => {
-        const palette = ['#ef5a3c', '#4054b7', '#f2c640', '#43a899', '#8a67d5'];
-        const hash = [...String(value)].reduce((total, char) => total + char.charCodeAt(0), 0);
-        return palette[hash % palette.length];
+        const colors=['#245848','#315779','#674e82','#78542b','#3d6557'];
+        let hash=0; for(const c of String(value || '')) hash=(hash*31+c.charCodeAt(0))>>>0;
+        return colors[hash % colors.length];
       };
       const participantLesson = (membershipId, futureOnly = false) => (state.data.lessons || [])
         .filter(x => (!futureOnly || new Date(x.lessonAt) >= new Date())
@@ -857,7 +856,7 @@
           <div class="class-detail-banner cover-${safe(item.coverStyle || 'lavender')}">
             <button type="button" class="class-back" data-back-classes aria-label="Назад ко всем классам">‹</button>
             <div class="class-detail-banner-body"><p class="class-detail-kind">Групповое обучение</p>
-              <h2>${safe(item.title)}</h2><div class="class-banner-buttons">
+              <h2>${safe(item.title)}</h2><p class="muted small">${nextLesson ? "Ближайшее: "+safe(date(nextLesson.lessonAt)) : "Ближайшее занятие не запланировано"}</p><div class="class-banner-buttons">
                 <button class="primary" type="button" data-class-detail-tab="information">Участники · ${members.length}/${item.capacity}</button>
                 <button class="secondary" type="button" data-class-detail-tab="schedule">Расписание</button>
                 ${classBoardShortcut(item)}
@@ -1128,16 +1127,16 @@
         return `<section class="class-lesson-detail">
           <nav class="lesson-planner-breadcrumb" aria-label="Путь к занятию"><button type="button" data-back-classes>Классы</button><span>›</span>
             <button type="button" data-back-class-lessons>${safe(item.title)}</button><span>›</span><span>${safe(lesson.title || 'Занятие')}</span></nav>
-          <div class="lesson-detail-grid"><div class="stack">
+          <nav class="row lesson-quick-nav" aria-label="Работа с занятием"><button class="primary" type="button" data-edit-lesson="${safe(lesson.id)}">Посещаемость и завершение</button><a class="secondary" href="#lessonMaterialSection">Материалы</a><a class="secondary" href="#lessonHomeworkSection">ДЗ</a></nav><div class="lesson-detail-grid"><div class="stack">
             <header class="lesson-detail-hero"><p>${safe(date(lesson.lessonAt))} · ${duration} мин</p><h1>${safe(lesson.title || 'Занятие')}</h1>
               <div class="lesson-detail-status">${lesson.completedAt?'Завершено · '+safe(date(lesson.completedAt)):new Date(lesson.lessonAt)>new Date()?'Запланировано':'Дата прошла · ещё не завершено'}</div></header>
             ${renderLessonRecordings(lesson,item,state.data,safe)}
             <section class="card stack"><h2>Темы и комментарии</h2>${list(participants.filter(p=>p.topicComment),'Темы пока не указаны.',p=>`<div><strong>${safe(studentName(p.membershipId))}</strong><p>${safe(p.topicComment)}</p></div>`)}</section>
             ${renderLessonTopics(lesson, item, state.data, safe, list)}
-            ${renderLessonMaterials(lesson, state.data, item.isArchived, safe, list)}
-            ${renderContextHomework(item,state.data,safe,date,list,nativeGradeControls,lesson)}
+            <div id="lessonMaterialSection">${renderLessonMaterials(lesson, state.data, item.isArchived, safe, list)}</div>
+            <div id="lessonHomeworkSection">${renderContextHomework(item,state.data,safe,date,list,nativeGradeControls,lesson)}</div>
           </div><aside class="lesson-detail-side">
-            <section class="card stack"><div class="section-head"><h2>Участники</h2><button type="button" class="secondary" data-edit-lesson="${safe(lesson.id)}">Посещаемость и завершение</button></div>
+            <section class="card stack"><div class="section-head"><h2>Участники</h2></div>
               ${participants.map(p=>`<div class="item" data-lesson-participant="${safe(p.membershipId)}"><div><button type="button" class="class-text-link" data-open-student="${safe(p.membershipId)}">${safe(studentName(p.membershipId))}</button><small>${safe(labels[p.attendanceStatus] || p.attendanceStatus)} · ${p.durationMinutes} мин</small>
                 ${p.reaction?`<p data-student-reaction>${safe({positive:'😊',neutral:'😐',negative:'🙁'}[p.reaction] || p.reaction)}</p>`:''}${p.feedback?`<p data-student-feedback>${safe(p.feedback)}</p>`:''}</div>
                 <button type="button" class="class-text-link" data-open-lesson-result="${safe(p.membershipId)}" data-lesson-id="${safe(lesson.id)}">Изменить результат</button></div>`).join('')}
@@ -1195,14 +1194,14 @@
         </div>`;
         const tabs = {
           summary: `<section class="class-summary">
-            <div class="class-schedule-slots">${scheduleSummary(item)}
-              <button type="button" class="class-gear" data-class-detail-tab="schedule" aria-label="Настроить расписание">⚙</button></div>
             <p class="class-caption">Ближайшее занятие</p>
             <div class="class-nearest"><span class="class-nearest-icon">▣</span>
               <div><strong>${upcoming ? 'Запланированное занятие' : 'Занятие не запланировано'}</strong>
                 <small>${upcoming ? safe(date(upcoming.lessonAt)) : 'Для создания занятия откройте календарь'}</small></div>
               <button type="button" class="primary" data-schedule-class="${safe(item.id)}">${upcoming ? 'Календарь' : 'Запланировать'}</button>
             </div>
+            <div class="class-schedule-slots">${scheduleSummary(item)}
+              <button type="button" class="class-gear" data-class-detail-tab="schedule" aria-label="Настроить расписание">⚙</button></div>
           </section>`,
           schedule: `<section class="class-subsection">${classScheduleRules(item)}<h3>Занятия класса</h3>
             <div class="class-tabs"><button type="button" data-class-lessons-filter="all">Все занятия</button><button type="button" data-class-lessons-filter="completed">Завершённые</button></div>
@@ -1227,7 +1226,7 @@
           <div class="class-detail-banner cover-${safe(item.coverStyle || 'lavender')}">
             <button type="button" class="class-back" data-back-classes aria-label="Назад ко всем классам">‹</button>
             <div class="class-detail-banner-body"><p class="class-detail-kind">Индивидуальное обучение</p>
-              <h2>${safe(item.title)}</h2>
+              <h2>${safe(item.title)}</h2><p class="muted small">${upcoming ? "Ближайшее: "+safe(date(upcoming.lessonAt)) : "Ближайшее занятие не запланировано"}</p>
               <div class="class-banner-buttons">
                 <button type="button" class="primary" data-schedule-class="${safe(item.id)}">＋ Добавить занятие</button>
                 ${classBoardShortcut(item)}
@@ -1576,7 +1575,11 @@
             : (visibleArchived.length
               ? `<div class="class-list">${visibleArchived.map(classArchiveCard).join('')}</div>`
               : `<div class="empty">${query ? 'По запросу ничего не найдено.' : 'В архиве пока нет классов.'}</div>`);
+        const nextToday = todayLessons.find(x=>new Date(x.lessonAt) >= new Date());
         return `<div class="classes-layout"><section class="classes-main">
+          <section class="card stack mobile-today" aria-label="Ближайшее занятие"><div class="section-head"><h2>Сегодня</h2><span class="muted small">${todayLessons.length} занятий</span></div>
+          <p>${nextToday ? safe(lessonLabel(nextToday.lessonAt).join(' · ')+' · '+(nextToday.participants || []).map(p=>studentName(p.membershipId)).join(', ')) : 'Ближайших занятий сегодня нет.'}</p>
+          <button class="secondary" type="button" data-view-calendar>${nextToday?'Открыть календарь':'Запланировать занятие'}</button></section>
           <div class="classes-heading"><h1>Мои классы</h1><button class="primary" type="button" data-open-learning>＋ Начать новое обучение</button></div>
           <div class="classes-toolbar"><div class="class-tabs"><button type="button" data-class-tab="classes" class="${state.classTab === 'classes' ? 'active' : ''}">Мои классы</button><button type="button" data-class-tab="statistics" class="${state.classTab === 'statistics' ? 'active' : ''}">Статистика</button><button type="button" data-class-tab="archive" class="${state.classTab === 'archive' ? 'active' : ''}">Архив</button></div>
             <label class="class-search"><span class="small">Поиск</span><input id="classSearch" type="search" value="${safe(state.classSearch)}" placeholder="Название или ученик"></label></div>
@@ -1608,9 +1611,9 @@
       function students() {
         const d = state.data;
         if(state.studentCard) return renderStudentCard(d,state.studentCard,safe,state.editStudent===state.studentCard.membershipId?editStudentForm():'',nativeGradeControls);
-        return `<div class="grid two"><div class="card stack"><div class="section-head"><h2>Ученики</h2><span class="muted small">${d.students?.length || 0} активных</span></div>
+        return `<div class="row spread" style="margin-bottom:14px"><p class="muted">${d.students?.length || 0} активных учеников</p><button class="primary" type="button" data-new-student aria-expanded="${Boolean(state.newStudentOpen || state.inviteCode)}" aria-controls="newStudentPanel">Добавить ученика</button></div><div class="grid two"><div class="card stack"><h2>Ученики</h2>
           <label><span>Поиск по имени</span><input id="studentSearch" type="search" value="${safe(state.studentSearch || '')}" placeholder="Начните вводить имя"></label><div id="studentRows"></div></div>
-          <div class="card stack"><div><h2>Новый ученик</h2><p class="muted small">Код доступа появится после создания. Скопируйте его ученику.</p></div>
+          <div class="card stack" id="newStudentPanel" ${state.newStudentOpen || state.inviteCode ? "" : "hidden"}><div><h2>Новый ученик</h2><p class="muted small">Код доступа появится после создания. Скопируйте его ученику.</p></div>
           <form id="studentForm" class="stack">
             <div class="form-row"><label><span>Имя ученика</span><input name="studentName" maxlength="200" required></label><label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label></div>
             <div class="form-row three"><label><span>Класс</span><input name="grade" maxlength="32"></label><label><span>Группа</span><input name="groupId" maxlength="128"></label><label><span>Цель</span><input name="targetScore" maxlength="32"></label></div>
@@ -1621,7 +1624,7 @@
       function studentRows(query = state.studentSearch || '') {
         if(!$('studentRows')) return;
         const filtered = (state.data.students || []).filter(x => x.studentName.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru')));
-        $('studentRows').innerHTML = list(filtered, 'Ученики не найдены.', x => `<div class="item"><div><button type="button" class="class-text-link" data-open-student="${safe(x.membershipId)}">${safe(x.studentName)}</button><small>${safe(x.programName)}${x.grade ? ' · ' + safe(x.grade) + ' класс' : ''}${x.groupId ? ' · ' + safe(x.groupId) : ''}</small></div><div class="row"><button class="secondary small-button" data-report="${safe(x.membershipId)}" type="button">Отчёт</button><button class="secondary small-button" data-edit-student="${safe(x.membershipId)}" type="button">Изменить</button><button class="danger small-button" data-archive="${safe(x.membershipId)}" type="button">В архив</button></div></div>`);
+        $('studentRows').innerHTML = list(filtered, 'Ученики не найдены.', x => `<div class="item"><div><button type="button" class="class-text-link" data-open-student="${safe(x.membershipId)}">${safe(x.studentName)}</button><small>${safe(x.programName)}${x.grade ? ' · ' + safe(x.grade) + ' класс' : ''}${x.groupId ? ' · ' + safe(x.groupId) : ''}</small></div><div class="row"><button class="secondary small-button" data-report="${safe(x.membershipId)}" type="button">Отчёт</button><button class="secondary small-button" data-edit-student="${safe(x.membershipId)}" type="button">Изменить</button></div></div>`);
       }
       function participantList() {
         const selected = studentChoices();
@@ -1762,7 +1765,7 @@
           <section class="calendar-plan-dialog" id="calendarLessonDialog" role="dialog" aria-modal="true" aria-labelledby="calendarPlanTitle">
             <header class="calendar-plan-head"><h2 id="calendarPlanTitle">Новое занятие</h2>
               <button type="button" data-cancel-lesson-plan aria-label="Закрыть окно занятия">×</button></header>
-            <div class="calendar-plan-body"><form id="lessonPlannerForm" class="calendar-plan-form" data-class-id="${safe(item?.id || '')}" data-class-kind="${safe(item?.kind || '')}" data-dirty="${draft.dirty?'1':'0'}">
+            <form id="lessonPlannerForm" class="calendar-plan-form calendar-plan-body" data-class-id="${safe(item?.id || '')}" data-class-kind="${safe(item?.kind || '')}" data-dirty="${draft.dirty?'1':'0'}"><div class="calendar-plan-fields">
               <div class="calendar-modes" role="group" aria-label="Формат занятия">
                 <button type="button" data-calendar-plan-kind="one-time" aria-pressed="${!classMode}">Разовое занятие</button>
                 <button type="button" data-calendar-plan-kind="class" aria-pressed="${classMode}">Занятие класса</button></div>
@@ -1787,9 +1790,9 @@
                 <div class="lesson-member-choices">${available.map(st=>`<label><input type="checkbox" name="planMember" value="${safe(st.membershipId)}" ${checked.includes(st.membershipId)?'checked':''}>
                   <span>${safe(st.studentName)}<small>${safe(st.programName)}</small></span></label>`).join('')||'<p class="muted small">Нет доступных участников.</p>'}</div></details>
               <section class="calendar-plan-record"><h3>${classMode?'Доступ к записи занятия':'Записывать занятие'}</h3><p class="muted small">Запись видео пока не подключена.</p></section>
-              <div class="calendar-plan-actions"><button type="submit" class="primary" ${available.length&&(!classMode||item)?'':'disabled'}>Запланировать</button>
+              </div><div class="calendar-plan-actions"><button type="submit" class="primary" ${available.length&&(!classMode||item)?'':'disabled'}>Запланировать</button>
                 <button type="button" class="secondary" data-cancel-lesson-plan>Отменить</button></div>
-            </form></div></section></div>`;
+            </form></section></div>`;
       }
       function calendarCard(entry) {
         const clock = value => safe(calendarTime(value));
@@ -1885,6 +1888,9 @@
         const titleFormat = new Intl.DateTimeFormat('ru-RU', {timeZone:'UTC', ...(!monthMode?{day:'numeric'}:{}),month:'long',year:'numeric',...(!weekMode&&!monthMode?{weekday:'long'}:{})});
         const dayLabel = date => titleFormat.format(new Date(date+'T12:00:00Z'));
         const title = weekMode ? dayLabel(days[0].date)+' — '+dayLabel(days[6].date) : dayLabel(day);
+        const eventHours = entries.map(e=>Number(calendarTime(e.visibleStart).slice(0,2))).filter(Number.isFinite);
+        const firstHour = eventHours.length ? Math.max(0,Math.min(...eventHours)-1) : 8;
+        const dayHours = state.calendarAllHours ? Array.from({length:24},(_,h)=>h) : Array.from({length:24-firstHour},(_,h)=>h+firstHour);
         return `<section class="calendar-day ${monthMode?'calendar-month':weekMode?'calendar-week':''}" aria-label="Календарь на ${monthMode?'месяц':weekMode?'неделю':'день'}">
           <div class="calendar-toolbar"><div><h2>${safe(title)}</h2><p class="muted small">${monthMode?'Месяц':weekMode?'Неделя':'День'} · время по Москве (${calendarZone})</p></div>
             <div class="row"><button type="button" class="secondary" data-calendar-shift="-1" aria-label="${monthMode?'Предыдущий месяц':weekMode?'Предыдущая неделя':'Предыдущий день'}">‹</button>
@@ -1899,7 +1905,7 @@
           <p class="calendar-legend"><span>● Сохранённое занятие</span><span>◌ Регулярный слот — без посещаемости</span></p>
           ${!ready ? '<p class="empty" role="status">Данные календаря ещё не загружены. При ошибке нажмите «Обновить».</p>' :
             `${!entries.length ? `<p class="empty" data-calendar-empty>На ${monthMode?'этот месяц':weekMode?'эту неделю':'этот день'} занятий и регулярных слотов нет.</p>` : ''}
-            ${monthMode ? calendarMonthGrid(days) : weekMode ? calendarWeekGrid(days) : `<div class="calendar-hours">${Array.from({length:24},(_,hour)=>`<div class="calendar-hour"><time>${String(hour).padStart(2,'0')}:00</time>
+            ${monthMode ? calendarMonthGrid(days) : weekMode ? calendarWeekGrid(days) : `<div class="calendar-hours">${firstHour>0? `<button class="secondary small-button" type="button" data-calendar-all-hours aria-pressed="${Boolean(state.calendarAllHours)}">${state.calendarAllHours?'Скрыть пустые ранние часы':'Показать часы 00:00–'+String(firstHour-1).padStart(2,'0')+':00'}</button>`:''}${dayHours.map(hour=>`<div class="calendar-hour"><time>${String(hour).padStart(2,'0')}:00</time>
               <div>${entries.filter(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour).map(calendarCard).join('')}</div></div>`).join('')}</div>`}`}
           <p class="muted small">Слоты отражают текущее расписание, а не историю проведённых занятий. При переводе часов несуществующее местное время пропускается; повторяющееся показывается один раз.</p>
         </section>`;
@@ -1927,7 +1933,20 @@
       }
       function homework() {
         const d = state.data;
-        return `<p class="muted" style="margin-bottom:14px">Страница ученика: <a class="link" href="./student.html" target="_blank" rel="noopener noreferrer">открыть кабинет ДЗ</a>. Ученик входит по своему коду и видит только свои задания.</p><div class="grid two" style="margin-bottom:20px"><div class="card stack"><h2>Создать ДЗ на платформе</h2><form id="nativeTaskForm" class="stack">
+        const all = d.nativeAssignments || [];
+        const needsReview = x => Boolean(x.submittedAt) && x.scorePercent == null;
+        const review = all.filter(needsReview);
+        const filters = {review, waiting: all.filter(x => !x.submittedAt), graded: all.filter(x => x.scorePercent != null), all: [...review, ...all.filter(x => !needsReview(x))]};
+        const filter = state.homeworkFilter || 'review';
+        const assignments = filters[filter] || review;
+        const panel = state.homeworkPanel || 'queue';
+        const tabs = [['queue', `На проверку (${review.length})`], ['create', 'Создать / назначить'], ['catalog', 'Каталог'], ['history', 'История']];
+        return `<div class="stack"><nav class="homework-tabs" aria-label="Разделы заданий">${tabs.map(([id,label]) => `<button type="button" class="secondary" data-homework-panel="${id}" aria-pressed="${panel === id}">${safe(label)}</button>`).join('')}</nav>
+          <section class="homework-panel stack" data-homework-section="queue" ${panel === 'queue' ? '' : 'hidden'} aria-label="Очередь проверки">
+            <label>Статус задания<select id="homeworkStatusFilter"><option value="review" ${filter === 'review' ? 'selected' : ''}>На проверку</option><option value="waiting" ${filter === 'waiting' ? 'selected' : ''}>Ожидается</option><option value="graded" ${filter === 'graded' ? 'selected' : ''}>Проверено</option><option value="all" ${filter === 'all' ? 'selected' : ''}>Все задания</option></select></label>
+            <div class="card stack" data-homework-queue><div class="section-head"><h2>Встроенные ДЗ и ответы</h2><span class="muted small">${assignments.length}</span></div>${list(assignments, 'Нет назначений с выбранным статусом.', x => `<div class="item"><div><strong>${safe(x.title)} · ${safe(studentName(x.membershipId))}</strong><small>До ${safe(date(x.deadlineAt))} · ${safe(nativeHomeworkDeadlineStatus(x).label)}${x.submittedAt ? ' · сдано ' + safe(date(x.submittedAt)) : ''}</small>${x.answer ? `<p style="white-space:pre-wrap;margin-top:9px">${safe(x.answer)}</p>` : ''}${nativeGradeControls(x)}</div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.scorePercent == null ? x.submittedAt ? 'Без оценки' : 'Ожидается' : safe(x.scorePercent) + '%'}</span></div>`)}</div>
+          </section><section class="homework-panel grid two" data-homework-section="create" ${panel === 'create' ? '' : 'hidden'} aria-label="Создание и назначение заданий">
+<div class="card stack"><h2>Создать ДЗ на платформе</h2><form id="nativeTaskForm" class="stack">
           <label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label>
           <label><span>Название</span><input name="title" maxlength="200" required></label>
           <label><span>Условие задания</span><textarea name="prompt" maxlength="10000" required></textarea></label>
@@ -1937,19 +1956,21 @@
           <div><span class="muted small">Ученики той же программы</span><div class="check-list" style="margin-top:7px">${studentChoices().map(x => `<label><input type="checkbox" name="membershipId" value="${safe(x.membershipId)}" data-program="${safe(x.programId)}">${safe(x.studentName)} · ${safe(x.programName)}</label>`).join('') || 'Добавьте ученика.'}</div></div>
           <label><span>Срок</span><select name="deadlineHours"><option value="24">24 часа</option><option value="48">48 часов</option><option value="72">72 часа</option></select></label>
           <button class="primary" type="submit" ${d.nativeTasks?.length && d.students?.length ? '' : 'disabled'}>Назначить ученикам</button></form></div>
-          <div class="card stack" style="grid-column:1 / -1"><div class="section-head"><h2>Встроенные ДЗ и ответы</h2><span class="muted small">${d.nativeAssignments?.length || 0}</span></div>${list((d.nativeAssignments || []).slice(0, 100), 'Пока нет назначений.', x => `<div class="item"><div><strong>${safe(x.title)} · ${safe(studentName(x.membershipId))}</strong><small>До ${safe(date(x.deadlineAt))} · ${safe(nativeHomeworkDeadlineStatus(x).label)}${x.submittedAt ? ' · сдано ' + safe(date(x.submittedAt)) : ''}</small>${x.answer ? `<p style="white-space:pre-wrap;margin-top:9px">${safe(x.answer)}</p>` : ''}${nativeGradeControls(x)}</div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.scorePercent == null ? x.submittedAt ? 'Без оценки' : 'Ожидается' : safe(x.scorePercent) + '%'}</span></div>`)}</div></div>
-          <div class="grid two"><div class="card stack"><div><h2>Добавить внешнюю работу</h2><p class="muted small">Только для уже готовой страницы ДЗ по HTTPS.</p></div><form id="catalogForm" class="stack">
-          <div class="form-row"><label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label><label><span>Номер задания</span><input name="taskNumber" type="number" min="1" max="1000" required></label></div>
-          <label><span>Название</span><input name="name" maxlength="200" required></label><label><span>Ссылка на готовую работу (HTTPS)</span><input name="url" type="url" pattern="https://.*" maxlength="2048" placeholder="https://…" required></label>
-          <button class="primary" type="submit" ${d.programs?.length ? '' : 'disabled'}>Добавить в каталог</button></form></div>
-          <div class="card stack"><div class="section-head"><h2>Каталог ДЗ</h2><span class="muted small">${d.catalog?.length || 0}</span></div>${list((d.catalog || []).slice(0, 80), 'Работ пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(programName(x.programId))} · задание ${safe(x.taskNumber)}</small></div>${/^https?:\/\//i.test(x.url) ? `<a class="link" href="${safe(x.url)}" target="_blank" rel="noopener noreferrer">Открыть</a>` : '<span class="muted small">Нет ссылки</span>'}</div>`)}</div>
           <div class="card stack"><h2>Назначить ДЗ</h2><form id="homeworkForm" class="stack">
           <label><span>Работа из каталога</span><select name="catalogItemId" required><option value="">Выберите ДЗ</option>${(d.catalog || []).filter(x => x.isActive).map(x => `<option value="${safe(x.id)}" data-program="${safe(x.programId)}">${safe(x.name)} · ${safe(programName(x.programId))}</option>`).join('')}</select></label>
           <div><span class="muted small">Ученики</span><div id="homeworkStudents" class="check-list" style="margin-top:7px">${studentChoices().map(x => `<label><input type="checkbox" name="membershipId" value="${safe(x.membershipId)}" data-program="${safe(x.programId)}">${safe(x.studentName)} · ${safe(x.programName)}</label>`).join('') || 'Добавьте ученика.'}</div></div>
           <div class="form-row"><label><span>Назначено</span><input name="assignedAt" type="datetime-local" value="${nowLocal()}" required></label><label><span>Срок</span><select name="deadlineHours"><option value="24">24 часа</option><option value="48">48 часов</option><option value="72">72 часа</option></select></label></div>
           <button class="primary" type="submit" ${(d.catalog || []).some(x => x.isActive) && d.students?.length ? '' : 'disabled'}>Назначить</button></form></div>
-          <div class="card stack"><div class="section-head"><h2>Недавние назначения</h2><span class="muted small">${d.assignments?.length || 0}</span></div>${list((d.assignments || []).slice(0, 80), 'Назначений пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(studentName(x.membershipId))} · до ${safe(date(x.deadlineAt))}</small></div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.submittedAt ? 'Сдано' : 'Ожидается'}</span></div>`)}</div></div>
-          <div class="card stack" style="grid-column:1 / -1"><div class="section-head"><h2>Сдачи домашних работ</h2><span class="muted small">${d.submissions?.length || 0}</span></div>${list((d.submissions || []).slice(0, 80), 'Сдач пока нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))}</strong><small>${safe(date(x.completedAt))}${x.isLate ? ' · после срока' : ''}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div></div>`;
+          </section><section class="homework-panel grid two" data-homework-section="catalog" ${panel === 'catalog' ? '' : 'hidden'} aria-label="Каталог заданий">
+<div class="card stack"><div><h2>Добавить внешнюю работу</h2><p class="muted small">Только для уже готовой страницы ДЗ по HTTPS.</p></div><form id="catalogForm" class="stack">
+          <div class="form-row"><label><span>Программа</span><select name="programId" required>${options(d.programs || [], 'id', 'displayName')}</select></label><label><span>Номер задания</span><input name="taskNumber" type="number" min="1" max="1000" required></label></div>
+          <label><span>Название</span><input name="name" maxlength="200" required></label><label><span>Ссылка на готовую работу (HTTPS)</span><input name="url" type="url" pattern="https://.*" maxlength="2048" placeholder="https://…" required></label>
+          <button class="primary" type="submit" ${d.programs?.length ? '' : 'disabled'}>Добавить в каталог</button></form></div>
+<div class="card stack"><div class="section-head"><h2>Каталог ДЗ</h2><span class="muted small">${d.catalog?.length || 0}</span></div>${list((d.catalog || []).slice(0, 80), 'Работ пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(programName(x.programId))} · задание ${safe(x.taskNumber)}</small></div>${/^https?:\/\//i.test(x.url) ? `<a class="link" href="${safe(x.url)}" target="_blank" rel="noopener noreferrer">Открыть</a>` : '<span class="muted small">Нет ссылки</span>'}</div>`)}</div>
+          </section><section class="homework-panel grid two" data-homework-section="history" ${panel === 'history' ? '' : 'hidden'} aria-label="История заданий">
+<div class="card stack"><div class="section-head"><h2>Недавние назначения</h2><span class="muted small">${d.assignments?.length || 0}</span></div>${list((d.assignments || []).slice(0, 80), 'Назначений пока нет.', x => `<div class="item"><div><strong>${safe(x.name)}</strong><small>${safe(studentName(x.membershipId))} · до ${safe(date(x.deadlineAt))}</small></div><span class="pill ${x.submittedAt ? '' : 'warn'}">${x.submittedAt ? 'Сдано' : 'Ожидается'}</span></div>`)}</div>
+<div class="card stack" style="grid-column:1 / -1"><div class="section-head"><h2>Сдачи домашних работ</h2><span class="muted small">${d.submissions?.length || 0}</span></div>${list((d.submissions || []).slice(0, 80), 'Сдач пока нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))}</strong><small>${safe(date(x.completedAt))}${x.isLate ? ' · после срока' : ''}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div>
+          </section><p class="muted small">Страница ученика: <a class="link" href="./student.html" target="_blank" rel="noopener noreferrer">открыть кабинет ДЗ</a>. Ученик входит по своему коду и видит только свои задания.</p></div>`;
       }
       const teacherRoleLabel = role => ({owner:'Владелец пространства',teacher:'Преподаватель'})[role] || role;
       function profileSettings() {
@@ -1983,6 +2004,7 @@
         return `<nav class="row" aria-label="Разделы профиля" style="margin-bottom:16px">
           ${[['profilePersonal','Личные данные'],['profileReminders','Уведомления'],['profilePaymentDetails','Реквизиты'],['profilePassword','Смена пароля']]
             .map(([id,label]) => `<button type="button" class="secondary small-button" data-profile-section="${id}">${label}</button>`).join('')}
+            ${account.role === 'owner' ? '<button type="button" class="secondary small-button" data-class-section="workspaceAccess">Доступ команды</button>' : ''}
           </nav><div class="grid two">
           <div class="stack"><section id="profilePersonal" class="card stack" tabindex="-1"><h2>Личные данные</h2>
             <form id="teacherProfileForm" class="stack">
@@ -2006,7 +2028,6 @@
           </section></div>
           <div class="stack"><section class="card stack"><h2>Роль и пространство</h2>
             <p>${safe(teacherRoleLabel(account.role))} · ${safe(account.workspace)}</p>
-            ${account.role === 'owner' ? '<button type="button" class="secondary" data-class-section="workspaceAccess">Управление доступом</button>' : ''}
             <a href="./student.html">Вход в кабинет ученика</a>
           </section>
           <section class="card stack"><h2>Подписка платформы</h2>
@@ -2071,7 +2092,7 @@
         return list(rows, 'Счетов по выбранным условиям нет.', invoice => {
           const status = invoiceStatus(invoice, today);
           return `<div class="item"><div><strong>${safe(invoice.studentName)} · ${safe(invoice.description)}</strong>
-            <small>${safe(money(invoice.amount))} · ${invoiceStatuses[status]}${invoice.dueOn ? ' · до ' + safe(invoiceDay(invoice.dueOn)) : ''}</small></div>
+            <small>К оплате: ${safe(money(remaining(invoice)))} · ${invoiceStatuses[status]}${invoice.dueOn ? ' · до ' + safe(invoiceDay(invoice.dueOn)) : ''}</small></div>
             <button type="button" class="secondary" data-open-invoice="${safe(invoice.id)}"
               aria-label="Открыть счёт: ${safe(invoice.description)}">Открыть</button></div>`;
         });
@@ -2112,11 +2133,10 @@
         const today = moscowToday();
         const overdue = state.data.profileSettings?.overdueInvoiceReminders
           ? state.data.invoices.filter(invoice => invoiceStatus(invoice, today) === 'overdue').length : 0;
-        return billingTabs('invoices') + (overdue ? `<div class="banner row" style="margin-bottom:14px">
+        return billingTabs('invoices') + `<div class="row spread" style="margin-bottom:14px"><h2>Счета учеников</h2><button class="primary" type="button" data-new-invoice aria-expanded="${Boolean(ledger.creating && !selected)}">Новый счёт</button></div>` + (overdue ? `<div class="banner row" style="margin-bottom:14px">
           <span>Просроченные счета · ${overdue}</span>
           <button type="button" class="secondary small-button" data-show-overdue-invoices>Показать просроченные</button></div>` : '') + `<div class="grid two">
-          <section class="card stack"><h2>Счета учеников</h2>
-            <label>Поиск по ученику или назначению<input type="search" data-invoice-search value="${safe(ledger.query)}"></label>
+          <section class="card stack"><label>Поиск по ученику или назначению<input type="search" data-invoice-search value="${safe(ledger.query)}"></label>
             <div class="form-row">
               <label>Статус<select data-invoice-filter="status"><option value="">Все статусы</option>
                 ${Object.entries(invoiceStatuses).map(([id,label]) => `<option value="${id}" ${ledger.status === id ? 'selected' : ''}>${label}</option>`).join('')}
@@ -2126,7 +2146,7 @@
               </select></label></div>
             <div id="invoiceRows">${invoiceRows()}</div>
           </section>
-          ${selected ? invoiceDetail(selected) : `<section class="card stack"><h2>Новый счёт</h2>
+          ${selected ? invoiceDetail(selected) : `<section class="card stack" ${ledger.creating ? "" : "hidden"}><h2>Новый счёт</h2>
             <form id="invoiceForm" class="stack">
               <label>Ученик<select name="membershipId" required><option value="">Выберите ученика</option>${studentOptions}</select></label>
               <label>Назначение<input name="description" maxlength="160" required></label>
@@ -2178,8 +2198,10 @@
         const liveTests = forStudent(d.liveTests), historicalTests = forStudent(d.tests);
         const mocks = forStudent(d.mocks), sessions = forStudent(d.mockSessions);
         const studentOptions = (d.students || []).map(x => `<option value="${safe(x.membershipId)}" ${state.resultStudent === x.membershipId ? 'selected' : ''}>${safe(x.studentName)} · ${safe(x.programName)}</option>`).join('');
-        return `<label style="max-width:390px;margin-bottom:18px"><span>Ученик</span><select id="resultStudent"><option value="">Все ученики</option>${studentOptions}</select></label>
-          <div class="grid two"><div class="card stack"><div class="section-head"><h2>Тесты на платформе</h2><span class="muted small">${liveTests.length}</span></div>${list(liveTests.slice(0, 80), 'Новых попыток пока нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.topic)}</strong><small>${safe(date(x.completedAt))} · задание ${safe(x.taskNumber)} · ${safe(x.correct)}/${safe(x.total)}</small></div><span class="pill">${safe(x.percent)}%</span></div>`)}</div>
+        const total = liveTests.length + historicalTests.length + mocks.length + sessions.length;
+        const summary = `<div class="card stack" style="margin-bottom:18px"><label><span>Ученик</span><select id="resultStudent"><option value="">Все ученики</option>${studentOptions}</select></label><p class="muted">${total ? 'Записей результатов: '+total : 'Результаты появятся после прохождения тестов и пробников.'}</p>${state.resultStudent? `<button class="secondary" type="button" data-report="${safe(state.resultStudent)}">Открыть отчёт ученика</button>` : ''}</div>`;
+        if (!total) return summary;
+        return summary + `<div class="grid two"><div class="card stack"><div class="section-head"><h2>Тесты на платформе</h2><span class="muted small">${liveTests.length}</span></div>${list(liveTests.slice(0, 80), 'Новых попыток пока нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.topic)}</strong><small>${safe(date(x.completedAt))} · задание ${safe(x.taskNumber)} · ${safe(x.correct)}/${safe(x.total)}</small></div><span class="pill">${safe(x.percent)}%</span></div>`)}</div>
           <div class="card stack"><div class="section-head"><h2>Тесты из истории</h2><span class="muted small">${historicalTests.length}</span></div>${list(historicalTests.slice(0, 80), 'Исторических тестов нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.topicName)}</strong><small>${safe(x.testDate)} · задание ${safe(x.taskNumber)}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div>
           <div class="card stack"><div class="section-head"><h2>Результаты пробников</h2><span class="muted small">${mocks.length}</span></div>${list(mocks.slice(0, 80), 'Результатов пробников нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.variantName)}</strong><small>${safe(x.mockDate)} · первичные ${safe(x.primaryScore)}/${safe(x.maxPrimaryScore)}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div>
           <div class="card stack"><div class="section-head"><h2>Сессии пробников из истории</h2><span class="muted small">${sessions.length}</span></div>${list(sessions.slice(0, 80), 'Сессий пробников нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.mockId)}</strong><small>${safe(date(x.startedAt))} · ${safe(x.status)}${x.submittedAt ? ' · сдан ' + safe(date(x.submittedAt)) : ''}</small></div><span class="pill ${x.scorePercent == null ? 'warn' : ''}">${x.scorePercent == null ? 'Без оценки' : safe(x.scorePercent) + '%'}</span></div>`)}</div></div>`;
@@ -2603,6 +2625,14 @@
         if (form) form.dataset.dirty = '1';
       });
       $('content').addEventListener('change', event => {
+        if (event.target.id === 'homeworkStatusFilter') {
+          state.homeworkFilter = event.target.value;
+          const current = document.querySelector('[data-homework-queue]');
+          const template = document.createElement('template');
+          template.innerHTML = homework();
+          current?.replaceWith(template.content.querySelector('[data-homework-queue]'));
+          return;
+        }
         if (event.target.matches('[data-invoice-filter]')) {
           ledger[event.target.dataset.invoiceFilter] = event.target.value;
           $('invoiceRows').innerHTML = invoiceRows();
@@ -2753,6 +2783,26 @@
         }
       });
       $('content').addEventListener('click', async event => {
+        if (event.target.closest('[data-calendar-all-hours]')) {
+          state.calendarAllHours = !state.calendarAllHours; render();
+          document.querySelector('[data-calendar-all-hours]')?.focus(); return;
+        }
+        const addStudent = event.target.closest('[data-new-student]');
+        if (addStudent) {
+          state.newStudentOpen = true;
+          const panel = $('newStudentPanel');
+          if (panel) { panel.hidden = false; addStudent.setAttribute('aria-expanded','true'); panel.querySelector('input')?.focus(); }
+          return;
+        }
+        const homeworkTab = event.target.closest('[data-homework-panel]');
+        if (homeworkTab) {
+          state.homeworkPanel = homeworkTab.dataset.homeworkPanel;
+          for (const button of $('content').querySelectorAll('[data-homework-panel]'))
+            button.setAttribute('aria-pressed', String(button === homeworkTab));
+          for (const section of $('content').querySelectorAll('[data-homework-section]'))
+            section.hidden = section.dataset.homeworkSection !== state.homeworkPanel;
+          return;
+        }
         const announcements = event.target.closest('[data-class-announcements]');
         if (announcements) { showClassAnnouncements(announcements); return; }
         const representatives = event.target.closest('[data-class-representatives]');
@@ -2762,7 +2812,12 @@
 
         if (event.target.closest('[data-retry-section]')) { await refresh(true); return; }
         const profileSection = event.target.closest('[data-profile-section]');
-        if (profileSection) { $(profileSection.dataset.profileSection)?.focus(); return; }
+        if (profileSection) {
+          for (const button of $('content').querySelectorAll('[data-profile-section]')) button.setAttribute('aria-pressed',String(button===profileSection));
+          const section = $(profileSection.dataset.profileSection);
+          section?.focus();
+          return;
+        }
         if (event.target.closest('[data-show-overdue-invoices]')) {
           Object.assign(ledger, {query:'', status:'overdue', membership:''});
           $('content').querySelector('[data-invoice-search]').value = '';
@@ -2804,7 +2859,7 @@
           return;
         }
         if (event.target.closest('[data-hide-teacher-invitation]')) { teacherInvitation = null; render(); return; }
-        const invoiceTarget = event.target.closest('[data-open-invoice], [data-close-invoice], [data-invoices-for]');
+        const invoiceTarget = event.target.closest('[data-open-invoice], [data-close-invoice], [data-invoices-for], [data-new-invoice]');
         if (invoiceTarget) {
           const draft = document.querySelector('#invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"]');
           if (draft?.querySelector('button[type="submit"]').disabled) return;
@@ -2814,8 +2869,14 @@
             ledger = {...blankLedger(), membership:invoiceTarget.dataset.invoicesFor};
             await setView('invoices');
           } else {
+            const previous=ledger.selected;
             ledger.selected = invoiceTarget.dataset.openInvoice || '';
+            ledger.creating = invoiceTarget.hasAttribute('data-new-invoice');
             await refresh();
+            if (ledger.creating) $('invoiceForm')?.querySelector('select')?.focus();
+            else if (ledger.selected) document.querySelector('[data-close-invoice]')?.focus();
+            else if (previous) focusCabinetReturn('[data-open-invoice="'+CSS.escape(previous)+'"]');
+            else document.querySelector('[data-new-invoice]')?.focus();
           }
           return;
         }
@@ -2904,12 +2965,21 @@
         const libraryPreview=event.target.closest('[data-library-preview]');
         if(libraryPreview || event.target.closest('[data-library-close]')) {
           if(!canLeaveLibraryDraft()) return;
-          state.library.selected=libraryPreview?.dataset.libraryPreview || '';state.library.manageOpen=false;render();return;
+          const previous=state.library.selected;
+          state.library.selected=libraryPreview?.dataset.libraryPreview || '';state.library.manageOpen=false;render();
+          if(libraryPreview) document.querySelector('[data-library-close]')?.focus();
+          else focusCabinetReturn('[data-library-preview="'+CSS.escape(previous)+'"]');
+          return;
         }
         if(event.target.closest('[data-library-cancel]')) {
           const form=event.target.closest('form');form.reset();delete form.dataset.dirty;showNotice('');return;
         }
-        if(event.target.closest('[data-library-create]')) {await setView('homework');return;}
+        if(event.target.closest('[data-library-create]')) {
+          state.homeworkPanel='create';
+          await setView('homework');
+          if(state.view==='homework') $('nativeTaskForm')?.querySelector('select')?.focus();
+          return;
+        }
 
         const resultButton=event.target.closest('[data-open-lesson-result]');
         if (resultButton) {
@@ -3419,7 +3489,10 @@
           const target=row && studentLessonTarget(state.data,row);if(!target) {showNotice('Занятие больше недоступно.',true);return;}await studentCardTarget({...target,tab:'schedule'});return;
         }
         if (event.target.closest('[data-cancel-lesson]')) {
-          state.editLesson = null; render(); return;
+          const lessonId=state.editLesson?.id;
+          state.editLesson = null; render();
+          if(lessonId) focusCabinetReturn('[data-edit-lesson="'+CSS.escape(lessonId)+'"]');
+          return;
         }
         const editLesson = event.target.closest('[data-edit-lesson]');
         if (editLesson) {
@@ -3427,6 +3500,7 @@
           if (!selected) return;
           state.editLesson = { ...selected, participants: selected.participants.map(x => ({ ...x })) };
           render();
+          $('lessonCorrectionForm')?.querySelector('input, select, textarea, button')?.focus();
           $('lessonCorrectionForm')?.scrollIntoView({block:'start',behavior:'instant'});
           return;
         }
@@ -3452,7 +3526,7 @@
           const student = state.data.students.find(x => x.membershipId === archive.dataset.archive);
           if (!student || !confirm(`Перенести «${student.studentName}» в архив? История сохранится, код перестанет работать.`)) return;
           archive.disabled = true;
-          try { await api('teacher/students/' + encodeURIComponent(student.membershipId) + '/archive', { method: 'POST' }); invalidate(['students']); await refresh(); }
+          try { await api('teacher/students/' + encodeURIComponent(student.membershipId) + '/archive', { method: 'POST' }); if(state.studentCard?.membershipId===student.membershipId) state.studentCard=null; invalidate(['students']); await refresh(); focusCabinetReturn('#studentSearch'); }
           catch (error) { showNotice(error.message, true); archive.disabled = false; }
         }
       });

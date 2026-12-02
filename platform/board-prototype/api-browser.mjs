@@ -205,13 +205,43 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     for(const p of [teacher,a,b]){await count(p,3);await saved(p);}
     const scope={workspace:groupPermit.workspace,board:groupPermit.board};
     const input=teacher.getByTestId('board-file');
+    // Actual permitted editor: attachments must not cover the canvas by default on a phone.
+    const boardSize=teacher.viewportSize();
+    for(const width of [320,375,390,768,1440]) {
+      await teacher.setViewportSize({width,height:844});
+      if(width<=760) {
+        const toggle=teacher.getByRole('button',{name:/^Вложения/});
+        await toggle.waitFor();
+        assert.equal(await teacher.locator('#files').isVisible(),false);
+        await toggle.press('Enter');
+        await teacher.locator('#files').waitFor();
+        assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+        assert.equal(await teacher.evaluate(()=>document.activeElement?.textContent),'Закрыть вложения');
+        await teacher.keyboard.press('Escape');
+        await teacher.locator('#files').waitFor({state:'hidden'});
+        assert.ok(await toggle.evaluate(el=>document.activeElement===el));
+      } else assert.ok(await teacher.locator('#files').isVisible());
+      assert.ok(await teacher.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'board document overflow at '+width);
+    }
+    await teacher.setViewportSize(boardSize);
     await input.setInputFiles({name:'picture.png',mimeType:'image/png',buffer:png});
     for(const p of [teacher,a,b]){await count(p,4);await saved(p);}
-    await input.setInputFiles({name:'lesson.pdf',mimeType:'application/pdf',buffer:pdf});
-    for(const p of [teacher,a,b]){await p.getByRole('button',{name:'lesson.pdf',exact:true}).waitFor();await saved(p);}
-    const download=teacher.waitForEvent('download');await teacher.getByRole('button',{name:'lesson.pdf',exact:true}).click();
+    await input.setInputFiles({name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',mimeType:'application/pdf',buffer:pdf});
+    for(const p of [teacher,a,b]){await p.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).waitFor();await saved(p);}
+    const download=teacher.waitForEvent('download');await teacher.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).click();
     const stream=await(await download).createReadStream(),parts=[];for await(const part of stream)parts.push(part);
     assert.ok(Buffer.concat(parts).equals(pdf),'PDF bytes differ');
+    await teacher.setViewportSize({width:390,height:844});
+    const attachmentToggle=teacher.getByRole('button',{name:/^Вложения/});
+    await attachmentToggle.click();
+    await teacher.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).waitFor();
+    assert.ok(await teacher.locator('#files').evaluate(el=>el.getBoundingClientRect().width<=innerWidth && el.scrollWidth<=el.clientWidth+1));
+    // Simulate reduced visual viewport height while the virtual keyboard is open.
+    await teacher.setViewportSize({width:390,height:430});
+    const fileBounds=await teacher.locator('#files').boundingBox();
+    assert.ok(fileBounds.y>=0 && fileBounds.y+fileBounds.height<=431);
+    await teacher.keyboard.press('Escape');
+    await teacher.setViewportSize(boardSize);
     // A failed file write must neither advance the scene revision nor claim saved.
     const beforeFailure=await journal.replay(scope),originalPut=journal.putFile;
     let outage=true,failures=0;journal.putFile=async(s,f)=>{if(outage){failures++;throw new Error('synthetic file-store outage');}return originalPut(s,f);};
@@ -309,7 +339,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       assert.equal(retry.seq,compactedSample.seq,'Backup lost compacted retry receipt');assert.deepEqual(await restoredJournal.read(scope),await journal.read(scope));
     }finally{await restoredJournal.close();}
     const expected=await active(teacher);assert.deepEqual(await active(a),expected);assert.deepEqual(await active(b),expected);
-    const expectedFiles={imageHashes:[createHash('sha256').update(png).digest('hex'),createHash('sha256').update(jpeg).digest('hex'),createHash('sha256').update(png).digest('hex')],pdfHash:createHash('sha256').update(pdf).digest('hex'),pdfName:'lesson.pdf'};
+    const expectedFiles={imageHashes:[createHash('sha256').update(png).digest('hex'),createHash('sha256').update(jpeg).digest('hex'),createHash('sha256').update(png).digest('hex')],pdfHash:createHash('sha256').update(pdf).digest('hex'),pdfName:'Длинное название файла — самостоятельная работа по профильной математике.pdf'};
 
     await page(south.token,'teacher',lesson.id,false);
     await page(learners[1].accessToken,'student',solo.id,false);
@@ -317,7 +347,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{});
     await call('board-prototype/access',null,{token:oldStudent.token},404);
     await a.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
-    await a.getByRole('button',{name:'lesson.pdf',exact:true}).click();await a.getByRole('alert').filter({hasText:'Нет доступа к файлу'}).waitFor();
+    await a.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).click();await a.getByRole('alert').filter({hasText:'Нет доступа к файлу'}).waitFor();
     const prior=await journal.replay(scope);await draw(a,800,500);
     // A fresh authorized read establishes a barrier after the attempted unauthorized edit.
     const proof=await page(learners[1].accessToken,'student');await count(proof,expected.length);assert.deepEqual(await active(proof),expected);
