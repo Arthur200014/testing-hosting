@@ -38,13 +38,13 @@
   <link rel="stylesheet" href="./cabinet.css">
 </head>
 <body class="student-cabinet">
-  <main><a class="entry-link" href="./">О платформе</a><h1>Мои домашние задания</h1><p id="notice" role="status" tabindex="-1" class="muted"></p>
+  <main><a class="entry-link" href="./">О платформе</a><h1 id="studentHeading">Вход ученика</h1><p id="notice" role="status" tabindex="-1" class="muted"></p>
     <section id="sessionStartup" class="card" aria-label="Открытие кабинета">
       <p id="sessionStartupStatus" role="status">Открываем кабинет…</p>
       <button id="sessionStartupRetry" type="button" hidden>Повторить</button>
       <noscript><p>Для входа в кабинет включите JavaScript.</p></noscript>
     </section>
-    <section id="login" class="card" hidden><h2>Войти по коду ученика</h2>
+    <section id="login" class="card" hidden><h2>Войти по коду ученика</h2><p class="muted">Название пространства и код входа выдаёт преподаватель. Код приглашения в класс или группу используется уже после входа.</p>
       <p id="boardLoginHint" class="muted" hidden>Войдите по коду ученика, чтобы открыть доску.</p>
       <form id="loginForm"><label>Пространство преподавателя<input name="workspace" required autocomplete="off"></label>
         <label>Код ученика<input name="code" required autocomplete="off"></label><button type="submit">Войти</button></form>
@@ -60,27 +60,26 @@
         <h2 id="representativePupil" tabindex="-1"></h2>
         <p id="representativeClass"></p>
         <div id="representativeLessons"></div>
-        <button id="refreshRepresentative" type="button">Обновить данные</button>
-        <button id="logoutRepresentative" type="button">Выйти</button>
+        <div class="student-account-actions"><button class="secondary" id="refreshRepresentative" type="button">Обновить данные</button><button class="secondary" id="logoutRepresentative" type="button">Выйти</button></div>
       </div>
       <p><a href="./student.html">Вход ученика</a></p>
     </section>
-    <section id="dashboard" aria-label="Кабинет ученика" tabindex="-1" hidden><p><span id="studentName"></span> · <button id="refreshStudent" type="button">Обновить данные</button> <button id="logout" type="button">Выйти</button></p>
+    <section id="dashboard" aria-label="Кабинет ученика" tabindex="-1" hidden><p><strong id="studentName"></strong></p>
       <div id="assignments"></div>
       <details class="card" id="studentAnnouncements"><summary>Объявления классов</summary>
         <div id="studentAnnouncementRows" aria-live="polite"></div>
       </details>
-      <section class="card"><h2>Приглашение в класс</h2><p class="muted">После входа введите полученный от преподавателя код приглашения. Это не код доступа к кабинету.</p><form id="classInvitationForm"><label>Одноразовый код приглашения<input name="code" maxlength="64" minlength="64" pattern="[A-Fa-f0-9]{64}" autocomplete="off" required></label><button type="submit">Подтвердить приглашение</button></form></section>
-      <section class="card"><h2>Приглашение в группу</h2>
+      <details class="card"><summary>Приглашение в класс</summary><p class="muted">После входа введите полученный от преподавателя код приглашения. Это не код доступа к кабинету.</p><form id="classInvitationForm"><label>Одноразовый код приглашения<input name="code" maxlength="64" minlength="64" pattern="[A-Fa-f0-9]{64}" autocomplete="off" required></label><button type="submit">Подтвердить приглашение</button></form></details>
+      <details class="card"><summary>Приглашение в группу</summary>
         <p class="muted">Код группы передаёт преподаватель. Авторизация ученика остаётся прежней; места ограничены настройками группы.</p>
         <form id="groupInvitationForm"><label>Код приглашения группы
           <input name="code" maxlength="64" minlength="64" pattern="[A-Fa-f0-9]{64}" autocomplete="off" required></label>
           <button type="submit">Вступить в группу</button></form>
-      </section>
+      </details>
       <section class="card" id="studentBoards" hidden><h2>Доски классов</h2>
         <button type="button" data-refresh-student-boards>Обновить доски</button><p id="boardLinkStatus" role="status" tabindex="-1" hidden></p><div id="studentBoardList"></div>
       </section>
-      <section class="card"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section></section>
+      <section class="card"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section><div class="card student-account-actions"><button id="refreshStudent" class="secondary" type="button">Обновить данные</button><button id="logout" class="secondary" type="button">Выйти</button></div></section>
   </main>
   <script type="module">
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
@@ -229,10 +228,14 @@
       if (sessionVersion !== expected) return false;
       const drafts = new Map([...$('assignments').querySelectorAll('[data-assignment]')]
         .map(form => [form.dataset.assignment, form.elements.answer.value]));
-      $('assignments').innerHTML = items.length ? items.map(x => `<article class="card" data-work-card="${safe(x.id)}" tabindex="-1"><h2>${safe(x.title)}</h2>
+      const pendingWorks = items.filter(x=>!x.submittedAt).sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt));
+      const submittedWorks = items.filter(x=>x.submittedAt).sort((a,b)=>Date.parse(b.submittedAt)-Date.parse(a.submittedAt));
+      const nearest = pendingWorks.find(x=>Date.parse(x.deadlineAt)>=Date.now());
+      const renderWorks = works => works.map(x => `<article class="card" data-work-card="${safe(x.id)}" tabindex="-1"><h2>${safe(x.title)}</h2>
         <p class="muted">Срок: ${safe(date(x.deadlineAt))} · <strong>${safe(nativeHomeworkDeadlineStatus(x).label)}</strong></p><p class="prompt">${safe(x.prompt)}</p>
         ${x.submittedAt ? `<p class="muted">Сдано ${safe(date(x.submittedAt))} · ${x.scorePercent == null ? 'без оценки' : safe(x.scorePercent) + '%'}</p><p class="answer">${safe(x.answer)}</p>${x.teacherFeedback ? `<p class="answer">Комментарий преподавателя: ${safe(x.teacherFeedback)}</p>` : ''}${x.gradedAt ? `<p class="muted">Проверено: ${safe(date(x.gradedAt))}</p>` : ''}` :
-          `<form data-assignment="${safe(x.id)}"><label>Ваш ответ<textarea name="answer" maxlength="10000" required></textarea></label><button type="submit">Отправить ответ</button></form>`}</article>`).join('') : '<p class="card">Пока нет назначенных заданий.</p>';
+          `<form data-assignment="${safe(x.id)}"><label>Ваш ответ<textarea name="answer" maxlength="10000" required></textarea></label><button type="submit">Отправить ответ</button></form>`}</article> `).join('');
+      $('assignments').innerHTML = `<section aria-label="Текущие задания"><h2>Текущие задания · ${pendingWorks.length}</h2>${nearest ? `<p class="student-deadline">Ближайший срок: <strong>${safe(date(nearest.deadlineAt))}</strong> · ${safe(nearest.title)}</p>` : ''}${pendingWorks.length?renderWorks(pendingWorks):'<p class="card muted">Нет заданий для сдачи.</p>'}</section><details class="card" id="submittedWorks" ${$('submittedWorks')?.open?'open':''}><summary>Сданные и проверенные задания · ${submittedWorks.length}</summary>${submittedWorks.length?renderWorks(submittedWorks):'<p class="muted">Сданных работ пока нет.</p>'}</details>`;
       for (const form of $('assignments').querySelectorAll('[data-assignment]')) {
         if (drafts.has(form.dataset.assignment)) form.elements.answer.value = drafts.get(form.dataset.assignment);
       }
@@ -248,6 +251,7 @@
       $('login').hidden = true;
       $('sessionStartup').hidden = true;
       $('dashboard').hidden = false;
+      $('studentHeading').textContent = 'Кабинет ученика';
       if (focus) $('dashboard').focus();
       try { await Promise.all([refresh(),loadSharedBoards()]); }
       catch (error) { message(error.message, true); }
@@ -347,6 +351,7 @@
       $('studentAnnouncements').open = false;
       $('studentAnnouncementRows').replaceChildren();
       $('dashboard').hidden = true;
+      $('studentHeading').textContent = 'Вход ученика';
       $('login').hidden = false;
       message(text);
       $('loginForm').elements.workspace.focus();
