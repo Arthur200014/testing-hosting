@@ -105,7 +105,7 @@ body.roster-drawer-open #notice:not([hidden]) {position:fixed;right:12px;bottom:
 .roster-payment-note{font-size:11px;color:#707070;margin:0}
 .roster-drawer-scroll .roster-contact-section{gap:19px;margin-top:30px}
 .roster-drawer-scroll .roster-info-title{margin:0 0 8px!important}
-.roster-drawer-scroll .roster-contact-section textarea{min-height:110px}
+.roster-drawer-scroll .roster-contact-section textarea{min-height:112px}
 .roster-drawer-scroll .roster-training-details{border:1px solid #e6e6e6;border-radius:12px;padding:12px;font-size:13px}
 .roster-training-details summary{cursor:pointer;color:#7957d5;font-weight:600;min-height:24px}
 .roster-training-details>section{margin:12px 0 0;gap:12px}
