@@ -1127,7 +1127,7 @@
         return `<section class="class-lesson-detail">
           <nav class="lesson-planner-breadcrumb" aria-label="Путь к занятию"><button type="button" data-back-classes>Классы</button><span>›</span>
             <button type="button" data-back-class-lessons>${safe(item.title)}</button><span>›</span><span>${safe(lesson.title || 'Занятие')}</span></nav>
-          <nav class="row lesson-quick-nav" aria-label="Работа с занятием"><button class="primary" type="button" data-edit-lesson="${safe(lesson.id)}">Посещаемость</button><a class="secondary" href="#lessonMaterialSection">Материалы</a><a class="secondary" href="#lessonHomeworkSection">ДЗ</a></nav><div class="lesson-detail-grid"><div class="stack">
+          <nav class="row lesson-quick-nav" aria-label="Работа с занятием"><button class="primary" type="button" data-edit-lesson="${safe(lesson.id)}">Посещаемость и завершение</button><a class="secondary" href="#lessonMaterialSection">Материалы</a><a class="secondary" href="#lessonHomeworkSection">ДЗ</a></nav><div class="lesson-detail-grid"><div class="stack">
             <header class="lesson-detail-hero"><p>${safe(date(lesson.lessonAt))} · ${duration} мин</p><h1>${safe(lesson.title || 'Занятие')}</h1>
               <div class="lesson-detail-status">${lesson.completedAt?'Завершено · '+safe(date(lesson.completedAt)):new Date(lesson.lessonAt)>new Date()?'Запланировано':'Дата прошла · ещё не завершено'}</div></header>
             ${renderLessonRecordings(lesson,item,state.data,safe)}
@@ -1136,7 +1136,7 @@
             <div id="lessonMaterialSection">${renderLessonMaterials(lesson, state.data, item.isArchived, safe, list)}</div>
             <div id="lessonHomeworkSection">${renderContextHomework(item,state.data,safe,date,list,nativeGradeControls,lesson)}</div>
           </div><aside class="lesson-detail-side">
-            <section class="card stack"><div class="section-head"><h2>Участники</h2><button type="button" class="secondary" data-edit-lesson="${safe(lesson.id)}">Посещаемость и завершение</button></div>
+            <section class="card stack"><div class="section-head"><h2>Участники</h2></div>
               ${participants.map(p=>`<div class="item" data-lesson-participant="${safe(p.membershipId)}"><div><button type="button" class="class-text-link" data-open-student="${safe(p.membershipId)}">${safe(studentName(p.membershipId))}</button><small>${safe(labels[p.attendanceStatus] || p.attendanceStatus)} · ${p.durationMinutes} мин</small>
                 ${p.reaction?`<p data-student-reaction>${safe({positive:'😊',neutral:'😐',negative:'🙁'}[p.reaction] || p.reaction)}</p>`:''}${p.feedback?`<p data-student-feedback>${safe(p.feedback)}</p>`:''}</div>
                 <button type="button" class="class-text-link" data-open-lesson-result="${safe(p.membershipId)}" data-lesson-id="${safe(lesson.id)}">Изменить результат</button></div>`).join('')}
@@ -2869,11 +2869,14 @@
             ledger = {...blankLedger(), membership:invoiceTarget.dataset.invoicesFor};
             await setView('invoices');
           } else {
+            const previous=ledger.selected;
             ledger.selected = invoiceTarget.dataset.openInvoice || '';
             ledger.creating = invoiceTarget.hasAttribute('data-new-invoice');
             await refresh();
             if (ledger.creating) $('invoiceForm')?.querySelector('select')?.focus();
-            else if (!ledger.selected) document.querySelector('[data-new-invoice]')?.focus();
+            else if (ledger.selected) document.querySelector('[data-close-invoice]')?.focus();
+            else if (previous) focusCabinetReturn('[data-open-invoice="'+CSS.escape(previous)+'"]');
+            else document.querySelector('[data-new-invoice]')?.focus();
           }
           return;
         }
@@ -2962,12 +2965,21 @@
         const libraryPreview=event.target.closest('[data-library-preview]');
         if(libraryPreview || event.target.closest('[data-library-close]')) {
           if(!canLeaveLibraryDraft()) return;
-          state.library.selected=libraryPreview?.dataset.libraryPreview || '';state.library.manageOpen=false;render();return;
+          const previous=state.library.selected;
+          state.library.selected=libraryPreview?.dataset.libraryPreview || '';state.library.manageOpen=false;render();
+          if(libraryPreview) document.querySelector('[data-library-close]')?.focus();
+          else focusCabinetReturn('[data-library-preview="'+CSS.escape(previous)+'"]');
+          return;
         }
         if(event.target.closest('[data-library-cancel]')) {
           const form=event.target.closest('form');form.reset();delete form.dataset.dirty;showNotice('');return;
         }
-        if(event.target.closest('[data-library-create]')) {await setView('homework');return;}
+        if(event.target.closest('[data-library-create]')) {
+          state.homeworkPanel='create';
+          await setView('homework');
+          if(state.view==='homework') $('nativeTaskForm')?.querySelector('select')?.focus();
+          return;
+        }
 
         const resultButton=event.target.closest('[data-open-lesson-result]');
         if (resultButton) {
@@ -3477,7 +3489,10 @@
           const target=row && studentLessonTarget(state.data,row);if(!target) {showNotice('Занятие больше недоступно.',true);return;}await studentCardTarget({...target,tab:'schedule'});return;
         }
         if (event.target.closest('[data-cancel-lesson]')) {
-          state.editLesson = null; render(); return;
+          const lessonId=state.editLesson?.id;
+          state.editLesson = null; render();
+          if(lessonId) focusCabinetReturn('[data-edit-lesson="'+CSS.escape(lessonId)+'"]');
+          return;
         }
         const editLesson = event.target.closest('[data-edit-lesson]');
         if (editLesson) {
@@ -3485,6 +3500,7 @@
           if (!selected) return;
           state.editLesson = { ...selected, participants: selected.participants.map(x => ({ ...x })) };
           render();
+          $('lessonCorrectionForm')?.querySelector('input, select, textarea, button')?.focus();
           $('lessonCorrectionForm')?.scrollIntoView({block:'start',behavior:'instant'});
           return;
         }
