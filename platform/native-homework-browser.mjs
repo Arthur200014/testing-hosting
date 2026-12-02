@@ -45,6 +45,7 @@ let createCount=0,hwTaskWrites=0,hwAssignAttempts=0,hwAssignWrites=0,hwRetryId='
 let editCount = 0,navReadFail=navMode,navFolderWrites=0;
 const navFolders=[],navClassId='12121212-1212-4212-8212-121212121212';
 const tasks = [], assignments = [];
+const navStudentWorks=[];
 if(navMode)tasks.push({id:'13131313-1313-4313-8313-131313131313',programId,title:'Логарифмические неравенства',prompt:'Решите пять примеров',createdAt:new Date().toISOString()});
 const lessons = [{
   id: '44444444-4444-4444-8444-444444444444',
@@ -211,7 +212,7 @@ async function mockApi(page) {
         'teacher/mocks/results': navMode?[{membershipId:memberId,mockId:'synthetic-mock',variantName:'Пробник №1',mockDate:calendarDay(),primaryScore:22,maxPrimaryScore:32,scorePercent:69}]:[],
         'files': [],
         'recordings': [],
-        'homework/native/assignments': assignments
+        'homework/native/assignments': navMode?navStudentWorks:assignments
       };
       if (Object.hasOwn(reads, path)) return send(reads[path]);
     }
@@ -231,7 +232,7 @@ try {
   await teacher.locator('#loginForm button[type="submit"]').click();
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
-  if(navMode){await verifyUnifiedNavigation({teacher,student,base,auditRendered,folderWrites:()=>navFolderWrites});} else if(rosterMode) {
+  if(navMode){await verifyUnifiedNavigation({teacher,student,base,auditRendered,folderWrites:()=>navFolderWrites,seedStudentWorks:()=>{const now=Date.now();const task=(id,title,offset,submitted=false)=>({id,title,prompt:'Решите задачу',assignedAt:new Date(now-172800000).toISOString(),deadlineAt:new Date(now+offset).toISOString(),submittedAt:submitted?new Date(now-86400000).toISOString():null,answer:submitted?'Решение':null,scorePercent:submitted?85:null,gradedAt:submitted?new Date(now-3600000).toISOString():null,teacherFeedback:submitted?'Хорошая работа':null});navStudentWorks.push(task('nav-overdue','Просроченная работа',-3600000),task('nav-next','Следующая работа',86400000),task('nav-graded','Проверенная работа',-86400000,true));}});} else if(rosterMode) {
     await verifyRoster({teacher}); assert.equal(createCount,1,'one create request');
   } else if(financeMode){
     await verifyFinanceReference({teacher,invoice:homeInvoices[0],counts:()=>({financeWrites,financeWriteAttempts}),auditRendered});

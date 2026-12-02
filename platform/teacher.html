@@ -1633,7 +1633,7 @@
           .sort((a, b) => new Date(a.lessonAt) - new Date(b.lessonAt));
         const completed = todayLessons.filter(x => new Date(x.lessonAt) < new Date()).length;
         const cards = state.classTab === 'classes'
-          ? (visible.length ? `<div class="class-list work-class-grid">${visible.map(workClassCard).join('')}</div>` : `<div class="empty work-empty"><h2>${classes.length?'Классы не найдены':'Начните обучение'}</h2><p>${classes.length?'Измените поиск или фильтр.':'Создайте индивидуальный или групповой класс, чтобы планировать уроки.'}</p>${classes.length?'<button type="button" class="secondary" data-work-class-reset>Сбросить фильтры</button>':'<button type="button" class="secondary" data-open-learning>Создать класс</button>'}</div>`)
+          ? (visible.length ? `<div class="class-list work-class-grid">${visible.map(workClassCard).join('')}</div>` : `<div class="empty work-empty"><h2>${classes.length?'Классы не найдены':'Начните обучение'}</h2><p>${classes.length?'Измените поиск или фильтр.':'Создайте индивидуальный или групповой класс, чтобы планировать уроки.'}</p>${classes.length?'<button type="button" class="secondary" data-work-class-reset>Сбросить фильтры</button>':''}</div>`)
           : state.classTab === 'statistics'
             ? classStatistics(classes)
             : (visibleArchived.length
