@@ -908,6 +908,7 @@
         announcementForm.reset();
         announcementRows.replaceChildren();
         announcementDialog.showModal();
+        announcementDialog.addEventListener('close', () => { if (!announcementDialog.open) uiMotion.cancel(announcementDialog); }, {once:true});
         uiMotion.enter(announcementDialog);
         void loadClassAnnouncements(announcementContext);
       }
@@ -1038,6 +1039,7 @@
         $('representativeLinkValue').value = '';
         representativeRows.replaceChildren();
         representativeDialog.showModal();
+        representativeDialog.addEventListener('close', () => { if (!representativeDialog.open) uiMotion.cancel(representativeDialog); }, {once:true});
         uiMotion.enter(representativeDialog);
         void loadClassRepresentatives(representativeContext);
       }

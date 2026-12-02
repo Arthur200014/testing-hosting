@@ -4,6 +4,8 @@ export function createUiMotion(doc = document) {
   const preference = view.matchMedia('(prefers-reduced-motion: reduce)');
   const active = new Map();
   let pointer = false;
+  const setPointer = value => { pointer = value; doc.documentElement.dataset.tasInput = value ? 'pointer' : 'keyboard'; };
+  setPointer(false);
   const cancel = (node) => {
     const animation = active.get(node);
     if (!animation) return;
@@ -11,10 +13,10 @@ export function createUiMotion(doc = document) {
     animation.cancel();
   };
   const cancelAll = () => { for (const node of active.keys()) cancel(node); };
-  doc.addEventListener('pointerdown', () => { pointer = true; }, true);
-  doc.addEventListener('keydown', () => { pointer = false; cancelAll(); }, true);
+  doc.addEventListener('pointerdown', () => { setPointer(true); }, true);
+  doc.addEventListener('keydown', () => { setPointer(false); cancelAll(); }, true);
   // Keyboard activation and programmatic clicks have detail 0.
-  doc.addEventListener('click', event => { pointer = event.detail > 0; }, true);
+  doc.addEventListener('click', event => { setPointer(event.detail > 0); if (!pointer) cancelAll(); }, true);
   preference.addEventListener('change', () => { if (preference.matches) cancelAll(); });
   const allowed = node => Boolean(node?.isConnected && pointer && !preference.matches && typeof node.animate === 'function');
   function play(node, frames, options) {

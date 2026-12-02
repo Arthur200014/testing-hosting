@@ -154,3 +154,8 @@ h1 em, .section-copy h2 em { display: block; color: var(--pine); font-weight: in
 @media (prefers-reduced-motion: reduce) {
   .action:active, .event:active { scale: none; }
 }
+
+:root[data-tas-input="keyboard"] :is(.action,.event,.altitude) { transition: none !important; scale: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .action:active:not(:focus-visible), .event:enabled:active:not(:focus-visible) { scale: none !important; }
+}

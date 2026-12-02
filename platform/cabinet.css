@@ -361,3 +361,18 @@ body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):no
   .student-cabinet :is(button,input,select,textarea,summary) { transition: none; animation: none; scale: none; }
   .teacher-cabinet .class-switch input::after { transition: none; }
 }
+
+/* Keyboard actions and reduced-motion must override every active/hover state. */
+:root[data-tas-input="keyboard"] :is(.teacher-cabinet,.student-cabinet) :is(button,input,select,textarea,summary),
+:root[data-tas-input="keyboard"] .teacher-cabinet .class-switch input::after {
+  transition: none !important;
+  scale: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root :is(.teacher-cabinet,.student-cabinet) :is(button,input,select,textarea,summary),
+  :root .teacher-cabinet .class-switch input::after {
+    transition: none !important;
+    animation: none !important;
+    scale: none !important;
+  }
+}
