@@ -86,7 +86,7 @@ test('a successful mutation refetches only its modified resource instead of the 
   const request = async path => { calls.push(path); return [path]; };
   await Promise.all(teacherNeeds.homework.map(key =>
     loadTeacherKey(state, key, request, () => {})));
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 8); // includes groups for the recipient picker
   assert.deepEqual(teacherMutationKeys.nativeAssignForm, ['nativeAssignments']);
   assert.deepEqual(teacherMutationKeys.classForm, ['classes']);
   assert.deepEqual(teacherMutationKeys.classScheduleRuleForm, ['scheduleRules']);
@@ -104,7 +104,7 @@ test('a successful mutation refetches only its modified resource instead of the 
   assert.equal(state.data.nativeAssignments, undefined);
   await Promise.all(teacherNeeds.homework.map(key =>
     loadTeacherKey(state, key, request, () => {})));
-  assert.equal(calls.length, 8); // 7 initial reads, only 1 after native assignment
+  assert.equal(calls.length, 9); // 8 initial reads, only 1 after native assignment
   assert.equal(calls.at(-1), 'homework/native/assignments');
 });
 

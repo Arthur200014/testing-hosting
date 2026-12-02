@@ -4,6 +4,7 @@ import { verifyDesignMotion } from './design-motion-browser.mjs';
 import { verifyMobile } from './mobile-browser.mjs';
 import { verifyTeacherHome } from './teacher-home-browser.mjs';
 import { verifyRoster } from './teacher-students-browser.mjs';
+import { verifyHomeworkReference } from './teacher-homework-browser.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -33,11 +34,11 @@ const programs = [{ id: programId, displayName: 'Synthetic language', isActive: 
 const students = [{ membershipId: memberId, studentId, studentName: 'Test Student',
   programId, programName: 'Synthetic language', grade: '10', parentName: 'Synthetic parent',
   notes: 'Before edit' }];
-const rosterMode=process.env.TAS_STUDENTS_ONLY==='1';
+const rosterMode=process.env.TAS_STUDENTS_ONLY==='1',hwMode=process.env.TAS_HOMEWORK_ONLY==='1';
 const rosterMember='55555555-5555-4555-8555-555555555555';
-if(rosterMode){students[0].studentName='Тест TAS — Борис';students[0].programName='Профильная математика';students.push({...students[0],membershipId:rosterMember,studentId:'77777777-7777-4777-8777-777777777777',studentName:'Тест TAS — Анна'});}
-const rosterGroups=rosterMode?[{id:'99999999-9999-4999-8999-999999999999',kind:'group',title:'Тест TAS — Алгебра',isArchived:false,capacity:4,members:students.map(s=>({...s,isApproved:true})),revision:1},{id:'88888888-8888-4888-8888-888888888888',kind:'group',title:'Архивная группа',isArchived:true,capacity:4,members:[],revision:1}]:[];
-let createCount=0;
+if(rosterMode||hwMode){students[0].studentName='Тест TAS — Борис';students[0].programName='Профильная математика';students.push({...students[0],membershipId:rosterMember,studentId:'77777777-7777-4777-8777-777777777777',studentName:'Тест TAS — Анна'});}
+const rosterGroups=(rosterMode||hwMode)?[{id:'99999999-9999-4999-8999-999999999999',kind:'group',title:'Тест TAS — Алгебра',isArchived:false,capacity:4,members:students.map(s=>({...s,isApproved:true})),revision:1},{id:'88888888-8888-4888-8888-888888888888',kind:'group',title:'Архивная группа',isArchived:true,capacity:4,members:[],revision:1}]:[];
+let createCount=0,hwTaskWrites=0,hwAssignAttempts=0,hwAssignWrites=0,hwRetryId='',hwGradeWrites=0,hwFailRead=hwMode;
 let editCount = 0;
 const tasks = [], assignments = [];
 const lessons = [{
@@ -106,6 +107,16 @@ async function mockApi(page) {
       correctedCount++;
       return send(lessons[0]);
     }
+    if(hwMode&&path==='teacher/homework/native/tasks'&&request.method()==='POST'){
+      assert.equal(body.programId,programId);assert.equal(body.title,'Тест TAS — Линейное уравнение');assert.match(body.prompt,/https:\/\/example.org\/task/);assert.match(body.prompt,/Задание 2/);assert.ok(body.requestId);hwTaskWrites++;const task={id:crypto.randomUUID(),programId,title:body.title,prompt:body.prompt};tasks.push(task);return send(task,201);
+    }
+    if(hwMode&&['teacher/homework/native/assignments','teacher/homework/native/context-assignments'].includes(path)&&request.method()==='POST'){
+      hwAssignAttempts++;assert.equal(body.taskId,tasks[0].id);assert.ok(body.requestId);if(hwAssignAttempts===1){hwRetryId=body.requestId;return send({title:'Synthetic uncertain send'},503);}if(hwAssignAttempts===2)assert.equal(body.requestId,hwRetryId);
+      if(path.includes('context-')){assert.equal(body.groupClassId,rosterGroups[0].id);assert.deepEqual(body.membershipIds.sort(),[memberId,rosterMember].sort());}else assert.deepEqual(body.membershipIds,[memberId]);
+      assert.equal(body.deadlineHours,24);const batchId=crypto.randomUUID();const rows=body.membershipIds.map(id=>({id:crypto.randomUUID(),taskId:body.taskId,membershipId:id,programId,title:tasks[0].title,prompt:tasks[0].prompt,assignedAt:new Date().toISOString(),deadlineAt:new Date(Date.now()+86400000).toISOString(),answer:null,submittedAt:null,scorePercent:null,...(body.groupClassId?{groupClassId:body.groupClassId,assignmentBatchId:batchId}:{})}));assignments.push(...rows);hwAssignWrites++;return send(rows.map(x=>x.id),201);
+    }
+    if(hwMode&&path==='teacher/homework/native/grades'&&request.method()==='POST'){const x=assignments.find(x=>x.id===body.assignmentId);assert.ok(x?.submittedAt);assert.equal(body.scorePercent,85);assert.equal(body.feedback,'Хорошо');x.scorePercent=body.scorePercent;x.teacherFeedback=body.feedback;hwGradeWrites++;return send(x,201);}
+    if(hwMode&&path==='teacher/homework/native/assignments'&&request.method()==='GET'&&hwFailRead){hwFailRead=false;return send({title:'Synthetic read failure'},503);}
     if (path === 'teacher/homework/native/tasks' && request.method() === 'POST') {
       assert.equal(body.programId, programId);
       assert.equal(body.title, 'Explain the rule');
@@ -207,6 +218,8 @@ try {
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
   if(rosterMode) {
     await verifyRoster({teacher}); assert.equal(createCount,1,'one create request');
+  } else if(hwMode){
+    await verifyHomeworkReference({teacher,student,base,memberId,rosterGroups,assignments,tasks,counts:()=>({hwTaskWrites,hwAssignAttempts,hwAssignWrites,hwGradeWrites}),auditRendered});
   } else if(process.env.TAS_HOME_ONLY==='1') {
     await verifyTeacherHome({teacher});
   } else if(process.env.TAS_MOBILE_ONLY==='1') {
@@ -240,6 +253,7 @@ try {
   await teacher.locator('[data-view="report"]').click();
   await teacher.locator('#content').getByText('Corrected lesson').waitFor({ state: 'attached' });
   await teacher.locator('[data-view="homework"]').click();
+  await teacher.locator('.hw-aux summary').click();
   await teacher.locator('[data-homework-panel="create"]').click();
   await teacher.locator('#nativeTaskForm [name="title"]').fill('Explain the rule');
   await setTextArea(teacher.locator('#nativeTaskForm [name="prompt"]'), 'Write an explanation with an example.');
@@ -252,7 +266,6 @@ try {
   const readsBeforeAssignment = readTotal();
   await teacher.locator('#nativeAssignForm button[type="submit"]').click();
   await teacher.locator('[data-homework-panel="queue"]').click();
-  await teacher.locator('#homeworkStatusFilter').selectOption('all');
   await teacher.locator('#content').getByText('Ожидает сдачи').waitFor({ state: 'attached' });
   assert.deepEqual(teacherReads.slice(readsBeforeAssignment), ['teacher/homework/native/assignments']);
   assert.equal(assignments.length, 1);
@@ -260,7 +273,7 @@ try {
   await teacher.locator('[data-view="overview"]').click();
   await teacher.locator('[data-open-class="' + memberId + '"]').waitFor();
   await teacher.locator('[data-view="homework"]').click();
-  await teacher.locator('#content').getByText('Встроенные ДЗ и ответы').waitFor({ state: 'attached' });
+  await teacher.locator('#content').getByText('Домашние задания').waitFor({ state: 'attached' });
 
   await student.goto(base + '/platform/student.html');
   await student.locator('#loginForm [name="workspace"]').fill('synthetic');
@@ -298,10 +311,11 @@ try {
 
   await teacher.locator('#refresh').click();
   await teacher.locator('[data-homework-panel="queue"]').click();
-  await teacher.locator('#homeworkStatusFilter').selectOption('review');
-  await teacher.locator('#content .item').getByText('My explanation').waitFor({ state: 'attached' });
-  await teacher.locator('#content').getByText('Сдано с опозданием').waitFor({ state: 'attached' });
-  assert.match(await teacher.locator('#content').textContent(), /Без оценки/);
+  await teacher.locator('[data-hw-card]').first().locator('[data-hw-open]').last().click();
+  await teacher.locator('#hwDrawer').getByText('My explanation').waitFor({state:'attached'});
+  await teacher.locator('#hwDrawer').getByText('Сдано с опозданием').waitFor({ state: 'attached' });
+  assert.ok(await teacher.locator('#hwDrawer [data-native-grade]').isVisible());
+  await teacher.keyboard.press('Escape');
   assert.equal(assignments[0].scorePercent, null);
   // UX audit: measure the real page, including a long Russian pupil name,
   // with synthetic API data only. Do not mask overflow using overflow-x:hidden.
@@ -320,8 +334,8 @@ try {
       }));
       assert.ok(metrics.scroll <= metrics.viewport + 1, label + ' horizontal overflow at ' + width + ': ' + JSON.stringify(metrics));
     }
-    await teacher.locator('#homeworkStatusFilter').focus();
-    assert.equal(await teacher.evaluate(()=>document.activeElement.id),'homeworkStatusFilter');
+    await teacher.locator('[data-hw-add]').focus();
+    assert.ok(await teacher.locator('[data-hw-add]').evaluate(el=>el===document.activeElement));
     assert.ok(await teacher.locator('[data-homework-section="queue"]').isVisible());
   }
   await teacher.setViewportSize(teacherSize);
@@ -329,12 +343,14 @@ try {
   students[0].studentName = originalName;
   await teacher.locator('#refresh').click();
   await teacher.locator('[data-homework-queue]').getByText(/Renamed Student/).waitFor();
+  await teacher.locator('[data-hw-card]').first().locator('[data-hw-open]').last().click();
   await teacher.locator('[data-native-grade] input[name="scorePercent"]').fill('85');
   await setTextArea(teacher.locator('[data-native-grade] textarea[name="feedback"]'), 'Well explained');
   const readsBeforeGrade = readTotal();
   await teacher.locator('[data-native-grade] button[type="submit"]').click();
-  await teacher.locator('#homeworkStatusFilter').selectOption('graded');
-  await teacher.locator('#content').getByText('85%').waitFor({ state: 'attached' });
+  await teacher.locator('#hwDrawer').getByText('85%',{exact:true}).waitFor();
+  await teacher.keyboard.press('Escape');
+  await teacher.locator('.homework-tabs [data-homework-panel="checked"]').click();
   assert.equal(gradingCount, 1);
   assert.deepEqual(teacherReads.slice(readsBeforeGrade), ['teacher/homework/native/assignments']);
   await student.locator('#logout').click();
@@ -382,9 +398,9 @@ try {
   await check('new-student','#studentForm',async()=>{await teacher.locator('[data-new-student]').click();});
   await teacher.keyboard.press('Escape');
   await check('classes','.classes-layout',()=>nav('overview'));
-  await check('homework-review','[data-homework-queue]',async()=>{await nav('homework');await teacher.locator('[data-homework-panel="queue"]').click();await teacher.locator('#homeworkStatusFilter').selectOption('all');});
-  await check('homework-create','#nativeAssignForm',()=>teacher.locator('[data-homework-panel="create"]').click());
-  await check('homework-catalog','#catalogForm',()=>teacher.locator('[data-homework-panel="catalog"]').click());
+  await check('homework-review','[data-homework-queue]',async()=>{await nav('homework');await teacher.locator('[data-homework-panel="queue"]').click();});
+  await check('homework-create','#nativeAssignForm',async()=>{if(!await teacher.locator('.hw-aux').evaluate(x=>x.open))await teacher.locator('.hw-aux summary').click();await teacher.locator('[data-homework-panel="create"]').click();});
+  await check('homework-catalog','#catalogForm',()=>teacher.locator('.homework-tabs [data-homework-panel="catalog"]').click());
   await check('invoices','#invoiceRows',()=>nav('invoices'));
   await check('new-invoice','#invoiceForm',()=>teacher.locator('[data-new-invoice]').click());
   await check('library','#libraryResults',()=>nav('library'));
