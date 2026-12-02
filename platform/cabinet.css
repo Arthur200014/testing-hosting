@@ -485,3 +485,12 @@ body:is(.teacher-cabinet,.student-cabinet) { font-family: var(--tas-font); line-
   .student-cabinet #submittedWorks > article { padding:12px; margin:8px 0; }
 }
 @media print { .mobile-shortcuts,.student-mobile-links { display:none!important; } }
+
+/* Hidden menu controls never consume a row at desktop widths. */
+@media (min-width:761px) { .teacher-cabinet .calendar-hours > .calendar-mobile-only { display:none; } }
+@media (max-width:760px) {
+  .teacher-cabinet #app > aside:has(#teacherNavToggle[aria-expanded="true"]) { z-index:41; }
+  .teacher-cabinet .mobile-shortcuts { min-height:calc(var(--tas-mobile-nav-height) + env(safe-area-inset-bottom)); }
+  .teacher-cabinet #app > aside[inert] { pointer-events:none; }
+  .teacher-cabinet .calendar-hours[data-all-hours="false"] { min-height:0; }
+}

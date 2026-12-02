@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { verifyDesignMotion } from './design-motion-browser.mjs';
+import { verifyMobile } from './mobile-browser.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -180,8 +181,8 @@ async function mockApi(page) {
 }
 
 try {
-  const teacher = await browser.newPage({ viewport: { width: 1348, height: 926 }, deviceScaleFactor: 1 });
-  const student = await browser.newPage({ viewport: { width: 1348, height: 926 }, deviceScaleFactor: 1 });
+  const teacher = await browser.newPage({ viewport: { width: 1348, height: 926 }, deviceScaleFactor: 1, ...(process.env.TAS_MOBILE_ONLY==='1'?{hasTouch:true}: {}) });
+  const student = await browser.newPage({ viewport: { width: 1348, height: 926 }, deviceScaleFactor: 1, ...(process.env.TAS_MOBILE_ONLY==='1'?{hasTouch:true}: {}) });
   await mockApi(teacher);
   await mockApi(student);
   await teacher.goto(base + '/platform/teacher.html');
@@ -190,7 +191,9 @@ try {
   await teacher.locator('#loginForm button[type="submit"]').click();
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
-  if(process.env.TAS_MOTION_ONLY==='1') {
+  if(process.env.TAS_MOBILE_ONLY==='1') {
+    await verifyMobile({teacher,student,browser,base});
+  } else if(process.env.TAS_MOTION_ONLY==='1') {
     await verifyDesignMotion({teacher,student,browser,base});
   } else {
   await teacher.locator('[data-view="students"]').click();

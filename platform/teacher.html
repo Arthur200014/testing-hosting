@@ -504,6 +504,7 @@
         $('loginError').textContent = message; $('loginError').hidden = !message;
         $('teacherNavToggle').setAttribute('aria-expanded', 'false');
         $('mobileMore').setAttribute('aria-expanded','false');
+        $('mobileMore').classList.remove('active');
         document.querySelectorAll('[data-mobile-view]').forEach(button=>{if(button.dataset.mobileView==='overview') button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
         (message ? $('loginError') : $('loginForm').elements.email).focus();
       }
@@ -2625,9 +2626,7 @@
       });
       $('mobileShortcuts').addEventListener('click',event=>{
         const shortcut=event.target.closest('[data-mobile-view]');
-        if(!shortcut) return;
-        // Reuse the existing navigation and its unsaved-draft guards.
-        $('teacherNav').querySelector('[data-view="'+shortcut.dataset.mobileView+'"]')?.click();
+        if(shortcut) navigateCabinet(shortcut.dataset.mobileView);
       });
       mobileNavToggle.closest('aside').addEventListener('keydown', event => {
         if (event.key !== 'Escape' || !mobileNavToggle.getClientRects().length ||
@@ -2636,10 +2635,7 @@
         setMobileMenu(false);
         mobileMenuOrigin.focus();
       });
-      $('teacherNav').addEventListener('click', event => {
-        const button = event.target.closest('[data-view]');
-        if (!button) return;
-        const view = button.dataset.view;
+      function navigateCabinet(view) {
         if (view === 'students' && state.view === 'students' && state.studentCard) {
           if (!canLeaveStudentEdit()) return;
           state.studentCard = null;
@@ -2654,6 +2650,10 @@
           $('teacherMain').focus({preventScroll:true});
           window.scrollTo({top:0,behavior:'instant'});
         }
+      }
+      $('teacherNav').addEventListener('click',event=>{
+        const button=event.target.closest('[data-view]');
+        if(button) navigateCabinet(button.dataset.view);
       });
       document.addEventListener('reset',event=>{if(event.target.matches('[data-student-grade]')) {if(event.target.querySelector('button[type="submit"]')?.disabled) event.preventDefault();else delete event.target.dataset.dirty;}});
       $('refresh').addEventListener('click', () => refresh(true));
