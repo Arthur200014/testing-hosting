@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 const expected=['home','students','overview','lessons','boards','homework','library','results','report','invoices'];
-export async function verifyUnifiedNavigation({teacher,auditRendered,folderWrites}){
+export async function verifyUnifiedNavigation({teacher,student,base,auditRendered,folderWrites}){
  const out=process.env.TAS_DESIGN_ARTIFACTS; if(out)await mkdir(out,{recursive:true});
  const shot=async n=>{if(out)await teacher.screenshot({path:out+'/'+n+'.png',animations:'disabled'});};
  const rail=teacher.locator('#teacherNav'),more=teacher.locator('#mobileMore'),toggle=teacher.locator('#teacherNavToggle'),collapse=teacher.locator('#collapseRail');
@@ -14,17 +14,17 @@ export async function verifyUnifiedNavigation({teacher,auditRendered,folderWrite
  assert.ok(await rail.locator('[data-nav-primary]').evaluateAll(ns=>ns.every(n=>n.getBoundingClientRect().height>=44&&n.getAttribute('aria-label'))));
  await shot('navigation-desktop');
  await collapse.click();assert.equal(await collapse.getAttribute('aria-expanded'),'false');assert.ok(await rail.locator('[data-nav-primary]').evaluateAll(ns=>ns.every(n=>n.title&&n.getAttribute('aria-label'))));await shot('navigation-collapsed');await collapse.click();
- await nav('overview','.classes-layout');await teacher.locator('[data-open-learning]').click();await teacher.locator('.learning-modal').waitFor();await teacher.keyboard.press('Escape');assert.ok(await teacher.locator('[data-open-learning]').evaluate(x=>x===document.activeElement));
- // Four actual legacy pages; audit only, with populated synthetic data.
+ await nav('overview','.classes-layout');await teacher.locator('#workClassKind').selectOption('group');assert.equal(await teacher.locator('.work-class-card').count(),1);await teacher.locator('#workClassKind').selectOption('all');await teacher.locator('[data-open-learning]').first().click();await teacher.locator('.learning-modal').waitFor();await teacher.keyboard.press('Escape');assert.ok(await teacher.locator('[data-open-learning]').evaluate(x=>x===document.activeElement));
+ // Four redesigned pages with populated synthetic data.
  for(const [route,selector] of [['overview','.classes-layout'],['boards','[data-board-cards]'],['library','#libraryResults'],['results','#resultStudent']]){
    if(route==='results'){await rail.locator('[data-view="results"]').click();await teacher.locator('[data-retry-section]').waitFor();await teacher.locator('[data-retry-section]').click();await teacher.locator(selector).waitFor();await teacher.locator('#notice').waitFor({state:'hidden'});}else await nav(route,selector);
    assert.equal(await rail.locator('[aria-current="page"]').count(),1);assert.deepEqual(await order(),expected);
    await shot('audit-'+route+'-1712');await auditRendered(teacher,'audit-'+route+'-1712','teacher.html');
    if(route==='boards'){await teacher.locator('[data-board-search]').fill('не найдено');await teacher.getByText('Доски по этим условиям не найдены.').waitFor();await teacher.locator('[data-board-search]').fill('');assert.ok(await teacher.locator('[data-open-class-board]').count()>0);}
    if(route==='library'){await teacher.locator('[data-library-folder-create]').click();await teacher.locator('#libraryFolderForm [name=title]').fill('Тестовая папка');await teacher.locator('#libraryFolderForm button[type=submit]').click();await teacher.locator('[data-library-folder]').filter({hasText:'Тестовая папка'}).waitFor();assert.equal(folderWrites(),1);await nav('home','.reference-home');await nav('library','#libraryResults');await teacher.locator('[data-library-folder]').filter({hasText:'Тестовая папка'}).waitFor();}
-   if(route==='results'){await teacher.locator('#resultStudent').selectOption({index:1});await teacher.locator('[data-report]').click();await teacher.locator('#reportStudent').waitFor();await nav('results','#resultStudent');}
+   if(route==='results'){assert.equal(await teacher.locator('.work-journal-row').count(),3);await teacher.locator('#workResultKind').selectOption('mock');assert.equal(await teacher.locator('.work-journal-row').count(),1);await teacher.locator('#workResultKind').selectOption('all');await teacher.locator('#resultStudent').selectOption({index:1});await teacher.locator('.work-topic-panel').waitFor();await teacher.locator('[data-report]').click();await teacher.locator('#reportStudent').waitFor();await nav('results','#resultStudent');}
    await teacher.setViewportSize({width:390,height:844});await shot('audit-'+route+'-390');await auditRendered(teacher,'audit-'+route+'-390','teacher.html');
-   const m=await metrics();console.log('AUDIT PAGE',route,JSON.stringify(m));
+   const m=await metrics();assert.ok(m.scroll<=390+1,JSON.stringify(m));console.log('AUDIT PAGE',route,JSON.stringify(m));
    await teacher.setViewportSize({width:1712,height:900});
  }
  await nav('home','.reference-home');
@@ -41,5 +41,6 @@ export async function verifyUnifiedNavigation({teacher,auditRendered,folderWrite
     await more.tap();await rail.locator('[data-view="library"]').tap();await teacher.locator('#libraryResults').waitFor();await rail.waitFor({state:'hidden'});await nav('home','.reference-home');
    }else{assert.deepEqual(await order(),expected);assert.ok((await metrics()).scroll<=width+1);}
  }
+ await student.setViewportSize({width:390,height:844});await student.goto(base+'/platform/student.html');await student.locator('#loginForm [name=workspace]').fill('synthetic');await student.locator('#loginForm [name=code]').fill('SYNTHETIC-CODE');await student.locator('#loginForm button').click();await student.locator('.student-work-summary').waitFor();assert.equal(await student.locator('.student-work-metrics strong').allTextContents().then(x=>x.join(',')),'0,0,0');assert.ok(await student.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await auditRendered(student,'student-summary-390','student.html');if(out)await student.screenshot({path:out+'/student-summary-390.png',animations:'disabled'});
  assert.deepEqual(err,[]);if(out)await writeFile(out+'/navigation-results.json',JSON.stringify({order:expected,contrast,errors:err},null,2));console.log('PASS: unified navigation order, board gate simulated locally, routes, load retry, folder save, six widths, keyboard, rapid repetition, reduced motion and contrast');
 }

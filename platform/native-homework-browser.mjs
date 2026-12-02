@@ -231,7 +231,7 @@ try {
   await teacher.locator('#loginForm button[type="submit"]').click();
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
-  if(navMode){await verifyUnifiedNavigation({teacher,auditRendered,folderWrites:()=>navFolderWrites});} else if(rosterMode) {
+  if(navMode){await verifyUnifiedNavigation({teacher,student,base,auditRendered,folderWrites:()=>navFolderWrites});} else if(rosterMode) {
     await verifyRoster({teacher}); assert.equal(createCount,1,'one create request');
   } else if(financeMode){
     await verifyFinanceReference({teacher,invoice:homeInvoices[0],counts:()=>({financeWrites,financeWriteAttempts}),auditRendered});

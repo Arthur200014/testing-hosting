@@ -294,6 +294,7 @@
   <link rel="stylesheet" href="./design-tokens.css">
   <link rel="stylesheet" href="./cabinet.css">
   <link rel="stylesheet" href="./teacher-home.css">
+  <link rel="stylesheet" href="./tas-workspace.css">
   <link rel="stylesheet" href="./teacher-students.css">
   <link rel="stylesheet" href="./teacher-calendar.css">
   <link rel="stylesheet" href="./teacher-homework.css">
@@ -454,6 +455,7 @@
     import { renderLessonMaterials } from './lesson-materials-ui.mjs';
     import { boardApiPath, createLessonBoard } from './lesson-board-ui.mjs';
     import { newFinanceState, renderFinance, shiftFinanceDate } from './teacher-finance.mjs';
+    import { renderResultJournal } from './teacher-result-journal.mjs';
     import { classBoardEntries, renderBoardCards } from './board-catalog-ui.mjs';
     (async () => {
       'use strict';
@@ -462,6 +464,7 @@
       const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: new Date().toISOString().slice(0, 7), classStatsType: 'all', classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', periodPreview: null };
       const lessonBoard = createLessonBoard(API, () => state.token);
       const boardFilters = { search:'', classId:'' };
+      const workspaceFilters={classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30};
       if (lessonBoard.enabled) {
         const entry = document.querySelector('[data-coming="Доски"]');
         delete entry.dataset.coming;
@@ -513,7 +516,7 @@
         lessonBoard.close();
         $('classAnnouncementsDialog').close();
         $('classRepresentativesDialog').close();
-        Object.assign(boardFilters, { search:'', classId:'' });
+        Object.assign(boardFilters, { search:'', classId:'' });Object.assign(workspaceFilters,{classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30});
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
         state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
@@ -1045,13 +1048,13 @@
       function boards() {
         const entries = classBoardEntries(state.data);
         if (!entries.some(item => item.classId === boardFilters.classId)) boardFilters.classId = '';
-        return `<section class="stack" aria-label="Доски классов">
-          <div class="card row">
+        return `<section class="stack work-boards" aria-label="Доски классов"><header class="work-heading"><div><h1>Доски <span class="work-count">${entries.length}</span></h1><p>Продолжайте работу на сохранённой доске класса.</p></div><button class="secondary" type="button" data-class-section="overview">Мои классы ↗</button></header>
+          <div class="work-filter-row">
             <label>Поиск<input type="search" data-board-search value="${safe(boardFilters.search)}" placeholder="Название класса"></label>
             <label>Класс<select data-board-class><option value="">Все классы</option>${entries.map(item =>
               `<option value="${safe(item.classId)}" ${item.classId === boardFilters.classId ? 'selected' : ''}>${safe(item.title)}</option>`).join('')}</select></label>
           </div>
-          <div data-board-cards style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px">
+          <div data-board-cards class="work-board-grid">
             ${renderBoardCards(entries, boardFilters, safe)}
           </div>
         </section>`;
@@ -1589,6 +1592,16 @@
             <button type="button" class="secondary small-button" data-restore-class="${safe(item.id)}" aria-label="Восстановить: ${safe(item.title)}">Восстановить</button></div>
         </article>`;
       }
+      function workClassCard(item) {
+        const [lessonDay, lessonTime] = lessonLabel(item.nextLesson?.lessonAt);
+        const group=item.kind==='group', count=group?(item.members||[]).length:1;
+        const label=group?'Групповое':item.persistent?'Индивидуальное':'Без оформленного класса';
+        return `<article class="class-card work-class-card">
+          <div class="work-class-identity"><span class="work-avatar ${group?'lavender':'neutral'}">${safe(initials(item.title||item.student.studentName))}</span><div><h2>${safe(item.title)}</h2><p>${safe(item.student.studentName)} · ${safe(item.student.programName||'')}</p><span class="work-tag">${label}${group?' · '+count:''}</span></div></div>
+          <div class="work-class-next"><div><small>Следующее занятие · МСК</small><strong>${item.nextLesson?safe(lessonDay+' · '+lessonTime):'Не запланировано'}</strong></div><button class="secondary" type="button" data-schedule-class="${safe(item.id)}" aria-label="Запланировать занятие: ${safe(item.title)}">${item.nextLesson?'К расписанию':'Запланировать'}</button></div>
+          <footer class="work-class-actions">${lessonBoard.enabled&&item.persistent?`<button class="secondary" type="button" data-open-class-board="${safe(item.id)}" data-class-kind="${group?'group':'individual'}" aria-label="Доска: ${safe(item.title)}">Доска</button>`:''}<button class="class-open primary" type="button" data-open-class="${safe(item.id)}" aria-label="Открыть: ${safe(item.title)}">Открыть класс <span aria-hidden="true">↗</span></button></footer>
+        </article>`;
+      }
       function overview() {
         const d = state.data;
         if (!d.classes || !d.groups || !d.students || !d.lessons || !d.scheduleRules) {
@@ -1612,35 +1625,31 @@
         if (selected) return classDetail(selected);
         const query = state.classSearch.toLocaleLowerCase('ru-RU');
         const matches = x => !query || `${x.title} ${x.student.studentName} ${x.student.programName}`.toLocaleLowerCase('ru-RU').includes(query);
-        const visible = classes.filter(matches);
+        const kindMatches=x=>workspaceFilters.classKind==='all'||(workspaceFilters.classKind==='group'?x.kind==='group':workspaceFilters.classKind==='unscheduled'?!x.nextLesson:x.kind!=='group');
+        const visible = classes.filter(matches).filter(kindMatches).sort((a,b)=>workspaceFilters.classOrder==='title'?String(a.title).localeCompare(String(b.title),'ru'):(a.nextLesson?Date.parse(a.nextLesson.lessonAt):Infinity)-(b.nextLesson?Date.parse(b.nextLesson.lessonAt):Infinity)||String(a.title).localeCompare(String(b.title),'ru'));
         const visibleArchived = archivedClasses.filter(matches);
         const today = dayKey(new Date());
         const todayLessons = d.lessons.filter(x => dayKey(x.lessonAt) === today)
           .sort((a, b) => new Date(a.lessonAt) - new Date(b.lessonAt));
         const completed = todayLessons.filter(x => new Date(x.lessonAt) < new Date()).length;
         const cards = state.classTab === 'classes'
-          ? (visible.length ? `<div class="class-list">${visible.map(item => {
-              const [lessonDay, lessonTime] = lessonLabel(item.nextLesson?.lessonAt);
-              return `<article class="class-card">
-                <div class="class-card-head cover-${safe(item.coverStyle || 'lavender')}"><span class="class-avatar" style="--avatar:${avatarColor(item.id)}">${safe(initials(item.student.studentName))}</span><div class="class-card-title"><strong>${safe(item.title)}</strong><small>${safe(item.student.studentName)} · ${safe(item.student.programName)}</small></div></div>
-                <div class="class-card-body"><div class="class-date"><strong>${safe(lessonDay)}</strong>${safe(lessonTime)}</div><div class="class-action"><span>${item.nextLesson ? 'Занятие по расписанию' : 'Следующее занятие'}</span><button type="button" data-schedule-class="${safe(item.id)}" aria-label="${item.nextLesson ? 'Изменить план' : 'Запланировать'}: ${safe(item.title)}">${item.nextLesson ? 'Изменить план' : 'Запланировать'}</button></div><button class="class-open" type="button" data-open-class="${safe(item.id)}" aria-label="Открыть: ${safe(item.title)}">Открыть →</button></div>
-              </article>`;
-            }).join('')}</div>` : `<div class="empty">${query ? 'По запросу ничего не найдено.' : 'Активных классов пока нет.'}</div>`)
+          ? (visible.length ? `<div class="class-list work-class-grid">${visible.map(workClassCard).join('')}</div>` : `<div class="empty work-empty"><h2>${classes.length?'Классы не найдены':'Начните обучение'}</h2><p>${classes.length?'Измените поиск или фильтр.':'Создайте индивидуальный или групповой класс, чтобы планировать уроки.'}</p>${classes.length?'<button type="button" class="secondary" data-work-class-reset>Сбросить фильтры</button>':'<button type="button" class="secondary" data-open-learning>Создать класс</button>'}</div>`)
           : state.classTab === 'statistics'
             ? classStatistics(classes)
             : (visibleArchived.length
               ? `<div class="class-list">${visibleArchived.map(classArchiveCard).join('')}</div>`
               : `<div class="empty">${query ? 'По запросу ничего не найдено.' : 'В архиве пока нет классов.'}</div>`);
         const nextToday = todayLessons.find(x=>new Date(x.lessonAt) >= new Date());
-        return `<div class="classes-layout"><section class="classes-main">
+        return `<div class="classes-layout work-classes"><section class="classes-main">
+          <div class="classes-heading"><h1>Мои классы <span class="work-count">${classes.length}</span></h1><button class="primary" type="button" data-open-learning>Создать класс ＋</button></div>
+          <div class="classes-toolbar"><div class="class-tabs"><button type="button" data-class-tab="classes" class="${state.classTab === 'classes' ? 'active' : ''}">Активные</button><button type="button" data-class-tab="statistics" class="${state.classTab === 'statistics' ? 'active' : ''}">Статистика</button><button type="button" data-class-tab="archive" class="${state.classTab === 'archive' ? 'active' : ''}">Архив</button></div>
+            <label class="class-search"><span class="small">Поиск класса</span><input id="classSearch" type="search" value="${safe(state.classSearch)}" placeholder="Название или ученик"></label></div>
+          ${state.classTab==='classes'?`<div class="work-filter-row"><label>Тип<select id="workClassKind">${[['all','Все классы'],['individual','Индивидуальные'],['group','Групповые'],['unscheduled','Без ближайшего занятия']].map(([id,label])=>`<option value="${id}" ${workspaceFilters.classKind===id?'selected':''}>${label}</option>`).join('')}</select></label><label>Сортировка<select id="workClassOrder"><option value="next" ${workspaceFilters.classOrder==='next'?'selected':''}>Ближайшее занятие</option><option value="title" ${workspaceFilters.classOrder==='title'?'selected':''}>По названию</option></select></label><p class="work-filter-count" role="status">Показано ${visible.length} из ${classes.length}</p></div>`:''}
+          ${state.classTab === 'statistics' ? '' : `<div class="access-chip">${state.classTab === 'archive' ? 'Архивировано' : 'Классов'} <strong>${state.classTab === 'archive' ? archivedClasses.length : classes.length}</strong></div>`}${cards}
           <section class="card stack mobile-today" aria-label="Ближайшее занятие"><div class="section-head"><h2>Сегодня</h2><span class="muted small">${todayLessons.length} занятий</span></div>
           <p>${nextToday ? safe(lessonLabel(nextToday.lessonAt).join(' · ')+' · '+(nextToday.participants || []).map(p=>studentName(p.membershipId)).join(', ')) : 'Ближайших занятий сегодня нет.'}</p>
           <button class="secondary" type="button" data-view-calendar>${nextToday?'Открыть календарь':'Запланировать занятие'}</button></section>
-          <div class="classes-heading"><h1>Мои классы</h1><button class="primary" type="button" data-open-learning>＋ Начать новое обучение</button></div>
-          <div class="classes-toolbar"><div class="class-tabs"><button type="button" data-class-tab="classes" class="${state.classTab === 'classes' ? 'active' : ''}">Мои классы</button><button type="button" data-class-tab="statistics" class="${state.classTab === 'statistics' ? 'active' : ''}">Статистика</button><button type="button" data-class-tab="archive" class="${state.classTab === 'archive' ? 'active' : ''}">Архив</button></div>
-            <label class="class-search"><span class="small">Поиск</span><input id="classSearch" type="search" value="${safe(state.classSearch)}" placeholder="Название или ученик"></label></div>
-          ${state.classTab === 'statistics' ? '' : `<div class="access-chip">${state.classTab === 'archive' ? 'Архивировано' : 'Классов'} <strong>${state.classTab === 'archive' ? archivedClasses.length : classes.length}</strong></div>`}${cards}
-        </section><section class="today-panel"><div class="today-inner"><div class="today-title"><h2>Сегодня</h2><button type="button" data-view-calendar>Календарь ›</button></div><div class="today-count"><span>Завершено: ${completed}</span><span>${todayLessons.length} всего</span></div>
+        </section><section class="today-panel"><div class="today-inner"><div class="today-title"><h2>Сегодня</h2><button type="button" data-view-calendar>Календарь ›</button></div><div class="today-count"><span>Началось: ${completed}</span><span>${todayLessons.length} всего</span></div>
           <div class="today-lessons">${todayLessons.map(x => `<div class="today-lesson"><strong>${safe(lessonLabel(x.lessonAt).join(' · '))}</strong><small>${safe((x.participants || []).map(p => studentName(p.membershipId)).join(', ') || 'Без участников')}</small></div>`).join('')}</div>
           <button class="today-plan" type="button" data-view-calendar>▣ Запланировать занятие</button></div></section></div>${learningModal()}`;
       }
@@ -2311,18 +2320,7 @@
           <button class="secondary" type="button" data-cancel-account-form="subscriptionForm">Отменить</button></div></form></div></div>`;
       }
       function results() {
-        const d = state.data;
-        const forStudent = rows => (rows || []).filter(x => !state.resultStudent || x.membershipId === state.resultStudent);
-        const liveTests = forStudent(d.liveTests), historicalTests = forStudent(d.tests);
-        const mocks = forStudent(d.mocks), sessions = forStudent(d.mockSessions);
-        const studentOptions = (d.students || []).map(x => `<option value="${safe(x.membershipId)}" ${state.resultStudent === x.membershipId ? 'selected' : ''}>${safe(x.studentName)} · ${safe(x.programName)}</option>`).join('');
-        const total = liveTests.length + historicalTests.length + mocks.length + sessions.length;
-        const summary = `<div class="card stack" style="margin-bottom:18px"><label><span>Ученик</span><select id="resultStudent"><option value="">Все ученики</option>${studentOptions}</select></label><p class="muted">${total ? 'Записей результатов: '+total : 'Результаты появятся после прохождения тестов и пробников.'}</p>${state.resultStudent? `<button class="secondary" type="button" data-report="${safe(state.resultStudent)}">Открыть отчёт ученика</button>` : ''}</div>`;
-        if (!total) return summary;
-        return summary + `<div class="grid two"><div class="card stack"><div class="section-head"><h2>Тесты на платформе</h2><span class="muted small">${liveTests.length}</span></div>${list(liveTests.slice(0, 80), 'Новых попыток пока нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.topic)}</strong><small>${safe(date(x.completedAt))} · задание ${safe(x.taskNumber)} · ${safe(x.correct)}/${safe(x.total)}</small></div><span class="pill">${safe(x.percent)}%</span></div>`)}</div>
-          <div class="card stack"><div class="section-head"><h2>Тесты из истории</h2><span class="muted small">${historicalTests.length}</span></div>${list(historicalTests.slice(0, 80), 'Исторических тестов нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.topicName)}</strong><small>${safe(x.testDate)} · задание ${safe(x.taskNumber)}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div>
-          <div class="card stack"><div class="section-head"><h2>Результаты пробников</h2><span class="muted small">${mocks.length}</span></div>${list(mocks.slice(0, 80), 'Результатов пробников нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.variantName)}</strong><small>${safe(x.mockDate)} · первичные ${safe(x.primaryScore)}/${safe(x.maxPrimaryScore)}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div>
-          <div class="card stack"><div class="section-head"><h2>Сессии пробников из истории</h2><span class="muted small">${sessions.length}</span></div>${list(sessions.slice(0, 80), 'Сессий пробников нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.mockId)}</strong><small>${safe(date(x.startedAt))} · ${safe(x.status)}${x.submittedAt ? ' · сдан ' + safe(date(x.submittedAt)) : ''}</small></div><span class="pill ${x.scorePercent == null ? 'warn' : ''}">${x.scorePercent == null ? 'Без оценки' : safe(x.scorePercent) + '%'}</span></div>`)}</div></div>`;
+        return renderResultJournal(state.data,{student:state.resultStudent,kind:workspaceFilters.resultKind,limit:workspaceFilters.resultLimit},safe);
       }
       async function loadFinancePayments(force=false){
         const generation=state.generation,loadId=state.viewLoadId;const keys=(state.data.invoices||[]).filter(x=>Number(x.paid)>0).map(x=>invoicePaymentsKey(x.id));state.financeLoading=keys.length>0;state.financeError=false;if(state.view==='report')render();
@@ -2958,7 +2956,9 @@
           return;
         }
         if (event.target.id === 'classStatsType') { state.classStatsType = event.target.value; state.classStatsExpanded = ''; render(); return; }
-        if (event.target.id === 'resultStudent') { state.resultStudent = event.target.value; render(); }
+        if (['workClassKind','workClassOrder'].includes(event.target.id)){workspaceFilters[event.target.id==='workClassKind'?'classKind':'classOrder']=event.target.value;const id=event.target.id;render();$(id)?.focus({preventScroll:true});return;}
+        if(event.target.id==='workResultKind'){workspaceFilters.resultKind=event.target.value;workspaceFilters.resultLimit=30;render();$('workResultKind')?.focus({preventScroll:true});return;}
+        if (event.target.id === 'resultStudent') { state.resultStudent = event.target.value; workspaceFilters.resultLimit=30;render();$('resultStudent')?.focus({preventScroll:true}); }
         if (event.target.id === 'reportStudent') { state.reportStudent = event.target.value; render(); }
         if (event.target.matches('#subscriptionForm select[name="membershipId"]')) {
           const form = event.target.form;
@@ -3482,11 +3482,14 @@
         }
         const editClass = event.target.closest('[data-edit-class]');
         if (editClass) { state.classEdit = editClass.dataset.editClass; render(); return; }
+        if(event.target.closest('[data-work-class-reset]')){workspaceFilters.classKind='all';workspaceFilters.classOrder='next';state.classSearch='';render();$('classSearch')?.focus();return;}
+        if(event.target.closest('[data-work-results-more]')){workspaceFilters.resultLimit+=30;render();document.querySelector('[data-work-results-more]')?.focus();return;}
+        if(event.target.closest('[data-work-upload]')){const panel=document.querySelector('[data-file-upload-panel]');if(panel){panel.open=true;panel.querySelector('input[type=file]')?.focus();}return;}
         const classTab = event.target.closest('[data-class-tab]');
         if (classTab) {
           state.classTab = classTab.dataset.classTab; state.selectedClass = ''; state.classEdit = ''; state.classDetailTab = 'summary';
           if (state.classTab === 'statistics') await refresh(); else render();
-          return;
+          focusCabinetReturn('[data-class-tab="'+state.classTab+'"]');return;
         }
         const openClass = event.target.closest('[data-open-class]');
         if (openClass) { state.selectedLesson=null; state.editLesson=null; state.lessonFilter='all'; state.scheduleEdit = null; state.selectedClass = openClass.dataset.openClass; state.classEdit = ''; state.groupEdit = ''; state.classDetailTab = 'summary'; state.lastClassInvitation = null; render(); focusCabinetReturn('[data-back-classes]'); return; }
