@@ -89,5 +89,16 @@ export async function verifyRoster({teacher}){
    await teacher.keyboard.press('Escape');
    await teacher.locator('#newStudentPanel').waitFor({state:'hidden'});
  }
+ await teacher.setViewportSize({width:1712,height:863});
+ const homeButton=teacher.locator('#teacherNav [data-view="home"]');
+ await teacher.locator('#teacherNav').evaluate(nav=>nav.scrollTop=nav.scrollHeight);
+ const visibleHome=await homeButton.evaluate(el=>{const b=el.getBoundingClientRect(),n=el.parentElement.getBoundingClientRect();return b.top>=n.top-1&&b.bottom<=n.bottom+1&&b.height>0;});
+ assert.ok(visibleHome,'Home remains visible in scrolled roster navigation');
+ await homeButton.click();
+ await teacher.locator('.reference-home').waitFor();
+ assert.equal(await homeButton.getAttribute('aria-current'),'page');
+ assert.equal(await teacher.locator('.home-journey-card').count(),3);
+ assert.equal(await teacher.evaluate(()=>window.scrollY),0);
+ await shot('home-return-from-students');
  console.log('PASS: roster screenshot geometry, search, archive, group jump/create, real student form payload, one write, invite code, keyboard cancel/focus, invoices/subscriptions, card navigation and responsive drawer');
 }
