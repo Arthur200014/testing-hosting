@@ -5,6 +5,8 @@ import { verifyMobile } from './mobile-browser.mjs';
 import { verifyTeacherHome } from './teacher-home-browser.mjs';
 import { verifyRoster } from './teacher-students-browser.mjs';
 import { verifyHomeworkReference } from './teacher-homework-browser.mjs';
+import { verifyFinanceReference } from './teacher-finance-browser.mjs';
+import { calendarDay } from './teacher-calendar.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -34,10 +36,10 @@ const programs = [{ id: programId, displayName: 'Synthetic language', isActive: 
 const students = [{ membershipId: memberId, studentId, studentName: 'Test Student',
   programId, programName: 'Synthetic language', grade: '10', parentName: 'Synthetic parent',
   notes: 'Before edit' }];
-const rosterMode=process.env.TAS_STUDENTS_ONLY==='1',hwMode=process.env.TAS_HOMEWORK_ONLY==='1';
+const rosterMode=process.env.TAS_STUDENTS_ONLY==='1',hwMode=process.env.TAS_HOMEWORK_ONLY==='1',financeMode=process.env.TAS_FINANCE_ONLY==='1';
 const rosterMember='55555555-5555-4555-8555-555555555555';
-if(rosterMode||hwMode){students[0].studentName='Тест TAS — Борис';students[0].programName='Профильная математика';students.push({...students[0],membershipId:rosterMember,studentId:'77777777-7777-4777-8777-777777777777',studentName:'Тест TAS — Анна'});}
-const rosterGroups=(rosterMode||hwMode)?[{id:'99999999-9999-4999-8999-999999999999',kind:'group',title:'Тест TAS — Алгебра',isArchived:false,capacity:4,members:students.map(s=>({...s,isApproved:true})),revision:1},{id:'88888888-8888-4888-8888-888888888888',kind:'group',title:'Архивная группа',isArchived:true,capacity:4,members:[],revision:1}]:[];
+if(rosterMode||hwMode||financeMode){students[0].studentName='Тест TAS — Борис';students[0].programName='Профильная математика';students.push({...students[0],membershipId:rosterMember,studentId:'77777777-7777-4777-8777-777777777777',studentName:'Тест TAS — Анна'});}
+const rosterGroups=(rosterMode||hwMode||financeMode)?[{id:'99999999-9999-4999-8999-999999999999',kind:'group',title:'Тест TAS — Алгебра',isArchived:false,capacity:4,members:students.map(s=>({...s,isApproved:true})),revision:1},{id:'88888888-8888-4888-8888-888888888888',kind:'group',title:'Архивная группа',isArchived:true,capacity:4,members:[],revision:1}]:[];
 let createCount=0,hwTaskWrites=0,hwAssignAttempts=0,hwAssignWrites=0,hwRetryId='',hwGradeWrites=0,hwFailRead=hwMode;
 let editCount = 0;
 const tasks = [], assignments = [];
@@ -49,7 +51,9 @@ const lessons = [{
     durationMinutes: 60, taskNumbers: null, topicComment: 'Synthetic lesson' }]
 }];
 if(process.env.TAS_HOME_ONLY==='1') lessons.push({id:'55555555-5555-4555-8555-555555555555',title:'Тест TAS — Алгебра',lessonAt:new Date().toISOString(),participants:[{membershipId:memberId,durationMinutes:60,attendanceStatus:'Unknown'}]});
-const homeInvoices=(process.env.TAS_HOME_ONLY==='1'||rosterMode)?[{id:'66666666-6666-4666-8666-666666666666',membershipId:memberId,studentName:'Тест TAS — Анна',description:'Синтетический счёт',amount:1000,paid:0,dueOn:'2020-01-01'}]:[];
+const homeInvoices=(process.env.TAS_HOME_ONLY==='1'||rosterMode||financeMode)?[{id:'66666666-6666-4666-8666-666666666666',membershipId:memberId,studentName:'Тест TAS — Анна',description:'Синтетический счёт',amount:1000,paid:0,dueOn:'2020-01-01'}]:[];
+const financePayments=[];let financeReadFail=financeMode,financeWrites=0,financeWriteAttempts=0,financeRetryId='';
+if(financeMode){homeInvoices[0].paid=400;financePayments.push({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',amount:400,receivedOn:calendarDay(),note:'Начальная оплата'});}
 let correctedCount = 0;
 let submissionCount = 0, gradingCount = 0, failSubmissionRefresh = false;
 const teacherReads = [];
@@ -78,6 +82,10 @@ async function mockApi(page) {
       if (body.code === 'incorrect') return send({ title: 'Invalid synthetic student code' }, 401);
       assert.equal(body.code, 'SYNTHETIC-CODE');
       return send({ accessToken: 'student-test-token', student: { displayName: 'Test Student' } });
+    }
+    if(financeMode&&path==='teacher/tuition-invoices/'+homeInvoices[0].id+'/payments'){
+      if(request.method()==='GET'){if(financeReadFail){financeReadFail=false;return send({title:'Synthetic payment read failure'},503);}return send(financePayments);}
+      if(request.method()==='POST'){financeWriteAttempts++;assert.equal(body.amount,200);assert.equal(body.receivedOn,calendarDay());assert.equal(body.note,'Тест оплаты');assert.ok(body.requestId);if(financeWriteAttempts===1){financeRetryId=body.requestId;return send({title:'Synthetic uncertain payment'},503);}assert.equal(body.requestId,financeRetryId);const payment={id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',amount:body.amount,receivedOn:body.receivedOn,note:body.note};financePayments.push(payment);homeInvoices[0].paid+=body.amount;financeWrites++;return send(payment,201);}
     }
     if(rosterMode&&path==='teacher/students'&&request.method()==='POST'){
       assert.equal(body.studentName,'Новый синтетический ученик');assert.equal(body.programId,programId);assert.ok(body.requestId);assert.equal(body.profile.grade,'11');assert.equal(body.profile.targetScore,'90+');assert.equal(body.profile.initialScore,'45');assert.equal(body.profile.parentName,'Тестовый родитель');assert.equal(body.profile.notes,'Телефон: 000-TEST\nМессенджер: @synthetic\nИсточник: Тест\nУсловия для настройки обучения: 1500 RUB за 90 мин.\nПробное занятие');assert.equal(body.profile.targetGrade,'5');
@@ -218,6 +226,8 @@ try {
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
   if(rosterMode) {
     await verifyRoster({teacher}); assert.equal(createCount,1,'one create request');
+  } else if(financeMode){
+    await verifyFinanceReference({teacher,invoice:homeInvoices[0],counts:()=>({financeWrites,financeWriteAttempts}),auditRendered});
   } else if(hwMode){
     await verifyHomeworkReference({teacher,student,base,memberId,rosterGroups,assignments,tasks,counts:()=>({hwTaskWrites,hwAssignAttempts,hwAssignWrites,hwGradeWrites}),auditRendered});
   } else if(process.env.TAS_HOME_ONLY==='1') {
@@ -251,6 +261,7 @@ try {
   assert.equal(correctedCount, 1);
   assert.deepEqual(teacherReads.slice(readsBeforeCorrection), ['teacher/lessons']);
   await teacher.locator('[data-view="report"]').click();
+  await teacher.locator('[data-finance-tab="pupil"]').click();
   await teacher.locator('#content').getByText('Corrected lesson').waitFor({ state: 'attached' });
   await teacher.locator('[data-view="homework"]').click();
   await teacher.locator('.hw-aux summary').click();
@@ -393,13 +404,13 @@ try {
     console.log('PASS: five-width UX matrix '+label);
   };
   const nav=async view=>teacher.locator('[data-view="'+view+'"]').click();
-  await check('report','#reportStudent');
+  await check('report','.reference-finance');
   await check('students','#studentRows',()=>nav('students'));
   await check('new-student','#studentForm',async()=>{await teacher.locator('[data-new-student]').click();});
   await teacher.keyboard.press('Escape');
   await check('classes','.classes-layout',()=>nav('overview'));
   await check('homework-review','[data-homework-queue]',async()=>{await nav('homework');await teacher.locator('[data-homework-panel="queue"]').click();});
-  await check('homework-create','#nativeAssignForm',async()=>{if(!await teacher.locator('.hw-aux').evaluate(x=>x.open))await teacher.locator('.hw-aux summary').click();await teacher.locator('[data-homework-panel="create"]').click();});
+  await check('homework-create','#nativeAssignForm',async()=>{if(!await teacher.locator('details.hw-aux').evaluate(x=>x.open))await teacher.locator('.hw-aux summary').click();await teacher.locator('[data-homework-panel="create"]').click();});
   await check('homework-catalog','#catalogForm',()=>teacher.locator('.homework-tabs [data-homework-panel="catalog"]').click());
   await check('invoices','#invoiceRows',()=>nav('invoices'));
   await check('new-invoice','#invoiceForm',()=>teacher.locator('[data-new-invoice]').click());

@@ -297,6 +297,7 @@
   <link rel="stylesheet" href="./teacher-students.css">
   <link rel="stylesheet" href="./teacher-calendar.css">
   <link rel="stylesheet" href="./teacher-homework.css">
+  <link rel="stylesheet" href="./teacher-finance.css">
 </head>
 <body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
@@ -452,6 +453,7 @@
     import { renderLessonTopics, lessonBelongsToClass, lessonTopicChange } from './lesson-topics-ui.mjs';
     import { renderLessonMaterials } from './lesson-materials-ui.mjs';
     import { boardApiPath, createLessonBoard } from './lesson-board-ui.mjs';
+    import { newFinanceState, renderFinance, shiftFinanceDate } from './teacher-finance.mjs';
     import { classBoardEntries, renderBoardCards } from './board-catalog-ui.mjs';
     (async () => {
       'use strict';
@@ -467,7 +469,7 @@
         entry.disabled = false;
         entry.removeAttribute('title');
       }
-      state.library = newLibraryState();
+      state.library = newLibraryState();state.finance=newFinanceState();
       const $ = id => document.getElementById(id);
       const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       const date = value => value ? new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '—';
@@ -481,7 +483,7 @@
       const invoicePaymentsKey = id => 'invoicePayments:' + id;
       const moscowToday = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Moscow',
         year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
-      const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Отчёт ученика', 'Последние восемь занятий и результаты за этот период'] };
+      const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Аналитика и финансы', 'Занятия, поступления и отчёты учеников'] };
       const needs = teacherNeeds;
       const list = (items, empty, item) => items.length ? `<div class="list">${items.map(item).join('')}</div>` : `<div class="empty">${safe(empty)}</div>`;
       const studentName = id => state.data.students?.find(x => x.membershipId === id)?.studentName || 'Ученик';
@@ -513,10 +515,10 @@
         $('classRepresentativesDialog').close();
         Object.assign(boardFilters, { search:'', classId:'' });
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
-        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
+        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
         state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = new Date().toISOString().slice(0,7); state.classStatsExpanded = ''; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.periodPreview=null;
-        document.body.classList.remove('calendar-plan-open','roster-drawer-open','hw-drawer-open');
+        document.body.classList.remove('calendar-plan-open','roster-drawer-open','hw-drawer-open','finance-dialog-open');
         $('app').classList.remove('home-rail-collapsed');
         $('collapseRail').setAttribute('aria-expanded','true'); $('collapseRail').setAttribute('aria-label','Свернуть меню'); $('collapseRail').textContent='«';
         $('content').replaceChildren();
@@ -591,6 +593,7 @@
         render();
         const results = await Promise.allSettled(loading);
         if (!state.token || loadId !== state.viewLoadId) return;
+        if(view==='report'&&Array.isArray(state.data.invoices)&&state.finance.tab!=='pupil'){await loadFinancePayments(force);if(!state.token||loadId!==state.viewLoadId)return;}
         $('refresh').disabled = false;
         const failed = results.find(result => result.status === 'rejected');
         if (failed) showNotice(failed.reason.message, true);
@@ -603,6 +606,7 @@
           body => api('teacher/' + path, { method: 'POST', body }));
       }
       function setView(view) {
+        if(state.view==='report'&&view!=='report'&&state.finance.dialog){state.finance.dialog='';uiMotion.cancel($('financeDialog'));}
         if(state.view==='homework'&&view!=='homework'&&state.hwDraft&&!closeHomeworkDrawer())return Promise.resolve();
         if(state.view==='homework'&&view!=='homework'&&document.querySelector('.reference-homework form[data-dirty="1"]')&&!confirm('Отменить несохранённое задание?'))return Promise.resolve();
         if(state.view==='students'&&view!=='students'&&(state.newStudentOpen||state.inviteCode)&&!closeNewStudent()) return Promise.resolve();
@@ -2318,7 +2322,14 @@
           <div class="card stack"><div class="section-head"><h2>Результаты пробников</h2><span class="muted small">${mocks.length}</span></div>${list(mocks.slice(0, 80), 'Результатов пробников нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.variantName)}</strong><small>${safe(x.mockDate)} · первичные ${safe(x.primaryScore)}/${safe(x.maxPrimaryScore)}</small></div><span class="pill">${safe(x.scorePercent)}%</span></div>`)}</div>
           <div class="card stack"><div class="section-head"><h2>Сессии пробников из истории</h2><span class="muted small">${sessions.length}</span></div>${list(sessions.slice(0, 80), 'Сессий пробников нет.', x => `<div class="item"><div><strong>${safe(studentName(x.membershipId))} · ${safe(x.mockId)}</strong><small>${safe(date(x.startedAt))} · ${safe(x.status)}${x.submittedAt ? ' · сдан ' + safe(date(x.submittedAt)) : ''}</small></div><span class="pill ${x.scorePercent == null ? 'warn' : ''}">${x.scorePercent == null ? 'Без оценки' : safe(x.scorePercent) + '%'}</span></div>`)}</div></div>`;
       }
-      function report() {
+      async function loadFinancePayments(force=false){
+        const generation=state.generation,loadId=state.viewLoadId;const keys=(state.data.invoices||[]).filter(x=>Number(x.paid)>0).map(x=>invoicePaymentsKey(x.id));state.financeLoading=keys.length>0;state.financeError=false;if(state.view==='report')render();
+        let error=false;for(let i=0;i<keys.length;i+=6){if(state.generation!==generation||state.viewLoadId!==loadId)return;const results=await Promise.allSettled(keys.slice(i,i+6).map(key=>loadKey(key,force)));if(results.some(x=>x.status==='rejected'))error=true;}
+        if(state.generation!==generation||state.viewLoadId!==loadId)return;state.financeLoading=false;state.financeError=error;if(state.view==='report')render();
+      }
+      function report(){return renderFinance(state.data,state.finance,{loading:state.financeLoading,error:state.financeError,pupil:state.finance.tab==='pupil'?pupilReport():''});}
+      function closeFinanceDialog(){const selector=state.finance.returnTo||'[data-finance-graphs]';uiMotion.cancel($('financeDialog'));state.finance.dialog='';render();focusCabinetReturn(selector);}
+      function pupilReport() {
         const students = state.data.students || [];
         if (!students.length) return '<div class="empty">Добавьте ученика, чтобы посмотреть отчёт.</div>';
         const membershipId = students.some(x => x.membershipId === state.reportStudent)
@@ -2380,6 +2391,8 @@
             name:input.name,type:input.type,value:input.value,checked:input.checked
           }))
         }));
+        const financeDateFocus=document.activeElement?.closest('#financeHistoryForm')?document.activeElement.name:'';
+        const oldFinance=$('financeDialog');const financeFocus=oldFinance?dialogFields(oldFinance).indexOf(document.activeElement):-1;const financeHistory=document.getElementById('financeHistoryForm');if(financeHistory&&state.view==='report'){state.finance.from=financeHistory.elements.from.value;state.finance.to=financeHistory.elements.to.value;}if(oldFinance)uiMotion.cancel(oldFinance);
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
         const oldWeekScroll=document.querySelector('.calendar-week-scroll');const calendarScroll=oldWeekScroll?{top:oldWeekScroll.scrollTop,left:oldWeekScroll.scrollLeft}:null;
         const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
@@ -2393,11 +2406,12 @@
         const choosing = state.view==='overview' && state.learningModal;
         const creatingStudent=state.view==='students'&&!state.studentCard&&Boolean(state.newStudentOpen||state.inviteCode);
         const homeworkOpen=state.view==='homework'&&Boolean(state.hwDraft);
+        const financeOpen=state.view==='report'&&Boolean(state.finance.dialog);document.body.classList.toggle('finance-dialog-open',financeOpen);
         document.body.classList.toggle('hw-drawer-open',homeworkOpen);
         document.body.classList.toggle('roster-drawer-open',creatingStudent);
         document.body.classList.toggle('calendar-plan-open', planning);
         for (const node of document.querySelectorAll('#app > aside, #app > .skip-content, #teacherMain > .top'))
-          node.inert = planning || choosing || creatingStudent || homeworkOpen;
+          node.inert = planning || choosing || creatingStudent || homeworkOpen || financeOpen;
         if (state.view !== 'overview') {
           const missing = needs[state.view].filter(key => !Object.hasOwn(state.data, key));
           if (missing.length) {
@@ -2427,6 +2441,8 @@
         }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
         if(homeworkOpen){const node=$('hwDrawer');if(node){node.dataset.step=state.hwDraft.step;for(const form of node.querySelectorAll('[data-native-grade]')){const values=state.hwDraft.grades?.[form.dataset.nativeGrade];if(values)for(const [k,v] of Object.entries(values))if(form.elements[k])form.elements[k].value=v;}const same=hwStep===state.hwDraft.step;node.querySelector('.hw-drawer-scroll').scrollTop=same?hwScroll:0;const controls=dialogFields(node);const preferred=(same&&hwFocus>=0?controls[hwFocus]:null)||node.querySelector('#hwRecipientSearch,[data-hw-field="title"], [data-hw-close]:not(:disabled)')||controls[0];preferred?.focus({preventScroll:true});if(!oldHw)uiMotion.enter(node,'drawer');}}
+        if(financeDateFocus&&!financeOpen&&state.view==='report')$('financeHistoryForm')?.elements[financeDateFocus]?.focus({preventScroll:true});
+        if(financeOpen){const node=$('financeDialog');if(node){const controls=dialogFields(node);(controls[financeFocus]||controls[0])?.focus({preventScroll:true});if(!oldFinance)uiMotion.enter(node,'drawer');}}
         if (state.view === 'students') studentRows();
         if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
         if (choosing) document.querySelector('#content > .classes-layout')?.setAttribute('inert', '');
@@ -2450,6 +2466,7 @@
       function setBusy(form, value) { form.querySelector('button[type="submit"]').disabled = value; }
       async function enterSession(session, restoring = false) {
         clearWorkspaceChoice();
+        state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;
         const workspace = session.workspace;
         invalidate();
         state.token = session.accessToken; state.expiresAt = session.expiresAt; state.workspace = workspace;
@@ -3017,6 +3034,13 @@
         if (classBoard) { lessonBoard.openClass(classBoard.dataset.openClassBoard, classBoard.dataset.classKind, state.view === 'boards' ? 'Назад к доскам' : 'Назад к классу'); return; }
 
         if (event.target.closest('[data-retry-section]')) { await refresh(true); return; }
+        const financeTab=event.target.closest('[data-finance-tab]');if(financeTab){state.finance.tab=financeTab.dataset.financeTab;render();focusCabinetReturn('[data-finance-tab="'+state.finance.tab+'"]');if(state.finance.tab!=='pupil'&&!state.financeLoading&&(state.data.invoices||[]).some(x=>Number(x.paid)>0&&!Array.isArray(state.data[invoicePaymentsKey(x.id)])))await loadFinancePayments();return;}
+        const financePeriod=event.target.closest('[data-finance-period]');if(financePeriod){state.finance.period=financePeriod.dataset.financePeriod;render();focusCabinetReturn('[data-finance-period="'+state.finance.period+'"]');return;}
+        const financeShift=event.target.closest('[data-finance-shift],[data-finance-week],[data-finance-year]');if(financeShift){const s=state.finance;if(financeShift.dataset.financeShift){s.date=shiftFinanceDate(s.date,s.period,Number(financeShift.dataset.financeShift));}else if(financeShift.dataset.financeWeek){s.weekDate=shiftFinanceDate(s.weekDate,'week',Number(financeShift.dataset.financeWeek));}else{s.chartYear=String(Math.max(1900,Math.min(2200,Number(s.chartYear)+Number(financeShift.dataset.financeYear))));}const attr=[...financeShift.attributes].find(a=>a.name.startsWith('data-finance-'));render();focusCabinetReturn('['+attr.name+'="'+attr.value+'"]');return;}
+        if(event.target.closest('[data-finance-retry]')){await loadFinancePayments(true);return;}
+        if(event.target.closest('[data-finance-graphs],[data-finance-add-income]')){const income=Boolean(event.target.closest('[data-finance-add-income]'));state.finance.dialog=income?'income':'graphs';state.finance.returnTo=income?'[data-finance-add-income]':'[data-finance-graphs]';render();return;}
+        if(event.target.id==='financeBackdrop'||event.target.closest('[data-finance-close]')){closeFinanceDialog();return;}
+        const finPay=event.target.closest('[data-finance-pay],[data-finance-new-invoice]');if(finPay){state.finance.dialog='';ledger={...blankLedger(),selected:finPay.dataset.financePay||'',creating:finPay.hasAttribute('data-finance-new-invoice')};await setView('invoices');if(ledger.selected)$('invoicePaymentForm')?.querySelector('input')?.focus();else $('invoiceForm')?.querySelector('select')?.focus();return;}
         const profileSection = event.target.closest('[data-profile-section]');
         if (profileSection) {
           for (const button of $('content').querySelectorAll('[data-profile-section]')) button.setAttribute('aria-pressed',String(button===profileSection));
@@ -3733,7 +3757,7 @@
           render(); return;
         }
         const studentReport = event.target.closest('[data-report]');
-        if (studentReport) { state.reportStudent = studentReport.dataset.report; setView('report'); return; }
+        if (studentReport) { state.reportStudent = studentReport.dataset.report;state.finance.tab='pupil'; setView('report'); return; }
         const edit = event.target.closest('[data-edit-sub]');
         if (edit) { const form = $('subscriptionForm'); form.elements.membershipId.value = edit.dataset.editSub; form.elements.membershipId.dispatchEvent(new Event('change', {bubbles:true})); form.dataset.dirty = '1'; form.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         const archive = event.target.closest('[data-archive]');
@@ -3746,6 +3770,7 @@
         }
       });
       document.addEventListener('keydown', event => {
+        const fin=$('financeDialog');if(fin){if(event.key==='Escape'){event.preventDefault();closeFinanceDialog();}else if(event.key==='Tab'){const fields=dialogFields(fin),first=fields[0],last=fields.at(-1);if(!fin.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}return;}
         const hw=$('hwDrawer');if(hw){if(event.key==='Escape'){event.preventDefault();closeHomeworkDrawer();}else if(event.key==='Tab'){const fields=dialogFields(hw),first=fields[0],last=fields.at(-1);if(!hw.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}return;}
         const studentDialog=$('newStudentDialog');
         if(studentDialog&&!$('newStudentPanel').hidden){
@@ -3836,6 +3861,7 @@
       }
       $('content').addEventListener('submit', async event => {
         event.preventDefault(); const form = event.target;
+        if(form.id==='financeHistoryForm'){const from=formValue(form,'from'),to=formValue(form,'to');state.finance.from=from;state.finance.to=to;if(!from||!to||from>to){state.finance.error='Дата окончания должна быть не раньше начала.';}else{state.finance.historyFrom=from;state.finance.historyTo=to;state.finance.error='';}render();$('financeHistoryForm')?.querySelector('button')?.focus();return;}
         if(form.id==='hwComposeForm'){await sendHomeworkDraft();return;}
         if(form.id==='recordingForm') {
           if(!canLeaveLibraryDraft(form)) return;

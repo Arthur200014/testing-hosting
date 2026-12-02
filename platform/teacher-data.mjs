@@ -54,7 +54,7 @@ export const teacherNeeds = {
   library: ['recordings','libraryFolders','programs','students','classes','groups','lessons','nativeTasks','materials','classMaterialLinks','lessonMaterialLinks','classTopics','topicMaterialLinks','topicTaskLinks'],
   subscriptions: ['students', 'subscriptions'],
   results: ['students', 'tests', 'liveTests', 'mocks', 'mockSessions'],
-  report: ['students', 'lessons', 'assignments', 'nativeAssignments', 'tests', 'liveTests', 'mocks']
+  report: ['students', 'lessons', 'groups', 'invoices', 'assignments', 'nativeAssignments', 'tests', 'liveTests', 'mocks']
 };
 
 export const teacherMutationKeys = {

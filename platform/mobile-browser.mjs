@@ -80,7 +80,7 @@ export async function verifyMobile({teacher,student,browser,base}) {
     await noOverflow(teacher,'library');
     await nav('invoices','#invoiceRows');
     await noOverflow(teacher,'invoices');
-    await nav('report','#reportStudent');
+    await nav('report','.reference-finance');
     await noOverflow(teacher,'report');
     await teacher.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
     const last=await teacher.locator('#content').boundingBox(), bottom=await bar.boundingBox();
