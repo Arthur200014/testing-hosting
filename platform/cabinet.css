@@ -222,7 +222,6 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
 
 .teacher-cabinet #content {
   min-width: 0;
-  container-type: inline-size;
 }
 .teacher-cabinet #content :is(.grid, .stack, .list, .card, .item, .row, .form-row, .section-head, label),
 .teacher-cabinet #content :is(.grid, .stack, .list, .item, .row, .form-row, .section-head) > * {
@@ -235,11 +234,25 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
 .teacher-cabinet #content .item > div:first-child { flex: 1 1 180px; }
 .teacher-cabinet #content .item { flex-wrap: wrap; }
 .teacher-cabinet #content .row > label { max-width: 100%; }
-@container (max-width: 650px) {
-  .teacher-cabinet #content :is(.grid.two, .grid.three, .grid.four, .form-row, .form-row.three, .library-layout, .student-card-layout) {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.teacher-cabinet #content .grid.two {
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 300px), calc((100% - 16px) / 2)), 1fr));
+}
+.teacher-cabinet #content .grid.four {
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 170px), calc((100% - 48px) / 4)), 1fr));
+}
+.teacher-cabinet #content .form-row {
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 175px), calc((100% - 13px) / 2)), 1fr));
+}
+.teacher-cabinet #content .form-row.one { grid-template-columns: minmax(0, 1fr); }
+.teacher-cabinet #content .form-row.three {
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 150px), calc((100% - 26px) / 3)), 1fr));
+}
+@media (max-width: 950px) {
   .teacher-cabinet #content .item > .row { flex: 1 1 100%; }
+}
+@media (max-width: 760px) {
+  .teacher-cabinet #content .grid.four,
+  .teacher-cabinet #content :is(.grid.three, .form-row, .form-row.three) { grid-template-columns: minmax(0, 1fr); }
 }
 .teacher-cabinet .homework-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .teacher-cabinet .homework-tabs button[aria-pressed="true"] { background: var(--selected); color: var(--accent); border-color: var(--accent); }
