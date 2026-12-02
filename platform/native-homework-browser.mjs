@@ -6,6 +6,7 @@ import { verifyTeacherHome } from './teacher-home-browser.mjs';
 import { verifyRoster } from './teacher-students-browser.mjs';
 import { verifyHomeworkReference } from './teacher-homework-browser.mjs';
 import { verifyFinanceReference } from './teacher-finance-browser.mjs';
+import { verifyUnifiedNavigation } from './teacher-navigation-browser.mjs';
 import { calendarDay } from './teacher-calendar.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -36,13 +37,15 @@ const programs = [{ id: programId, displayName: 'Synthetic language', isActive: 
 const students = [{ membershipId: memberId, studentId, studentName: 'Test Student',
   programId, programName: 'Synthetic language', grade: '10', parentName: 'Synthetic parent',
   notes: 'Before edit' }];
-const rosterMode=process.env.TAS_STUDENTS_ONLY==='1',hwMode=process.env.TAS_HOMEWORK_ONLY==='1',financeMode=process.env.TAS_FINANCE_ONLY==='1';
+const rosterMode=process.env.TAS_STUDENTS_ONLY==='1',hwMode=process.env.TAS_HOMEWORK_ONLY==='1',financeMode=process.env.TAS_FINANCE_ONLY==='1',navMode=process.env.TAS_NAVIGATION_ONLY==='1';
 const rosterMember='55555555-5555-4555-8555-555555555555';
-if(rosterMode||hwMode||financeMode){students[0].studentName='Тест TAS — Борис';students[0].programName='Профильная математика';students.push({...students[0],membershipId:rosterMember,studentId:'77777777-7777-4777-8777-777777777777',studentName:'Тест TAS — Анна'});}
-const rosterGroups=(rosterMode||hwMode||financeMode)?[{id:'99999999-9999-4999-8999-999999999999',kind:'group',title:'Тест TAS — Алгебра',isArchived:false,capacity:4,members:students.map(s=>({...s,isApproved:true})),revision:1},{id:'88888888-8888-4888-8888-888888888888',kind:'group',title:'Архивная группа',isArchived:true,capacity:4,members:[],revision:1}]:[];
+if(rosterMode||hwMode||financeMode||navMode){students[0].studentName='Тест TAS — Борис';students[0].programName='Профильная математика';students.push({...students[0],membershipId:rosterMember,studentId:'77777777-7777-4777-8777-777777777777',studentName:'Тест TAS — Анна'});}
+const rosterGroups=(rosterMode||hwMode||financeMode||navMode)?[{id:'99999999-9999-4999-8999-999999999999',kind:'group',title:'Тест TAS — Алгебра',isArchived:false,capacity:4,members:students.map(s=>({...s,isApproved:true})),revision:1},{id:'88888888-8888-4888-8888-888888888888',kind:'group',title:'Архивная группа',isArchived:true,capacity:4,members:[],revision:1}]:[];
 let createCount=0,hwTaskWrites=0,hwAssignAttempts=0,hwAssignWrites=0,hwRetryId='',hwGradeWrites=0,hwFailRead=hwMode;
-let editCount = 0;
+let editCount = 0,navReadFail=navMode,navFolderWrites=0;
+const navFolders=[],navClassId='12121212-1212-4212-8212-121212121212';
 const tasks = [], assignments = [];
+if(navMode)tasks.push({id:'13131313-1313-4313-8313-131313131313',programId,title:'Логарифмические неравенства',prompt:'Решите пять примеров',createdAt:new Date().toISOString()});
 const lessons = [{
   id: '44444444-4444-4444-8444-444444444444',
   lessonAt: new Date(Date.now() - 86400000).toISOString(),
@@ -65,7 +68,7 @@ const setTextArea = (locator, value) => locator.evaluate((input, next) => {
 const browser = await chromium.launch({ headless: true, ...(process.env.TAS_IMPECCABLE?{args:['--remote-debugging-port=9222','--remote-debugging-address=127.0.0.1']}: {}) });
 
 async function mockApi(page) {
-  await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**', async route => {
+  await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/api/v1/', '');
     const headers = { 'access-control-allow-origin': '*',
@@ -75,6 +78,9 @@ async function mockApi(page) {
     const body = request.postDataJSON?.() ?? {};
     const send = (value, status = 200) => route.fulfill({ status,
       contentType: 'application/json', headers, body: JSON.stringify(value) });
+    if(navMode&&path==='teacher-sessions/current')return send(null,401);
+    if(navMode&&path==='teacher/library-folders'&&request.method()==='POST'){assert.equal(body.title,'Тестовая папка');navFolderWrites++;navFolders.push({id:'14141414-1414-4414-8414-141414141414',title:body.title,revision:1});return send(navFolders[0],201);}
+    if(navMode&&path==='teacher/tests/history'&&request.method()==='GET'&&navReadFail){navReadFail=false;return send({title:'Synthetic results read failure'},503);}
     if (path === 'teacher-sessions' && request.method() === 'POST')
       return send({ accessToken: 'teacher-test-token', workspace: 'synthetic', expiresAt: new Date(Date.now() + 300000).toISOString() });
     if (path === 'student-sessions' && request.method() === 'POST') {
@@ -176,7 +182,7 @@ async function mockApi(page) {
     if (request.method() === 'GET') {
       if (path.startsWith('teacher/')) teacherReads.push(path);
       const reads = {
-        'teacher/classes': [],
+        'teacher/classes': navMode?[{id:navClassId,title:'ЕГЭ · Индивидуальное обучение',studentMembershipId:memberId,studentName:students[0].studentName,programId,programName:students[0].programName,isArchived:false,revision:1,coverStyle:'lavender'}]:[],
         'teacher/groups': rosterGroups,
         'teacher/schedule-rules': [],
         'teacher/students': students,
@@ -191,7 +197,7 @@ async function mockApi(page) {
         'teacher/profile': {workspace:'synthetic',role:'owner',displayName:'Тестовый преподаватель',email:'teacher@example.invalid'},
         'teacher/tuition-invoices': homeInvoices,
         'teacher/recordings': [],
-        'teacher/library-folders': [],
+        'teacher/library-folders': navFolders,
         'teacher/materials': [],
         'teacher/class-materials': [],
         'teacher/lesson-materials': [],
@@ -200,9 +206,9 @@ async function mockApi(page) {
         'teacher/topic-tasks': [],
         'teacher/mocks/sessions': [],
         'teacher/profile/settings': {lessonReminders:false,overdueInvoiceReminders:false,paymentRecipient:null,paymentBank:null,paymentUrl:null},
-        'teacher/tests/history': [],
-        'teacher/tests/attempts': [],
-        'teacher/mocks/results': [],
+        'teacher/tests/history': navMode?[{membershipId:memberId,testId:'synthetic-log',topicName:'Логарифмы',taskNumber:15,testDate:calendarDay(),scorePercent:85}]:[],
+        'teacher/tests/attempts': navMode?[{membershipId:memberId,testId:'synthetic-live',topic:'Тригонометрия',taskNumber:13,completedAt:new Date().toISOString(),correct:8,total:10,percent:80}]:[],
+        'teacher/mocks/results': navMode?[{membershipId:memberId,mockId:'synthetic-mock',variantName:'Пробник №1',mockDate:calendarDay(),primaryScore:22,maxPrimaryScore:32,scorePercent:69}]:[],
         'files': [],
         'recordings': [],
         'homework/native/assignments': assignments
@@ -214,17 +220,18 @@ async function mockApi(page) {
 }
 
 try {
-  const teacher = await browser.newPage({ viewport: { width: 1348, height: 926 }, deviceScaleFactor: 1, ...(process.env.TAS_MOBILE_ONLY==='1'?{hasTouch:true}: {}) });
+  const teacher = await browser.newPage({ viewport: { width: 1348, height: 926 }, deviceScaleFactor: 1, ...(process.env.TAS_MOBILE_ONLY==='1'||navMode?{hasTouch:true}: {}) });
   const student = await browser.newPage({ viewport: { width: 1348, height: 926 }, deviceScaleFactor: 1, ...(process.env.TAS_MOBILE_ONLY==='1'?{hasTouch:true}: {}) });
   await mockApi(teacher);
   await mockApi(student);
+  if(navMode){await teacher.addInitScript(origin=>{window.__TAS_ISOLATED_BOARD_RELAY=origin;},base);await teacher.route(base+'/platform/teacher.html',async route=>{const r=await route.fetch();const html=(await r.text()).replace("const API = 'https://arthur200014-testing-hosting-8c4e.twc1.net';","const API = location.origin;");await route.fulfill({response:r,body:html});});}
   await teacher.goto(base + '/platform/teacher.html');
   await teacher.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
   await teacher.locator('#loginForm [name="password"]').fill('synthetic-password');
   await teacher.locator('#loginForm button[type="submit"]').click();
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
-  if(rosterMode) {
+  if(navMode){await verifyUnifiedNavigation({teacher,auditRendered,folderWrites:()=>navFolderWrites});} else if(rosterMode) {
     await verifyRoster({teacher}); assert.equal(createCount,1,'one create request');
   } else if(financeMode){
     await verifyFinanceReference({teacher,invoice:homeInvoices[0],counts:()=>({financeWrites,financeWriteAttempts}),auditRendered});

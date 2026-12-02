@@ -29,8 +29,9 @@ jobs:
                   calendar_ok=not pathlib.Path('platform/teacher-calendar.css').exists() or (read('teacher-calendar.css')==pathlib.Path('platform/teacher-calendar.css').read_bytes() and b'data-calendar-mini-day' in html and b'data-calendar-slot' in html)
                   homework_ok=not pathlib.Path('platform/teacher-homework.css').exists() or (read('teacher-homework.css')==pathlib.Path('platform/teacher-homework.css').read_bytes() and b'data-hw-add' in html and b'./teacher-homework.mjs' in html)
                   finance_ok=not pathlib.Path('platform/teacher-finance.css').exists() or (read('teacher-finance.css')==pathlib.Path('platform/teacher-finance.css').read_bytes() and read('teacher-finance.mjs')==pathlib.Path('platform/teacher-finance.mjs').read_bytes() and b'./teacher-finance.mjs' in html)
-                  matches=finance_ok and homework_ok and calendar_ok and live==css and b'data-view="home"' in html and b"const desktopHome=matchMedia('(min-width:761px)').matches;" in html
-                  print('Live navigation', attempt+1, 'CSS byte match:',live==css,'shared desktop rail:',matches,'calendar update:',calendar_ok,'homework update:',homework_ok,'finance update:',finance_ok,flush=True)
+                  nav_ok=html.index(b'data-view="overview"')<html.index(b'data-view="lessons"') and html.index(b'data-view="library"')<html.index(b'data-view="report"') and b'data-nav-primary' in html and 'Разделы TAS'.encode('utf-8') not in html
+                  matches=nav_ok and finance_ok and homework_ok and calendar_ok and live==css and b'data-view="home"' in html and b"const desktopHome=matchMedia('(min-width:761px)').matches;" in html
+                  print('Live navigation', attempt+1, 'CSS byte match:',live==css,'shared desktop rail:',matches,'calendar update:',calendar_ok,'homework update:',homework_ok,'finance update:',finance_ok,'unified order:',nav_ok,flush=True)
                   if matches:
                       print('PASS: new shared navigation is published on Timeweb',flush=True)
                       break
