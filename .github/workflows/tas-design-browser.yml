@@ -9,6 +9,8 @@ on:
       - 'platform/landing.mjs'
       - 'platform/index.html'
       - 'platform/teacher.html'
+      - 'platform/tas-workspace.css'
+      - 'platform/teacher-result-journal.mjs'
       - 'platform/teacher-home.*'
       - 'platform/teacher-calendar.*'
       - 'platform/teacher-students.*'

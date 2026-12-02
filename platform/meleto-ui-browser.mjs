@@ -275,17 +275,18 @@ try {
     const title = [student.studentName, student.grade, student.targetScore].join(' · ');
     const card = page.locator('.class-card').filter({hasText:title});
     assert.equal(await card.getByRole('button',{name:'Открыть: '+title,exact:true}).count(),1);
-    assert.equal(await card.getByRole('button',{name:new RegExp('^(Запланировать|Изменить план): '+student.studentName)}).count(),1);
+    assert.equal(await card.getByRole('button',{name:'Запланировать занятие: '+title,exact:true}).count(),1);
   }
   await page.evaluate(() => document.fonts.ready);
   const classesArea = await page.locator('.classes-main').boundingBox();
   const todayArea = await page.locator('.today-panel').boundingBox();
-  assert.ok(classesArea.width > 650 && classesArea.width < 740, 'classes column should match Meleto ~700px');
-  assert.ok(todayArea.x > 955 && todayArea.x < 1020, 'today column should start near reference x=980');
+  assert.ok(classesArea.width > todayArea.width*1.8 && classesArea.width < todayArea.width*2.4, 'TAS workspace prioritizes classes over the secondary agenda (2.1:1)');
+  assert.ok(todayArea.x >= classesArea.x+classesArea.width+12, 'agenda remains separate from class cards');
+  assert.ok((await page.locator('#classSearch').boundingBox()).width>=180,'search is visible without an extra click');
   await page.screenshot({ path: output + '/01_classes.png' });
 
   await setClassSearch('нет такого класса');
-  await page.getByText('По запросу ничего не найдено.').waitFor();
+  await page.getByRole('heading',{name:'Классы не найдены'}).waitFor();
   await setClassSearch('Алексей');
   assert.equal(await page.locator('[data-open-class]').count(), 1);
   await setClassSearch('');
