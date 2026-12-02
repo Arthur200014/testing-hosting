@@ -94,3 +94,7 @@ body.roster-drawer-open #notice:not([hidden]) {position:fixed;right:12px;bottom:
 .roster-drawer-scroll :is(input,textarea,select):focus-visible{outline:2px solid #7957d5;outline-offset:2px}
 .roster-meter span{min-width:0;overflow-wrap:normal}
 @media(max-width:380px){.roster-drawer-footer{gap:8px;padding-inline:12px}.roster-drawer-footer .roster-solid{min-width:0;flex:1}.roster-drawer-footer .roster-outline{min-width:0}.roster-drawer-scroll{padding-right:16px}.roster-form-pair{gap:8px}.teacher-cabinet .roster-meter{font-size:14px}}
+
+/* Legacy .item layout must not stretch roster person to 180px in a column. */
+.teacher-cabinet #content .roster-student.item > .roster-person{flex:0 0 auto;min-height:calc(48 * var(--ru))}
+.teacher-cabinet #content .roster-student.item{flex-wrap:nowrap}
