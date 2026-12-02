@@ -530,6 +530,7 @@ try {
   await studentPage.locator('#loginForm [name="workspace"]').fill('synthetic');
   await studentPage.locator('#loginForm [name="code"]').fill('synthetic-login-code');
   await studentPage.locator('#loginForm [type="submit"]').click();
+  await studentPage.locator('details:has(#classInvitationForm) > summary').click();
   await studentPage.locator('#classInvitationForm').waitFor();
   await studentPage.locator('#classInvitationForm [name="code"]').fill(syntheticInviteCode);
   await studentPage.locator('#classInvitationForm [type="submit"]').click();
@@ -614,6 +615,7 @@ try {
   assert.equal(await page.locator('[data-invite-code]').count(),0,'group invite secret must not leak on refresh');
   assert.equal(unexpectedWrites,0);
 
+  await studentPage.locator('details:has(#groupInvitationForm) > summary').click();
   await studentPage.locator('#groupInvitationForm [name="code"]').fill(groupInviteCode);
   await studentPage.locator('#groupInvitationForm button[type="submit"]').click();
   await studentPage.getByText('Заявка на вступление отправлена преподавателю на подтверждение.').waitFor();
