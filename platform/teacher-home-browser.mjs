@@ -13,14 +13,14 @@ export async function verifyTeacherHome({teacher}) {
  await teacher.locator('.home-illustration').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
  const measure=async selector=>teacher.locator(selector).first().boundingBox();
  const card=await measure('.home-journey-card'), rail=await measure('#app > aside'), agenda=await measure('.home-agenda');
- const geometry={card,rail,agenda,header:await measure('.home-page-title'),secondCard:await measure('[data-home-card="lessons"]'),thirdCard:await measure('[data-home-card="pay"]'),inner:await measure('.home-journey'),body:await teacher.evaluate(()=>({w:innerWidth,scroll:document.documentElement.scrollWidth,font:getComputedStyle(document.querySelector('.reference-home')).fontFamily}))};
+ const geometry={card,rail,agenda,lessonButton:await measure('[data-home-card="lessons"] .home-button'),chat:await measure('.home-chat-shortcut'),header:await measure('.home-page-title'),secondCard:await measure('[data-home-card="lessons"]'),thirdCard:await measure('[data-home-card="pay"]'),inner:await measure('.home-journey'),body:await teacher.evaluate(()=>({w:innerWidth,scroll:document.documentElement.scrollWidth,font:getComputedStyle(document.querySelector('.reference-home')).fontFamily}))};
  console.log('REFERENCE GEOMETRY',JSON.stringify(geometry));
  if(out)await writeFile(out+'/home-geometry.json',JSON.stringify(geometry,null,2));
  await shot('home-1712-top');await shot('home-1712-full',true);
  await teacher.evaluate(()=>window.scrollTo(0,document.querySelector('.home-agenda').getBoundingClientRect().top+window.scrollY-6));
  await shot('home-1712-lower');
  await teacher.evaluate(()=>window.scrollTo(0,0));
- for(const [name,actual,expected,tol] of [['rail width',rail.width,250,3],['rail y',rail.y,40,4],['card x',card.x,280,4],['card y',card.y,147,8],['card width',card.width,446,6],['card height',card.height,477,5],['second card x',geometry.secondCard.x,754,6],['third card x',geometry.thirdCard.x,1228,8],['agenda y',agenda.y,685,10]])assert.ok(Math.abs(actual-expected)<=tol,name+' actual '+actual+' expected '+expected);
+ for(const [name,actual,expected,tol] of [['rail width',rail.width,250,3],['rail y',rail.y,40,4],['card x',card.x,280,4],['card y',card.y,147,8],['card width',card.width,446,6],['card height',card.height,477,5],['second card x',geometry.secondCard.x,754,6],['third card x',geometry.thirdCard.x,1228,8],['agenda y',agenda.y,685,10],['lesson action y',geometry.lessonButton.y,374,6],['chat y',geometry.chat.y,801,8]])assert.ok(Math.abs(actual-expected)<=tol,name+' actual '+actual+' expected '+expected);
  assert.equal(geometry.body.scroll,geometry.body.w);
  assert.equal(await teacher.locator('.home-journey-card').count(),3);
  assert.ok(await teacher.locator('[data-home-card="social"] .home-button').isDisabled());
@@ -28,6 +28,8 @@ export async function verifyTeacherHome({teacher}) {
  assert.match(await teacher.locator('.home-debts').innerText(),/Тест TAS — Анна/);
  assert.match(await teacher.locator('.home-debts').innerText(),/1\s?000/);
  assert.match(await teacher.locator('.home-event-list').first().innerText(),/Тест TAS — Алгебра/);
+ assert.equal(await teacher.locator('#teacherNav #refresh').count(),1);
+ assert.equal(await teacher.locator('#teacherNav #logout').count(),1);
  await teacher.locator('#collapseRail').click();
  assert.ok((await measure('#app > aside')).width<=80);
  await teacher.locator('#collapseRail').click();

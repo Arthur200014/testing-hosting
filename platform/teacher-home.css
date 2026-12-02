@@ -6,8 +6,8 @@
 .reference-home {--u:clamp(.84px,calc(100vw / 1712),1.2px);--home-ink:#222;--home-purple:#8366dc;--home-line:#e8e8e8;--home-panel:#f4f6f7;color:var(--home-ink);font-family:Montserrat,system-ui,sans-serif;font-size:calc(17 * var(--u));line-height:1.35;min-width:0}
 .teacher-cabinet .reference-home :is(h1,h2,h3,p) {margin:0;color:var(--home-ink);letter-spacing:normal}
 .teacher-cabinet #content .reference-home h1 {font-size:calc(20 * var(--u));font-weight:650;line-height:1.35;margin-bottom:calc(23 * var(--u))}
-.teacher-cabinet #content .reference-home h2 {font-size:calc(19 * var(--u));font-weight:650;line-height:1.4}
-.teacher-cabinet #content .reference-home h3 {font-size:calc(18 * var(--u));font-weight:650;line-height:1.35}
+.teacher-cabinet #content .reference-home h2 {font-size:calc(19 * var(--u));font-weight:600;line-height:1.4}
+.teacher-cabinet #content .reference-home h3 {font-size:calc(18 * var(--u));font-weight:600;line-height:1.35}
 .home-journey {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(28 * var(--u))}
 .home-journey-card {position:relative;display:flex;flex-direction:column;min-width:0;min-height:calc(477 * var(--u));padding:calc(23 * var(--u));border:1px solid var(--home-line);border-radius:calc(24 * var(--u));background:#fff;overflow:hidden}
 .home-card-head {display:flex;align-items:center;gap:calc(13 * var(--u));min-height:calc(43 * var(--u));margin-bottom:calc(23 * var(--u));min-width:0}
@@ -24,7 +24,7 @@
 .teacher-cabinet .home-button.home-outline:not(:disabled):hover {background:#f5f5f5}
 .teacher-cabinet .reference-home button:disabled,.teacher-cabinet .home-header-bot:disabled {opacity:1;cursor:not-allowed}
 .home-journey-card h3 {margin-top:calc(3 * var(--u))!important}
-.teacher-cabinet .home-card-description {margin:calc(14 * var(--u)) 0 calc(27 * var(--u));max-width:100%}
+.teacher-cabinet .reference-home .home-card-description {margin:calc(14 * var(--u)) 0 calc(27 * var(--u));max-width:100%}
 .home-illustration {position:absolute;bottom:0;left:50%;transform:translateX(-50%);object-fit:contain;pointer-events:none;max-width:85%;height:auto}
 .home-social-art {width:calc(177 * var(--u))}.home-lesson-art {width:calc(201 * var(--u))}
 .home-pay-actions {margin-top:auto;display:grid;gap:calc(18 * var(--u))}
@@ -43,9 +43,9 @@
 .home-event .home-circle {margin-left:auto}.home-note {border-left:2px solid #c7cafa}.home-empty {border-left:2px solid #b6bbbc}
 .home-agenda-column>.home-button {width:min(100%,calc(318 * var(--u)));margin-top:auto}
 .home-middle {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(28 * var(--u));margin:calc(60 * var(--u)) 0}
-.home-invite {position:relative;overflow:hidden;min-height:calc(259 * var(--u));border-radius:calc(24 * var(--u));padding:calc(36 * var(--u));background:linear-gradient(100deg,#fed1fa 0%,#e5e0fc 40%,#dce8f9 57%,#e4ffaf 100%)}
+.home-invite {position:relative;overflow:hidden;min-height:calc(259 * var(--u));border-radius:calc(24 * var(--u));padding:calc(36 * var(--u));background:linear-gradient(90deg,#ffd2fa 0%,#ffd2fa 12%,#f9d5fc 23%,#edddfe 34%,#e5e3ff 45%,#dbeaff 56%,#dff1e6 67%,#e3f8cc 78%,#e7fdba 85%,#e8feb2 92%,#e8feb2 100%)}
 .teacher-cabinet .home-invite p {margin:calc(14 * var(--u)) 0 calc(16 * var(--u));max-width:80%}
-.home-invite img {position:absolute;right:0;bottom:0;width:calc(125 * var(--u));height:auto;pointer-events:none}
+.home-invite img {position:absolute;right:0;bottom:0;width:calc(125 * var(--u));height:auto;pointer-events:none;mask-image:linear-gradient(to right,transparent 0,black 12%,black);}
 .home-link,.teacher-cabinet .home-link {position:relative;border:0;background:none;color:#7452ca;font:650 calc(17 * var(--u))/1.3 Montserrat,system-ui,sans-serif;padding:0;min-height:36px;text-align:left;cursor:pointer}
 .home-debts {display:flex;flex-direction:column;min-width:0;gap:calc(15 * var(--u))}
 .home-debt-rows {display:grid;gap:calc(12 * var(--u))}
@@ -68,11 +68,11 @@
 @media(min-width:761px){
   body[data-tas-view="home"] .shell {--home-u:clamp(.84px,calc(100vw / 1712),1.2px);grid-template-columns:calc(250 * var(--home-u)) minmax(0,1fr)}
   body[data-tas-view="home"] #teacherMain {padding:0 calc(38 * var(--home-u)) 48px calc(30 * var(--home-u));max-width:none}
-  body[data-tas-view="home"] #teacherMain>.top {position:static;min-height:calc(76 * var(--home-u));margin:0 0 calc(22 * var(--home-u));padding:calc(14 * var(--home-u)) 0;gap:calc(24 * var(--home-u));border:0;align-items:center;justify-content:flex-end}
+  body[data-tas-view="home"] #teacherMain>.top {position:static;min-height:calc(76 * var(--home-u));margin:0 0 calc(22 * var(--home-u));padding:calc(14 * var(--home-u)) calc(20 * var(--home-u)) calc(14 * var(--home-u)) 0;gap:calc(24 * var(--home-u));border:0;align-items:center;justify-content:flex-end}
   body[data-tas-view="home"] .top-heading {order:3;flex:0 0 auto;margin:0}
   body[data-tas-view="home"] .top-heading :is(.eyebrow,.subtitle){display:none}
   body[data-tas-view="home"] #viewTitle {font-size:calc(16 * var(--home-u));font-weight:750;font-style:italic;line-height:1.2;margin:0}
-  body[data-tas-view="home"] #refresh {order:0;padding:4px 8px;min-height:32px;font-size:11px;border:0;background:transparent;color:#626262}
+  body[data-tas-view="home"] #teacherMain>.top #refresh {order:0;padding:4px 8px;min-height:32px;font-size:11px;border:0;background:transparent;color:#626262}
   body[data-tas-view="home"] .home-header-bot {display:flex;align-items:center;gap:8px;order:1;border:0;background:#222;color:white;border-radius:999px;padding:0 calc(20 * var(--home-u));min-height:calc(47 * var(--home-u));font-weight:650;font-size:calc(17 * var(--home-u))}
   .home-header-bot svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6}
   body[data-tas-view="home"] .home-header-heart {display:block;order:2;font-size:calc(35 * var(--home-u));line-height:1;color:#eaa3ce}
@@ -81,7 +81,7 @@
   body[data-tas-view="home"] #openTeacherProfile::after {content:'⌄';font-size:22px;color:#777}
   body[data-tas-view="home"] .teacher-avatar {width:calc(46 * var(--home-u));height:calc(46 * var(--home-u));background:#e6e6e6;color:#fff;font-size:calc(18 * var(--home-u))}
   body[data-tas-view="home"] #app>aside {--home-u:clamp(.84px,calc(100vw / 1712),1.2px);position:sticky;top:calc(40 * var(--home-u));margin-top:calc(40 * var(--home-u));height:calc(100dvh - 40 * var(--home-u));max-height:none;display:flex;flex-direction:column;padding:0;overflow:visible;background:transparent;border:0;gap:0;min-width:0;align-self:start}
-  body[data-tas-view="home"] #app>aside>.brand {display:flex;flex:none;gap:12px;align-items:center;min-height:calc(70 * var(--home-u));padding:calc(13 * var(--home-u)) calc(20 * var(--home-u));background:#f4f4f4;border-radius:0 calc(24 * var(--home-u)) 0 0;color:#202020;font-size:calc(20 * var(--home-u));font-weight:800;font-style:italic;margin:0}
+  body[data-tas-view="home"] #app>aside>.brand {display:flex;flex:none;gap:12px;align-items:center;min-height:calc(69 * var(--home-u));padding:calc(13 * var(--home-u)) calc(20 * var(--home-u));background:#f4f4f4;border-radius:0 calc(24 * var(--home-u)) 0 0;color:#202020;font-size:calc(20 * var(--home-u));font-weight:800;font-style:italic;margin:0}
   body[data-tas-view="home"] .brand-mark {display:grid;place-items:center;width:calc(38 * var(--home-u));height:calc(32 * var(--home-u));border-radius:12px;background:#222;color:#fff;font-size:18px}
   body[data-tas-view="home"] #collapseRail {display:block;margin-left:auto;border:0;background:none;color:#222;font-size:calc(25 * var(--home-u));min-width:32px;padding:0}
   body[data-tas-view="home"] #teacherNav {flex:1;min-height:0;display:flex;flex-direction:column;gap:0;margin:0;padding:0 calc(17 * var(--home-u)) calc(16 * var(--home-u)) 0;background:#f4f4f4;border-radius:0 0 calc(24 * var(--home-u)) 0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#d6d6d6 transparent}
@@ -90,14 +90,14 @@
   body[data-tas-view="home"] #teacherNav>button:not(:disabled):hover {background:#fff}
   body[data-tas-view="home"] #teacherNav .nav-icon {width:calc(22 * var(--home-u));height:calc(22 * var(--home-u));flex:none;color:#161616}
   body[data-tas-view="home"] #teacherNav .nav-icon svg {width:100%;height:100%;stroke:currentColor;fill:none}
-  body[data-tas-view="home"] #teacherNav .home-rail-caption {display:block;flex:none;padding:calc(20 * var(--home-u)) 12px calc(7 * var(--home-u));font-size:calc(12 * var(--home-u));color:#707070}
+  body[data-tas-view="home"] #teacherNav .home-rail-caption {display:block;flex:none;padding:calc(18 * var(--home-u)) 12px calc(6 * var(--home-u));font-size:calc(12 * var(--home-u));color:#707070}
   body[data-tas-view="home"] .home-bot-links {display:flex;gap:12px;flex:none;padding:4px 12px 8px}
   body[data-tas-view="home"] .home-bot-links button {display:grid;place-items:center;width:calc(46 * var(--home-u));height:calc(46 * var(--home-u));padding:0;border:0;border-radius:50%;color:white;background:#2ca6cf;font-size:22px;font-weight:750;opacity:1}
   body[data-tas-view="home"] .home-bot-links button+button {background:#087fff}
   .home-bot-links svg {width:24px;height:24px}
   body[data-tas-view="home"] .home-chat-shortcut {display:block;flex:none;margin-top:calc(24 * var(--home-u));background:#f4f4f4;border-radius:0 calc(24 * var(--home-u)) 0 0}
   body[data-tas-view="home"] .home-chat-shortcut button {display:flex;align-items:center;gap:23px;border:0;background:none;color:#222;min-height:calc(62 * var(--home-u));padding:12px 30px;font:500 calc(14 * var(--home-u))/1.3 Montserrat,system-ui,sans-serif;opacity:1}
-  body[data-tas-view="home"] .side-foot {flex:none;padding:4px 16px 8px;background:#f4f4f4}
+  body[data-tas-view="home"] #teacherNav>.side-foot {flex:none;padding:8px 16px 8px;background:#f4f4f4}
   body[data-tas-view="home"] .side-foot #logout {min-height:34px;width:100%;font-size:12px}
   body[data-tas-view="home"] #app.home-rail-collapsed {grid-template-columns:78px minmax(0,1fr)}
   body[data-tas-view="home"] #app.home-rail-collapsed .brand {padding:12px;justify-content:center;flex-wrap:wrap}
@@ -110,3 +110,15 @@
 @media(max-width:1100px){.home-journey {grid-template-columns:repeat(2,minmax(0,1fr))}.home-journey-card:last-child {grid-column:1/-1;min-height:250px}.home-pay-actions {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}.home-agenda,.home-finance {gap:20px;padding:24px}.home-middle{gap:20px}.home-desktop-break{display:none}}
 @media(max-width:760px){.reference-home {--u:1px;font-size:15px}.home-journey,.home-agenda,.home-middle,.home-finance{grid-template-columns:minmax(0,1fr);gap:16px}.home-journey-card{min-height:380px;padding:18px}.home-journey-card:last-child{min-height:0;grid-column:auto}.home-pay-actions{grid-template-columns:minmax(0,1fr)}.home-journey-card .home-button{min-height:44px;font-size:15px}.home-agenda,.home-middle{margin-top:24px}.home-middle{margin-bottom:24px}.home-panel{padding:18px}.home-agenda-column{gap:12px}.home-agenda-column>.home-button{width:100%}.home-invite{padding:20px;min-height:240px}.home-invite p{max-width:76%}.home-invite img{width:100px}.home-metrics strong{font-size:24px}.home-status{font-size:12px}.home-card-head{gap:10px}.home-event{padding:12px;gap:10px}.home-finance-link{grid-column:auto}.home-circle{min-width:44px;min-height:44px}.home-bot-links,.home-rail-caption,.home-chat-shortcut{display:none!important}.home-button{font-size:15px}.home-event small{font-size:12px}.home-finance{margin-bottom:16px}}
 @media(prefers-reduced-motion:reduce){.reference-home *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* Keep the rail height and separated bottom chat row aligned to the reference.
+   Existing refresh/logout are retained as accessible actions in the scrollable rail. */
+@media(min-width:761px){
+  body[data-tas-view="home"] #teacherNav {scrollbar-gutter:stable;padding-right:calc(9 * var(--home-u));}
+  body[data-tas-view="home"] #teacherNav::-webkit-scrollbar {width:8px}
+  body[data-tas-view="home"] #teacherNav::-webkit-scrollbar-thumb {background:#d6d6d6;border-radius:20px}
+  body[data-tas-view="home"] .home-chat-shortcut button .nav-icon {width:20px;height:20px;flex:none}
+  body[data-tas-view="home"] .home-chat-shortcut button .nav-icon svg {width:100%;height:100%;stroke:currentColor;fill:none}
+  body[data-tas-view="home"] .home-rail-collapsed #teacherNav>#refresh {font-size:11px;padding:4px;overflow-wrap:anywhere}
+  body[data-tas-view="home"] .home-rail-collapsed .side-foot {padding:4px}
+}
