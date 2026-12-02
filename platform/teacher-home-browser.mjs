@@ -10,7 +10,8 @@ export async function verifyTeacherHome({teacher}) {
  await waitHome();
  await teacher.setViewportSize({width:1712,height:863});
  await teacher.evaluate(()=>document.fonts.ready);
- await teacher.locator('.home-illustration').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
+ await teacher.locator('.reference-home img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
+ assert.equal(await teacher.locator('.reference-home img').evaluateAll(imgs=>imgs.filter(img=>img.naturalWidth>0).length),3);
  const measure=async selector=>teacher.locator(selector).first().boundingBox();
  const card=await measure('.home-journey-card'), rail=await measure('#app > aside'), agenda=await measure('.home-agenda');
  const geometry={card,rail,agenda,lessonButton:await measure('[data-home-card="lessons"] .home-button'),chat:await measure('.home-chat-shortcut'),header:await measure('.home-page-title'),secondCard:await measure('[data-home-card="lessons"]'),thirdCard:await measure('[data-home-card="pay"]'),inner:await measure('.home-journey'),body:await teacher.evaluate(()=>({w:innerWidth,scroll:document.documentElement.scrollWidth,font:getComputedStyle(document.querySelector('.reference-home')).fontFamily}))};
