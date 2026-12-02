@@ -12,3 +12,11 @@
 @media print{.fin-toolbar{display:none!important}.reference-finance{display:block!important}}
 
 .fin-dialog .fin-button:focus-visible{outline:2px solid #7957d5;outline-offset:3px}.fin-panel,.fin-left,.fin-right,.fin-metrics,.fin-middle,.fin-ring-wrap,.fin-toolbar-end,.fin-history form{min-width:0;max-width:100%}.fin-panel h2,.fin-panel h3{overflow-wrap:anywhere}.fin-history-list article>strong{white-space:normal;overflow-wrap:anywhere}.fin-metric.purple{background:#694dc9}.fin-periods .fin-button,.fin-tabs .fin-button{min-width:0}.fin-dialog-body{grid-template-columns:minmax(0,1fr)}
+
+/* Final rendered audit: functional chart text, semantic headings and zero-month marks. */
+.fin-heat-day,.fin-chart-col,.fin-legend{font-size:11px}
+.fin-history-list small{font-size:12px}
+.fin-wallet h2{font-size:18px;font-weight:650}
+.fin-chart-track i.is-zero{height:6px!important;min-height:6px;width:6px;background:#666;border-radius:50%}
+.fin-periods .fin-button{white-space:nowrap}
+@media(max-width:760px){.fin-heat-day,.fin-chart-col,.fin-legend{font-size:11px}.fin-periods .fin-button{white-space:normal}.fin-chart{gap:2px}.fin-legend{gap:6px}}

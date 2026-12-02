@@ -261,6 +261,7 @@ try {
   assert.equal(correctedCount, 1);
   assert.deepEqual(teacherReads.slice(readsBeforeCorrection), ['teacher/lessons']);
   await teacher.locator('[data-view="report"]').click();
+  await teacher.locator('[data-finance-tab="pupil"]').click();
   await teacher.locator('#content').getByText('Corrected lesson').waitFor({ state: 'attached' });
   await teacher.locator('[data-view="homework"]').click();
   await teacher.locator('.hw-aux summary').click();
@@ -409,7 +410,7 @@ try {
   await teacher.keyboard.press('Escape');
   await check('classes','.classes-layout',()=>nav('overview'));
   await check('homework-review','[data-homework-queue]',async()=>{await nav('homework');await teacher.locator('[data-homework-panel="queue"]').click();});
-  await check('homework-create','#nativeAssignForm',async()=>{if(!await teacher.locator('.hw-aux').evaluate(x=>x.open))await teacher.locator('.hw-aux summary').click();await teacher.locator('[data-homework-panel="create"]').click();});
+  await check('homework-create','#nativeAssignForm',async()=>{if(!await teacher.locator('details.hw-aux').evaluate(x=>x.open))await teacher.locator('.hw-aux summary').click();await teacher.locator('[data-homework-panel="create"]').click();});
   await check('homework-catalog','#catalogForm',()=>teacher.locator('.homework-tabs [data-homework-panel="catalog"]').click());
   await check('invoices','#invoiceRows',()=>nav('invoices'));
   await check('new-invoice','#invoiceForm',()=>teacher.locator('[data-new-invoice]').click());
