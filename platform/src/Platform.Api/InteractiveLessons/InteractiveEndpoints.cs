@@ -54,7 +54,8 @@ internal static class InteractiveEndpoints
                 return Results.NotFound();
             var available=await ClassMembers(db,workspace,request.ClassKind,request.ClassId,ct);
             var members=request.ParticipantIds??available;
-            if(members.Length==0||members.Length>100||members.Except(available).Any())return Results.BadRequest();
+            if(members.Length==0||members.Length>100||members.Except(available).Any()||
+                request.MaterialId=="ege-task17-planimetry-kitchen-v1"&&members.Length>2)return Results.BadRequest();
             try { return Results.Ok(await journal.Create(workspace,request,members,ct)); }
             catch (HubException) { return Results.Conflict(); }
         });
