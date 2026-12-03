@@ -56,3 +56,11 @@ test('SignalR timeout closes the connection before retry, preventing overlapping
   await assert.rejects(net.request('submit',data,5),/timed out/);
   assert.equal(net.connected,false);
 });
+
+test('hosted SignalR uses direct same-origin WSS endpoint and keeps permit out of URL',async t=>{
+  const net=createSignalRTransport('https://boards.example.invalid',{hosted:true,WebSocketImpl:FakeSocket});t.after(()=>net.close());
+  await net.connect(permit);
+  assert.equal(FakeSocket.latest.url,'wss://boards.example.invalid/board-pilot/hubs/board');
+  assert.deepEqual(FakeSocket.latest.sent[1].arguments,[permit.token]);
+  assert.throws(()=>createSignalRTransport('http://boards.example.invalid',{hosted:true,WebSocketImpl:FakeSocket}),/HTTPS/);
+});

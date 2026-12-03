@@ -11,7 +11,7 @@ namespace TestingHosting.Platform.Boards;
 
 // RT-02 compatibility writer. Only the dedicated test fixture schema is used.
 // This is NOT a production writer or a bridge to the current Node relay.
-internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
+internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEnvironment environment)
 {
     public sealed record Submission(string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
     public sealed record Ack(bool Ok, int Seq, string MessageId, long? CommittedAtUnixMs = null, double? ServerAckMs = null);
@@ -43,10 +43,12 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 
-    private static NpgsqlCommand Command(NpgsqlConnection c, NpgsqlTransaction tx,
+    private string Schema => HostedSignalRBoard.Schema(config, environment);
+
+    private NpgsqlCommand Command(NpgsqlConnection c, NpgsqlTransaction tx,
         BoardPrototypeEndpoints.Permit permit, string sql)
     {
-        var cmd = new NpgsqlCommand(sql, c, tx);
+        var cmd = new NpgsqlCommand(sql.Replace("tas_board_rt02_test", Schema, StringComparison.Ordinal), c, tx);
         cmd.Parameters.AddWithValue("w", permit.workspace);
         cmd.Parameters.AddWithValue("b", permit.board);
         return cmd;
@@ -54,9 +56,9 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
 
     // The global fence is held in shared mode until the mutation commits or rolls back.
     // A transport switch uses an UPDATE on this same row and cannot race a commit.
-    private static async Task RequireWriter(NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+    private async Task RequireWriter(NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton=true FOR SHARE", c, tx);
+        await using var cmd = new NpgsqlCommand($"SELECT mode FROM {Schema}.writer_fence WHERE singleton=true FOR SHARE", c, tx);
         if ((string?)await cmd.ExecuteScalarAsync(ct) != "signalr") throw new HubException("WRITER_FENCED");
     }
 

@@ -18,7 +18,7 @@ internal sealed class HostedBoardPilot(IConfiguration configuration, IWebHostEnv
     private readonly string relayKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     private Process? process;
 
-    public bool Enabled => environment.IsProduction() &&
+    public bool Enabled => (environment.IsProduction() || HostedSignalRBoard.IsContractTest(configuration, environment)) &&
         configuration.GetValue<bool>("BoardPrototype:Enabled") &&
         configuration.GetValue<bool>("BoardPrototype:HostedPilot");
 
@@ -46,6 +46,11 @@ internal sealed class HostedBoardPilot(IConfiguration configuration, IWebHostEnv
     public void Map(WebApplication app)
     {
         if (!Enabled) return;
+        if (HostedSignalRBoard.Enabled(configuration, environment))
+        {
+            HostedSignalRBoard.MapAssets(app);
+            return;
+        }
         var origin = GetOrigin(configuration);
         var transforms = app.Services.GetRequiredService<ITransformBuilder>().Create(context =>
         {
@@ -60,7 +65,7 @@ internal sealed class HostedBoardPilot(IConfiguration configuration, IWebHostEnv
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (!Enabled) return;
+        if (!Enabled || HostedSignalRBoard.Enabled(configuration, environment)) return;
         try
         {
             var origin = GetOrigin(configuration);
@@ -69,6 +74,22 @@ internal sealed class HostedBoardPilot(IConfiguration configuration, IWebHostEnv
             {
                 log.LogWarning("Hosted board pilot requires one PostgreSQL host. The relay did not start.");
                 return;
+            }
+            // A migrated database must never start the old relay, even if a flag
+            // is accidentally removed. No table is created on application startup.
+            await using (var connection = new NpgsqlConnection(db.ConnectionString))
+            {
+                await connection.OpenAsync(cancellationToken);
+                await using var exists = new NpgsqlCommand("SELECT to_regclass('tas_board_pilot.writer_fence') IS NOT NULL", connection);
+                if (await exists.ExecuteScalarAsync(cancellationToken) is true)
+                {
+                    await using var mode = new NpgsqlCommand("SELECT mode FROM tas_board_pilot.writer_fence WHERE singleton=true", connection);
+                    if ((string?)await mode.ExecuteScalarAsync(cancellationToken) != "socketio")
+                    {
+                        log.LogWarning("Legacy board relay fenced; SignalR configuration required.");
+                        return;
+                    }
+                }
             }
             var script = Path.Combine(AppContext.BaseDirectory, "board-cabinet", "board-prototype", "staging.mjs");
             if (!File.Exists(script))
@@ -99,7 +120,7 @@ internal sealed class HostedBoardPilot(IConfiguration configuration, IWebHostEnv
             process.Exited += (_, _) => log.LogWarning("Hosted board pilot relay stopped. The primary API remains available.");
             process.Start();
         }
-        catch (Exception exception) when (exception is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or NpgsqlException)
         {
             log.LogWarning("Hosted board pilot relay unavailable ({ErrorType}). The primary API remains available.", exception.GetType().Name);
         }

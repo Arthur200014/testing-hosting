@@ -9,7 +9,7 @@ namespace TestingHosting.Platform.Boards;
 
 // RT-02 read compatibility slice. The fixture schema is provisioned only by
 // tests. No production table, migration, writer or fallback is selected.
-internal sealed class SignalRLegacyBoardReader(IConfiguration config)
+internal sealed class SignalRLegacyBoardReader(IConfiguration config, IWebHostEnvironment environment)
 {
     public sealed record Frame(string Workspace, string Board, string User, string MessageId,
         int Seq, byte[] Ciphertext, byte[] Iv, string[] FileIds, string? Kind = null);
@@ -18,10 +18,12 @@ internal sealed class SignalRLegacyBoardReader(IConfiguration config)
         int Size, int Width, int Height, DateTime CreatedAt);
     public sealed record FileReply(bool Ok, FileDto File);
 
-    private static NpgsqlCommand Command(NpgsqlConnection c, NpgsqlTransaction tx,
+    private string Schema => HostedSignalRBoard.Schema(config, environment);
+
+    private NpgsqlCommand Command(NpgsqlConnection c, NpgsqlTransaction tx,
         BoardPrototypeEndpoints.Permit permit, string sql)
     {
-        var cmd = new NpgsqlCommand(sql, c, tx);
+        var cmd = new NpgsqlCommand(sql.Replace("tas_board_rt02_test", Schema, StringComparison.Ordinal), c, tx);
         cmd.Parameters.AddWithValue("w", permit.workspace);
         cmd.Parameters.AddWithValue("b", permit.board);
         return cmd;

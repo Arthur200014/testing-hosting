@@ -1,0 +1,32 @@
+name: RT-03 hosted SignalR contract
+on:
+  push:
+    branches: ['realtime/rt-01-signalr-core']
+    paths:
+      - 'platform/src/Platform.Api/Boards/**'
+      - 'platform/board-prototype/signalr-hosted-browser.mjs'
+      - 'platform/board-prototype/editor/**'
+      - 'platform/lesson-board-ui.mjs'
+      - '.github/workflows/rt03-hosted-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hosted-contract:
+    if: github.ref == 'refs/heads/realtime/rt-01-signalr-core'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: cd platform/board-prototype && npx playwright install --with-deps chromium
+      - name: C# hosted contract on disposable loopback image
+        env:
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_SIGNALR_HOSTED_TEST_ONLY: '1'
+        run: bash platform/scripts/calendar-real-browser.sh

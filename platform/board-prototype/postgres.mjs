@@ -117,9 +117,16 @@ async function openJournal(connectionString, {beforeCheckpointCommit=async()=>{}
     size integer NOT NULL, width integer NOT NULL, height integer NOT NULL, pixels bigint NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(workspace,board,id),
     FOREIGN KEY(workspace,board) REFERENCES board_heads(workspace,board));`);
+  // Production before explicit migration has no fence. After provisioning,
+  // every legacy mutating transaction must acquire the same shared row lock.
+  // Startup/DDL changes are performed only in the agreed maintenance window.
   const requireWriter=async c=>{
-    if(!writerFence)return;
-    const row=(await c.query('SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton=true FOR SHARE')).rows[0];
+    if(hostedSchema){
+      const exists=(await c.query("SELECT to_regclass('tas_board_pilot.writer_fence') IS NOT NULL AS present")).rows[0].present;
+      if(!exists)return;
+    }else if(!writerFence)return;
+    const schema=hostedSchema?'tas_board_pilot':'tas_board_rt02_test';
+    const row=(await c.query('SELECT mode FROM '+schema+'.writer_fence WHERE singleton=true FOR SHARE')).rows[0];
     if(row?.mode!=='socketio')throw new Error('WRITER_FENCED');
   };
   const checkScope = s => {

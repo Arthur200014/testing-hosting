@@ -59,6 +59,17 @@ services:
       BoardSignalR__Enabled: "true"
 YAML
     compose+=(-f "$task_dir/signalr.yaml")
+    if [[ "${TAS_SIGNALR_HOSTED_TEST_ONLY:-0}" == 1 ]]; then
+      cat > "$task_dir/hosted-contract.yaml" <<'YAML'
+services:
+  api:
+    environment:
+      BoardSignalR__HostedContractTest: "true"
+      BoardPrototype__HostedPilot: "true"
+      BoardPrototype__HostedOrigin: http://127.0.0.1:18081
+YAML
+      compose+=(-f "$task_dir/hosted-contract.yaml")
+    fi
   fi
 fi
 site_pid=''

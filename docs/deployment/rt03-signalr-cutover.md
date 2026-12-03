@@ -19,3 +19,5 @@
 
 ## Go/no-go
 PASS изолированных 21/40 и regression на актуальном write path; PASS настоящего pg_dump/restore в SignalR и запрета возврата на Socket.IO; PASS hosted-контракт и fence на реплике production-схемы; подтверждённый backup, окно и оператор; подтверждённый WSS и synthetic live приёмка. Любой FAIL/BLOCKED/NOT_RUN не заменять оптимистичным прогнозом. План не выполняет переключение автоматически.
+## Реализация на ветке (не включена)
+`BoardSignalR__HostedEnabled=true` выбирает direct ASP.NET Core `/board-pilot/hubs/board` и C# раздачу cabinet/editor без запуска Node. Прежние URL остаются. `HostedContractTest` разрешён только IntegrationTests/loopback platform_tests и выбирает тестовую схему. На production не задавать test flags. `platform/deploy/signalr-writer-fence.sql` — операторский SQL, не auto-migration; запускается только после согласованного backup и остановки unfenced бинарников, с отдельно настроенными привилегиями. Включение hosted flag и реальная WSS-проверка ещё NOT_RUN.

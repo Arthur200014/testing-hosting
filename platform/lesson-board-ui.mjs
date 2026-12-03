@@ -13,7 +13,8 @@ export function boardIdFromLink(hash) {
 }
 
 export function hostedBoardPrefix() {
-  return location.protocol === 'https:' && location.pathname.startsWith('/board-pilot/') &&
+  const contractTest=location.origin==='http://127.0.0.1:18081' && document.querySelector('meta[name="tas-board-transport"]')?.content==='signalr-test';
+  return (location.protocol === 'https:' || contractTest) && location.pathname.startsWith('/board-pilot/') &&
     document.querySelector('meta[name="tas-board-hosted"]')?.content === location.origin ? '/board-pilot' : '';
 }
 

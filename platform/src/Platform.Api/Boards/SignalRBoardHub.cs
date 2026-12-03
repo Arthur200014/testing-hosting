@@ -8,7 +8,7 @@ namespace TestingHosting.Platform.Boards;
 // No client-selected room, actor or role. No group payload broadcasts: replay
 // is pulled after fresh authorization, including after a revocation/reconnect.
 internal sealed class SignalRBoardHub(
-    IConfiguration config, PlatformDbContext db, IAuthorizationService authorization,
+    IConfiguration config, IWebHostEnvironment environment, PlatformDbContext db, IAuthorizationService authorization,
     TimeProvider clock, SignalRBoardJournal journal, SignalRLegacyBoardReader legacy, SignalRLegacyBoardWriter writer) : Hub
 {
     private const string PermitKey = "rt01-permit";
@@ -52,6 +52,7 @@ internal sealed class SignalRBoardHub(
 
     public async Task<SignalRBoardJournal.Ack> Submit(Submission request)
     {
+        if (HostedSignalRBoard.Enabled(config, environment)) throw new HubException("UNSUPPORTED_PROTOCOL");
         Limit();
         var permit = await Bound(true);
         if (request is null || request.ProtocolVersion != 1 || request.OperationId == Guid.Empty ||
@@ -64,6 +65,7 @@ internal sealed class SignalRBoardHub(
 
     public async Task<SignalRBoardJournal.Page> Replay(int after)
     {
+        if (HostedSignalRBoard.Enabled(config, environment)) throw new HubException("UNSUPPORTED_PROTOCOL");
         Limit();
         var permit = await Bound();
         if (after is < 0 or > 10000) throw new HubException("INVALID_CURSOR");

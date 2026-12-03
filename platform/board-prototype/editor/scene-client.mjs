@@ -30,13 +30,14 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   const raw=bytes(sceneKey);if(raw.byteLength!==32)throw new Error('A valid scene key is required');
   const key=crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
   if(!['socketio','signalr'].includes(transport))throw new Error('Unsupported board transport');
-  // SignalR is reachable only from the isolated browser harness until RT-03.
-  if(transport==='signalr'&&(!loopback.includes(relay.hostname)||!loopback.includes(globalThis.location?.hostname)))
-    throw new Error('SignalR test transport requires loopback');
+  const marker=typeof document!=='undefined'?document.querySelector('meta[name="tas-board-transport"]')?.content:undefined;
+  const hostedSignalR=Boolean(hosted && relay.origin===location.origin && (marker==='signalr'&&location.protocol==='https:' || marker==='signalr-test'&&location.origin==='http://127.0.0.1:18081'));
+  if(transport==='signalr'&&!hostedSignalR&&(!loopback.includes(relay.hostname)||!loopback.includes(globalThis.location?.hostname)))
+    throw new Error('SignalR requires server-selected same-origin hosted mode or isolated loopback');
   const disconnected=()=>status('Нет связи — правки не подтверждены');
   const connectError=()=>status('Нет доступа или соединения');
   let network;
-  if(transport==='signalr') network=createSignalRTransport(url,{onDisconnect:disconnected,onConnectError:connectError});
+  if(transport==='signalr') network=createSignalRTransport(url,{hosted:hostedSignalR,onDisconnect:disconnected,onConnectError:connectError});
   else {
     const socket=io(url,{path:hosted+'/socket.io',auth:{token:permit.token,workspace:permit.workspace,board:permit.board},transports:['websocket'],reconnection:false,autoConnect:false,timeout:5000});
     socket.on('disconnect',disconnected);socket.on('connect_error',connectError);

@@ -15,12 +15,13 @@ const denied = message => {
   return e;
 };
 
-export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{}}={}) {
+export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},hosted=false}={}) {
   const target=new URL(origin);
   if (!['http:','https:'].includes(target.protocol) || target.username || target.password ||
       target.pathname!=='/' || target.search || target.hash) throw new Error('Invalid SignalR origin');
+  if(hosted && target.protocol!=='https:' && target.origin!=='http://127.0.0.1:18081')throw new Error('Hosted SignalR requires HTTPS');
   target.protocol=target.protocol==='https:'?'wss:':'ws:';
-  target.pathname='/hubs/board-rt01';
+  target.pathname=hosted?'/board-pilot/hubs/board':'/hubs/board-rt01';
   let active, joined=false, disposed=false, nextId=0;
   let ping, buffer='', handshake, pending=new Map();
   function send(socket, value) {

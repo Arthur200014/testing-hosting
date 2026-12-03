@@ -28,16 +28,30 @@ internal static class SignalRBoardPilot
         });
     }
 
-    internal static void Map(WebApplication app)
+    internal static void ValidateTestDatabase(IConfiguration config, IWebHostEnvironment env)
     {
-        if (!app.Configuration.GetValue<bool>(Flag)) return;
-        if (!app.Environment.IsEnvironment("IntegrationTests") ||
-            !app.Configuration.GetValue<bool>("BoardPrototype:Enabled"))
+        if (!env.IsEnvironment("IntegrationTests") ||
+            !config.GetValue<bool>("BoardPrototype:Enabled"))
             throw new InvalidOperationException("RT-01 requires isolated integration tests and board permits.");
-        var db = new NpgsqlConnectionStringBuilder(StartupConfiguration.GetConnectionString(app.Configuration));
+        var db = new NpgsqlConnectionStringBuilder(StartupConfiguration.GetConnectionString(config));
         if (db.Database != "platform_tests" || db.Username != "platform_tests" ||
             db.Host is not ("test-db" or "localhost" or "127.0.0.1" or "::1"))
             throw new InvalidOperationException("RT-01 requires the disposable platform_tests database.");
+    }
+
+    internal static void Map(WebApplication app)
+    {
+        if (app.Configuration.GetValue<bool>(HostedSignalRBoard.TestFlag) && !app.Environment.IsEnvironment("IntegrationTests"))
+            throw new InvalidOperationException("Hosted contract test cannot run outside IntegrationTests.");
+        if (HostedSignalRBoard.Enabled(app.Configuration, app.Environment))
+        {
+            if (app.Configuration.GetValue<bool>(Flag) && !HostedSignalRBoard.IsContractTest(app.Configuration, app.Environment))
+                throw new InvalidOperationException("Test and hosted SignalR modes cannot be combined.");
+            HostedSignalRBoard.MapHub(app);
+            return;
+        }
+        if (!app.Configuration.GetValue<bool>(Flag)) return;
+        ValidateTestDatabase(app.Configuration, app.Environment);
         // A signed room permit is passed as a Hub argument, not in URL or logs.
         // WebSocket only for this vertical slice. Same-origin/browser CORS
         // adaptation belongs to RT-02; reject unexpected browser origins here.

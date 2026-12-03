@@ -87,7 +87,9 @@ if (!config && window.parent !== window && (hostedPilot || location.hostname ===
     } catch { return; }
     // Loopback harness exercises the unchanged cabinet URL and postMessage path.
     const testTransport = !hostedPilot && location.protocol==='http:' && location.hostname==='127.0.0.1' && window.__BOARD_TEST_TRANSPORT==='signalr' ? 'signalr' : undefined;
-    config = { url:relay, session, ...(testTransport ? {transport:testTransport} : {}) };
+    const marker=document.querySelector('meta[name="tas-board-transport"]')?.content;
+    const selectedTransport=hostedPilot&&(marker==='signalr'||marker==='signalr-test')?'signalr':testTransport;
+    config = { url:relay, session, ...(selectedTransport ? {transport:selectedTransport} : {}) };
     renderEditor();
   });
 }
