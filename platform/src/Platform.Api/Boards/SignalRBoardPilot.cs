@@ -17,6 +17,7 @@ internal static class SignalRBoardPilot
         // Register inert DI services before WebApplicationFactory applies its final configuration.
         // The only network entry point and database guard remain in Map.
         builder.Services.AddSingleton<SignalRBoardJournal>();
+        builder.Services.AddSingleton<SignalRLegacyBoardReader>();
         builder.Services.AddSignalR(options =>
         {
             options.MaximumReceiveMessageSize = 400 * 1024;

@@ -149,6 +149,111 @@ public sealed partial class TeacherSessionTests
         Assert.True((await RtCall(student, "Submit", data)).TryGetProperty("error", out _));
     }
 
+    [Fact]
+    public async Task SignalRBoardRt02ReadsLegacyCheckpointTailAndFileWithoutCrossRoomLeak()
+    {
+        await ResetAsync(factory);
+        var owner = await SeedAsync(factory, "rt02-owner", "rt02-owner@example.invalid", "owner");
+        var other = await SeedAsync(factory, "rt02-other", "rt02-other@example.invalid", "owner");
+        var pupil = await SeedStudentAsync(factory, owner.WorkspaceId, "RT02 pupil", true);
+        var outsider = await SeedStudentAsync(factory, other.WorkspaceId, "RT02 outsider", true);
+        await SeedHistoryAsync(factory, owner.WorkspaceId, [pupil]);
+        await SeedHistoryAsync(factory, other.WorkspaceId, [outsider]);
+        Guid lesson, otherLesson;
+        var checkpointBytes = Enumerable.Range(0, 32).Select(x => (byte)x).ToArray();
+        var tailBytes = Enumerable.Range(32, 32).Select(x => (byte)x).ToArray();
+        var iv = new byte[12];
+        var file = Encoding.UTF8.GetBytes("%PDF-1.4\n%%EOF");
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file)).ToLowerInvariant();
+        const string fileId = "legacy-file";
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            lesson = await db.Lessons.Where(x => x.WorkspaceId == owner.WorkspaceId).Select(x => x.Id).FirstAsync();
+            otherLesson = await db.Lessons.Where(x => x.WorkspaceId == other.WorkspaceId).Select(x => x.Id).FirstAsync();
+            // Mirror the legacy Node SQL schema in a disposable, differently named schema.
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE SCHEMA IF NOT EXISTS tas_board_rt02_test;
+                CREATE TABLE IF NOT EXISTS tas_board_rt02_test.board_heads (
+                    workspace text NOT NULL, board text NOT NULL, revision integer NOT NULL,
+                    bytes bigint NOT NULL, PRIMARY KEY(workspace,board));
+                CREATE TABLE IF NOT EXISTS tas_board_rt02_test.board_frames (
+                    workspace text NOT NULL, board text NOT NULL, seq integer NOT NULL, actor text NOT NULL,
+                    message_id text NOT NULL, ciphertext bytea NOT NULL, iv bytea NOT NULL, file_ids jsonb NOT NULL,
+                    PRIMARY KEY(workspace,board,seq), UNIQUE(workspace,board,actor,message_id),
+                    FOREIGN KEY(workspace,board) REFERENCES tas_board_rt02_test.board_heads(workspace,board));
+                CREATE TABLE IF NOT EXISTS tas_board_rt02_test.board_checkpoints (
+                    workspace text NOT NULL, board text NOT NULL, base integer NOT NULL, actor text NOT NULL,
+                    message_id text NOT NULL, ciphertext bytea NOT NULL, iv bytea NOT NULL, file_ids jsonb NOT NULL,
+                    PRIMARY KEY(workspace,board), FOREIGN KEY(workspace,board) REFERENCES tas_board_rt02_test.board_heads(workspace,board));
+                CREATE TABLE IF NOT EXISTS tas_board_rt02_test.board_files (
+                    workspace text NOT NULL, board text NOT NULL, id text NOT NULL, actor text NOT NULL,
+                    name text NOT NULL, mime_type text NOT NULL, data bytea NOT NULL, sha256 text NOT NULL,
+                    size integer NOT NULL, width integer NOT NULL, height integer NOT NULL, pixels bigint NOT NULL,
+                    created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(workspace,board,id),
+                    FOREIGN KEY(workspace,board) REFERENCES tas_board_rt02_test.board_heads(workspace,board));
+                """);
+            var workspace = owner.WorkspaceId.ToString();
+            var board = "lesson-" + lesson.ToString("N");
+            var actor = owner.TeacherId.ToString();
+            var refs = JsonSerializer.Serialize(new[] { fileId });
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO tas_board_rt02_test.board_heads VALUES ({workspace},{board},3,64);
+                INSERT INTO tas_board_rt02_test.board_checkpoints VALUES
+                    ({workspace},{board},2,{actor},'legacy-checkpoint-2',{checkpointBytes},{iv},CAST({refs} AS jsonb));
+                INSERT INTO tas_board_rt02_test.board_frames VALUES
+                    ({workspace},{board},3,{actor},'legacy-message-3',{tailBytes},{iv},CAST({refs} AS jsonb));
+                INSERT INTO tas_board_rt02_test.board_files(workspace,board,id,actor,name,mime_type,data,sha256,size,width,height,pixels)
+                    VALUES ({workspace},{board},{fileId},{actor},'legacy.pdf','application/pdf',{file},{sha},{file.Length},0,0,0);
+                """);
+        }
+        using var host = SignalRHost();
+        using var client = host.CreateClient();
+        async Task<string> TeacherPermit(string workspace, string email, Guid id)
+        {
+            using var login = await LoginAsync(client, workspace, email, Password);
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            var jwt = (await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/teacher/board-prototype/lessons/{id}/permit");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+            using var reply = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+            return (await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+        }
+        var permit = await TeacherPermit("rt02-owner", "rt02-owner@example.invalid", lesson);
+        var otherPermit = await TeacherPermit("rt02-other", "rt02-other@example.invalid", otherLesson);
+        using var socket = await RtConnect(host);
+        Assert.True((await RtCall(socket, "ReplayLegacy", 0)).TryGetProperty("error", out _));
+        Assert.False((await RtCall(socket, "Join", permit)).TryGetProperty("error", out _));
+        var page = (await RtCall(socket, "ReplayLegacy", 0)).GetProperty("result");
+        Assert.True(page.GetProperty("ok").GetBoolean());
+        Assert.Equal(3, page.GetProperty("head").GetInt32());
+        Assert.Equal(3, page.GetProperty("next").GetInt32());
+        Assert.False(page.GetProperty("more").GetBoolean());
+        var checkpoint = page.GetProperty("checkpoint");
+        Assert.Equal("checkpoint", checkpoint.GetProperty("kind").GetString());
+        Assert.Equal(2, checkpoint.GetProperty("seq").GetInt32());
+        Assert.Equal("legacy-checkpoint-2", checkpoint.GetProperty("messageId").GetString());
+        Assert.Equal(checkpointBytes, checkpoint.GetProperty("ciphertext").GetBytesFromBase64());
+        Assert.Equal(iv, checkpoint.GetProperty("iv").GetBytesFromBase64());
+        Assert.Equal(fileId, checkpoint.GetProperty("fileIds")[0].GetString());
+        var tail = page.GetProperty("frames")[0];
+        Assert.Equal("legacy-message-3", tail.GetProperty("messageId").GetString());
+        Assert.Equal(tailBytes, tail.GetProperty("ciphertext").GetBytesFromBase64());
+        Assert.Equal(3, tail.GetProperty("seq").GetInt32());
+        var attachment = (await RtCall(socket, "GetLegacyFile", fileId)).GetProperty("result").GetProperty("file");
+        Assert.Equal(file, attachment.GetProperty("data").GetBytesFromBase64());
+        Assert.Equal(sha, attachment.GetProperty("sha256").GetString());
+        Assert.Equal("legacy.pdf", attachment.GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Null, (await RtCall(socket, "ReplayLegacy", 2)).GetProperty("result").GetProperty("checkpoint").ValueKind);
+        Assert.True((await RtCall(socket, "ReplayLegacy", 4)).TryGetProperty("error", out _));
+        Assert.False((await RtCall(socket, "Join", otherPermit)).TryGetProperty("error", out _));
+        Assert.Equal(0, (await RtCall(socket, "ReplayLegacy", 0)).GetProperty("result").GetProperty("head").GetInt32());
+        Assert.True((await RtCall(socket, "GetLegacyFile", fileId)).TryGetProperty("error", out _));
+        await RtCall(socket, "Leave");
+        Assert.True((await RtCall(socket, "GetLegacyFile", fileId)).TryGetProperty("error", out _));
+    }
+
     private static async Task<WebSocket> RtConnect(WebApplicationFactory<Program> host)
     {
         using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(15));
