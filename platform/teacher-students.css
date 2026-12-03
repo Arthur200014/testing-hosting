@@ -115,3 +115,28 @@ body.roster-drawer-open #notice:not([hidden]) {position:fixed;right:12px;bottom:
 
 /* Full roster reference (1728×883), while the rail itself remains identical to Home. */
 @media(min-width:761px){body[data-tas-view="students"] #teacherMain{padding-left:calc(54 * var(--home-u));padding-right:calc(30 * var(--home-u))}body[data-tas-view="students"] #app.home-rail-collapsed #teacherMain{padding-left:calc(30 * var(--home-u))}.roster-tools{min-height:calc(47 * var(--ru));margin-bottom:calc(39 * var(--ru))}.teacher-cabinet .roster-search input{height:calc(47 * var(--ru))}.roster-switch button{min-height:calc(39 * var(--ru))}}
+
+/* Shared create-class form, aligned with the compact roster editor rather than legacy canvas. */
+.teacher-cabinet #content .unified-class-create{max-width:980px;margin:0 auto;padding:0;background:transparent;min-width:0}
+.teacher-cabinet #content .unified-class-create .class-create-head{display:grid;justify-items:start;gap:9px;margin-bottom:22px}
+.teacher-cabinet #content .unified-class-create .class-create-head h1{font-size:clamp(24px,3vw,32px);margin:0}
+.class-create-kind{color:#52379d;font-weight:650;font-size:14px;background:#e7dfff;border-radius:999px;padding:5px 12px}
+.teacher-cabinet #content .unified-class-create .class-create-form{display:grid;gap:16px;background:#faf7ff;border:1px solid #d9cdec;border-radius:24px;padding:clamp(16px,3vw,28px)}
+.teacher-cabinet #content .unified-class-create :is(.class-ref-section,.group-settings){padding:18px 0;border:0;border-top:1px solid #ded5ef;border-radius:0;background:transparent;margin:0}
+.teacher-cabinet #content .unified-class-create .class-create-intro{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:20px}
+.teacher-cabinet #content .unified-class-create .class-cover-picker{min-width:0}
+.teacher-cabinet #content .unified-class-create .class-cover-display{min-height:120px}
+.teacher-cabinet #content .unified-class-create .class-section-contents{display:grid;gap:12px;margin-top:12px}
+.unified-class-create fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:12px}
+.unified-class-create fieldset[hidden],.unified-class-create [hidden]{display:none!important}
+.unified-class-create .unified-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.teacher-cabinet #content .unified-class-create .class-create-actions{position:static;display:flex;gap:10px;flex-wrap:wrap;border-top:1px solid #ded5ef;padding-top:16px;background:transparent}
+.class-created-code,.class-create-recovery{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#d9f2e2;border:1px solid #a8d7bb;padding:14px;border-radius:16px;color:#185b42;margin-bottom:12px;overflow-wrap:anywhere}
+.teacher-cabinet #content .learning-modal .learning-type{background:#faf7ff;border-color:#d9cdec;transition:background-color 160ms var(--tas-ease-out),border-color 160ms var(--tas-ease-out),scale 120ms var(--tas-ease-out)}
+.teacher-cabinet #content .learning-modal .learning-type:nth-child(2){background:#f0f7ff;border-color:#c5d9ef}
+.teacher-cabinet #content .learning-modal .learning-type:nth-child(3){background:#f0faf4;border-color:#c6dfd2}
+@media(hover:hover) and (pointer:fine){.teacher-cabinet #content .learning-modal .learning-type:hover{border-color:#7957d5}}
+@media(max-width:760px){.teacher-cabinet #content .unified-class-create .class-create-intro{grid-template-columns:minmax(0,1fr)}.unified-class-create .unified-pair{grid-template-columns:minmax(0,1fr)}.teacher-cabinet #content .unified-class-create .class-create-actions button{flex:1 1 130px}}
+@media(prefers-reduced-motion:reduce){.teacher-cabinet #content .learning-modal .learning-type{transition:none!important}}
+
+.roster-drawer-scroll section.roster-training-details{border:0;padding:0;border-radius:0;font-size:inherit;display:grid;gap:12px}

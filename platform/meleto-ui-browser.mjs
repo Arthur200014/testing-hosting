@@ -337,7 +337,7 @@ try {
   const createBounds = await page.locator('#classForm').boundingBox();
   const titleBounds = await page.locator('#classForm [name="title"]').boundingBox();
   const coverBounds = await page.locator('#classForm [data-cover-display]').boundingBox();
-  assert.ok(createBounds.width > 1000, 'create form must occupy the full content column');
+  assert.ok(createBounds.width >= 700 && createBounds.width <= 980, 'unified form is compact and readable');
   assert.ok(coverBounds.x > titleBounds.x + titleBounds.width, 'cover belongs to the right of the fields');
   await page.locator('#classForm [data-toggle-covers]').click();
   await page.locator('#classForm [name="coverStyle"][value="sky"]').check();
