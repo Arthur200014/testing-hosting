@@ -53,3 +53,5 @@ body.teacher-cabinet #teacherNav > button[data-nav-primary].active{background:va
 .student-cabinet .student-mobile-links a{background:#f6f1ff;border-color:#e6dbff;color:#6242bd}
 @media(max-width:760px){.tas-loading-scene{min-height:340px;padding:22px 12px;border-radius:20px}.tas-loading-emblem{width:72px;height:72px;border-radius:23px}.tas-loading-emblem .tas-load-orbit{width:86px;height:86px}.tas-loading-emblem b{font-size:31px}}
 @media(prefers-reduced-motion:reduce){.tas-load-orbit,#teacherMain[data-tas-busy] #refresh::before{animation:none;border-color:#d9d1ed;border-top-color:var(--scene-ink,#7957d5)}}
+
+#notice[data-tas-quiet]{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap}

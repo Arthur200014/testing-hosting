@@ -369,6 +369,7 @@
     function endSession(text) {
       browserSession.stop();
       sessionVersion++;
+      setTasBusy($('assignments'),false);
       token = '';
       sharedBoards.close();
       classBoards.clear();
