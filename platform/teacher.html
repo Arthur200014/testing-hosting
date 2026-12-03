@@ -3314,6 +3314,10 @@
         const learningType = event.target.closest('[data-learning-type]');
         if (learningType) {
           const type = learningType.dataset.learningType;
+          if(type==='individual'&&!Object.hasOwn(state.data,'programs')){
+            try{await loadKey('programs');}catch(error){if(!(state.data.students||[]).length){showNotice(error.message,true);return;}}
+            if(!state.learningModal||state.view!=='overview')return;
+          }
           state.learningModal = false;
           if (type === 'individual') {
             state.classCreate = true;
