@@ -3,7 +3,8 @@ import {chromium} from '@playwright/test';
 import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {png,pdf} from './file-fixtures.mjs';
-import {createSignalRTransport} from './editor/signalr-transport.mjs';
+import {execFileSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
 
 export async function runApiBoardBrowser({api,accounts,group,call}){
   assert.equal(process.env.TAS_SIGNALR_HOSTED_TEST_ONLY,'1');
@@ -11,6 +12,22 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
   assert.equal(api,'http://127.0.0.1:18081');
   assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
   const connection=process.env.BOARD_TEST_DATABASE_URL;
+  const u=new URL(connection);assert.equal(u.hostname,'127.0.0.1');assert.equal(u.port,'15439');assert.equal(u.username,'platform_tests');assert.equal(u.pathname,'/platform_tests');
+  // Exercise the exact operator SQL, not an independently invented test schema.
+  const db=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'],{encoding:'utf8'}).trim();assert.match(db,/^[a-f0-9]{12,64}$/);
+  const sql=(input)=>execFileSync('docker',['exec','-i',db,'psql','-U','platform_tests','-d','platform_tests','-v','ON_ERROR_STOP=1','-At'],{input,encoding:'utf8',stdio:['pipe','pipe','pipe']});
+  sql('CREATE SCHEMA tas_board_pilot;');
+  sql(await readFile(new URL('../deploy/signalr-writer-fence.sql',import.meta.url),'utf8'));
+  assert.equal(sql('SELECT mode FROM tas_board_pilot.writer_fence;').trim(),'socketio');
+  assert.throws(()=>sql("UPDATE tas_board_pilot.writer_fence SET mode='signalr';"));
+  sql("UPDATE tas_board_pilot.writer_fence SET mode='paused'; UPDATE tas_board_pilot.writer_fence SET mode='signalr';");
+  assert.equal(sql("SELECT mode||':'||migrated FROM tas_board_pilot.writer_fence;").trim(),'signalr:true');
+  assert.throws(()=>sql("UPDATE tas_board_pilot.writer_fence SET mode='socketio';"));
+  sql("UPDATE tas_board_pilot.writer_fence SET mode='paused';");
+  assert.throws(()=>sql("UPDATE tas_board_pilot.writer_fence SET mode='socketio',migrated=false;"));
+  assert.throws(()=>sql('DELETE FROM tas_board_pilot.writer_fence;'));
+  sql("UPDATE tas_board_pilot.writer_fence SET mode='signalr';");
+  console.log('PASS: exact operator SQL in disposable DB enforces forward-only transition, pause/resume and rejects legacy return/deletion.');
   const journal=await openSignalRCompatibilityFixture(connection);await journal.close();
   await switchSignalRFixtureWriter(connection,'socketio','signalr');
   const north=accounts.north,base=api+'/board-pilot',classPath='/board-prototype/classes/group/'+group.id+'/permit';
@@ -22,7 +39,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
   assert.equal((await fetch(base+'/socket.io/?EIO=4&transport=polling')).status,404);
   const permit=await fetch(base+'/api/v1/teacher'+classPath,{method:'POST',headers:{Authorization:'Bearer '+north.token}});
   assert.equal(permit.status,200);
-  const room=await permit.json();
+  const room=await permit.json();assert.equal(room.board,'class-group-'+group.id.replaceAll('-',''));
   const foreign=await fetch(base+'/api/v1/teacher'+classPath,{method:'POST',headers:{Authorization:'Bearer '+accounts.south.token}});
   assert.equal(foreign.status,404);
   const badOrigin=await fetch(base+'/hubs/board/negotiate?negotiateVersion=1',{method:'POST',headers:{Origin:'https://foreign.invalid'}});
@@ -40,7 +57,10 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     await p.evaluate(async ({api,token,role,id})=>{
       const {createLessonBoard}=await import('/board-pilot/cabinet/lesson-board-ui.mjs');
       history.replaceState(null,'','#class-board=group/'+id);
-      if(!createLessonBoard(api,()=>token,role).restoreClass())throw new Error('Class link did not open');
+      const controller=createLessonBoard(api,()=>token,role);
+      if(!controller.enabled)throw new Error('Hosted board controller disabled');
+      controller.restoreClass();
+      if(!document.querySelector('dialog iframe'))throw new Error('Class link did not open');
     },{api,token,role,id:group.id});
     const frame=p.frameLocator('dialog iframe');
     await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:45000});
