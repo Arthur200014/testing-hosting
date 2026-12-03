@@ -162,17 +162,26 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
       await assert.rejects(rejected.request('file:put',{id:randomUUID(),name:'fenced.png',mimeType:'image/png',data:png}),/WRITER_FENCED/);
     }finally{rejected.close();}
     // Hold the exact shared lock used by a mutating transaction. UPDATE must wait.
-    const locker=new pg.Client({connectionString:connection});await locker.connect();
+    const locker=new pg.Client({connectionString:connection}),observer=new pg.Client({connectionString:connection});
+    await locker.connect();await observer.connect();
+    let transition;
     try{
       await locker.query('BEGIN');
       await locker.query('SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton=true FOR SHARE');
-      let switched=false;
-      const transition=switchSignalRFixtureWriter(connection,'socketio','signalr').then(()=>{switched=true;});
-      // Prove the UPDATE is actually blocked on a lock in PostgreSQL.
-      await until(async()=>Number((await locker.query("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'UPDATE tas_board_rt02_test.writer_fence SET mode=%'")).rows[0].count)>0,'Fence UPDATE waiting on transaction',5000);
-      assert.equal(switched,false);
-      await locker.query('COMMIT');await transition;assert.equal(switched,true);
-    }finally{await locker.end();}
+      const lockerPid=(await locker.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      let switched=false,transitionError;
+      transition=switchSignalRFixtureWriter(connection,'socketio','signalr').then(()=>{switched=true;},e=>{transitionError=e;});
+      // pg_stat_activity queried inside the lock holder transaction may cache
+      // an old activity snapshot. Use a separate autocommit observer, and
+      // assert the specific holder PID really blocks the switching transaction.
+      await until(async()=>{
+        if(transitionError)throw transitionError;
+        assert.equal(switched,false,'Fence switched while writer still held its lock');
+        const result=await observer.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND query LIKE 'UPDATE tas_board_rt02_test.writer_fence SET mode=%' AND $1::integer=ANY(pg_blocking_pids(pid))) AS blocked",[lockerPid]);
+        return result.rows[0].blocked;
+      },'Fence UPDATE waiting on exact transaction',8000);
+      await locker.query('COMMIT');await transition;if(transitionError)throw transitionError;assert.equal(switched,true);
+    }finally{await locker.end();await transition;await observer.end();}
     await assert.rejects(switchSignalRFixtureWriter(connection,'socketio','paused'),/transition rejected/);
     const fencedNode=await openSignalRCompatibilityFixture(connection);
     try{
