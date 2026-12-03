@@ -2,7 +2,7 @@ name: TAS published navigation check
 on:
   push:
     branches: [main]
-    paths: ['platform/tas-experience.mjs','platform/tas-experience.css','platform/tas-select.mjs','platform/tas-select.css','platform/tas-workspace.css','platform/teacher-home.css','platform/teacher-calendar.css','platform/teacher-homework.css','platform/teacher-finance.css','platform/teacher.html','.github/workflows/tas-live-navigation.yml']
+    paths: ['platform/teacher-class-stats.mjs','platform/teacher-class-stats.css','platform/tas-experience.mjs','platform/tas-experience.css','platform/tas-select.mjs','platform/tas-select.css','platform/tas-workspace.css','platform/teacher-home.css','platform/teacher-calendar.css','platform/teacher-homework.css','platform/teacher-finance.css','platform/teacher.html','.github/workflows/tas-live-navigation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,8 +33,9 @@ jobs:
                   workspace_ok=not pathlib.Path('platform/tas-workspace.css').exists() or (read('tas-workspace.css')==pathlib.Path('platform/tas-workspace.css').read_bytes() and read('teacher-result-journal.mjs')==pathlib.Path('platform/teacher-result-journal.mjs').read_bytes() and b'./tas-workspace.css' in html and b'./tas-workspace.css' in read('student.html'))
                   select_ok=not pathlib.Path('platform/tas-select.css').exists() or (all(read(name)==pathlib.Path('platform',name).read_bytes() for name in ['tas-select.css','tas-select.mjs']) and b'./tas-select.mjs' in html and b'./tas-select.mjs' in read('student.html'))
                   experience_ok=not pathlib.Path('platform/tas-experience.css').exists() or (all(read(name)==pathlib.Path('platform',name).read_bytes() for name in ['tas-experience.css','tas-experience.mjs']) and b'./tas-experience.mjs' in html and b'./tas-experience.mjs' in read('student.html'))
-                  matches=experience_ok and select_ok and workspace_ok and nav_ok and finance_ok and homework_ok and calendar_ok and live==css and b'data-view="home"' in html and b"const desktopHome=matchMedia('(min-width:761px)').matches;" in html
-                  print('Live navigation', attempt+1, 'CSS byte match:',live==css,'shared desktop rail:',matches,'calendar update:',calendar_ok,'homework update:',homework_ok,'finance update:',finance_ok,'unified order:',nav_ok,'workspace update:',workspace_ok,'select update:',select_ok,'experience update:',experience_ok,flush=True)
+                  stats_ok=not pathlib.Path('platform/teacher-class-stats.css').exists() or (all(read(name)==pathlib.Path('platform',name).read_bytes() for name in ['teacher-class-stats.css','teacher-class-stats.mjs']) and b'./teacher-class-stats.mjs' in html)
+                  matches=stats_ok and experience_ok and select_ok and workspace_ok and nav_ok and finance_ok and homework_ok and calendar_ok and live==css and b'data-view="home"' in html and b"const desktopHome=matchMedia('(min-width:761px)').matches;" in html
+                  print('Live navigation', attempt+1, 'CSS byte match:',live==css,'shared desktop rail:',matches,'calendar update:',calendar_ok,'homework update:',homework_ok,'finance update:',finance_ok,'unified order:',nav_ok,'workspace update:',workspace_ok,'select update:',select_ok,'experience update:',experience_ok,'statistics update:',stats_ok,flush=True)
                   if matches:
                       print('PASS: new shared navigation is published on Timeweb',flush=True)
                       break
