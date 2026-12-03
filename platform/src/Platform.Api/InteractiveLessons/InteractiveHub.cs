@@ -20,7 +20,7 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
     private const string BudgetKey="interactive-budget";
     private sealed record Binding(ClaimsPrincipal Principal, Guid Workspace, Guid Member, string Role, Guid SessionId, DateTime Expiry);
     private sealed class Budget { public long Window; public int Count; }
-    public sealed record Joined(int ProtocolVersion, Session Session, string Role);
+    public sealed record Joined(int ProtocolVersion, Session Session, string Role, Guid Workspace, Guid Member, long ExpiresAt);
 
     private void Limit()
     {
@@ -73,7 +73,7 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         var b=Read(accessToken,sessionId);
         var session=await Check(b);
         Context.Items[BindingKey]=b;
-        return new(Version,session,b.Role);
+        return new(InteractiveProtocol.Version,session,b.Role,b.Workspace,b.Member,new DateTimeOffset(b.Expiry).ToUnixTimeSeconds());
     }
     public async Task<Ack> Submit(Submission request)
     {

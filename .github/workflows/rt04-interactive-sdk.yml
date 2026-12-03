@@ -17,6 +17,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: SDK wire, retry, isolation and bounded outbox
+        run: node --test shared/interactive/v1/signalr-session-client.test.mjs
       - run: docker compose --env-file .env.example --profile test build tests
       - name: Real isolated PostgreSQL and SignalR authorization, private streams, retry, modes and board regression
         run: >-
