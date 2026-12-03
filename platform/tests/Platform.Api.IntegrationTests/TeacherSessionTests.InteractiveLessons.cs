@@ -117,7 +117,7 @@ public sealed partial class TeacherSessionTests
     {
         using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var client=host.Server.CreateWebSocketClient();
-        client.ConfigureRequest=request=>request.Headers.Add("Origin","https://tests.invalid");
+        client.ConfigureRequest=request=>request.Headers["Origin"]="https://tests.invalid";
         var socket=await client.ConnectAsync(new Uri("ws://localhost/hubs/interactives"),ct.Token);
         await RtSend(socket,new{protocol="json",version=1},ct.Token);
         Assert.False((await RtRead(socket,ct.Token)).TryGetProperty("error",out _));
