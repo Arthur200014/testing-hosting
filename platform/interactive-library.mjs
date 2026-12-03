@@ -1,5 +1,6 @@
 import {createInteractiveSessionClient} from './interactive-session-client.mjs';
 import {createSandboxedInteractiveFrame} from './interactive-lesson-broker.mjs';
+const formulaId='ege-task17-planimetry-kitchen-v1';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const modes=Object.freeze({'teacher-led':'Учитель ведёт','shared':'Общая работа','personal':'Самостоятельная работа'});
 const key=c=>c.kind+'/'+c.id;
@@ -12,6 +13,7 @@ export function createAssignment({material,klass,mode,participantIds,requestId})
  if(!material||!klass||!validClass(klass)||!Object.hasOwn(modes,mode)||!uuid.test(requestId))throw new Error('Проверьте параметры занятия.');
  const allowed=new Set(klass.members?.filter(m=>m.isApproved).map(m=>m.membershipId));
  if(!Array.isArray(participantIds)||!participantIds.length||participantIds.length>100||new Set(participantIds).size!==participantIds.length||participantIds.some(x=>!uuid.test(x)||!allowed.has(x)))throw new Error('Выберите доступных учеников.');
+ if(material.id===formulaId&&participantIds.length>2)throw new Error('Для кухни формул выберите одного или двух учеников.');
  return {requestId,materialId:material.id,materialVersion:material.version,mode,classKind:klass.kind,classId:klass.id,participantIds:[...participantIds].sort()};
 }
 export const interactiveLibraryEnabled=(origin,doc=globalThis.document)=>origin===globalThis.location?.origin&&Boolean(doc?.querySelector('meta[name="tas-interactives"][content="1"]'));
@@ -68,6 +70,34 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
     const openButton=button('Открыть урок',()=>open(row.id,openButton));card.append(openButton);
     if(role==='teacher')card.append(button('Скопировать ссылку ученику',async()=>{if(!uuid.test(row.id))return;const link=origin+'/board-pilot/cabinet/student.html#interactive='+row.id;try{await navigator.clipboard.writeText(link);announce('Ссылка скопирована.');}catch{announce(link);}}));
    }else card.append(node('small','Назначено · запуск после проверки учебного материала','muted'));
+   if(row.materialId===formulaId&&m?.launchReady){
+    const summary=node('div',null,'stack');summary.hidden=true;summary.setAttribute('aria-live','polite');
+    const resultButton=button('Результаты игры',async()=>{
+     if(!summary.hidden){summary.hidden=true;resultButton.setAttribute('aria-expanded','false');return;}
+     summary.hidden=false;resultButton.setAttribute('aria-expanded','true');resultButton.disabled=true;
+     summary.replaceChildren(node('p','Загрузка результатов…','muted'));
+     try{
+      const data=await api('sessions/'+row.id+'/formula-results');
+      const roster=role==='teacher'?await api('sessions/'+row.id+'/participants'):[];
+      if(!summary.isConnected)return;
+      summary.replaceChildren();
+      if(!data.length){summary.append(node('p','Завершённых раундов пока нет.','muted'));return;}
+      const groups=new Map();
+      for(const r of data){if(!groups.has(r.roundId))groups.set(r.roundId,[]);groups.get(r.roundId).push(r);}
+      let index=0;
+      for(const scores of groups.values()){
+       summary.append(node('strong','Раунд '+(++index)));
+       for(const r of scores){
+        const name=role==='teacher'?(roster.find(x=>x.membershipId===r.membershipId)?.displayName||'Ученик'):'Ваш результат';
+        summary.append(node('p',name+' · '+r.correctCount+' / '+r.answeredCount+' с первого раза ('+r.percent+'%) · попыток: '+r.attemptCount+' · выполнено: '+r.completedCount));
+       }
+      }
+      summary.append(node('small','Результаты тренажёра хранятся отдельно от отчёта успеваемости.','muted'));
+     }catch(e){if(summary.isConnected)summary.replaceChildren(node('p',e.message,'muted'));}
+     finally{resultButton.disabled=false;}
+    });
+    resultButton.setAttribute('aria-expanded','false');card.append(resultButton,summary);
+   }
    wrap.append(card);
   }
   root.replaceChildren(wrap);if(focus)root.querySelector('[data-int-focus="'+focus+'"]')?.focus({preventScroll:true});
