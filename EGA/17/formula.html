@@ -80,6 +80,10 @@ body.capture #course-actions,body.capture #joint-theory-hud,body.capture #joint-
 #fq.lesson-fixed .k-ingredient{min-height:0}#fq.lesson-fixed .k-scene{flex-shrink:1;min-height:0}#fq.lesson-fixed .k-art{max-height:365px}
 #fq.lesson-fixed .k-shelf{min-height:0}#fq.lesson-fixed .k-toolbar{flex-wrap:nowrap}#fq.lesson-fixed .k-header h2{white-space:nowrap}
 #fq.lesson-fixed .k-options button{min-height:0}
+ /* In TAS the drawing palette has its own dock below the kitchen, never above answer controls. */
+ body.tas-kitchen #joint-tools{left:50%!important;right:auto!important;top:auto!important;bottom:8px!important;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);justify-content:center;cursor:default}
+ body.tas-kitchen #fq.lesson-fixed .k-shell{top:calc((100% - var(--tas-kitchen-dock,0px))/2)}
+ body.tas-kitchen [data-tas-status]{top:4px!important;right:8px!important;pointer-events:none}
 #lesson-notice{position:fixed;z-index:10030;bottom:110px;left:50%;transform:translateX(-50%);background:#26393ef5;color:#fff;padding:11px 18px;border-radius:10px;font:700 14px Arial;box-shadow:0 5px 20px #0003;max-width:90vw;pointer-events:none;text-align:center}
 @media print{#joint-ink,#joint-tools,#joint-theory-hud,#lesson-notice,#course-actions,#fq{display:none!important}}
 /* Stable game layout at all screen sizes; annotations use the same 1440 × 920 canvas. */
@@ -619,7 +623,7 @@ function jLessonChrome(s){
 }
 // Pen works across every worksheet and the full kitchen. Fixed design coordinates keep ink aligned.
 modal.classList.add('lesson-fixed');
-function sizeKitchen(){modal.style.setProperty('--lesson-scale',Math.min(innerWidth/KITCHEN_W,innerHeight/KITCHEN_H)*.985);}
+function sizeKitchen(){const dock=tasRequested&&document.body.classList.contains('tas-kitchen')?Number(modal.dataset.tasDock||0):0;modal.style.setProperty('--lesson-scale',Math.min(innerWidth/KITCHEN_W,Math.max(1,innerHeight-dock)/KITCHEN_H)*.985);}
 sizeKitchen();
 function kitchenOpen(){return modal.classList.contains('open');}
 function jBoardKey(){if(kitchenOpen()){const id=jRole?(jGamePhase(jState)==='finished'?'summary':(jState?.card??'summary')):(current?.id??'summary');const rid=jRole?(jState?.roundId||jState?.sessionId||'idle'):soloKitchenId;return 'k_'+rid+'_'+id;}return 'p'+(tasRequested?lessonPage():pageId(lessonPage()));}
@@ -668,7 +672,7 @@ el('joint-undo').onclick=()=>{if(tasRequested){tasRuntime?.pointer.undo();return
 window.addEventListener('keydown',e=>{if(el('teacher-proof-dialog')?.open)return;if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.repeat||!(e.code==='KeyZ'||['z','я'].includes(String(e.key).toLowerCase())))return;if(e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')||el('joint-dialog')?.classList.contains('open'))return;const undo=el('joint-undo');if(!undo||undo.disabled)return;e.preventDefault();e.stopImmediatePropagation();undo.click();},true);
 
 // Drag the compact palette away from any part of the page.
-let dragTool=null;jTools.addEventListener('pointerdown',e=>{if(e.target.closest('button,input'))return;const r=jTools.getBoundingClientRect();dragTool={x:e.clientX-r.left,y:e.clientY-r.top};jTools.setPointerCapture(e.pointerId)});jTools.addEventListener('pointermove',e=>{if(!dragTool)return;jTools.style.left=Math.max(0,Math.min(innerWidth-jTools.offsetWidth,e.clientX-dragTool.x))+'px';jTools.style.top=Math.max(0,Math.min(innerHeight-jTools.offsetHeight,e.clientY-dragTool.y))+'px';jTools.style.right='auto';jTools.style.bottom='auto'});jTools.addEventListener('pointerup',()=>dragTool=null);
+let dragTool=null;jTools.addEventListener('pointerdown',e=>{if(tasRequested&&kitchenOpen()||e.target.closest('button,input'))return;const r=jTools.getBoundingClientRect();dragTool={x:e.clientX-r.left,y:e.clientY-r.top};jTools.setPointerCapture(e.pointerId)});jTools.addEventListener('pointermove',e=>{if(!dragTool)return;jTools.style.left=Math.max(0,Math.min(innerWidth-jTools.offsetWidth,e.clientX-dragTool.x))+'px';jTools.style.top=Math.max(0,Math.min(innerHeight-jTools.offsetHeight,e.clientY-dragTool.y))+'px';jTools.style.right='auto';jTools.style.bottom='auto'});jTools.addEventListener('pointerup',()=>dragTool=null);jTools.addEventListener('pointercancel',()=>dragTool=null);jTools.addEventListener('lostpointercapture',()=>dragTool=null);
 const oldLocalGo=window.jLocalGo;window.jLocalGo=function(n){if(jDraw)jEndDraw();oldLocalGo(n);requestAnimationFrame(jBoard);};
 go=async function(n){if(!jRole){window.jLocalGo(n);return;}if(jRole!=='teacher'||!lessonLive())return;await flushInk();const page=pageId(Math.max(1,Math.min(total,Number(n)+1)));await jMutate(s=>{if(s.status==='lobby')return false;s.view='theory';s.page=page;return true});};
 open=function(){if(jRole){jBackKitchen();return;}jSoloOpen();requestAnimationFrame(jBoard);};
@@ -787,7 +791,7 @@ if(tasRequested){
    let surface=null;
    tasRuntime={channel,teacher:adapter.teacher,stream,pointer,reveals:revealMap,canClear:()=>ready&&!failed&&!channel.capabilities.readOnly&&(adapter.teacher||adapter.personal),
     readInk(){const data=readLessonInk(stream);for(const m of Object.values(data.metadata)){const c=jCard(m.cardId);if(m.kind==='kitchen'&&c&&m.order)m.options=m.order.map(i=>[c.a,...c.wrong][i]);}return data;},
-    paint(){syncAllExportButtons();const target=jTarget(),show=!!target&&ready&&!failed; jInk.classList.toggle('active',show);jTools.classList.toggle('active',show&&!channel.capabilities.readOnly);jInk.classList.toggle('draw',show&&!channel.capabilities.readOnly&&jTool!=='cursor');jInk.classList.toggle('erase',show&&jTool==='eraser');el('joint-clear').disabled=!this.canClear();el('joint-undo').disabled=!!channel.capabilities.readOnly||failed;if(!show)return;const r=target.getBoundingClientRect();Object.assign(jInk.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});const key=jBoardKey();if(surface!==key){pointer.flush();surface=key;stream.setSurface(key);}if(kitchenOpen()&&stream.getRecords(key).length)cacheKitchen(key);}
+    paint(){syncAllExportButtons();const target=jTarget(),show=!!target&&ready&&!failed;const kitchen=kitchenOpen(),toolsVisible=show&&!channel.capabilities.readOnly;document.body.classList.toggle('tas-kitchen',kitchen);jInk.classList.toggle('active',show);jTools.classList.toggle('active',toolsVisible);const dock=kitchen&&toolsVisible?Math.ceil(jTools.getBoundingClientRect().height)+24:0;if(Number(modal.dataset.tasDock||0)!==dock){modal.dataset.tasDock=String(dock);modal.style.setProperty('--tas-kitchen-dock',dock+'px');}sizeKitchen();jInk.classList.toggle('draw',show&&!channel.capabilities.readOnly&&jTool!=='cursor');jInk.classList.toggle('erase',show&&jTool==='eraser');el('joint-clear').disabled=!this.canClear();el('joint-undo').disabled=!!channel.capabilities.readOnly||failed;if(!show)return;const r=target.getBoundingClientRect();Object.assign(jInk.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});const key=jBoardKey();if(surface!==key){pointer.flush();surface=key;stream.setSurface(key);}if(kitchenOpen()&&stream.getRecords(key).length)cacheKitchen(key);}
    };
    el('joint-color').addEventListener('input',e=>pointer.setColor(e.target.value));
    el('joint-width').addEventListener('input',e=>pointer.setWidth(e.target.value));
