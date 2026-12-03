@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPlanimetryTasAdapter} from './planimetry-tas-adapter.mjs';
+import {createPlanimetryTasAdapter,createFormulaTasAdapter} from './planimetry-tas-adapter.mjs';
 const scope='11111111-1111-4111-8111-111111111111',roundId='22222222-2222-4222-8222-222222222222';
 function fixture(history=[]){
  const sent=[],callbacks=new Set();
@@ -60,4 +60,15 @@ test('shared game publishes only presentation and current-seat private attempt',
  const teacher=createPlanimetryTasAdapter({channel:{...channel,role:'teacher',session:{...channel.session,participantSlot:0}},pageCount:4,cardIds:[0,1],chapters:[]});
  await teacher.publicGame(publicGame);assert.equal(sent.at(-1)[0],'shared');
  await assert.rejects(teacher.publicGame({...publicGame,selected:2}));teacher.dispose();
+});
+
+
+test('formula material shares the typed adapter without crossing material identity',async()=>{
+ const f=fixture([{kind:'page',target:'planimetry:navigation',value:'sheet:2'},{kind:'object',target:'planimetry:game',value:game}]);
+ const config={channel:f.channel,pageCount:4,cardIds:[0,1],chapters:[]};
+ assert.throws(()=>createFormulaTasAdapter(config),/Wrong lesson/);
+ f.channel.session.materialId='ege-task17-planimetry-kitchen-v1';
+ assert.throws(()=>createPlanimetryTasAdapter(config),/Wrong lesson/);
+ const a=createFormulaTasAdapter(config);assert.equal(a.read().page,2);assert.deepEqual(a.read().game,game);
+ await a.game({...game,open:false});assert.equal(f.sent[0].stream,'personal');await assert.rejects(a.game({...game,cardId:99}));a.dispose();
 });
