@@ -25,7 +25,11 @@ window.openFixture=async({session,token,role,inspection=null,teacherRoster=null}
  let frame;
  const client=createInteractiveSessionClient({origin:location.origin,sessionId:session.id,getAccessToken:async()=>token,
   onStatus:s=>{status.textContent=s.state;frame?.status(s);}});
- window.rtClient=client;
+ window.rtClient=client;window.fixturePublicTurns=[];
+ const subscribe=client.subscribe;client.subscribe=(stream,fn,opts)=>subscribe(stream,e=>{
+  if(stream==='shared'&&e.target==='planimetry:game-public'&&e.value.open&&e.value.cardId!==null)window.fixturePublicTurns.push(e.value);
+  fn(e);
+ },opts);
  const joined=await client.connect();window.rtJoined=joined;
  frame=createSandboxedInteractiveFrame({session:joined,client,role,inspection,teacherRoster,onPdf:async(blob,mode)=>{window.lastPdf={mode,size:blob.size,header:await blob.slice(0,5).text()};}});
  frame.frame.style.cssText='display:block;width:100%;height:calc(100vh - 60px);border:0';
@@ -397,10 +401,10 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   assert.equal(await fmB.f.locator('#next').isDisabled(),true);
   await fmTeacher.f.locator('#formula-launch').click();await Promise.all(fmStudents.map(x=>x.f.locator('#fq.open').waitFor()));
   assert.equal(await fmB.f.locator('#k-options button').evaluateAll(bs=>bs.every(b=>b.disabled)),true);
-  const getTurn=async(x,previous=0)=>x.p.evaluate(async previous=>{
-   const values=[];const off=window.rtClient.subscribe('shared',e=>{if(e.target==='planimetry:game-public'&&e.value.open&&e.value.cardId!==null&&e.value.nonce>previous)values.push(e.value);});
-   try{const until=Date.now()+15000;while(!values.length&&Date.now()<until){await window.rtClient.flush();await new Promise(r=>setTimeout(r,100));}return values.at(-1);}finally{off();}
-  },previous);
+  const getTurn=async(x,previous=0)=>{
+   await x.p.waitForFunction(previous=>window.fixturePublicTurns.some(v=>v.nonce>previous),previous);
+   return x.p.evaluate(previous=>window.fixturePublicTurns.filter(v=>v.nonce>previous).at(-1),previous);
+  };
   const firstTurn=await getTurn(fmTeacher);assert.equal(firstTurn.turn,1);
   await fmA.f.locator('#k-options .k-option').nth(firstTurn.order.findIndex(x=>x!==0)).click();
   await fmTeacher.f.locator('#k-feedback.bad').waitFor();assert.equal(await fmB.f.locator('#k-feedback').isVisible(),false);
