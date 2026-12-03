@@ -291,7 +291,7 @@ internal sealed class InteractiveJournal(IConfiguration config)
         {
             if(values.Count!=0||selected.ValueKind!=JsonValueKind.Null)throw new HubException("INVALID_EVENT");
         }
-        else if(finished||!IntField(v,"cardId",out var n)||n is <0 or >97||values.Count!=4||values.Distinct().Count()!=4||
+        else if(finished||!IntField(v,"cardId",out var cardNumber)||cardNumber is <0 or >97||values.Count!=4||values.Distinct().Count()!=4||
             selected.ValueKind!=JsonValueKind.Null&&(!IntField(v,"selected",out var answer)||answer is <0 or >3))
             throw new HubException("INVALID_EVENT");
         if(!finished)
@@ -307,9 +307,9 @@ internal sealed class InteractiveJournal(IConfiguration config)
         if(request.Target!="planimetry:game-public")return;
         if(!IntField(v,"nonce",out var nonce)||nonce is <1 or >100000||!IntField(v,"turn",out var turn)||turn is <1 or >2)
             throw new HubException("INVALID_EVENT");
-        if(card.ValueKind==JsonValueKind.Null)return;
         // A public turn's option ordering/card/seat is immutable; only its
-        // open/close state or progress may change. The score uses this ordering.
+        // open/close state or progress may change. A final marker cannot
+        // rewind the turn sequence. The score uses the original ordering.
         await using(var q=Scoped(c,tx,workspace,session,stream,"""
             SELECT value::text FROM platform."InteractiveEventHistory"
             WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND target=@target
@@ -321,12 +321,19 @@ internal sealed class InteractiveJournal(IConfiguration config)
             if(await q.ExecuteScalarAsync(ct) is string previous)
             {
                 using var old=JsonDocument.Parse(previous);var p=old.RootElement;
-                if(IntField(p,"nonce",out var oldNonce)&&(oldNonce>nonce||
-                    oldNonce==nonce&&(!IntField(p,"cardId",out var oldCard)||oldCard!=card.GetInt32()||
-                    !IntField(p,"turn",out var oldTurn)||oldTurn!=turn||!p.TryGetProperty("order",out var oldOrder)||
-                    oldOrder.ValueKind!=JsonValueKind.Array||oldOrder.GetRawText()!=order.GetRawText()&&
-                    !oldOrder.EnumerateArray().Select(x=>x.GetInt32()).SequenceEqual(values))))
-                    throw new HubException("INVALID_EVENT");
+                if(IntField(p,"nonce",out var oldNonce))
+                {
+                    if(oldNonce>nonce)throw new HubException("INVALID_EVENT");
+                    if(oldNonce==nonce&&card.ValueKind!=JsonValueKind.Null)
+                    {
+                        if(!IntField(p,"cardId",out var oldCard)||oldCard!=card.GetInt32()||
+                            !IntField(p,"turn",out var oldTurn)||oldTurn!=turn||!p.TryGetProperty("order",out var oldOrder)||
+                            oldOrder.ValueKind!=JsonValueKind.Array||oldOrder.GetArrayLength()!=values.Count||
+                            oldOrder.EnumerateArray().Where((x,i)=>x.ValueKind!=JsonValueKind.Number||
+                                !x.TryGetInt32(out var oldValue)||oldValue!=values[i]).Any())
+                            throw new HubException("INVALID_EVENT");
+                    }
+                }
             }
         }
     }
