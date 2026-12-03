@@ -14,7 +14,7 @@ namespace TestingHosting.Platform.Boards;
 internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
 {
     public sealed record Submission(string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
-    public sealed record Ack(bool Ok, int Seq, string MessageId);
+    public sealed record Ack(bool Ok, int Seq, string MessageId, long? CommittedAtUnixMs = null, double? ServerAckMs = null);
     public sealed record FileSubmission(string Id, string Name, string MimeType, byte[] Data);
     public sealed record FileMetadata(string Id, string Name, string MimeType, string Sha256, int Size, int Width, int Height, DateTime CreatedAt);
     public sealed record FileAck(bool Ok, FileMetadata File);
@@ -155,7 +155,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
             await update.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
-        return new(true, seq, request.MessageId);
+        return new(true, seq, request.MessageId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     }
 
     internal async Task<CheckpointAck> Checkpoint(BoardPrototypeEndpoints.Permit permit, CheckpointSubmission? request, CancellationToken ct)

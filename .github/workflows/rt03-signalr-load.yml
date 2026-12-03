@@ -1,0 +1,53 @@
+name: RT-03 SignalR load acceptance
+on:
+  push:
+    branches: ['realtime/rt-01-signalr-core']
+    paths:
+      - 'platform/board-prototype/signalr-load-browser.mjs'
+      - '.github/workflows/rt03-signalr-load.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-load:
+    if: github.ref == 'refs/heads/realtime/rt-01-signalr-core'
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ['21', '40']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: cd platform/board-prototype && npx playwright install --with-deps chromium
+      - name: Real isolated SignalR 15-minute mixed editor load
+        env:
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_SIGNALR_RT03_LOAD: '1'
+          TAS_BOARD_SOAK_GROUP_ONLY: ${{ matrix.profile == '21' && '1' || '0' }}
+          TAS_BOARD_PARALLEL_TEST_ONLY: ${{ matrix.profile == '40' && '1' || '0' }}
+        run: bash platform/scripts/calendar-real-browser.sh
+      - name: Record runner capacity
+        if: always()
+        run: |
+          mkdir -p test-results
+          python3 - <<'PY'
+          import json, pathlib
+          paths=['/proc/meminfo','/sys/fs/cgroup/memory.max','/sys/fs/cgroup/memory.current','/sys/fs/cgroup/memory.events','/sys/fs/cgroup/cpu.max']
+          pathlib.Path('test-results/signalr-host.json').write_text(json.dumps({p:pathlib.Path(p).read_text() for p in paths if pathlib.Path(p).exists()},indent=2))
+          PY
+      - name: Preserve synthetic measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rt03-signalr-${{ matrix.profile }}
+          path: |
+            test-results/signalr-*-result.json
+            test-results/signalr-host.json
+          if-no-files-found: warn

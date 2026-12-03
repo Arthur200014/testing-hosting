@@ -54,7 +54,7 @@ function App() {
       if (config.session && permit.keyVersion !== 1) throw new Error('Unsupported scene key version');
       setReadOnly(permit.role === 'viewer');
       const sceneKey = config.session ? permit.sceneKey : config.sceneKey;
-      client = connectScene({ ...config, permit, sceneKey, renewPermit:config.session?getPermit:undefined, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onRoleInvalidated:()=>setReadOnly(true), onReady:()=>setLoaded(true), onAttachments:setAttachments, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined });
+      client = connectScene({ ...config, permit, sceneKey, renewPermit:config.session?getPermit:undefined, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onRoleInvalidated:()=>setReadOnly(true), onReady:()=>setLoaded(true), onAttachments:setAttachments, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
     };
     start().catch(() => setStatus('Нет доступа к занятию'));
   }} onChange={(elements,appState,files) => client?.changed(elements,files)} initialData={{appState:{currentItemFontFamily:1}}}
@@ -62,7 +62,7 @@ function App() {
 }
 const root = createRoot(document.getElementById('root'));
 function renderEditor() {
-  if (config?.metrics) window.__BOARD_METRICS = {startedAt:Date.now(),applied:[],dropped:0};
+  if (config?.metrics) window.__BOARD_METRICS = {startedAt:Date.now(),applied:[],acks:[],dropped:0};
   root.render(<App/>);
 }
 renderEditor();

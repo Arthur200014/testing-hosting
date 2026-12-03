@@ -93,11 +93,12 @@ internal sealed class SignalRBoardHub(
 
     public async Task<SignalRLegacyBoardWriter.Ack> SubmitLegacy(SignalRLegacyBoardWriter.Submission request)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         Limit();
         var permit = await Bound(true);
         var ack = await writer.Append(permit, request, Context.ConnectionAborted);
         await Bound(true);
-        return ack;
+        return ack with { ServerAckMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds };
     }
 
     public async Task<SignalRLegacyBoardWriter.CheckpointAck> CheckpointLegacy(SignalRLegacyBoardWriter.CheckpointSubmission request)

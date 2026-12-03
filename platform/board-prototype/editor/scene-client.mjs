@@ -22,7 +22,7 @@ export async function lessonPermit({apiBase,lessonId,boardId,classId,classKind,a
   const r=await fetch(u.origin+path,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`},cache:'no-store',signal:AbortSignal.timeout(5000),redirect:'error'});
   if(!r.ok){const e=new Error([401,403,404].includes(r.status)?'Доступ к занятию отозван':'API временно недоступен');e.status=r.status;e.denied=[401,403,404].includes(r.status);throw e;}return r.json();
 }
-export function connectScene({url,permit,sceneKey,api,transport='socketio',reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{}}){
+export function connectScene({url,permit,sceneKey,api,transport='socketio',reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{},onAcknowledged=()=>{}}){
   const relay=new URL(url);
   const hosted = typeof location !== 'undefined' ? hostedBoardPrefix() : '';
   if((!loopback.includes(relay.hostname) && !(hosted && url === location.origin)) || relay.protocol!==(globalThis.location?.protocol ?? 'http:')
@@ -175,7 +175,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
         for(const e of elements)if(signature(dirty.get(e.id)??{})===signature(e))dirty.delete(e.id);
         for(const id of attachments)pendingAttachments.delete(id);
       }
-      if(inflight){const r=await request('submit',inflight);if(!r.ok)throw new Error(r.error);if(r.messageId!==inflight.messageId||!Number.isSafeInteger(r.seq)||r.seq<1)throw new Error('Invalid scene acknowledgement');inflight=undefined;}
+      if(inflight){const started=performance.now();const r=await request('submit',inflight);if(!r.ok)throw new Error(r.error);if(r.messageId!==inflight.messageId||!Number.isSafeInteger(r.seq)||r.seq<1)throw new Error('Invalid scene acknowledgement');onAcknowledged({seq:r.seq,committedAt:r.committedAtUnixMs,serverAckMs:r.serverAckMs,clientAckMs:performance.now()-started});inflight=undefined;}
       for(;;){
         const r=await request('replay',{after});if(!r.ok)throw new Error(r.error);
         for(const frame of [...(r.checkpoint?[r.checkpoint]:[]),...r.frames]){

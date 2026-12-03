@@ -6,8 +6,8 @@
 
 - **Последний релиз** — единое создание класса, PR #154 (`7605e9b`); целевой Chromium/Impeccable PASS, live проверяется.
 - **Активная ветка продуктовой разработки** — `realtime/rt-01-signalr-core`, draft PR #155. RT-01 DONE (CI 47114398581); RT-02 DONE на изолированном стенде (`66a0bbf`, [SignalR CI 47119545604](https://github.com/Arthur200014/testing-hosting/actions/runs/47119545604), [legacy regression 47119556833](https://github.com/Arthur200014/testing-hosting/actions/runs/47119556833): PASS). Не переключать production до RT-03 и отдельного решения владельца.
-- **Активный приоритет P0 (решение владельца 03.12.2026)** — миграция транспорта действующей доски Socket.IO → SignalR на C#/ASP.NET Core 10. Excalidraw и данные оставить. RT-01 DONE; RT-02 DONE (изолированная функциональная совместимость); RT-03 NEXT, production-миграция не выполнена.
-- **Ближайшая проверяемая операция** — RT-03: подготовить SignalR нагрузочный runner (21 редактор и 2×20 на 15 минут; p95 delivery ≤500 мс, durable ack ≤2 с), измерить и сопоставить с baseline; проверить одноточечный writer fence, backup/restore, обратимость, Timeweb WebSocket и план переключения. До согласования production Socket.IO остаётся рабочим. [Инвентаризация](../docs/architecture/rt01-signalr-inventory.md).
+- **Активный приоритет P0 (решение владельца 03.12.2026)** — миграция транспорта действующей доски Socket.IO → SignalR на C#/ASP.NET Core 10. Excalidraw и данные оставить. RT-01 DONE; RT-02 DONE (изолированная функциональная совместимость); RT-03 IN_PROGRESS, production-миграция не выполнена.
+- **Ближайшая проверяемая операция** — RT-03: запущен SignalR нагрузочный runner (21 редактор и 2×20 на 15 минут; p95 delivery ≤500 мс, durable ack ≤2 с) на изолированных GitHub runners; получить JSON-результаты двух профилей, исправить FAIL/BLOCKED, сопоставить с baseline; проверить одноточечный writer fence, backup/restore, обратимость, Timeweb WebSocket и план переключения. До согласования production Socket.IO остаётся рабочим. [Инвентаризация](../docs/architecture/rt01-signalr-inventory.md).
 
 ### Очередь realtime и образовательной среды (строго по порядку)
 
