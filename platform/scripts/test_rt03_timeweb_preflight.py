@@ -1,5 +1,8 @@
 import unittest
-from rt03_timeweb_preflight import Response, assess, HEALTH, MARKER, HOSTED
+from pathlib import Path
+from runpy import run_path
+probe = run_path(str(Path(__file__).with_name('rt03-timeweb-preflight.py')))
+Response, assess, HEALTH, MARKER, HOSTED = (probe[k] for k in ('Response','assess','HEALTH','MARKER','HOSTED'))
 
 class PreflightTests(unittest.TestCase):
     def baseline(self, path):
