@@ -17,7 +17,7 @@ const screens = {
 export function renderTasLoading(view) {
   if(!Object.hasOwn(screens,view))view='home';
   const [title,copy,tone]=screens[view];
-  return '<section class="tas-loading-scene" data-tas-loading-view="'+view+'" data-tone="'+tone+'" role="status" aria-live="polite"><div class="tas-loading-emblem" aria-hidden="true"><span class="tas-load-orbit"></span><b>T</b><i></i></div><h2>Открываем «'+title+'»'</h2><p>'+copy+'</p></section>';
+  return '<section class="tas-loading-scene" data-tas-loading-view="'+view+'" data-tone="'+tone+'" role="status" aria-live="polite"><div class="tas-loading-emblem" aria-hidden="true"><span class="tas-load-orbit"></span><b>T</b><i></i></div><h2>Открываем «'+title+'»</h2><p>'+copy+'</p></section>';
 }
 export function showTasLoading(container,view) {
   if(container.querySelector('.tas-loading-scene')?.dataset.tasLoadingView===view)return;
