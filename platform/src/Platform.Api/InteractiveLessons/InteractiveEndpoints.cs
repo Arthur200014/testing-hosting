@@ -58,6 +58,21 @@ internal static class InteractiveEndpoints
             try { return Results.Ok(await journal.Create(workspace,request,members,ct)); }
             catch (HubException) { return Results.Conflict(); }
         });
+        teachers.MapGet("/sessions/{id:guid}/participants",async (Guid id,ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
+        {
+            var workspace=Workspace(p);
+            var session=await journal.Get(workspace,id,ct);
+            if(session is null || !await ClassBoardAccess.CanAccessAsync(p,"teacher",session.ClassKind,session.ClassId,db,ct))
+                return Results.NotFound();
+            var roster=await journal.ParticipantRoster(workspace,id,ct);
+            var names=await db.WorkspaceStudentMemberships.AsNoTracking()
+                .Where(m=>m.WorkspaceId==workspace&&roster.Contains(m.Id))
+                .Select(m=>new {m.Id,m.Student.DisplayName}).ToDictionaryAsync(m=>m.Id,m=>m.DisplayName,ct);
+            // Only the trusted teacher cabinet receives membership IDs/names.
+            // The sandbox receives an ordinal and sanitized event values.
+            return Results.Ok(roster.Select((member,index)=>new {membershipId=member,slot=index+1,
+                displayName=names.GetValueOrDefault(member,"Ученик")}));
+        });
         foreach (var role in new[]{"teacher","student"})
         {
             var captured=role;

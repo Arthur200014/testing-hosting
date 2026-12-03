@@ -28,14 +28,19 @@ export function interactiveCapabilities(role,mode){
   if(mode==='teacher-led')return Object.freeze({streams:['shared','personal'],writable:{personal:[...privateKinds]}});
   return Object.freeze({streams:['personal'],writable:{personal:[...privateKinds]}});
 }
-export function createInteractiveLessonBroker({client,session,role,port,now=()=>Date.now(),onClose=()=>{},onPdf=null}){
+export function createInteractiveLessonBroker({client,session,role,port,now=()=>Date.now(),onClose=()=>{},onPdf=null,inspection=null}){
   if(!uuid.test(session?.id||'')||!port||typeof port.postMessage!=='function')throw new Error('Invalid interactive session');
   interactiveLessonUrl(session.materialId,session.materialVersion);
   const {participantCount,participantSlot}=session;
   if(!Number.isSafeInteger(participantCount)||participantCount<1||participantCount>100||
     !Number.isSafeInteger(participantSlot)||(role==='teacher'?participantSlot!==0:participantSlot<1||participantSlot>participantCount))
     throw new Error('Invalid participant slot');
-  const capabilities=interactiveCapabilities(role,session.mode);
+  if(inspection!==null&&(role!=='teacher'||!uuid.test(inspection.membershipId||'')||
+     !Number.isSafeInteger(inspection.slot)||inspection.slot<1||inspection.slot>participantCount))
+    throw new Error('Invalid teacher inspection');
+  const childRole=inspection?'student':role,childSlot=inspection?inspection.slot:participantSlot;
+  const standard=interactiveCapabilities(childRole,session.mode);
+  const capabilities=inspection?{streams:standard.streams,writable:{}}:standard;
   let closed=false,started=false,windowStart=now(),count=0,pdfPending=false;
   const releases=[],pending=new Set();
   const post=message=>{if(!closed)try{port.postMessage(message);}catch{close();}};
@@ -60,7 +65,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
         const {id,mode,blob}=data;
         const fail=()=>{if(uuid.test(id||''))post({type:'pdf-result',id,ok:false,error:'INVALID_PDF'});};
         if(!onPdf||pdfPending||!exact(data,['type','id','mode','blob'])||!uuid.test(id||'')||
-          !['notes','all'].includes(mode)||mode==='all'&&role!=='teacher'||
+          !['notes','all'].includes(mode)||mode==='all'&&childRole!=='teacher'||
           !(blob instanceof Blob)||blob.type!=='application/pdf'||blob.size<16||blob.size>32*1024*1024){fail();return;}
         pdfPending=true;
         Promise.all([blob.slice(0,5).text(),blob.slice(-32).text()]).then(async([header,tail])=>{
@@ -88,14 +93,16 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
       },e=>post({type:'result',id,ok:false,error:safeError(e)})).finally(()=>pending.delete(id));
     };
     port.start?.();
-    post({type:'init',protocolVersion:1,session:{id:session.id,materialId:session.materialId,materialVersion:session.materialVersion,mode:session.mode,participantCount,participantSlot},role,
-      capabilities:{streams:[...capabilities.streams],writable:capabilities.writable,pdf:typeof onPdf==='function'}});
+    post({type:'init',protocolVersion:1,session:{id:session.id,materialId:session.materialId,materialVersion:session.materialVersion,mode:session.mode,participantCount,participantSlot:childSlot},role:childRole,
+      capabilities:{streams:[...capabilities.streams],writable:capabilities.writable,pdf:typeof onPdf==='function',readOnly:!!inspection}});
     try{
-      for(const stream of capabilities.streams)releases.push(client.subscribe(stream,event=>{
+      for(const stream of capabilities.streams){
+        const source=inspection&&stream==='personal'?'student/'+inspection.membershipId.replaceAll('-','').toLowerCase():stream;
+        releases.push(client.subscribe(source,event=>{
         // Actor is useful in trusted cabinet inspection but not required by the
         // existing HTML content. Do not send membership/workspace identifiers.
         post({type:'event',stream,event:{revision:event.revision,kind:event.kind,target:event.target,value:event.value}});
-      }));
+      }));}
     }catch(error){close();throw error;}
   }
   return {start,status,close,get closed(){return closed;}};
@@ -104,7 +111,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
 // Construct a fresh opaque-origin iframe. No same-origin, forms, popups,
 // top navigation, storage-access or credential delegation. Load once, revoke
 // the channel on navigation. Caller must attach before inserting the frame.
-export function createSandboxedInteractiveFrame({document:doc=globalThis.document,session,client,role,MessageChannelImpl=globalThis.MessageChannel,onClose=()=>{},onPdf=null}){
+export function createSandboxedInteractiveFrame({document:doc=globalThis.document,session,client,role,MessageChannelImpl=globalThis.MessageChannel,onClose=()=>{},onPdf=null,inspection=null}){
   const source=interactiveLessonUrl(session.materialId,session.materialVersion);
   const frame=doc.createElement('iframe');
   frame.setAttribute('sandbox','allow-scripts');
@@ -122,7 +129,7 @@ export function createSandboxedInteractiveFrame({document:doc=globalThis.documen
     if(!frame.contentWindow){close();return;}
     const channel=new MessageChannelImpl();
     try{
-      broker=createInteractiveLessonBroker({client,session,role,port:channel.port1,onClose:close,onPdf});
+      broker=createInteractiveLessonBroker({client,session,role,port:channel.port1,onClose:close,onPdf,inspection});
       // Opaque sandbox requires "*"; exact frame window and one transferred
       // capability are the boundary. Never transfer an access token.
       frame.contentWindow.postMessage({type:'tas:interactive-channel',protocolVersion:1},'*',[channel.port2]);

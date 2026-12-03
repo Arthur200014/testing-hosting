@@ -71,6 +71,15 @@ public sealed partial class TeacherSessionTests
         // Third mode has a distinct durable session, not a shared room with hidden controls.
         var personal=Guid.NewGuid();
         Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=personal,materialId="ege-task14-stereo-mini-v1",materialVersion=1,mode="personal",classKind="group",classId=group,participantIds=new[]{first}})).StatusCode);
+        var roster=await client.GetFromJsonAsync<JsonElement[]>(api+"/sessions/"+personal+"/participants");
+        Assert.Single(roster!);
+        Assert.Equal(first,roster![0].GetProperty("membershipId").GetGuid());
+        Assert.Equal(1,roster[0].GetProperty("slot").GetInt32());
+        Assert.Equal("Interactive first",roster[0].GetProperty("displayName").GetString());
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",foreign);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"/sessions/"+personal+"/participants")).StatusCode);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"/sessions/"+personal+"/participants")).StatusCode);
         // An explicitly assigned personal lesson is not discoverable by another member of the same class.
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",b);
         var studentApi="/api/v1/student/interactive-lessons/sessions";

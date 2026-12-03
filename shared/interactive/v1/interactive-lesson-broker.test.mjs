@@ -99,3 +99,23 @@ test('PDF handoff validates file type, signature, size and role without sending 
   assert.equal(f.messages.at(-1).ok,true);assert.equal(accepted.length,1);assert.equal(accepted[0].mode,'notes');assert.equal(f.sent.length,0);
  }finally{f.close();}
 });
+
+
+test('teacher inspection maps only authorized selected student to a read-only child port',async()=>{
+ const {port1,port2}=new MessageChannel(),sent=[],subscriptions=new Map(),messages=[];
+ const membershipId='33333333-3333-4333-8333-333333333333';
+ const client={subscribe:(stream,fn)=>{subscriptions.set(stream,fn);return()=>subscriptions.delete(stream);},send(...args){sent.push(args);},leave(){}};
+ const broker=createInteractiveLessonBroker({client,session:{...session,participantSlot:0},role:'teacher',inspection:{membershipId,slot:2},port:port1});
+ port2.on('message',m=>messages.push(m));broker.start();
+ const wait=async n=>{for(let i=0;i<100&&messages.length<n;i++)await new Promise(r=>setTimeout(r,5));assert.ok(messages.length>=n);};
+ try{
+  await wait(1);const init=messages[0];
+  assert.equal(init.role,'student');assert.equal(init.session.participantSlot,2);assert.equal(init.capabilities.readOnly,true);
+  assert.deepEqual(init.capabilities.writable,{});
+  assert.ok(!JSON.stringify(init).includes(membershipId));assert.deepEqual([...subscriptions.keys()],['shared','student/'+membershipId.replaceAll('-','')]);
+  subscriptions.get('student/'+membershipId.replaceAll('-',''))({revision:1,kind:'answer',target:'q1',value:'42',actor:membershipId});
+  await wait(2);assert.equal(messages[1].stream,'personal');assert.ok(!JSON.stringify(messages[1]).includes(membershipId));
+  port2.postMessage({type:'send',id,stream:'personal',kind:'answer',target:'q1',value:'overwrite'});
+  await wait(3);assert.equal(messages[2].ok,false);assert.equal(sent.length,0);
+ }finally{broker.close();port2.close();}
+});

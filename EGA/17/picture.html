@@ -790,9 +790,18 @@ async function startTas(){
   const channel=await acceptTasLessonChannel();tasChannel=channel;
   tasAdapter=createPlanimetryTasAdapter({channel,pageCount:slides.length,cardIds:cards.map(c=>c.id),chapters:[...new Set(cards.map(c=>c.chapter))],onError:tasFailure,
    onChange:state=>{
-    if(!tasReady||tasAdapter.personal)return;
+    if(!tasReady||tasAdapter.personal&&!channel.capabilities.readOnly)return;
     tasRestoring=true;
-    try{if(lessonPage()!==state.page)window.jLocalGo(state.page-1);jBoard();}
+    try{
+     if(channel.capabilities.readOnly){
+      tasQuizzes.clear();for(const [k,v] of Object.entries(state.quizzes))tasQuizzes.set(k,v);
+      Object.assign(personalReveals(),state.reveals);
+      if(state.game&&JSON.stringify(state.game)!==tasGameLast)restoreTasGame(state.game);
+     }
+     if(lessonPage()!==state.page)window.jLocalGo(state.page-1);
+     if(channel.capabilities.readOnly&&state.quizzes[state.page+':'+tasAdapter.slot])quizOpen.add(quizKey(state.page,tasAdapter.slot));
+     jBoard();
+    }
     finally{tasRestoring=false;}
    }});
   mistakes=new Set();soloKitchenId=tasUuid();selectInkSession();jBoard();
@@ -811,12 +820,13 @@ async function startTas(){
   const wrap=fn=>function(...args){const result=fn.apply(this,args);if(result?.then)result.then(saveTasGame,tasFailure);else saveTasGame();return result;};
   open=wrap(open);close=wrap(close);choose=wrap(choose);next=wrap(next);start=wrap(start);openCard=wrap(openCard);renderShelf=wrap(renderShelf);
   channel.onStatus(s=>{
-   indicator.textContent=tasFailed?'TAS · Есть неподтверждённые изменения':({ready:'TAS · Сохранено',pending:'TAS · Сохранение…',syncing:'TAS · Восстановление…',offline:'TAS · Нет связи',blocked:'TAS · Доступ закрыт',conflict:'TAS · Изменение не сохранено',closed:'TAS · Урок закрыт'})[s.state]||'TAS';
+   indicator.textContent=s.state==='ready'&&channel.capabilities.readOnly?'TAS · Только просмотр':tasFailed?'TAS · Есть неподтверждённые изменения':({ready:'TAS · Сохранено',pending:'TAS · Сохранение…',syncing:'TAS · Восстановление…',offline:'TAS · Нет связи',blocked:'TAS · Доступ закрыт',conflict:'TAS · Изменение не сохранено',closed:'TAS · Урок закрыт'})[s.state]||'TAS';
    if(s.state==='ready'&&!tasReady){
     tasRestoring=true;
     const saved=tasAdapter.read();for(const [k,v] of Object.entries(saved.quizzes))tasQuizzes.set(k,v);
     Object.assign(personalReveals(),saved.reveals);window.jLocalGo(saved.page-1);restoreTasGame(saved.game);
-    tasRestoring=false;tasReady=true;document.body.inert=false;jBoard();
+    if(channel.capabilities.readOnly&&saved.quizzes[saved.page+':'+tasAdapter.slot])quizOpen.add(quizKey(saved.page,tasAdapter.slot));
+    tasRestoring=false;tasReady=true;document.body.inert=!!channel.capabilities.readOnly;jBoard();
    }
    if(s.state==='blocked'||s.state==='closed')document.body.inert=true;
   });

@@ -19,14 +19,14 @@ window.openLibrary=({token,role,classes})=>{
  const library=createInteractiveLibrary({origin:location.origin,role,getToken:()=>token,getClasses:()=>classes,enabled:true});
  const root=document.createElement('section');root.dataset.interactiveLibrary='';document.querySelector('main').append(root);library.mount(root);return true;
 };
-window.openFixture=async({session,token,role})=>{
+window.openFixture=async({session,token,role,inspection=null})=>{
  const status=document.querySelector('#state');
  let frame;
  const client=createInteractiveSessionClient({origin:location.origin,sessionId:session.id,getAccessToken:async()=>token,
   onStatus:s=>{status.textContent=s.state;frame?.status(s);}});
  window.rtClient=client;
  const joined=await client.connect();window.rtJoined=joined;
- frame=createSandboxedInteractiveFrame({session:joined,client,role,onPdf:async(blob,mode)=>{window.lastPdf={mode,size:blob.size,header:await blob.slice(0,5).text()};}});
+ frame=createSandboxedInteractiveFrame({session:joined,client,role,inspection,onPdf:async(blob,mode)=>{window.lastPdf={mode,size:blob.size,header:await blob.slice(0,5).text()};}});
  frame.frame.style.cssText='display:block;width:100%;height:calc(100vh - 60px);border:0';
  document.querySelector('main').append(frame.frame);
  window.closeFixture=()=>frame.close();
@@ -84,7 +84,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  const container=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,
   '--filter','label=com.docker.compose.service=api','--format','{{.ID}}'],{encoding:'utf8'}).trim();
  assert.match(container,/^[a-f0-9]{12,64}$/);
- async function open(role,token,s=session,libraryClasses=null,realPage=false){
+ async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null){
   const c=await browser.newContext({viewport:{width:1100,height:800}});
   const forbidden=[];
   await c.route('**/*',async route=>{
@@ -107,9 +107,9 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses});return {c,p};}
-  await p.evaluate(args=>window.openFixture(args),{session:s,token,role});
+  await p.evaluate(args=>window.openFixture(args),{session:s,token,role,inspection});
   const f=p.frameLocator('iframe');
-  if(realPage)try{await f.locator('[data-tas-status]').filter({hasText:/TAS · Сохранено/}).waitFor({timeout:30000});}
+  if(realPage)try{await f.locator('[data-tas-status]').filter({hasText:inspection?/TAS · Только просмотр/:/TAS · Сохранено/}).waitFor({timeout:30000});}
   catch(e){console.error('Real lesson initialization',s.materialId,await f.locator('[data-tas-status]').textContent({timeout:1000}).catch(()=>'<no status>'),errors.slice(-5));throw e;}
   else await f.locator('#ready').filter({hasText:/^isolated$/}).waitFor();
   assert.equal(await p.locator('iframe').getAttribute('sandbox'),'allow-scripts');
@@ -221,9 +221,16 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await restored.f.locator('#inkA path[data-ink-id]').first().waitFor();
   await restored.f.locator('[data-tool=cursor]').click();
   await restored.f.locator('#prev').click();await restored.f.locator('#tasknum').filter({hasText:startTitle}).waitFor();
-  await restored.f.locator('#feedback').filter({hasText:/Верно|Пока неверно/}).waitFor();
+  await restored.f.locator('#feedback').filter({hasText:/Верно|Пока неверно/}).waitFor();await ready(restored);
   assert.deepEqual(restored.forbidden,[]);
-  console.log('PASS: real stereo-mini.html personal mode: answer, page, rotation, completed ink, fresh browser restore; no Firebase/GAS');
+  const personalRoster=await call('teacher/interactive-lessons/sessions/'+real.id+'/participants',north.token);
+  assert.equal(personalRoster.length,1);
+  const inspectStereo=await open('teacher',north.token,real,null,true,personalRoster[0]);
+  assert.equal(await inspectStereo.f.locator('body').evaluate(b=>b.inert),true);
+  await inspectStereo.f.locator('#tasknum').filter({hasText:startTitle}).waitFor();
+  await inspectStereo.f.locator('#feedback').filter({hasText:/Верно|Пока неверно/}).waitFor();
+  assert.deepEqual(inspectStereo.forbidden,[]);await inspectStereo.c.close();
+  console.log('PASS: real stereo-mini.html personal mode: answer, page, rotation, completed ink, fresh browser restore and read-only teacher inspection; no Firebase/GAS');
   await restored.c.close();
   // Real paired stereometry: stable server slots, teacher navigation and
   // private answer streams; the old Firebase lobby must remain unused.

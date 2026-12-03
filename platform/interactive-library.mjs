@@ -77,19 +77,28 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
   launch++;const f=frame;frame=null;const c=client;client=null;const d=dialog;dialog=null;
   f?.close();c?.leave();if(d){if(d.open)d.close();d.remove();}
  }
- async function open(id,trigger){
+ async function open(id,trigger,inspectMember=null){
   if(!enabled||!uuid.test(id))return;closeLesson();const g=generation,seq=++launch;
   try{
    const session=await api('sessions/'+id);if(g!==generation||seq!==launch)return;
    if(!material(session.materialId,session.materialVersion)?.launchReady)throw new Error('Учебный материал ещё проверяется.');
+   const roster=role==='teacher'?await api('sessions/'+id+'/participants'):[];
+   if(g!==generation||seq!==launch)return;
+   const inspection=role==='teacher'?(roster.find(x=>x.membershipId===inspectMember)|| (session.mode==='personal'?roster[0]:null)):null;
+   if(role==='teacher'&&session.mode==='personal'&&!inspection)throw new Error('Нет назначенных учеников.');
    const d=node('dialog',null,'card');dialog=d;d.setAttribute('aria-label','Интерактивный урок');d.style.cssText='width:min(96vw,1600px);max-width:96vw;height:94vh;max-height:94vh;padding:12px;box-sizing:border-box';
    const header=node('div',null,'section-head'),state=node('span','Подключение…'),back=button('Закрыть урок',closeLesson);state.setAttribute('role','status');const download=node('a','Скачать готовый PDF','secondary');download.hidden=true;
-   header.append(state,download,back);d.append(header);doc.body.append(d);
+   header.append(state,download);
+   if(role==='teacher'){
+    const choices=[...(session.mode==='personal'?[]:[['','Вести урок']]),...roster.map(x=>[x.membershipId,'Работа · '+x.displayName])];
+    header.append(select('Просмотр',choices,inspection?.membershipId||'',v=>void open(id,trigger,v||null),'inspection'));
+   }
+   header.append(back);d.append(header);doc.body.append(d);
    d.addEventListener('close',()=>{if(dialog===d)closeLesson();if(trigger?.isConnected)trigger.focus();},{once:true});d.showModal();back.focus();
-   const c=createInteractiveSessionClient({origin,sessionId:id,getAccessToken:async()=>{await fresh();return getToken();},onStatus:s=>{if(dialog!==d)return;state.textContent=({ready:'Сохранено',syncing:'Восстановление урока…',pending:'Сохранение…',offline:'Нет связи · ожидаем подтверждение',blocked:'Доступ закрыт',conflict:'Изменение не сохранено',closed:'Урок закрыт'})[s.state]||'Подключение…';frame?.status(s);}});client=c;
+   const c=createInteractiveSessionClient({origin,sessionId:id,getAccessToken:async()=>{await fresh();return getToken();},onStatus:s=>{if(dialog!==d)return;state.textContent=({ready:inspection?'Только просмотр':'Сохранено',syncing:'Восстановление урока…',pending:'Сохранение…',offline:'Нет связи · ожидаем подтверждение',blocked:'Доступ закрыт',conflict:'Изменение не сохранено',closed:'Урок закрыт'})[s.state]||'Подключение…';frame?.status(s);}});client=c;
    const joined=await c.connect();if(g!==generation||seq!==launch||dialog!==d){c.leave();return;}
    if(joined.id!==session.id||joined.materialId!==session.materialId||joined.materialVersion!==session.materialVersion||joined.mode!==session.mode)throw new Error('Параметры урока изменились.');
-   frame=createSandboxedInteractiveFrame({document:doc,session:joined,client:c,role,onClose:()=>{if(dialog===d)closeLesson();},onPdf:(blob,mode)=>{
+   frame=createSandboxedInteractiveFrame({document:doc,session:joined,client:c,role,inspection:inspection||null,onClose:()=>{if(dialog===d)closeLesson();},onPdf:(blob,mode)=>{
     if(dialog!==d)throw new Error('Lesson closed');
     if(pdfUrl)URL.revokeObjectURL(pdfUrl);
     pdfUrl=URL.createObjectURL(blob);download.href=pdfUrl;

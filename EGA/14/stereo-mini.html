@@ -767,8 +767,8 @@ async function startTas(){
   for(const id of ['shared-launch','roomCreate','roomJoin','roomRestore','roomLeave','construct','errors','shuffle','reset'])$(id).hidden=true;
   $('shared-launch').onclick=$('roomCreate').onclick=$('roomJoin').onclick=$('roomRestore').onclick=$('roomLeave').onclick=null;
   channel.onStatus(s=>{
-   indicator.textContent=({ready:'TAS · Сохранено',pending:'TAS · Сохранение…',syncing:'TAS · Восстановление…',offline:'TAS · Нет связи',blocked:'TAS · Доступ закрыт',conflict:'TAS · Изменение не сохранено',closed:'TAS · Урок закрыт'})[s.state]||'TAS';
-   if(s.state==='ready')document.body.inert=false;
+   indicator.textContent=({ready:channel.capabilities.readOnly?'TAS · Только просмотр':'TAS · Сохранено',pending:'TAS · Сохранение…',syncing:'TAS · Восстановление…',offline:'TAS · Нет связи',blocked:'TAS · Доступ закрыт',conflict:'TAS · Изменение не сохранено',closed:'TAS · Урок закрыт'})[s.state]||'TAS';
+   if(s.state==='ready')document.body.inert=!!channel.capabilities.readOnly;
    if(s.state==='blocked'||s.state==='closed')document.body.inert=true;
   });
   window.addEventListener('pagehide',()=>{disposeInk();adapter.dispose();channel.close();},{once:true});
