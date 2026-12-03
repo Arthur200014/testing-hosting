@@ -2,8 +2,10 @@ import {createTasInkAdapter} from './tas-ink-adapter.mjs';
 import {twoSeatLessonRouting} from './tas-lesson-channel.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clone=x=>JSON.parse(JSON.stringify(x));
-export function createPlanimetryTasAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChange=()=>{}}){
- if(channel.session.materialId!=='ege-task17-geometry-freehand-v2')throw new Error('Wrong lesson');
+export function createPlanimetryTasAdapter(options){return createAdapter(options,'ege-task17-geometry-freehand-v2');}
+export function createFormulaTasAdapter(options){return createAdapter(options,'ege-task17-planimetry-kitchen-v1');}
+function createAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChange=()=>{}},materialId){
+ if(channel.session.materialId!==materialId)throw new Error('Wrong lesson');
  const {teacher,personal,limit,slot,member,ownStream,navigationStream,inkStream,streams}=twoSeatLessonRouting(channel);
  const scope=channel.session.id,ids=new Set(cardIds),chapterSet=new Set(['all',...chapters]);
  const validPage=p=>Number.isSafeInteger(p)&&p>=1&&p<=pageCount;
@@ -26,7 +28,7 @@ export function createPlanimetryTasAdapter({channel,pageCount,cardIds,chapters,o
  const state={page:1,game:null,publicGame:null,attempts:{},quizzes:{},reveals:{},sharedReveals:{}};
  let disposed=false;
  const ink=createTasInkAdapter({channel,scope,writeStream:inkStream,readStreams:[],surfacePattern:/^(?:p[1-9]\d{0,3}|k_[a-f0-9-]{36}_(?:\d{1,4}|summary))$/i,
-  decodeMeta:v=>v?.kind==='page'&&validPage(v.page)?{kind:'page',page:v.page,limit}:v?.kind==='kitchen'&&uuid.test(v.roundId)?{kind:'kitchen',roundId:v.roundId,cardId:ids.has(v.cardId)?v.cardId:null}:null,onError});
+  decodeMeta:v=>v?.kind==='page'&&validPage(v.page)?{kind:'page',page:v.page,limit}:v?.kind==='kitchen'&&uuid.test(v.roundId)?{kind:'kitchen',roundId:v.roundId,cardId:ids.has(v.cardId)?v.cardId:null,...(materialId==='ege-task17-planimetry-kitchen-v1'&&Array.isArray(v.order)&&v.order.length===4&&new Set(v.order).size===4&&v.order.every(x=>Number.isInteger(x)&&x>=0&&x<4)?{order:v.order.slice()}: {})}:null,onError});
  const off=streams.map(stream=>channel.subscribe(stream,e=>{
   if(disposed)return;const v=e.value,k=e.target;
   const participant=teacher&&/^participant:[12]$/.test(stream)?Number(stream.slice(-1)):0;

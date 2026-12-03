@@ -3,7 +3,8 @@
 // storage paths, or access to teacher inspection/private notes.
 const catalog=Object.freeze({
   'ege-task17-geometry-freehand-v2':'EGA/17/picture.html',
-  'ege-task14-stereo-mini-v1':'EGA/14/stereo-mini.html'
+  'ege-task14-stereo-mini-v1':'EGA/14/stereo-mini.html',
+  'ege-task17-planimetry-kitchen-v1':'EGA/17/formula.html'
 });
 const lessonOrigin='https://arthur200014.github.io';
 const targetPattern=/^[A-Za-z0-9_:.\-]{1,128}$/;

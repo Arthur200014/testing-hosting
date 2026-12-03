@@ -134,7 +134,7 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         int attemptSlot=0;
         if(request.Target.StartsWith("planimetry:attempt:",StringComparison.Ordinal))
         {
-            if(b.Role!="student" || session.MaterialId!="ege-task17-geometry-freehand-v2" || session.Mode=="personal" ||
+            if(b.Role!="student" || session.MaterialId is not ("ege-task17-geometry-freehand-v2" or "ege-task17-planimetry-kitchen-v1") || session.Mode=="personal" ||
                 stream!="student/"+b.Member.ToString("N") || request.Kind!="object")
                 throw new HubException("INVALID_EVENT");
             var roster=await journal.ParticipantRoster(b.Workspace,b.SessionId,Context.ConnectionAborted);

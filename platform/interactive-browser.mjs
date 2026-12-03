@@ -9,6 +9,7 @@ import {chromium} from 'playwright';
 const childOrigin='https://arthur200014.github.io';
 const childPath='/testing-hosting/EGA/14/stereo-mini.html';
 const planimetryPath='/testing-hosting/EGA/17/picture.html';
+const formulaPath='/testing-hosting/EGA/17/formula.html';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -61,7 +62,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,2);
+ assert.equal(catalog.length,3);assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,false);
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -90,7 +91,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await c.route('**/*',async route=>{
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
-   if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&u.pathname===planimetryPath))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
+   if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&(u.pathname===planimetryPath||u.pathname===formulaPath)))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===formulaPath?'../EGA/17/formula.html':u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
    if(realPage&&u.origin===childOrigin&&u.pathname==='/testing-hosting/EGA/17/picture-consequences.js')return route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(new URL('../EGA/17/picture-consequences.js',import.meta.url),'utf8')});
    if(realPage&&u.origin===childOrigin&&/^\/testing-hosting\/shared\/interactive\/v1\/[a-z0-9-]+\.(?:js|mjs)$/.test(u.pathname)){
     const name=u.pathname.split('/').pop();
@@ -359,6 +360,49 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   console.log('PASS: actual shared kitchen teacher presentation, private active-seat answer and teacher advancement');
   for(const x of [geoTeacher,...geoStudents]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
   console.log('PASS: actual paired planimetry teacher-led worksheet, per-slot quiz privacy and teacher reveal');
+  const formula=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
+   materialId:'ege-task17-planimetry-kitchen-v1',materialVersion:1,mode:'personal',classKind:'group',classId:group.id,participantIds:[north.students[0].membershipId]});
+  const fm=await open('student',students[0].accessToken,formula,null,true);
+  await fm.f.locator('#next').click();assert.equal(await fm.f.locator('#page').inputValue(),'2');
+  await fm.f.locator('[data-jtool=pen]').click();await drawIn(fm,'.slide.active','#joint-ink');await ready(fm);
+  await fm.f.locator('[data-jtool=cursor]').click();await fm.f.locator('#export-pdf').click();
+  await fm.p.waitForFunction(()=>window.lastPdf?.header==='%PDF-'&&window.lastPdf?.size>1000,{},{timeout:45000});
+  await fm.f.locator('#formula-launch').click();await fm.f.locator('#k-options .k-option').first().click();await fm.f.locator('#k-feedback').waitFor();await ready(fm);
+  const formulaQuestion=await fm.f.locator('#k-question').textContent();
+  const formulaStored=await t.p.evaluate(async({sessionId,token,member})=>{
+   const {createInteractiveSessionClient}=await import('/rt04-fixture/session.mjs');
+   const c=createInteractiveSessionClient({origin:location.origin,sessionId,getAccessToken:async()=>token,autoPoll:false});
+   const values=[];c.subscribe('student/'+member.replaceAll('-',''),e=>values.push(e));await c.connect();
+   const until=Date.now()+15000;const complete=()=>values.some(e=>e.target==='planimetry:game'&&e.value.selected!==null)&&values.some(e=>e.kind==='ink'&&e.value.done===true);
+   while(!complete()&&Date.now()<until){await c.flush();await new Promise(r=>setTimeout(r,150));}
+   c.leave();return values;
+  },{sessionId:formula.id,token:north.token,member:north.students[0].membershipId});
+  assert.ok(formulaStored.some(e=>e.target==='planimetry:game'&&e.value.selected!==null));assert.ok(formulaStored.some(e=>e.kind==='ink'&&e.value.done===true));
+  assert.deepEqual(fm.forbidden,[]);await fm.c.close();
+  const fmRestore=await open('student',students[0].accessToken,formula,null,true);
+  await fmRestore.f.locator('#fq.open').waitFor();assert.equal(await fmRestore.f.locator('#k-question').textContent(),formulaQuestion);
+  assert.equal(await fmRestore.f.locator('#k-options button').evaluateAll(bs=>bs.every(b=>b.disabled)),true);
+  await fmRestore.f.locator('#fq-close').click();assert.equal(await fmRestore.f.locator('#page').inputValue(),'2');
+  await fmRestore.f.locator('#joint-ink path[data-ink-id]').first().waitFor();assert.deepEqual(fmRestore.forbidden,[]);await fmRestore.c.close();
+  console.log('PASS: formula.html TAS personal game, durable ink and PDF, fresh replay, no legacy network');
+  const formulaPair=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
+   materialId:'ege-task17-planimetry-kitchen-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id,
+   participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const fmTeacher=await open('teacher',north.token,formulaPair,null,true);
+  const fmStudents=await Promise.all(students.slice(0,2).map(x=>open('student',x.accessToken,formulaPair,null,true)));
+  const fmSlots=await Promise.all(fmStudents.map(x=>x.p.evaluate(()=>window.rtJoined.participantSlot)));
+  assert.deepEqual([...fmSlots].sort(),[1,2]);
+  const fmA=fmStudents[fmSlots.indexOf(1)],fmB=fmStudents[fmSlots.indexOf(2)];
+  await fmTeacher.f.locator('#next').click();await Promise.all(fmStudents.map(x=>x.f.locator('#index').filter({hasText:'2 / 98'}).waitFor()));
+  assert.equal(await fmB.f.locator('#next').isDisabled(),true);
+  await fmTeacher.f.locator('#formula-launch').click();await Promise.all(fmStudents.map(x=>x.f.locator('#fq.open').waitFor()));
+  assert.equal(await fmB.f.locator('#k-options button').evaluateAll(bs=>bs.every(b=>b.disabled)),true);
+  await fmA.f.locator('#k-options .k-option').first().click();
+  await fmTeacher.f.locator('#k-feedback').waitFor();assert.equal(await fmB.f.locator('#k-feedback').isVisible(),false);
+  await fmTeacher.f.locator('#k-continue').click();await ready(fmTeacher);
+  await fmTeacher.f.locator('#k-feedback').waitFor({state:'hidden'});
+  for(const x of [fmTeacher,...fmStudents]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
+  console.log('PASS: formula.html shared teacher presentation and private active-seat attempt on real SignalR/PostgreSQL');
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
   assert.ok(sockets.length>=5&&sockets.every(s=>s===api.replace('http:','ws:')+'/hubs/interactives'));
