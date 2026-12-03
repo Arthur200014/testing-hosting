@@ -25,6 +25,7 @@ function sync(c) {
   const value=select.selectedOptions[0]?.label || 'Выберите вариант';
   if(label.textContent!==value) label.textContent=value;
   const off=select.matches(':disabled');
+  if(c.wrap.hidden!==select.hidden)c.wrap.hidden=select.hidden;
   if(trigger.tabIndex!==(off?-1:0)) trigger.tabIndex=off?-1:0;
   setAttr(trigger,'aria-disabled',off);
   setAttr(trigger,'aria-required',select.required);
@@ -51,7 +52,7 @@ function position(c) {
   const up=below<Math.min(220,above);
   const maxHeight=Math.max(48,Math.min(320,up?above:below));
   const popup=c.popup;
-  const w=Math.min(width-2*pad,Math.max(180,rect.width));
+  const w=Math.min(width-2*pad,Math.max(252,rect.width));
   Object.assign(popup.style,{width:w+'px',maxHeight:maxHeight+'px',left:Math.max(left+pad,Math.min(rect.left,left+width-pad-w))+'px',top:'0px'});
   const h=popup.getBoundingClientRect().height;
   popup.style.top=Math.max(top+pad,up?rect.top-gap-h:rect.bottom+gap)+'px';
@@ -163,7 +164,7 @@ function enhance(select) {
   select.addEventListener('focus',()=>{if(!select.matches(':disabled'))trigger.focus();});
   select.addEventListener('click',event=>{event.preventDefault();if(!select.matches(':disabled')){trigger.focus();if(opened!==c)open(c);}});
   select.addEventListener('invalid',()=>{setAttr(trigger,'aria-invalid','true');trigger.focus();});
-  select.addEventListener('change',()=>sync(c));select.addEventListener('input',()=>sync(c));
+  select.addEventListener('change',()=>{if(opened===c)close();sync(c);});select.addEventListener('input',()=>sync(c));
   sync(c);
 }
 function refresh() {
