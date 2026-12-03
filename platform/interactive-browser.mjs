@@ -142,21 +142,29 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  }
  try{
   const klass={id:group.id,kind:'group',title:'Тестовая пара',members:north.students.map((s,i)=>({membershipId:s.membershipId,studentName:'Ученик '+(i+1),isApproved:true}))};
-  const teacherLibrary=await open('teacher',north.token,session,[klass]);
+  const teacherLibrary=await open('teacher',north.token,session,[klass],true);
   await teacherLibrary.p.getByLabel('Учебный материал').selectOption('ege-task17-geometry-freehand-v2');
   await teacherLibrary.p.getByLabel('Режим').selectOption('personal');
   await teacherLibrary.p.getByRole('checkbox',{name:'Ученик 2'}).uncheck();
   await teacherLibrary.p.getByRole('button',{name:'Создать назначение'}).click();
   await teacherLibrary.p.getByRole('status').filter({hasText:'Назначение сохранено.'}).waitFor();
   await teacherLibrary.p.getByText('Планиметрия ЕГЭ №17',{exact:true}).filter({visible:true}).last().waitFor();
-  assert.equal(await teacherLibrary.p.getByRole('button',{name:'Открыть урок'}).count(),0,'Unadapted materials must not launch');
-  const learnerLibrary=await open('student',students[0].accessToken,session,[klass]);
-  await learnerLibrary.p.locator('article').filter({hasText:'Планиметрия ЕГЭ №17'}).waitFor();
+  const teacherCard=teacherLibrary.p.locator('article').filter({hasText:'Планиметрия ЕГЭ №17'});
+  await teacherCard.getByRole('button',{name:'Открыть урок'}).click();
+  await teacherLibrary.p.frameLocator('iframe').locator('[data-tas-status]').filter({hasText:'Только просмотр'}).waitFor();
+  await teacherLibrary.p.getByRole('button',{name:'Закрыть урок'}).click();
+  const learnerLibrary=await open('student',students[0].accessToken,session,[klass],true);
+  const learnerCard=learnerLibrary.p.locator('article').filter({hasText:'Планиметрия ЕГЭ №17'});
+  await learnerCard.getByRole('button',{name:'Открыть урок'}).click();
+  await learnerLibrary.p.frameLocator('iframe').locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
+  await learnerLibrary.p.frameLocator('iframe').locator('#next').click();
+  await learnerLibrary.p.frameLocator('iframe').locator('.slide.active[data-block="2"]').waitFor();
+  await learnerLibrary.p.getByRole('button',{name:'Закрыть урок'}).click();
   const otherLibrary=await open('student',students[1].accessToken,session,[klass]);
   await otherLibrary.p.locator('article').filter({hasText:'Стереометрия ЕГЭ №14'}).waitFor();
   assert.equal(await otherLibrary.p.locator('article').filter({hasText:'Планиметрия ЕГЭ №17'}).count(),0);
   await teacherLibrary.c.close();await learnerLibrary.c.close();await otherLibrary.c.close();
-  console.log('PASS: real library controller, approved participant selection, persisted assignment, student discovery, unadapted launch blocked');
+  console.log('PASS: real library controller, approved participant selection, persisted assignment, student discovery, real teacher inspection and learner launch from library');
   const t=await open('teacher',north.token),a=await open('student',students[0].accessToken),b=await open('student',students[1].accessToken);
   await t.f.locator('#point').click();await saved(t);
   await waitEvent(a,'object',{x:12,y:7});await waitEvent(b,'object',{x:12,y:7});

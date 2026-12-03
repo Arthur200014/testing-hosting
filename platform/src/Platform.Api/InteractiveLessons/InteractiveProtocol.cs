@@ -14,8 +14,8 @@ internal static class InteractiveProtocol
     internal sealed record Material(string Id, int Version, string Title, string Path, bool LaunchReady = false);
     internal static readonly Material[] Catalog =
     [
-        new("ege-task17-geometry-freehand-v2", 1, "Планиметрия ЕГЭ №17", "EGA/17/picture.html"),
-        new("ege-task14-stereo-mini-v1", 1, "Стереометрия ЕГЭ №14", "EGA/14/stereo-mini.html")
+        new("ege-task17-geometry-freehand-v2", 1, "Планиметрия ЕГЭ №17", "EGA/17/picture.html", true),
+        new("ege-task14-stereo-mini-v1", 1, "Стереометрия ЕГЭ №14", "EGA/14/stereo-mini.html", true)
     ];
     internal sealed record Session(Guid Id, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId, int ParticipantCount = 0, int ParticipantSlot = 0);
     internal sealed record CreateRequest(Guid RequestId, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId, Guid[]? ParticipantIds = null);

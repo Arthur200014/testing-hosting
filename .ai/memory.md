@@ -82,3 +82,5 @@ PR [#147](https://github.com/Arthur200014/testing-hosting/pull/147), `e562857`: 
 - 460b531 [47199125522](https://github.com/Arthur200014/testing-hosting/actions/runs/47199125522) PASS both durable-contract and browser-contract: real №14/№17 personal and pair worksheets, PDF, private streams, read-only teacher inspection, reconnect and revoke, checkpoint + tail. Hosted-only image 47199125145 PASS. Follow-up live teacher projection and shared kitchen still require updated CI.
 
 - 547ee00 [47200520697](https://github.com/Arthur200014/testing-hosting/actions/runs/47200520697): durable-contract PASS; browser stopped at #worksheet-quiz-b hidden inside inactive legacy HUD. Moved same controls to visible TAS toolbar; added actual collaborative kitchen browser acceptance. No production activation.
+
+- 609b076 [47201374079](https://github.com/Arthur200014/testing-hosting/actions/runs/47201374079) PASS обоих контрактов, включая paired teacher private projection и совместную кухню. После этого добавлены архив, серверный контроль очереди ходов и запуск из библиотеки; требуют CI на новом SHA. Production opt-in выключен.
