@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {chromium} from '@playwright/test';
-import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
+import {openSignalRCompatibilityFixture} from './postgres.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {png,pdf} from './file-fixtures.mjs';
 import {execFileSync} from 'node:child_process';
@@ -16,7 +16,10 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
   // Exercise the exact operator SQL, not an independently invented test schema.
   const db=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'],{encoding:'utf8'}).trim();assert.match(db,/^[a-f0-9]{12,64}$/);
   const sql=(input)=>execFileSync('docker',['exec','-i',db,'psql','-U','platform_tests','-d','platform_tests','-v','ON_ERROR_STOP=1','-At'],{input,encoding:'utf8',stdio:['pipe','pipe','pipe']});
-  sql('CREATE SCHEMA tas_board_pilot;');
+  // Create the legacy table layout with the existing Node adapter, then
+  // rename ONLY the disposable fixture schema to the actual hosted name.
+  const journal=await openSignalRCompatibilityFixture(connection);await journal.close();
+  sql('ALTER SCHEMA tas_board_rt02_test RENAME TO tas_board_pilot; DROP TABLE tas_board_pilot.writer_fence;');
   sql(await readFile(new URL('../deploy/signalr-writer-fence.sql',import.meta.url),'utf8'));
   assert.equal(sql('SELECT mode FROM tas_board_pilot.writer_fence;').trim(),'socketio');
   assert.throws(()=>sql("UPDATE tas_board_pilot.writer_fence SET mode='signalr';"));
@@ -28,8 +31,6 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
   assert.throws(()=>sql('DELETE FROM tas_board_pilot.writer_fence;'));
   sql("UPDATE tas_board_pilot.writer_fence SET mode='signalr';");
   console.log('PASS: exact operator SQL in disposable DB enforces forward-only transition, pause/resume and rejects legacy return/deletion.');
-  const journal=await openSignalRCompatibilityFixture(connection);await journal.close();
-  await switchSignalRFixtureWriter(connection,'socketio','signalr');
   const north=accounts.north,base=api+'/board-pilot',classPath='/board-prototype/classes/group/'+group.id+'/permit';
   const tokens=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
   const teacherHtml=await fetch(base+'/cabinet/teacher.html');
@@ -101,6 +102,10 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     assert.deepEqual(await converge([teacher,fresh],3),saved);
     assert.ok(sockets.length>=3);
     assert.ok(sockets.every(url=>url==='ws://127.0.0.1:18081/board-pilot/hubs/board'),'Unexpected or credential-bearing socket');
+    const head=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    assert.ok(head>=4,'Hosted scene did not write the actual hosted table layout');
+    assert.equal(sql('SELECT count(*) FROM tas_board_pilot.board_files;').trim(),'2');
+    assert.equal(sql("SELECT to_regnamespace('tas_board_rt02_test') IS NULL;").trim(),'t');
     assert.deepEqual(errors,[]);
     console.log('PASS: C# hosted cabinet and original class link; direct same-origin SignalR Hub, genuine teacher/pupil sessions, draw, PNG/PDF, checkpoint, fresh recovery, foreign access/origin denied; no Socket.IO endpoint or socket.');
   }finally{await browser.close();}

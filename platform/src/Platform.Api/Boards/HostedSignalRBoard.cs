@@ -9,7 +9,8 @@ using TestingHosting.Platform.Configuration;
 namespace TestingHosting.Platform.Boards;
 
 // Production is opt-in. The HTTP contract test uses the same hosted routes
-// and built assets, but cannot select the production schema or leave loopback.
+// and built assets against an identically named schema in the disposable DB.
+// The contract test cannot connect to a production database or leave loopback.
 internal static class HostedSignalRBoard
 {
     internal const string Path = "/board-pilot/hubs/board";
@@ -22,8 +23,15 @@ internal static class HostedSignalRBoard
     internal static bool Enabled(IConfiguration config, IWebHostEnvironment env) =>
         config.GetValue<bool>(Flag) || IsContractTest(config, env);
 
-    internal static string Schema(IConfiguration config, IWebHostEnvironment env) =>
-        env.IsProduction() && config.GetValue<bool>(Flag) ? "tas_board_pilot" : "tas_board_rt02_test";
+    internal static string Schema(IConfiguration config, IWebHostEnvironment env)
+    {
+        if (IsContractTest(config, env))
+        {
+            SignalRBoardPilot.ValidateTestDatabase(config, env);
+            return "tas_board_pilot";
+        }
+        return env.IsProduction() && config.GetValue<bool>(Flag) ? "tas_board_pilot" : "tas_board_rt02_test";
+    }
 
     internal static Uri Origin(IConfiguration config, IWebHostEnvironment env)
     {
