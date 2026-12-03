@@ -126,7 +126,7 @@
     function message(value, error = false) {
       const node=$('notice'), changed=node.textContent!==value;
       node.textContent=value; node.hidden=!value; node.classList.toggle('error',error);node.toggleAttribute('data-tas-success',!error&&value==='Ответ отправлен.');
-      if(error||!value) uiMotion.cancel(node); else if(changed) uiMotion.feedback(node);
+      if(error||!value) uiMotion.cancel(node); else if(changed) {if(node.hasAttribute('data-tas-success'))uiMotion.success(node);else uiMotion.feedback(node);}
     }
     async function api(path, body, authorized = true) {
       if (authorized) {

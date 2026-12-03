@@ -1371,7 +1371,12 @@ try {
   await representatives.waitFor({state:'hidden'});
   assert.deepEqual(await call(representativePath, north.token), []);
   await representativesButton.press('Enter');
-  await representatives.getByRole('combobox',{name:'Ученик',exact:true}).selectOption(north.students[1].membershipId);
+  const pupilSource=representatives.locator('#representativePupilSelect');
+  const pupilOption=await pupilSource.evaluate((select,id)=>Array.from(select.options).find(option=>option.value===id)?.label,north.students[1].membershipId);
+  assert.ok(pupilOption);
+  await representatives.getByRole('combobox',{name:/^Ученик:/}).click();
+  await page.getByRole('option',{name:pupilOption,exact:true}).click();
+  assert.equal(await pupilSource.inputValue(),north.students[1].membershipId);
   await representatives.getByLabel('Имя представителя').fill('Синтетический представитель');
   await page.screenshot({path:output+'/22_pupil_representative_real.png'});
   await representatives.getByRole('button',{name:'Создать ссылку'}).press('Enter');

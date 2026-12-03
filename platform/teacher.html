@@ -2727,6 +2727,7 @@
         mobileMenuOrigin.focus();
       });
       function navigateCabinet(view) {
+        const previousView=state.view;
         if (view === 'students' && state.view === 'students' && state.studentCard) {
           if (!canLeaveStudentEdit()) return;
           state.studentCard = null;
@@ -2736,6 +2737,7 @@
           setView(view);
           if (state.view !== view) return;
         }
+        if(previousView!==state.view)uiMotion.section($('viewTitle'));
         if (view === 'home') {
           $('teacherNav').scrollTop = 0;
           window.scrollTo({top:0,behavior:'instant'});

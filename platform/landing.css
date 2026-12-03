@@ -159,3 +159,15 @@ h1 em, .section-copy h2 em { display: block; color: var(--pine); font-weight: in
 @media (prefers-reduced-motion: reduce) {
   .action:active:not(:focus-visible), .event:enabled:active:not(:focus-visible) { scale: none !important; }
 }
+
+/* Editorial depth: the product examples sit on distinct tinted surfaces. */
+:root{--paper:#f0edf7;--sage:#e6ddff;--line:#d8d0e5}
+.calendar{border-color:#d5c8e9;box-shadow:0 18px 44px #39276412}
+.calendar-head,.calendar-detail{background:#faf7ff}
+.calendar-days{background:#eee8fc}
+.event:not([aria-pressed=true]){background:#e6ddff;border-color:#d5c4ec}
+.board-demo{background:#e2efe7;border-color:#bdd9c9;box-shadow:0 12px 32px #24483710}
+.work-demo{background:#fff6fa;border:1px solid #e8cde0;box-shadow:0 12px 32px #61324e0d}
+.work-header{background:#f7e5f0}
+.question-list details{background:#faf7ff;border-radius:14px;padding-inline:16px;margin-block:8px}
+@media(hover:hover) and (pointer:fine){.event:not([aria-pressed=true]):hover{background:#d9c9ff}}

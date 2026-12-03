@@ -41,5 +41,12 @@ export function createUiMotion(doc = document) {
     if (active.has(node)) return active.get(node);
     return play(node, [{ opacity: .82 }, { opacity: 1 }], { duration: 120, easing: 'cubic-bezier(.23,1,.32,1)' });
   }
-  return { enter, feedback, cancel, cancelAll, get reduced() { return preference.matches; } };
+  // The label is a stable spatial landmark; the new content is available immediately.
+  function section(node) {
+    return play(node,[{opacity:.78,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:160,easing:'cubic-bezier(.23,1,.32,1)'});
+  }
+  function success(node) {
+    return play(node,[{opacity:.86,transform:'scale(.985)'},{opacity:1,transform:'scale(1.006)',offset:.65},{opacity:1,transform:'scale(1)'}],{duration:220,easing:'cubic-bezier(.23,1,.32,1)'});
+  }
+  return { enter, feedback, section, success, cancel, cancelAll, get reduced() { return preference.matches; } };
 }

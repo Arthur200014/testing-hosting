@@ -55,3 +55,71 @@ body.teacher-cabinet #teacherNav > button[data-nav-primary].active{background:va
 @media(prefers-reduced-motion:reduce){.tas-load-orbit,#teacherMain[data-tas-busy] #refresh::before{animation:none;border-color:#d9d1ed;border-top-color:var(--scene-ink,#7957d5)}}
 
 #notice[data-tas-quiet]{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap}
+
+/* TAS editorial surfaces: a clear canvas, tonal groups, white editing surfaces. */
+body.teacher-cabinet,body.student-cabinet{--canvas:var(--tas-canvas);--surface:#fff;--rail:var(--tas-rail);--line:var(--tas-surface-edge);--section-ink:#52379d;--section-soft:#e7dfff;--section-card:#faf7ff;--section-edge:#d9cdec;background:var(--tas-canvas)}
+body.teacher-cabinet:is([data-tas-view=students],[data-tas-view=boards]){--section-ink:#285c96;--section-soft:#dcecff;--section-card:#f5faff;--section-edge:#c5d9ef}
+body.teacher-cabinet:is([data-tas-view=lessons],[data-tas-view=report],[data-tas-view=invoices],[data-tas-view=subscriptions]){--section-ink:#226951;--section-soft:#d7eee4;--section-card:#f4fbf7;--section-edge:#c6dfd2}
+body.teacher-cabinet[data-tas-view=homework]{--section-ink:#913864;--section-soft:#f8deed;--section-card:#fff6fb;--section-edge:#ebcbdf}
+body.teacher-cabinet[data-tas-view=library]{--section-ink:#865019;--section-soft:#fbe8cb;--section-card:#fffaf1;--section-edge:#e9d6b8}
+body.teacher-cabinet #teacherMain,body.teacher-cabinet .shell{background:var(--tas-canvas)}
+body.teacher-cabinet #teacherMain>.top,body.teacher-cabinet:not([data-tas-view=home]):not([data-tas-view=students]) #teacherMain>.top{background:var(--tas-canvas);border-color:var(--tas-surface-edge)}
+body.teacher-cabinet #app>aside>.brand,body.teacher-cabinet #teacherNav,body.teacher-cabinet #teacherNav>.side-foot,body.teacher-cabinet .home-chat-shortcut,body.teacher-cabinet #teacherNav>button[data-view=home]:not(.active){background:var(--tas-rail)}
+body.teacher-cabinet #teacherNav>button[data-nav-primary].active{background:var(--nav-soft);border-color:var(--nav-tone)}
+body.teacher-cabinet #teacherMain #viewTitle{color:var(--section-ink)}
+/* Cards remain distinct even when nested inside white data panels. */
+body.teacher-cabinet #content :is(.card,.class-card,.roster-student,.roster-group,.work-board-card,.stat-list,.stat-detail,.hw-card.item,.calendar-side-card){background:var(--section-card);border-color:var(--section-edge)}
+body.teacher-cabinet #content :is(.item,.empty,.check-list){border-color:var(--section-edge)}
+body.teacher-cabinet #content :is(.work-class-next,.work-topic-panel){background:var(--section-soft);border-color:var(--section-edge)}
+body.teacher-cabinet #content .work-classes .today-panel .today-inner{background:#dceee7;border:1px solid #c6dfd2}
+body.teacher-cabinet #content .work-folder-panel{background:var(--section-soft);border-color:var(--section-edge)}
+body.teacher-cabinet #content .work-library-detail[data-work-detail-empty]{background:var(--section-card)!important;border:1px solid var(--section-edge)!important}
+body.teacher-cabinet #content :is(.work-journal-row,.fin-history-list article){background:#fff;border-color:var(--section-edge)}
+body.teacher-cabinet #content .fin-panel{background:var(--section-card);border:1px solid var(--section-edge)}
+body.teacher-cabinet #content .reference-calendar{background:transparent}
+body.teacher-cabinet #content .stat-detail-metrics>div:first-child{background:#dff1e8}
+body.teacher-cabinet #content .stat-detail-metrics>div:nth-child(2){background:#ede5fc}
+body.teacher-cabinet #content .calendar-right{background:var(--section-card);border-color:var(--section-edge)}
+body.teacher-cabinet #content .calendar-day-slots .calendar-time-slot{background:#f6faf8}
+body.teacher-cabinet #content :is(.homework-tabs,.class-tabs,.class-detail-tabs,.calendar-modes){background:var(--section-soft);border-color:var(--section-edge)}
+body.teacher-cabinet #content :is(.homework-tabs,.class-tabs,.class-detail-tabs,.calendar-modes)>button:is(.active,[aria-selected=true],[aria-pressed=true]){background:#fff;color:var(--section-ink)}
+body.teacher-cabinet #content .hw-status-summary>span{background:#f5e2ee;border:1px solid #e9cfe0}
+body.teacher-cabinet #content .hw-status-summary>span[data-status=overdue]{background:#f9dcea}
+body.teacher-cabinet #content .hw-queue-empty{background:var(--section-card);border-color:var(--section-edge)}
+/* Home is a visual overview rather than another white grid. */
+body.teacher-cabinet #content .home-journey-card:nth-child(1){background:#f3eaff;border-color:#d9c9ec}
+body.teacher-cabinet #content .home-journey-card:nth-child(2){background:#eaf3ff;border-color:#c7daef}
+body.teacher-cabinet #content .home-journey-card:nth-child(3){background:#e5f4eb;border-color:#c3dfce}
+body.teacher-cabinet #content .home-icon{background:#ffffffb8}
+body.teacher-cabinet #content .home-agenda{background:#dfeee9;border:1px solid #cadfd6}
+body.teacher-cabinet #content .home-finance{background:#eef0fc;border:1px solid #d5d9ed}
+body.teacher-cabinet #content .home-debts{background:#fff;border:1px solid var(--tas-surface-edge);border-radius:24px;padding:clamp(16px,2vw,30px)}
+/* Inputs and floating editors are always white, not tinted with the surrounding group. */
+body:is(.teacher-cabinet,.student-cabinet) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),textarea,.tas-select-trigger){background-color:#fff;border-color:#cfc8dc}
+body.teacher-cabinet #content :is(.learning-modal,.calendar-plan-dialog,.hw-drawer,.roster-drawer,.fin-dialog){background:#fff}
+body.student-cabinet main>.card,body.student-cabinet #dashboard>.card,body.student-cabinet #assignments .card{background:#faf7ff;border-color:#d9cdec}
+body.student-cabinet #assignments .card[data-work-card]{background:#fff;border-color:#d9cdec}
+body.student-cabinet #submittedWorks .card[data-work-card]{background:#f2faf5;border-color:#c8e1d3}
+body.student-cabinet #dashboard>#studentMaterials{background:#fff6e7;border-color:#ead6b6}
+body.student-cabinet #dashboard>#studentBoards{background:#eaf3ff;border-color:#c8d9ee}
+body.student-cabinet #dashboard>details.card{background:#f4efff}
+body.student-cabinet #studentAccount{background:#e7e2f3}
+body.student-cabinet .student-work-summary{background:linear-gradient(125deg,#e1d5ff,#eee8ff 70%,#e4ecff);border:1px solid #d5c6ed}
+body.student-cabinet #notice[data-tas-success]{background:#d9f2e2;color:#185b42;border:1px solid #a8d7bb}
+/* Brief, interruptible pointer reactions. No animation of geometry or lists. */
+body.teacher-cabinet #content :is(.work-class-card,.work-board-card,.roster-student,.roster-group,.hw-card.item){transition:background-color 160ms var(--tas-ease-out),border-color 160ms var(--tas-ease-out),box-shadow 160ms var(--tas-ease-out)}
+@media(hover:hover) and (pointer:fine){
+  body.teacher-cabinet #content :is(.work-class-card,.work-board-card,.roster-student,.roster-group,.hw-card.item):hover{border-color:var(--section-ink);box-shadow:0 6px 18px #35255910}
+}
+body:is(.teacher-cabinet,.student-cabinet) :is(.tas-collection-pager button,.work-class-actions button,.student-work-next,.home-button,.roster-button,.hw-button,.fin-button){transition:scale 120ms var(--tas-ease-out),background-color 160ms var(--tas-ease-out),border-color 160ms var(--tas-ease-out)}
+html[data-tas-input=pointer] body:is(.teacher-cabinet,.student-cabinet) :is(.tas-collection-pager button,.work-class-actions button,.student-work-next,.home-button,.roster-button,.hw-button,.fin-button):not(:disabled):active{scale:.98}
+@media(prefers-reduced-motion:reduce){
+ body:is(.teacher-cabinet,.student-cabinet) :is(.work-class-card,.work-board-card,.roster-student,.roster-group,.hw-card.item,.tas-collection-pager button,.work-class-actions button,.student-work-next,.home-button,.roster-button,.hw-button,.fin-button){transition:none!important;scale:1!important}
+}
+
+body:is(.teacher-cabinet,.student-cabinet) :is(input,textarea,.tas-select-trigger):focus-visible{border-color:#7957d5}
+html[data-tas-input=keyboard] body:is(.teacher-cabinet,.student-cabinet) :is(.tas-collection-pager button,.work-class-actions button,.student-work-next,.home-button,.roster-button,.hw-button,.fin-button){transition:none;scale:none}
+
+/* The source artwork is on white: blend white into the new panel rather than showing a rectangle. */
+body.teacher-cabinet #content .home-illustration{mix-blend-mode:multiply}
+body.teacher-cabinet #content .home-journey-card{isolation:isolate}
