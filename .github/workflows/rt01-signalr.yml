@@ -7,6 +7,7 @@ on:
       - 'platform/src/Platform.Api/Program.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.SignalRBoard.cs'
       - '.github/workflows/rt01-signalr.yml'
+      - 'platform/board-prototype/**'
 permissions:
   contents: read
 jobs:
@@ -15,6 +16,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: SignalR wire adapter unit tests
+        run: node --test platform/board-prototype/signalr-transport.test.mjs
       - run: docker compose --env-file .env.example --profile test build tests
       - name: Run focused SignalR and existing permit regressions
         run: >-

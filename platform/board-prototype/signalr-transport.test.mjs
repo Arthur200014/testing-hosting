@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSignalRTransport} from './editor/signalr-transport.mjs';
+const RS='\u001e';
+class FakeSocket {
+  static latest;
+  constructor(url){this.url=url;this.readyState=0;this.sent=[];FakeSocket.latest=this;queueMicrotask(()=>{this.readyState=1;this.onopen?.();});}
+  send(raw){
+    const value=JSON.parse(raw.slice(0,-1));this.sent.push(value);
+    if(value.protocol){queueMicrotask(()=>this.onmessage?.({data:'{}'+RS}));return;}
+    if(value.type!==1)return;
+    if(value.target==='Join')this.reply(value,{protocolVersion:1,workspace:'w',board:'b',role:'editor'});
+    if(value.target==='GetLegacyFile')this.reply(value,{ok:true,file:{id:'f',data:'AAH/'}});
+    if(value.target==='SubmitLegacy')this.reply(value,{ok:true,seq:7,messageId:value.arguments[0].messageId});
+    if(value.target==='ReplayLegacy')this.reply(value,{ok:true,checkpoint:null,frames:[],next:value.arguments[0],head:7,more:false});
+    if(value.target==='CheckpointLegacy')this.reply(value,{ok:true,accepted:true,base:value.arguments[0].base});
+    if(value.target==='PutLegacyFile')this.reply(value,{ok:true,file:{id:value.arguments[0].id}});
+  }
+  reply(invocation,result){queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({type:6})+RS+JSON.stringify({type:3,invocationId:invocation.invocationId,result})+RS}));}
+  close(){this.readyState=3;queueMicrotask(()=>this.onclose?.());}
+}
+const permit={token:'secret-test-permit',workspace:'w',board:'b',role:'editor'};
+const data={messageId:'old-id',ciphertext:new Uint8Array([0,1,255]),iv:new Uint8Array(12),fileIds:['f']};
+test('SignalR uses signed Join, binary JSON mapping and unchanged operation identifiers',async t=>{
+  const net=createSignalRTransport('http://127.0.0.1:8080',{WebSocketImpl:FakeSocket});t.after(()=>net.close());
+  await net.connect(permit);
+  const ws=FakeSocket.latest;assert.equal(ws.url,'ws://127.0.0.1:8080/hubs/board-rt01');
+  assert.equal(net.connected,true);assert.deepEqual(ws.sent[1].arguments,[permit.token]);
+  assert.equal((await net.request('submit',data)).seq,7);
+  assert.equal(ws.sent.at(-1).arguments[0].ciphertext,'AAH/');
+  assert.equal(ws.sent.at(-1).arguments[0].messageId,'old-id');
+  assert.deepEqual((await net.request('file:get',{id:'f'})).file.data,new Uint8Array([0,1,255]));
+  await net.request('file:put',{id:'f',data:new Uint8Array([255])});
+  assert.equal(ws.sent.at(-1).arguments[0].data,'/w==');
+  await net.request('checkpoint',{...data,base:7});
+  assert.equal(ws.sent.at(-1).target,'CheckpointLegacy');
+  assert.equal((await net.request('replay',{after:7,wait:true})).next,7);
+  assert.deepEqual(ws.sent.at(-1).arguments,[7]);
+  net.disconnect();assert.equal(net.connected,false);
+  await net.connect(permit);
+  await net.request('submit',data);
+  assert.equal(FakeSocket.latest.sent.at(-1).arguments[0].messageId,'old-id');
+});
+test('SignalR rejects room mismatch and pending call on disconnect',async t=>{
+  const net=createSignalRTransport('https://localhost',{WebSocketImpl:FakeSocket});t.after(()=>net.close());
+  await assert.rejects(net.connect({...permit,board:'different'}),/identity mismatch/);
+  await net.connect(permit);
+  const ws=FakeSocket.latest;ws.send=()=>{};
+  const pending=net.request('submit',data);
+  ws.close();await assert.rejects(pending,/closed/);
+  assert.equal(net.connected,false);
+});
+test('SignalR timeout closes the connection before retry, preventing overlapping writes',async t=>{
+  const net=createSignalRTransport('http://localhost',{WebSocketImpl:FakeSocket});t.after(()=>net.close());
+  await net.connect(permit);FakeSocket.latest.send=()=>{};
+  await assert.rejects(net.request('submit',data,5),/timed out/);
+  assert.equal(net.connected,false);
+});
