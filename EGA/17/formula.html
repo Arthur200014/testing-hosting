@@ -908,9 +908,16 @@ if(tasRequested){
 
 })();
 </script><script type="module">
-import {acceptTasLessonChannel} from '../../shared/interactive/v1/tas-lesson-channel.mjs';
-import {createFormulaTasAdapter} from '../../shared/interactive/v1/planimetry-tas-adapter.mjs';
-import {tasUuid} from '../../shared/interactive/v1/tas-ink-adapter.mjs';
-import {createLessonInk,readLessonInk} from '../../shared/interactive/v1/drawing-transport.js';
-if(window.__startFormulaTas){const start=window.__startFormulaTas;delete window.__startFormulaTas;void start({acceptTasLessonChannel,createFormulaTasAdapter,tasUuid,createLessonInk,readLessonInk});}
+if(window.__startFormulaTas){
+ const start=window.__startFormulaTas;delete window.__startFormulaTas;
+ try{
+  const [{acceptTasLessonChannel},{createFormulaTasAdapter},{tasUuid},{createLessonInk,readLessonInk}]=await Promise.all([
+   import('../../shared/interactive/v1/tas-lesson-channel.mjs'),
+   import('../../shared/interactive/v1/planimetry-tas-adapter.mjs'),
+   import('../../shared/interactive/v1/tas-ink-adapter.mjs'),
+   import('../../shared/interactive/v1/drawing-transport.js')
+  ]);
+  void start({acceptTasLessonChannel,createFormulaTasAdapter,tasUuid,createLessonInk,readLessonInk});
+ }catch{const status=document.querySelector('[data-tas-status]');if(status)status.textContent='TAS · Не удалось загрузить урок';document.body.inert=true;}
+}
 </script></body></html>
