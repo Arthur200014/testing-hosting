@@ -9,7 +9,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clone=x=>JSON.parse(JSON.stringify(x));
 const point=p=>Array.isArray(p)&&p.length===2&&p.every(x=>Number.isFinite(x)&&x>=0&&x<=1000);
 const snap=(key,value)=>({key,val:()=>clone(value)});
-export function createTasInkAdapter({channel,scope,writeStream,readStreams=[writeStream],surfacePattern,onError=()=>{}}){
+export function createTasInkAdapter({channel,scope,writeStream,readStreams=[writeStream],surfacePattern,decodeMeta=v=>v&&Number.isFinite(v.rotation)?{rotation:v.rotation}:null,onError=()=>{}}){
  if(!uuid.test(scope)||!(surfacePattern instanceof RegExp))throw new Error('Invalid ink scope');
  const root='ink-v2/'+scope,records=new Map(),listeners={added:new Set(),changed:new Set(),removed:new Set()},unsubs=[];
  let disposed=false;
@@ -29,7 +29,7 @@ export function createTasInkAdapter({channel,scope,writeStream,readStreams=[writ
    else if(k==='at'&&Number.isSafeInteger(v)&&v>=0)next.at=v;
    else if((k==='done'||k==='deleted')&&typeof v==='boolean')next[k]=v;
    else if(k==='count'&&Number.isInteger(v)&&v>=1&&v<=4096)next.count=v;
-   else if(k==='meta'&&v&&typeof v==='object'&&Number.isFinite(v.rotation))next.meta={rotation:v.rotation};
+   else if(k==='meta'){const meta=decodeMeta(v);if(!meta)return;next.meta=meta;}
    else if(/^points\/(?:0|[1-9]\d{0,3})$/.test(k)&&Number(k.slice(7))<4096&&point(v))next.points[k.slice(7)]=v.slice();
    else if(k!=='id'&&k!=='scope')return;
   }
