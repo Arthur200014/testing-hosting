@@ -393,7 +393,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   const fmSlots=await Promise.all(fmStudents.map(x=>x.p.evaluate(()=>window.rtJoined.participantSlot)));
   assert.deepEqual([...fmSlots].sort(),[1,2]);
   const fmA=fmStudents[fmSlots.indexOf(1)],fmB=fmStudents[fmSlots.indexOf(2)];
-  await fmTeacher.f.locator('#next').click();await Promise.all(fmStudents.map(x=>x.f.locator('#page').filter({}).evaluate(e=>e.value).then(async v=>{if(v!=='2')await x.f.locator('#index').filter({hasText:/^2 \\/ /}).waitFor();})));
+  await fmTeacher.f.locator('#next').click();await Promise.all(fmStudents.map(x=>x.f.locator('#index').filter({hasText:'2 / 98'}).waitFor()));
   assert.equal(await fmB.f.locator('#next').isDisabled(),true);
   await fmTeacher.f.locator('#formula-launch').click();await Promise.all(fmStudents.map(x=>x.f.locator('#fq.open').waitFor()));
   assert.equal(await fmB.f.locator('#k-options button').evaluateAll(bs=>bs.every(b=>b.disabled)),true);
