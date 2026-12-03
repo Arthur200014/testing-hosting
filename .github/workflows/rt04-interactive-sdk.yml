@@ -8,6 +8,9 @@ on:
       - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.InteractiveLessons.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.BoardPrototype.cs'
       - 'shared/interactive/v1/*signalr*'
+      - 'shared/interactive/v1/tas-lesson-channel.mjs'
+      - 'shared/interactive/v1/interactive-lesson-broker.test.mjs'
+      - 'platform/interactive-*.mjs'
       - '.github/workflows/rt04-interactive-sdk.yml'
 permissions:
   contents: read
@@ -21,7 +24,7 @@ jobs:
         with:
           node-version: '22'
       - name: SDK wire, retry, isolation and bounded outbox
-        run: node --test shared/interactive/v1/signalr-session-client.test.mjs
+        run: node --test shared/interactive/v1/signalr-session-client.test.mjs shared/interactive/v1/interactive-lesson-broker.test.mjs
       - run: docker compose --env-file .env.example --profile test build tests
       - name: Real isolated PostgreSQL and SignalR authorization, private streams, retry, modes and board regression
         run: >-

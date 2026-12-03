@@ -5,9 +5,9 @@
 ## Текущая очередь
 
 - **Последний релиз** — единое создание класса, PR #154 (`7605e9b`); целевой Chromium/Impeccable PASS, live проверяется.
-- **Активная ветка продуктовой разработки** — `realtime/rt03-retire-production-relay`. PR #155 слит в main; RT-01/02 DONE, RT-03 production cutover и live acceptance PASS. Финальный cleanup проходит целевой CI.
-- **Активный приоритет P0** — SignalR/C# уже единственный рабочий realtime-транспорт; RT-03 IN_PROGRESS только до удаления production relay и проверки новой сборки.
-- **Ближайшая проверяемая операция** — исключить серверный Node.js/Socket.IO/YARP и legacy transport из рабочего образа/браузерного bundle, сохранив изолированные fixtures исторических данных для регрессий. [Production WSS PASS](https://github.com/Arthur200014/testing-hosting/actions/runs/47162871522) 03.12.2026 после CORS. Проверить hosted-only Docker/Chromium, слить и подтвердить live. Затем RT-04 SDK интерактивов.
+- **Активная ветка продуктовой разработки** — `realtime/rt04-interactive-sdk`, PR #157. RT-01/02 DONE; RT-03 cleanup PR #156 слит (`beb4392`), повторная live-проверка после отменённого job 47180288445 запущена; RT-04 IN_PROGRESS.
+- **Активный приоритет** — подтвердить production-публикацию RT-03 без обратного Socket.IO и реализовать RT-04 на отдельной ветке с выключенным по умолчанию флагом.
+- **Ближайшая проверяемая операция** — RT-04 серверный контракт и SDK PASS [47183704185](https://github.com/Arthur200014/testing-hosting/actions/runs/47183704185) (3 C# + 5 JS). Проверить broker изолированного iframe, отозванный доступ в регрессии доски и реальное подключение браузеров к hub; затем checkpoint/compaction, каталог/назначения, адаптация пилотов. [RT-04 контракт](../docs/architecture/rt04-interactive-sdk.md).
 
 ### Очередь realtime и образовательной среды (строго по порядку)
 

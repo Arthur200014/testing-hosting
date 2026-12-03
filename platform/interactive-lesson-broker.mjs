@@ -1,0 +1,115 @@
+// The trusted cabinet owns the SignalR client. A lesson module receives a
+// dedicated MessagePort, never bearer credentials, origin-wide API access,
+// storage paths, or access to teacher inspection/private notes.
+const catalog=Object.freeze({
+  'ege-task17-geometry-freehand-v2':'EGA/17/picture.html',
+  'ege-task14-stereo-mini-v1':'EGA/14/stereo-mini.html'
+});
+const lessonOrigin='https://arthur200014.github.io';
+const targetPattern=/^[A-Za-z0-9_:.\-]{1,128}$/;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const objectKinds=new Set(['object','ink','camera']);
+const publicKinds=new Set(['page','reveal','object','ink','camera']);
+const privateKinds=new Set(['answer','progress','object','ink','camera','page']);
+const knownErrors=new Set(['ACCESS_DENIED','INVALID_EVENT','OPERATION_CONFLICT','REVISION_CONFLICT','STREAM_QUOTA','OUTBOX_FULL','CLOSED','DISCONNECTED','UNSUBSCRIBED']);
+const safeError=e=>knownErrors.has(e?.code)?e.code:'REQUEST_FAILED';
+const exact=(object,keys)=>object&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).length===keys.length&&keys.every(k=>Object.hasOwn(object,k));
+export function interactiveLessonUrl(materialId,version=1){
+  if(version!==1||!Object.hasOwn(catalog,materialId))throw new Error('Unsupported lesson material');
+  return lessonOrigin+'/testing-hosting/'+catalog[materialId];
+}
+export function interactiveCapabilities(role,mode){
+  if(!['teacher','student'].includes(role)||!['teacher-led','shared','personal'].includes(mode))throw new Error('Invalid interactive role or mode');
+  if(role==='teacher')return Object.freeze({streams:['shared'],writable:{shared:[...publicKinds]}});
+  if(mode==='shared')return Object.freeze({streams:['shared','personal'],writable:{shared:[...objectKinds],personal:[...privateKinds]}});
+  // Teacher-led permits private answers/working, not writes to the shared scene.
+  // Personal learners have their own scene; teacher's shared stream is not
+  // exposed through this iframe capability.
+  if(mode==='teacher-led')return Object.freeze({streams:['shared','personal'],writable:{personal:[...privateKinds]}});
+  return Object.freeze({streams:['personal'],writable:{personal:[...privateKinds]}});
+}
+export function createInteractiveLessonBroker({client,session,role,port,now=()=>Date.now(),onClose=()=>{}}){
+  if(!uuid.test(session?.id||'')||!port||typeof port.postMessage!=='function')throw new Error('Invalid interactive session');
+  interactiveLessonUrl(session.materialId,session.materialVersion);
+  const capabilities=interactiveCapabilities(role,session.mode);
+  let closed=false,started=false,windowStart=now(),count=0;
+  const releases=[],pending=new Set();
+  const post=message=>{if(!closed)try{port.postMessage(message);}catch{close();}};
+  function close(){
+    if(closed)return;closed=true;port.onmessage=null;port.onmessageerror=null;
+    for(const release of releases.splice(0))release();
+    pending.clear();port.close();client.leave();onClose();
+  }
+  function status(state){
+    if(!['ready','pending','offline','blocked','conflict','closed'].includes(state?.state))return;
+    post({type:'status',state:state.state,pending:Number.isSafeInteger(state.pending)?state.pending:0});
+    if(state.state==='blocked'||state.state==='closed')close();
+  }
+  function start(){
+    if(closed||started)throw new Error('Broker already used');started=true;
+    port.onmessageerror=close;
+    port.onmessage=({data})=>{
+      if(closed)return;
+      if(now()-windowStart>=1000){windowStart=now();count=0;}
+      if(++count>40){close();return;}
+      if(!exact(data,['type','id','stream','kind','target','value'])||data.type!=='send'||
+        !uuid.test(data.id||'')||typeof data.stream!=='string'||typeof data.kind!=='string'||typeof data.target!=='string'||
+        !Object.hasOwn(capabilities.writable,data.stream)||!capabilities.writable[data.stream].includes(data.kind)||
+        !targetPattern.test(data.target)||pending.has(data.id)||pending.size>=32){
+        if(uuid.test(data?.id||''))post({type:'result',id:data.id,ok:false,error:'INVALID_EVENT'});
+        return;
+      }
+      let json;try{json=JSON.stringify(data.value);}catch{}
+      if(typeof json!=='string'||new TextEncoder().encode(json).length>16384){post({type:'result',id:data.id,ok:false,error:'INVALID_EVENT'});return;}
+      const id=data.id;pending.add(id);
+      // A child correlation ID is not a storage operation ID.
+      Promise.resolve().then(()=>client.send(data.stream,data.kind,data.target,JSON.parse(json))).then(ack=>{
+        post({type:'result',id,ok:true,revision:ack.revision});
+      },e=>post({type:'result',id,ok:false,error:safeError(e)})).finally(()=>pending.delete(id));
+    };
+    port.start?.();
+    post({type:'init',protocolVersion:1,session:{id:session.id,materialId:session.materialId,materialVersion:session.materialVersion,mode:session.mode},role,
+      capabilities:{streams:[...capabilities.streams],writable:capabilities.writable}});
+    try{
+      for(const stream of capabilities.streams)releases.push(client.subscribe(stream,event=>{
+        // Actor is useful in trusted cabinet inspection but not required by the
+        // existing HTML content. Do not send membership/workspace identifiers.
+        post({type:'event',stream,event:{revision:event.revision,kind:event.kind,target:event.target,value:event.value}});
+      }));
+    }catch(error){close();throw error;}
+  }
+  return {start,status,close,get closed(){return closed;}};
+}
+
+// Construct a fresh opaque-origin iframe. No same-origin, forms, popups,
+// top navigation, storage-access or credential delegation. Load once, revoke
+// the channel on navigation. Caller must attach before inserting the frame.
+export function createSandboxedInteractiveFrame({document:doc=globalThis.document,session,client,role,MessageChannelImpl=globalThis.MessageChannel,onClose=()=>{}}){
+  const source=interactiveLessonUrl(session.materialId,session.materialVersion);
+  const frame=doc.createElement('iframe');
+  frame.setAttribute('sandbox','allow-scripts');
+  frame.referrerPolicy='no-referrer';
+  frame.title='Интерактивный урок';
+  let broker,disposed=false,loaded=false;
+  function close(){
+    if(disposed)return;disposed=true;frame.removeEventListener('load',load);
+    if(broker)broker.close();else client.leave();
+    frame.remove();onClose();
+  }
+  function load(){
+    if(disposed)return;
+    if(loaded){close();return;}loaded=true;
+    if(!frame.contentWindow){close();return;}
+    const channel=new MessageChannelImpl();
+    try{
+      broker=createInteractiveLessonBroker({client,session,role,port:channel.port1,onClose:close});
+      // Opaque sandbox requires "*"; exact frame window and one transferred
+      // capability are the boundary. Never transfer an access token.
+      frame.contentWindow.postMessage({type:'tas:interactive-channel',protocolVersion:1},'*',[channel.port2]);
+      broker.start();
+    }catch{channel.port2.close();close();}
+  }
+  frame.addEventListener('load',load);
+  frame.src=source;
+  return {frame,close,status:s=>broker?.status(s),get closed(){return disposed;}};
+}

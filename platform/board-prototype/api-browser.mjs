@@ -351,7 +351,18 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await call('board-prototype/access',null,{token:oldStudent.token},404);
     await a.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
     await a.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).click();await a.getByRole('alert').filter({hasText:'Нет доступа к файлу'}).waitFor();
-    const prior=await journal.replay(scope);await draw(a,800,500);
+    const prior=await journal.replay(scope);
+    // A revoked client can transition to view mode while the tool label is
+    // being clicked. Assert the real UI denial or attempt the actual edit,
+    // rather than waiting on a toolbar which has correctly disappeared.
+    const readOnly=a.getByTestId('board-read-only');
+    try {
+      if(!await readOnly.isVisible())await a.getByTitle(/Rectangle/).first().click({timeout:5000});
+    } catch(error) {
+      if(!await readOnly.isVisible())throw error;
+    }
+    await a.mouse.move(800,500);await a.mouse.down();await a.mouse.move(895,570,{steps:5});await a.mouse.up();
+    if(await readOnly.isVisible())assert.deepEqual(await active(a),expected,'Read-only canvas must not change');
     // A fresh authorized read establishes a barrier after the attempted unauthorized edit.
     const proof=await page(learners[1].accessToken,'student');await count(proof,expected.length);assert.deepEqual(await active(proof),expected);
     assert.deepEqual(await journal.replay(scope),prior);

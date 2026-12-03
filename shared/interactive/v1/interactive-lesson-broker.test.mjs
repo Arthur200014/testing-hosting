@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {MessageChannel} from 'node:worker_threads';
+import {createInteractiveLessonBroker,createSandboxedInteractiveFrame,interactiveLessonUrl,interactiveCapabilities} from '../../../platform/interactive-lesson-broker.mjs';
+import {acceptTasLessonChannel} from './tas-lesson-channel.mjs';
+const session={id:'11111111-1111-4111-8111-111111111111',materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',secret:'must-not-cross'};
+const id='22222222-2222-4222-8222-222222222222';
+function fixture(role='student',mode='shared'){
+ const {port1,port2}=new MessageChannel(),subscribers=new Map(),sent=[],messages=[];
+ let left=0;
+ const client={subscribe(stream,fn){subscribers.set(stream,fn);return ()=>subscribers.delete(stream);},
+ send:async(...args)=>{sent.push(args);return {revision:1,secret:'never send'};},leave(){left++;}};
+ const broker=createInteractiveLessonBroker({client,session:{...session,mode},role,port:port1});
+ port2.on('message',m=>messages.push(m));broker.start();
+ const wait=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}assert.fail('message timeout');};
+ const request=(stream,kind,value={x:1},extra={})=>port2.postMessage({type:'send',id,stream,kind,target:'point-a',value,...extra});
+ return {broker,port2,sent,messages,subscribers,wait,request,left:()=>left,close(){broker.close();port2.close();}};
+}
+test('catalog rejects arbitrary URL and unknown version',()=>{
+ assert.match(interactiveLessonUrl(session.materialId),/EGA\/14\/stereo-mini\.html$/);
+ assert.throws(()=>interactiveLessonUrl('https://foreign.invalid'));assert.throws(()=>interactiveLessonUrl('__proto__'));
+ assert.throws(()=>interactiveLessonUrl(session.materialId,2));
+});
+test('student cannot access teacher/foreign streams, private answer cannot enter shared stream',async()=>{
+ const f=fixture();try{
+ await f.wait(()=>f.messages.length===1);assert.deepEqual([...f.subscribers.keys()],['shared','personal']);
+ for(const [stream,kind] of [['teacher','hint'],['student/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','answer'],['shared','answer'],['shared','reveal'],['shared','page']]){
+  const n=f.messages.length;f.request(stream,kind);await f.wait(()=>f.messages.length>n);assert.equal(f.messages.at(-1).error,'INVALID_EVENT');
+ }
+ assert.equal(f.sent.length,0);
+ f.request('personal','answer','42');await f.wait(()=>f.sent.length===1&&f.messages.at(-1).ok===true);
+ assert.deepEqual(f.sent[0],['personal','answer','point-a','42']);
+ assert.equal(f.messages.at(-1).secret,undefined);
+ f.subscribers.get('personal')({revision:1,kind:'answer',target:'q',value:'42',actor:'private-member',operationId:id});
+ await f.wait(()=>f.messages.at(-1).type==='event');
+ assert.deepEqual(Object.keys(f.messages.at(-1).event).sort(),['kind','revision','target','value']);
+ assert.equal(f.messages[0].session.secret,undefined);
+ }finally{f.close();}
+});
+test('modes constrain the iframe independently of any client-provided role',()=>{
+ assert.deepEqual(interactiveCapabilities('student','personal').streams,['personal']);
+ assert.equal(interactiveCapabilities('student','teacher-led').writable.shared,undefined);
+ assert.deepEqual(interactiveCapabilities('teacher','shared').streams,['shared']);
+});
+test('broker drops forged scope fields and closes on flood or access loss',async()=>{
+ const f=fixture();try{
+ f.request('shared','object',{x:1},{workspace:'forged'});await f.wait(()=>f.messages.length>=2);assert.equal(f.sent.length,0);
+ f.broker.status({state:'blocked',pending:0,token:'secret'});assert.equal(f.broker.closed,true);
+ assert.equal(f.left(),1);assert.equal(f.subscribers.size,0);
+ }finally{f.close();}
+});
+test('sandbox removes privileges and revokes transferred channel on navigation',()=>{
+ const handlers=new Map(),attributes={},transfers=[];
+ const frame={setAttribute(k,v){attributes[k]=v;},addEventListener(k,v){handlers.set(k,v);},removeEventListener(k){handlers.delete(k);},
+ contentWindow:{postMessage(...args){transfers.push(args);}},remove(){this.removed=true;}};
+ let left=0;
+ const result=createSandboxedInteractiveFrame({document:{createElement:()=>frame},session,role:'teacher',
+ client:{subscribe(){return ()=>{};},leave(){left++;}},MessageChannelImpl:MessageChannel});
+ assert.equal(attributes.sandbox,'allow-scripts');assert.equal(frame.referrerPolicy,'no-referrer');
+ handlers.get('load')();assert.equal(transfers.length,1);assert.equal(transfers[0][0].protocolVersion,1);
+ handlers.get('load')();assert.equal(result.closed,true);assert.equal(frame.removed,true);assert.equal(left,1);transfers[0][2][0].close();
+});
+test('child accepts only configured TAS parent and transferred port',async()=>{
+ const handlers=new Map(),parent={},win={parent,addEventListener(k,v){handlers.set(k,v);},removeEventListener(k){handlers.delete(k);}};
+ const {port1,port2}=new MessageChannel();
+ const ready=acceptTasLessonChannel({window:win,timeout:1000});
+ const msg={type:'tas:interactive-channel',protocolVersion:1};
+ handlers.get('message')({source:{},origin:'https://arthur200014-testing-hosting-8c4e.twc1.net',data:msg,ports:[port2]});
+ assert.ok(handlers.has('message'));
+ handlers.get('message')({source:parent,origin:'https://evil.invalid',data:msg,ports:[port2]});
+ assert.ok(handlers.has('message'));
+ handlers.get('message')({source:parent,origin:'https://arthur200014-testing-hosting-8c4e.twc1.net',data:msg,ports:[port2]});
+ port1.postMessage({type:'init',protocolVersion:1,session,role:'student',capabilities:interactiveCapabilities('student','personal')});
+ const adapter=await ready;assert.equal(adapter.role,'student');await assert.rejects(adapter.send('shared','object','x',{}));
+ adapter.close();port1.close();
+});
