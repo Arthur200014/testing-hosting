@@ -339,6 +339,16 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await geoTeacher.f.locator('#worksheet-quiz-b').click();
   await geoTeacher.f.locator('.slide.active .free-panel[data-slot="2"] .worksheet-quiz-feedback').waitFor();
   assert.equal(await geoTeacher.f.locator('.slide.active .free-panel[data-slot="2"] [data-quiz-action="next"]').isDisabled(),true);
+  await geoTeacher.f.locator('#worksheet-quiz-b').click();
+  await geoTeacher.f.locator('#formula-launch').click();
+  await Promise.all(geoStudents.map(x=>x.f.locator('#fq.open').waitFor()));
+  const geoA=geoStudents[geoSlots.indexOf(1)];
+  await geoA.f.locator('#k-options .k-option').first().click();
+  await geoTeacher.f.locator('#k-feedback').waitFor();
+  assert.equal(await geoB.f.locator('#k-feedback').isVisible(),false);
+  await geoTeacher.f.locator('#k-continue').click();
+  await ready(geoTeacher);
+  console.log('PASS: actual shared kitchen teacher presentation, private active-seat answer and teacher advancement');
   for(const x of [geoTeacher,...geoStudents]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
   console.log('PASS: actual paired planimetry teacher-led worksheet, per-slot quiz privacy and teacher reveal');
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);

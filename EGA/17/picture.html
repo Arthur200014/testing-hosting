@@ -63,7 +63,7 @@ body.capture #course-actions,body.joint-student-theory #course-actions{display:n
 @media(max-width:480px){#course-actions{top:6px;gap:5px}#course-actions #formula-launch,#course-actions #shared-launch{font-size:12px;min-height:34px;padding:7px 10px}#course-actions #shared-launch svg{width:15px;height:15px}}
 @media print{#course-actions{display:none!important}}
 </style><style>.j-remove-place{margin-left:auto;white-space:nowrap;font-size:12px!important;padding:6px 9px!important;border:1px solid #b98b78!important;border-radius:8px!important;background:#fff3e4!important;color:#883e43!important}.joint-slot{flex-wrap:wrap;gap:8px}</style><style>/* Whole-course lesson and persistent ink. */
-#course-actions #export-pdf{font:800 12px Arial;background:#fff3db;color:#73454c;border:1px solid #cba97b;border-radius:8px;padding:9px 12px;cursor:pointer;white-space:nowrap;box-shadow:0 2px 8px #0002}
+#course-actions #export-pdf,#course-actions .tas-worksheet-control{font:800 12px Arial;background:#fff3db;color:#73454c;border:1px solid #cba97b;border-radius:8px;padding:9px 12px;cursor:pointer;white-space:nowrap;box-shadow:0 2px 8px #0002}
 #joint-theory-hud{top:auto;bottom:65px;max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center;z-index:10011}
 #joint-theory-label{max-width:48vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.joint-student-theory #course-actions{display:flex!important}body.joint-student-theory #formula-launch{display:none!important}
@@ -840,7 +840,13 @@ async function startTas(){
     }
     finally{tasRestoring=false;}
    }});
-  mistakes=new Set();soloKitchenId=tasUuid();selectInkSession();jBoard();
+  mistakes=new Set();soloKitchenId=tasUuid();
+  if(tasAdapter.teacher){
+   // The legacy joint HUD is deliberately inactive in TAS; mount the same
+   // teacher controls in the visible course toolbar, preserving their handlers.
+   for(const button of teacherQuizButtons){button.classList.add('tas-worksheet-control');el('course-actions').append(button);}
+  }
+  selectInkSession();jBoard();
   for(const id of ['shared-launch','k-joint']){
    const b=el(id);b.hidden=true;b.style.display='none';b.onclick=null;
   }
