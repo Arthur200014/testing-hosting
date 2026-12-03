@@ -6,6 +6,7 @@ on:
       - 'platform/board-prototype/signalr-load-browser.mjs'
       - '.github/workflows/rt03-signalr-load.yml'
       - 'platform/scripts/calendar-real-browser.sh'
+      - 'platform/src/Platform.Api/Boards/SignalRLegacyBoardWriter.cs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,8 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 21-editor profile already passed at 4ee6f40; retry only the blocked 40-editor profile.
-        profile: ['40']
+        # Write path changed by fencing: revalidate both profiles.
+        profile: ['21', '40']
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

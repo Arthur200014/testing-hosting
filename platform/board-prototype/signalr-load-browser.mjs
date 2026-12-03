@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {build,preview} from 'vite';
 import {chromium} from '@playwright/test';
-import {openSignalRCompatibilityFixture} from './postgres.mjs';
+import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {png,pdf} from './file-fixtures.mjs';
 const command=promisify(execFile),wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -179,6 +179,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     containerIds=(await command('docker',['ps','--filter','label=com.docker.compose.project='+project,'--format','{{.ID}}'])).stdout.trim().split('\n').filter(Boolean);
     // Provision only the legacy-compatible fixture schema; close Node's pool before any SignalR client writes.
     journal=await openSignalRCompatibilityFixture(process.env.BOARD_TEST_DATABASE_URL);await journal.close();journal=undefined;
+    await switchSignalRFixtureWriter(process.env.BOARD_TEST_DATABASE_URL,'socketio','signalr');
     const cwd=process.cwd();process.chdir(new URL('.',import.meta.url).pathname);
     try{await build({logLevel:'warn'});site=await preview({logLevel:'warn',preview:{host:'127.0.0.1',port:8768,strictPort:true}});}finally{process.chdir(cwd);}
     browser=await chromium.launch({headless:true,args:['--no-sandbox']});cdp=await browser.newBrowserCDPSession();await sample();sampler=setInterval(()=>sample(),5000);

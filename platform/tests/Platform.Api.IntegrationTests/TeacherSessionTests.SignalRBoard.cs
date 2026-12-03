@@ -174,6 +174,9 @@ public sealed partial class TeacherSessionTests
             // Mirror the legacy Node SQL schema in a disposable, differently named schema.
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE SCHEMA IF NOT EXISTS tas_board_rt02_test;
+                CREATE TABLE IF NOT EXISTS tas_board_rt02_test.writer_fence (
+                    singleton boolean PRIMARY KEY CHECK(singleton), mode text NOT NULL CHECK(mode IN ('socketio','signalr','paused')));
+                INSERT INTO tas_board_rt02_test.writer_fence VALUES(true,'signalr') ON CONFLICT(singleton) DO UPDATE SET mode='signalr';
                 CREATE TABLE IF NOT EXISTS tas_board_rt02_test.board_heads (
                     workspace text NOT NULL, board text NOT NULL, revision integer NOT NULL,
                     bytes bigint NOT NULL, PRIMARY KEY(workspace,board));

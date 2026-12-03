@@ -52,6 +52,14 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
         return cmd;
     }
 
+    // The global fence is held in shared mode until the mutation commits or rolls back.
+    // A transport switch uses an UPDATE on this same row and cannot race a commit.
+    private static async Task RequireWriter(NpgsqlConnection c, NpgsqlTransaction tx, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton=true FOR SHARE", c, tx);
+        if ((string?)await cmd.ExecuteScalarAsync(ct) != "signalr") throw new HubException("WRITER_FENCED");
+    }
+
     internal async Task<Ack> Append(BoardPrototypeEndpoints.Permit permit, Submission? request, CancellationToken ct)
     {
         if (request is null || !ValidId(request.MessageId) ||
@@ -63,6 +71,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
         await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        await RequireWriter(c, tx, ct);
         await using (var create = Command(c, tx, permit, """
             INSERT INTO tas_board_rt02_test.board_heads(workspace,board,revision,bytes)
             VALUES(@w,@b,0,0) ON CONFLICT DO NOTHING
@@ -169,6 +178,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
         await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        await RequireWriter(c, tx, ct);
         int head;
         await using (var locked = Command(c, tx, permit, """
             SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
@@ -277,6 +287,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
         await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        await RequireWriter(c, tx, ct);
         await using (var create = Command(c, tx, permit, """
             INSERT INTO tas_board_rt02_test.board_heads(workspace,board,revision,bytes)
             VALUES(@w,@b,0,0) ON CONFLICT DO NOTHING

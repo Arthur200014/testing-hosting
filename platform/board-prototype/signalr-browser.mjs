@@ -4,7 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { createSignalRTransport } from './editor/signalr-transport.mjs';
 import { createServer } from 'vite';
 import { chromium } from '@playwright/test';
-import { openSignalRCompatibilityFixture } from './postgres.mjs';
+import { openSignalRCompatibilityFixture,switchSignalRFixtureWriter } from './postgres.mjs';
+import { editorSnapshot } from './browser-probes.mjs';
+import pg from 'pg';
 import { startTestTransport } from './transport.mjs';
 import { apiAccess } from './api-access.mjs';
 import { png, jpeg, pdf } from './file-fixtures.mjs';
@@ -23,7 +25,8 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
   assert.equal(scope.board,'class-group-'+group.id.replaceAll('-',''));
   await call(permitPath('student'),foreign.accessToken,{},404);
   const key=Buffer.from(process.env.TAS_BOARD_SIGNING_KEY??'','base64');assert.equal(key.length,32);
-  let journal,legacy,site,browser,apiStopped=false,dbStopped=false;
+  let journal,legacy,site,browser,apiStopped=false,dbStopped=false,restoreDatabase;
+  const connection=process.env.BOARD_TEST_DATABASE_URL;
   let dropAck=false,lostAck=0,lostMessageId;
   const attempts=[];
   const errors=[],pages=[];
@@ -149,7 +152,37 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     assert.equal(legacyView.checkpoint.seq,oldBase);assert.ok(legacyView.frames.length>0);
     const prior=await active(old);
     await old.context().close();await legacy.close();legacy=undefined;await journal.close();journal=undefined;
-    console.log('PASS: existing Socket.IO/Node saved real checkpoint, tail, PNG and PDF; legacy writer stopped.');
+    // In Socket.IO mode the actual C# writer is denied even with a valid permit.
+    const rejected=createSignalRTransport(api);
+    const freshPermit=await call(permitPath('teacher'),north.token,{});
+    try{
+      await rejected.connect(freshPermit);
+      await assert.rejects(rejected.request('submit',{messageId:randomUUID(),ciphertext:new Uint8Array(32),iv:new Uint8Array(12),fileIds:[]}),/WRITER_FENCED/);
+      await assert.rejects(rejected.request('checkpoint',{base:legacyView.head,messageId:randomUUID(),ciphertext:new Uint8Array(32),iv:new Uint8Array(12),fileIds:[]}),/WRITER_FENCED/);
+      await assert.rejects(rejected.request('file:put',{id:randomUUID(),name:'fenced.png',mimeType:'image/png',data:png}),/WRITER_FENCED/);
+    }finally{rejected.close();}
+    // Hold the exact shared lock used by a mutating transaction. UPDATE must wait.
+    const locker=new pg.Client({connectionString});await locker.connect();
+    try{
+      await locker.query('BEGIN');
+      await locker.query('SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton=true FOR SHARE');
+      let switched=false;
+      const transition=switchSignalRFixtureWriter(connection,'socketio','signalr').then(()=>{switched=true;});
+      // Prove the UPDATE is actually blocked on a lock in PostgreSQL.
+      await until(async()=>Number((await locker.query("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'UPDATE tas_board_rt02_test.writer_fence SET mode=%'")).rows[0].count)>0,'Fence UPDATE waiting on transaction',5000);
+      assert.equal(switched,false);
+      await locker.query('COMMIT');await transition;assert.equal(switched,true);
+    }finally{await locker.end();}
+    await assert.rejects(switchSignalRFixtureWriter(connection,'socketio','paused'),/transition rejected/);
+    const fencedNode=await openSignalRCompatibilityFixture(connection);
+    try{
+      const payload={user:JSON.parse(Buffer.from(north.token.split('.')[1],'base64url')).sub.replaceAll('-',''),messageId:randomUUID(),ciphertext:Buffer.alloc(32),iv:Buffer.alloc(12),fileIds:[]};
+      await assert.rejects(fencedNode.append(scope,payload),/WRITER_FENCED/);
+      await assert.rejects(fencedNode.checkpoint(scope,{...payload,base:legacyView.head}),/WRITER_FENCED/);
+      await assert.rejects(fencedNode.putFile(scope,{user:payload.user,id:randomUUID(),name:'fenced.png',mimeType:'image/png',data:png}),/WRITER_FENCED/);
+      assert.deepEqual(await fencedNode.read(scope),legacyView);
+    }finally{await fencedNode.close();}
+    console.log('PASS: existing Socket.IO/Node saved real checkpoint, tail, PNG and PDF; legacy writer stopped. Both transports reject all three write types when fenced; PostgreSQL drains in-flight transactions before switch.');
 
     const [teacher,a,b]=await Promise.all([page(north.token,'teacher','signalr',true,{classId:group.id,classKind:'group'},true),page(learners[0].accessToken,'student','signalr'),page(learners[1].accessToken,'student','signalr')]);
     await converge([teacher,a,b],3);
@@ -248,6 +281,57 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     }finally{direct.close();}
     assert.deepEqual(errors,[]);
     console.log('PASS: PostgreSQL restart, original scene restored, viewer write denied and active access revocation blocks further replay.');
+    // Freeze the original scene and record its full serialized state, including
+    // file hashes, deleted elements and exact element ordering.
+    const snapshot=await teacher.evaluate(editorSnapshot);assert.ok(snapshot.hash);
+    assert.equal(snapshot.active,10);
+    for(const context of browser.contexts())await context.close();
+    await switchSignalRFixtureWriter(connection,'signalr','paused');
+    journal=await openSignalRCompatibilityFixture(connection);
+    const source=await journal.read(scope);
+    assert.ok(source.checkpoint&&source.frames.length>0);
+    const retryFrame=attempts.find(x=>x.messageId===lostMessageId);assert.ok(retryFrame);
+    const retryPayload={user:JSON.parse(Buffer.from(north.token.split('.')[1],'base64url')).sub.replaceAll('-',''),messageId:retryFrame.messageId,ciphertext:Buffer.from(retryFrame.ciphertext,'base64'),iv:Buffer.from(retryFrame.iv,'base64'),fileIds:retryFrame.fileIds};
+    await assert.rejects(journal.append(scope,retryPayload),/WRITER_FENCED/);
+    // Actual backup of the complete board schema into another disposable DB.
+    // No production endpoint, no real data, no backup stored in CI artifacts.
+    restoreDatabase='platform_tests_restore_'+randomUUID().replaceAll('-','');
+    const backup=execFileSync('docker',['exec',dbContainer,'pg_dump','-U','platform_tests','-d','platform_tests','--format=custom','--no-owner','--no-acl','--schema=tas_board_rt02_test'],{maxBuffer:67108864});
+    assert.ok(backup.length>64);
+    execFileSync('docker',['exec',dbContainer,'createdb','-U','platform_tests',restoreDatabase],{stdio:'pipe'});
+    assert.throws(()=>execFileSync('docker',['exec','-i',dbContainer,'pg_restore','-U','platform_tests','-d',restoreDatabase,'--exit-on-error','--no-owner','--no-acl'],{input:backup.subarray(0,64),stdio:'pipe'}));
+    execFileSync('docker',['exec',dbContainer,'dropdb','-U','platform_tests',restoreDatabase],{stdio:'pipe'});
+    execFileSync('docker',['exec',dbContainer,'createdb','-U','platform_tests',restoreDatabase],{stdio:'pipe'});
+    execFileSync('docker',['exec','-i',dbContainer,'pg_restore','-U','platform_tests','-d',restoreDatabase,'--exit-on-error','--no-owner','--no-acl'],{input:backup,stdio:'pipe'});
+    const restoredUrl=new URL(connection);restoredUrl.pathname='/'+restoreDatabase;
+    const restored=await openSignalRCompatibilityFixture(restoredUrl.href,{restore:true});
+    try{
+      assert.deepEqual(await restored.read(scope),source);
+      await assert.rejects(restored.append(scope,retryPayload),/WRITER_FENCED/);
+      await switchSignalRFixtureWriter(restoredUrl.href,'paused','socketio',{restore:true});
+      const repeated=await restored.append(scope,retryPayload);
+      assert.ok(repeated.seq<=source.checkpoint.seq,'SignalR compacted receipt missing after restore');
+      assert.deepEqual(await restored.read(scope),source);
+      legacy=await startTestTransport({key,journal:restored,authorize:apiAccess(api)});
+      const recovered=await page(north.token,'teacher','socketio');
+      assert.deepEqual(await recovered.evaluate(editorSnapshot),snapshot);
+      await download(recovered,'old-document.pdf',pdf);await download(recovered,'new-document.pdf',pdf);
+      await recovered.context().close();await legacy.close();legacy=undefined;
+    }finally{if(legacy){await legacy.close();legacy=undefined;}await restored.close();}
+    // Roll back transport on the ORIGINAL DB, never replace newer acknowledged
+    // edits with an older backup. Fresh old-client session must read and write.
+    await switchSignalRFixtureWriter(connection,'paused','socketio');
+    legacy=await startTestTransport({key,journal,authorize:apiAccess(api)});
+    const rollback=await page(north.token,'teacher','socketio');
+    assert.deepEqual(await rollback.evaluate(editorSnapshot),snapshot);
+    await download(rollback,'new-document.pdf',pdf);
+    await draw(rollback,760,450);await count(rollback,11);await saved(rollback);
+    const finalSnapshot=await rollback.evaluate(editorSnapshot);assert.notEqual(finalSnapshot.hash,snapshot.hash);
+    await rollback.context().close();
+    const rollbackReopen=await page(north.token,'teacher','socketio');
+    assert.deepEqual(await rollbackReopen.evaluate(editorSnapshot),finalSnapshot);
+    assert.deepEqual(errors,[]);
+    console.log('PASS: actual backup/restore after truncated backup rejection, compacted SignalR receipt deduplication, full scene and files in old client; original DB transport rollback preserved new SignalR edits and accepted/reopened a new Socket.IO edit.');
   }finally{
     if(dbStopped)execFileSync('docker',['start',dbContainer],{stdio:'pipe'});
     if(apiStopped)execFileSync('docker',['start',container],{stdio:'pipe'});
@@ -255,6 +339,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     if(site)await site.close();
     if(legacy)await legacy.close();
     if(journal)await journal.close();
+    if(restoreDatabase)execFileSync('docker',['exec',dbContainer,'dropdb','--if-exists','-U','platform_tests',restoreDatabase],{stdio:'pipe'});
     process.chdir(cwd);
   }
 }
