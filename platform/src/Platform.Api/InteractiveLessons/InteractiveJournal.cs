@@ -46,6 +46,22 @@ internal sealed class InteractiveJournal(IConfiguration config)
         return (bool)(await q.ExecuteScalarAsync(ct))!;
     }
 
+    // Membership IDs stay in the trusted server/cabinet; only ordinal and
+    // participant count are sent to the isolated material.
+    internal async Task<Guid[]> ParticipantRoster(Guid workspace, Guid session, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        await using var q=new NpgsqlCommand("""
+            SELECT membership_id FROM platform."InteractiveParticipants"
+            WHERE workspace_id=@w AND session_id=@s ORDER BY membership_id
+            """,c);
+        SessionScope(q,workspace,session);
+        var members=new List<Guid>();
+        await using var reader=await q.ExecuteReaderAsync(ct);
+        while(await reader.ReadAsync(ct)) members.Add(reader.GetGuid(0));
+        return members.ToArray();
+    }
+
     internal async Task<Session> Create(Guid workspace, CreateRequest request, Guid[] members, CancellationToken ct)
     {
         await using var c=await Open(ct);

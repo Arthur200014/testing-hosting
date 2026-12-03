@@ -25,8 +25,8 @@ window.openFixture=async({session,token,role})=>{
  const client=createInteractiveSessionClient({origin:location.origin,sessionId:session.id,getAccessToken:async()=>token,
   onStatus:s=>{status.textContent=s.state;frame?.status(s);}});
  window.rtClient=client;
- await client.connect();
- frame=createSandboxedInteractiveFrame({session,client,role});
+ const joined=await client.connect();
+ frame=createSandboxedInteractiveFrame({session:joined,client,role});
  frame.frame.style.cssText='display:block;width:100%;height:calc(100vh - 60px);border:0';
  document.querySelector('main').append(frame.frame);
  window.closeFixture=()=>frame.close();

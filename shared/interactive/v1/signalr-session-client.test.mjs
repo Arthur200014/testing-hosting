@@ -4,7 +4,7 @@ import {createInteractiveSessionClient,createInteractiveSignalRConnection} from 
 const id='11111111-1111-4111-8111-111111111111',member='22222222-2222-4222-8222-222222222222',workspace='33333333-3333-4333-8333-333333333333';
 function fixture(){
   const streams=new Map(),sent=[],statuses=[];
-  let lose=false,changed=false,sequence=0,deny=false;
+  let lose=false,changed=false,changedSlot=false,sequence=0,deny=false;
   const client=createInteractiveSessionClient({sessionId:id,getAccessToken:async()=> 'synthetic-only',autoPoll:false,
     newOperationId:()=>`aaaaaaaa-aaaa-4aaa-8aaa-${String(++sequence).padStart(12,'0')}`,
     onStatus:s=>statuses.push(s),connectionFactory:()=>{
@@ -12,7 +12,7 @@ function fixture(){
       return {get connected(){return connected;},open:async()=>{connected=true;},close:()=>{connected=false;},
         invoke:async(method,args)=>{
           if(deny)throw Object.assign(new Error('denied'),{code:'ACCESS_DENIED'});
-          if(method==='Join')return {protocolVersion:1,session:{id,mode:'shared',materialId:'pilot',materialVersion:1},
+          if(method==='Join')return {protocolVersion:1,session:{id,mode:'shared',materialId:'pilot',materialVersion:1,participantCount:2,participantSlot:changedSlot?2:1},
             role:'student',workspace,member:changed?workspace:member,expiresAt:Math.floor(Date.now()/1000)+120};
           if(method==='Replay'){
             const [stream,after]=args,events=streams.get(stream)||[],page=events.slice(after,after+32);
@@ -32,7 +32,7 @@ function fixture(){
           throw new Error('unexpected '+method);
         }};
     }});
-  return {client,streams,sent,statuses,lose:()=>lose=true,change:()=>changed=true,deny:()=>deny=true};
+  return {client,streams,sent,statuses,lose:()=>lose=true,change:()=>changed=true,changeSlot:()=>changedSlot=true,deny:()=>deny=true};
 }
 test('immutable lost-ack retry, ordered catch-up, no duplicate durable effect',async()=>{
   const f=fixture(),seen=[];f.client.subscribe('shared',e=>seen.push(e));await f.client.connect();
@@ -47,6 +47,13 @@ test('reconnect refuses changed identity before replay or retry',async()=>{
   f.lose();const pending=f.client.send('personal','answer','q1','private');const rejected=assert.rejects(pending,{code:'IDENTITY_CHANGED'});
   await f.client.flush();f.change();await f.client.flush();await rejected;
   assert.equal(f.sent.length,1);assert.equal(f.client.pending,0);f.client.leave();
+});
+test('reconnect refuses a changed participant slot before retry',async()=>{
+  const f=fixture();f.client.subscribe('personal',()=>{});await f.client.connect();
+  f.lose();const pending=f.client.send('personal','answer','q1','private');
+  const rejected=assert.rejects(pending,{code:'IDENTITY_CHANGED'});
+  await f.client.flush();f.changeSlot();await f.client.flush();await rejected;
+  assert.equal(f.sent.length,1);f.client.leave();
 });
 test('access revocation blocks queued private changes',async()=>{
   const f=fixture();f.client.subscribe('personal',()=>{});await f.client.connect();f.deny();

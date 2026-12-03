@@ -87,9 +87,12 @@ export function createInteractiveSessionClient({origin,sessionId,getAccessToken,
       !uuid.test(response.workspace||'')||!uuid.test(response.member||'')||
       !['teacher','student'].includes(response.role)||!['teacher-led','shared','personal'].includes(session.mode)||
       !Number.isSafeInteger(response.expiresAt)||response.expiresAt*1000<=now()||
-      typeof session.materialId!=='string'||!Number.isSafeInteger(session.materialVersion))
+      typeof session.materialId!=='string'||!Number.isSafeInteger(session.materialVersion)||
+      !Number.isSafeInteger(session.participantCount)||session.participantCount<1||session.participantCount>100||
+      !Number.isSafeInteger(session.participantSlot)||
+      (response.role==='teacher'?session.participantSlot!==0:session.participantSlot<1||session.participantSlot>session.participantCount))
       throw error('INVALID_JOIN');
-    return [response.workspace,response.member,response.role,session.id,session.materialId,session.materialVersion,session.mode,session.classKind,session.classId].join('|');
+    return [response.workspace,response.member,response.role,session.id,session.materialId,session.materialVersion,session.mode,session.classKind,session.classId,session.participantCount,session.participantSlot].join('|');
   }
   async function ensure(){
     if(closed||terminal)throw terminal||error('CLOSED');

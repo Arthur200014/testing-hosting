@@ -73,6 +73,12 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         Limit(); Context.Items.Remove(BindingKey);
         var b=Read(accessToken,sessionId);
         var session=await Check(b);
+        var roster=await journal.ParticipantRoster(b.Workspace,b.SessionId,Context.ConnectionAborted);
+        var slot=b.Role=="student" ? Array.IndexOf(roster,b.Member)+1 : 0;
+        if (roster.Length is < 1 or > 100 || b.Role=="student" && slot==0)
+            throw new HubException("ACCESS_DENIED");
+        await Check(b);
+        session=session with { ParticipantCount=roster.Length, ParticipantSlot=slot };
         Context.Items[BindingKey]=b;
         return new(InteractiveProtocol.Version,session,b.Role,b.Workspace,b.Member,new DateTimeOffset(b.Expiry).ToUnixTimeSeconds());
     }

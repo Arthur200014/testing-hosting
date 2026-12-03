@@ -83,9 +83,21 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(3,firstAssigned!.Length);
 
         using var t=await InteractiveConnect(host);using var p1=await InteractiveConnect(host);using var p2=await InteractiveConnect(host);using var denied=await InteractiveConnect(host);
-        async Task Join(WebSocket s,string token,Guid id)=>Assert.Equal(1,(await RtCall(s,"Join",token,id)).GetProperty("result").GetProperty("protocolVersion").GetInt32());
+        async Task<JsonElement> Join(WebSocket s,string token,Guid id)
+        {
+            var result=(await RtCall(s,"Join",token,id)).GetProperty("result");
+            Assert.Equal(1,result.GetProperty("protocolVersion").GetInt32());
+            return result.GetProperty("session");
+        }
         async Task Error(WebSocket s,string method,params object[] args)=>Assert.True((await RtCall(s,method,args)).TryGetProperty("error",out _));
-        await Join(t,teacher,shared);await Join(p1,a,shared);await Join(p2,b,shared);
+        var teacherJoin=await Join(t,teacher,shared);
+        var firstJoin=await Join(p1,a,shared);
+        var secondJoin=await Join(p2,b,shared);
+        Assert.Equal(2,teacherJoin.GetProperty("participantCount").GetInt32());
+        Assert.Equal(0,teacherJoin.GetProperty("participantSlot").GetInt32());
+        var firstSlot=firstJoin.GetProperty("participantSlot").GetInt32();
+        var secondSlot=secondJoin.GetProperty("participantSlot").GetInt32();
+        Assert.Equal(new[]{1,2},new[]{firstSlot,secondSlot}.Order().ToArray());
         await Error(denied,"Join",foreign,shared);await Error(denied,"Join",non,shared);await Error(denied,"Join","invalid",shared);
         var op=Guid.NewGuid();
         var page=new{protocolVersion=1,operationId=op,baseRevision=0,stream="shared",kind="page",target="page",value="page-1"};
@@ -106,12 +118,16 @@ public sealed partial class TeacherSessionTests
         var obj=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="shared",kind="object",target="point-a",value=new{x=2,y=3}};
         Assert.Equal(2,(await RtCall(p1,"Submit",obj)).GetProperty("result").GetProperty("revision").GetInt32());
         await Error(p2,"Submit",obj);
-        using var fresh=await InteractiveConnect(host);await Join(fresh,b,shared);
+        using var fresh=await InteractiveConnect(host);
+        Assert.Equal(secondSlot,(await Join(fresh,b,shared)).GetProperty("participantSlot").GetInt32());
         var replay=(await RtCall(fresh,"Replay","shared",0)).GetProperty("result");
         Assert.Equal(2,replay.GetProperty("head").GetInt32());Assert.Equal(2,replay.GetProperty("events").GetArrayLength());
         await Join(p1,a,led);await Error(p1,"Submit",obj);
         await Error(p2,"Join",b,personal);
-        await Join(p1,a,personal);await Error(p1,"Submit",obj);await Error(p1,"Replay","shared",0);
+        var personalJoin=await Join(p1,a,personal);
+        Assert.Equal(1,personalJoin.GetProperty("participantSlot").GetInt32());
+        Assert.Equal(1,personalJoin.GetProperty("participantCount").GetInt32());
+        await Error(p1,"Submit",obj);await Error(p1,"Replay","shared",0);
         Assert.Equal(1,(await RtCall(p1,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
         await Join(t,teacher,personal);
         // A teacher may inspect the assigned student, not a different member

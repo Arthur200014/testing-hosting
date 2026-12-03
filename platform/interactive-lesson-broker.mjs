@@ -31,6 +31,10 @@ export function interactiveCapabilities(role,mode){
 export function createInteractiveLessonBroker({client,session,role,port,now=()=>Date.now(),onClose=()=>{}}){
   if(!uuid.test(session?.id||'')||!port||typeof port.postMessage!=='function')throw new Error('Invalid interactive session');
   interactiveLessonUrl(session.materialId,session.materialVersion);
+  const {participantCount,participantSlot}=session;
+  if(!Number.isSafeInteger(participantCount)||participantCount<1||participantCount>100||
+    !Number.isSafeInteger(participantSlot)||(role==='teacher'?participantSlot!==0:participantSlot<1||participantSlot>participantCount))
+    throw new Error('Invalid participant slot');
   const capabilities=interactiveCapabilities(role,session.mode);
   let closed=false,started=false,windowStart=now(),count=0;
   const releases=[],pending=new Set();
@@ -68,7 +72,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
       },e=>post({type:'result',id,ok:false,error:safeError(e)})).finally(()=>pending.delete(id));
     };
     port.start?.();
-    post({type:'init',protocolVersion:1,session:{id:session.id,materialId:session.materialId,materialVersion:session.materialVersion,mode:session.mode},role,
+    post({type:'init',protocolVersion:1,session:{id:session.id,materialId:session.materialId,materialVersion:session.materialVersion,mode:session.mode,participantCount,participantSlot},role,
       capabilities:{streams:[...capabilities.streams],writable:capabilities.writable}});
     try{
       for(const stream of capabilities.streams)releases.push(client.subscribe(stream,event=>{

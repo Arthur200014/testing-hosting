@@ -19,3 +19,5 @@ First additive slice, opt-in `InteractiveLessons__Enabled=true`; no production a
 - Planimetry personal mode slice: existing worksheet and solo game renderers, typed page navigation, own quiz/self-check snapshots, game state using actual material card IDs and option permutations, same incremental ink adapter. Old Firebase/GAS entry points disabled in TAS query mode; shared/paired adapters and PDF remain gated. Await real-page acceptance before enabling catalog launch.
 
 - Real-page CI 47193204071 PASS on 8079dec (personal adapters). Teacher inspection is restricted to the frozen participant roster before and after replay; targeted regression checks assigned, unassigned and fabricated membership IDs. This does not yet provide the teacher inspection UI.
+
+- Stable participant ordinal: Join returns participantCount and participantSlot (teacher=0, student=1..N derived from the frozen roster ordered by membership ID). The SDK checks both on reconnect; broker passes only those ordinals, not identity. Paired adapters can use the slots without trusting client assignment. Actual paired page UX still pending.
