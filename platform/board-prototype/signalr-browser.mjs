@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createServer } from 'vite';
+import { chromium } from '@playwright/test';
+import { openSignalRCompatibilityFixture } from './postgres.mjs';
+import { startTestTransport } from './transport.mjs';
+import { apiAccess } from './api-access.mjs';
+import { png, jpeg, pdf } from './file-fixtures.mjs';
+
+export async function runApiBoardBrowser({api,accounts,group,call}) {
+  assert.equal(process.env.TAS_SIGNALR_RT02_TEST_ONLY,'1');
+  assert.equal(process.env.TAS_BOARD_TEST_ONLY,'1');
+  assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
+  assert.equal(api,'http://127.0.0.1:18081');
+  const north=accounts.north,south=accounts.south;
+  const learners=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
+  const foreign=await call('student-sessions',null,{workspace:south.workspace,code:south.students[0].inviteCode});
+  const permitPath=role=>role+'/board-prototype/classes/group/'+group.id+'/permit';
+  const original=await call(permitPath('teacher'),north.token,{});
+  const scope={workspace:original.workspace,board:original.board};
+  assert.equal(scope.board,'class-group-'+group.id.replaceAll('-',''));
+  await call(permitPath('student'),foreign.accessToken,{},404);
+  const key=Buffer.from(process.env.TAS_BOARD_SIGNING_KEY??'','base64');assert.equal(key.length,32);
+  let journal,legacy,site,browser,apiStopped=false;
+  const errors=[],pages=[];
+  const project=process.env.TAS_REAL_COMPOSE_PROJECT;
+  const container=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+project,'--filter','label=com.docker.compose.service=api','--format','{{.ID}}'],{encoding:'utf8'}).trim();
+  assert.match(container,/^[a-f0-9]{12,64}$/);
+  const cwd=process.cwd();
+  const until=async(check,label,timeout=30000)=>{const end=Date.now()+timeout;while(!await check()){assert.ok(Date.now()<end,label);await new Promise(r=>setTimeout(r,150));}};
+  async function readyApi(){await until(async()=>{try{return(await fetch(api+'/health/ready',{signal:AbortSignal.timeout(2000)})).ok;}catch{return false;}},'isolated API recovery',45000);}
+  const saved=p=>p.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:30000});
+  const count=(p,n)=>p.waitForFunction(n=>window.__BOARD_EDITOR?.getSceneElements().length===n,n,{timeout:30000});
+  const active=p=>p.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>({id:e.id,type:e.type,x:e.x,y:e.y,fileId:e.fileId??null})).sort((a,b)=>a.id.localeCompare(b.id)));
+  const full=p=>p.evaluate(()=>{
+    const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
+    return JSON.stringify(stable(window.__BOARD_EDITOR.getSceneElementsIncludingDeleted()));
+  });
+  async function converge(list,n) {
+    for(const p of list){await count(p,n);await saved(p);}
+    let previous;
+    await until(async()=>{
+      const states=await Promise.all(list.map(full));
+      const same=states.every(x=>x===states[0]);
+      const done=same&&previous===states[0];previous=same?states[0]:undefined;return done;
+    },'Full-field Excalidraw convergence');
+  }
+  async function page(accessToken,role,transport,allow=true) {
+    const context=await browser.newContext({viewport:{width:1100,height:800}});
+    const p=await context.newPage();pages.push(p);
+    p.permits=[];p.signalrSockets=0;
+    await context.route('**/*',route=>{
+      const u=new URL(route.request().url());return ['127.0.0.1','localhost'].includes(u.hostname)||['data:','blob:'].includes(u.protocol)?route.continue():route.abort();
+    });
+    p.on('response',async r=>{if(r.url().endsWith('/permit')&&r.ok())try{p.permits.push(await r.json());}catch{}});
+    p.on('pageerror',e=>errors.push(e.message));
+    p.on('websocket',ws=>{
+      if(transport==='signalr'){
+        const u=new URL(ws.url());
+        if(u.pathname==='/hubs/board-rt01'){
+          p.signalrSockets++;
+          if(u.search||u.hash||u.username||u.password)errors.push('Credential in SignalR URL');
+        }else if(u.pathname.includes('socket.io'))errors.push('Unexpected legacy socket in SignalR mode');
+      }
+    });
+    await p.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{
+      url:transport==='signalr'?api:legacy.url,transport,
+      session:{apiBase:api,accessToken,role,classId:group.id,classKind:'group'}
+    });
+    await p.goto('http://127.0.0.1:8768');
+    if(allow){await saved(p);if(transport==='signalr')assert.ok(p.signalrSockets>0);}
+    else await p.locator('#status').filter({hasText:/Нет доступа к занятию|Доступ к занятию отозван/}).waitFor({timeout:15000});
+    return p;
+  }
+  async function draw(p,x,y){
+    await p.getByTitle(/Rectangle/).first().click();await p.mouse.move(x,y);await p.mouse.down();
+    await p.mouse.move(x+95,y+70,{steps:5});await p.mouse.up();
+  }
+  async function upload(p,name,mimeType,buffer){await p.getByTestId('board-file').setInputFiles({name,mimeType,buffer});}
+  async function download(p,name,expected){
+    const waiting=p.waitForEvent('download');await p.getByRole('button',{name,exact:true}).click();
+    const parts=[];for await(const part of await(await waiting).createReadStream())parts.push(part);
+    assert.deepEqual(Buffer.concat(parts),expected);
+  }
+  async function checkpoint(p){
+    await p.getByTestId('board-checkpoint').click();
+    await p.getByTestId('checkpoint-status').filter({hasText:/Контрольная точка: [0-9]+/}).waitFor({timeout:30000});
+    await saved(p);
+  }
+  try{
+    // One writer at a time: actual legacy Node storage and Socket.IO editor
+    // first, then close both before any new SignalR client joins.
+    journal=await openSignalRCompatibilityFixture(process.env.BOARD_TEST_DATABASE_URL);
+    legacy=await startTestTransport({key,journal,authorize:apiAccess(api)});
+    process.chdir(new URL('.',import.meta.url).pathname);
+    site=await createServer({server:{host:'127.0.0.1',port:8768,strictPort:true}});await site.listen();
+    browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+    const old=await page(north.token,'teacher','socketio');
+    await draw(old,300,220);await count(old,1);await saved(old);
+    await upload(old,'old-image.png','image/png',png);await count(old,2);await saved(old);
+    await upload(old,'old-document.pdf','application/pdf',pdf);
+    await old.getByRole('button',{name:'old-document.pdf',exact:true}).waitFor();await saved(old);
+    await checkpoint(old);
+    const oldBase=(await journal.read(scope)).checkpoint.seq;
+    await draw(old,420,300);await count(old,3);await saved(old);
+    const legacyView=await journal.read(scope);
+    assert.equal(legacyView.checkpoint.seq,oldBase);assert.ok(legacyView.frames.length>0);
+    const prior=await active(old);
+    await old.context().close();await legacy.close();legacy=undefined;await journal.close();journal=undefined;
+    console.log('PASS: existing Socket.IO/Node saved real checkpoint, tail, PNG and PDF; legacy writer stopped.');
+
+    const [teacher,a,b]=await Promise.all([page(north.token,'teacher','signalr'),page(learners[0].accessToken,'student','signalr'),page(learners[1].accessToken,'student','signalr')]);
+    await converge([teacher,a,b],3);
+    for(const p of [teacher,a,b]){
+      assert.deepEqual(await active(p),prior);
+      await download(p,'old-document.pdf',pdf);
+      assert.equal(p.permits[0].sceneKey,original.sceneKey);
+      assert.equal(p.permits[0].board,original.board);
+    }
+    const blocked=await page(foreign.accessToken,'student','signalr',false);await blocked.context().close();
+    await Promise.all([draw(teacher,530,220),draw(a,630,360),draw(b,220,560)]);
+    await converge([teacher,a,b],6);
+    await upload(teacher,'new-image.jpg','image/jpeg',jpeg);await converge([teacher,a,b],7);
+    await upload(a,'new-document.pdf','application/pdf',pdf);
+    for(const p of [teacher,a,b]){await p.getByRole('button',{name:'new-document.pdf',exact:true}).waitFor();await saved(p);}
+    await download(b,'new-document.pdf',pdf);
+    // Explicit deletion + Undo creates/updates tombstones and must converge.
+    await teacher.getByTitle(/Selection/).first().click();
+    await teacher.mouse.move(280,200);await teacher.mouse.down();await teacher.mouse.move(410,310,{steps:5});await teacher.mouse.up();
+    await teacher.waitForFunction(()=>Object.values(window.__BOARD_EDITOR.getAppState().selectedElementIds).filter(Boolean).length===1);
+    await teacher.keyboard.press('Backspace');await converge([teacher,a,b],6);
+    await teacher.getByRole('button',{name:'Undo',exact:true}).click();await converge([teacher,a,b],7);
+    await until(()=>[teacher,a,b].every(p=>p.permits.length>=2),'real permit renewal',30000);
+    await call('board-prototype/access',null,{token:original.token},404);
+    for(const p of [teacher,a,b])assert.equal(p.permits.at(-1).sceneKey,original.sceneKey);
+    console.log('PASS: old scene/files/key/class ID, three active editors, file upload/download, undo and real permit renewal.');
+
+    // Actual API outage: browser keeps the unsent edit, then reconnects to the
+    // same database and uses immutable operation IDs for the retry.
+    execFileSync('docker',['stop','--time','2',container],{stdio:'pipe'});apiStopped=true;
+    await teacher.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+    await draw(teacher,650,560);await count(teacher,8);
+    execFileSync('docker',['start',container],{stdio:'pipe'});apiStopped=false;await readyApi();
+    await converge([teacher,a,b],8);
+    await checkpoint(teacher);
+    await draw(b,500,480);await converge([teacher,a,b],9);
+    const expected=await full(teacher);
+    const reopened=await page(learners[1].accessToken,'student','signalr');
+    await converge([teacher,a,b,reopened],9);
+    assert.equal(await full(reopened),expected);
+    await download(reopened,'old-document.pdf',pdf);await download(reopened,'new-document.pdf',pdf);
+    assert.deepEqual(errors,[]);
+    console.log('PASS: actual API restart/offline edit, checkpoint + new tail, fresh browser full-scene recovery and original/new attachments.');
+  }finally{
+    if(apiStopped)execFileSync('docker',['start',container],{stdio:'pipe'});
+    if(browser)await browser.close();
+    if(site)await site.close();
+    if(legacy)await legacy.close();
+    if(journal)await journal.close();
+    process.chdir(cwd);
+  }
+}

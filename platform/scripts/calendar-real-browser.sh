@@ -18,6 +18,10 @@ compose=(docker compose --env-file .env.example -p "$project")
 if [[ "${TAS_BOARD_TEST_ONLY:-0}" == 1 ]]; then
   export POSTGRES_DB=tas_board_test_api
   export TAS_BOARD_PERMIT_LIFETIME_SECONDS=12
+  if [[ "${TAS_SIGNALR_RT02_TEST_ONLY:-0}" == 1 ]]; then
+    export POSTGRES_DB=platform_tests POSTGRES_USER=platform_tests
+    export TAS_BOARD_PERMIT_LIFETIME_SECONDS=12
+  fi
   if [[ "${TAS_BOARD_GROUP_TEST_ONLY:-0}" == 1 || "${TAS_BOARD_PARALLEL_TEST_ONLY:-0}" == 1 || "${TAS_BOARD_SOAK_GROUP_ONLY:-0}" == 1 ]]; then export TAS_BOARD_PERMIT_LIFETIME_SECONDS=120; fi
   export TAS_BOARD_SIGNING_KEY="$(openssl rand -base64 32)"
   export TAS_BOARD_SCENE_ROOT_KEY="$(openssl rand -base64 32)"
@@ -36,6 +40,20 @@ services:
       Cors__AllowedOrigins__1: http://127.0.0.1:8768
 YAML
   compose+=(-f compose.yaml -f "$task_dir/board.yaml")
+  if [[ "${TAS_SIGNALR_RT02_TEST_ONLY:-0}" == 1 ]]; then
+    cat > "$task_dir/signalr.yaml" <<'YAML'
+services:
+  db:
+    networks:
+      default:
+        aliases: [test-db]
+  api:
+    environment:
+      Database__ConnectionString: Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password=${POSTGRES_PASSWORD}
+      BoardSignalR__Enabled: "true"
+YAML
+    compose+=(-f "$task_dir/signalr.yaml")
+  fi
 fi
 site_pid=''
 cleanup() {

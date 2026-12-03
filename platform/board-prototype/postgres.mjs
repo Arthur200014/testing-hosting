@@ -54,6 +54,20 @@ export function openHostedPostgresJournal(ca) {
   });
 }
 
+// Only the dedicated RT-02 browser runner may seed old-format data in
+// the disposable .NET test database. Close the Node writer before SignalR joins.
+export async function openSignalRCompatibilityFixture(connectionString) {
+  const u=new URL(connectionString);
+  if(process.env.TAS_SIGNALR_RT02_TEST_ONLY!=='1' || !['postgres:','postgresql:'].includes(u.protocol) ||
+    u.hostname!=='127.0.0.1'||u.port!=='15439'||u.username!=='platform_tests'||u.pathname!=='/platform_tests'||u.search||u.hash)
+    throw new Error('Dedicated RT-02 loopback test database required');
+  const client=new pg.Client({connectionString});
+  await client.connect();
+  try{await client.query('CREATE SCHEMA IF NOT EXISTS tas_board_rt02_test');}
+  finally{await client.end();}
+  return openJournal(connectionString,{poolOptions:{options:'-c search_path=tas_board_rt02_test,pg_catalog'}});
+}
+
 async function openJournal(connectionString, {beforeCheckpointCommit=async()=>{}, workspace, hostedSchema = false, poolOptions} = {}) {
   const pool = new pg.Pool({connectionString, max: 12, connectionTimeoutMillis: 3000, ...poolOptions});
   if (hostedSchema || workspace) await pool.query('CREATE SCHEMA IF NOT EXISTS tas_board_pilot');
