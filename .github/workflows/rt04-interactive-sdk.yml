@@ -11,6 +11,8 @@ on:
       - 'shared/interactive/v1/tas-lesson-channel.mjs'
       - 'shared/interactive/v1/interactive-lesson-broker.test.mjs'
       - 'platform/interactive-*.mjs'
+      - 'platform/calendar-real-browser.mjs'
+      - 'platform/scripts/calendar-real-browser.sh'
       - '.github/workflows/rt04-interactive-sdk.yml'
 permissions:
   contents: read
@@ -34,3 +36,18 @@ jobs:
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
+
+  browser-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Real teacher, two pupils, sandbox channel and API restart
+        env:
+          TAS_INTERACTIVE_TEST_ONLY: '1'
+        run: bash platform/scripts/calendar-real-browser.sh

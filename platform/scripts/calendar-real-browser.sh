@@ -72,6 +72,18 @@ YAML
     fi
   fi
 fi
+if [[ "${TAS_INTERACTIVE_TEST_ONLY:-0}" == 1 ]]; then
+  [[ "${TAS_BOARD_TEST_ONLY:-0}" != 1 && "$POSTGRES_DB" == calendar_browser_test && "$POSTGRES_USER" == calendar_browser_test ]] || exit 1
+  cat > "$task_dir/interactive.yaml" <<'YAML'
+services:
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: IntegrationTests
+      InteractiveLessons__Enabled: "true"
+      Cors__AllowedOrigins__1: http://127.0.0.1:18081
+YAML
+  compose+=(-f compose.yaml -f "$task_dir/interactive.yaml")
+fi
 site_pid=''
 cleanup() {
   local code=$?
@@ -101,7 +113,7 @@ INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActi
 SELECT gen_random_uuid(),"Id",'TEST-MATH','Учебная математика',true,NOW()
 FROM platform."Workspaces" WHERE "Slug" IN ('tas-calendar-north','tas-calendar-south');
 SQL
-if [[ "${TAS_BOARD_TEST_ONLY:-0}" == 1 ]]; then
+if [[ "${TAS_BOARD_TEST_ONLY:-0}" == 1 || "${TAS_INTERACTIVE_TEST_ONLY:-0}" == 1 ]]; then
   env -u JWT_SIGNING_KEY -u STUDENT_CODE_PEPPER -u TAS_BOARD_SCENE_ROOT_KEY node platform/calendar-real-browser.mjs
   exit 0
 fi

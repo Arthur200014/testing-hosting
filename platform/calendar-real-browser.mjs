@@ -52,6 +52,11 @@ await call('teacher/schedule-rules/'+north.rule.id,south.token,{expectedRevision
 const beforeLessons=await call('teacher/lessons',north.token);
 const beforeRules=await call('teacher/schedule-rules',north.token);
 assert.equal(beforeLessons.length,3);
+if(process.env.TAS_INTERACTIVE_TEST_ONLY==='1') {
+  const {runInteractiveBrowser}=await import('./interactive-browser.mjs');
+  await runInteractiveBrowser({api,accounts,group,call});
+  process.exit(0);
+}
 if(process.env.TAS_BOARD_TEST_ONLY==='1') {
   const { runApiBoardBrowser } = await import(process.env.TAS_SIGNALR_HOSTED_TEST_ONLY==='1'?'./board-prototype/signalr-hosted-browser.mjs':process.env.TAS_SIGNALR_RT03_LOAD==='1'?'./board-prototype/signalr-load-browser.mjs':process.env.TAS_SIGNALR_RT02_TEST_ONLY==='1'?'./board-prototype/signalr-browser.mjs':boardParallel||boardSoak?'./board-prototype/parallel-browser.mjs':boardGroup?'./board-prototype/group-browser.mjs':'./board-prototype/api-browser.mjs');
   await runApiBoardBrowser({api,accounts,group,beforeLessons,call});
