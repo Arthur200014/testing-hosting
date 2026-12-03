@@ -41,3 +41,5 @@ First additive slice, opt-in `InteractiveLessons__Enabled=true`; no production a
 - Shared kitchen first implementation: teacher publishes sanitized card presentation and turn/nonce, active pupil submits private attempt, teacher advances or repeats using existing content and renderer. Other pupil does not receive selected answer. Teacher controls public progression in both collaborative modes. Browser acceptance still required; do not activate launch.
 
 - Lossless hot-journal archival: immutable events move transactionally to a separate archive under the existing stream lock. The union history preserves replay and operation receipts; revision ceiling now 65,536, total 16 MiB quota retained. This is not material-specific state projection; very long cold replays still require paginated history. Isolated test crosses 4096 and checks archived retry and replay.
+
+- Kitchen attempts are checked by the server against the current teacher presentation under stream locks (round, nonce, card, assigned turn, one attempt per target); idempotent retries remain valid after advancement. Student attempts stay private.

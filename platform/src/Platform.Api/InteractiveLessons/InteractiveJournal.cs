@@ -151,7 +151,7 @@ internal sealed class InteractiveJournal(IConfiguration config)
         return q;
     }
 
-    internal async Task<Ack> Append(Guid workspace, Guid session, string stream, Guid actor, Submission request, CancellationToken ct)
+    internal async Task<Ack> Append(Guid workspace, Guid session, string stream, Guid actor, Submission request, CancellationToken ct, int attemptSlot=0)
     {
         var size = Validate(request);
         await using var c = await Open(ct);
@@ -187,6 +187,8 @@ internal sealed class InteractiveJournal(IConfiguration config)
         }
         if (prior.HasValue) { await tx.CommitAsync(ct); return new(request.OperationId,prior.Value); }
         if (request.BaseRevision != head) throw new HubException("REVISION_CONFLICT");
+        if(attemptSlot>0)
+            await CheckKitchenAttempt(c,tx,workspace,session,stream,request,attemptSlot,ct);
         if (head >= MaxRevision || bytes + size > MaxStreamBytes) throw new HubException("STREAM_QUOTA");
         var revision = head + 1;
         await using (var q = Scoped(c,tx,workspace,session,stream,"""
@@ -229,6 +231,57 @@ internal sealed class InteractiveJournal(IConfiguration config)
         }
         await tx.CommitAsync(ct);
         return new(request.OperationId,revision);
+    }
+
+    private static bool IntField(JsonElement value,string key,out int number)
+    {
+        number=0;
+        return value.TryGetProperty(key,out var field)&&field.ValueKind==JsonValueKind.Number&&field.TryGetInt32(out number);
+    }
+
+    private static async Task CheckKitchenAttempt(NpgsqlConnection c,NpgsqlTransaction tx,Guid workspace,Guid session,
+        string stream,Submission request,int slot,CancellationToken ct)
+    {
+        var value=request.Value;
+        if(!value.TryGetProperty("roundId",out var round)||round.ValueKind!=JsonValueKind.String||
+            !Guid.TryParseExact(round.GetString(),"D",out var roundId)||roundId==Guid.Empty||
+            !IntField(value,"nonce",out var nonce)||nonce is <1 or >100000||
+            !IntField(value,"cardId",out var card)||card<0||
+            !IntField(value,"selected",out var selected)||selected is <0 or >3||
+            request.Target!="planimetry:attempt:"+roundId.ToString("D")+":"+nonce)
+            throw new HubException("INVALID_EVENT");
+        // The private stream is already locked. A shared head lock serializes
+        // validation against teacher progression. Shared writes never lock a
+        // private stream, so there is no reverse lock ordering.
+        await using(var q=Scoped(c,tx,workspace,session,"shared","""
+            SELECT revision FROM platform."InteractiveStreams"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream FOR UPDATE
+            """))
+            if(await q.ExecuteScalarAsync(ct) is null)throw new HubException("INVALID_EVENT");
+        string? publicGame;
+        await using(var q=Scoped(c,tx,workspace,session,"shared","""
+            SELECT value::text FROM platform."InteractiveEventHistory"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND kind='object' AND target='planimetry:game-public'
+            ORDER BY revision DESC LIMIT 1
+            """))publicGame=(string?)await q.ExecuteScalarAsync(ct);
+        if(publicGame is null)throw new HubException("INVALID_EVENT");
+        using var doc=JsonDocument.Parse(publicGame);
+        var game=doc.RootElement;
+        if(!game.TryGetProperty("roundId",out var activeRound)||activeRound.ValueKind!=JsonValueKind.String||
+            activeRound.GetString()!=roundId.ToString("D")||
+            !IntField(game,"nonce",out var activeNonce)||activeNonce!=nonce||
+            !IntField(game,"cardId",out var activeCard)||activeCard!=card||
+            !IntField(game,"turn",out var activeSlot)||activeSlot!=slot||
+            !game.TryGetProperty("open",out var open)||open.ValueKind!=JsonValueKind.True)
+            throw new HubException("INVALID_EVENT");
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            SELECT EXISTS(SELECT 1 FROM platform."InteractiveEventHistory"
+                WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND target=@target)
+            """))
+        {
+            q.Parameters.AddWithValue("target",request.Target);
+            if((bool)(await q.ExecuteScalarAsync(ct))!)throw new HubException("OPERATION_CONFLICT");
+        }
     }
 
     private static void Bind(NpgsqlCommand q, Guid actor, Submission request)

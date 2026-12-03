@@ -133,6 +133,18 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(secondSlot,(await Join(fresh,b,shared)).GetProperty("participantSlot").GetInt32());
         var replay=(await RtCall(fresh,"Replay","shared",0)).GetProperty("result");
         Assert.Equal(2,replay.GetProperty("head").GetInt32());Assert.Equal(2,replay.GetProperty("events").GetArrayLength());
+        var kitchenRound=Guid.NewGuid();
+        var presentation=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",
+            target="planimetry:game-public",value=new{roundId=kitchenRound,nonce=1,cardId=0,turn=firstSlot,open=true,
+                selected=(int?)null,attempted=Array.Empty<int>(),first=Array.Empty<int>(),mistakes=Array.Empty<int>()}};
+        Assert.Equal(3,(await RtCall(t,"Submit",presentation)).GetProperty("result").GetProperty("revision").GetInt32());
+        var privateAttempt=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="personal",kind="object",
+            target="planimetry:attempt:"+kitchenRound.ToString("D")+":1",value=new{roundId=kitchenRound,nonce=1,cardId=0,selected=2}};
+        await Error(p2,"Submit",new{privateAttempt.protocolVersion,privateAttempt.operationId,baseRevision=0,privateAttempt.stream,privateAttempt.kind,privateAttempt.target,privateAttempt.value});
+        Assert.Equal(2,(await RtCall(p1,"Submit",privateAttempt)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(2,(await RtCall(p1,"Submit",privateAttempt)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(p1,"Submit",new{privateAttempt.protocolVersion,operationId=Guid.NewGuid(),baseRevision=2,privateAttempt.stream,privateAttempt.kind,privateAttempt.target,privateAttempt.value});
+        Assert.Empty((await RtCall(p2,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
         await Join(p1,a,led);await Error(p1,"Submit",obj);
         await Error(p2,"Join",b,personal);
         var personalJoin=await Join(p1,a,personal);

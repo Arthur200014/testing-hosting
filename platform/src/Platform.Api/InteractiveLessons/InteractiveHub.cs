@@ -131,7 +131,17 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
              new[]{"attempted","first","mistakes"}.Any(k=>!request.Value.TryGetProperty(k,out var a) ||
                 a.ValueKind!=System.Text.Json.JsonValueKind.Array || a.GetArrayLength()!=0)))
             throw new HubException("INVALID_EVENT");
-        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted);
+        int attemptSlot=0;
+        if(request.Target.StartsWith("planimetry:attempt:",StringComparison.Ordinal))
+        {
+            if(b.Role!="student" || session.MaterialId!="ege-task17-geometry-freehand-v2" || session.Mode=="personal" ||
+                stream!="student/"+b.Member.ToString("N") || request.Kind!="object")
+                throw new HubException("INVALID_EVENT");
+            var roster=await journal.ParticipantRoster(b.Workspace,b.SessionId,Context.ConnectionAborted);
+            attemptSlot=Array.IndexOf(roster,b.Member)+1;
+            if(attemptSlot is <1 or >2)throw new HubException("ACCESS_DENIED");
+        }
+        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted,attemptSlot);
         await Check(b);
         return ack;
     }
