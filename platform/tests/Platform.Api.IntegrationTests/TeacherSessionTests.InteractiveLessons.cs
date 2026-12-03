@@ -140,6 +140,15 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(1,personalJoin.GetProperty("participantCount").GetInt32());
         await Error(p1,"Submit",obj);await Error(p1,"Replay","shared",0);
         Assert.Equal(1,(await RtCall(p1,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
+        var batch=new[]{
+            new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="personal",kind="answer",target="question-2",value="second"},
+            new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="personal",kind="answer",target="question-3",value="third"}
+        };
+        var batchResult=(await RtCall(p1,"SubmitBatch",(object)batch)).GetProperty("result");
+        Assert.Equal(new[]{2,3},batchResult.GetProperty("acks").EnumerateArray().Select(x=>x.GetProperty("revision").GetInt32()).ToArray());
+        var retryBatch=(await RtCall(p1,"SubmitBatch",(object)batch)).GetProperty("result");
+        Assert.Equal(new[]{2,3},retryBatch.GetProperty("acks").EnumerateArray().Select(x=>x.GetProperty("revision").GetInt32()).ToArray());
+        Assert.Equal(3,(await RtCall(p1,"Replay","personal",0)).GetProperty("result").GetProperty("head").GetInt32());
         await Join(t,teacher,personal);
         // A teacher may inspect the assigned student, not a different member
         // of the same class, an outsider, or a fabricated membership.

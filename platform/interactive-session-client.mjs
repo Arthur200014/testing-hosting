@@ -140,18 +140,42 @@ export function createInteractiveSessionClient({origin,sessionId,getAccessToken,
         const sub=subscribers.get(item.stream);
         if(!sub)remove(item,error('UNSUBSCRIBED'));
         else if(item.request||caught.has(item.stream)){
-          // Freeze the first attempt. On uncertain commit the same UUID, base
-          // revision and payload are retried; never silently rebase a conflict.
-          item.request??={protocolVersion:1,operationId:item.operationId,baseRevision:sub.after,
-            stream:item.stream,kind:item.kind,target:item.target,value:item.value};
-          try{
-            const ack=await connection.invoke('Submit',[item.request]);
-            if(ack?.operationId!==item.operationId||ack.revision!==item.request.baseRevision+1)throw error('INVALID_ACK');
-            remove(item,null,ack);
-          }catch(e){
-            if(['OPERATION_CONFLICT','REVISION_CONFLICT','INVALID_EVENT','STREAM_QUOTA'].includes(e.code)){
-              remove(item,e);status('conflict',e.code);
-            }else throw e;
+          // Freeze each attempted operation. On uncertain commit the same UUID,
+          // base revision and value are retried. Only a server-confirmed
+          // unattempted suffix may be assigned a new base later.
+          const batch=[item],wasFrozen=!!item.request;
+          const base=item.request?.baseRevision??sub.after;
+          for(let i=1;i<Math.min(queue.length,6);i++){
+            const next=queue[i];
+            if(next.stream!==item.stream||!!next.request!==wasFrozen||
+              wasFrozen&&next.request.baseRevision!==base+i)break;
+            batch.push(next);
+          }
+          batch.forEach((entry,i)=>{entry.request??={protocolVersion:1,operationId:entry.operationId,baseRevision:base+i,
+            stream:entry.stream,kind:entry.kind,target:entry.target,value:entry.value};});
+          const rejectionCodes=['OPERATION_CONFLICT','REVISION_CONFLICT','INVALID_EVENT','STREAM_QUOTA'];
+          const checkAck=(entry,ack)=>{
+            if(ack?.operationId!==entry.operationId||ack.revision!==entry.request.baseRevision+1)throw error('INVALID_ACK');
+          };
+          if(batch.length===1){
+            try{
+              const ack=await connection.invoke('Submit',[item.request]);checkAck(item,ack);remove(item,null,ack);
+            }catch(e){
+              if(rejectionCodes.includes(e.code)){remove(item,e);status('conflict',e.code);}else throw e;
+            }
+          }else{
+            const result=await connection.invoke('SubmitBatch',[batch.map(x=>x.request)]);
+            const acks=result?.acks,code=result?.error;
+            if(!Array.isArray(acks)||acks.length>batch.length||
+               (code==null?acks.length!==batch.length:!rejectionCodes.includes(code)||acks.length>=batch.length))
+              throw error('INVALID_ACK');
+            // Validate the entire reply before removing any queued operations.
+            acks.forEach((ack,i)=>checkAck(batch[i],ack));
+            acks.forEach((ack,i)=>remove(batch[i],null,ack));
+            if(code!=null){
+              remove(batch[acks.length],error(code));status('conflict',code);
+              for(const entry of batch.slice(acks.length+1))delete entry.request;
+            }
           }
         }
       }

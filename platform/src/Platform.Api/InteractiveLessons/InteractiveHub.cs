@@ -22,13 +22,13 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
     private sealed class Budget { public long Window; public int Count; }
     public sealed record Joined(int ProtocolVersion, Session Session, string Role, Guid Workspace, Guid Member, long ExpiresAt);
 
-    private void Limit()
+    private void Limit(int cost=1)
     {
         var now=clock.GetUtcNow().ToUnixTimeSeconds();
         if (!Context.Items.TryGetValue(BudgetKey,out var item) || item is not Budget budget)
             Context.Items[BudgetKey]=budget=new Budget{Window=now};
         if (budget.Window!=now) {budget.Window=now;budget.Count=0;}
-        if (++budget.Count>30) throw new HubException("RATE_LIMIT");
+        if ((budget.Count+=cost)>30) throw new HubException("RATE_LIMIT");
     }
 
     private Binding Read(string? token,Guid sessionId)
@@ -82,9 +82,37 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         Context.Items[BindingKey]=b;
         return new(InteractiveProtocol.Version,session,b.Role,b.Workspace,b.Member,new DateTimeOffset(b.Expiry).ToUnixTimeSeconds());
     }
-    public async Task<Ack> Submit(Submission request)
+    public Task<Ack> Submit(Submission request)
     {
-        Limit();var b=Bound();var session=await Check(b);
+        Limit();return SubmitCore(request);
+    }
+
+    public sealed record BatchReply(Ack[] Acks,string? Error);
+
+    // A bounded group of contiguous writes saves network round trips. Each
+    // operation's existing PostgreSQL receipt remains independently durable.
+    // A known rejection stops the batch; unattempted requests are never applied.
+    public async Task<BatchReply> SubmitBatch(Submission[] requests)
+    {
+        Limit(Math.Clamp(requests?.Length??1,1,6));
+        if(requests is not { Length: >=2 and <=6 } || requests.Any(x=>x is null) ||
+            requests.Select(x=>x.OperationId).Distinct().Count()!=requests.Length ||
+            requests.Where((x,i)=>x.Stream!=requests[0].Stream ||
+                (long)x.BaseRevision!=(long)requests[0].BaseRevision+i).Any())
+            throw new HubException("INVALID_EVENT");
+        var acknowledgements=new List<Ack>();
+        foreach(var request in requests)
+        {
+            try { acknowledgements.Add(await SubmitCore(request)); }
+            catch(HubException ex) when(ex.Message is "OPERATION_CONFLICT" or "REVISION_CONFLICT" or "INVALID_EVENT" or "STREAM_QUOTA")
+            { return new(acknowledgements.ToArray(),ex.Message); }
+        }
+        return new(acknowledgements.ToArray(),null);
+    }
+
+    private async Task<Ack> SubmitCore(Submission request)
+    {
+        var b=Bound();var session=await Check(b);
         Validate(request);
         var stream=ResolveStream(b.Role,b.Member,session.Mode,request.Stream,true,request.Kind);
         // Typed pilot work/quiz objects contain private learner progress even

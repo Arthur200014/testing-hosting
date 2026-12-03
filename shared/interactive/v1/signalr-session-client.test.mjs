@@ -18,16 +18,24 @@ function fixture(){
             const [stream,after]=args,events=streams.get(stream)||[],page=events.slice(after,after+32);
             return {head:events.length,next:after+page.length,more:after+page.length<events.length,events:page};
           }
-          if(method==='Submit'){
-            const r=JSON.parse(JSON.stringify(args[0]));sent.push(r);
+          function apply(input){
+            const r=JSON.parse(JSON.stringify(input));sent.push(r);
             const events=streams.get(r.stream)||[];streams.set(r.stream,events);
             const prior=events.find(e=>e.operationId===r.operationId);
             if(prior)return {operationId:r.operationId,revision:prior.revision};
+            if(r.target==='reject')throw Object.assign(new Error('invalid'),{code:'INVALID_EVENT'});
             if(r.baseRevision!==events.length)throw Object.assign(new Error('conflict'),{code:'REVISION_CONFLICT'});
             const revision=events.length+1;
             events.push({operationId:r.operationId,revision,actor:member,kind:r.kind,target:r.target,value:r.value});
             if(lose){lose=false;connected=false;throw new Error('lost acknowledgement');}
             return {operationId:r.operationId,revision};
+          }
+          if(method==='Submit')return apply(args[0]);
+          if(method==='SubmitBatch'){
+            const acks=[];
+            for(const request of args[0])try{acks.push(apply(request));}
+            catch(e){if(['REVISION_CONFLICT','INVALID_EVENT'].includes(e.code))return {acks,error:e.code};throw e;}
+            return {acks,error:null};
           }
           throw new Error('unexpected '+method);
         }};
@@ -80,4 +88,22 @@ test('wire handshake and invocation send only trusted same-origin websocket, nev
   assert.deepEqual(await wire.invoke('Join',['synthetic-token',id]),{ok:true});
   assert.equal(instance.messages[1].arguments[0],'synthetic-token');
   assert.throws(()=>createInteractiveSignalRConnection('https://tests.invalid/with-path',{WebSocketImpl:Socket}),{code:'INVALID_ORIGIN'});wire.close();
+});
+
+
+test('bounded batch survives partial unknown acknowledgement without duplicated durable effects',async()=>{
+ const f=fixture();f.client.subscribe('shared',()=>{});await f.client.connect();
+ const pending=[1,2,3].map(x=>f.client.send('shared','object','p'+x,{x}));f.lose();
+ await f.client.flush();assert.equal(f.client.pending,3);assert.equal(f.streams.get('shared').length,1);
+ await f.client.flush();assert.deepEqual((await Promise.all(pending)).map(x=>x.revision),[1,2,3]);
+ assert.equal(f.streams.get('shared').length,3);assert.deepEqual(f.sent[0],f.sent[1]);f.client.leave();
+});
+test('batch rejection commits prefix, rejects failed operation and retries only never-attempted suffix on fresh revision',async()=>{
+ const f=fixture();f.client.subscribe('shared',()=>{});await f.client.connect();
+ const first=f.client.send('shared','object','p1',{x:1});
+ const failed=f.client.send('shared','object','reject',{x:2});const rejected=assert.rejects(failed,{code:'INVALID_EVENT'});
+ const last=f.client.send('shared','object','p3',{x:3});
+ await f.client.flush();assert.equal((await first).revision,1);await rejected;assert.equal(f.client.pending,1);
+ assert.equal(f.sent.length,2);await f.client.flush();assert.equal((await last).revision,2);
+ assert.equal(f.sent[2].baseRevision,1);assert.equal(f.streams.get('shared').length,2);f.client.leave();
 });
