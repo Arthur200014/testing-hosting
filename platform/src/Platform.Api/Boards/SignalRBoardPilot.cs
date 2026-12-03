@@ -14,14 +14,8 @@ internal static class SignalRBoardPilot
 
     internal static void Register(WebApplicationBuilder builder)
     {
-        if (!builder.Configuration.GetValue<bool>(Flag)) return;
-        if (!builder.Environment.IsEnvironment("IntegrationTests") ||
-            !builder.Configuration.GetValue<bool>("BoardPrototype:Enabled"))
-            throw new InvalidOperationException("RT-01 requires isolated integration tests and board permits.");
-        var db = new NpgsqlConnectionStringBuilder(StartupConfiguration.GetConnectionString(builder.Configuration));
-        if (db.Database != "platform_tests" || db.Username != "platform_tests" ||
-            db.Host is not ("test-db" or "localhost" or "127.0.0.1" or "::1"))
-            throw new InvalidOperationException("RT-01 requires the disposable platform_tests database.");
+        // Register inert DI services before WebApplicationFactory applies its final configuration.
+        // The only network entry point and database guard remain in Map.
         builder.Services.AddSingleton<SignalRBoardJournal>();
         builder.Services.AddSignalR(options =>
         {
@@ -34,6 +28,13 @@ internal static class SignalRBoardPilot
     internal static void Map(WebApplication app)
     {
         if (!app.Configuration.GetValue<bool>(Flag)) return;
+        if (!app.Environment.IsEnvironment("IntegrationTests") ||
+            !app.Configuration.GetValue<bool>("BoardPrototype:Enabled"))
+            throw new InvalidOperationException("RT-01 requires isolated integration tests and board permits.");
+        var db = new NpgsqlConnectionStringBuilder(StartupConfiguration.GetConnectionString(app.Configuration));
+        if (db.Database != "platform_tests" || db.Username != "platform_tests" ||
+            db.Host is not ("test-db" or "localhost" or "127.0.0.1" or "::1"))
+            throw new InvalidOperationException("RT-01 requires the disposable platform_tests database.");
         // A signed room permit is passed as a Hub argument, not in URL or logs.
         // WebSocket only for this vertical slice. Same-origin/browser CORS
         // adaptation belongs to RT-02; reject unexpected browser origins here.
