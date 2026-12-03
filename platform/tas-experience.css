@@ -1,0 +1,57 @@
+/* TAS: restrained, recognizable section colors and a real indeterminate loading state. */
+.tas-loading-scene{--scene-ink:#6242bd;--scene-soft:#efe9ff;--scene-accent:#b7a2f7;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;min-height:min(54vh,480px);padding:32px 16px;border:1px solid #e9e4f4;border-radius:26px;background:radial-gradient(ellipse at 50% 42%,var(--scene-soft),#fff 58%);color:#222;box-sizing:border-box;min-width:0}
+.tas-loading-scene[data-tone=blue]{--scene-ink:#245e9a;--scene-soft:#e5f3ff;--scene-accent:#8eb8ee}
+.tas-loading-scene[data-tone=mint]{--scene-ink:#19765e;--scene-soft:#e1f8ee;--scene-accent:#78c9a7}
+.tas-loading-scene[data-tone=rose]{--scene-ink:#a23f76;--scene-soft:#fce8f3;--scene-accent:#e7a0c7}
+.tas-loading-scene[data-tone=amber]{--scene-ink:#8a5518;--scene-soft:#fff1db;--scene-accent:#f1bc74}
+.tas-loading-emblem{position:relative;display:grid;place-items:center;width:88px;height:88px;border-radius:30px;background:var(--scene-soft);color:var(--scene-ink);margin-bottom:6px;box-shadow:0 10px 35px #3020400e}
+.tas-loading-emblem b{font-size:37px;font-weight:800;font-style:italic;line-height:1}
+.tas-load-orbit{display:inline-block;width:24px;height:24px;border:3px solid #e7e1f6;border-top-color:var(--scene-ink,#7957d5);border-right-color:var(--scene-accent,#b7a2f7);border-radius:50%;animation:tas-spin .9s linear infinite;box-sizing:border-box;flex:none;vertical-align:middle}
+.tas-loading-emblem .tas-load-orbit{position:absolute;inset:-7px;width:102px;height:102px;border-width:3px;background:transparent}
+.tas-loading-emblem i{position:absolute;width:12px;height:12px;border-radius:5px;background:var(--scene-accent);right:-13px;top:-13px;transform:rotate(18deg)}
+.teacher-cabinet #content .tas-loading-scene h2,.student-cabinet .tas-loading-scene h2{font-size:clamp(19px,2.5vw,28px);line-height:1.3;margin:8px 0 0;font-weight:700;color:#222;text-wrap:balance}
+.tas-loading-scene p{font-size:14px;line-height:1.5;color:#555;margin:0;max-width:28rem;text-wrap:pretty}
+@keyframes tas-spin{to{transform:rotate(360deg)}}
+/* Cached refresh: a small status marker, never an overlay or artificial delay. */
+#teacherMain[data-tas-busy] #refresh{position:relative}
+#teacherMain[data-tas-busy] #refresh::before{content:"";display:inline-block;vertical-align:middle;margin-right:7px;width:14px;height:14px;border:2px solid #e4ddf7;border-top-color:#7957d5;border-radius:50%;animation:tas-spin .9s linear infinite;flex:none}
+#sessionStartup .tas-start-mark{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:12px}
+#sessionStartup:has(#sessionStartupRetry:not([hidden])) .tas-start-mark{display:none}
+#sessionStartup .tas-start-logo{display:grid;place-items:center;width:48px;height:48px;background:#eee8ff;color:#6242bd;border-radius:15px;font-weight:800;font-style:italic;font-size:24px}
+#sessionStartupStatus{text-align:center;text-wrap:pretty}
+.tas-inline-wait{display:flex;align-items:center;gap:9px;color:#555;font-size:13px;margin:10px 0}.tas-inline-wait .tas-load-orbit{width:17px;height:17px;border-width:2px}
+/* Each working area has a functional color family. Preserve layout, black primary buttons, and status semantics. */
+body.teacher-cabinet #teacherNav > button[data-nav-primary]{--nav-tone:#6b49c4;--nav-soft:#f1ecff}
+body.teacher-cabinet #teacherNav > button:is([data-view=students],[data-view=boards]){--nav-tone:#2865ab;--nav-soft:#eaf3ff}
+body.teacher-cabinet #teacherNav > button:is([data-view=lessons],[data-view=report],[data-view=invoices]){--nav-tone:#23765f;--nav-soft:#e6f7ef}
+body.teacher-cabinet #teacherNav > button[data-view=homework]{--nav-tone:#a74678;--nav-soft:#fceaf3}
+body.teacher-cabinet #teacherNav > button[data-view=library]{--nav-tone:#966020;--nav-soft:#fff3e1}
+body.teacher-cabinet #teacherNav > button[data-nav-primary]:not(:disabled) .nav-icon{color:var(--nav-tone)}
+body.teacher-cabinet #teacherNav > button[data-nav-primary].active{background:var(--nav-soft);border-color:var(--nav-tone);color:#222}
+.teacher-cabinet #content .work-class-card .work-avatar.neutral{background:#e7e0ff;color:#503695}
+.teacher-cabinet #content .work-class-card .work-avatar.lavender{background:#d8edff;color:#275f96}
+.teacher-cabinet #content .work-class-next{background:#f1edfb}
+.teacher-cabinet #content .work-classes .today-panel .today-inner{background:#eaf5f2}
+.teacher-cabinet #content .work-board-art.neutral{background:#e5f1ff;color:#2865ab}
+.teacher-cabinet #content .work-board-art.lavender{background:#ebe5ff;color:#6545b0}
+.teacher-cabinet #content .work-folder-panel{background:#fff4e2}
+.teacher-cabinet #content .work-file-icon{background:#ffedcf;color:#895415}
+.teacher-cabinet #content .work-library-detail[data-work-detail-empty]{background:#fff8ed!important}
+.teacher-cabinet #content .work-topic-panel{background:#faf7ff;border-color:#e8e0f7}
+.teacher-cabinet #content .work-count{background:#6242bd;color:white}
+.teacher-cabinet #content .work-library .work-count{background:#895415}
+.teacher-cabinet #content .work-boards .work-count{background:#2865ab}
+.teacher-cabinet #content .roster-avatar{background:#e1edff;color:#285b91}
+.teacher-cabinet #content .roster-switch button[aria-pressed=true]{background:#e6efff;color:#204c80}
+.teacher-cabinet #content .reference-homework .homework-tabs button[aria-pressed=true]{background:#f9e4f1;color:#8d365f}
+.teacher-cabinet #content .hw-avatar{background:#f8e2ee;color:#953b68}
+.teacher-cabinet #content .hw-count{background:#a74678}
+.teacher-cabinet #content .reference-calendar .calendar-reference-toolbar .calendar-modes button[aria-pressed=true]{background:#e2f5eb;color:#246b55}
+.teacher-cabinet #content .calendar-side-card{border-color:#d9e9e2}
+.student-cabinet .student-work-summary{background:#f0eaff}
+.student-cabinet .student-work-metrics>div:first-child{background:#e0ecff;color:#234e89}
+.student-cabinet .student-mobile-links a{background:#f6f1ff;border-color:#e6dbff;color:#6242bd}
+@media(max-width:760px){.tas-loading-scene{min-height:340px;padding:22px 12px;border-radius:20px}.tas-loading-emblem{width:72px;height:72px;border-radius:23px}.tas-loading-emblem .tas-load-orbit{width:86px;height:86px}.tas-loading-emblem b{font-size:31px}}
+@media(prefers-reduced-motion:reduce){.tas-load-orbit,#teacherMain[data-tas-busy] #refresh::before{animation:none;border-color:#d9d1ed;border-top-color:var(--scene-ink,#7957d5)}}
+
+#notice[data-tas-quiet]{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap}

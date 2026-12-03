@@ -81,7 +81,7 @@ async function mockApi(page) {
       contentType: 'application/json', headers, body: JSON.stringify(value) });
     if(navMode&&path==='teacher-sessions/current')return send(null,401);
     if(navMode&&path==='teacher/library-folders'&&request.method()==='POST'){assert.equal(body.title,'Тестовая папка');navFolderWrites++;navFolders.push({id:'14141414-1414-4414-8414-141414141414',title:body.title,revision:1});return send(navFolders[0],201);}
-    if(navMode&&path==='teacher/tests/history'&&request.method()==='GET'&&navReadFail){navReadFail=false;return send({title:'Synthetic results read failure'},503);}
+    if(navMode&&path==='teacher/tests/history'&&request.method()==='GET'&&navReadFail){navReadFail=false;await new Promise(resolve=>setTimeout(resolve,850));return send({title:'Synthetic results read failure'},503);}
     if (path === 'teacher-sessions' && request.method() === 'POST')
       return send({ accessToken: 'teacher-test-token', workspace: 'synthetic', expiresAt: new Date(Date.now() + 300000).toISOString() });
     if (path === 'student-sessions' && request.method() === 'POST') {

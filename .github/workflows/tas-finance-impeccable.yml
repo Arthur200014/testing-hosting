@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'platform/teacher.html'
+      - 'platform/tas-experience*'
       - 'platform/teacher-finance.*'
       - 'platform/teacher-finance-browser.mjs'
       - '.github/workflows/tas-finance-impeccable.yml'

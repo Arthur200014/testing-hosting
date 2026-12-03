@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'platform/teacher.html'
+      - 'platform/tas-experience*'
       - 'platform/teacher-homework.*'
       - 'platform/teacher-homework-browser.mjs'
       - '.github/workflows/tas-homework-impeccable.yml'

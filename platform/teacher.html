@@ -300,11 +300,12 @@
   <link rel="stylesheet" href="./teacher-homework.css">
   <link rel="stylesheet" href="./teacher-finance.css">
   <link rel="stylesheet" href="./tas-select.css">
+  <link rel="stylesheet" href="./tas-experience.css">
 </head>
 <body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
     <div class="card login-card">
-      <p id="sessionStartupStatus" role="status">Открываем кабинет…</p>
+      <div class="tas-start-mark" aria-hidden="true"><span class="tas-start-logo">T</span><span class="tas-load-orbit"></span></div><p id="sessionStartupStatus" role="status">Открываем кабинет…</p>
       <button id="sessionStartupRetry" type="button" hidden>Повторить</button>
       <noscript><p>Для входа в кабинет включите JavaScript.</p></noscript>
     </div>
@@ -432,6 +433,7 @@
   </dialog>
 
   <script type="module">
+    import {showTasLoading,setTasBusy} from "./tas-experience.mjs";
     import {installTasSelects} from "./tas-select.mjs";
     import {createUiMotion} from './ui-motion.mjs';
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
@@ -501,7 +503,7 @@
       function showNotice(message, error = false) {
         const modalError=document.querySelector('[data-calendar-plan-error]');
         if (modalError) { modalError.textContent=error?message:''; modalError.hidden=!error || !message; if (error && message) modalError.scrollIntoView({block:'nearest'}); }
-        const element = $('notice'); const changed=element.hidden || element.textContent!==message;
+        const element = $('notice'); delete element.dataset.tasQuiet; const changed=element.hidden || element.textContent!==message;
         element.textContent = message; element.classList.toggle('error', error); element.hidden = !message;
         if(error || !message) uiMotion.cancel(element);
         else if(changed) uiMotion.feedback(element);
@@ -516,6 +518,8 @@
         setLoginMode('login');
         $('teacherRoleLabel').textContent = 'Преподаватель';
         uiMotion.cancelAll();
+        setTasBusy($('teacherMain'),false);
+        $('notice').hidden=true; delete $('notice').dataset.tasQuiet;
         lessonBoard.close();
         $('classAnnouncementsDialog').close();
         $('classRepresentativesDialog').close();
@@ -577,7 +581,9 @@
         if (!state.token) return;
         const view = state.view, loadId = ++state.viewLoadId;
         $('refresh').disabled = true;
-        showNotice('Загружаем ' + names[view][0].toLowerCase() + '…');
+        showNotice('');
+        $('notice').dataset.tasQuiet=''; $('notice').hidden=false;
+        setTasBusy($('teacherMain'),true);
         const classTasks = view === 'overview' && state.selectedClass && state.classDetailTab === 'homework' &&
           teacherClasses().some(item => item.id === state.selectedClass);
         const selectedMaterialClass = view === 'overview' && state.selectedClass && state.classDetailTab === 'materials' &&
@@ -601,10 +607,11 @@
         if (!state.token || loadId !== state.viewLoadId) return;
         if(view==='report'&&Array.isArray(state.data.invoices)&&state.finance.tab!=='pupil'){await loadFinancePayments(force);if(!state.token||loadId!==state.viewLoadId)return;}
         $('refresh').disabled = false;
+        setTasBusy($('teacherMain'),false);
         const failed = results.find(result => result.status === 'rejected');
         if (failed) showNotice(failed.reason.message, true);
         else if (state.inviteCode) showNotice('Ученик создан. Код доступа: ' + state.inviteCode + ' — скопируйте его сейчас.');
-        else $('notice').hidden = true;
+        else { $('notice').hidden = true; delete $('notice').dataset.tasQuiet; }
         render();
       }
       async function mutation(kind, path, build) {
@@ -798,7 +805,7 @@
           <form id="classPeriodPreviewForm" class="stack" data-class-id="${safe(item.id)}" data-class-kind="${safe(item.kind)}" data-mode="${mode}" data-modal="${modal?'true':'false'}">
             ${mode==='count'?`<label>Количество занятий<input name="count" type="number" min="1" max="31" step="1" placeholder="Количество занятий" value="${safe(selected?.count || '')}" required></label><p class="muted small">Следующие 1–31 слотов с сегодняшнего дня; уже созданные будут пропущены.</p>`:`<div class="form-row"><label>Дата с<input name="startDate" type="date" value="${safe(from)}" required></label><label>Дата по<input name="endDate" type="date" value="${safe(to)}" required></label></div>`}
             <div class="row"><button type="submit" class="secondary" ${selected?.loading || (mode==='count' && !selected?.count)?'disabled':''}>${selected?.loading?'Загружаем…':'Показать слоты'}</button><button type="button" class="secondary" data-close-period-preview>${modal?'Отменить':'Свернуть'}</button></div></form>
-          ${selected && (selected.loading || error || selected.candidates)?`<div data-period-preview-result tabindex="-1">${selected.loading?'<p role="status">Проверяем расписание на сервере…</p>':error?`<p class="banner error" role="alert">${safe(error)}</p>`:
+          ${selected && (selected.loading || error || selected.candidates)?`<div data-period-preview-result tabindex="-1">${selected.loading?'<p class="tas-inline-wait" role="status"><span class="tas-load-orbit" aria-hidden="true"></span>Ищем подходящее время…</p>':error?`<p class="banner error" role="alert">${safe(error)}</p>`:
             `<p class="small">${mode==='count'?'Следующие слоты по расписанию':safe(from)+' — '+safe(to)} · Слотов: <strong data-period-count>${rows.length}</strong> · Уже есть занятие: ${rows.filter(r=>r.isScheduled).length}</p>
               ${rows.length?rows.slice(0,100).map(row=>`<div class="item" data-period-slot><div><strong>${safe(date(new Date(row.start).toISOString()))}–${safe(calendarTime(row.end))}</strong></div>
                 <span class="pill" data-period-status="${row.isScheduled?'saved':'rule'}">${row.isScheduled?'Уже есть занятие':'Слот расписания'}</span></div>`).join(''):'<p class="muted small">В этом периоде нет действующих слотов расписания.</p>'}
@@ -974,7 +981,7 @@
       async function loadClassAnnouncements(context) {
         retryAnnouncements.hidden = true;
         announcementForm.hidden = true;
-        announcementStatus.textContent = 'Загружаем объявления…';
+        announcementStatus.innerHTML = '<span class="tas-inline-wait"><i class="tas-load-orbit" aria-hidden="true"></i>Открываем объявления…</span>';
         try {
           context.rows = await api(context.path);
           if (announcementContext !== context) return;
@@ -1105,7 +1112,7 @@
       async function loadClassRepresentatives(context) {
         representativeForm.hidden = true;
         retryRepresentatives.hidden = true;
-        representativeStatus.textContent = 'Загружаем приглашения…';
+        representativeStatus.innerHTML = '<span class="tas-inline-wait"><i class="tas-load-orbit" aria-hidden="true"></i>Открываем приглашения…</span>';
         try {
           context.rows = await api(context.path);
           if (representativeContext !== context || !representativeDialog.open) return;
@@ -2240,7 +2247,7 @@
           ${invoice.cancelledAt ? '' : `<p><strong>Остаток ${safe(money(balance))}</strong></p>`}
           <h3>Поступления</h3>${payments ? list(payments, 'Поступлений пока нет.', payment =>
             `<div class="item"><div><strong>${safe(money(payment.amount))}</strong>
-              <small>${safe(invoiceDay(payment.receivedOn))}${payment.note ? ' · ' + safe(payment.note) : ''}</small></div></div>`) : '<p class="muted">Загружаем поступления…</p>'}
+              <small>${safe(invoiceDay(payment.receivedOn))}${payment.note ? ' · ' + safe(payment.note) : ''}</small></div></div>`) : '<p class="tas-inline-wait" role="status"><i class="tas-load-orbit" aria-hidden="true"></i>Готовим историю оплат…</p>'}
           ${!invoice.cancelledAt && balance > 0 ? `<h3>Записать полученную оплату</h3>
             <form id="invoicePaymentForm" class="stack" data-student-id="${safe(invoice.id)}">
               <div class="form-row"><label>Сумма, ₽<input name="amount" type="number" min="0.01" max="${safe(balance)}" step="0.01" required></label>
@@ -2415,15 +2422,15 @@
         document.body.classList.toggle('calendar-plan-open', planning);
         for (const node of document.querySelectorAll('#app > aside, #app > .skip-content, #teacherMain > .top'))
           node.inert = planning || choosing || creatingStudent || homeworkOpen || financeOpen;
-        if (state.view !== 'overview') {
+        {
           const missing = needs[state.view].filter(key => !Object.hasOwn(state.data, key));
           if (missing.length) {
             const error = missing.map(key => state.loadErrors?.[key]).find(Boolean);
             if (error) {
-              $('content').innerHTML = `<div class="card"><h2>Не удалось загрузить раздел</h2><p role="alert">${safe(error.message)}</p><button type="button" class="secondary" data-retry-section>Повторить загрузку</button></div>`;
+              $('content').innerHTML = `<div class="card"><h2>Не удалось загрузить раздел</h2><p role="alert">${safe(error.message)}</p><button type="button" class="secondary" ${state.view==='overview'?'data-retry-overview':'data-retry-section'}>Повторить загрузку</button></div>`;
               return;
             }
-            $('content').innerHTML = `<div class="card"><h2>Загружаем данные…</h2><p class="muted small" style="margin-top:8px">Получено ${needs[state.view].length - missing.length} из ${needs[state.view].length} разделов.</p></div>`;
+            showTasLoading($('content'),state.view);
             return;
           }
         }

@@ -46,11 +46,12 @@
   <link rel="stylesheet" href="./cabinet.css">
   <link rel="stylesheet" href="./tas-workspace.css">
   <link rel="stylesheet" href="./tas-select.css">
+  <link rel="stylesheet" href="./tas-experience.css">
 </head>
 <body class="student-cabinet">
-  <main><a class="entry-link" href="./">О платформе</a><h1 id="studentHeading">Вход ученика</h1><p id="notice" role="status" tabindex="-1" class="muted"></p>
+  <main><a class="entry-link" href="./">О платформе</a><h1 id="studentHeading">Вход ученика</h1><p id="notice" hidden role="status" tabindex="-1" class="muted"></p>
     <section id="sessionStartup" class="card" aria-label="Открытие кабинета">
-      <p id="sessionStartupStatus" role="status">Открываем кабинет…</p>
+      <div class="tas-start-mark" aria-hidden="true"><span class="tas-start-logo">T</span><span class="tas-load-orbit"></span></div><p id="sessionStartupStatus" role="status">Открываем кабинет…</p>
       <button id="sessionStartupRetry" type="button" hidden>Повторить</button>
       <noscript><p>Для входа в кабинет включите JavaScript.</p></noscript>
     </section>
@@ -93,6 +94,7 @@
       <section class="card" id="studentMaterials" tabindex="-1"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section><div class="card student-account-actions" id="studentAccount" tabindex="-1"><button id="refreshStudent" class="secondary" type="button">Обновить данные</button><button id="logout" class="secondary" type="button">Выйти</button></div></section>
   </main>
   <script type="module">
+    import {showTasLoading,setTasBusy} from "./tas-experience.mjs";
     import {installTasSelects} from "./tas-select.mjs";
     import {createUiMotion} from './ui-motion.mjs';
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
@@ -121,7 +123,7 @@
     const date = value => new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
     function message(value, error = false) {
       const node=$('notice'), changed=node.textContent!==value;
-      node.textContent=value; node.classList.toggle('error',error);
+      node.textContent=value; node.hidden=!value; node.classList.toggle('error',error);
       if(error||!value) uiMotion.cancel(node); else if(changed) uiMotion.feedback(node);
     }
     async function api(path, body, authorized = true) {
@@ -148,7 +150,7 @@
     async function loadAnnouncements() {
       const expected = sessionVersion;
       const list = $('studentAnnouncementRows');
-      list.textContent = 'Загружаем объявления…';
+      list.innerHTML = '<span class="tas-inline-wait" role="status"><i class="tas-load-orbit" aria-hidden="true"></i>Открываем объявления…</span>';
       try {
         const rows = await api('class-announcements');
         if (sessionVersion !== expected) return;
@@ -243,6 +245,10 @@
     });
     async function refresh() {
       const expected = sessionVersion;
+      const area=$('assignments');
+      if(!area.firstElementChild) showTasLoading(area,'student');
+      setTasBusy(area,true);
+      try {
       const items = await api('homework/native/assignments');
       if (sessionVersion !== expected) return false;
       const drafts = new Map([...$('assignments').querySelectorAll('[data-assignment]')]
@@ -261,8 +267,8 @@
       }
       await Promise.all([loadFiles(),loadRecordings(), ...($('studentAnnouncements').open ? [loadAnnouncements()] : [])]);
       if (sessionVersion !== expected) return false;
-      message('Задания загружены.');
       return true;
+      } finally { if(sessionVersion===expected){setTasBusy(area,false);if(area.querySelector('.tas-loading-scene'))area.replaceChildren();} }
     }
     async function enterSession(session, focus = false) {
       browserSession.accept(session);
@@ -272,6 +278,7 @@
       $('sessionStartup').hidden = true;
       $('dashboard').hidden = false;
       $('studentHeading').textContent = 'Кабинет ученика';
+      message('');
       if (focus) $('dashboard').focus();
       try { await Promise.all([refresh(),loadSharedBoards()]); }
       catch (error) { message(error.message, true); }
@@ -279,6 +286,7 @@
     $('refreshStudent').addEventListener('click', async event => {
       const button = event.currentTarget;
       button.disabled = true;
+      message('');
       try { await Promise.all([refresh(),loadSharedBoards()]); }
       catch (error) { message(error.message, true); }
       finally { button.disabled = false; }
@@ -361,6 +369,7 @@
     function endSession(text) {
       browserSession.stop();
       sessionVersion++;
+      setTasBusy($('assignments'),false);
       token = '';
       sharedBoards.close();
       classBoards.clear();
@@ -421,7 +430,7 @@
       }
       async function readRepresentative() {
         const readingKey = sessionKey;
-        status.textContent = 'Загружаем класс…';
+        status.innerHTML = '<span class="tas-inline-wait"><i class="tas-load-orbit" aria-hidden="true"></i>Открываем класс…</span>';
         try {
           const reply = await request('session');
           if (readingKey !== sessionKey) return;

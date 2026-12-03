@@ -4,6 +4,7 @@ on:
     paths:
       - 'platform/teacher.html'
       - 'platform/tas-select*'
+      - 'platform/tas-experience*'
       - 'platform/tas-workspace.css'
       - 'platform/teacher-result-journal.mjs'
       - 'platform/student.html'
@@ -42,6 +43,7 @@ jobs:
           python3 -m http.server 8766 --bind 127.0.0.1 > /tmp/tas-navigation-audit.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
           for attempt in {1..20}; do curl --fail --silent http://127.0.0.1:8766/platform/teacher.html >/dev/null && break; sleep 1; done
+          node --check platform/tas-experience.mjs
           node --check platform/tas-select.mjs
           node --check platform/tas-select-browser.mjs
           node --check platform/teacher-navigation-browser.mjs
