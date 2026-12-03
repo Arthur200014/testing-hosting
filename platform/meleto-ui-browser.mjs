@@ -292,16 +292,16 @@ try {
   await setClassSearch('');
   // Screen 32: month-scoped attendance and homework, no invented zero percentages.
   await page.locator('[data-class-tab="statistics"]').click();
-  await page.locator('.class-statistics .class-stats-row').first().waitFor();
-  assert.equal(await page.locator('.class-stats-entry').count(), 3);
-  const statRow = page.locator('.class-stats-row').filter({ hasText:'Алексей Смирнов' });
-  await statRow.locator('[aria-label="Посещение: 50%"]').waitFor();
-  await statRow.locator('[aria-label="Задания: 50%"]').waitFor();
+  await page.locator('.class-statistics .stat-row').first().waitFor();
+  assert.equal(await page.locator('.stat-row').count(), 3);
+  const statRow = page.locator('.stat-row').filter({ hasText:'Алексей Смирнов' });
+  assert.equal(await statRow.locator('.stat-meter.mint strong').innerText(),'50%');
+  assert.equal(await statRow.locator('.stat-meter.violet strong').innerText(),'50%');
   await page.screenshot({ path: output + '/32_class_statistics.png' });
-  await statRow.locator('[data-stat-expand]').click();
-  await statRow.getByText('1 из 2').first().waitFor();
+  await statRow.click();
+  await page.locator('[data-stat-detail]').getByText('1 из 2',{exact:true}).first().waitFor();
   await page.locator('[data-stats-month="-1"]').click();
-  assert.ok((await statRow.locator('[aria-label="Посещение: нет данных"]').count()) === 1);
+  assert.equal(await statRow.locator('.stat-meter.mint strong').innerText(),'—');
   await page.locator('[data-stats-month="1"]').click();
   await page.locator('[data-class-tab="classes"]').click();
   await page.locator('[data-open-class]').first().click();
