@@ -166,6 +166,33 @@ public sealed partial class TeacherSessionTests
         Assert.Equal("tail",tail.GetProperty("events")[0].GetProperty("target").GetString());
         Assert.Equal(18,(await RtCall(checkpointClient,"GetCheckpoint","personal")).GetProperty("result").GetProperty("revision").GetInt32());
         await Error(checkpointClient,"GetCheckpoint","student/"+second.ToString("N"));
+        // Synthetic isolated seed crosses the previous logical ceiling without
+        // thousands of rate-limited network calls; the subsequent real hub
+        // append must atomically archive the old prefix.
+        var personalStream="student/"+first.ToString("N");
+        await using(var archiveScope=factory.Services.CreateAsyncScope())
+        {
+            var db=archiveScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."InteractiveEvents"(workspace_id,session_id,stream,revision,actor,operation_id,kind,target,value,base_revision)
+                SELECT {north.WorkspaceId},{personal},{personalStream},i,{first},gen_random_uuid(),'answer','seed-'||i,'"synthetic"'::jsonb,i-1
+                FROM generate_series(20,4096) AS i;
+                """);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE platform."InteractiveStreams" SET revision=4096,bytes=bytes+4077*267
+                WHERE workspace_id={north.WorkspaceId} AND session_id={personal} AND stream={personalStream}
+                """);
+        }
+        using var archiveClient=await InteractiveConnect(host);await Join(archiveClient,a,personal);
+        var longWrite=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=4096,stream="personal",kind="answer",target="long-tail",value="synthetic"};
+        Assert.Equal(4097,(await RtCall(archiveClient,"Submit",longWrite)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(1,(await RtCall(archiveClient,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
+        var archivedBoundary=(await RtCall(archiveClient,"Replay","personal",3580)).GetProperty("result");
+        Assert.Equal(4097,archivedBoundary.GetProperty("head").GetInt32());
+        Assert.Equal(Enumerable.Range(3581,32).ToArray(),archivedBoundary.GetProperty("events").EnumerateArray().Select(x=>x.GetProperty("revision").GetInt32()).ToArray());
+        var freshCheckpoint=(await RtCall(archiveClient,"GetCheckpoint","personal")).GetProperty("result");
+        Assert.Equal(512,freshCheckpoint.GetProperty("revision").GetInt32());
+        Assert.Equal(512,freshCheckpoint.GetProperty("events").GetArrayLength());
         await Join(t,teacher,personal);
         // A teacher may inspect the assigned student, not a different member
         // of the same class, an outsider, or a fabricated membership.

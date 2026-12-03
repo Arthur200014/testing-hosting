@@ -8,7 +8,7 @@ namespace TestingHosting.Platform.InteractiveLessons;
 internal static class InteractiveProtocol
 {
     internal const int Version = 1;
-    internal const int MaxRevision = 4096;
+    internal const int MaxRevision = 65536;
     internal const int MaxPayload = 16 * 1024;
     internal const int MaxStreamBytes = 16 * 1024 * 1024;
     internal sealed record Material(string Id, int Version, string Title, string Path, bool LaunchReady = false);

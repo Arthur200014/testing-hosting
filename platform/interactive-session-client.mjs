@@ -130,7 +130,7 @@ export function createInteractiveSessionClient({origin,sessionId,getAccessToken,
     for(let i=0;i<2;i++){
       const cursor=sub.after;
       const page=await connection.invoke('Replay',[stream,cursor]);
-      if(!page||!Number.isSafeInteger(page.head)||page.head<cursor||page.head>4096||
+      if(!page||!Number.isSafeInteger(page.head)||page.head<cursor||page.head>65536||
         !Array.isArray(page.events)||page.events.length>32||
         page.next!==cursor+page.events.length||page.next>page.head||page.more!==(page.next<page.head)||
         page.more&&page.events.length===0)throw error('INVALID_REPLAY');

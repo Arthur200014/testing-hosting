@@ -160,20 +160,20 @@ internal sealed class InteractiveJournal(IConfiguration config)
             INSERT INTO platform."InteractiveStreams"(workspace_id,session_id,stream) VALUES(@w,@s,@stream)
             ON CONFLICT DO NOTHING
             """)) await q.ExecuteNonQueryAsync(ct);
-        int head, bytes;
+        int head, bytes, archivedThrough;
         await using (var q = Scoped(c,tx,workspace,session,stream,"""
-            SELECT revision,bytes FROM platform."InteractiveStreams"
+            SELECT revision,bytes,archived_through FROM platform."InteractiveStreams"
             WHERE workspace_id=@w AND session_id=@s AND stream=@stream FOR UPDATE
             """))
         await using (var reader = await q.ExecuteReaderAsync(ct))
         {
             if (!await reader.ReadAsync(ct)) throw new HubException("ACCESS_DENIED");
-            head=reader.GetInt32(0);bytes=reader.GetInt32(1);
+            head=reader.GetInt32(0);bytes=reader.GetInt32(1);archivedThrough=reader.GetInt32(2);
         }
         int? prior = null;
         await using (var q = Scoped(c,tx,workspace,session,stream,"""
             SELECT revision,kind=@kind AND target=@target AND value=@value AND base_revision=@base
-            FROM platform."InteractiveEvents"
+            FROM platform."InteractiveEventHistory"
             WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND actor=@actor AND operation_id=@operation
             """))
         {
@@ -204,6 +204,28 @@ internal sealed class InteractiveJournal(IConfiguration config)
         {
             q.Parameters.AddWithValue("revision",revision); q.Parameters.AddWithValue("size",size);
             await q.ExecuteNonQueryAsync(ct);
+        }
+        // Under the same stream lock, move an immutable prefix out of the
+        // hot journal. The union view retains exact replay and idempotency.
+        if(revision-archivedThrough>=1024)
+        {
+            var through=revision-512;
+            await using var archive=Scoped(c,tx,workspace,session,stream,"""
+                WITH moved AS (
+                    DELETE FROM platform."InteractiveEvents"
+                    WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND revision<=@through
+                    RETURNING *
+                )
+                INSERT INTO platform."InteractiveEventArchive" SELECT * FROM moved
+                """);
+            archive.Parameters.AddWithValue("through",through);
+            if(await archive.ExecuteNonQueryAsync(ct)!=through-archivedThrough)
+                throw new InvalidOperationException("Interactive archive prefix mismatch");
+            await using var mark=Scoped(c,tx,workspace,session,stream,"""
+                UPDATE platform."InteractiveStreams" SET archived_through=@through
+                WHERE workspace_id=@w AND session_id=@s AND stream=@stream
+                """);
+            mark.Parameters.AddWithValue("through",through);await mark.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
         return new(request.OperationId,revision);
@@ -253,7 +275,7 @@ internal sealed class InteractiveJournal(IConfiguration config)
         {await tx.CommitAsync(ct);return saved;}
         var frames=new List<Frame>();var bytes=2;
         await using(var q=Scoped(c,tx,workspace,session,stream,"""
-            SELECT operation_id,revision,actor,kind,target,value FROM platform."InteractiveEvents"
+            SELECT operation_id,revision,actor,kind,target,value FROM platform."InteractiveEventHistory"
             WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND revision<=@target
             ORDER BY revision
             """))
@@ -301,7 +323,7 @@ internal sealed class InteractiveJournal(IConfiguration config)
         if (after > head) throw new HubException("INVALID_CURSOR");
         var events = new List<Frame>();
         await using (var q = Scoped(c,tx,workspace,session,stream,"""
-            SELECT operation_id,revision,actor,kind,target,value FROM platform."InteractiveEvents"
+            SELECT operation_id,revision,actor,kind,target,value FROM platform."InteractiveEventHistory"
             WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND revision>@after
             ORDER BY revision LIMIT 32
             """))
