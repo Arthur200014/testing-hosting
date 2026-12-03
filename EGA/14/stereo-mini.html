@@ -713,7 +713,7 @@ function paintMethod(){
  $('method-range').value=h;
 }
 function shareMethod(){
- if(!role||!rt)return;
+ if(!role||!rt||tasActive&&role==='student'&&!tasPersonal)return;
  rt.transport.set('state/method',{actor:member,page:basePage(),open:$('method-dialog').open,phase:tutorialPhase,height:tutorialHeight}).catch(()=>status('Не удалось синхронизировать показ метода'));
 }
 function receiveMethod(method,previous){
@@ -761,7 +761,7 @@ async function startTas(){
  try{
   const channel=await acceptTasLessonChannel();
   const adapter=createStereoTasAdapter({channel,initialPage:pool[0],onError:()=>{indicator.textContent='Изменение не подтверждено';}});
-  tasActive=tasPersonal=true;runtime=adapter;rt=adapter;role='student';room=adapter.scope;member=adapter.member;slot=1;
+  tasActive=true;tasPersonal=adapter.personal;runtime=adapter;rt=adapter;role=channel.role;room=adapter.scope;member=adapter.member;slot=adapter.slot;
   saved=roomProgress={};roomState=adapter.initialState();attachInk();const first=roomState;roomState=null;receive(first);
   unsub=rt.transport.subscribe('state',s=>receive(s.val()));connUnsub=rt.transport.subscribeConnection(s=>{connected=s.val();if(connected){inkA?.stream.flush();inkB?.stream.flush();}});
   for(const id of ['shared-launch','roomCreate','roomJoin','roomRestore','roomLeave','pdfAll','pdfNotes','construct','errors','shuffle','reset'])$(id).hidden=true;

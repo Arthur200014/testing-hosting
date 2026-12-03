@@ -87,6 +87,15 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         Limit();var b=Bound();var session=await Check(b);
         Validate(request);
         var stream=ResolveStream(b.Role,b.Member,session.Mode,request.Stream,true,request.Kind);
+        // Typed pilot work/quiz objects contain private learner progress even
+        // though their transport kind is object. Never accept them as shared.
+        if (b.Role == "student" && stream == "shared" && request.Kind == "object" &&
+            (request.Target.StartsWith("stereo:work:", StringComparison.Ordinal) ||
+             request.Target == "stereo:method" ||
+             request.Target.StartsWith("planimetry:quiz:", StringComparison.Ordinal) ||
+             request.Target.StartsWith("planimetry:selfcheck:", StringComparison.Ordinal) ||
+             request.Target == "planimetry:game"))
+            throw new HubException("ACCESS_DENIED");
         var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted);
         await Check(b);
         return ack;

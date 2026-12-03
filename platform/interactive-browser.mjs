@@ -25,7 +25,7 @@ window.openFixture=async({session,token,role})=>{
  const client=createInteractiveSessionClient({origin:location.origin,sessionId:session.id,getAccessToken:async()=>token,
   onStatus:s=>{status.textContent=s.state;frame?.status(s);}});
  window.rtClient=client;
- const joined=await client.connect();
+ const joined=await client.connect();window.rtJoined=joined;
  frame=createSandboxedInteractiveFrame({session:joined,client,role});
  frame.frame.style.cssText='display:block;width:100%;height:calc(100vh - 60px);border:0';
  document.querySelector('main').append(frame.frame);
@@ -222,6 +222,32 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   assert.deepEqual(restored.forbidden,[]);
   console.log('PASS: real stereo-mini.html personal mode: answer, page, rotation, completed ink, fresh browser restore; no Firebase/GAS');
   await restored.c.close();
+  // Real paired stereometry: stable server slots, teacher navigation and
+  // private answer streams; the old Firebase lobby must remain unused.
+  const paired=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
+   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id,
+   participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const pairTeacher=await open('teacher',north.token,paired,null,true);
+  const pairStudents=await Promise.all(students.slice(0,2).map(x=>open('student',x.accessToken,paired,null,true)));
+  const slots=await Promise.all(pairStudents.map(x=>x.p.evaluate(()=>window.rtJoined.participantSlot)));
+  assert.deepEqual([...slots].sort(),[1,2]);
+  const aStudent=pairStudents[slots.indexOf(1)],bStudent=pairStudents[slots.indexOf(2)];
+  assert.equal(await pairTeacher.f.locator('#variantB').isVisible(),true);
+  assert.equal(await aStudent.f.locator('#next').isDisabled(),true);
+  assert.equal(await bStudent.f.locator('#next').isDisabled(),true);
+  const titles=await Promise.all(pairStudents.map(x=>x.f.locator('#tasknum').textContent()));
+  await pairTeacher.f.locator('#next').click();
+  await Promise.all(pairStudents.map((x,i)=>x.f.locator('#tasknum').filter({hasNotText:titles[i]}).waitFor()));
+  await aStudent.f.locator('#answers [data-o]').first().click();await ready(aStudent);
+  const pairPrivate=await pairTeacher.p.evaluate(async({sessionId,token,member})=>{
+   const {createInteractiveSessionClient}=await import('/rt04-fixture/session.mjs');
+   const c=createInteractiveSessionClient({origin:location.origin,sessionId,getAccessToken:async()=>token,autoPoll:false});
+   const values=[];c.subscribe('student/'+member.replaceAll('-',''),e=>values.push(e));await c.connect();await c.flush();c.leave();return values;
+  },{sessionId:paired.id,token:north.token,member:north.students[slots.indexOf(1)].membershipId});
+  assert.ok(pairPrivate.some(e=>e.target.startsWith('stereo:work:')));
+  assert.deepEqual(pairTeacher.forbidden,[]);for(const x of pairStudents)assert.deepEqual(x.forbidden,[]);
+  await pairTeacher.c.close();for(const x of pairStudents)await x.c.close();
+  console.log('PASS: real paired stereo teacher navigation, stable A/B roles and private answer');
   const geometry=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
    materialId:'ege-task17-geometry-freehand-v2',materialVersion:1,mode:'personal',classKind:'group',classId:group.id,participantIds:[north.students[0].membershipId]});
   const geo=await open('student',students[0].accessToken,geometry,null,true);

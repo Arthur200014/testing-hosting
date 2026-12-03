@@ -118,6 +118,8 @@ public sealed partial class TeacherSessionTests
         var obj=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="shared",kind="object",target="point-a",value=new{x=2,y=3}};
         Assert.Equal(2,(await RtCall(p1,"Submit",obj)).GetProperty("result").GetProperty("revision").GetInt32());
         await Error(p2,"Submit",obj);
+        await Error(p1,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",target="stereo:work:1A",value=new{selected="private"}});
+        await Error(p1,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",target="planimetry:quiz:1:1",value=new{selected="private"}});
         using var fresh=await InteractiveConnect(host);
         Assert.Equal(secondSlot,(await Join(fresh,b,shared)).GetProperty("participantSlot").GetInt32());
         var replay=(await RtCall(fresh,"Replay","shared",0)).GetProperty("result");

@@ -26,3 +26,39 @@ test('cold replay delivers ink and navigation before existing drawing engine sub
  f.receive({kind:'ink',target:'stroke:'+id,value:{rev:3,id,scope,surface:'task-2-A-sheet',deleted:true}});
  const after=[];a.transport.subscribeChildAdded('ink-v2/'+scope,s=>after.push(s.val()));assert.equal(after[0].deleted,true);a.dispose();
 });
+
+
+test('shared paired stereo uses server slots; navigation and reveal are teacher controlled, learner work private',async()=>{
+ const sent=[],listeners=new Map();
+ const channel={session:{id:scope,materialId:'ege-task14-stereo-mini-v1',mode:'shared',participantCount:2,participantSlot:2},role:'student',
+  subscribe(stream,fn){listeners.set(stream,fn);return()=>listeners.delete(stream);},
+  onStatus(fn){fn({state:'ready'});return()=>{};},
+  async send(stream,kind,target,value){sent.push({stream,kind,target,value});return {revision:sent.length};}};
+ const a=createStereoTasAdapter({channel,initialPage:1});
+ assert.equal(a.slot,2);assert.equal(a.member,'student-B');assert.equal(a.initialState().limit,2);
+ await assert.rejects(a.transport.update('state',{page:2}),/Teacher controls/);
+ await assert.rejects(a.transport.update('state/reveals',{'1B':true}));
+ await a.transport.set('state/work/1B',{task:1,revision:'r',selected:0,chain:[],points:{}});
+ assert.equal(sent[0].stream,'personal');
+ await a.transport.set('state/cameras/1B',{angle:17,tilt:2});assert.equal(sent[1].stream,'shared');
+ listeners.get('shared')({kind:'page',target:'stereo:navigation',value:'task:2:section:all'});
+ listeners.get('shared')({kind:'reveal',target:'stereo:reveal:2B',value:true});
+ assert.equal(a.initialState().page,2);assert.equal(a.initialState().reveals['2B'],true);
+ listeners.get('shared')({kind:'object',target:'stereo:work:2A',value:{task:2,revision:'r',selected:0,chain:[],points:{}}});
+ assert.deepEqual(a.initialState().work,{});
+ a.dispose();
+});
+
+test('teacher-led stereo routes own drawings privately and teacher demonstrations to shared stream',async()=>{
+ const sent=[],listeners=new Map();
+ const channel={session:{id:scope,materialId:'ege-task14-stereo-mini-v1',mode:'teacher-led',participantCount:1,participantSlot:1},role:'student',
+  subscribe(stream,fn){listeners.set(stream,fn);return()=>listeners.delete(stream);},onStatus(){return()=>{};},
+  async send(stream,kind,target,value){sent.push({stream,kind,target,value});return {revision:1};}};
+ const student=createStereoTasAdapter({channel,initialPage:1});
+ await student.transport.set('state/cameras/1A',{angle:17,tilt:2});assert.equal(sent[0].stream,'personal');
+ await assert.rejects(student.transport.set('state/method',{page:1,open:true,phase:0,height:.5}));student.dispose();
+ const teacher=createStereoTasAdapter({channel:{...channel,role:'teacher',session:{...channel.session,participantSlot:0}},initialPage:1});
+ await teacher.transport.update('state',{page:2});await teacher.transport.update('state/reveals',{'2A':true});
+ assert.deepEqual(sent.slice(1).map(x=>[x.stream,x.kind]),[['shared','page'],['shared','reveal']]);
+ teacher.dispose();
+});
