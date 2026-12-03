@@ -16,3 +16,20 @@
 @media(max-width:760px){.stat-dashboard{gap:14px!important}.stat-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat-kpi{padding:12px;min-height:95px;border-radius:15px}.stat-kpi span{font-size:12px}.stat-kpi small{font-size:11px}.stat-tools label{max-width:100%;flex-basis:100%}.stat-month{width:100%;justify-content:space-between}.stat-list,.stat-detail{padding:10px;border-radius:16px}.stat-list-head,.teacher-cabinet #content .stat-row{grid-template-columns:minmax(0,1.55fr) minmax(52px,.7fr) minmax(44px,.6fr) 9px;gap:7px;padding-inline:6px}.stat-avatar{display:none}.stat-class-text strong{font-size:12px}.stat-class-text small{font-size:10px}.stat-list-head{font-size:10px}.stat-meter strong{font-size:13px}.stat-row{min-height:65px!important}.stat-chevron{font-size:17px}.stat-detail{padding:14px}}
 @media(prefers-reduced-motion:reduce){.teacher-cabinet #content .stat-row{transition:none!important;scale:none!important}}
 :root[data-tas-input=keyboard] .teacher-cabinet #content .stat-row{transition:none!important;scale:none!important}
+
+/* Final audit: keep the entire working area compact and avoid inherited rail styles. */
+.teacher-cabinet #content .stats-mode .classes-main{gap:10px}
+.teacher-cabinet #content .stat-dashboard{gap:13px}
+.stat-top{gap:8px}.stat-top h2{margin:1px 0!important}.stat-top p{margin:2px 0 0}
+.stat-kpi{min-height:96px;padding:13px 16px;gap:5px}.stat-kpi strong{font-size:clamp(25px,2.7vw,33px)}
+.stat-list,.stat-detail{padding:12px}.stat-list-title{padding:0 6px 10px}
+.teacher-cabinet #content .stat-row{min-height:58px;padding:7px 9px}.stat-list-head{padding-bottom:5px;font-size:12px}
+.stat-detail{gap:12px;color:#222}.stat-detail :is(h3,h4,strong){color:#222}.stat-detail-head h3{color:#222!important}
+.stat-insight{border:0;border-radius:0;border-top:1px solid #e5e0ef;border-bottom:1px solid #e5e0ef;padding:9px 0}
+.stat-detail-metrics>div{padding:10px}.stat-detail-metrics span,.stat-detail-metrics small,.stat-member small,.stat-class-text small{font-size:12px}
+.stat-caption{font-size:12px}
+@media(max-width:760px){
+.stat-dashboard{gap:12px!important}.stat-top h2{font-size:22px!important}.stat-kpi{padding:10px;min-height:82px;gap:4px}.stat-kpi small{font-size:12px}.stat-kpi strong{font-size:25px}
+.stat-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat-tools label{min-width:0;max-width:100%;width:100%}.stat-attention-toggle{grid-column:1/-1;justify-self:start;width:100%}
+.stat-list-head,.teacher-cabinet #content .stat-row{gap:7px}.stat-list-head{font-size:11px}.stat-class-text small{font-size:11px}.stat-class-text strong{font-size:13px}.teacher-cabinet #content .stat-row{min-height:62px!important}.stat-detail{padding:14px}.stat-detail h3{font-size:19px!important}
+}
