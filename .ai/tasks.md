@@ -5,9 +5,9 @@
 ## Текущая очередь
 
 - **Последний релиз** — единое создание класса, PR #154 (`7605e9b`); целевой Chromium/Impeccable PASS, live проверяется.
-- **Активная ветка продуктовой разработки** — `realtime/rt04-interactive-sdk`, PR #157. RT-01/02 DONE; RT-03 cleanup PR #156 слит (`beb4392`), повторная [live-проверка 47180288445](https://github.com/Arthur200014/testing-hosting/actions/runs/47180288445) PASS; RT-04 IN_PROGRESS.
+- **Активная ветка продуктовой разработки** — `realtime/rt04-interactive-sdk`, PR #157. RT-01/02/03 DONE; RT-03 cleanup PR #156 слит (`beb4392`), повторная [live-проверка 47180288445](https://github.com/Arthur200014/testing-hosting/actions/runs/47180288445) PASS; RT-04 IN_PROGRESS.
 - **Активный приоритет** — реализовать RT-04 на отдельной ветке с выключенным по умолчанию флагом.
-- **Ближайшая проверяемая операция** — [47189917022](https://github.com/Arthur200014/testing-hosting/actions/runs/47189917022) PASS (library/assignments + SDK). [47192004889](https://github.com/Arthur200014/testing-hosting/actions/runs/47192004889) PASS (board revocation fixed); [47192005255](https://github.com/Arthur200014/testing-hosting/actions/runs/47192005255) 15 JS + 3 C# PASS, actual stereo browser reaches ink but timeout on clipped iframe coordinates. Test now uses full-size frame and visible SVG hit-test. Personal adapters for both actual materials implemented, launchReady=false; real-page CI, shared/paired slots and private inspection, PDF, checkpoint/compaction remain. [RT-04 контракт](../docs/architecture/rt04-interactive-sdk.md).
+- **Ближайшая проверяемая операция** — [47193204071](https://github.com/Arthur200014/testing-hosting/actions/runs/47193204071) PASS для реальных HTML обоих пилотов в personal mode, durable contract и исходной board fixture; [47193204051](https://github.com/Arthur200014/testing-hosting/actions/runs/47193204051) и [47193204337](https://github.com/Arthur200014/testing-hosting/actions/runs/47193204337) PASS. Уточнить доступ к приватным потокам учителя по frozen roster, затем реализовать shared/teacher-led и парные слоты, PDF, checkpoint/compaction. launchReady=false, production flag off.
 
 ### Очередь realtime и образовательной среды (строго по порядку)
 

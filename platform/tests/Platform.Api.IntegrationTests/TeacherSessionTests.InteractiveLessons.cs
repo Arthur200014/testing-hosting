@@ -114,6 +114,13 @@ public sealed partial class TeacherSessionTests
         await Join(p1,a,personal);await Error(p1,"Submit",obj);await Error(p1,"Replay","shared",0);
         Assert.Equal(1,(await RtCall(p1,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
         await Join(t,teacher,personal);
+        // A teacher may inspect the assigned student, not a different member
+        // of the same class, an outsider, or a fabricated membership.
+        Assert.Equal("private answer",(await RtCall(t,"Replay","student/"+first.ToString("N"),0))
+            .GetProperty("result").GetProperty("events")[0].GetProperty("value").GetString());
+        await Error(t,"Replay","student/"+second.ToString("N"),0);
+        await Error(t,"Replay","student/"+outsider.ToString("N"),0);
+        await Error(t,"Replay","student/"+Guid.NewGuid().ToString("N"),0);
         Assert.Equal(0,(await RtCall(t,"Replay","shared",0)).GetProperty("result").GetProperty("head").GetInt32());
         await using(var scope=factory.Services.CreateAsyncScope())
         {
