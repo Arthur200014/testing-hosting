@@ -7,7 +7,7 @@
 - **Последний релиз** — единое создание класса, PR #154 (`7605e9b`); целевой Chromium/Impeccable PASS, live проверяется.
 - **Активная ветка продуктовой разработки** — `realtime/rt-01-signalr-core`, draft PR #155. RT-01 CI 47114398581: BUILD и 5/5 тестов PASS (`8d0d53b`). RT-02 CI 47115969847: BUILD и 6/6 PASS (`7bbdec1`), чтение, append, legacy receipts и изоляция. Checkpoint CI 47117036600 PASS (`42fb06a`), файлы CI 47117262582 PASS (`7f32295`), добавлены адаптер и целевой браузерный runner.
 - **Активный приоритет P0 (решение владельца 03.12.2026)** — миграция транспорта действующей доски Socket.IO → SignalR на C#/ASP.NET Core 10. Excalidraw и данные оставить. RT-01 целевой CI PASS; RT-02 IN_PROGRESS; не считать миграцию выполненной.
-- **Ближайшая проверяемая операция** — проверить реальный Chromium legacy→SignalR (старый checkpoint/tail/files, 2 ученика, конфликт, offline/restart, reopen), регрессии и фиксацию доказательств. RT-02 не считать DONE без браузера. [Инвентаризация](../docs/architecture/rt01-signalr-inventory.md). Production и Socket.IO оставить.
+- **Ближайшая проверяемая операция** — проверить реальный Chromium legacy→SignalR (старый checkpoint/tail/files и прежний URL, 2 ученика, конфликт, undo/redo, lost ack, offline/API+DB restart, reopen, viewer и revoke), регрессии и фиксацию доказательств. RT-02 не считать DONE без браузера. [Инвентаризация](../docs/architecture/rt01-signalr-inventory.md). Production и Socket.IO оставить.
 
 ### Очередь realtime и образовательной среды (строго по порядку)
 

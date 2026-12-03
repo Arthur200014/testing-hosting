@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { createSignalRTransport } from './editor/signalr-transport.mjs';
 import { createServer } from 'vite';
 import { chromium } from '@playwright/test';
 import { openSignalRCompatibilityFixture } from './postgres.mjs';
@@ -21,11 +23,15 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
   assert.equal(scope.board,'class-group-'+group.id.replaceAll('-',''));
   await call(permitPath('student'),foreign.accessToken,{},404);
   const key=Buffer.from(process.env.TAS_BOARD_SIGNING_KEY??'','base64');assert.equal(key.length,32);
-  let journal,legacy,site,browser,apiStopped=false;
+  let journal,legacy,site,browser,apiStopped=false,dbStopped=false;
+  let dropAck=false,lostAck=0,lostMessageId;
+  const attempts=[];
   const errors=[],pages=[];
   const project=process.env.TAS_REAL_COMPOSE_PROJECT;
   const container=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+project,'--filter','label=com.docker.compose.service=api','--format','{{.ID}}'],{encoding:'utf8'}).trim();
   assert.match(container,/^[a-f0-9]{12,64}$/);
+  const dbContainer=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+project,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'],{encoding:'utf8'}).trim();
+  assert.match(dbContainer,/^[a-f0-9]{12,64}$/);
   const cwd=process.cwd();
   const until=async(check,label,timeout=30000)=>{const end=Date.now()+timeout;while(!await check()){assert.ok(Date.now()<end,label);await new Promise(r=>setTimeout(r,150));}};
   async function readyApi(){await until(async()=>{try{return(await fetch(api+'/health/ready',{signal:AbortSignal.timeout(2000)})).ok;}catch{return false;}},'isolated API recovery',45000);}
@@ -45,8 +51,35 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
       const done=same&&previous===states[0];previous=same?states[0]:undefined;return done;
     },'Full-field Excalidraw convergence');
   }
-  async function page(accessToken,role,transport,allow=true) {
+  async function page(accessToken,role,transport,allow=true,target={classId:group.id,classKind:'group'},fault=false) {
     const context=await browser.newContext({viewport:{width:1100,height:800}});
+    if(fault){
+      // Drop only the actual durable SubmitLegacy completion, never fabricate a
+      // server response. Keep exact bytes/IDs of the first attempt and retry.
+      await context.routeWebSocket('**/hubs/board-rt01',route=>{
+        const server=route.connectToServer();
+        let wantedInvocation;
+        route.onMessage(message=>{
+          if(typeof message==='string')for(const record of message.split('\u001e').filter(Boolean)){
+            const m=JSON.parse(record);
+            if(m.type===1&&m.target==='SubmitLegacy'){
+              attempts.push(structuredClone(m.arguments[0]));
+              if(dropAck&&wantedInvocation===undefined){wantedInvocation=m.invocationId;lostMessageId=m.arguments[0].messageId;dropAck=false;}
+            }
+          }
+          server.send(message);
+        });
+        server.onMessage(message=>{
+          if(typeof message==='string'&&wantedInvocation!==undefined){
+            const records=message.split('\u001e').filter(Boolean).map(JSON.parse);
+            if(records.some(m=>m.type===3&&m.invocationId===wantedInvocation&&m.result?.ok)){
+              lostAck++;wantedInvocation=undefined;route.close({code:1001,reason:'synthetic lost durable ack'});server.close({code:1001});return;
+            }
+          }
+          route.send(message);
+        });
+      });
+    }
     const p=await context.newPage();pages.push(p);
     p.permits=[];p.signalrSockets=0;
     await context.route('**/*',route=>{
@@ -65,7 +98,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     });
     await p.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{
       url:transport==='signalr'?api:legacy.url,transport,
-      session:{apiBase:api,accessToken,role,classId:group.id,classKind:'group'}
+      session:{apiBase:api,accessToken,role,...target}
     });
     await p.goto('http://127.0.0.1:8768');
     if(allow){await saved(p);if(transport==='signalr')assert.ok(p.signalrSockets>0);}
@@ -93,7 +126,16 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     journal=await openSignalRCompatibilityFixture(process.env.BOARD_TEST_DATABASE_URL);
     legacy=await startTestTransport({key,journal,authorize:apiAccess(api)});
     process.chdir(new URL('.',import.meta.url).pathname);
-    site=await createServer({server:{host:'127.0.0.1',port:8768,strictPort:true}});await site.listen();
+    site=await createServer({server:{host:'127.0.0.1',port:8768,strictPort:true},plugins:[{
+      name:'rt02-old-link-harness',
+      configureServer(server){
+        server.middlewares.use((req,res,next)=>{
+          if(req.url!=='/rt02-old-link.html')return next();
+          res.setHeader('Content-Type','text/html; charset=utf-8');
+          res.end('<!doctype html><meta charset="utf-8"><div id="teacherMain"></div><script type="module">import {createLessonBoard} from "/@fs/'+new URL('../lesson-board-ui.mjs',import.meta.url).pathname+'";const c=window.__RT02_LINK;window.__TAS_ISOLATED_BOARD_RELAY=c.api;createLessonBoard(c.api,()=>c.token,"teacher").restoreClass();</script>');
+        });
+      }
+    }]});await site.listen();
     browser=await chromium.launch({headless:true,args:['--no-sandbox']});
     const old=await page(north.token,'teacher','socketio');
     await draw(old,300,220);await count(old,1);await saved(old);
@@ -109,7 +151,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     await old.context().close();await legacy.close();legacy=undefined;await journal.close();journal=undefined;
     console.log('PASS: existing Socket.IO/Node saved real checkpoint, tail, PNG and PDF; legacy writer stopped.');
 
-    const [teacher,a,b]=await Promise.all([page(north.token,'teacher','signalr'),page(learners[0].accessToken,'student','signalr'),page(learners[1].accessToken,'student','signalr')]);
+    const [teacher,a,b]=await Promise.all([page(north.token,'teacher','signalr',true,{classId:group.id,classKind:'group'},true),page(learners[0].accessToken,'student','signalr'),page(learners[1].accessToken,'student','signalr')]);
     await converge([teacher,a,b],3);
     for(const p of [teacher,a,b]){
       assert.deepEqual(await active(p),prior);
@@ -118,6 +160,15 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
       assert.equal(p.permits[0].board,original.board);
     }
     const blocked=await page(foreign.accessToken,'student','signalr',false);await blocked.context().close();
+    // Original class URL and real cabinet board controller (not a new route).
+    const linkContext=await browser.newContext({viewport:{width:1100,height:800}});
+    await linkContext.addInitScript(c=>{window.__RT02_LINK=c;window.__BOARD_TEST_TRANSPORT='signalr';},{api,token:north.token});
+    const linkPage=await linkContext.newPage();
+    await linkPage.goto('http://127.0.0.1:8768/rt02-old-link.html#class-board=group/'+group.id);
+    await linkPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:30000});
+    const linked=linkPage.frames().find(f=>f.parentFrame()===linkPage.mainFrame());
+    assert.deepEqual(await active(linked),prior);
+    await linkContext.close();
     await Promise.all([draw(teacher,530,220),draw(a,630,360),draw(b,220,560)]);
     await converge([teacher,a,b],6);
     await upload(teacher,'new-image.jpg','image/jpeg',jpeg);await converge([teacher,a,b],7);
@@ -130,28 +181,75 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     await teacher.waitForFunction(()=>Object.values(window.__BOARD_EDITOR.getAppState().selectedElementIds).filter(Boolean).length===1);
     await teacher.keyboard.press('Backspace');await converge([teacher,a,b],6);
     await teacher.getByRole('button',{name:'Undo',exact:true}).click();await converge([teacher,a,b],7);
+    await teacher.getByRole('button',{name:'Redo',exact:true}).click();await converge([teacher,a,b],6);
+    await teacher.getByRole('button',{name:'Undo',exact:true}).click();await converge([teacher,a,b],7);
     await until(()=>[teacher,a,b].every(p=>p.permits.length>=2),'real permit renewal',30000);
     await call('board-prototype/access',null,{token:original.token},404);
+    const expired=createSignalRTransport(api);
+    try{await assert.rejects(expired.connect(original),/ACCESS_DENIED/);}
+    finally{expired.close();}
+    const wrong=createSignalRTransport(api);
+    try{await assert.rejects(wrong.connect({...original,token:'invalid'}),/ACCESS_DENIED/);}
+    finally{wrong.close();}
     for(const p of [teacher,a,b])assert.equal(p.permits.at(-1).sceneKey,original.sceneKey);
     console.log('PASS: old scene/files/key/class ID, three active editors, file upload/download, undo and real permit renewal.');
 
+    dropAck=true;await draw(teacher,360,600);
+    await until(()=>lostAck===1,'actual committed SignalR acknowledgement lost');
+    await converge([teacher,a,b],8);
+    await until(()=>attempts.filter(x=>x.messageId===lostMessageId).length>=2,'same message retried after lost acknowledgement');
+    const repeats=attempts.filter(x=>x.messageId===lostMessageId);
+    for(const frame of repeats)assert.deepEqual(frame,repeats[0]);
+    console.log('PASS: dropped real SignalR completion retried the same immutable message bytes and ID.');
     // Actual API outage: browser keeps the unsent edit, then reconnects to the
     // same database and uses immutable operation IDs for the retry.
     execFileSync('docker',['stop','--time','2',container],{stdio:'pipe'});apiStopped=true;
     await teacher.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
-    await draw(teacher,650,560);await count(teacher,8);
+    await draw(teacher,650,560);await count(teacher,9);
     execFileSync('docker',['start',container],{stdio:'pipe'});apiStopped=false;await readyApi();
-    await converge([teacher,a,b],8);
+    await converge([teacher,a,b],9);
     await checkpoint(teacher);
-    await draw(b,500,480);await converge([teacher,a,b],9);
+    await draw(b,500,480);await converge([teacher,a,b],10);
     const expected=await full(teacher);
     const reopened=await page(learners[1].accessToken,'student','signalr');
-    await converge([teacher,a,b,reopened],9);
+    await converge([teacher,a,b,reopened],10);
     assert.equal(await full(reopened),expected);
     await download(reopened,'old-document.pdf',pdf);await download(reopened,'new-document.pdf',pdf);
-    assert.deepEqual(errors,[]);
     console.log('PASS: actual API restart/offline edit, checkpoint + new tail, fresh browser full-scene recovery and original/new attachments.');
+    // DB process restarts with existing named disposable volume; no reseed.
+    execFileSync('docker',['stop','--time','2',dbContainer],{stdio:'pipe'});dbStopped=true;
+    await teacher.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+    execFileSync('docker',['start',dbContainer],{stdio:'pipe'});dbStopped=false;await readyApi();
+    await converge([teacher,a,b,reopened],10);
+    assert.equal(await full(reopened),expected);
+
+    // Independent board grant: viewer must not write even with crafted Hub RPC;
+    // after grant revocation the connected viewer cannot read the next revision.
+    const boardId=randomUUID(),boardPath='teacher/board-prototype/boards/'+boardId;
+    await call(boardPath,north.token,{title:'RT-02 readonly fixture'},200,'PUT');
+    await call(boardPath+'/members/'+north.students[0].membershipId,north.token,{role:'viewer'},204,'PUT');
+    const [ownerPage,viewer]=await Promise.all([
+      page(north.token,'teacher','signalr',true,{boardId}),
+      page(learners[0].accessToken,'student','signalr',true,{boardId})
+    ]);
+    await draw(ownerPage,300,220);await converge([ownerPage,viewer],1);
+    await viewer.getByTestId('board-read-only').waitFor();
+    assert.equal(await viewer.getByTestId('board-file').isDisabled(),true);
+    const viewerPermit=await call('student/board-prototype/boards/'+boardId+'/permit',learners[0].accessToken,{});
+    const direct=createSignalRTransport(api);
+    try{
+      await direct.connect(viewerPermit);
+      await assert.rejects(direct.request('submit',{messageId:randomUUID(),ciphertext:new Uint8Array(32),iv:new Uint8Array(12),fileIds:[]}),/ACCESS_DENIED/);
+      await call(boardPath+'/members/'+north.students[0].membershipId,north.token,undefined,204,'DELETE');
+      await assert.rejects(direct.request('replay',{after:0}),/ACCESS_DENIED/);
+      await viewer.locator('#status').filter({hasText:/ACCESS_DENIED|Доступ к занятию отозван/}).waitFor({timeout:20000});
+      await draw(ownerPage,420,360);await count(ownerPage,2);await saved(ownerPage);
+      assert.equal((await active(viewer)).length,1);
+    }finally{direct.close();}
+    assert.deepEqual(errors,[]);
+    console.log('PASS: PostgreSQL restart, original scene restored, viewer write denied and active access revocation blocks further replay.');
   }finally{
+    if(dbStopped)execFileSync('docker',['start',dbContainer],{stdio:'pipe'});
     if(apiStopped)execFileSync('docker',['start',container],{stdio:'pipe'});
     if(browser)await browser.close();
     if(site)await site.close();

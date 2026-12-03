@@ -243,8 +243,8 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
         }
       }
       if(network.connected&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!unsupported&&!checkpointTask)status('Сохранено');
-    }catch(e){failed=true;if(e.denied){terminal=e;onRoleInvalidated();network.disconnect();}status('Не сохранено: '+e.message);}
-    finally{if(!stopped)setTimeout(loop,!failed&&(dirty.size||pendingAttachments.size||inflight||checkpointTask)?0:150);}
+    }catch(e){failed=true;if(e.denied){terminal=e;onRoleInvalidated();network.disconnect();}if(terminal){checkpointTask?.reject(terminal);checkpointTask=undefined;}status('Не сохранено: '+e.message);}
+    finally{if(!stopped&&!terminal)setTimeout(loop,!failed&&(dirty.size||pendingAttachments.size||inflight||checkpointTask)?0:150);}
   }
   loop();return {changed,addFile,downloadFile,checkpoint(){
     if(terminal||role==='viewer')return Promise.reject(new Error('Доска доступна только для просмотра'));

@@ -85,7 +85,9 @@ if (!config && window.parent !== window && (hostedPilot || location.hostname ===
           url.protocol === location.protocol && url.hostname === '127.0.0.1' && url.origin === value;
       }) || (location.protocol === 'https:' && relay !== location.origin)) return;
     } catch { return; }
-    config = { url:relay, session };
+    // Loopback harness exercises the unchanged cabinet URL and postMessage path.
+    const testTransport = !hostedPilot && location.protocol==='http:' && location.hostname==='127.0.0.1' && window.__BOARD_TEST_TRANSPORT==='signalr' ? 'signalr' : undefined;
+    config = { url:relay, session, ...(testTransport ? {transport:testTransport} : {}) };
     renderEditor();
   });
 }
