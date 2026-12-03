@@ -120,6 +120,8 @@ internal static class HostedSignalRBoard
             html = Regex.Replace(html, Regex.Escape(charset), _ =>
                 charset + "<meta name=\"tas-board-hosted\" content=\"" + HtmlEncoder.Default.Encode(authority) +
                 "\"><meta name=\"tas-board-transport\" content=\"" + marker + "\">", RegexOptions.IgnoreCase);
+            if (cabinet && app.Configuration.GetValue<bool>("InteractiveLessons:Enabled"))
+                html = html.Replace(charset, charset + "<meta name=\"tas-interactives\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
             return Results.Content(html, contentType);
         }
         app.MapGet("/board-pilot/cabinet/{**asset}", (HttpContext http, string? asset) => Serve(http, asset, true))

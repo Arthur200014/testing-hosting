@@ -55,7 +55,7 @@ export function recordingWriteAction(editor,values={},context=null) {
   }
   return {path:editor?'recordings/'+encodeURIComponent(editor.id)+'/edit':'recordings',body:{lessonId,title,sourceUrl,expectedRevision,accessUntil,isAvailable:values.isAvailable!==false},keys:['recordings']};
 }
-export function renderRecordingLibrary(data,state,safe) {
+export function renderRecordingLibrary(data,state,safe,interactiveEnabled=false) {
   const all=classes(data),rows=(data.recordings || []).filter(r=>!state.recordingLessonId || r.lessonId===state.recordingLessonId),query=String(state.recordingQuery || '').trim().toLocaleLowerCase('ru');
   const context=resolveRecordingContext(data,state.recordingContext);
   const filtered=rows.filter(r=>(!state.recordingLessonId || r.lessonId===state.recordingLessonId) && (!state.recordingClass || classKey(r)===state.recordingClass) && (!query || [r.title,r.lessonTitle,all.find(c=>c.key===classKey(r))?.title].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(query)));
@@ -63,7 +63,7 @@ export function renderRecordingLibrary(data,state,safe) {
   const options=recordingLessonOptions(data).filter(l=>!context || l.id===context.lesson.id),until=editor?.accessUntil?new Date(Date.parse(editor.accessUntil)+3*3600000).toISOString().slice(0,16):'';
   const current=editor && !options.some(l=>l.id===editor.lessonId)?(data.lessons || []).find(l=>l.id===editor.lessonId):null;
   return `<section class="stack" data-library data-recording-library><div class="section-head"><p class="muted small">Записи занятий</p><button type="button" class="primary" data-recording-create ${context && !context.canWrite?'disabled':''}>Добавить ссылку на запись</button></div>
-    <div class="class-tabs" role="group" aria-label="Раздел библиотеки"><button type="button" data-library-section="materials">Материалы</button><button type="button" class="active" aria-pressed="true" data-library-section="recordings">Записи занятий</button></div>
+    <div class="class-tabs" role="group" aria-label="Раздел библиотеки"><button type="button" data-library-section="materials">Материалы</button><button type="button" class="active" aria-pressed="true" data-library-section="recordings">Записи занятий</button>${interactiveEnabled?'<button type="button" data-library-section="interactives">Интерактивы</button>':''}</div>
     <label>Поиск записей<input type="search" data-recording-search value="${safe(state.recordingQuery || '')}" placeholder="Название, класс или занятие"></label>
     ${state.recordingContext?`<section class="card stack" data-recording-context="${safe(context?.lesson.id || '')}"><strong>${safe(context?context.owner.title+' · '+(context.lesson.title || 'Занятие')+' · '+date(context.lesson.lessonAt):'Занятие больше недоступно')}</strong><div class="row"><button type="button" class="secondary" data-recording-return>К занятию</button><button type="button" class="secondary" data-recording-all>Вся библиотека записей</button></div></section>`:''}
     <p class="muted small">Записи находятся у внешнего источника. Объём видео здесь не хранится и в лимит файлов не входит. Права просмотра у источника настраиваются отдельно.</p>

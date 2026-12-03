@@ -5,9 +5,9 @@
 ## Текущая очередь
 
 - **Последний релиз** — единое создание класса, PR #154 (`7605e9b`); целевой Chromium/Impeccable PASS, live проверяется.
-- **Активная ветка продуктовой разработки** — `realtime/rt04-interactive-sdk`, PR #157. RT-01/02 DONE; RT-03 cleanup PR #156 слит (`beb4392`), повторная live-проверка после отменённого job 47180288445 запущена; RT-04 IN_PROGRESS.
-- **Активный приоритет** — подтвердить production-публикацию RT-03 без обратного Socket.IO и реализовать RT-04 на отдельной ветке с выключенным по умолчанию флагом.
-- **Ближайшая проверяемая операция** — RT-04 серверный контракт и SDK PASS [47183704185](https://github.com/Arthur200014/testing-hosting/actions/runs/47183704185) (3 C# + 5 JS). Проверить broker изолированного iframe, отозванный доступ в регрессии доски и реальное подключение браузеров к hub; затем checkpoint/compaction, каталог/назначения, адаптация пилотов. [RT-04 контракт](../docs/architecture/rt04-interactive-sdk.md).
+- **Активная ветка продуктовой разработки** — `realtime/rt04-interactive-sdk`, PR #157. RT-01/02 DONE; RT-03 cleanup PR #156 слит (`beb4392`), повторная [live-проверка 47180288445](https://github.com/Arthur200014/testing-hosting/actions/runs/47180288445) PASS; RT-04 IN_PROGRESS.
+- **Активный приоритет** — реализовать RT-04 на отдельной ветке с выключенным по умолчанию флагом.
+- **Ближайшая проверяемая операция** — RT-04 [47188256730](https://github.com/Arthur200014/testing-hosting/actions/runs/47188256730) PASS (11 JS, 3 C#, три Chromium, restart/replay/revocation и приватные ответы в sandbox fixture). Каталог и назначения в кабинете за opt-in; материалы launchReady=false до реальных адаптеров. Далее целевой UI-тест, адаптеры №14 и №17, сохранение/компактификация, приёмка настоящих страниц. [RT-04 контракт](../docs/architecture/rt04-interactive-sdk.md).
 
 ### Очередь realtime и образовательной среды (строго по порядку)
 

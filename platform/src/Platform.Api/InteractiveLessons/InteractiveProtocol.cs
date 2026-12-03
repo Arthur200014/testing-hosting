@@ -11,7 +11,7 @@ internal static class InteractiveProtocol
     internal const int MaxRevision = 4096;
     internal const int MaxPayload = 16 * 1024;
     internal const int MaxStreamBytes = 16 * 1024 * 1024;
-    internal sealed record Material(string Id, int Version, string Title, string Path);
+    internal sealed record Material(string Id, int Version, string Title, string Path, bool LaunchReady = false);
     internal static readonly Material[] Catalog =
     [
         new("ege-task17-geometry-freehand-v2", 1, "Планиметрия ЕГЭ №17", "EGA/17/picture.html"),

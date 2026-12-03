@@ -45,6 +45,7 @@ internal static class InteractiveEndpoints
         app.MapHub<InteractiveHub>(Path,options=>options.Transports=HttpTransportType.WebSockets);
         var teachers=app.MapGroup("/api/v1/teacher/interactive-lessons").RequireAuthorization("teacher");
         teachers.MapGet("/catalog",()=>Results.Ok(Catalog));
+        app.MapGet("/api/v1/student/interactive-lessons/catalog",()=>Results.Ok(Catalog)).RequireAuthorization("student");
         teachers.MapPost("/sessions",async (CreateRequest request,ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
         {
             if (!Valid(request)) return Results.BadRequest();
