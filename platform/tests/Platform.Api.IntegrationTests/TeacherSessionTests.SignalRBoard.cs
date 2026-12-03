@@ -44,10 +44,22 @@ public sealed partial class TeacherSessionTests
         var outsider = await SeedStudentAsync(factory, other.WorkspaceId, "RT01 outsider", true);
         await SeedHistoryAsync(factory, owner.WorkspaceId, [pupil]);
         await SeedHistoryAsync(factory, other.WorkspaceId, [outsider]);
+        const string pupilCode = "RT01-PUPIL-2026";
+        const string outsiderCode = "RT01-OUTSIDER-2026";
         Guid lesson, otherLesson;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
+            Assert.True(hasher.TryNormalizeWorkspace("rt01-owner", out var ownerSlug));
+            Assert.True(hasher.TryNormalizeWorkspace("rt01-other", out var otherSlug));
+            Assert.True(hasher.TryNormalizeCode(pupilCode, out var pupilNormalized));
+            Assert.True(hasher.TryNormalizeCode(outsiderCode, out var outsiderNormalized));
+            (await db.WorkspaceStudentMemberships.SingleAsync(x => x.Id == pupil)).CodeHash =
+                hasher.Hash(ownerSlug, pupilNormalized);
+            (await db.WorkspaceStudentMemberships.SingleAsync(x => x.Id == outsider)).CodeHash =
+                hasher.Hash(otherSlug, outsiderNormalized);
+            await db.SaveChangesAsync();
             lesson = await db.Lessons.Where(x => x.WorkspaceId == owner.WorkspaceId).Select(x => x.Id).FirstAsync();
             otherLesson = await db.Lessons.Where(x => x.WorkspaceId == other.WorkspaceId).Select(x => x.Id).FirstAsync();
         }
@@ -76,8 +88,8 @@ public sealed partial class TeacherSessionTests
         }
 
         var teacherJwt = await TeacherToken();
-        var studentJwt = await PupilToken("rt01-owner", pupil.InviteCode);
-        var foreignJwt = await PupilToken("rt01-other", outsider.InviteCode);
+        var studentJwt = await PupilToken("rt01-owner", pupilCode);
+        var foreignJwt = await PupilToken("rt01-other", outsiderCode);
         var teacherPermit = await Permit(teacherJwt, "teacher", lesson);
         var studentPermit = await Permit(studentJwt, "student", lesson);
         var foreignPermit = await Permit(foreignJwt, "student", otherLesson);
@@ -104,6 +116,9 @@ public sealed partial class TeacherSessionTests
         var page = (await RtCall(student, "Replay", 0)).GetProperty("result");
         Assert.Equal(op, page.GetProperty("frames")[0].GetProperty("operationId").GetGuid());
         Assert.Equal(1, page.GetProperty("head").GetInt32());
+        Assert.Equal(data.ciphertext, page.GetProperty("frames")[0].GetProperty("ciphertext").GetBytesFromBase64());
+        Assert.Equal(data.iv, page.GetProperty("frames")[0].GetProperty("iv").GetBytesFromBase64());
+        Assert.True((await RtCall(student, "Replay", 2)).TryGetProperty("error", out _));
         Assert.Equal(0, (await RtCall(foreign, "Replay", 0)).GetProperty("result").GetProperty("head").GetInt32());
         Assert.Equal(2, (await RtCall(student, "Submit", new { data.protocolVersion, operationId = Guid.NewGuid(), data.ciphertext, data.iv }))
             .GetProperty("result").GetProperty("revision").GetInt32());
@@ -112,7 +127,13 @@ public sealed partial class TeacherSessionTests
         using var restarted = SignalRHost();
         using var fresh = await RtConnect(restarted);
         Assert.False((await RtCall(fresh, "Join", teacherPermit)).TryGetProperty("error", out _));
-        Assert.Equal(2, (await RtCall(fresh, "Replay", 0)).GetProperty("result").GetProperty("frames").GetArrayLength());
+        var recovered = (await RtCall(fresh, "Replay", 0)).GetProperty("result");
+        Assert.Equal(2, recovered.GetProperty("frames").GetArrayLength());
+        Assert.Equal(new[] { 1, 2 }, recovered.GetProperty("frames").EnumerateArray()
+            .Select(f => f.GetProperty("revision").GetInt32()).ToArray());
+        var tail = (await RtCall(fresh, "Replay", 1)).GetProperty("result");
+        Assert.Single(tail.GetProperty("frames").EnumerateArray());
+        Assert.Equal(2, tail.GetProperty("next").GetInt32());
         await RtCall(fresh, "Leave");
         Assert.True((await RtCall(fresh, "Replay", 0)).TryGetProperty("error", out _));
 
