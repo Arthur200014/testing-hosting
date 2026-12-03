@@ -15,7 +15,7 @@ function accessibleName(select) {
   if(ids) return ids.split(/\s+/).map(id=>document.getElementById(id)?.textContent?.trim()).filter(Boolean).join(' ');
   return [...(select.labels||[])].map(label=>{
     const copy=label.cloneNode(true);
-    copy.querySelectorAll('select,.tas-select-trigger,input,button,textarea').forEach(x=>x.remove());
+    copy.querySelectorAll('select,.tas-select-trigger,.tas-select-error,input,button,textarea').forEach(x=>x.remove());
     return copy.textContent.trim();
   }).filter(Boolean).join(' ') || select.name || 'Выберите вариант';
 }
@@ -30,8 +30,9 @@ function sync(c) {
   setAttr(trigger,'aria-disabled',off);
   setAttr(trigger,'aria-required',select.required);
   setAttr(trigger,'aria-label',accessibleName(select)+': '+value);
-  if(select.getAttribute('aria-invalid')==='true') setAttr(trigger,'aria-invalid','true');
-  else trigger.removeAttribute('aria-invalid');
+  const invalid=select.getAttribute('aria-invalid')==='true'||(c.invalid&&!select.validity.valid);
+  if(invalid){setAttr(trigger,'aria-invalid','true');const message=select.validity.valueMissing?'Выберите вариант.':'Проверьте выбор.';if(c.error.textContent!==message)c.error.textContent=message;if(c.error.hidden)c.error.hidden=false;setAttr(trigger,'aria-describedby',c.error.id);}
+  else {c.invalid=false;trigger.removeAttribute('aria-invalid');trigger.removeAttribute('aria-describedby');if(!c.error.hidden)c.error.hidden=true;}
   if(opened===c && (off || !select.getClientRects().length)) close();
 }
 function close() {
@@ -153,9 +154,10 @@ function enhance(select) {
   const wrap=make('span','tas-select-wrap'),trigger=make('span','tas-select-trigger'),label=make('span','tas-select-value');
   const arrow=make('span','tas-select-chevron');arrow.setAttribute('aria-hidden','true');
   trigger.append(label,arrow);trigger.setAttribute('role','combobox');trigger.setAttribute('aria-haspopup','listbox');trigger.setAttribute('aria-expanded','false');trigger.dataset.tasSelectTrigger='';
-  const c={select,trigger,label,wrap,id:'tas-select-'+(++sequence),typed:'',typedAt:0};
+  const c={select,trigger,label,wrap,id:'tas-select-'+(++sequence),typed:'',typedAt:0,invalid:false,error:make('span','tas-select-error')};
+  c.error.id=c.id+'-error';c.error.hidden=true;c.error.setAttribute('role','alert');
   enhanced.set(select,c);controls.add(c);
-  select.before(wrap);wrap.append(select,trigger);
+  select.before(wrap);wrap.append(select,trigger,c.error);
   select.classList.add('tas-native-select');select.tabIndex=-1;select.setAttribute('aria-hidden','true');
   trigger.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();trigger.focus();open(c);});
   trigger.addEventListener('keydown',event=>key(c,event));
@@ -163,7 +165,7 @@ function enhance(select) {
   trigger.addEventListener('blur',()=>{if(opened===c)close();});
   select.addEventListener('focus',()=>{if(!select.matches(':disabled'))trigger.focus();});
   select.addEventListener('click',event=>{event.preventDefault();if(!select.matches(':disabled')){trigger.focus();if(opened!==c)open(c);}});
-  select.addEventListener('invalid',()=>{setAttr(trigger,'aria-invalid','true');trigger.focus();});
+  select.addEventListener('invalid',event=>{event.preventDefault();c.invalid=true;sync(c);trigger.focus();});
   select.addEventListener('change',()=>{if(opened===c)close();sync(c);});select.addEventListener('input',()=>sync(c));
   sync(c);
 }
@@ -181,7 +183,7 @@ export function installTasSelects() {
     if(records.some(r=>!r.target.closest?.('.tas-select-popup,.tas-select-trigger') && !(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].every(n=>n.nodeType===1&&n.matches('.tas-select-popup')))))queue();
   });
   observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','selected','hidden','label','aria-invalid','required']});
-  document.addEventListener('change',queue);document.addEventListener('reset',()=>setTimeout(queue,0));
+  document.addEventListener('change',queue);document.addEventListener('reset',event=>{for(const c of controls)if(c.select.form===event.target)c.invalid=false;setTimeout(queue,0);});
   document.addEventListener('pointerdown',event=>{if(opened&&!opened.wrap.contains(event.target)&&!opened.popup.contains(event.target))close();},true);
   window.addEventListener('resize',()=>{if(opened)position(opened);});
   window.addEventListener('scroll',event=>{if(opened&&!opened.popup.contains(event.target))position(opened);},true);
