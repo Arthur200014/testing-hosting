@@ -21,6 +21,7 @@ using TestingHosting.Platform.TestAttempts;
 
 var builder = WebApplication.CreateBuilder(args);
 TestingHosting.Platform.Boards.HostedBoardPilot.Register(builder);
+TestingHosting.Platform.Boards.SignalRBoardPilot.Register(builder);
 
 builder.Services.AddStackExchangeRedisCache(_ => { });
 builder.Services.AddOptions<Microsoft.Extensions.Caching.StackExchangeRedis.RedisCacheOptions>()
@@ -1351,6 +1352,7 @@ app.MapPost("/api/v1/homework-submissions", async (
 }).RequireAuthorization("student");
 
 TestingHosting.Platform.Boards.BoardPrototypeEndpoints.Map(app);
+TestingHosting.Platform.Boards.SignalRBoardPilot.Map(app);
 app.Services.GetService<TestingHosting.Platform.Boards.HostedBoardPilot>()?.Map(app);
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });

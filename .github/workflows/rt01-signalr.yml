@@ -1,0 +1,53 @@
+name: RT-01 SignalR isolated
+on:
+  push:
+    branches: ['realtime/rt-01-signalr-core']
+    paths:
+      - 'platform/src/Platform.Api/Boards/**'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.SignalRBoard.cs'
+      - '.github/workflows/rt01-signalr.yml'
+      - 'platform/board-prototype/**'
+      - 'platform/scripts/calendar-real-browser.sh'
+      - 'platform/calendar-real-browser.mjs'
+permissions:
+  contents: read
+jobs:
+  rt01:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: SignalR wire adapter unit tests
+        run: node --test platform/board-prototype/signalr-transport.test.mjs
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Run focused SignalR and existing permit regressions
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~SignalRBoardRt01|FullyQualifiedName~SignalRBoardRt02|FullyQualifiedName~BoardPrototypePermit|FullyQualifiedName~ClassBoardIsStable'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
+
+  rt02-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - name: Retained license and editor build
+        run: cd platform/board-prototype && npm run licenses && npm run editor:build && npm run licenses:built
+      - run: cd platform/board-prototype && npx playwright install --with-deps chromium
+      - name: Real legacy-to-SignalR migration and three-editor browser acceptance
+        env:
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+        run: bash platform/scripts/calendar-real-browser.sh

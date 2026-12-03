@@ -1,4 +1,5 @@
 import { io } from 'socket.io-client';
+import { createSignalRTransport } from './signalr-transport.mjs';
 import {reconcileScene,sceneFingerprint} from './reconcile.mjs';
 import {boardApiPath,hostedBoardPrefix} from '../../lesson-board-ui.mjs';
 const loopback = ['127.0.0.1','localhost'];
@@ -21,14 +22,41 @@ export async function lessonPermit({apiBase,lessonId,boardId,classId,classKind,a
   const r=await fetch(u.origin+path,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`},cache:'no-store',signal:AbortSignal.timeout(5000),redirect:'error'});
   if(!r.ok){const e=new Error([401,403,404].includes(r.status)?'Доступ к занятию отозван':'API временно недоступен');e.status=r.status;e.denied=[401,403,404].includes(r.status);throw e;}return r.json();
 }
-export function connectScene({url,permit,sceneKey,api,reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{}}){
+export function connectScene({url,permit,sceneKey,api,transport='socketio',reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{},onAcknowledged=()=>{}}){
   const relay=new URL(url);
   const hosted = typeof location !== 'undefined' ? hostedBoardPrefix() : '';
   if((!loopback.includes(relay.hostname) && !(hosted && url === location.origin)) || relay.protocol!==(globalThis.location?.protocol ?? 'http:')
     || (relay.protocol==='https:' && relay.origin!==location.origin))throw new Error('Isolated room required');
   const raw=bytes(sceneKey);if(raw.byteLength!==32)throw new Error('A valid scene key is required');
   const key=crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
-  const socket=io(url,{path:hosted+'/socket.io',auth:{token:permit.token,workspace:permit.workspace,board:permit.board},transports:['websocket'],reconnection:false,autoConnect:false,timeout:5000});
+  if(!['socketio','signalr'].includes(transport))throw new Error('Unsupported board transport');
+  const marker=typeof document!=='undefined'?document.querySelector('meta[name="tas-board-transport"]')?.content:undefined;
+  const hostedSignalR=Boolean(hosted && relay.origin===location.origin && (marker==='signalr'&&location.protocol==='https:' || marker==='signalr-test'&&location.origin==='http://127.0.0.1:18081'));
+  if(transport==='signalr'&&!hostedSignalR&&(!loopback.includes(relay.hostname)||!loopback.includes(globalThis.location?.hostname)))
+    throw new Error('SignalR requires server-selected same-origin hosted mode or isolated loopback');
+  const disconnected=()=>status('Нет связи — правки не подтверждены');
+  const connectError=()=>status('Нет доступа или соединения');
+  let network;
+  if(transport==='signalr') network=createSignalRTransport(url,{hosted:hostedSignalR,onDisconnect:disconnected,onConnectError:connectError});
+  else {
+    const socket=io(url,{path:hosted+'/socket.io',auth:{token:permit.token,workspace:permit.workspace,board:permit.board},transports:['websocket'],reconnection:false,autoConnect:false,timeout:5000});
+    socket.on('disconnect',disconnected);socket.on('connect_error',connectError);
+    network={
+      get connected(){return socket.connected;},
+      connect(p){
+        socket.disconnect();
+        socket.auth={token:p.token,workspace:p.workspace,board:p.board};
+        return new Promise((resolve,reject)=>{
+          const done=error=>{socket.off('connect',ok);socket.off('connect_error',bad);socket.off('disconnect',gone);error?reject(error):resolve();};
+          const ok=()=>done(),bad=e=>done(e),gone=()=>done(new Error('Соединение прервано'));
+          socket.once('connect',ok);socket.once('connect_error',bad);socket.once('disconnect',gone);socket.connect();
+        });
+      },
+      request(event,payload,timeout=3000){return socket.timeout(timeout).emitWithAck(event,payload);},
+      cancelReplay(){socket.emit('replay:cancel');},
+      disconnect(){socket.disconnect();},close(){socket.close();}
+    };
+  }
   let after=0,ready=false,stopped=false,unsupported=false,inflight,dirty=new Map(),seen=new Map(),rpc=Promise.resolve();
   const uploads=new Map(),confirmed=new Set(),files=new Map(),attached=new Map(),pendingAttachments=new Set(),newImages=new Set(),decodedImages=new Set();
   let durableElements=[],checkpointTask,checkpointPayload;const durableAttachments=new Set();
@@ -41,7 +69,7 @@ export function connectScene({url,permit,sceneKey,api,reconcileElements=reconcil
     if(stopped)throw new Error('Доска закрыта');
     if(terminal)throw terminal;
     if(Date.now()<retryAt)throw new Error('Ожидание восстановления соединения');
-    if(socket.connected&&Date.now()<renewalAt)return;
+    if(network.connected&&Date.now()<renewalAt)return;
     try{
       if(renewPermit&&(hasConnected||Date.now()>=renewalAt)){
         const next=await renewPermit();
@@ -57,31 +85,25 @@ export function connectScene({url,permit,sceneKey,api,reconcileElements=reconcil
         }
         currentPermit=next;renewalAt=renewAt(next);
       }
-      socket.disconnect();
-      socket.auth={token:currentPermit.token,workspace:currentPermit.workspace,board:currentPermit.board};
-      await new Promise((resolve,reject)=>{
-        const done=error=>{socket.off('connect',ok);socket.off('connect_error',bad);socket.off('disconnect',gone);error?reject(error):resolve();};
-        const ok=()=>done(),bad=e=>done(e),gone=()=>done(new Error('Соединение прервано'));
-        socket.once('connect',ok);socket.once('connect_error',bad);socket.once('disconnect',gone);socket.connect();
-      });
-      if(stopped){socket.disconnect();throw new Error('Доска закрыта');}
+      await network.connect(currentPermit);
+      if(stopped){network.disconnect();throw new Error('Доска закрыта');}
       hasConnected=true;backoff=500;retryAt=0;
     }catch(e){
       if(e.denied){terminal=e;onRoleInvalidated();}
-      socket.disconnect();retryAt=Date.now()+backoff;backoff=Math.min(10000,backoff*2);throw e;
+      network.disconnect();retryAt=Date.now()+backoff;backoff=Math.min(10000,backoff*2);throw e;
     }
   }
   // Serialise reconnect/renewal with every RPC; pending frames keep their exact bytes/ID.
   let waitingReplay=false,cancelSent=false;
-  function cancelReplay(){if(waitingReplay&&!cancelSent&&socket.connected){cancelSent=true;socket.emit('replay:cancel');}}
+  function cancelReplay(){if(waitingReplay&&!cancelSent&&network.connected){cancelSent=true;network.cancelReplay();}}
   const request=(event,payload)=>{if(event!=='replay')cancelReplay();const result=rpc.catch(()=>{}).then(async()=>{
     await ensureConnection();
     if(event==='replay'){
       waitingReplay=true;cancelSent=false;
-      try{return await socket.timeout(3000).emitWithAck(event,{...payload,wait:ready&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!checkpointTask});}
+      try{return await network.request(event,{...payload,wait:ready&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!checkpointTask});}
       finally{waitingReplay=false;}
     }
-    return socket.timeout(3000).emitWithAck(event,payload);
+    return network.request(event,payload);
   });rpc=result.catch(()=>{});return result;};
   const remember=elements=>{for(const e of elements)seen.set(e.id,signature(e));};
   function captureImage(id,binary){
@@ -137,8 +159,6 @@ export function connectScene({url,permit,sceneKey,api,reconcileElements=reconcil
     const f=await getFile(id,true),u=URL.createObjectURL(new Blob([f.data],{type:f.mimeType}));
     const a=document.createElement('a');a.href=u;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
   }
-  socket.on('disconnect',()=>status('Нет связи — правки не подтверждены'));
-  socket.on('connect_error',()=>status('Нет доступа или соединения'));
   async function loop(){
     let failed=false;try{
       if(!inflight&&(dirty.size||pendingAttachments.size)){
@@ -156,7 +176,7 @@ export function connectScene({url,permit,sceneKey,api,reconcileElements=reconcil
         for(const e of elements)if(signature(dirty.get(e.id)??{})===signature(e))dirty.delete(e.id);
         for(const id of attachments)pendingAttachments.delete(id);
       }
-      if(inflight){const r=await request('submit',inflight);if(!r.ok)throw new Error(r.error);if(r.messageId!==inflight.messageId||!Number.isSafeInteger(r.seq)||r.seq<1)throw new Error('Invalid scene acknowledgement');inflight=undefined;}
+      if(inflight){const started=performance.now();const r=await request('submit',inflight);if(!r.ok)throw new Error(r.error);if(r.messageId!==inflight.messageId||!Number.isSafeInteger(r.seq)||r.seq<1)throw new Error('Invalid scene acknowledgement');onAcknowledged({seq:r.seq,committedAt:r.committedAtUnixMs,serverAckMs:r.serverAckMs,clientAckMs:performance.now()-started});inflight=undefined;}
       for(;;){
         const r=await request('replay',{after});if(!r.ok)throw new Error(r.error);
         for(const frame of [...(r.checkpoint?[r.checkpoint]:[]),...r.frames]){
@@ -223,14 +243,14 @@ export function connectScene({url,permit,sceneKey,api,reconcileElements=reconcil
           checkpointPayload=undefined; // stale base: catch up before generating a new checkpoint ID
         }
       }
-      if(socket.connected&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!unsupported&&!checkpointTask)status('Сохранено');
-    }catch(e){failed=true;status('Не сохранено: '+e.message);}
-    finally{if(!stopped)setTimeout(loop,!failed&&(dirty.size||pendingAttachments.size||inflight||checkpointTask)?0:150);}
+      if(network.connected&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!unsupported&&!checkpointTask)status('Сохранено');
+    }catch(e){failed=true;if(e.denied){terminal=e;onRoleInvalidated();network.disconnect();}if(terminal){checkpointTask?.reject(terminal);checkpointTask=undefined;}status('Не сохранено: '+e.message);}
+    finally{if(!stopped&&!terminal)setTimeout(loop,!failed&&(dirty.size||pendingAttachments.size||inflight||checkpointTask)?0:150);}
   }
   loop();return {changed,addFile,downloadFile,checkpoint(){
     if(terminal||role==='viewer')return Promise.reject(new Error('Доска доступна только для просмотра'));
     if(!ready)return Promise.reject(new Error('Доска ещё загружается'));
     if(!checkpointTask){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});checkpointTask={promise,resolve,reject};status('Создание контрольной точки');cancelReplay();}
     return checkpointTask.promise;
-  },close(){stopped=true;checkpointTask?.reject(new Error('Доска закрыта'));socket.close();},get ready(){return ready;}};
+  },close(){stopped=true;checkpointTask?.reject(new Error('Доска закрыта'));network.close();},get ready(){return ready;}};
 }

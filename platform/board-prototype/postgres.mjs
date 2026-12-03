@@ -54,7 +54,43 @@ export function openHostedPostgresJournal(ca) {
   });
 }
 
-async function openJournal(connectionString, {beforeCheckpointCommit=async()=>{}, workspace, hostedSchema = false, poolOptions} = {}) {
+// Only the dedicated RT-02 browser runner may seed old-format data in
+// the disposable .NET test database. Close the Node writer before SignalR joins.
+function assertSignalRFixture(connectionString,restore=false) {
+  const u=new URL(connectionString);
+  if(process.env.TAS_SIGNALR_RT02_TEST_ONLY!=='1' || !['postgres:','postgresql:'].includes(u.protocol) ||
+    u.hostname!=='127.0.0.1'||u.port!=='15439'||u.username!=='platform_tests'||(restore?!/^\/platform_tests_restore_[a-f0-9]{32}$/.test(u.pathname):u.pathname!=='/platform_tests')||u.search||u.hash)
+    throw new Error('Dedicated RT-02 loopback test database required');
+}
+
+export async function openSignalRCompatibilityFixture(connectionString,{restore=false}={}) {
+  assertSignalRFixture(connectionString,restore);
+  const client=new pg.Client({connectionString});
+  await client.connect();
+  try{
+    if(!restore)await client.query(`CREATE SCHEMA IF NOT EXISTS tas_board_rt02_test;
+      CREATE TABLE IF NOT EXISTS tas_board_rt02_test.writer_fence (
+        singleton boolean PRIMARY KEY CHECK(singleton), mode text NOT NULL CHECK(mode IN ('socketio','signalr','paused')));
+      INSERT INTO tas_board_rt02_test.writer_fence VALUES(true,'socketio') ON CONFLICT DO NOTHING;`);
+  }finally{await client.end();}
+  return openJournal(connectionString,{writerFence:true,poolOptions:{options:'-c search_path=tas_board_rt02_test,pg_catalog'}});
+}
+
+// A compare-and-swap on the singleton row drains all old transactions holding
+// FOR SHARE locks before granting the next transport. No automatic failover.
+export async function switchSignalRFixtureWriter(connectionString,expected,next,{restore=false}={}) {
+  assertSignalRFixture(connectionString,restore);
+  if(!['socketio:signalr','socketio:paused','signalr:paused','paused:signalr'].includes(expected+':'+next))throw new Error('Invalid writer transition: forward only');
+  const c=new pg.Client({connectionString});await c.connect();
+  try{
+    await c.query("SET lock_timeout='10s'");
+    const result=await c.query('UPDATE tas_board_rt02_test.writer_fence SET mode=$1 WHERE singleton=true AND mode=$2',[next,expected]);
+    if(result.rowCount!==1)throw new Error('Writer fence transition rejected');
+  }finally{await c.end();}
+
+}
+
+async function openJournal(connectionString, {beforeCheckpointCommit=async()=>{}, workspace, hostedSchema = false, poolOptions, writerFence=false} = {}) {
   const pool = new pg.Pool({connectionString, max: 12, connectionTimeoutMillis: 3000, ...poolOptions});
   if (hostedSchema || workspace) await pool.query('CREATE SCHEMA IF NOT EXISTS tas_board_pilot');
   await pool.query(`CREATE TABLE IF NOT EXISTS board_heads (
@@ -81,6 +117,18 @@ async function openJournal(connectionString, {beforeCheckpointCommit=async()=>{}
     size integer NOT NULL, width integer NOT NULL, height integer NOT NULL, pixels bigint NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(workspace,board,id),
     FOREIGN KEY(workspace,board) REFERENCES board_heads(workspace,board));`);
+  // Production before explicit migration has no fence. After provisioning,
+  // every legacy mutating transaction must acquire the same shared row lock.
+  // Startup/DDL changes are performed only in the agreed maintenance window.
+  const requireWriter=async c=>{
+    if(hostedSchema){
+      const exists=(await c.query("SELECT to_regclass('tas_board_pilot.writer_fence') IS NOT NULL AS present")).rows[0].present;
+      if(!exists)return;
+    }else if(!writerFence)return;
+    const schema=hostedSchema?'tas_board_pilot':'tas_board_rt02_test';
+    const row=(await c.query('SELECT mode FROM '+schema+'.writer_fence WHERE singleton=true FOR SHARE')).rows[0];
+    if(row?.mode!=='socketio')throw new Error('WRITER_FENCED');
+  };
   const checkScope = s => {
     if (!s || !valid(s.workspace) || !valid(s.board) || (workspace && s.workspace !== workspace))
       throw new Error('Invalid scope');
@@ -99,7 +147,7 @@ async function openJournal(connectionString, {beforeCheckpointCommit=async()=>{}
           || ciphertext.length > 262144 || !Buffer.isBuffer(iv) || iv.length !== 12) throw new Error('Invalid frame');
       const c = await pool.connect();
       try {
-        await c.query('BEGIN');
+        await c.query('BEGIN');await requireWriter(c);
         await c.query('INSERT INTO board_heads(workspace,board) VALUES($1,$2) ON CONFLICT DO NOTHING',ids);
         const h = (await c.query('SELECT revision,bytes FROM board_heads WHERE workspace=$1 AND board=$2 FOR UPDATE',ids)).rows[0];
         const old = (await c.query('SELECT * FROM board_frames WHERE workspace=$1 AND board=$2 AND actor=$3 AND message_id=$4',[...ids,user,messageId])).rows[0];
@@ -144,7 +192,7 @@ async function openJournal(connectionString, {beforeCheckpointCommit=async()=>{}
       if(!Number.isSafeInteger(base)||base<1||!valid(user)||!valid(messageId)||!Buffer.isBuffer(ciphertext)||!ciphertext.length||ciphertext.length>2097152||!Buffer.isBuffer(iv)||iv.length!==12)throw new Error('Invalid checkpoint');
       const fingerprint=digest(ciphertext,iv,refs),c=await pool.connect();
       try{
-        await c.query('BEGIN');
+        await c.query('BEGIN');await requireWriter(c);
         const h=(await c.query('SELECT revision,bytes FROM board_heads WHERE workspace=$1 AND board=$2 FOR UPDATE',ids)).rows[0];
         if(!h)throw new Error('Missing room');
         const prior=(await c.query("SELECT seq,digest FROM board_receipts WHERE workspace=$1 AND board=$2 AND kind='checkpoint' AND actor=$3 AND message_id=$4",[...ids,user,messageId])).rows[0];
@@ -167,7 +215,7 @@ async function openJournal(connectionString, {beforeCheckpointCommit=async()=>{}
       if(!validId(payload.user))throw new Error('Invalid file actor');
       const c=await pool.connect();
       try {
-        await c.query('BEGIN');
+        await c.query('BEGIN');await requireWriter(c);
         await c.query('INSERT INTO board_heads(workspace,board) VALUES($1,$2) ON CONFLICT DO NOTHING',ids);
         await c.query('SELECT revision FROM board_heads WHERE workspace=$1 AND board=$2 FOR UPDATE',ids);
         const old=(await c.query('SELECT * FROM board_files WHERE workspace=$1 AND board=$2 AND id=$3',[...ids,f.id])).rows[0];

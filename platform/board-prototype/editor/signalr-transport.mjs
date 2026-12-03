@@ -1,0 +1,126 @@
+// A narrow adapter for ASP.NET Core SignalR JSON Hub Protocol over WebSocket.
+// No second server/bridge; the existing scene client owns retry, permit renewal,
+// encryption and durable replay. The RT-02 endpoint is test-only.
+const separator = '\u001e';
+const encode = value => {
+  const b = value instanceof Uint8Array ? value : new Uint8Array(value);
+  let s = '';
+  for (let i=0;i<b.length;i+=8192) s+=String.fromCharCode(...b.subarray(i,i+8192));
+  return btoa(s);
+};
+const decode = value => Uint8Array.from(atob(value), x=>x.charCodeAt(0));
+const denied = message => {
+  const e = new Error(message || 'SignalR disconnected');
+  if (/(^|\W)ACCESS_DENIED(\W|$)/.test(e.message)) e.denied=true;
+  return e;
+};
+
+export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},hosted=false}={}) {
+  const target=new URL(origin);
+  if (!['http:','https:'].includes(target.protocol) || target.username || target.password ||
+      target.pathname!=='/' || target.search || target.hash) throw new Error('Invalid SignalR origin');
+  if(hosted && target.protocol!=='https:' && target.origin!=='http://127.0.0.1:18081')throw new Error('Hosted SignalR requires HTTPS');
+  target.protocol=target.protocol==='https:'?'wss:':'ws:';
+  target.pathname=hosted?'/board-pilot/hubs/board':'/hubs/board-rt01';
+  let active, joined=false, disposed=false, nextId=0;
+  let ping, buffer='', handshake, pending=new Map();
+  function send(socket, value) {
+    if (socket.readyState!==1) throw new Error('SignalR disconnected');
+    socket.send(JSON.stringify(value)+separator);
+  }
+  function stop(reason, notify=true) {
+    const socket=active; active=undefined;joined=false;buffer='';
+    clearInterval(ping);ping=undefined;
+    handshake?.reject(reason);handshake=undefined;
+    for (const p of pending.values()){clearTimeout(p.timer);p.reject(reason);}
+    pending.clear();
+    if(socket && socket.readyState<2) try{socket.close();}catch{}
+    if(socket&&notify)onDisconnect(reason);
+  }
+  function invoke(target, args, timeout=3000) {
+    const socket=active;
+    if(!socket || socket.readyState!==1)return Promise.reject(new Error('SignalR disconnected'));
+    if(pending.size>=1)return Promise.reject(new Error('SignalR invocation already pending'));
+    const invocationId=String(++nextId);
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>stop(new Error('SignalR invocation timed out')),timeout);
+      pending.set(invocationId,{resolve,reject,timer});
+      try{send(socket,{type:1,invocationId,target,arguments:args});}
+      catch(e){stop(e);}
+    });
+  }
+  function receive(socket, text) {
+    if(socket!==active)return;
+    if(typeof text!=='string')throw new Error('Invalid SignalR JSON frame');
+    // Max checkpoint + 8 frame page, encoded as base64. No unbounded buffering.
+    buffer+=text;
+    if(buffer.length>8*1024*1024)throw new Error('SignalR response too large');
+    let index;
+    while((index=buffer.indexOf(separator))>=0){
+      const raw=buffer.slice(0,index);buffer=buffer.slice(index+1);
+      const message=JSON.parse(raw);
+      if(handshake){
+        const h=handshake;handshake=undefined;clearTimeout(h.timer);
+        if(message.error || 'type' in message){h.reject(denied(message.error||'Invalid SignalR handshake'));return;}
+        h.resolve();continue;
+      }
+      if(message.type===6)continue; // server ping
+      if(message.type===7){stop(denied(message.error||'SignalR closed'));return;}
+      if(message.type!==3)throw new Error('Unexpected SignalR message');
+      const p=pending.get(message.invocationId);
+      if(!p)throw new Error('Unexpected SignalR completion');
+      pending.delete(message.invocationId);clearTimeout(p.timer);
+      if(message.error)p.reject(denied(message.error));
+      else p.resolve(message.result);
+    }
+  }
+  async function connect(permit){
+    if(disposed)throw new Error('SignalR transport closed');
+    stop(new Error('SignalR reconnect'),false);
+    const socket=new WebSocketImpl(target.href);
+    active=socket;
+    try{
+      await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>stop(new Error('SignalR handshake timed out'),false),5000);
+        handshake={resolve,reject:e=>{clearTimeout(timer);reject(e);},timer};
+        socket.onopen=()=>{if(socket===active)try{send(socket,{protocol:'json',version:1});}catch(e){stop(e);}};
+        socket.onmessage=event=>{if(socket===active)try{receive(socket,event.data);}catch(e){stop(e);}};
+        socket.onerror=()=>{if(socket===active)stop(new Error('SignalR network error'));};
+        socket.onclose=()=>{if(socket===active)stop(new Error('SignalR connection closed'));};
+      });
+      const result=await invoke('Join',[permit.token],5000);
+      if(socket!==active||result?.protocolVersion!==1||result.workspace!==permit.workspace||
+        result.board!==permit.board||result.role!==(permit.role??'editor'))throw new Error('SignalR room identity mismatch');
+      joined=true;
+      ping=setInterval(()=>{if(socket===active)try{send(socket,{type:6});}catch(e){stop(e);}},10000);
+    }catch(e){if(socket===active)stop(e,false);onConnectError(e);throw e;}
+  }
+  async function request(event,payload,timeout=3000){
+    if(!joined)throw new Error('SignalR room not joined');
+    let result;
+    switch(event){
+      case 'submit':
+      case 'checkpoint':
+        result=await invoke(event==='submit'?'SubmitLegacy':'CheckpointLegacy',
+          [{...payload,ciphertext:encode(payload.ciphertext),iv:encode(payload.iv)}],timeout);break;
+      case 'replay':
+        result=await invoke('ReplayLegacy',[payload.after],timeout);break;
+      case 'file:put':
+        result=await invoke('PutLegacyFile',[{...payload,data:encode(payload.data)}],timeout);break;
+      case 'file:get':
+        result=await invoke('GetLegacyFile',[payload.id],timeout);
+        if(result?.file?.data)result={...result,file:{...result.file,data:decode(result.file.data)}};
+        break;
+      default:throw new Error('Unsupported SignalR operation');
+    }
+    if(!result || result.ok!==true)throw new Error('Invalid SignalR acknowledgement');
+    return result;
+  }
+  return {
+    get connected(){return joined && active?.readyState===1;},
+    connect,request,
+    cancelReplay(){/* replay is a bounded immediate RPC, not a long-poll */},
+    disconnect(){stop(new Error('SignalR disconnected'),false);},
+    close(){disposed=true;stop(new Error('SignalR closed'),false);}
+  };
+}
