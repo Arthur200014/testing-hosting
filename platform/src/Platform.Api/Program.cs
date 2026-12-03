@@ -287,6 +287,7 @@ app.MapGet("/api/v1/teacher/me", (ClaimsPrincipal principal) => Results.Ok(new
 })).RequireAuthorization("teacher");
 
 TeacherProfileEndpoints.Map(app);
+TestingHosting.Platform.Interactives.InteractiveCatalog.Map(app);
 WorkspaceAccessEndpoints.Map(app);
 TestingHosting.Platform.Billing.TuitionLedgerEndpoints.Map(app);
 

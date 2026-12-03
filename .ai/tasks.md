@@ -4,10 +4,11 @@
 
 ## Текущая очередь
 
-- **Последний релиз** — единое создание класса, PR #154 (`7605e9b`); целевой Chromium/Impeccable PASS, live проверяется.
-- **Активная ветка продуктовой разработки** — `realtime/rt03-retire-production-relay`. PR #155 слит в main; RT-01/02 DONE, RT-03 production cutover и live acceptance PASS. Финальный cleanup проходит целевой CI.
-- **Активный приоритет P0** — SignalR/C# уже единственный рабочий realtime-транспорт; RT-03 IN_PROGRESS только до удаления production relay и проверки новой сборки.
-- **Ближайшая проверяемая операция** — исключить серверный Node.js/Socket.IO/YARP и legacy transport из рабочего образа/браузерного bundle, сохранив изолированные fixtures исторических данных для регрессий. [Production WSS PASS](https://github.com/Arthur200014/testing-hosting/actions/runs/47162871522) 03.12.2026 после CORS. Проверить hosted-only Docker/Chromium, слить и подтвердить live. Затем RT-04 SDK интерактивов.
+- **Последний релиз** — PR #156, `beb4392546d496996466301029aa6d79008bee34`: SignalR-only runtime; [production live на main](https://github.com/Arthur200014/testing-hosting/actions/runs/47180288445) PASS.
+- **RT-01/02/03 DONE** по критериям доски. 03.12.2026 health/live и ready 200, редактор 200 с SignalR marker, endpoint Socket.IO 404. Нагрузку не повторять.
+- **Регрессия CI после merge** — [47180288299](https://github.com/Arthur200014/testing-hosting/actions/runs/47180288299): тест HostedBoardsAllowNewTeachersAndKeepOwnersIsolated не включает синтетический HostedOrigin в CORS. Исправление тестовой конфигурации, без ослабления production.
+- **Активная задача RT-04 IN_PROGRESS** — ветка `tas/rt04-interactive-foundation`. Переиспользуем provider contract shared/interactive/v1 и существующую библиотеку. №14 уже использует facade, №17 напрямую Firebase currentSession; оба требуют безопасного серверного подключения, не массовой замены путей.
+- **Ближайшая операция RT-04** — каталог пилотов и версионированный контракт, затем авторизованные сессии/участники PostgreSQL и SignalR snapshot/replay, интеграция пилотов и библиотеки. Старые URL и ID сохранять. Не включать новую запись до целевой проверки.
 
 ### Очередь realtime и образовательной среды (строго по порядку)
 
