@@ -50,13 +50,20 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
   await frame.locator('#next').click();assert.equal(await frame.locator('#page').inputValue(),'2');
   await frame.locator('#formula-launch').click();
   const checkDock=async()=>{
-   const result=await frame.locator('body').evaluate(body=>{
+   const read=()=>frame.locator('body').evaluate(body=>{
     const bar=body.querySelector('#joint-tools').getBoundingClientRect(),shell=body.querySelector('#fq .k-shell').getBoundingClientRect();
     const controls=[...body.querySelectorAll('#k-options button,#k-continue,#fq-close')].filter(e=>e.getBoundingClientRect().width>0);
     return {dock:bar.width>0&&bar.top>=shell.bottom,clear:controls.every(e=>{
      const r=e.getBoundingClientRect();return r.right<=bar.left||r.left>=bar.right||r.bottom<=bar.top||r.top>=bar.bottom;
     })};
-   });assert.deepEqual(result,{dock:true,clear:true});
+   });
+   // Resize events are delivered to the child asynchronously. Require the
+   // final settled geometry, not the previous viewport's last layout.
+   const deadline=Date.now()+3000;let result=await read();
+   while((!result.dock||!result.clear)&&Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,30));result=await read();
+   }
+   assert.deepEqual(result,{dock:true,clear:true});
   };
   await checkDock();
   await page.locator('iframe').evaluate(f=>{f.style.width='1100px';f.style.height='800px';});await checkDock();
