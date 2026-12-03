@@ -162,7 +162,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
       await assert.rejects(rejected.request('file:put',{id:randomUUID(),name:'fenced.png',mimeType:'image/png',data:png}),/WRITER_FENCED/);
     }finally{rejected.close();}
     // Hold the exact shared lock used by a mutating transaction. UPDATE must wait.
-    const locker=new pg.Client({connectionString});await locker.connect();
+    const locker=new pg.Client({connectionString:connection});await locker.connect();
     try{
       await locker.query('BEGIN');
       await locker.query('SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton=true FOR SHARE');
@@ -293,10 +293,15 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     const retryFrame=attempts.find(x=>x.messageId===lostMessageId);assert.ok(retryFrame);
     const retryPayload={user:JSON.parse(Buffer.from(north.token.split('.')[1],'base64url')).sub.replaceAll('-',''),messageId:retryFrame.messageId,ciphertext:Buffer.from(retryFrame.ciphertext,'base64'),iv:Buffer.from(retryFrame.iv,'base64'),fileIds:retryFrame.fileIds};
     await assert.rejects(journal.append(scope,retryPayload),/WRITER_FENCED/);
-    // Actual backup of the complete board schema into another disposable DB.
+    await assert.rejects(switchSignalRFixtureWriter(connection,'paused','socketio'),/forward only/);
+    // Actual backup of the complete synthetic database, including API metadata.
+    // Stop the API before the dump and the isolated DB name swap.
     // No production endpoint, no real data, no backup stored in CI artifacts.
-    restoreDatabase='platform_tests_restore_'+randomUUID().replaceAll('-','');
-    const backup=execFileSync('docker',['exec',dbContainer,'pg_dump','-U','platform_tests','-d','platform_tests','--format=custom','--no-owner','--no-acl','--schema=tas_board_rt02_test'],{maxBuffer:67108864});
+    execFileSync('docker',['stop','--time','2',container],{stdio:'pipe'});apiStopped=true;
+    await journal.close();journal=undefined;
+    const suffix=randomUUID().replaceAll('-','');
+    restoreDatabase='platform_tests_restore_'+suffix;
+    const backup=execFileSync('docker',['exec',dbContainer,'pg_dump','-U','platform_tests','-d','platform_tests','--format=custom','--no-owner','--no-acl'],{maxBuffer:67108864});
     assert.ok(backup.length>64);
     execFileSync('docker',['exec',dbContainer,'createdb','-U','platform_tests',restoreDatabase],{stdio:'pipe'});
     assert.throws(()=>execFileSync('docker',['exec','-i',dbContainer,'pg_restore','-U','platform_tests','-d',restoreDatabase,'--exit-on-error','--no-owner','--no-acl'],{input:backup.subarray(0,64),stdio:'pipe'}));
@@ -308,30 +313,37 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     try{
       assert.deepEqual(await restored.read(scope),source);
       await assert.rejects(restored.append(scope,retryPayload),/WRITER_FENCED/);
-      await switchSignalRFixtureWriter(restoredUrl.href,'paused','socketio',{restore:true});
-      const repeated=await restored.append(scope,retryPayload);
-      assert.ok(repeated.seq<=source.checkpoint.seq,'SignalR compacted receipt missing after restore');
-      assert.deepEqual(await restored.read(scope),source);
-      legacy=await startTestTransport({key,journal:restored,authorize:apiAccess(api)});
-      const recovered=await page(north.token,'teacher','socketio');
-      assert.deepEqual(await recovered.evaluate(editorSnapshot),snapshot);
-      await download(recovered,'old-document.pdf',pdf);await download(recovered,'new-document.pdf',pdf);
-      await recovered.context().close();await legacy.close();legacy=undefined;
-    }finally{if(legacy){await legacy.close();legacy=undefined;}await restored.close();}
-    // Roll back transport on the ORIGINAL DB, never replace newer acknowledged
-    // edits with an older backup. Fresh old-client session must read and write.
-    await switchSignalRFixtureWriter(connection,'paused','socketio');
-    legacy=await startTestTransport({key,journal,authorize:apiAccess(api)});
-    const rollback=await page(north.token,'teacher','socketio');
-    assert.deepEqual(await rollback.evaluate(editorSnapshot),snapshot);
-    await download(rollback,'new-document.pdf',pdf);
-    await draw(rollback,760,450);await count(rollback,11);await saved(rollback);
-    const finalSnapshot=await rollback.evaluate(editorSnapshot);assert.notEqual(finalSnapshot.hash,snapshot.hash);
-    await rollback.context().close();
-    const rollbackReopen=await page(north.token,'teacher','socketio');
-    assert.deepEqual(await rollbackReopen.evaluate(editorSnapshot),finalSnapshot);
+      await assert.rejects(switchSignalRFixtureWriter(restoredUrl.href,'paused','socketio',{restore:true}),/forward only/);
+      await switchSignalRFixtureWriter(restoredUrl.href,'paused','signalr',{restore:true});
+    }finally{await restored.close();}
+    // Keep the original synthetic database untouched under a new name. The API
+    // must keep its exact guarded database name and use the fully restored copy.
+    const oldDatabase='platform_tests_before_'+suffix;
+    const rename=(from,to)=>execFileSync('docker',['exec',dbContainer,'psql','-U','platform_tests','-d','postgres','-v','ON_ERROR_STOP=1','-c','ALTER DATABASE '+from+' RENAME TO '+to],{stdio:'pipe'});
+    rename('platform_tests',oldDatabase);
+    rename(restoreDatabase,'platform_tests');
+    restoreDatabase=undefined;
+    execFileSync('docker',['start',container],{stdio:'pipe'});apiStopped=false;await readyApi();
+    const restoredPermit=await call(permitPath('teacher'),north.token,{});
+    assert.equal(restoredPermit.sceneKey,original.sceneKey);
+    const retry=createSignalRTransport(api);
+    try{
+      await retry.connect(restoredPermit);
+      const ack=await retry.request('submit',{messageId:retryPayload.messageId,ciphertext:retryPayload.ciphertext,iv:retryPayload.iv,fileIds:retryPayload.fileIds});
+      assert.ok(ack.seq<=source.checkpoint.seq,'SignalR compacted receipt missing after restore');
+      const view=await retry.request('replay',{after:0});
+      assert.equal(view.head,source.head,'Retry duplicated a committed revision');
+    }finally{retry.close();}
+    const recovered=await page(north.token,'teacher','signalr');
+    assert.deepEqual(await recovered.evaluate(editorSnapshot),snapshot);
+    await download(recovered,'old-document.pdf',pdf);await download(recovered,'new-document.pdf',pdf);
+    await draw(recovered,760,450);await count(recovered,11);await saved(recovered);
+    const finalSnapshot=await recovered.evaluate(editorSnapshot);assert.notEqual(finalSnapshot.hash,snapshot.hash);
+    await recovered.context().close();
+    const fresh=await page(north.token,'teacher','signalr');
+    assert.deepEqual(await fresh.evaluate(editorSnapshot),finalSnapshot);
     assert.deepEqual(errors,[]);
-    console.log('PASS: actual backup/restore after truncated backup rejection, compacted SignalR receipt deduplication, full scene and files in old client; original DB transport rollback preserved new SignalR edits and accepted/reopened a new Socket.IO edit.');
+    console.log('PASS: actual full synthetic database pg_dump/restore after truncated backup rejection, compacted SignalR receipt deduplication, original/new files and full scene recovered through SignalR; fresh SignalR edit saved and reopened, Socket.IO return rejected.');
   }finally{
     if(dbStopped)execFileSync('docker',['start',dbContainer],{stdio:'pipe'});
     if(apiStopped)execFileSync('docker',['start',container],{stdio:'pipe'});

@@ -80,7 +80,7 @@ export async function openSignalRCompatibilityFixture(connectionString,{restore=
 // FOR SHARE locks before granting the next transport. No automatic failover.
 export async function switchSignalRFixtureWriter(connectionString,expected,next,{restore=false}={}) {
   assertSignalRFixture(connectionString,restore);
-  if(!['socketio','signalr','paused'].includes(expected)||!['socketio','signalr','paused'].includes(next)||expected===next)throw new Error('Invalid writer transition');
+  if(!['socketio:signalr','socketio:paused','signalr:paused','paused:signalr'].includes(expected+':'+next))throw new Error('Invalid writer transition: forward only');
   const c=new pg.Client({connectionString});await c.connect();
   try{
     await c.query("SET lock_timeout='10s'");
