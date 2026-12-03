@@ -23,10 +23,17 @@ export function createPlanimetryTasAdapter({channel,pageCount,cardIds,chapters,o
   decodeMeta:v=>v?.kind==='page'&&validPage(v.page)?{kind:'page',page:v.page,limit}:v?.kind==='kitchen'&&uuid.test(v.roundId)?{kind:'kitchen',roundId:v.roundId,cardId:ids.has(v.cardId)?v.cardId:null}:null,onError});
  const off=streams.map(stream=>channel.subscribe(stream,e=>{
   if(disposed)return;const v=e.value,k=e.target;
-  if(e.kind==='ink'){ink.accept(e);return;}
+  const participant=teacher&&/^participant:[12]$/.test(stream)?Number(stream.slice(-1)):0;
+  if(e.kind==='ink'){if(!participant)ink.accept(e);return;}
   if(stream===navigationStream&&e.kind==='page'&&k==='planimetry:navigation'){const m=/^sheet:(\d{1,4})$/.exec(v);if(m&&validPage(Number(m[1])))state.page=Number(m[1]);}
   else if(personal&&stream===ownStream&&e.kind==='object'&&k==='planimetry:game'&&validGame(v))state.game=clone(v);
-  else if(!teacher&&stream===ownStream&&e.kind==='object'&&k.startsWith('planimetry:quiz:')&&validQuizKey(k.slice(16))&&validQuiz(v))state.quizzes[k.slice(16)]=clone(v);
+  else if(e.kind==='object'&&k.startsWith('planimetry:quiz:')&&validQuiz(v)){
+   const key=k.slice(16);
+   const allowed=participant?/^\d{1,4}:[12]$/.test(key)&&Number(key.split(':')[1])===participant&&validPage(Number(key.split(':')[0])):
+    !teacher&&stream===ownStream&&validQuizKey(key);
+   if(!allowed)return;
+   state.quizzes[key]=clone(v);
+  }
   else if(!teacher&&stream===ownStream&&e.kind==='object'&&k.startsWith('planimetry:selfcheck:')&&validRevealKey(k.slice(21))&&typeof v?.open==='boolean')state.reveals[k.slice(21)]=v.open;
   else if(stream==='shared'&&e.kind==='reveal'&&k.startsWith('planimetry:reveal:')&&validRevealKey(k.slice(18))&&typeof v==='boolean')state.sharedReveals[k.slice(18)]=v;
   else return;

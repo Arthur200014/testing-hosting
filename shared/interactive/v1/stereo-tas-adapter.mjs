@@ -21,7 +21,11 @@ export function createStereoTasAdapter({channel,initialPage,initialSection='all'
   value.points&&typeof value.points==='object'&&Object.keys(value.points).length<=30&&Object.entries(value.points).every(([k,p])=>/^p\d{1,4}$/.test(k)&&p&&/^[A-Za-z]\w{0,8}$/.test(p.a)&&/^[A-Za-z]\w{0,8}$/.test(p.b)&&boundedNumber(p.value,100));
  const ink=createTasInkAdapter({channel,scope,writeStream:inkStream,readStreams:[],surfacePattern:/^task-[1-9]\d{0,3}-[AB](?:-sheet)?$/,onError});
  const un=streams.map(stream=>channel.subscribe(stream,event=>{
-  if(event.kind==='ink'){ink.accept(event);return;}
+  const participant=teacher&&/^participant:[12]$/.test(stream)?Number(stream.slice(-1)):0;
+  const participantMember=participant===2?'student-B':'student-A';
+  // Private ink remains in the read-only inspection view; never give a
+  // writable shared drawing engine ownership of another person's private ink.
+  if(event.kind==='ink'){if(!participant)ink.accept(event);return;}
   const v=event.value,k=event.target;
   if(stream===navigationStream&&event.kind==='page'&&k==='stereo:navigation'){
    const m=/^task:(\d{1,4}):section:(all|\d{1,2})$/.exec(v);if(!m)return;
@@ -31,8 +35,9 @@ export function createStereoTasAdapter({channel,initialPage,initialSection='all'
    state={...state,reveals:{...state.reveals,[k.slice(14)]:v}};
   }else if(event.kind==='camera'&&k.startsWith('stereo:camera:')&&keyPattern.test(k.slice(14))&&boundedNumber(v?.angle,360)&&boundedNumber(v?.tilt,55)){
    state={...state,cameras:{...state.cameras,[k.slice(14)]:{angle:v.angle,tilt:v.tilt,actor:stream==='shared'?'shared':member}}};
-  }else if(stream===ownStream&&event.kind==='object'&&k.startsWith('stereo:work:')&&keyPattern.test(k.slice(12))&&validWork(v)){
-   state={...state,work:{...state.work,[k.slice(12)]:{...v,actor:member}}};
+  }else if((stream===ownStream||participant)&&event.kind==='object'&&k.startsWith('stereo:work:')&&keyPattern.test(k.slice(12))&&validWork(v)&&
+    (!participant||k.endsWith(participant===2?'B':'A'))){
+   state={...state,work:{...state.work,[k.slice(12)]:{...v,actor:participant?participantMember:member}}};
   }else if(stream===navigationStream&&event.kind==='object'&&k==='stereo:method'&&validPage(v?.page)&&Number.isInteger(v.phase)&&v.phase>=0&&v.phase<=4&&boundedNumber(v.height,1)){
    state={...state,method:{page:v.page,open:Boolean(v.open),phase:v.phase,height:v.height,actor:stream==='shared'&&!teacher?'teacher':member}};
   }else return;

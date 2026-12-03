@@ -585,7 +585,7 @@ function renderWorksheetQuiz(root,page,slot,open){
   panel.setAttribute('aria-label','Следствия из чертежа');
   panel.addEventListener('click',e=>{
    const action=e.target.closest('button[data-quiz-action]')?.dataset.quizAction;
-   if(!action||panel.hidden||lessonPage()!==page||!quizOpen.has(quizKey(page,slot)))return;
+   if(!action||tasAdapter?.teacher||panel.hidden||lessonPage()!==page||!quizOpen.has(quizKey(page,slot)))return;
    const questions=getWorksheetQuestions(page,slot),state=loadWorksheetQuiz(page,slot);
    if(action==='next'&&state.review)state.review=false;
    else if((action==='yes'||action==='no')&&!state.review&&state.answers.length<questions.length){
@@ -619,6 +619,7 @@ function renderWorksheetQuiz(root,page,slot,open){
      '</b><p class="worksheet-quiz-reason">'+esc(question.reason)+'</p></div>'+
      '<button type="button" data-quiz-action="next">'+(state.answers.length===total?'Показать результат':'Дальше')+'</button>'
    : '<div class="worksheet-quiz-buttons"><button type="button" data-quiz-action="yes">Верно</button><button type="button" data-quiz-action="no">Неверно</button></div>');
+ if(tasAdapter?.teacher)for(const button of panel.querySelectorAll('[data-quiz-action]'))button.disabled=true;
 }
 function toggleWorksheetQuiz(slot){
  const page=lessonPage(),key=quizKey(page,slot);
@@ -640,14 +641,14 @@ function updateWorksheetQuiz(slide,isWorksheet){
  quizToggle.textContent=personalOpen?'Закрыть следствия':'Следствия';
  quizToggle.setAttribute('aria-expanded',String(personalOpen));
  teacherQuizButtons.forEach((button,i)=>{
-  button.hidden=!(isWorksheet&&jRole==='teacher'&&lessonLive()&&i<freeMode());
+  button.hidden=!(isWorksheet&&(tasAdapter?tasAdapter.teacher:jRole==='teacher'&&lessonLive())&&i<freeMode());
   const open=!button.hidden&&quizOpen.has(quizKey(page,i+1));
   button.textContent=(open?'Закрыть':'Следствия')+' '+(i===0?'А':'Б');
   button.setAttribute('aria-expanded',String(open));
  });
  for(const panel of slide?.querySelectorAll('.free-panel')||[]){
   const variant=Number(panel.dataset.slot);
-  const allowed=isWorksheet&&variant<=freeMode()&&(tasAdapter?!tasAdapter.teacher&&variant===slot:jRole==='teacher'||variant===slot);
+  const allowed=isWorksheet&&variant<=freeMode()&&(tasAdapter?tasAdapter.teacher||variant===slot:jRole==='teacher'||variant===slot);
   renderWorksheetQuiz(panel,page,variant,allowed&&quizOpen.has(quizKey(page,variant)));
  }
 }
@@ -793,7 +794,7 @@ async function startTas(){
     if(!tasReady||tasAdapter.personal&&!channel.capabilities.readOnly)return;
     tasRestoring=true;
     try{
-     if(channel.capabilities.readOnly){
+     if(channel.capabilities.readOnly||tasAdapter.teacher){
       tasQuizzes.clear();for(const [k,v] of Object.entries(state.quizzes))tasQuizzes.set(k,v);
       Object.assign(personalReveals(),state.reveals);
       if(state.game&&JSON.stringify(state.game)!==tasGameLast)restoreTasGame(state.game);

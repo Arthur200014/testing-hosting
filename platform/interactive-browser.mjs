@@ -19,14 +19,14 @@ window.openLibrary=({token,role,classes})=>{
  const library=createInteractiveLibrary({origin:location.origin,role,getToken:()=>token,getClasses:()=>classes,enabled:true});
  const root=document.createElement('section');root.dataset.interactiveLibrary='';document.querySelector('main').append(root);library.mount(root);return true;
 };
-window.openFixture=async({session,token,role,inspection=null})=>{
+window.openFixture=async({session,token,role,inspection=null,teacherRoster=null})=>{
  const status=document.querySelector('#state');
  let frame;
  const client=createInteractiveSessionClient({origin:location.origin,sessionId:session.id,getAccessToken:async()=>token,
   onStatus:s=>{status.textContent=s.state;frame?.status(s);}});
  window.rtClient=client;
  const joined=await client.connect();window.rtJoined=joined;
- frame=createSandboxedInteractiveFrame({session:joined,client,role,inspection,onPdf:async(blob,mode)=>{window.lastPdf={mode,size:blob.size,header:await blob.slice(0,5).text()};}});
+ frame=createSandboxedInteractiveFrame({session:joined,client,role,inspection,teacherRoster,onPdf:async(blob,mode)=>{window.lastPdf={mode,size:blob.size,header:await blob.slice(0,5).text()};}});
  frame.frame.style.cssText='display:block;width:100%;height:calc(100vh - 60px);border:0';
  document.querySelector('main').append(frame.frame);
  window.closeFixture=()=>frame.close();
@@ -107,7 +107,9 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses});return {c,p};}
-  await p.evaluate(args=>window.openFixture(args),{session:s,token,role,inspection});
+  const teacherRoster=realPage&&role==='teacher'&&!inspection&&s.mode!=='personal'?
+   await call('teacher/interactive-lessons/sessions/'+s.id+'/participants',token):null;
+  await p.evaluate(args=>window.openFixture(args),{session:s,token,role,inspection,teacherRoster});
   const f=p.frameLocator('iframe');
   if(realPage)try{await f.locator('[data-tas-status]').filter({hasText:inspection?/TAS · Только просмотр/:/TAS · Сохранено/}).waitFor({timeout:30000});}
   catch(e){console.error('Real lesson initialization',s.materialId,await f.locator('[data-tas-status]').textContent({timeout:1000}).catch(()=>'<no status>'),errors.slice(-5));throw e;}
@@ -261,6 +263,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
    c.leave();return values;
   },{sessionId:paired.id,token:north.token,member:north.students[slots.indexOf(1)].membershipId});
   assert.ok(pairPrivate.some(e=>e.target.startsWith('stereo:work:')));
+  await pairTeacher.f.locator('#feedback').filter({hasText:/Верно|Пока неверно/}).waitFor();
   assert.deepEqual(pairTeacher.forbidden,[]);for(const x of pairStudents)assert.deepEqual(x.forbidden,[]);
   await pairTeacher.c.close();for(const x of pairStudents)await x.c.close();
   console.log('PASS: real paired stereo teacher navigation, stable A/B roles and private answer');
@@ -333,6 +336,9 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
    c.leave();return values;
   },{sessionId:geoPair.id,token:north.token,member:north.students[geoSlots.indexOf(2)].membershipId});
   assert.ok(bPrivate.some(e=>e.target==='planimetry:quiz:2:2'));
+  await geoTeacher.f.locator('#worksheet-quiz-b').click();
+  await geoTeacher.f.locator('.slide.active .free-panel[data-slot="2"] .worksheet-quiz-feedback').waitFor();
+  assert.equal(await geoTeacher.f.locator('.slide.active .free-panel[data-slot="2"] [data-quiz-action="next"]').isDisabled(),true);
   for(const x of [geoTeacher,...geoStudents]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
   console.log('PASS: actual paired planimetry teacher-led worksheet, per-slot quiz privacy and teacher reveal');
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);

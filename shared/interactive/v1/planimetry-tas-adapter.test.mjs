@@ -36,3 +36,13 @@ test('paired planimetry uses the same server slot contract, private quiz and tea
  const t=createPlanimetryTasAdapter({channel:{...channel,role:'teacher',session:{...channel.session,participantSlot:0}},pageCount:4,cardIds:[0,1],chapters:[]});
  await t.navigate(2);await t.reveal('free_2_2',true);assert.deepEqual(sent.slice(-2).map(x=>[x.stream,x.kind]),[['shared','page'],['shared','reveal']]);t.dispose();
 });
+
+
+test('teacher live paired projection sees private quizzes per seat without accepting forged slot',()=>{
+ const listeners=new Map(),channel={role:'teacher',session:{id:scope,materialId:'ege-task17-geometry-freehand-v2',mode:'shared',participantCount:2,participantSlot:0},
+  capabilities:{streams:['shared','participant:1','participant:2']},subscribe(stream,fn){listeners.set(stream,fn);return()=>listeners.delete(stream);}};
+ const a=createPlanimetryTasAdapter({channel,pageCount:4,cardIds:[0,1],chapters:[]});
+ const e={kind:'object',target:'planimetry:quiz:2:2',value:{answers:[true],review:true,startedAt:1}};
+ listeners.get('participant:1')(e);assert.deepEqual(a.read().quizzes,{});
+ listeners.get('participant:2')(e);assert.deepEqual(a.read().quizzes['2:2'].answers,[true]);a.dispose();
+});

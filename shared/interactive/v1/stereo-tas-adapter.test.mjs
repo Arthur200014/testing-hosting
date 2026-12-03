@@ -62,3 +62,13 @@ test('teacher-led stereo routes own drawings privately and teacher demonstration
  assert.deepEqual(sent.slice(1).map(x=>[x.stream,x.kind]),[['shared','page'],['shared','reveal']]);
  teacher.dispose();
 });
+
+
+test('teacher live paired projection attributes private work to the correct seat',()=>{
+ const listeners=new Map(),channel={role:'teacher',session:{id:scope,materialId:'ege-task14-stereo-mini-v1',mode:'shared',participantCount:2,participantSlot:0},
+  capabilities:{streams:['shared','participant:1','participant:2']},subscribe(stream,fn){listeners.set(stream,fn);return()=>listeners.delete(stream);},onStatus(){return()=>{};}};
+ const a=createStereoTasAdapter({channel,initialPage:1});
+ const event={kind:'object',target:'stereo:work:1B',value:{task:2,revision:'r',selected:0,chain:[],points:{}}};
+ listeners.get('participant:1')(event);assert.deepEqual(a.initialState().work,{});
+ listeners.get('participant:2')(event);assert.equal(a.initialState().work['1B'].actor,'student-B');a.dispose();
+});

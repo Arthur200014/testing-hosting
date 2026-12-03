@@ -141,3 +141,21 @@ test('child synchronously marks a write pending before broker receives it and ne
   port1.postMessage({type:'status',state:'ready',pending:0});await new Promise(r=>setTimeout(r,10));assert.equal(states.at(-1),'conflict');
  }finally{a.close();port1.close();}
 });
+
+
+test('paired teacher receives anonymous per-seat views only, never grants pupil streams write capability',async()=>{
+ const {port1,port2}=new MessageChannel(),subscriptions=new Map(),received=[],sent=[];
+ const roster=[{membershipId:'44444444-4444-4444-8444-444444444444',slot:1},{membershipId:'55555555-5555-4555-8555-555555555555',slot:2}];
+ const client={subscribe:(stream,fn)=>{subscriptions.set(stream,fn);return()=>subscriptions.delete(stream);},send(...args){sent.push(args);},leave(){}};
+ const b=createInteractiveLessonBroker({client,session:{...session,participantSlot:0},role:'teacher',teacherRoster:roster,port:port1});
+ port2.on('message',m=>received.push(m));b.start();
+ const wait=async n=>{for(let i=0;i<100&&received.length<n;i++)await new Promise(r=>setTimeout(r,5));assert.ok(received.length>=n);};
+ try{
+  await wait(1);assert.deepEqual(received[0].capabilities.streams,['shared','participant:1','participant:2']);
+  assert.ok(!JSON.stringify(received[0]).includes(roster[0].membershipId));assert.ok(!JSON.stringify(received[0]).includes(roster[1].membershipId));
+  subscriptions.get('student/'+roster[1].membershipId.replaceAll('-',''))({revision:1,kind:'answer',target:'q',value:'B',actor:roster[1].membershipId});
+  await wait(2);assert.equal(received[1].stream,'participant:2');
+  port2.postMessage({type:'send',id,stream:'participant:2',kind:'answer',target:'q',value:'changed'});await wait(3);
+  assert.equal(received[2].ok,false);assert.equal(sent.length,0);
+ }finally{b.close();port2.close();}
+});

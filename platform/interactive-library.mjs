@@ -98,7 +98,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
    const c=createInteractiveSessionClient({origin,sessionId:id,getAccessToken:async()=>{await fresh();return getToken();},onStatus:s=>{if(dialog!==d)return;state.textContent=({ready:inspection?'Только просмотр':'Сохранено',syncing:'Восстановление урока…',pending:'Сохранение…',offline:'Нет связи · ожидаем подтверждение',blocked:'Доступ закрыт',conflict:'Изменение не сохранено',closed:'Урок закрыт'})[s.state]||'Подключение…';frame?.status(s);}});client=c;
    const joined=await c.connect();if(g!==generation||seq!==launch||dialog!==d){c.leave();return;}
    if(joined.id!==session.id||joined.materialId!==session.materialId||joined.materialVersion!==session.materialVersion||joined.mode!==session.mode)throw new Error('Параметры урока изменились.');
-   frame=createSandboxedInteractiveFrame({document:doc,session:joined,client:c,role,inspection:inspection||null,onClose:()=>{if(dialog===d)closeLesson();},onPdf:(blob,mode)=>{
+   frame=createSandboxedInteractiveFrame({document:doc,session:joined,client:c,role,inspection:inspection||null,teacherRoster:role==='teacher'&&!inspection?roster:null,onClose:()=>{if(dialog===d)closeLesson();},onPdf:(blob,mode)=>{
     if(dialog!==d)throw new Error('Lesson closed');
     if(pdfUrl)URL.revokeObjectURL(pdfUrl);
     pdfUrl=URL.createObjectURL(blob);download.href=pdfUrl;

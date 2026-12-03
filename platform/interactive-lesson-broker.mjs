@@ -28,7 +28,7 @@ export function interactiveCapabilities(role,mode){
   if(mode==='teacher-led')return Object.freeze({streams:['shared','personal'],writable:{personal:[...privateKinds]}});
   return Object.freeze({streams:['personal'],writable:{personal:[...privateKinds]}});
 }
-export function createInteractiveLessonBroker({client,session,role,port,now=()=>Date.now(),onClose=()=>{},onPdf=null,inspection=null}){
+export function createInteractiveLessonBroker({client,session,role,port,now=()=>Date.now(),onClose=()=>{},onPdf=null,inspection=null,teacherRoster=null}){
   if(!uuid.test(session?.id||'')||!port||typeof port.postMessage!=='function')throw new Error('Invalid interactive session');
   interactiveLessonUrl(session.materialId,session.materialVersion);
   const {participantCount,participantSlot}=session;
@@ -40,7 +40,17 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
     throw new Error('Invalid teacher inspection');
   const childRole=inspection?'student':role,childSlot=inspection?inspection.slot:participantSlot;
   const standard=interactiveCapabilities(childRole,session.mode);
-  const capabilities=inspection?{streams:standard.streams,writable:{}}:standard;
+  const privateSources=new Map();
+  if(teacherRoster!==null){
+    if(role!=='teacher'||inspection||session.mode==='personal'||!Array.isArray(teacherRoster)||
+      teacherRoster.length!==participantCount||participantCount>2||
+      new Set(teacherRoster.map(x=>x.membershipId)).size!==participantCount||
+      new Set(teacherRoster.map(x=>x.slot)).size!==participantCount||
+      teacherRoster.some(x=>!uuid.test(x.membershipId||'')||!Number.isSafeInteger(x.slot)||x.slot<1||x.slot>participantCount))
+      throw new Error('Invalid teacher roster');
+    for(const member of teacherRoster)privateSources.set('participant:'+member.slot,'student/'+member.membershipId.replaceAll('-','').toLowerCase());
+  }
+  const capabilities=inspection?{streams:standard.streams,writable:{}}:{streams:[...standard.streams,...privateSources.keys()],writable:standard.writable};
   let closed=false,started=false,windowStart=now(),count=0,pdfPending=false;
   const releases=[],pending=new Set();
   const post=message=>{if(!closed)try{port.postMessage(message);}catch{close();}};
@@ -97,7 +107,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
       capabilities:{streams:[...capabilities.streams],writable:capabilities.writable,pdf:typeof onPdf==='function',readOnly:!!inspection}});
     try{
       for(const stream of capabilities.streams){
-        const source=inspection&&stream==='personal'?'student/'+inspection.membershipId.replaceAll('-','').toLowerCase():stream;
+        const source=inspection&&stream==='personal'?'student/'+inspection.membershipId.replaceAll('-','').toLowerCase():(privateSources.get(stream)||stream);
         releases.push(client.subscribe(source,event=>{
         // Actor is useful in trusted cabinet inspection but not required by the
         // existing HTML content. Do not send membership/workspace identifiers.
@@ -111,7 +121,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
 // Construct a fresh opaque-origin iframe. No same-origin, forms, popups,
 // top navigation, storage-access or credential delegation. Load once, revoke
 // the channel on navigation. Caller must attach before inserting the frame.
-export function createSandboxedInteractiveFrame({document:doc=globalThis.document,session,client,role,MessageChannelImpl=globalThis.MessageChannel,onClose=()=>{},onPdf=null,inspection=null}){
+export function createSandboxedInteractiveFrame({document:doc=globalThis.document,session,client,role,MessageChannelImpl=globalThis.MessageChannel,onClose=()=>{},onPdf=null,inspection=null,teacherRoster=null}){
   const source=interactiveLessonUrl(session.materialId,session.materialVersion);
   const frame=doc.createElement('iframe');
   frame.setAttribute('sandbox','allow-scripts');
@@ -129,7 +139,7 @@ export function createSandboxedInteractiveFrame({document:doc=globalThis.documen
     if(!frame.contentWindow){close();return;}
     const channel=new MessageChannelImpl();
     try{
-      broker=createInteractiveLessonBroker({client,session,role,port:channel.port1,onClose:close,onPdf,inspection});
+      broker=createInteractiveLessonBroker({client,session,role,port:channel.port1,onClose:close,onPdf,inspection,teacherRoster});
       // Opaque sandbox requires "*"; exact frame window and one transferred
       // capability are the boundary. Never transfer an access token.
       frame.contentWindow.postMessage({type:'tas:interactive-channel',protocolVersion:1},'*',[channel.port2]);

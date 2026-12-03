@@ -112,5 +112,5 @@ export function twoSeatLessonRouting(channel){
  return Object.freeze({teacher,personal,limit,slot,member:teacher?'teacher':slot===2?'student-B':'student-A',
   ownStream:teacher?'shared':'personal',navigationStream:personal?'personal':'shared',
   inkStream:teacher||channel.session.mode==='shared'?'shared':'personal',
-  streams:personal?['personal']:teacher?['shared']:['shared','personal']});
+  streams:personal?['personal']:teacher?['shared',...(channel.capabilities?.streams||[]).filter(x=>/^participant:[12]$/.test(x))]:['shared','personal']});
 }
