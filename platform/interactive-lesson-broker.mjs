@@ -41,7 +41,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
     pending.clear();port.close();client.leave();onClose();
   }
   function status(state){
-    if(!['ready','pending','offline','blocked','conflict','closed'].includes(state?.state))return;
+    if(!['ready','pending','offline','blocked','conflict','closed','syncing'].includes(state?.state))return;
     post({type:'status',state:state.state,pending:Number.isSafeInteger(state.pending)?state.pending:0});
     if(state.state==='blocked'||state.state==='closed')close();
   }
@@ -110,6 +110,6 @@ export function createSandboxedInteractiveFrame({document:doc=globalThis.documen
     }catch{channel.port2.close();close();}
   }
   frame.addEventListener('load',load);
-  frame.src=source;
+  frame.src=source+'?tas=1';
   return {frame,close,status:s=>broker?.status(s),get closed(){return disposed;}};
 }

@@ -11,11 +11,11 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
         event.data.protocolVersion!==1||event.ports?.length!==1)return;
       clearTimeout(timer);win.removeEventListener('message',receive);
       const port=event.ports[0],subscribers=new Map(),pending=new Map(),statusHandlers=new Set();
-      let initialized=false,closed=false,info;
+      let initialized=false,closed=false,info,lastStatus;const backlog=new Map();let bufferedBytes=0,bufferedCount=0;
       function close(){
         if(closed)return;closed=true;clearTimeout(timer);port.close();
         for(const entry of pending.values()){clearTimeout(entry.timer);entry.reject(new Error('TAS channel closed'));}
-        pending.clear();subscribers.clear();statusHandlers.clear();
+        pending.clear();subscribers.clear();statusHandlers.clear();backlog.clear();
       }
       timer=setTimeout(()=>{close();reject(new Error('TAS channel initialization timeout'));},timeout);
       port.onmessageerror=()=>{close();reject(new Error('Invalid TAS channel'));};
@@ -31,9 +31,10 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
             subscribe(stream,callback){
               if(closed||!info.capabilities.streams.includes(stream)||typeof callback!=='function')throw new Error('Unavailable stream');
               let set=subscribers.get(stream);if(!set)subscribers.set(stream,set=new Set());set.add(callback);
+              const buffered=backlog.get(stream);if(buffered){backlog.delete(stream);for(const entry of buffered){bufferedBytes-=entry.bytes;bufferedCount--;callback(entry.event);}}
               return ()=>set.delete(callback);
             },
-            onStatus(callback){statusHandlers.add(callback);return ()=>statusHandlers.delete(callback);},
+            onStatus(callback){statusHandlers.add(callback);if(lastStatus)callback(lastStatus);return ()=>statusHandlers.delete(callback);},
             send(stream,kind,target,value){
               if(closed||!knownKinds.has(kind)||!Object.hasOwn(info.capabilities.writable,stream)||
                 !info.capabilities.writable[stream].includes(kind)||pending.size>=32)return Promise.reject(new Error('Unavailable operation'));
@@ -50,9 +51,11 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
           });return;
         }
         if(data?.type==='event'&&info.capabilities.streams.includes(data.stream)){
-          for(const callback of subscribers.get(data.stream)||[])callback(data.event);
+          const set=subscribers.get(data.stream);
+          if(set?.size){for(const callback of set)callback(data.event);}
+          else {const bytes=new TextEncoder().encode(JSON.stringify(data.event)).length;if(++bufferedCount>8192||(bufferedBytes+=bytes)>32*1024*1024){close();return;}let list=backlog.get(data.stream);if(!list)backlog.set(data.stream,list=[]);list.push({event:data.event,bytes});}
         }else if(data?.type==='status'){
-          for(const callback of statusHandlers)callback(data);
+          lastStatus=data;for(const callback of statusHandlers)callback(data);
           if(data.state==='blocked'||data.state==='closed')close();
         }else if(data?.type==='result'){
           const entry=pending.get(data.id);if(!entry)return;

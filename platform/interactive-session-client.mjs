@@ -152,7 +152,7 @@ export function createInteractiveSessionClient({origin,sessionId,getAccessToken,
           }
         }
       }
-      retry=500;status(queue.length?'pending':'ready');
+      retry=500;status(queue.length?'pending':caught.size!==subscribers.size?'syncing':'ready');
     }catch(e){
       if(closed)return;
       if(['ACCESS_DENIED','IDENTITY_CHANGED','INVALID_JOIN','INVALID_REPLAY','INVALID_CURSOR','SUBSCRIBER_FAILED'].includes(e.code))fail(e);
