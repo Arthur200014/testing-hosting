@@ -100,5 +100,14 @@ internal sealed class SignalRBoardHub(
         return ack;
     }
 
+    public async Task<SignalRLegacyBoardWriter.CheckpointAck> CheckpointLegacy(SignalRLegacyBoardWriter.CheckpointSubmission request)
+    {
+        Limit();
+        var permit = await Bound(true);
+        var ack = await writer.Checkpoint(permit, request, Context.ConnectionAborted);
+        await Bound(true);
+        return ack;
+    }
+
     public void Leave() { Limit(); Context.Items.Remove(PermitKey); }
 }

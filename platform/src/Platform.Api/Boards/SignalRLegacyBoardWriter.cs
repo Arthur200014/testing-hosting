@@ -15,6 +15,8 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
 {
     public sealed record Submission(string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
     public sealed record Ack(bool Ok, int Seq, string MessageId);
+    public sealed record CheckpointSubmission(int Base, string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
+    public sealed record CheckpointAck(bool Ok, bool Accepted, int? Base = null, string? MessageId = null, int? Head = null);
 
     private static bool ValidId(string? value) => value is { Length: >= 1 and <= 128 } &&
         Regex.IsMatch(value, @"\A[A-Za-z0-9_-]+\z", RegexOptions.CultureInvariant);
@@ -151,5 +153,117 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
         }
         await tx.CommitAsync(ct);
         return new(true, seq, request.MessageId);
+    }
+
+    internal async Task<CheckpointAck> Checkpoint(BoardPrototypeEndpoints.Permit permit, CheckpointSubmission? request, CancellationToken ct)
+    {
+        if (permit.authRole != "teacher" || permit.role != "editor") throw new HubException("ACCESS_DENIED");
+        if (request is null || request.Base is < 1 or > 10000 || !ValidId(request.MessageId) ||
+            request.Ciphertext is not { Length: >= 1 and <= 2097152 } || request.Iv is not { Length: 12 })
+            throw new HubException("INVALID_CHECKPOINT");
+        var refs = References(request.FileIds);
+        var digest = Digest(request.Ciphertext, request.Iv, refs);
+        await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
+        await c.OpenAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        int head;
+        await using (var locked = Command(c, tx, permit, """
+            SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
+            """)) head = (int?)await locked.ExecuteScalarAsync(ct) ?? throw new HubException("MISSING_HEAD");
+
+        bool repeated = false;
+        await using (var prior = Command(c, tx, permit, """
+            SELECT seq,digest FROM tas_board_rt02_test.board_receipts
+            WHERE workspace=@w AND board=@b AND kind='checkpoint' AND actor=@actor AND message_id=@id
+            """))
+        {
+            prior.Parameters.AddWithValue("actor", permit.user);
+            prior.Parameters.AddWithValue("id", request.MessageId);
+            await using var row = await prior.ExecuteReaderAsync(ct);
+            if (await row.ReadAsync(ct))
+            {
+                if (row.GetInt32(0) != request.Base || row.GetString(1) != digest)
+                    throw new HubException("CHECKPOINT_CONFLICT");
+                repeated = true;
+            }
+        }
+        if (repeated)
+        {
+            await tx.CommitAsync(ct);
+            return new(true, true, request.Base, request.MessageId);
+        }
+
+        int previous;
+        await using (var query = Command(c, tx, permit, """
+            SELECT base FROM tas_board_rt02_test.board_checkpoints WHERE workspace=@w AND board=@b
+            """)) previous = (int?)await query.ExecuteScalarAsync(ct) ?? 0;
+        if (request.Base != head || request.Base <= previous)
+        {
+            await tx.CommitAsync(ct);
+            return new(true, false, Head: head);
+        }
+        if (refs.Length != 0)
+        {
+            await using var files = Command(c, tx, permit, """
+                SELECT count(*) FROM tas_board_rt02_test.board_files WHERE workspace=@w AND board=@b AND id=ANY(@refs)
+                """);
+            files.Parameters.AddWithValue("refs", refs);
+            if ((long)(await files.ExecuteScalarAsync(ct) ?? 0L) != refs.Length)
+                throw new HubException("FILES_NOT_DURABLE");
+        }
+        // Convert every compacted frame into the same receipt format used by Node.
+        // Stream the bounded tail, storing only receipt metadata in memory.
+        var receipts = new List<(string Actor, string Id, int Seq, string Hash)>();
+        await using (var query = Command(c, tx, permit, """
+            SELECT actor,message_id,seq,ciphertext,iv,file_ids::text FROM tas_board_rt02_test.board_frames
+            WHERE workspace=@w AND board=@b AND seq<=@base ORDER BY seq
+            """))
+        {
+            query.Parameters.AddWithValue("base", request.Base);
+            await using var row = await query.ExecuteReaderAsync(ct);
+            while (await row.ReadAsync(ct))
+                receipts.Add((row.GetString(0), row.GetString(1), row.GetInt32(2),
+                    Digest(row.GetFieldValue<byte[]>(3), row.GetFieldValue<byte[]>(4),
+                        References(JsonSerializer.Deserialize<string[]>(row.GetString(5))))));
+        }
+        if (receipts.Count != head - previous ||
+            receipts.Where((entry, index) => entry.Seq != previous + index + 1).Any())
+            throw new HubException("INVALID_SEQUENCE");
+        // Single set-based insert; no per-frame network round trips.
+        await using (var compact = Command(c, tx, permit, """
+            INSERT INTO tas_board_rt02_test.board_receipts(workspace,board,kind,actor,message_id,seq,digest)
+            SELECT @w,@b,'frame',r.actor,r.id,r.seq,r.digest
+            FROM unnest(@actors::text[],@ids::text[],@seqs::integer[],@digests::text[]) AS r(actor,id,seq,digest)
+            """))
+        {
+            compact.Parameters.AddWithValue("actors", receipts.Select(x => x.Actor).ToArray());
+            compact.Parameters.AddWithValue("ids", receipts.Select(x => x.Id).ToArray());
+            compact.Parameters.AddWithValue("seqs", receipts.Select(x => x.Seq).ToArray());
+            compact.Parameters.AddWithValue("digests", receipts.Select(x => x.Hash).ToArray());
+            await compact.ExecuteNonQueryAsync(ct);
+        }
+        await using (var save = Command(c, tx, permit, """
+            INSERT INTO tas_board_rt02_test.board_checkpoints(workspace,board,base,actor,message_id,ciphertext,iv,file_ids)
+            VALUES(@w,@b,@base,@actor,@id,@ciphertext,@iv,CAST(@refs AS jsonb))
+            ON CONFLICT(workspace,board) DO UPDATE SET base=excluded.base,actor=excluded.actor,
+                message_id=excluded.message_id,ciphertext=excluded.ciphertext,iv=excluded.iv,file_ids=excluded.file_ids;
+            INSERT INTO tas_board_rt02_test.board_receipts(workspace,board,kind,actor,message_id,seq,digest)
+                VALUES(@w,@b,'checkpoint',@actor,@id,@base,@digest);
+            DELETE FROM tas_board_rt02_test.board_frames WHERE workspace=@w AND board=@b AND seq<=@base;
+            UPDATE tas_board_rt02_test.board_heads SET bytes=@size WHERE workspace=@w AND board=@b;
+            """))
+        {
+            save.Parameters.AddWithValue("base", request.Base);
+            save.Parameters.AddWithValue("actor", permit.user);
+            save.Parameters.AddWithValue("id", request.MessageId);
+            save.Parameters.AddWithValue("ciphertext", request.Ciphertext);
+            save.Parameters.AddWithValue("iv", request.Iv);
+            save.Parameters.AddWithValue("refs", JsonSerializer.Serialize(refs));
+            save.Parameters.AddWithValue("digest", digest);
+            save.Parameters.AddWithValue("size", request.Ciphertext.Length);
+            await save.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return new(true, true, request.Base, request.MessageId);
     }
 }

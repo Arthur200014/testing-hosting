@@ -5,9 +5,9 @@
 ## Текущая очередь
 
 - **Последний релиз** — единое создание класса, PR #154 (`7605e9b`); целевой Chromium/Impeccable PASS, live проверяется.
-- **Активная ветка продуктовой разработки** — `realtime/rt-01-signalr-core`, draft PR #155. RT-01 CI 47114398581: BUILD и 5/5 тестов PASS (`8d0d53b`). RT-02 CI 47115418385: BUILD PASS, 5/6 тестов PASS; FAIL fixture scope (GUID D вместо N), исправлено. Добавлен совместимый append и повтор по legacy receipt в тестовой схеме.
+- **Активная ветка продуктовой разработки** — `realtime/rt-01-signalr-core`, draft PR #155. RT-01 CI 47114398581: BUILD и 5/5 тестов PASS (`8d0d53b`). RT-02 CI 47115969847: BUILD и 6/6 PASS (`7bbdec1`), чтение, append, legacy receipts и изоляция. Добавлена атомарная компактация checkpoint с сохранением receipts, проверка обязательна.
 - **Активный приоритет P0 (решение владельца 03.12.2026)** — миграция транспорта действующей доски Socket.IO → SignalR на C#/ASP.NET Core 10. Excalidraw и данные оставить. RT-01 целевой CI PASS; RT-02 IN_PROGRESS; не считать миграцию выполненной.
-- **Ближайшая проверяемая операция** — проверить RT-02 чтение legacy checkpoint/tail/files, append, старые receipts, конфликты и изоляцию на CI; затем реализовать checkpoint/file writes и клиентский SignalR-адаптер. [Инвентаризация](../docs/architecture/rt01-signalr-inventory.md). Production и Socket.IO оставить.
+- **Ближайшая проверяемая операция** — проверить RT-02 checkpoint/compaction + регрессии; реализовать запись и валидацию файлов, клиентский адаптер, реальные браузерные сценарии. [Инвентаризация](../docs/architecture/rt01-signalr-inventory.md). Production и Socket.IO оставить.
 
 ### Очередь realtime и образовательной среды (строго по порядку)
 

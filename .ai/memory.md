@@ -17,7 +17,7 @@
 
 ## Подтверждения разработки (не production)
 
-- RT-01, draft [PR #155](https://github.com/Arthur200014/testing-hosting/pull/155), `8d0d53b`: [изолированный CI 47114398581](https://github.com/Arthur200014/testing-hosting/actions/runs/47114398581) BUILD PASS, 5/5 тестов PASS (реальные синтетические teacher/student сессии, WebSocket, durable commit/retry/replay на новом хосте, изоляция, отзыв доступа, прежние permits). Не подтверждены production, браузер, нагрузка, перезапуск БД, legacy compatibility. RT-02 IN_PROGRESS.
+- RT-01, draft [PR #155](https://github.com/Arthur200014/testing-hosting/pull/155), `8d0d53b`: [изолированный CI 47114398581](https://github.com/Arthur200014/testing-hosting/actions/runs/47114398581) BUILD PASS, 5/5 тестов PASS (реальные синтетические teacher/student сессии, WebSocket, durable commit/retry/replay на новом хосте, изоляция, отзыв доступа, прежние permits). Не подтверждены production, браузер, нагрузка, перезапуск БД, legacy compatibility. RT-02 IN_PROGRESS: [CI 47115969847](https://github.com/Arthur200014/testing-hosting/actions/runs/47115969847), `7bbdec1`, BUILD + 6/6 PASS (legacy fixture checkpoint/tail/files read, append, old receipts, conflict, isolation).
 
 ## Последние подтверждения релиза
 

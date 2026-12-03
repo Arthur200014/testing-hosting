@@ -21,7 +21,8 @@ internal static class SignalRBoardPilot
         builder.Services.AddSingleton<SignalRLegacyBoardWriter>();
         builder.Services.AddSignalR(options =>
         {
-            options.MaximumReceiveMessageSize = 400 * 1024;
+            // 2 MiB file/checkpoint plus base64 JSON overhead, bounded before deserialization.
+            options.MaximumReceiveMessageSize = 3 * 1024 * 1024;
             options.MaximumParallelInvocationsPerClient = 1;
             options.EnableDetailedErrors = false;
         });
