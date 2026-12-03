@@ -46,3 +46,18 @@ test('teacher live paired projection sees private quizzes per seat without accep
  listeners.get('participant:1')(e);assert.deepEqual(a.read().quizzes,{});
  listeners.get('participant:2')(e);assert.deepEqual(a.read().quizzes['2:2'].answers,[true]);a.dispose();
 });
+
+
+test('shared game publishes only presentation and current-seat private attempt',async()=>{
+ const publicGame={...game,attempted:[],first:[],mistakes:[],done:[],streak:0,selected:null,turn:2,nonce:1};
+ const listeners=new Map(),sent=[],channel={role:'student',session:{id:scope,materialId:'ege-task17-geometry-freehand-v2',mode:'shared',participantCount:2,participantSlot:2},
+  subscribe(stream,fn){listeners.set(stream,fn);return()=>listeners.delete(stream);},async send(...args){sent.push(args);return {revision:1};}};
+ const a=createPlanimetryTasAdapter({channel,pageCount:4,cardIds:[0,1],chapters:[]});
+ listeners.get('shared')({kind:'object',target:'planimetry:game-public',value:publicGame});
+ await a.attempt({roundId,nonce:1,cardId:0,selected:2});assert.equal(sent[0][0],'personal');
+ await assert.rejects(a.attempt({roundId,nonce:2,cardId:0,selected:2}));
+ await assert.rejects(a.publicGame(publicGame));a.dispose();
+ const teacher=createPlanimetryTasAdapter({channel:{...channel,role:'teacher',session:{...channel.session,participantSlot:0}},pageCount:4,cardIds:[0,1],chapters:[]});
+ await teacher.publicGame(publicGame);assert.equal(sent.at(-1)[0],'shared');
+ await assert.rejects(teacher.publicGame({...publicGame,selected:2}));teacher.dispose();
+});

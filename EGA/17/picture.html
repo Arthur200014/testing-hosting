@@ -252,7 +252,7 @@ import {tasUuid} from '../../shared/interactive/v1/tas-ink-adapter.mjs';
 const tasRequested=new URLSearchParams(location.search).get('tas')==='1';
 if(tasRequested)document.body.inert=true;
 (function(){
-let tasAdapter=null,tasChannel=null,tasReady=false,tasRestoring=false,tasGameQueued=false,tasGameLast='',tasFailed=false;
+let tasAdapter=null,tasChannel=null,tasReady=false,tasRestoring=false,tasGameQueued=false,tasGameLast='',tasFailed=false,tasTurn=1,tasNonce=0,tasPublicLast='',tasPublicPending='',tasProjectionLast='';
 const tasQuizzes=new Map();
 function tasFailure(){tasFailed=true;const n=document.querySelector('[data-tas-status]');if(n)n.textContent='TAS · Есть неподтверждённые изменения';}
 function tasSend(p){p.catch(tasFailure);}
@@ -764,11 +764,45 @@ function gameSnapshot(){
  return {roundId:soloKitchenId,chapter:select.value,mode,pool:pool.map(c=>c.id),done:[...done],attempted:[...attempted],first:[...first],mistakes:[...mistakes],
   cardId:current?.id??null,order:current?options.map(o=>base.indexOf(o)):[],selected:chosen<0?null:chosen,shelf,streak,started,open:kitchenOpen()};
 }
+const publicGameKey=g=>JSON.stringify([g.roundId,g.nonce,g.turn,g.chapter,g.mode,g.pool,g.done,g.cardId,g.order,g.shelf,g.started,g.open]);
 function saveTasGame(){
- if(!tasReady||tasRestoring||tasGameQueued||!started)return;tasGameQueued=true;
- queueMicrotask(()=>{tasGameQueued=false;if(!tasReady||tasRestoring)return;const value=gameSnapshot(),json=JSON.stringify(value);
-  if(json===tasGameLast)return;tasGameLast=json;tasSend(tasAdapter.game(value));
+ if(!tasReady||tasRestoring||tasGameQueued||!started||!tasAdapter.personal&&!tasAdapter.teacher)return;tasGameQueued=true;
+ queueMicrotask(()=>{
+  tasGameQueued=false;if(!tasReady||tasRestoring)return;
+  const value=gameSnapshot();
+  if(tasAdapter.personal){
+   const json=JSON.stringify(value);if(json===tasGameLast)return;tasGameLast=json;tasSend(tasAdapter.game(value));return;
+  }
+  const publicValue={...value,selected:null,attempted:[],first:[],mistakes:[],streak:0,turn:tasTurn,nonce:Math.max(1,tasNonce)};
+  const json=publicGameKey(publicValue);if(json===tasPublicLast)return;
+  tasPublicLast=tasPublicPending=json;
+  tasAdapter.publicGame(publicValue).catch(tasFailure);
  });
+}
+function configureTasRound(){
+ if(!tasAdapter||tasAdapter.personal)return;
+ const teacher=tasAdapter.teacher,ownTurn=tasTurn===tasAdapter.slot;
+ for(const b of el('k-options').querySelectorAll('button'))b.disabled=teacher||!ownTurn||answered||!!tasChannel?.capabilities.readOnly;
+ el('k-continue').disabled=!teacher||!answered||busy;
+ el('fq-close').disabled=!teacher;el('k-source').disabled=!teacher||!current;
+ for(const id of ['k-prev','k-next-shelf','k-reset','k-errors'])if(!teacher)el(id).disabled=true;
+ select.disabled=!teacher;
+ if(!teacher)for(const b of el('k-shelf').querySelectorAll('button'))b.disabled=true;
+ if(!answered&&current)el('k-chef-speech').textContent='Ход: ученик '+(tasTurn===2?'Б':'А');
+}
+function applyTasRound(state){
+ if(!tasAdapter||tasAdapter.personal||!state.publicGame)return;
+ const g=state.publicGame,publicJson=publicGameKey(g);
+ if(tasAdapter.teacher&&tasPublicPending&&tasPublicPending!==publicJson)return;
+ if(tasPublicPending===publicJson)tasPublicPending='';
+ const seat=tasAdapter.teacher?g.turn:tasAdapter.slot,attempt=state.attempts[seat+':'+g.roundId+':'+g.nonce];
+ const selected=attempt&&attempt.cardId===g.cardId&&seat===g.turn?attempt.selected:null;
+ const signature=JSON.stringify([g,selected]);if(signature===tasProjectionLast)return;
+ tasProjectionLast=signature;tasPublicLast=publicJson;tasTurn=g.turn;tasNonce=g.nonce;
+ const snapshot={...g,selected};
+ if(tasAdapter.teacher&&selected!==null&&g.cardId!==null&&g.order[selected]===0&&!snapshot.done.includes(g.cardId))
+  snapshot.done=[...snapshot.done,g.cardId];
+ restoreTasGame(snapshot);configureTasRound();
 }
 function restoreTasGame(g){
  if(!g)return;soloKitchenId=g.roundId;select.value=g.chapter;mode=g.mode;pool=g.pool.map(jCard).filter(Boolean);
@@ -800,6 +834,7 @@ async function startTas(){
       if(state.game&&JSON.stringify(state.game)!==tasGameLast)restoreTasGame(state.game);
      }
      if(lessonPage()!==state.page)window.jLocalGo(state.page-1);
+     applyTasRound(state);
      if(channel.capabilities.readOnly&&state.quizzes[state.page+':'+tasAdapter.slot])quizOpen.add(quizKey(state.page,tasAdapter.slot));
      jBoard();
     }
@@ -809,9 +844,8 @@ async function startTas(){
   for(const id of ['shared-launch','k-joint']){
    const b=el(id);b.hidden=true;b.style.display='none';b.onclick=null;
   }
-  el('formula-launch').hidden=!tasAdapter.personal;
-  if(!tasAdapter.personal)el('formula-launch').style.display='none';
-  if(!tasAdapter.personal){const personalOpen=open;open=function(){if(tasAdapter.personal)return personalOpen();};}
+  el('formula-launch').hidden=!tasAdapter.personal&&!tasAdapter.teacher;
+  if(!tasAdapter.personal&&!tasAdapter.teacher)el('formula-launch').style.display='none';
   const localGo=window.jLocalGo;window.jLocalGo=function(n){
    if(!tasRestoring&&!tasAdapter.personal&&!tasAdapter.teacher)return;
    localGo(n);
@@ -819,13 +853,29 @@ async function startTas(){
    if(!tasAdapter.personal&&!tasAdapter.teacher)for(const control of document.querySelectorAll('#prev,#next,#page,#worksheet-picker,[data-go]'))control.disabled=true;
   };
   const wrap=fn=>function(...args){const result=fn.apply(this,args);if(result?.then)result.then(saveTasGame,tasFailure);else saveTasGame();return result;};
+  if(!tasAdapter.personal){
+   const isTeacher=tasAdapter.teacher,openOriginal=open,closeOriginal=close,chooseOriginal=choose,nextOriginal=next,startOriginal=start,cardOriginal=openCard,shelfOriginal=renderShelf;
+   open=function(...args){if(!isTeacher&&!tasRestoring)return;const result=openOriginal.apply(this,args);configureTasRound();return result;};
+   close=function(...args){if(!isTeacher&&!tasRestoring)return;return closeOriginal.apply(this,args);};
+   start=function(...args){if(!isTeacher&&!tasRestoring)return;if(!tasRestoring){tasTurn=1;tasNonce=0;}return startOriginal.apply(this,args);};
+   openCard=function(...args){if(!isTeacher&&!tasRestoring)return;if(!tasRestoring)tasNonce++;return cardOriginal.apply(this,args);};
+   next=function(...args){if(!isTeacher||!answered||busy)return;if(correct)tasTurn=tasTurn%tasAdapter.limit+1;const result=nextOriginal.apply(this,args);configureTasRound();return result;};
+   choose=function(i){
+    if(isTeacher||tasRestoring||tasChannel.capabilities.readOnly||tasTurn!==tasAdapter.slot||answered||busy||!current)return;
+    const g=tasAdapter.read().publicGame;if(!g?.open||g.cardId!==current.id||g.nonce!==tasNonce)return;
+    chooseOriginal.call(this,i);
+    if(answered)tasSend(tasAdapter.attempt({roundId:g.roundId,nonce:g.nonce,cardId:g.cardId,selected:i}));
+    configureTasRound();
+   };
+   renderShelf=function(...args){const result=shelfOriginal.apply(this,args);configureTasRound();return result;};
+  }
   open=wrap(open);close=wrap(close);choose=wrap(choose);next=wrap(next);start=wrap(start);openCard=wrap(openCard);renderShelf=wrap(renderShelf);
   channel.onStatus(s=>{
    indicator.textContent=s.state==='ready'&&channel.capabilities.readOnly?'TAS · Только просмотр':tasFailed?'TAS · Есть неподтверждённые изменения':({ready:'TAS · Сохранено',pending:'TAS · Сохранение…',syncing:'TAS · Восстановление…',offline:'TAS · Нет связи',blocked:'TAS · Доступ закрыт',conflict:'TAS · Изменение не сохранено',closed:'TAS · Урок закрыт'})[s.state]||'TAS';
    if(s.state==='ready'&&!tasReady){
     tasRestoring=true;
     const saved=tasAdapter.read();for(const [k,v] of Object.entries(saved.quizzes))tasQuizzes.set(k,v);
-    Object.assign(personalReveals(),saved.reveals);window.jLocalGo(saved.page-1);restoreTasGame(saved.game);
+    Object.assign(personalReveals(),saved.reveals);window.jLocalGo(saved.page-1);restoreTasGame(saved.game);applyTasRound(saved);
     if(channel.capabilities.readOnly&&saved.quizzes[saved.page+':'+tasAdapter.slot])quizOpen.add(quizKey(saved.page,tasAdapter.slot));
     tasRestoring=false;tasReady=true;document.body.inert=!!channel.capabilities.readOnly;jBoard();
    }

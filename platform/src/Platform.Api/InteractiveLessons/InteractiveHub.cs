@@ -122,8 +122,15 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
              request.Target == "stereo:method" ||
              request.Target.StartsWith("planimetry:quiz:", StringComparison.Ordinal) ||
              request.Target.StartsWith("planimetry:selfcheck:", StringComparison.Ordinal) ||
-             request.Target == "planimetry:game"))
+             request.Target == "planimetry:game" || request.Target == "planimetry:game-public" ||
+             request.Target.StartsWith("planimetry:attempt:", StringComparison.Ordinal)))
             throw new HubException("ACCESS_DENIED");
+        if(stream=="shared" && request.Target=="planimetry:game-public" &&
+            (b.Role!="teacher" || request.Kind!="object" ||
+             !request.Value.TryGetProperty("selected",out var selected) || selected.ValueKind!=System.Text.Json.JsonValueKind.Null ||
+             new[]{"attempted","first","mistakes"}.Any(k=>!request.Value.TryGetProperty(k,out var a) ||
+                a.ValueKind!=System.Text.Json.JsonValueKind.Array || a.GetArrayLength()!=0)))
+            throw new HubException("INVALID_EVENT");
         var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted);
         await Check(b);
         return ack;
