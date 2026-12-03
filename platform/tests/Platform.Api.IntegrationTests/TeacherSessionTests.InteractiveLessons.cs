@@ -1,0 +1,126 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.StudentSessions;
+using TestingHosting.Platform.Students;
+
+namespace TestingHosting.Platform.IntegrationTests;
+
+public sealed partial class TeacherSessionTests
+{
+    [Fact]
+    public async Task InteractiveLessonsOffByDefault()
+    {
+        using var c=factory.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound,(await c.GetAsync("/api/v1/teacher/interactive-lessons/catalog")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await c.PostAsync("/hubs/interactives/negotiate?negotiateVersion=1",null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes()
+    {
+        await ResetAsync(factory);
+        var north=await SeedAsync(factory,"interactive-north","interactive-north@example.invalid","owner");
+        await SeedAsync(factory,"interactive-south","interactive-south@example.invalid","owner");
+        var first=await SeedStudentAsync(factory,north.WorkspaceId,"Interactive first",true);
+        var second=await SeedStudentAsync(factory,north.WorkspaceId,"Interactive second",true);
+        var outsider=await SeedStudentAsync(factory,north.WorkspaceId,"Interactive outsider",true);
+        var group=Guid.NewGuid();
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var hasher=scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
+            Assert.True(hasher.TryNormalizeWorkspace("interactive-north",out var slug));
+            db.TeacherGroupClasses.Add(new TeacherGroupClass{Id=group,WorkspaceId=north.WorkspaceId,RequestId=Guid.NewGuid(),Title="Synthetic pair"});
+            foreach(var (id,code) in new[]{(first,"INTERACTIVE-FIRST-2026"),(second,"INTERACTIVE-SECOND-2026"),(outsider,"INTERACTIVE-OUTSIDER-2026")})
+            {
+                var member=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==id);
+                Assert.True(hasher.TryNormalizeCode(code,out var normalized));member.CodeHash=hasher.Hash(slug,normalized);
+                if(id!=outsider)db.TeacherGroupEnrollments.Add(new TeacherGroupEnrollment{Id=Guid.NewGuid(),WorkspaceId=north.WorkspaceId,GroupClassId=group,MembershipId=id,StudentId=member.StudentId});
+            }
+            await db.SaveChangesAsync();
+        }
+        using var host=factory.WithWebHostBuilder(builder=>builder.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{["InteractiveLessons:Enabled"]="true"})));
+        using var client=host.CreateClient();
+        var teacher=(await (await LoginAsync(client,"interactive-north","interactive-north@example.invalid",Password)).Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+        var foreign=(await (await LoginAsync(client,"interactive-south","interactive-south@example.invalid",Password)).Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+        async Task<string> Student(string code)=>(await (await client.PostAsJsonAsync("/api/v1/student-sessions",new{workspace="interactive-north",code})).Content.ReadFromJsonAsync<StudentSessionResponse>())!.AccessToken;
+        var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        const string api="/api/v1/teacher/interactive-lessons";
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(2,catalog!.Length);
+        async Task<Guid> Create(string mode)
+        {
+            var id=Guid.NewGuid();
+            var request=new{requestId=id,materialId="ege-task17-geometry-freehand-v2",materialVersion=1,mode,classKind="group",classId=group};
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",request)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",request)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(api+"/sessions",new{request.requestId,request.materialId,request.materialVersion,mode="personal",request.classKind,request.classId})).StatusCode);
+            return id;
+        }
+        var shared=await Create("shared");var led=await Create("teacher-led");
+        // Third mode has a distinct durable session, not a shared room with hidden controls.
+        var personal=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=personal,materialId="ege-task14-stereo-mini-v1",materialVersion=1,mode="personal",classKind="group",classId=group})).StatusCode);
+
+        using var t=await InteractiveConnect(host);using var p1=await InteractiveConnect(host);using var p2=await InteractiveConnect(host);using var denied=await InteractiveConnect(host);
+        async Task Join(WebSocket s,string token,Guid id)=>Assert.Equal(1,(await RtCall(s,"Join",token,id)).GetProperty("result").GetProperty("protocolVersion").GetInt32());
+        async Task Error(WebSocket s,string method,params object[] args)=>Assert.True((await RtCall(s,method,args)).TryGetProperty("error",out _));
+        await Join(t,teacher,shared);await Join(p1,a,shared);await Join(p2,b,shared);
+        await Error(denied,"Join",foreign,shared);await Error(denied,"Join",non,shared);await Error(denied,"Join","invalid",shared);
+        var op=Guid.NewGuid();
+        var page=new{protocolVersion=1,operationId=op,baseRevision=0,stream="shared",kind="page",target="page",value="page-1"};
+        Assert.Equal(1,(await RtCall(t,"Submit",page)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(1,(await RtCall(t,"Submit",page)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(t,"Submit",new{page.protocolVersion,page.operationId,page.baseRevision,page.stream,page.kind,page.target,value="page-2"});
+        await Error(p1,"Submit",page);
+        var answer=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="personal",kind="answer",target="question-1",value="private answer"};
+        Assert.Equal(1,(await RtCall(p1,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(p1,"Submit",new{answer.protocolVersion,answer.operationId,answer.baseRevision,stream="shared",answer.kind,answer.target,answer.value});
+        await Error(p2,"Replay","student/"+first.ToString("N"),0);
+        Assert.Empty((await RtCall(p2,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+        var inspected=(await RtCall(t,"Replay","student/"+first.ToString("N"),0)).GetProperty("result");
+        Assert.Equal("private answer",inspected.GetProperty("events")[0].GetProperty("value").GetString());
+        var hint=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="teacher",kind="hint",target="question-1",value="teacher note"};
+        Assert.Equal(1,(await RtCall(t,"Submit",hint)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(p1,"Replay","teacher",0);
+        var obj=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="shared",kind="object",target="point-a",value=new{x=2,y=3}};
+        Assert.Equal(2,(await RtCall(p1,"Submit",obj)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(p2,"Submit",obj);
+        using var fresh=await InteractiveConnect(host);await Join(fresh,b,shared);
+        var replay=(await RtCall(fresh,"Replay","shared",0)).GetProperty("result");
+        Assert.Equal(2,replay.GetProperty("head").GetInt32());Assert.Equal(2,replay.GetProperty("events").GetArrayLength());
+        await Join(p1,a,led);await Error(p1,"Submit",obj);
+        await Join(p1,a,personal);await Error(p1,"Submit",obj);
+        Assert.Equal(1,(await RtCall(p1,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Join(t,teacher,personal);
+        Assert.Equal(0,(await RtCall(t,"Replay","shared",0)).GetProperty("result").GetProperty("head").GetInt32());
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            (await db.TeacherGroupEnrollments.SingleAsync(x=>x.MembershipId==first&&x.GroupClassId==group)).IsApproved=false;
+            await db.SaveChangesAsync();
+        }
+        await Error(p1,"Replay","personal",0);
+    }
+
+    private static async Task<WebSocket> InteractiveConnect(WebApplicationFactory<Program> host)
+    {
+        using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var client=host.Server.CreateWebSocketClient();
+        client.ConfigureRequest=request=>request.Headers.Add("Origin","https://tests.invalid");
+        var socket=await client.ConnectAsync(new Uri("ws://localhost/hubs/interactives"),ct.Token);
+        await RtSend(socket,new{protocol="json",version=1},ct.Token);
+        Assert.False((await RtRead(socket,ct.Token)).TryGetProperty("error",out _));
+        return socket;
+    }
+}

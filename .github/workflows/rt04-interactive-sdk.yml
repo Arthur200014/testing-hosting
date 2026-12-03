@@ -1,0 +1,28 @@
+name: RT-04 interactive SDK
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/InteractiveLessons/**'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*InteractiveSessions.cs'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.InteractiveLessons.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.BoardPrototype.cs'
+      - 'shared/interactive/v1/*signalr*'
+      - '.github/workflows/rt04-interactive-sdk.yml'
+permissions:
+  contents: read
+jobs:
+  durable-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Real isolated PostgreSQL and SignalR authorization, private streams, retry, modes and board regression
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~InteractiveLessons|FullyQualifiedName~HostedBoardsAllowNewTeachersAndKeepOwnersIsolated'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v

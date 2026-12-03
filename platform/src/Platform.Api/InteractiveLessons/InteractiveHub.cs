@@ -1,0 +1,96 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.IdentityModel.Tokens;
+using TestingHosting.Platform.Boards;
+using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.Persistence;
+using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
+
+namespace TestingHosting.Platform.InteractiveLessons;
+
+// No broadcast of private payloads. Bounded replay is pulled only after fresh
+// authorization, also after reconnect/revocation. Bearer stays in the trusted
+// cabinet, never in URL/query, HTML modules or logs.
+internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuthorizationService authorization,
+    TimeProvider clock, InteractiveJournal journal) : Hub
+{
+    private const string BindingKey="interactive-binding";
+    private const string BudgetKey="interactive-budget";
+    private sealed record Binding(ClaimsPrincipal Principal, Guid Workspace, Guid Member, string Role, Guid SessionId, DateTime Expiry);
+    private sealed class Budget { public long Window; public int Count; }
+    public sealed record Joined(int ProtocolVersion, Session Session, string Role);
+
+    private void Limit()
+    {
+        var now=clock.GetUtcNow().ToUnixTimeSeconds();
+        if (!Context.Items.TryGetValue(BudgetKey,out var item) || item is not Budget budget)
+            Context.Items[BudgetKey]=budget=new Budget{Window=now};
+        if (budget.Window!=now) {budget.Window=now;budget.Count=0;}
+        if (++budget.Count>30) throw new HubException("RATE_LIMIT");
+    }
+
+    private Binding Read(string? token,Guid sessionId)
+    {
+        if (string.IsNullOrEmpty(token) || token.Length>4096 || sessionId==Guid.Empty) throw new HubException("ACCESS_DENIED");
+        try
+        {
+            var handler=new JwtSecurityTokenHandler{MapInboundClaims=false};
+            var p=handler.ValidateToken(token,new TokenValidationParameters{
+                ValidateIssuer=true,ValidIssuer=jwt.Issuer,ValidateAudience=true,ValidAudience=jwt.Audience,
+                ValidateIssuerSigningKey=true,IssuerSigningKey=new SymmetricSecurityKey(Convert.FromBase64String(jwt.SigningKey)),
+                RequireExpirationTime=true,ValidateLifetime=true,ClockSkew=TimeSpan.Zero,ValidAlgorithms=[SecurityAlgorithms.HmacSha256]
+            },out var validated);
+            var role=p.FindFirstValue("role");
+            var workspace=InteractiveEndpoints.Workspace(p);
+            if (role is not ("teacher" or "student") || workspace==Guid.Empty ||
+                !Guid.TryParse(p.FindFirstValue("membership_id"),out var member) || member==Guid.Empty)
+                throw new HubException("ACCESS_DENIED");
+            return new(p,workspace,member,role,sessionId,validated.ValidTo);
+        }
+        catch (Exception e) when (e is SecurityTokenException or ArgumentException)
+        { throw new HubException("ACCESS_DENIED"); }
+    }
+
+    private async Task<Session> Check(Binding b)
+    {
+        if (b.Expiry<=clock.GetUtcNow().UtcDateTime ||
+            !(await authorization.AuthorizeAsync(b.Principal,null,b.Role)).Succeeded)
+            throw new HubException("ACCESS_DENIED");
+        var session=await journal.Get(b.Workspace,b.SessionId,Context.ConnectionAborted);
+        if (session is null || !await ClassBoardAccess.CanAccessAsync(b.Principal,b.Role,session.ClassKind,session.ClassId,db,Context.ConnectionAborted))
+            throw new HubException("ACCESS_DENIED");
+        return session;
+    }
+
+    private Binding Bound() => Context.Items.TryGetValue(BindingKey,out var item) && item is Binding b
+        ? b : throw new HubException("ACCESS_DENIED");
+
+    public async Task<Joined> Join(string accessToken,Guid sessionId)
+    {
+        Limit(); Context.Items.Remove(BindingKey);
+        var b=Read(accessToken,sessionId);
+        var session=await Check(b);
+        Context.Items[BindingKey]=b;
+        return new(Version,session,b.Role);
+    }
+    public async Task<Ack> Submit(Submission request)
+    {
+        Limit();var b=Bound();var session=await Check(b);
+        Validate(request);
+        var stream=ResolveStream(b.Role,b.Member,session.Mode,request.Stream,true,request.Kind);
+        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted);
+        await Check(b);
+        return ack;
+    }
+    public async Task<Page> Replay(string stream,int after)
+    {
+        Limit();var b=Bound();var session=await Check(b);
+        var resolved=ResolveStream(b.Role,b.Member,session.Mode,stream,false);
+        var page=await journal.Replay(b.Workspace,b.SessionId,resolved,after,Context.ConnectionAborted);
+        await Check(b);
+        return page;
+    }
+    public void Leave() { Limit();Context.Items.Remove(BindingKey); }
+}
