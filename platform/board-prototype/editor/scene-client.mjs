@@ -65,7 +65,15 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   const role = permit.role ?? 'editor';
   let currentPermit=permit,retryAt=0,backoff=500,terminal;
   const renewAt=p=>p.expiresAt ? p.expiresAt*1000-Math.min(15000,Math.max(1000,(p.expiresAt*1000-Date.now())/3)) : Infinity;
-  let renewalAt=renewAt(permit),hasConnected=false;
+  let renewalAt=renewAt(permit),hasConnected=false,invalidated=false;
+  // A definitive permission denial is not an ordinary network interruption.
+  // Leave the last confirmed projection visible, never an unauthorized local edit.
+  function invalidate(){
+    if(invalidated)return;
+    invalidated=true;onRoleInvalidated();
+    const canonical=structuredClone(durableElements);remember(canonical);
+    api.updateScene({elements:canonical,appState:{newElement:null,editingTextElement:null,resizingElement:null,draggingElement:null,selectedElementIds:{}},captureUpdate:CaptureUpdateAction.NEVER});
+  }
   async function ensureConnection(){
     if(stopped)throw new Error('Доска закрыта');
     if(terminal)throw terminal;
@@ -80,8 +88,8 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
           terminal=new Error('Изменились область или ключ доски — требуется повторный вход');throw terminal;
         }
         if ((next.role ?? 'editor') !== role) {
-          onRoleInvalidated();
           terminal=new Error('Права на доску изменились. Откройте её заново.');
+          invalidate();
           throw terminal;
         }
         currentPermit=next;renewalAt=renewAt(next);
@@ -90,7 +98,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
       if(stopped){network.disconnect();throw new Error('Доска закрыта');}
       hasConnected=true;backoff=500;retryAt=0;
     }catch(e){
-      if(e.denied){terminal=e;onRoleInvalidated();}
+      if(e.denied){terminal=e;invalidate();}
       network.disconnect();retryAt=Date.now()+backoff;backoff=Math.min(10000,backoff*2);throw e;
     }
   }
@@ -245,7 +253,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
         }
       }
       if(network.connected&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!unsupported&&!checkpointTask)status('Сохранено');
-    }catch(e){failed=true;if(e.denied){terminal=e;onRoleInvalidated();network.disconnect();}if(terminal){checkpointTask?.reject(terminal);checkpointTask=undefined;}status('Не сохранено: '+e.message);}
+    }catch(e){failed=true;if(e.denied){terminal=e;invalidate();network.disconnect();}if(terminal){checkpointTask?.reject(terminal);checkpointTask=undefined;}status('Не сохранено: '+e.message);}
     finally{if(!stopped&&!terminal)setTimeout(loop,!failed&&(dirty.size||pendingAttachments.size||inflight||checkpointTask)?0:150);}
   }
   loop();return {changed,addFile,downloadFile,checkpoint(){
