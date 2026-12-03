@@ -462,6 +462,7 @@
     import { renderLessonTopics, lessonBelongsToClass, lessonTopicChange } from './lesson-topics-ui.mjs';
     import { renderLessonMaterials } from './lesson-materials-ui.mjs';
     import { boardApiPath, createLessonBoard } from './lesson-board-ui.mjs';
+    import { createInteractiveLibrary, classChoices } from './interactive-library.mjs';
     import { newFinanceState, renderFinance, shiftFinanceDate } from './teacher-finance.mjs';
     import { renderResultJournal } from './teacher-result-journal.mjs';
     import { classBoardEntries, renderBoardCards } from './board-catalog-ui.mjs';
@@ -472,6 +473,7 @@
       const browserSession = createBrowserSession(API, 'teacher');
       const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: calendarDay().slice(0,7), classStatsType: 'all', classStatsSort:'attention',classStatsMobile:'summary',classStatsAttention:false,classStatsPage:1,classStatsMemberPage:1,classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', periodPreview: null };
       const lessonBoard = createLessonBoard(API, () => state.token);
+      const interactiveLibrary=createInteractiveLibrary({origin:API,role:'teacher',getToken:()=>state.token,fresh:()=>browserSession.fresh(),getClasses:()=>classChoices(state.data)});
       const boardFilters = { search:'', classId:'' };
       const collectionPages={};
       const resetCollections=(...keys)=>keys.forEach(key=>delete collectionPages[key]);
@@ -526,7 +528,7 @@
         uiMotion.cancelAll();
         setTasBusy($('teacherMain'),false);
         $('notice').hidden=true; delete $('notice').dataset.tasQuiet;
-        lessonBoard.close();
+        lessonBoard.close();interactiveLibrary.reset();
         $('classAnnouncementsDialog').close();
         $('classRepresentativesDialog').close();
         resetCollections(...Object.keys(collectionPages));Object.assign(boardFilters, { search:'', classId:'' });Object.assign(workspaceFilters,{classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30});
@@ -2389,7 +2391,7 @@
         if(state.library.folderId && state.library.folderId!=='unfiled' && !(state.data.libraryFolders || []).some(f=>f.id===state.library.folderId)) {
           state.library.folderId='';rememberLibraryFolder();
         }
-        return renderLibrary(state.data,state.library,safe,state.fileUpload,collectionPages);
+        return renderLibrary(state.data,state.library,safe,state.fileUpload,collectionPages,interactiveLibrary.enabled);
       }
       function render() {
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
@@ -2445,6 +2447,7 @@
           }
         }
         $('content').innerHTML = ({ home:()=>renderTeacherHome(state.data,studentName), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        if(state.view==='library'&&state.library.section==='interactives')interactiveLibrary.mount(document.querySelector('[data-interactive-library]'));
 
         if(keepCreate){const next=document.querySelector('.unified-class-create');if(next?.querySelector('form')?.id===activeCreate.querySelector('form')?.id){next.replaceWith(activeCreate);createFocus?.focus({preventScroll:true});}}
         for(const draft of drafts) {

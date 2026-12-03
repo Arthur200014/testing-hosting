@@ -1,0 +1,396 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.SignalR;
+using Npgsql;
+using NpgsqlTypes;
+using TestingHosting.Platform.Configuration;
+using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
+
+namespace TestingHosting.Platform.InteractiveLessons;
+
+// All durable state lives in additive PostgreSQL tables, never in the hub process.
+internal sealed class InteractiveJournal(IConfiguration config)
+{
+    private async Task<NpgsqlConnection> Open(CancellationToken ct)
+    {
+        var connection = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
+        try { await connection.OpenAsync(ct); return connection; }
+        catch { await connection.DisposeAsync(); throw; }
+    }
+
+    internal async Task<Session?> Get(Guid workspace, Guid id, CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        await using var q = new NpgsqlCommand("""
+            SELECT id, material_id, material_version, mode, individual_class_id, group_class_id
+            FROM platform."InteractiveSessions" WHERE workspace_id=@w AND id=@s
+            """, c);
+        q.Parameters.AddWithValue("w", workspace);
+        q.Parameters.AddWithValue("s", id);
+        await using var reader = await q.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        return new(reader.GetGuid(0),reader.GetString(1),reader.GetInt32(2),reader.GetString(3),
+            reader.IsDBNull(4) ? "group" : "individual", reader.GetGuid(reader.IsDBNull(4) ? 5 : 4));
+    }
+
+    private static void SessionScope(NpgsqlCommand q, Guid workspace, Guid session)
+    {
+        q.Parameters.AddWithValue("w",workspace);q.Parameters.AddWithValue("s",session);
+    }
+    internal async Task<bool> IsParticipant(Guid workspace, Guid session, Guid member, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        await using var q=new NpgsqlCommand("""
+            SELECT EXISTS(SELECT 1 FROM platform."InteractiveParticipants" WHERE workspace_id=@w AND session_id=@s AND membership_id=@member)
+            """,c);
+        SessionScope(q,workspace,session);q.Parameters.AddWithValue("member",member);
+        return (bool)(await q.ExecuteScalarAsync(ct))!;
+    }
+
+    // Membership IDs stay in the trusted server/cabinet; only ordinal and
+    // participant count are sent to the isolated material.
+    internal async Task<Guid[]> ParticipantRoster(Guid workspace, Guid session, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        await using var q=new NpgsqlCommand("""
+            SELECT membership_id FROM platform."InteractiveParticipants"
+            WHERE workspace_id=@w AND session_id=@s ORDER BY membership_id
+            """,c);
+        SessionScope(q,workspace,session);
+        var members=new List<Guid>();
+        await using var reader=await q.ExecuteReaderAsync(ct);
+        while(await reader.ReadAsync(ct)) members.Add(reader.GetGuid(0));
+        return members.ToArray();
+    }
+
+    internal async Task<Session> Create(Guid workspace, CreateRequest request, Guid[] members, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        await using var tx=await c.BeginTransactionAsync(ct);
+        int inserted;
+        await using (var q = new NpgsqlCommand("""
+            INSERT INTO platform."InteractiveSessions"
+                (workspace_id,id,material_id,material_version,mode,individual_class_id,group_class_id)
+            VALUES(@w,@s,@material,@version,@mode,@individual,@group)
+            ON CONFLICT (workspace_id,id) DO NOTHING
+            """, c,tx))
+        {
+            SessionScope(q,workspace,request.RequestId);
+            q.Parameters.AddWithValue("material", request.MaterialId);
+            q.Parameters.AddWithValue("version", request.MaterialVersion);
+            q.Parameters.AddWithValue("mode", request.Mode);
+            q.Parameters.AddWithValue("individual", NpgsqlDbType.Uuid, request.ClassKind == "individual" ? (object)request.ClassId : DBNull.Value);
+            q.Parameters.AddWithValue("group", NpgsqlDbType.Uuid, request.ClassKind == "group" ? (object)request.ClassId : DBNull.Value);
+            inserted=await q.ExecuteNonQueryAsync(ct);
+        }
+        var expected=new Session(request.RequestId,request.MaterialId,request.MaterialVersion,request.Mode,request.ClassKind,request.ClassId);
+        if(inserted==1)
+        {
+            await using var q=new NpgsqlCommand("""
+                INSERT INTO platform."InteractiveParticipants" (workspace_id,session_id,membership_id,student_id)
+                SELECT @w,@s,m."Id",m."StudentId" FROM platform."WorkspaceStudentMemberships" m
+                WHERE m."WorkspaceId"=@w AND m."Id"=ANY(@members::uuid[])
+                """,c,tx);
+            SessionScope(q,workspace,request.RequestId);q.Parameters.AddWithValue("members",members);
+            if(await q.ExecuteNonQueryAsync(ct)!=members.Length)throw new HubException("OPERATION_CONFLICT");
+        }
+        else
+        {
+            await using(var q=new NpgsqlCommand("""
+                SELECT id,material_id,material_version,mode,individual_class_id,group_class_id
+                FROM platform."InteractiveSessions" WHERE workspace_id=@w AND id=@s FOR UPDATE
+                """,c,tx))
+            {
+                SessionScope(q,workspace,request.RequestId);
+                await using var reader=await q.ExecuteReaderAsync(ct);
+                if(!await reader.ReadAsync(ct))throw new HubException("OPERATION_CONFLICT");
+                var existing=new Session(reader.GetGuid(0),reader.GetString(1),reader.GetInt32(2),reader.GetString(3),
+                    reader.IsDBNull(4)?"group":"individual",reader.GetGuid(reader.IsDBNull(4)?5:4));
+                if(existing!=expected)throw new HubException("OPERATION_CONFLICT");
+            }
+            await using(var q=new NpgsqlCommand("""
+                SELECT membership_id FROM platform."InteractiveParticipants" WHERE workspace_id=@w AND session_id=@s
+                """,c,tx))
+            {
+                SessionScope(q,workspace,request.RequestId);
+                var actual=new List<Guid>();await using var reader=await q.ExecuteReaderAsync(ct);
+                while(await reader.ReadAsync(ct))actual.Add(reader.GetGuid(0));
+                if(!actual.Order().SequenceEqual(members.Order()))throw new HubException("OPERATION_CONFLICT");
+            }
+        }
+        await tx.CommitAsync(ct);
+        return expected;
+    }
+
+    internal async Task<Session[]> List(Guid workspace, Guid classId, string kind, Guid? member, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        await using var q=new NpgsqlCommand("""
+            SELECT s.id,s.material_id,s.material_version,s.mode,s.individual_class_id,s.group_class_id
+            FROM platform."InteractiveSessions" s
+            WHERE s.workspace_id=@w AND
+                ((@kind='individual' AND s.individual_class_id=@class) OR (@kind='group' AND s.group_class_id=@class))
+                AND (@member IS NULL OR EXISTS (SELECT 1 FROM platform."InteractiveParticipants" p
+                    WHERE p.workspace_id=s.workspace_id AND p.session_id=s.id AND p.membership_id=@member))
+            ORDER BY s.created_at DESC,s.id DESC LIMIT 100
+            """,c);
+        q.Parameters.AddWithValue("w",workspace);q.Parameters.AddWithValue("class",classId);q.Parameters.AddWithValue("kind",kind);
+        q.Parameters.AddWithValue("member",NpgsqlDbType.Uuid,(object?)member??DBNull.Value);
+        var results=new List<Session>();
+        await using var reader=await q.ExecuteReaderAsync(ct);
+        while(await reader.ReadAsync(ct))results.Add(new(reader.GetGuid(0),reader.GetString(1),reader.GetInt32(2),reader.GetString(3),
+            reader.IsDBNull(4)?"group":"individual",reader.GetGuid(reader.IsDBNull(4)?5:4)));
+        return results.ToArray();
+    }
+
+    private static NpgsqlCommand Scoped(NpgsqlConnection c, NpgsqlTransaction tx, Guid workspace, Guid session, string stream, string sql)
+    {
+        var q = new NpgsqlCommand(sql,c,tx);
+        q.Parameters.AddWithValue("w",workspace);
+        q.Parameters.AddWithValue("s",session);
+        q.Parameters.AddWithValue("stream",stream);
+        return q;
+    }
+
+    internal async Task<Ack> Append(Guid workspace, Guid session, string stream, Guid actor, Submission request, CancellationToken ct, int attemptSlot=0)
+    {
+        var size = Validate(request);
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await using (var q = Scoped(c,tx,workspace,session,stream,"""
+            INSERT INTO platform."InteractiveStreams"(workspace_id,session_id,stream) VALUES(@w,@s,@stream)
+            ON CONFLICT DO NOTHING
+            """)) await q.ExecuteNonQueryAsync(ct);
+        int head, bytes, archivedThrough;
+        await using (var q = Scoped(c,tx,workspace,session,stream,"""
+            SELECT revision,bytes,archived_through FROM platform."InteractiveStreams"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream FOR UPDATE
+            """))
+        await using (var reader = await q.ExecuteReaderAsync(ct))
+        {
+            if (!await reader.ReadAsync(ct)) throw new HubException("ACCESS_DENIED");
+            head=reader.GetInt32(0);bytes=reader.GetInt32(1);archivedThrough=reader.GetInt32(2);
+        }
+        int? prior = null;
+        await using (var q = Scoped(c,tx,workspace,session,stream,"""
+            SELECT revision,kind=@kind AND target=@target AND value=@value AND base_revision=@base
+            FROM platform."InteractiveEventHistory"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND actor=@actor AND operation_id=@operation
+            """))
+        {
+            Bind(q,actor,request);
+            await using var reader = await q.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                if (!reader.GetBoolean(1)) throw new HubException("OPERATION_CONFLICT");
+                prior=reader.GetInt32(0);
+            }
+        }
+        if (prior.HasValue) { await tx.CommitAsync(ct); return new(request.OperationId,prior.Value); }
+        if (request.BaseRevision != head) throw new HubException("REVISION_CONFLICT");
+        if(attemptSlot>0)
+            await CheckKitchenAttempt(c,tx,workspace,session,stream,request,attemptSlot,ct);
+        if (head >= MaxRevision || bytes + size > MaxStreamBytes) throw new HubException("STREAM_QUOTA");
+        var revision = head + 1;
+        await using (var q = Scoped(c,tx,workspace,session,stream,"""
+            INSERT INTO platform."InteractiveEvents"(workspace_id,session_id,stream,revision,actor,operation_id,kind,target,value,base_revision)
+            VALUES(@w,@s,@stream,@revision,@actor,@operation,@kind,@target,@value,@base)
+            """))
+        {
+            Bind(q,actor,request); q.Parameters.AddWithValue("revision",revision);
+            await q.ExecuteNonQueryAsync(ct);
+        }
+        await using (var q = Scoped(c,tx,workspace,session,stream,"""
+            UPDATE platform."InteractiveStreams" SET revision=@revision,bytes=bytes+@size
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream
+            """))
+        {
+            q.Parameters.AddWithValue("revision",revision); q.Parameters.AddWithValue("size",size);
+            await q.ExecuteNonQueryAsync(ct);
+        }
+        // Under the same stream lock, move an immutable prefix out of the
+        // hot journal. The union view retains exact replay and idempotency.
+        if(revision-archivedThrough>=1024)
+        {
+            var through=revision-512;
+            await using var archive=Scoped(c,tx,workspace,session,stream,"""
+                WITH moved AS (
+                    DELETE FROM platform."InteractiveEvents"
+                    WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND revision<=@through
+                    RETURNING *
+                )
+                INSERT INTO platform."InteractiveEventArchive" SELECT * FROM moved
+                """);
+            archive.Parameters.AddWithValue("through",through);
+            if(await archive.ExecuteNonQueryAsync(ct)!=through-archivedThrough)
+                throw new InvalidOperationException("Interactive archive prefix mismatch");
+            await using var mark=Scoped(c,tx,workspace,session,stream,"""
+                UPDATE platform."InteractiveStreams" SET archived_through=@through
+                WHERE workspace_id=@w AND session_id=@s AND stream=@stream
+                """);
+            mark.Parameters.AddWithValue("through",through);await mark.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return new(request.OperationId,revision);
+    }
+
+    private static bool IntField(JsonElement value,string key,out int number)
+    {
+        number=0;
+        return value.TryGetProperty(key,out var field)&&field.ValueKind==JsonValueKind.Number&&field.TryGetInt32(out number);
+    }
+
+    private static async Task CheckKitchenAttempt(NpgsqlConnection c,NpgsqlTransaction tx,Guid workspace,Guid session,
+        string stream,Submission request,int slot,CancellationToken ct)
+    {
+        var value=request.Value;
+        if(!value.TryGetProperty("roundId",out var round)||round.ValueKind!=JsonValueKind.String||
+            !Guid.TryParseExact(round.GetString(),"D",out var roundId)||roundId==Guid.Empty||
+            !IntField(value,"nonce",out var nonce)||nonce is <1 or >100000||
+            !IntField(value,"cardId",out var card)||card<0||
+            !IntField(value,"selected",out var selected)||selected is <0 or >3||
+            request.Target!="planimetry:attempt:"+roundId.ToString("D")+":"+nonce)
+            throw new HubException("INVALID_EVENT");
+        // The private stream is already locked. A shared head lock serializes
+        // validation against teacher progression. Shared writes never lock a
+        // private stream, so there is no reverse lock ordering.
+        await using(var q=Scoped(c,tx,workspace,session,"shared","""
+            SELECT revision FROM platform."InteractiveStreams"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream FOR UPDATE
+            """))
+            if(await q.ExecuteScalarAsync(ct) is null)throw new HubException("INVALID_EVENT");
+        string? publicGame;
+        await using(var q=Scoped(c,tx,workspace,session,"shared","""
+            SELECT value::text FROM platform."InteractiveEventHistory"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND kind='object' AND target='planimetry:game-public'
+            ORDER BY revision DESC LIMIT 1
+            """))publicGame=(string?)await q.ExecuteScalarAsync(ct);
+        if(publicGame is null)throw new HubException("INVALID_EVENT");
+        using var doc=JsonDocument.Parse(publicGame);
+        var game=doc.RootElement;
+        if(!game.TryGetProperty("roundId",out var activeRound)||activeRound.ValueKind!=JsonValueKind.String||
+            activeRound.GetString()!=roundId.ToString("D")||
+            !IntField(game,"nonce",out var activeNonce)||activeNonce!=nonce||
+            !IntField(game,"cardId",out var activeCard)||activeCard!=card||
+            !IntField(game,"turn",out var activeSlot)||activeSlot!=slot||
+            !game.TryGetProperty("open",out var open)||open.ValueKind!=JsonValueKind.True)
+            throw new HubException("INVALID_EVENT");
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            SELECT EXISTS(SELECT 1 FROM platform."InteractiveEventHistory"
+                WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND target=@target)
+            """))
+        {
+            q.Parameters.AddWithValue("target",request.Target);
+            if((bool)(await q.ExecuteScalarAsync(ct))!)throw new HubException("OPERATION_CONFLICT");
+        }
+    }
+
+    private static void Bind(NpgsqlCommand q, Guid actor, Submission request)
+    {
+        q.Parameters.AddWithValue("actor",actor);
+        q.Parameters.AddWithValue("operation",request.OperationId);
+        q.Parameters.AddWithValue("kind",request.Kind);
+        q.Parameters.AddWithValue("target",request.Target);
+        q.Parameters.AddWithValue("value",NpgsqlDbType.Jsonb,request.Value.GetRawText());
+        q.Parameters.AddWithValue("base",request.BaseRevision);
+    }
+
+    // Lossless, bounded prefix checkpoint. It deliberately retains every
+    // original event/receipt until material-specific projection and archival
+    // compaction have been validated. Never accept a client-generated state.
+    internal async Task<Checkpoint?> GetCheckpoint(Guid workspace,Guid session,string stream,CancellationToken ct)
+    {
+        const int maxFrames=512, maxBytes=1024*1024;
+        var jsonOptions=new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        await using var c=await Open(ct);
+        await using var tx=await c.BeginTransactionAsync(ct);
+        int head;
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            SELECT revision FROM platform."InteractiveStreams"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream FOR UPDATE
+            """))head=(int?)await q.ExecuteScalarAsync(ct)??0;
+        if(head<16){await tx.CommitAsync(ct);return null;}
+        var target=Math.Min(head,maxFrames);
+        Checkpoint? saved=null;
+        bool saturated=false;
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            SELECT revision,frames,saturated FROM platform."InteractiveCheckpoints"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream
+            """))
+        await using(var reader=await q.ExecuteReaderAsync(ct))
+        {
+            if(await reader.ReadAsync(ct))
+            {
+                saved=new(reader.GetInt32(0),JsonSerializer.Deserialize<Frame[]>(reader.GetString(1),jsonOptions)!);
+                saturated=reader.GetBoolean(2);
+            }
+        }
+        if(saved is not null&&(saturated||saved.Revision>=target||target-saved.Revision<32))
+        {await tx.CommitAsync(ct);return saved;}
+        var frames=new List<Frame>();var bytes=2;
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            SELECT operation_id,revision,actor,kind,target,value FROM platform."InteractiveEventHistory"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND revision<=@target
+            ORDER BY revision
+            """))
+        {
+            q.Parameters.AddWithValue("target",target);
+            await using var reader=await q.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct))
+            {
+                using var json=JsonDocument.Parse(reader.GetString(5));
+                var frame=new Frame(reader.GetGuid(0),reader.GetInt32(1),reader.GetGuid(2),reader.GetString(3),reader.GetString(4),json.RootElement.Clone());
+                var cost=JsonSerializer.SerializeToUtf8Bytes(frame,jsonOptions).Length+1;
+                if(bytes+cost>maxBytes){saturated=true;break;}
+                if(frame.Revision!=frames.Count+1)throw new HubException("INVALID_CURSOR");
+                bytes+=cost;frames.Add(frame);
+            }
+        }
+        if(frames.Count==0){await tx.CommitAsync(ct);return null;}
+        var checkpoint=new Checkpoint(frames[^1].Revision,frames.ToArray());
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            INSERT INTO platform."InteractiveCheckpoints"(workspace_id,session_id,stream,revision,frames,saturated)
+            VALUES(@w,@s,@stream,@revision,@frames,@saturated)
+            ON CONFLICT(workspace_id,session_id,stream) DO UPDATE
+            SET revision=EXCLUDED.revision,frames=EXCLUDED.frames,saturated=EXCLUDED.saturated
+            """))
+        {
+            q.Parameters.AddWithValue("revision",checkpoint.Revision);
+            q.Parameters.AddWithValue("frames",NpgsqlDbType.Jsonb,JsonSerializer.Serialize(checkpoint.Events,jsonOptions));
+            q.Parameters.AddWithValue("saturated",saturated);
+            await q.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return checkpoint;
+    }
+
+    internal async Task<Page> Replay(Guid workspace, Guid session, string stream, int after, CancellationToken ct)
+    {
+        if (after is < 0 or > MaxRevision) throw new HubException("INVALID_CURSOR");
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        int head;
+        await using (var q = Scoped(c,tx,workspace,session,stream,"""
+            SELECT revision FROM platform."InteractiveStreams"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream
+            """)) head = (int?)await q.ExecuteScalarAsync(ct) ?? 0;
+        if (after > head) throw new HubException("INVALID_CURSOR");
+        var events = new List<Frame>();
+        await using (var q = Scoped(c,tx,workspace,session,stream,"""
+            SELECT operation_id,revision,actor,kind,target,value FROM platform."InteractiveEventHistory"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND revision>@after
+            ORDER BY revision LIMIT 32
+            """))
+        {
+            q.Parameters.AddWithValue("after",after);
+            await using var reader = await q.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                using var json = JsonDocument.Parse(reader.GetString(5));
+                events.Add(new(reader.GetGuid(0),reader.GetInt32(1),reader.GetGuid(2),reader.GetString(3),reader.GetString(4),json.RootElement.Clone()));
+            }
+        }
+        await tx.CommitAsync(ct);
+        var next = events.Count == 0 ? after : events[^1].Revision;
+        return new(head,next,next<head,events.ToArray());
+    }
+}

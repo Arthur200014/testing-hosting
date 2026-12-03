@@ -213,6 +213,7 @@ public sealed partial class TeacherSessionTests
                 ["BoardPrototype:Enabled"] = enabled.ToString(),
                 ["BoardPrototype:HostedPilot"] = hosted.ToString(),
                 ["BoardPrototype:HostedOrigin"] = "https://board-pilot.example.invalid",
+                ["Cors:AllowedOrigins:1"] = "https://board-pilot.example.invalid",
                 ["BoardPrototype:StagingWorkspaceId"] = workspaceId,
                 ["BoardPrototype:SigningKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x79, 32).ToArray()),
                 ["BoardPrototype:SceneRootKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x6b, 32).ToArray())

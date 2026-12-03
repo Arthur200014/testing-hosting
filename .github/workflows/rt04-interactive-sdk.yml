@@ -1,0 +1,67 @@
+name: RT-04 interactive SDK
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/InteractiveLessons/**'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*InteractiveSessions.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*InteractiveCheckpoints.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*InteractiveEventArchive.cs'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.InteractiveLessons.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.BoardPrototype.cs'
+      - 'shared/interactive/v1/*signalr*'
+      - 'shared/interactive/v1/tas-lesson-channel.mjs'
+      - 'shared/interactive/v1/tas-ink-adapter.mjs'
+      - 'shared/interactive/v1/stereo-tas-adapter.mjs'
+      - 'shared/interactive/v1/stereo-tas-adapter.test.mjs'
+      - 'EGA/14/stereo-mini.html'
+      - 'shared/interactive/v1/planimetry-tas-adapter.mjs'
+      - 'shared/interactive/v1/planimetry-tas-adapter.test.mjs'
+      - 'EGA/17/picture.html'
+      - 'shared/interactive/v1/interactive-lesson-broker.test.mjs'
+      - 'platform/interactive-*.mjs'
+      - 'platform/teacher.html'
+      - 'platform/student.html'
+      - 'platform/teacher-library.mjs'
+      - 'platform/lesson-recordings.mjs'
+      - 'platform/src/Platform.Api/Boards/HostedSignalRBoard.cs'
+      - 'platform/calendar-real-browser.mjs'
+      - 'platform/scripts/calendar-real-browser.sh'
+      - '.github/workflows/rt04-interactive-sdk.yml'
+permissions:
+  contents: read
+jobs:
+  durable-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: SDK wire, retry, isolation and bounded outbox
+        run: node --test shared/interactive/v1/signalr-session-client.test.mjs shared/interactive/v1/interactive-lesson-broker.test.mjs platform/interactive-library.test.mjs shared/interactive/v1/stereo-tas-adapter.test.mjs shared/interactive/v1/planimetry-tas-adapter.test.mjs
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Real isolated PostgreSQL and SignalR authorization, private streams, retry, modes and board regression
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~InteractiveLessons|FullyQualifiedName~HostedBoardsAllowNewTeachersAndKeepOwnersIsolated'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
+
+  browser-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Real teacher, two pupils, sandbox channel and API restart
+        env:
+          TAS_INTERACTIVE_TEST_ONLY: '1'
+        run: bash platform/scripts/calendar-real-browser.sh

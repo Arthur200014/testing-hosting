@@ -1,0 +1,143 @@
+import {createInteractiveSessionClient} from './interactive-session-client.mjs';
+import {createSandboxedInteractiveFrame} from './interactive-lesson-broker.mjs';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const modes=Object.freeze({'teacher-led':'Учитель ведёт','shared':'Общая работа','personal':'Самостоятельная работа'});
+const key=c=>c.kind+'/'+c.id;
+const validClass=c=>['individual','group'].includes(c.kind)&&uuid.test(c.id);
+export function classChoices(data){
+ return [...(data.classes||[]).map(c=>({...c,kind:'individual',members:[{membershipId:c.studentMembershipId,studentName:c.studentName,isApproved:true}]})),...(data.groups||[]).map(c=>({...c,kind:'group'}))]
+ .filter(c=>validClass(c)&&!c.isArchived&&c.members?.some(m=>m.isApproved&&uuid.test(m.membershipId)));
+}
+export function createAssignment({material,klass,mode,participantIds,requestId}){
+ if(!material||!klass||!validClass(klass)||!Object.hasOwn(modes,mode)||!uuid.test(requestId))throw new Error('Проверьте параметры занятия.');
+ const allowed=new Set(klass.members?.filter(m=>m.isApproved).map(m=>m.membershipId));
+ if(!Array.isArray(participantIds)||!participantIds.length||participantIds.length>100||new Set(participantIds).size!==participantIds.length||participantIds.some(x=>!uuid.test(x)||!allowed.has(x)))throw new Error('Выберите доступных учеников.');
+ return {requestId,materialId:material.id,materialVersion:material.version,mode,classKind:klass.kind,classId:klass.id,participantIds:[...participantIds].sort()};
+}
+export const interactiveLibraryEnabled=(origin,doc=globalThis.document)=>origin===globalThis.location?.origin&&Boolean(doc?.querySelector('meta[name="tas-interactives"][content="1"]'));
+export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=async()=>{},enabled=interactiveLibraryEnabled(origin),doc=globalThis.document}){
+ let generation=0,request=0,root=null,catalog=null,rows=[],selection='',materialId='',mode='shared',members=[],pending=null,loading=false,saving=false,notice='',failure=false,dialog=null,frame=null,client=null,launch=0,pdfUrl=null;
+ const classes=()=>getClasses().filter(validClass);
+ const chosen=()=>classes().find(c=>key(c)===selection);
+ const material=(id,version)=>catalog?.find(m=>m.id===id&&m.version===version);
+ const api=async(path,body)=>{
+  const g=generation;await fresh();if(g!==generation||!getToken())throw new Error('Сессия завершилась.');
+  const response=await fetch(origin+'/api/v1/'+role+'/interactive-lessons/'+path,{method:body?'POST':'GET',cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+getToken(),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+  if(g!==generation)throw new Error('Сессия завершилась.');
+  if(!response.ok)throw new Error(response.status===404?'Занятие недоступно.':response.status===409?'Параметры предыдущего назначения отличаются.':'Не удалось выполнить запрос. Повторите попытку.');
+  return response.json();
+ };
+ const node=(tag,text,cls)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+ function button(text,action,disabled=false,cls='secondary'){
+  const b=node('button',text,cls);b.type='button';b.disabled=disabled;b.onclick=action;return b;
+ }
+ function announce(text,error=false){notice=text;failure=error;const n=root?.querySelector('[data-interactive-status]');if(n){n.textContent=text;n.setAttribute('role',error?'alert':'status');}}
+ function select(label,options,value,onchange,focus){
+  const l=node('label',label),s=node('select');s.dataset.intFocus=focus;
+  for(const [v,t] of options){const o=node('option',t);o.value=v;s.append(o);}s.value=value;s.disabled=saving;s.onchange=()=>onchange(s.value);l.append(s);return l;
+ }
+ function resetClass(value){selection=value;members=(chosen()?.members||[]).filter(m=>m.isApproved).map(m=>m.membershipId);rows=[];pending=null;}
+ function paint(){
+  if(!root?.isConnected)return;
+  const focus=root.contains(doc.activeElement)?doc.activeElement.dataset.intFocus:null;
+  const wrap=node('div',null,'stack'),head=node('div',null,'section-head');
+  head.append(node('h2',role==='teacher'?'Интерактивные уроки':'Назначенные интерактивы'),button('Обновить',()=>load(true),saving||loading));wrap.append(head);
+  const status=node('p',notice);status.dataset.interactiveStatus='';status.setAttribute('role',failure?'alert':'status');wrap.append(status);
+  if(!catalog){if(loading)wrap.append(node('p','Загрузка каталога…','muted'));root.replaceChildren(wrap);return;}
+  wrap.append(select('Класс',[['','Выберите класс'],...classes().map(c=>[key(c),c.title])],selection,v=>{resetClass(v);void load();},'class'));
+  const klass=chosen();
+  if(role==='teacher'){
+   const form=node('form',null,'stack');
+   form.append(select('Учебный материал',[['','Выберите интерактив'],...catalog.map(m=>[m.id,m.title])],materialId,v=>{materialId=v;pending=null;paint();},'material'),
+    select('Режим',Object.entries(modes),mode,v=>{mode=v;pending=null;},'mode'));
+   const fields=node('fieldset',null,'stack');fields.disabled=saving;fields.append(node('legend','Участники'));
+   for(const m of klass?.members?.filter(m=>m.isApproved)||[]){
+    const label=node('label',null,'row'),box=node('input');box.type='checkbox';box.checked=members.includes(m.membershipId);box.onchange=()=>{members=box.checked?[...new Set([...members,m.membershipId])]:members.filter(x=>x!==m.membershipId);pending=null;save.disabled=!klass||!materialId||!members.length||saving||loading;};label.append(box,doc.createTextNode(m.studentName||'Ученик'));fields.append(label);
+   }
+   const save=button(saving?'Сохранение…':'Создать назначение',null,saving||loading||!klass||!materialId||!members.length,'primary');save.type='submit';save.dataset.intFocus='save';
+   form.append(fields,node('p','Назначения хранятся отдельно от ДЗ. Запуск доступен после проверки учебного материала.','muted small'),save);
+   form.onsubmit=e=>{e.preventDefault();e.stopPropagation();void submit();};wrap.append(form);
+  }
+  wrap.append(node('h3',role==='teacher'?'Сохранённые запуски':'Ваши занятия'));
+  if(!klass)wrap.append(node('p','Выберите класс.','muted'));
+  else if(loading)wrap.append(node('p','Загрузка занятий…','muted'));
+  else if(!rows.length)wrap.append(node('p','Назначений пока нет.','muted'));
+  else for(const row of rows){
+   const m=material(row.materialId,row.materialVersion),card=node('article',null,'card stack');card.append(node('strong',m?.title||row.materialId),node('small',modes[row.mode]||row.mode));
+   if(m?.launchReady){
+    const openButton=button('Открыть урок',()=>open(row.id,openButton));card.append(openButton);
+    if(role==='teacher')card.append(button('Скопировать ссылку ученику',async()=>{if(!uuid.test(row.id))return;const link=origin+'/board-pilot/cabinet/student.html#interactive='+row.id;try{await navigator.clipboard.writeText(link);announce('Ссылка скопирована.');}catch{announce(link);}}));
+   }else card.append(node('small','Назначено · запуск после проверки учебного материала','muted'));
+   wrap.append(card);
+  }
+  root.replaceChildren(wrap);if(focus)root.querySelector('[data-int-focus="'+focus+'"]')?.focus({preventScroll:true});
+ }
+ function closeLesson(){
+  if(pdfUrl){URL.revokeObjectURL(pdfUrl);pdfUrl=null;}
+  launch++;const f=frame;frame=null;const c=client;client=null;const d=dialog;dialog=null;
+  f?.close();c?.leave();if(d){if(d.open)d.close();d.remove();}
+ }
+ async function open(id,trigger,inspectMember=null){
+  if(!enabled||!uuid.test(id))return;closeLesson();const g=generation,seq=++launch;
+  try{
+   const session=await api('sessions/'+id);if(g!==generation||seq!==launch)return;
+   if(!material(session.materialId,session.materialVersion)?.launchReady)throw new Error('Учебный материал ещё проверяется.');
+   const roster=role==='teacher'?await api('sessions/'+id+'/participants'):[];
+   if(g!==generation||seq!==launch)return;
+   const inspection=role==='teacher'?(roster.find(x=>x.membershipId===inspectMember)|| (session.mode==='personal'?roster[0]:null)):null;
+   if(role==='teacher'&&session.mode==='personal'&&!inspection)throw new Error('Нет назначенных учеников.');
+   const d=node('dialog',null,'card');dialog=d;d.setAttribute('aria-label','Интерактивный урок');d.style.cssText='width:min(96vw,1600px);max-width:96vw;height:94vh;max-height:94vh;padding:12px;box-sizing:border-box';
+   const header=node('div',null,'section-head'),state=node('span','Подключение…'),back=button('Закрыть урок',closeLesson);state.setAttribute('role','status');const download=node('a','Скачать готовый PDF','secondary');download.hidden=true;
+   header.append(state,download);
+   if(role==='teacher'){
+    const choices=[...(session.mode==='personal'?[]:[['','Вести урок']]),...roster.map(x=>[x.membershipId,'Работа · '+x.displayName])];
+    header.append(select('Просмотр',choices,inspection?.membershipId||'',v=>void open(id,trigger,v||null),'inspection'));
+   }
+   header.append(back);d.append(header);doc.body.append(d);
+   d.addEventListener('close',()=>{if(dialog===d)closeLesson();if(trigger?.isConnected)trigger.focus();},{once:true});d.showModal();back.focus();
+   const c=createInteractiveSessionClient({origin,sessionId:id,getAccessToken:async()=>{await fresh();return getToken();},onStatus:s=>{if(dialog!==d)return;state.textContent=({ready:inspection?'Только просмотр':'Сохранено',syncing:'Восстановление урока…',pending:'Сохранение…',offline:'Нет связи · ожидаем подтверждение',blocked:'Доступ закрыт',conflict:'Изменение не сохранено',closed:'Урок закрыт'})[s.state]||'Подключение…';frame?.status(s);}});client=c;
+   const joined=await c.connect();if(g!==generation||seq!==launch||dialog!==d){c.leave();return;}
+   if(joined.id!==session.id||joined.materialId!==session.materialId||joined.materialVersion!==session.materialVersion||joined.mode!==session.mode)throw new Error('Параметры урока изменились.');
+   frame=createSandboxedInteractiveFrame({document:doc,session:joined,client:c,role,inspection:inspection||null,teacherRoster:role==='teacher'&&!inspection?roster:null,onClose:()=>{if(dialog===d)closeLesson();},onPdf:(blob,mode)=>{
+    if(dialog!==d)throw new Error('Lesson closed');
+    if(pdfUrl)URL.revokeObjectURL(pdfUrl);
+    pdfUrl=URL.createObjectURL(blob);download.href=pdfUrl;
+    download.download=(session.materialId.includes('task17')?'planimetry':'stereometry')+'-'+mode+'.pdf';
+    download.hidden=false;state.textContent='PDF готов к скачиванию.';
+   }});frame.frame.style.cssText='display:block;width:100%;height:calc(100% - 50px);border:0';d.append(frame.frame);
+  }catch(e){if(g===generation&&seq===launch){closeLesson();announce(e.message,true);}}
+ }
+ async function load(reload=false){
+  if(!enabled||saving)return;const g=generation,seq=++request;loading=true;notice='';failure=false;paint();
+  try{
+   if(!catalog||reload){const result=await api('catalog');if(g!==generation||seq!==request)return;catalog=result;}
+   const c=chosen();const result=c?await api('sessions?classKind='+encodeURIComponent(c.kind)+'&classId='+encodeURIComponent(c.id)):[];
+   if(g!==generation||seq!==request)return;rows=result;
+  }catch(e){if(g===generation&&seq===request){rows=[];notice=e.message;failure=true;}}
+  finally{if(g===generation&&seq===request){loading=false;paint();}}
+ }
+ async function submit(){
+  if(saving||loading)return;const g=generation;
+  try{
+   pending??=createAssignment({material:catalog?.find(m=>m.id===materialId),klass:chosen(),mode,participantIds:members,requestId:crypto.randomUUID()});
+   saving=true;notice='Сохранение назначения…';failure=false;paint();const saved=await api('sessions',pending);if(g!==generation)return;
+   pending=null;rows=[saved,...rows.filter(x=>x.id!==saved.id)];notice='Назначение сохранено.';
+  }catch(e){if(g===generation){notice=e.message;failure=true;}}
+  finally{if(g===generation){saving=false;paint();}}
+ }
+ function mount(element){
+  if(!enabled||!element)return;
+  const old=root;root=element;
+  if(selection&&!chosen())resetClass('');
+  if(!selection&&classes().length===1)resetClass(key(classes()[0]));
+  if(old!==root||!root.childNodes.length)paint();
+  if(!catalog&&!loading)void load();else if(role==='student'&&!rows.length&&selection&&!loading&&!failure)void load();
+ }
+ function reset(){generation++;request++;closeLesson();root?.replaceChildren();root=null;catalog=null;rows=[];selection='';materialId='';mode='shared';members=[];pending=null;loading=saving=failure=false;notice='';}
+ async function openLink(hash){
+  const match=/^#interactive=([0-9a-f-]{36})$/i.exec(hash||'');if(!enabled||role!=='student'||!match||!uuid.test(match[1]))return;
+  const g=generation;if(!catalog)try{const result=await api('catalog');if(g!==generation)return;catalog=result;}catch(e){if(g===generation)announce(e.message,true);return;}
+  return open(match[1]);
+ }
+ return {enabled,mount,reset,openLink,refresh:()=>load(true)};
+}

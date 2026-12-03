@@ -92,6 +92,7 @@
       <section class="card" id="studentBoards" hidden><h2>Доски классов</h2>
         <button type="button" data-refresh-student-boards>Обновить доски</button><p id="boardLinkStatus" role="status" tabindex="-1" hidden></p><div id="studentBoardList"></div>
       </section>
+      <section class="card stack" id="studentInteractives" data-interactive-library hidden></section>
       <section class="card" id="studentMaterials" tabindex="-1"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section><div class="card student-account-actions" id="studentAccount" tabindex="-1"><button id="refreshStudent" class="secondary" type="button">Обновить данные</button><button id="logout" class="secondary" type="button">Выйти</button></div></section>
   </main>
   <script type="module">
@@ -101,6 +102,7 @@
     import {createUiMotion} from './ui-motion.mjs';
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
     import { boardApiPath, boardIdFromLink, createLessonBoard } from './lesson-board-ui.mjs';
+    import { createInteractiveLibrary } from './interactive-library.mjs';
     import { materialAction, saveProtectedFile, fileSize } from './material-file.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
     import {renderStudentRecordings,recordingSourceLink} from './lesson-recordings.mjs';
@@ -112,6 +114,7 @@
     const browserSession = createBrowserSession(new URL(API).origin, 'student');
     const classBoards = new Map();
     const sharedBoards = createLessonBoard(new URL(API).origin, () => token, 'student');
+    const interactiveLibrary=createInteractiveLibrary({origin:new URL(API).origin,role:'student',getToken:()=>token,fresh:()=>browserSession.fresh(),getClasses:()=>[...classBoards.values()]});
     let pendingBoardId = sharedBoards.enabled ? boardIdFromLink(location.hash) : null;
     let boardLoadVersion = 0;
     $('boardLoginHint').hidden = !pendingBoardId;
@@ -205,6 +208,7 @@
           `<p><strong>${safe(item.title)}</strong> <button type="button" data-open-class-board="${safe(item.kind + '/' + item.id)}">Перейти на доску</button></p>`).join('')
           : '<p class="muted">Доски ваших классов появятся здесь.</p>';
         sharedBoards.restoreClass();
+        if(interactiveLibrary.enabled){$('studentInteractives').hidden=false;interactiveLibrary.mount($('studentInteractives'));await interactiveLibrary.openLink(location.hash);}
       } catch {
         if (sessionVersion !== expected || version !== boardLoadVersion) return;
         classBoards.clear();
@@ -213,6 +217,7 @@
       if (sessionVersion === expected && version === boardLoadVersion) await openSharedLink();
     }
     window.addEventListener('hashchange', () => {
+      if(interactiveLibrary.enabled&&token&&location.hash.startsWith('#interactive=')){void interactiveLibrary.openLink(location.hash);return;}
       if (!sharedBoards.enabled) return;
       pendingBoardId = boardIdFromLink(location.hash);
       $('boardLoginHint').hidden = !pendingBoardId;
@@ -383,7 +388,7 @@
       sessionVersion++;
       setTasBusy($('assignments'),false);
       token = '';
-      sharedBoards.close();
+      sharedBoards.close();interactiveLibrary.reset();$('studentInteractives').hidden=true;
       classBoards.clear();
       pendingBoardId = sharedBoards.enabled ? boardIdFromLink(location.hash) : null;
       $('boardLoginHint').hidden = !pendingBoardId;

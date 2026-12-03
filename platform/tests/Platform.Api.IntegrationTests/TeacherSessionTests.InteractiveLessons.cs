@@ -1,0 +1,236 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.StudentSessions;
+using TestingHosting.Platform.Students;
+
+namespace TestingHosting.Platform.IntegrationTests;
+
+public sealed partial class TeacherSessionTests
+{
+    [Fact]
+    public async Task InteractiveLessonsOffByDefault()
+    {
+        using var c=factory.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound,(await c.GetAsync("/api/v1/teacher/interactive-lessons/catalog")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await c.PostAsync("/hubs/interactives/negotiate?negotiateVersion=1",null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes()
+    {
+        await ResetAsync(factory);
+        var north=await SeedAsync(factory,"interactive-north","interactive-north@example.invalid","owner");
+        await SeedAsync(factory,"interactive-south","interactive-south@example.invalid","owner");
+        var first=await SeedStudentAsync(factory,north.WorkspaceId,"Interactive first",true);
+        var second=await SeedStudentAsync(factory,north.WorkspaceId,"Interactive second",true);
+        var outsider=await SeedStudentAsync(factory,north.WorkspaceId,"Interactive outsider",true);
+        var group=Guid.NewGuid();
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var hasher=scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
+            Assert.True(hasher.TryNormalizeWorkspace("interactive-north",out var slug));
+            db.TeacherGroupClasses.Add(new TeacherGroupClass{Id=group,WorkspaceId=north.WorkspaceId,RequestId=Guid.NewGuid(),Title="Synthetic pair"});
+            foreach(var (id,code) in new[]{(first,"INTERACTIVE-FIRST-2026"),(second,"INTERACTIVE-SECOND-2026"),(outsider,"INTERACTIVE-OUTSIDER-2026")})
+            {
+                var member=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==id);
+                Assert.True(hasher.TryNormalizeCode(code,out var normalized));member.CodeHash=hasher.Hash(slug,normalized);
+                if(id!=outsider)db.TeacherGroupEnrollments.Add(new TeacherGroupEnrollment{Id=Guid.NewGuid(),WorkspaceId=north.WorkspaceId,GroupClassId=group,MembershipId=id,StudentId=member.StudentId});
+            }
+            await db.SaveChangesAsync();
+        }
+        using var host=factory.WithWebHostBuilder(builder=>builder.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{["InteractiveLessons:Enabled"]="true"})));
+        using var client=host.CreateClient();
+        var teacher=(await (await LoginAsync(client,"interactive-north","interactive-north@example.invalid",Password)).Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+        var foreign=(await (await LoginAsync(client,"interactive-south","interactive-south@example.invalid",Password)).Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+        async Task<string> Student(string code)=>(await (await client.PostAsJsonAsync("/api/v1/student-sessions",new{workspace="interactive-north",code})).Content.ReadFromJsonAsync<StudentSessionResponse>())!.AccessToken;
+        var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        const string api="/api/v1/teacher/interactive-lessons";
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(2,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        async Task<Guid> Create(string mode)
+        {
+            var id=Guid.NewGuid();
+            var request=new{requestId=id,materialId="ege-task17-geometry-freehand-v2",materialVersion=1,mode,classKind="group",classId=group};
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",request)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",request)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(api+"/sessions",new{request.requestId,request.materialId,request.materialVersion,mode="personal",request.classKind,request.classId})).StatusCode);
+            return id;
+        }
+        var shared=await Create("shared");var led=await Create("teacher-led");
+        // Third mode has a distinct durable session, not a shared room with hidden controls.
+        var personal=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=personal,materialId="ege-task14-stereo-mini-v1",materialVersion=1,mode="personal",classKind="group",classId=group,participantIds=new[]{first}})).StatusCode);
+        var roster=await client.GetFromJsonAsync<JsonElement[]>(api+"/sessions/"+personal+"/participants");
+        Assert.Single(roster!);
+        Assert.Equal(first,roster![0].GetProperty("membershipId").GetGuid());
+        Assert.Equal(1,roster[0].GetProperty("slot").GetInt32());
+        Assert.Equal("Interactive first",roster[0].GetProperty("displayName").GetString());
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",foreign);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"/sessions/"+personal+"/participants")).StatusCode);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"/sessions/"+personal+"/participants")).StatusCode);
+        // An explicitly assigned personal lesson is not discoverable by another member of the same class.
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",b);
+        var studentApi="/api/v1/student/interactive-lessons/sessions";
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(studentApi+"/"+personal)).StatusCode);
+        var assigned=await client.GetFromJsonAsync<JsonElement[]>(studentApi+"?classKind=group&classId="+group);
+        Assert.Equal(2,assigned!.Length);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(studentApi+"/"+personal)).StatusCode);
+        var firstAssigned=await client.GetFromJsonAsync<JsonElement[]>(studentApi+"?classKind=group&classId="+group);
+        Assert.Equal(3,firstAssigned!.Length);
+
+        using var t=await InteractiveConnect(host);using var p1=await InteractiveConnect(host);using var p2=await InteractiveConnect(host);using var denied=await InteractiveConnect(host);
+        async Task<JsonElement> Join(WebSocket s,string token,Guid id)
+        {
+            var result=(await RtCall(s,"Join",token,id)).GetProperty("result");
+            Assert.Equal(1,result.GetProperty("protocolVersion").GetInt32());
+            return result.GetProperty("session");
+        }
+        async Task Error(WebSocket s,string method,params object[] args)=>Assert.True((await RtCall(s,method,args)).TryGetProperty("error",out _));
+        var teacherJoin=await Join(t,teacher,shared);
+        var firstJoin=await Join(p1,a,shared);
+        var secondJoin=await Join(p2,b,shared);
+        Assert.Equal(2,teacherJoin.GetProperty("participantCount").GetInt32());
+        Assert.Equal(0,teacherJoin.GetProperty("participantSlot").GetInt32());
+        var firstSlot=firstJoin.GetProperty("participantSlot").GetInt32();
+        var secondSlot=secondJoin.GetProperty("participantSlot").GetInt32();
+        Assert.Equal(new[]{1,2},new[]{firstSlot,secondSlot}.Order().ToArray());
+        await Error(denied,"Join",foreign,shared);await Error(denied,"Join",non,shared);await Error(denied,"Join","invalid",shared);
+        var op=Guid.NewGuid();
+        var page=new{protocolVersion=1,operationId=op,baseRevision=0,stream="shared",kind="page",target="page",value="page-1"};
+        Assert.Equal(1,(await RtCall(t,"Submit",page)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(1,(await RtCall(t,"Submit",page)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(t,"Submit",new{page.protocolVersion,page.operationId,page.baseRevision,page.stream,page.kind,page.target,value="page-2"});
+        await Error(p1,"Submit",page);
+        var answer=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="personal",kind="answer",target="question-1",value="private answer"};
+        Assert.Equal(1,(await RtCall(p1,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(p1,"Submit",new{answer.protocolVersion,answer.operationId,answer.baseRevision,stream="shared",answer.kind,answer.target,answer.value});
+        await Error(p2,"Replay","student/"+first.ToString("N"),0);
+        Assert.Empty((await RtCall(p2,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+        var inspected=(await RtCall(t,"Replay","student/"+first.ToString("N"),0)).GetProperty("result");
+        Assert.Equal("private answer",inspected.GetProperty("events")[0].GetProperty("value").GetString());
+        var hint=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="teacher",kind="hint",target="question-1",value="teacher note"};
+        Assert.Equal(1,(await RtCall(t,"Submit",hint)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(p1,"Replay","teacher",0);
+        var obj=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="shared",kind="object",target="point-a",value=new{x=2,y=3}};
+        Assert.Equal(2,(await RtCall(p1,"Submit",obj)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(p2,"Submit",obj);
+        await Error(p1,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",target="stereo:work:1A",value=new{selected="private"}});
+        await Error(p1,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",target="planimetry:quiz:1:1",value=new{selected="private"}});
+        using var fresh=await InteractiveConnect(host);
+        Assert.Equal(secondSlot,(await Join(fresh,b,shared)).GetProperty("participantSlot").GetInt32());
+        var replay=(await RtCall(fresh,"Replay","shared",0)).GetProperty("result");
+        Assert.Equal(2,replay.GetProperty("head").GetInt32());Assert.Equal(2,replay.GetProperty("events").GetArrayLength());
+        var kitchenRound=Guid.NewGuid();
+        var presentation=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",
+            target="planimetry:game-public",value=new{roundId=kitchenRound,nonce=1,cardId=0,turn=firstSlot,open=true,
+                selected=(int?)null,attempted=Array.Empty<int>(),first=Array.Empty<int>(),mistakes=Array.Empty<int>()}};
+        Assert.Equal(3,(await RtCall(t,"Submit",presentation)).GetProperty("result").GetProperty("revision").GetInt32());
+        var privateAttempt=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="personal",kind="object",
+            target="planimetry:attempt:"+kitchenRound.ToString("D")+":1",value=new{roundId=kitchenRound,nonce=1,cardId=0,selected=2}};
+        await Error(p2,"Submit",new{privateAttempt.protocolVersion,privateAttempt.operationId,baseRevision=0,privateAttempt.stream,privateAttempt.kind,privateAttempt.target,privateAttempt.value});
+        Assert.Equal(2,(await RtCall(p1,"Submit",privateAttempt)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(2,(await RtCall(p1,"Submit",privateAttempt)).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(p1,"Submit",new{privateAttempt.protocolVersion,operationId=Guid.NewGuid(),baseRevision=2,privateAttempt.stream,privateAttempt.kind,privateAttempt.target,privateAttempt.value});
+        Assert.Empty((await RtCall(p2,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+        await Join(p1,a,led);await Error(p1,"Submit",obj);
+        await Error(p2,"Join",b,personal);
+        var personalJoin=await Join(p1,a,personal);
+        Assert.Equal(1,personalJoin.GetProperty("participantSlot").GetInt32());
+        Assert.Equal(1,personalJoin.GetProperty("participantCount").GetInt32());
+        await Error(p1,"Submit",obj);await Error(p1,"Replay","shared",0);
+        Assert.Equal(1,(await RtCall(p1,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
+        var batch=new[]{
+            new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="personal",kind="answer",target="question-2",value="second"},
+            new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="personal",kind="answer",target="question-3",value="third"}
+        };
+        var batchResult=(await RtCall(p1,"SubmitBatch",(object)batch)).GetProperty("result");
+        Assert.Equal(new[]{2,3},batchResult.GetProperty("acks").EnumerateArray().Select(x=>x.GetProperty("revision").GetInt32()).ToArray());
+        var retryBatch=(await RtCall(p1,"SubmitBatch",(object)batch)).GetProperty("result");
+        Assert.Equal(new[]{2,3},retryBatch.GetProperty("acks").EnumerateArray().Select(x=>x.GetProperty("revision").GetInt32()).ToArray());
+        Assert.Equal(3,(await RtCall(p1,"Replay","personal",0)).GetProperty("result").GetProperty("head").GetInt32());
+        using var checkpointClient=await InteractiveConnect(host);await Join(checkpointClient,a,personal);
+        for(var start=3;start<18;start+=5)
+        {
+            var writes=Enumerable.Range(start,5).Select(i=>new {protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=i,stream="personal",
+                kind="answer",target="checkpoint-"+i,value="synthetic"}).ToArray();
+            var reply=(await RtCall(checkpointClient,"SubmitBatch",(object)writes)).GetProperty("result");
+            Assert.Equal(5,reply.GetProperty("acks").GetArrayLength());
+        }
+        var snapshot=(await RtCall(checkpointClient,"GetCheckpoint","personal")).GetProperty("result");
+        Assert.Equal(18,snapshot.GetProperty("revision").GetInt32());
+        Assert.Equal(Enumerable.Range(1,18).ToArray(),snapshot.GetProperty("events").EnumerateArray().Select(x=>x.GetProperty("revision").GetInt32()).ToArray());
+        Assert.Equal(19,(await RtCall(checkpointClient,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=18,stream="personal",kind="answer",target="tail",value="synthetic"}))
+            .GetProperty("result").GetProperty("revision").GetInt32());
+        var tail=(await RtCall(checkpointClient,"Replay","personal",18)).GetProperty("result");
+        Assert.Equal("tail",tail.GetProperty("events")[0].GetProperty("target").GetString());
+        Assert.Equal(18,(await RtCall(checkpointClient,"GetCheckpoint","personal")).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(checkpointClient,"GetCheckpoint","student/"+second.ToString("N"));
+        // Synthetic isolated seed crosses the previous logical ceiling without
+        // thousands of rate-limited network calls; the subsequent real hub
+        // append must atomically archive the old prefix.
+        var personalStream="student/"+first.ToString("N");
+        await using(var archiveScope=factory.Services.CreateAsyncScope())
+        {
+            var db=archiveScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."InteractiveEvents"(workspace_id,session_id,stream,revision,actor,operation_id,kind,target,value,base_revision)
+                SELECT {north.WorkspaceId},{personal},{personalStream},i,{first},gen_random_uuid(),'answer','seed-'||i,'"synthetic"'::jsonb,i-1
+                FROM generate_series(20,4096) AS i;
+                """);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE platform."InteractiveStreams" SET revision=4096,bytes=bytes+4077*267
+                WHERE workspace_id={north.WorkspaceId} AND session_id={personal} AND stream={personalStream}
+                """);
+        }
+        using var archiveClient=await InteractiveConnect(host);await Join(archiveClient,a,personal);
+        var longWrite=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=4096,stream="personal",kind="answer",target="long-tail",value="synthetic"};
+        Assert.Equal(4097,(await RtCall(archiveClient,"Submit",longWrite)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(1,(await RtCall(archiveClient,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
+        var archivedBoundary=(await RtCall(archiveClient,"Replay","personal",3580)).GetProperty("result");
+        Assert.Equal(4097,archivedBoundary.GetProperty("head").GetInt32());
+        Assert.Equal(Enumerable.Range(3581,32).ToArray(),archivedBoundary.GetProperty("events").EnumerateArray().Select(x=>x.GetProperty("revision").GetInt32()).ToArray());
+        var freshCheckpoint=(await RtCall(archiveClient,"GetCheckpoint","personal")).GetProperty("result");
+        Assert.Equal(512,freshCheckpoint.GetProperty("revision").GetInt32());
+        Assert.Equal(512,freshCheckpoint.GetProperty("events").GetArrayLength());
+        await Join(t,teacher,personal);
+        // A teacher may inspect the assigned student, not a different member
+        // of the same class, an outsider, or a fabricated membership.
+        Assert.Equal("private answer",(await RtCall(t,"Replay","student/"+first.ToString("N"),0))
+            .GetProperty("result").GetProperty("events")[0].GetProperty("value").GetString());
+        await Error(t,"Replay","student/"+second.ToString("N"),0);
+        await Error(t,"Replay","student/"+outsider.ToString("N"),0);
+        await Error(t,"Replay","student/"+Guid.NewGuid().ToString("N"),0);
+        Assert.Equal(0,(await RtCall(t,"Replay","shared",0)).GetProperty("result").GetProperty("head").GetInt32());
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            (await db.TeacherGroupEnrollments.SingleAsync(x=>x.MembershipId==first&&x.GroupClassId==group)).IsApproved=false;
+            await db.SaveChangesAsync();
+        }
+        await Error(p1,"Replay","personal",0);
+    }
+
+    private static async Task<WebSocket> InteractiveConnect(WebApplicationFactory<Program> host)
+    {
+        using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var client=host.Server.CreateWebSocketClient();
+        client.ConfigureRequest=request=>request.Headers["Origin"]="https://tests.invalid";
+        var socket=await client.ConnectAsync(new Uri("ws://localhost/hubs/interactives"),ct.Token);
+        await RtSend(socket,new{protocol="json",version=1},ct.Token);
+        Assert.False((await RtRead(socket,ct.Token)).TryGetProperty("error",out _));
+        return socket;
+    }
+}
