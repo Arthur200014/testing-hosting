@@ -48,7 +48,22 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
   await page.goto(parent);const frame=page.frameLocator('iframe');
   await frame.locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
   await frame.locator('#next').click();assert.equal(await frame.locator('#page').inputValue(),'2');
-  await frame.locator('#formula-launch').click();await frame.locator('#k-options button').first().click();
+  await frame.locator('#formula-launch').click();
+  const checkDock=async()=>{
+   const result=await frame.locator('body').evaluate(body=>{
+    const bar=body.querySelector('#joint-tools').getBoundingClientRect(),shell=body.querySelector('#fq .k-shell').getBoundingClientRect();
+    const controls=[...body.querySelectorAll('#k-options button,#k-continue,#fq-close')].filter(e=>e.getBoundingClientRect().width>0);
+    return {dock:bar.width>0&&bar.top>=shell.bottom,clear:controls.every(e=>{
+     const r=e.getBoundingClientRect();return r.right<=bar.left||r.left>=bar.right||r.bottom<=bar.top||r.top>=bar.bottom;
+    })};
+   });assert.deepEqual(result,{dock:true,clear:true});
+  };
+  await checkDock();
+  await page.locator('iframe').evaluate(f=>{f.style.width='1100px';f.style.height='800px';});await checkDock();
+  await page.locator('iframe').evaluate(f=>{f.style.width='390px';f.style.height='680px';});await checkDock();
+  await page.locator('iframe').evaluate(f=>{f.style.width='1400px';f.style.height='850px';});await checkDock();
+  await frame.locator('#fq-close').click();await frame.locator('#formula-launch').click();await checkDock();
+  await frame.locator('#k-options button').first().click();
   await page.waitForFunction(()=>window.events.some(x=>x.target==='planimetry:game'&&x.value.selected!==null));
   const recorded=await page.evaluate(()=>window.events);assert.ok(recorded.some(x=>x.target==='planimetry:navigation'&&x.value==='sheet:2'));
   assert.ok(recorded.every(x=>['planimetry:game','planimetry:navigation'].includes(x.target)));
