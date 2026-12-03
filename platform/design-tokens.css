@@ -1,11 +1,13 @@
 /* Shared TAS design contract. Editorial display typography is intentionally separate. */
 :root {
-  --tas-canvas: #ffffff;
+  --tas-canvas: #eeedf5;
+  --tas-surface-soft: #f8f7fc;
+  --tas-surface-edge: #ddd8e9;
   --tas-surface: #ffffff;
-  --tas-rail: #f4f4f4;
+  --tas-rail: #e5e2ef;
   --tas-ink: #222222;
   --tas-muted: #707070;
-  --tas-line: #e6e6e6;
+  --tas-line: #dcd8e6;
   --tas-accent: #7957d5;
   --tas-accent-hover: #6546bd;
   --tas-selected: #f4f6f7;
