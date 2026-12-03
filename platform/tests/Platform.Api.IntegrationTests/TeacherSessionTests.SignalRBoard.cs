@@ -1,0 +1,176 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.StudentSessions;
+
+namespace TestingHosting.Platform.IntegrationTests;
+
+public sealed partial class TeacherSessionTests
+{
+    private WebApplicationFactory<Program> SignalRHost() => factory.WithWebHostBuilder(builder =>
+        builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["BoardSignalR:Enabled"] = "true",
+            ["BoardPrototype:Enabled"] = "true",
+            ["BoardPrototype:SigningKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x79, 32).ToArray()),
+            ["BoardPrototype:SceneRootKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x7a, 32).ToArray())
+        })));
+
+    [Fact]
+    public async Task SignalRBoardRt01IsOffByDefault()
+    {
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.PostAsync("/hubs/board-rt01/negotiate?negotiateVersion=1", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task SignalRBoardRt01RealSessionsCommitReplayAndIsolation()
+    {
+        await ResetAsync(factory);
+        var owner = await SeedAsync(factory, "rt01-owner", "rt01-owner@example.invalid", "owner");
+        var other = await SeedAsync(factory, "rt01-other", "rt01-other@example.invalid", "owner");
+        var pupil = await SeedStudentAsync(factory, owner.WorkspaceId, "RT01 pupil", true);
+        var outsider = await SeedStudentAsync(factory, other.WorkspaceId, "RT01 outsider", true);
+        await SeedHistoryAsync(factory, owner.WorkspaceId, [pupil]);
+        await SeedHistoryAsync(factory, other.WorkspaceId, [outsider]);
+        Guid lesson, otherLesson;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            lesson = await db.Lessons.Where(x => x.WorkspaceId == owner.WorkspaceId).Select(x => x.Id).FirstAsync();
+            otherLesson = await db.Lessons.Where(x => x.WorkspaceId == other.WorkspaceId).Select(x => x.Id).FirstAsync();
+        }
+
+        using var host = SignalRHost();
+        using var client = host.CreateClient();
+        async Task<string> TeacherToken()
+        {
+            var login = await LoginAsync(client, "rt01-owner", "rt01-owner@example.invalid", Password);
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            return (await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+        }
+        async Task<string> PupilToken(string workspace, string code)
+        {
+            var login = await client.PostAsJsonAsync("/api/v1/student-sessions", new { workspace, code });
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            return (await login.Content.ReadFromJsonAsync<StudentSessionResponse>())!.AccessToken;
+        }
+        async Task<string> Permit(string jwt, string role, Guid id)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/{role}/board-prototype/lessons/{id}/permit");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+            using var reply = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+            return (await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+        }
+
+        var teacherJwt = await TeacherToken();
+        var studentJwt = await PupilToken("rt01-owner", pupil.InviteCode);
+        var foreignJwt = await PupilToken("rt01-other", outsider.InviteCode);
+        var teacherPermit = await Permit(teacherJwt, "teacher", lesson);
+        var studentPermit = await Permit(studentJwt, "student", lesson);
+        var foreignPermit = await Permit(foreignJwt, "student", otherLesson);
+        using var denied = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/student/board-prototype/lessons/{lesson}/permit");
+        denied.Headers.Authorization = new AuthenticationHeaderValue("Bearer", foreignJwt);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(denied)).StatusCode);
+
+        using var teacher = await RtConnect(host);
+        using var student = await RtConnect(host);
+        using var foreign = await RtConnect(host);
+        Assert.True((await RtCall(foreign, "Join", "invalid")).TryGetProperty("error", out _));
+        var t = (await RtCall(teacher, "Join", teacherPermit)).GetProperty("result");
+        var s = (await RtCall(student, "Join", studentPermit)).GetProperty("result");
+        Assert.Equal(t.GetProperty("board").GetString(), s.GetProperty("board").GetString());
+        Assert.NotEqual(t.GetProperty("workspace").GetString(),
+            (await RtCall(foreign, "Join", foreignPermit)).GetProperty("result").GetProperty("workspace").GetString());
+
+        var op = Guid.NewGuid();
+        var data = new { protocolVersion = 1, operationId = op, ciphertext = new byte[32], iv = new byte[12] };
+        var ack = (await RtCall(teacher, "Submit", data)).GetProperty("result");
+        Assert.Equal(1, ack.GetProperty("revision").GetInt32());
+        Assert.Equal(1, (await RtCall(teacher, "Submit", data)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.True((await RtCall(teacher, "Submit", new { data.protocolVersion, data.operationId, ciphertext = new byte[33], data.iv })).TryGetProperty("error", out _));
+        var page = (await RtCall(student, "Replay", 0)).GetProperty("result");
+        Assert.Equal(op, page.GetProperty("frames")[0].GetProperty("operationId").GetGuid());
+        Assert.Equal(1, page.GetProperty("head").GetInt32());
+        Assert.Equal(0, (await RtCall(foreign, "Replay", 0)).GetProperty("result").GetProperty("head").GetInt32());
+        Assert.Equal(2, (await RtCall(student, "Submit", new { data.protocolVersion, operationId = Guid.NewGuid(), data.ciphertext, data.iv }))
+            .GetProperty("result").GetProperty("revision").GetInt32());
+
+        // Fresh API host + fresh websocket read the committed journal, not a Hub field.
+        using var restarted = SignalRHost();
+        using var fresh = await RtConnect(restarted);
+        Assert.False((await RtCall(fresh, "Join", teacherPermit)).TryGetProperty("error", out _));
+        Assert.Equal(2, (await RtCall(fresh, "Replay", 0)).GetProperty("result").GetProperty("frames").GetArrayLength());
+        await RtCall(fresh, "Leave");
+        Assert.True((await RtCall(fresh, "Replay", 0)).TryGetProperty("error", out _));
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var membership = await db.WorkspaceStudentMemberships.FirstAsync(x => x.WorkspaceId == owner.WorkspaceId);
+            membership.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+        Assert.True((await RtCall(student, "Replay", 0)).TryGetProperty("error", out _));
+        Assert.True((await RtCall(student, "Submit", data)).TryGetProperty("error", out _));
+    }
+
+    private static async Task<WebSocket> RtConnect(WebApplicationFactory<Program> host)
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var socket = await host.Server.CreateWebSocketClient().ConnectAsync(new Uri("ws://localhost/hubs/board-rt01"), ct.Token);
+        await RtSend(socket, new { protocol = "json", version = 1 }, ct.Token);
+        var response = await RtRead(socket, ct.Token);
+        Assert.False(response.TryGetProperty("error", out _));
+        return socket;
+    }
+    private static async Task<JsonElement> RtCall(WebSocket socket, string target, params object[] arguments)
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var invocationId = Guid.NewGuid().ToString("N");
+        await RtSend(socket, new { type = 1, invocationId, target, arguments }, ct.Token);
+        while (true)
+        {
+            var reply = await RtRead(socket, ct.Token);
+            if (reply.TryGetProperty("invocationId", out var id) && id.GetString() == invocationId)
+                return reply;
+        }
+    }
+    private static Task RtSend(WebSocket socket, object value, CancellationToken ct) =>
+        socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value) + "\u001e")),
+            WebSocketMessageType.Text, true, ct);
+    private static async Task<JsonElement> RtRead(WebSocket socket, CancellationToken ct)
+    {
+        // TestServer delivers complete SignalR protocol messages; handle fragmented
+        // WebSocket frames. The scenario invokes one operation at a time.
+        using var bytes = new MemoryStream();
+        var buffer = new byte[8192];
+        WebSocketReceiveResult result;
+        do
+        {
+            result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+            Assert.Equal(WebSocketMessageType.Text, result.MessageType);
+            bytes.Write(buffer, 0, result.Count);
+        } while (!result.EndOfMessage);
+        var records = Encoding.UTF8.GetString(bytes.ToArray()).Split('\u001e', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var record in records)
+        {
+            using var doc = JsonDocument.Parse(record);
+            if (doc.RootElement.TryGetProperty("type", out var type) && type.GetInt32() == 6) continue;
+            return doc.RootElement.Clone();
+        }
+        return JsonSerializer.SerializeToElement(new { type = 6 });
+    }
+}

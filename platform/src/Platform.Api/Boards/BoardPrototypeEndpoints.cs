@@ -12,7 +12,7 @@ namespace TestingHosting.Platform.Boards;
 public static class BoardPrototypeEndpoints
 {
     public sealed record AccessRequest(string? Token);
-    private sealed record Permit(string workspace, string board, string user, string role, string aud,
+    internal sealed record Permit(string workspace, string board, string user, string role, string aud,
         long iat, long exp, string jti, string member, string authRole, string session, string workspaceRole, Guid lesson, Guid? independentBoard = null, Guid? grant = null, Guid? classId = null, string? classKind = null);
 
     public static void Map(WebApplication app)
@@ -120,23 +120,27 @@ public static class BoardPrototypeEndpoints
             if (hostedPilot is not null && !hostedPilot.IsRelay(http)) return Results.NotFound();
             var permit = ReadPermit(key, request.Token, clock.GetUtcNow().ToUnixTimeSeconds());
             if (permit is null || !WorkspaceAllowed(permit.workspace)) return Results.NotFound();
-            var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] {
-                new Claim("sub", permit.user), new Claim("workspace_id", permit.workspace),
-                new Claim("membership_id", permit.member), new Claim("role", permit.authRole),
-                new Claim("jti", permit.session), new Claim("workspace_role", permit.workspaceRole)
-            }, "board-permit"));
-            if (!(await authorization.AuthorizeAsync(principal, null, permit.authRole)).Succeeded
-                || !(permit.classId is Guid classId
-                    ? await ClassBoardAccess.CanAccessAsync(principal, permit.authRole, permit.classKind ?? "", classId, db, ct)
-                    : permit.independentBoard is Guid board
-                    ? (permit.authRole == "teacher"
-                        ? await IndependentBoardEndpoints.OwnsAsync(principal, board, db, ct)
-                        : await IndependentBoardSharing.Granted(db, principal).AnyAsync(x => x.BoardId == board && x.GrantId == permit.grant && x.Role == permit.role, ct))
-                    : await CanAccess(principal, permit.authRole, permit.lesson, db, ct))) return Results.NotFound();
+            if (!await CanUsePermitAsync(permit, db, authorization, ct)) return Results.NotFound();
             return Results.NoContent();
         });
     }
-    private static Permit? ReadPermit(byte[] key, string? token, long now)
+    internal static async Task<bool> CanUsePermitAsync(Permit permit, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct)
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] {
+            new Claim("sub", permit.user), new Claim("workspace_id", permit.workspace),
+            new Claim("membership_id", permit.member), new Claim("role", permit.authRole),
+            new Claim("jti", permit.session), new Claim("workspace_role", permit.workspaceRole)
+        }, "board-permit"));
+        return (await authorization.AuthorizeAsync(principal, null, permit.authRole)).Succeeded
+            && (permit.classId is Guid classId
+                ? await ClassBoardAccess.CanAccessAsync(principal, permit.authRole, permit.classKind ?? "", classId, db, ct)
+                : permit.independentBoard is Guid board
+                ? (permit.authRole == "teacher"
+                    ? await IndependentBoardEndpoints.OwnsAsync(principal, board, db, ct)
+                    : await IndependentBoardSharing.Granted(db, principal).AnyAsync(x => x.BoardId == board && x.GrantId == permit.grant && x.Role == permit.role, ct))
+                : await CanAccess(principal, permit.authRole, permit.lesson, db, ct));
+    }
+    internal static Permit? ReadPermit(byte[] key, string? token, long now)
     {
         if (token is null || token.Length > 2048) return null;
         var parts = token.Split('.');

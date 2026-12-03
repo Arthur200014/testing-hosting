@@ -1,0 +1,76 @@
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.SignalR;
+using TestingHosting.Platform.Persistence;
+
+namespace TestingHosting.Platform.Boards;
+
+// No client-selected room, actor or role. No group payload broadcasts: replay
+// is pulled after fresh authorization, including after a revocation/reconnect.
+internal sealed class SignalRBoardHub(
+    IConfiguration config, PlatformDbContext db, IAuthorizationService authorization,
+    TimeProvider clock, SignalRBoardJournal journal) : Hub
+{
+    private const string PermitKey = "rt01-permit";
+    private const string RateKey = "rt01-rate";
+    private sealed class Budget { public long Window; public int Count; }
+    public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role);
+    public sealed record Submission(int ProtocolVersion, Guid OperationId, byte[] Ciphertext, byte[] Iv);
+
+    private void Limit()
+    {
+        var now = clock.GetUtcNow().ToUnixTimeSeconds();
+        if (!Context.Items.TryGetValue(RateKey, out var item) || item is not Budget budget)
+            Context.Items[RateKey] = budget = new Budget { Window = now };
+        if (budget.Window != now) { budget.Window = now; budget.Count = 0; }
+        if (++budget.Count > 30) throw new HubException("RATE_LIMIT");
+    }
+
+    private async Task<BoardPrototypeEndpoints.Permit> Check(string? token, bool editor)
+    {
+        var permit = BoardPrototypeEndpoints.ReadPermit(
+            Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),
+            token, clock.GetUtcNow().ToUnixTimeSeconds());
+        if (permit is null || (editor && permit.role != "editor") ||
+            !await BoardPrototypeEndpoints.CanUsePermitAsync(permit, db, authorization, Context.ConnectionAborted))
+            throw new HubException("ACCESS_DENIED");
+        return permit;
+    }
+
+    private Task<BoardPrototypeEndpoints.Permit> Bound(bool editor = false) =>
+        Check(Context.Items.TryGetValue(PermitKey, out var item) ? item as string : null, editor);
+
+    public async Task<Joined> Join(string token)
+    {
+        Limit();
+        // Clear previous binding before any failed attempt to join another room.
+        Context.Items.Remove(PermitKey);
+        var permit = await Check(token, false);
+        Context.Items[PermitKey] = token;
+        return new(1, permit.workspace, permit.board, permit.role);
+    }
+
+    public async Task<SignalRBoardJournal.Ack> Submit(Submission request)
+    {
+        Limit();
+        var permit = await Bound(true);
+        if (request is null || request.ProtocolVersion != 1 || request.OperationId == Guid.Empty ||
+            request.Ciphertext is not { Length: >= 16 and <= 262144 } || request.Iv is not { Length: 12 })
+            throw new HubException("INVALID_FRAME");
+        var ack = await journal.Append(permit, request.OperationId, request.Ciphertext, request.Iv, Context.ConnectionAborted);
+        await Bound(true); // no successful response after loss of access
+        return ack;
+    }
+
+    public async Task<SignalRBoardJournal.Page> Replay(int after)
+    {
+        Limit();
+        var permit = await Bound();
+        if (after is < 0 or > 10000) throw new HubException("INVALID_CURSOR");
+        var page = await journal.Read(permit, after, Context.ConnectionAborted);
+        await Bound(); // no scene disclosure after loss of access
+        return page;
+    }
+
+    public void Leave() { Limit(); Context.Items.Remove(PermitKey); }
+}

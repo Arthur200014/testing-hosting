@@ -1,0 +1,26 @@
+name: RT-01 SignalR isolated
+on:
+  push:
+    branches: ['realtime/rt-01-signalr-core']
+    paths:
+      - 'platform/src/Platform.Api/Boards/**'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.SignalRBoard.cs'
+      - '.github/workflows/rt01-signalr.yml'
+permissions:
+  contents: read
+jobs:
+  rt01:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Run focused SignalR and existing permit regressions
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~SignalRBoardRt01|FullyQualifiedName~BoardPrototypePermit|FullyQualifiedName~ClassBoardIsStable'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
