@@ -44,7 +44,7 @@ const rosterGroups=(rosterMode||hwMode||financeMode||navMode)?[{id:'99999999-999
 let createCount=0,hwTaskWrites=0,hwAssignAttempts=0,hwAssignWrites=0,hwRetryId='',hwGradeWrites=0,hwFailRead=hwMode;
 let editCount = 0,navReadFail=navMode,navFolderWrites=0;
 const navFolders=[],navClassId='12121212-1212-4212-8212-121212121212';
-const tasks = [], assignments = [];
+const tasks = [], assignments = [], statsClasses=[];
 const navStudentWorks=[];
 if(navMode)tasks.push({id:'13131313-1313-4313-8313-131313131313',programId,title:'Логарифмические неравенства',prompt:'Решите пять примеров',createdAt:new Date().toISOString()});
 const lessons = [{
@@ -183,7 +183,7 @@ async function mockApi(page) {
     if (request.method() === 'GET') {
       if (path.startsWith('teacher/')) teacherReads.push(path);
       const reads = {
-        'teacher/classes': navMode?[{id:navClassId,title:'ЕГЭ · Индивидуальное обучение',studentMembershipId:memberId,studentName:students[0].studentName,programId,programName:students[0].programName,isArchived:false,revision:1,coverStyle:'lavender'}]:[],
+        'teacher/classes': navMode?[{id:navClassId,title:'ЕГЭ · Индивидуальное обучение',studentMembershipId:memberId,studentName:students[0].studentName,programId,programName:students[0].programName,isArchived:false,revision:1,coverStyle:'lavender'},...statsClasses]:[],
         'teacher/groups': rosterGroups,
         'teacher/schedule-rules': [],
         'teacher/students': students,
@@ -232,7 +232,7 @@ try {
   await teacher.locator('#loginForm button[type="submit"]').click();
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
-  if(navMode){await verifyUnifiedNavigation({teacher,student,base,auditRendered,folderWrites:()=>navFolderWrites,seedStudentWorks:()=>{const now=Date.now();const task=(id,title,offset,submitted=false)=>({id,title,prompt:'Решите задачу',assignedAt:new Date(now-172800000).toISOString(),deadlineAt:new Date(now+offset).toISOString(),submittedAt:submitted?new Date(now-86400000).toISOString():null,answer:submitted?'Решение':null,scorePercent:submitted?85:null,gradedAt:submitted?new Date(now-3600000).toISOString():null,teacherFeedback:submitted?'Хорошая работа':null});navStudentWorks.push(task('nav-overdue','Просроченная работа',-3600000),task('nav-next','Следующая работа',86400000),task('nav-graded','Проверенная работа',-86400000,true));}});} else if(rosterMode) {
+  if(navMode){await verifyUnifiedNavigation({teacher,student,base,auditRendered,folderWrites:()=>navFolderWrites,seedStats:()=>{const at=new Date(Date.now()-1000).toISOString();for(let i=0;i<14;i++){const uid='a0000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),cid='b0000000-0000-4000-8000-'+String(i+1).padStart(12,'0');const pupil={...students[0],membershipId:uid,studentId:uid,studentName:'Ученик '+String(i+1).padStart(2,'0')};students.push(pupil);statsClasses.push({id:cid,title:'Класс '+String(i+1).padStart(2,'0'),studentMembershipId:uid,studentName:pupil.studentName,programId,programName:pupil.programName,isArchived:false,revision:1});lessons.push({id:'stat-lesson-'+i,individualClassId:cid,lessonAt:at,participants:[{membershipId:uid,attendanceStatus:i%3?'Present':'Absent',durationMinutes:60}]});assignments.push({id:'stat-task-'+i,membershipId:uid,individualClassId:cid,assignedAt:at,deadlineAt:at,submittedAt:i%3?at:null});if(i<4)rosterGroups[0].members.push({...pupil,isApproved:true});}const group=rosterGroups[0];lessons.push({id:'stat-group-lesson',groupClassId:group.id,lessonAt:at,participants:group.members.map((m,i)=>({membershipId:m.membershipId,attendanceStatus:i? 'Present':'Absent',durationMinutes:60}))});},seedStudentWorks:()=>{const now=Date.now();const task=(id,title,offset,submitted=false)=>({id,title,prompt:'Решите задачу',assignedAt:new Date(now-172800000).toISOString(),deadlineAt:new Date(now+offset).toISOString(),submittedAt:submitted?new Date(now-86400000).toISOString():null,answer:submitted?'Решение':null,scorePercent:submitted?85:null,gradedAt:submitted?new Date(now-3600000).toISOString():null,teacherFeedback:submitted?'Хорошая работа':null});navStudentWorks.push(task('nav-overdue','Просроченная работа',-3600000),task('nav-next','Следующая работа',86400000),task('nav-graded','Проверенная работа',-86400000,true));}});} else if(rosterMode) {
     await verifyRoster({teacher}); assert.equal(createCount,1,'one create request');
   } else if(financeMode){
     await verifyFinanceReference({teacher,invoice:homeInvoices[0],counts:()=>({financeWrites,financeWriteAttempts}),auditRendered});
