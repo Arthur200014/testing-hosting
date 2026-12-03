@@ -37,7 +37,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     name:'isolated-teacher-cabinet',
     configureServer(server) {
       server.middlewares.use(async (req,res,next) => {
-        const match = /^\/cabinet\/(teacher\.html|student\.html|[a-z-]+\.mjs|meleto-fidelity\.css)$/.exec(req.url);
+        const match = /^\/cabinet\/(teacher\.html|student\.html|[a-z-]+\.(?:mjs|css))$/.exec(req.url);
         if (req.method !== 'GET' || !match) return next();
         const name = match[1];
         try {
@@ -92,6 +92,9 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await p.locator('#loginForm [name="email"]').fill(north.email);
       await p.locator('#loginForm [name="password"]').fill(process.env.TAS_REAL_TEST_PASSWORD);
       await p.locator('#loginForm button[type="submit"]').click();
+      await p.locator('#app:not([hidden])').waitFor();
+      // Current cabinet opens Home after login; navigate using the real top nav.
+      await p.locator('#teacherNav [data-view="overview"]').click();
       await p.locator('[data-open-class="'+north.item.id+'"]').click();
       await p.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
       const other = beforeLessons.find(x => x.id !== solo.id && x.individualClassId === north.item.id);
