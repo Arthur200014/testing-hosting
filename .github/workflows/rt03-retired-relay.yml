@@ -34,9 +34,11 @@ jobs:
           docker run --rm --entrypoint sh tas-signalr-only -ec '
             test -s /app/Platform.Api.dll
             test -s /app/board-cabinet/board-prototype/editor/dist/index.html
-            ! command -v node
-            ! test -e /app/board-cabinet/board-prototype/node_modules
-            ! test -e /app/board-cabinet/board-prototype/staging.mjs
-            ! test -e /app/Yarp.ReverseProxy.dll
-            ! grep -R -q "/socket.io" /app/board-cabinet/board-prototype/editor/dist --include="*.js"
+            if command -v node >/dev/null; then echo "Node unexpectedly shipped"; exit 1; fi
+            test ! -e /app/board-cabinet/board-prototype/node_modules
+            test ! -e /app/board-cabinet/board-prototype/staging.mjs
+            test ! -e /app/Yarp.ReverseProxy.dll
+            if grep -R -q "/socket.io" /app/board-cabinet/board-prototype/editor/dist --include="*.js"; then echo "Legacy socket path unexpectedly shipped"; exit 1; fi
+            echo "PASS: production image contains neither Node, YARP, legacy relay nor Socket.IO path"
+
           '
