@@ -33,3 +33,16 @@
 .stat-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat-tools label{min-width:0;max-width:100%;width:100%}.stat-attention-toggle{grid-column:1/-1;justify-self:start;width:100%}
 .stat-list-head,.teacher-cabinet #content .stat-row{gap:7px}.stat-list-head{font-size:11px}.stat-class-text small{font-size:11px}.stat-class-text strong{font-size:13px}.teacher-cabinet #content .stat-row{min-height:62px!important}.stat-detail{padding:14px}.stat-detail h3{font-size:19px!important}
 }
+
+.stat-caption{max-width:86ch;text-wrap:pretty}
+.stat-mobile-tabs{display:none}
+@media(max-width:760px){
+.stat-mobile-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border:1px solid #e3dfea;border-radius:14px;background:#fff}
+.teacher-cabinet #content .stat-mobile-tabs button{min-height:44px;border:0;border-radius:10px;background:transparent;color:#555;font-size:13px;font-weight:600}
+.teacher-cabinet #content .stat-mobile-tabs button[aria-pressed=true]{background:#eee8ff;color:#5639a7}
+.stat-dashboard[data-stat-mobile=summary] :is(.stat-tools,.stat-layout){display:none}
+.stat-dashboard[data-stat-mobile=classes] .stat-kpis,.stat-dashboard[data-stat-mobile=classes] .stat-detail{display:none}
+.stat-dashboard[data-stat-mobile=detail] :is(.stat-kpis,.stat-tools,.stat-list){display:none}
+.stat-dashboard[data-stat-mobile=detail] .stat-layout{display:block}
+.stat-list-head,.teacher-cabinet #content .stat-row{grid-template-columns:minmax(0,1.55fr) minmax(65px,.7fr) minmax(44px,.6fr) 9px}
+}
