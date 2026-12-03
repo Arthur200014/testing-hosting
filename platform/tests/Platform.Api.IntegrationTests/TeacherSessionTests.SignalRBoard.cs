@@ -150,7 +150,7 @@ public sealed partial class TeacherSessionTests
     }
 
     [Fact]
-    public async Task SignalRBoardRt02ReadsLegacyCheckpointTailAndFileWithoutCrossRoomLeak()
+    public async Task SignalRBoardRt02LegacyReadAppendReceiptsAndIsolation()
     {
         await ResetAsync(factory);
         var owner = await SeedAsync(factory, "rt02-owner", "rt02-owner@example.invalid", "owner");
@@ -186,6 +186,11 @@ public sealed partial class TeacherSessionTests
                     workspace text NOT NULL, board text NOT NULL, base integer NOT NULL, actor text NOT NULL,
                     message_id text NOT NULL, ciphertext bytea NOT NULL, iv bytea NOT NULL, file_ids jsonb NOT NULL,
                     PRIMARY KEY(workspace,board), FOREIGN KEY(workspace,board) REFERENCES tas_board_rt02_test.board_heads(workspace,board));
+                CREATE TABLE IF NOT EXISTS tas_board_rt02_test.board_receipts (
+                    workspace text NOT NULL, board text NOT NULL, kind text NOT NULL, actor text NOT NULL,
+                    message_id text NOT NULL, seq integer NOT NULL, digest text NOT NULL,
+                    PRIMARY KEY(workspace,board,kind,actor,message_id),
+                    FOREIGN KEY(workspace,board) REFERENCES tas_board_rt02_test.board_heads(workspace,board));
                 CREATE TABLE IF NOT EXISTS tas_board_rt02_test.board_files (
                     workspace text NOT NULL, board text NOT NULL, id text NOT NULL, actor text NOT NULL,
                     name text NOT NULL, mime_type text NOT NULL, data bytea NOT NULL, sha256 text NOT NULL,
@@ -193,16 +198,21 @@ public sealed partial class TeacherSessionTests
                     created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(workspace,board,id),
                     FOREIGN KEY(workspace,board) REFERENCES tas_board_rt02_test.board_heads(workspace,board));
                 """);
-            var workspace = owner.WorkspaceId.ToString();
+            var workspace = owner.WorkspaceId.ToString("N");
             var board = "lesson-" + lesson.ToString("N");
-            var actor = owner.TeacherId.ToString();
+            var actor = owner.TeacherId.ToString("N");
             var refs = JsonSerializer.Serialize(new[] { fileId });
+            // Known Node-compatible digest from IV + "32:" + bytes 0..31 + JSON refs.
+            var receiptDigest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                iv.Concat(Encoding.UTF8.GetBytes("32:")).Concat(checkpointBytes).Concat(Encoding.UTF8.GetBytes(refs)).ToArray())).ToLowerInvariant();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO tas_board_rt02_test.board_heads VALUES ({workspace},{board},3,64);
                 INSERT INTO tas_board_rt02_test.board_checkpoints VALUES
                     ({workspace},{board},2,{actor},'legacy-checkpoint-2',{checkpointBytes},{iv},CAST({refs} AS jsonb));
                 INSERT INTO tas_board_rt02_test.board_frames VALUES
                     ({workspace},{board},3,{actor},'legacy-message-3',{tailBytes},{iv},CAST({refs} AS jsonb));
+                INSERT INTO tas_board_rt02_test.board_receipts VALUES
+                    ({workspace},{board},'frame',{actor},'legacy-compacted-1',1,{receiptDigest});
                 INSERT INTO tas_board_rt02_test.board_files(workspace,board,id,actor,name,mime_type,data,sha256,size,width,height,pixels)
                     VALUES ({workspace},{board},{fileId},{actor},'legacy.pdf','application/pdf',{file},{sha},{file.Length},0,0,0);
                 """);
@@ -247,7 +257,22 @@ public sealed partial class TeacherSessionTests
         Assert.Equal("legacy.pdf", attachment.GetProperty("name").GetString());
         Assert.Equal(JsonValueKind.Null, (await RtCall(socket, "ReplayLegacy", 2)).GetProperty("result").GetProperty("checkpoint").ValueKind);
         Assert.True((await RtCall(socket, "ReplayLegacy", 4)).TryGetProperty("error", out _));
+        var legacyRetry = new { messageId = "legacy-message-3", ciphertext = tailBytes, iv, fileIds = new[] { fileId } };
+        Assert.Equal(3, (await RtCall(socket, "SubmitLegacy", legacyRetry)).GetProperty("result").GetProperty("seq").GetInt32());
+        var compactedRetry = new { messageId = "legacy-compacted-1", ciphertext = checkpointBytes, iv, fileIds = new[] { fileId } };
+        Assert.Equal(1, (await RtCall(socket, "SubmitLegacy", compactedRetry)).GetProperty("result").GetProperty("seq").GetInt32());
+        Assert.True((await RtCall(socket, "SubmitLegacy", new { compactedRetry.messageId, ciphertext = tailBytes, iv, compactedRetry.fileIds })).TryGetProperty("error", out _));
+        var newFrame = new { messageId = "new-signalr-frame", ciphertext = tailBytes, iv, fileIds = new[] { fileId, fileId } };
+        Assert.Equal(4, (await RtCall(socket, "SubmitLegacy", newFrame)).GetProperty("result").GetProperty("seq").GetInt32());
+        Assert.Equal(4, (await RtCall(socket, "SubmitLegacy", newFrame)).GetProperty("result").GetProperty("seq").GetInt32());
+        Assert.True((await RtCall(socket, "SubmitLegacy", new { newFrame.messageId, ciphertext = checkpointBytes, iv, newFrame.fileIds })).TryGetProperty("error", out _));
+        Assert.True((await RtCall(socket, "SubmitLegacy", new { messageId = "missing-file", ciphertext = tailBytes, iv, fileIds = new[] { "missing" } })).TryGetProperty("error", out _));
+        var latest = (await RtCall(socket, "ReplayLegacy", 3)).GetProperty("result");
+        Assert.Equal(4, latest.GetProperty("head").GetInt32());
+        Assert.Equal("new-signalr-frame", latest.GetProperty("frames")[0].GetProperty("messageId").GetString());
+        Assert.Single(latest.GetProperty("frames")[0].GetProperty("fileIds").EnumerateArray());
         Assert.False((await RtCall(socket, "Join", otherPermit)).TryGetProperty("error", out _));
+        Assert.True((await RtCall(socket, "SubmitLegacy", newFrame)).TryGetProperty("error", out _));
         Assert.Equal(0, (await RtCall(socket, "ReplayLegacy", 0)).GetProperty("result").GetProperty("head").GetInt32());
         Assert.True((await RtCall(socket, "GetLegacyFile", fileId)).TryGetProperty("error", out _));
         await RtCall(socket, "Leave");

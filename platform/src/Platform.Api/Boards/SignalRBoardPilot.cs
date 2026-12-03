@@ -18,6 +18,7 @@ internal static class SignalRBoardPilot
         // The only network entry point and database guard remain in Map.
         builder.Services.AddSingleton<SignalRBoardJournal>();
         builder.Services.AddSingleton<SignalRLegacyBoardReader>();
+        builder.Services.AddSingleton<SignalRLegacyBoardWriter>();
         builder.Services.AddSignalR(options =>
         {
             options.MaximumReceiveMessageSize = 400 * 1024;

@@ -1,6 +1,6 @@
 # RT-01 — инвентаризация и изолированный вертикальный срез
 
-База main: 5973d9792ea49273d699e8cdda43123435e80732. Статус: изолированный CI 47114398581 (`8d0d53b`) BUILD PASS, 5/5 тестов PASS. Production не изменён. RT-02 начат, отдельная схема fixture `tas_board_rt02_test` только для тестов; legacy read-only checkpoint/tail/files, CI ещё не подтверждён.
+База main: 5973d9792ea49273d699e8cdda43123435e80732. Статус: изолированный CI 47114398581 (`8d0d53b`) BUILD PASS, 5/5 тестов PASS. Production не изменён. RT-02 начат, отдельная схема fixture `tas_board_rt02_test` только для тестов; legacy checkpoint/tail/files read + append, включая Node-compatible digest, идемпотентность скомпактированных кадров, проверку ссылок и атомарный seq. CI 47115418385 BUILD PASS, 5/6 PASS; fixture scope GUID исправлен, повторный CI обязателен. Запись checkpoint/files пока не реализована.
 
 | Контур | Актуальные файлы и контракт |
 |---|---|

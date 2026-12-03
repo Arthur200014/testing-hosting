@@ -9,7 +9,7 @@ namespace TestingHosting.Platform.Boards;
 // is pulled after fresh authorization, including after a revocation/reconnect.
 internal sealed class SignalRBoardHub(
     IConfiguration config, PlatformDbContext db, IAuthorizationService authorization,
-    TimeProvider clock, SignalRBoardJournal journal, SignalRLegacyBoardReader legacy) : Hub
+    TimeProvider clock, SignalRBoardJournal journal, SignalRLegacyBoardReader legacy, SignalRLegacyBoardWriter writer) : Hub
 {
     private const string PermitKey = "rt01-permit";
     private const string RateKey = "rt01-rate";
@@ -72,7 +72,7 @@ internal sealed class SignalRBoardHub(
         return page;
     }
 
-    // Separate legacy read contract for RT-02; no write into this schema.
+    // RT-02 compatibility methods operate only on the dedicated test schema.
     public async Task<SignalRLegacyBoardReader.Page> ReplayLegacy(int after)
     {
         Limit();
@@ -89,6 +89,15 @@ internal sealed class SignalRBoardHub(
         var file = await legacy.GetFile(permit, id, Context.ConnectionAborted);
         await Bound();
         return file;
+    }
+
+    public async Task<SignalRLegacyBoardWriter.Ack> SubmitLegacy(SignalRLegacyBoardWriter.Submission request)
+    {
+        Limit();
+        var permit = await Bound(true);
+        var ack = await writer.Append(permit, request, Context.ConnectionAborted);
+        await Bound(true);
+        return ack;
     }
 
     public void Leave() { Limit(); Context.Items.Remove(PermitKey); }
