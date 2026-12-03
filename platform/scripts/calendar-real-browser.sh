@@ -22,6 +22,12 @@ if [[ "${TAS_BOARD_TEST_ONLY:-0}" == 1 ]]; then
     export POSTGRES_DB=platform_tests POSTGRES_USER=platform_tests
     export TAS_BOARD_PERMIT_LIFETIME_SECONDS=12
   fi
+  # Only synthetic RT-03 accounts on this disposable loopback compose project.
+  # Keep production/default login protection unchanged; this is not an auth load test.
+  if [[ "${TAS_SIGNALR_RT03_LOAD:-0}" == 1 ]]; then
+    [[ "${TAS_SIGNALR_RT02_TEST_ONLY:-0}" == 1 && "$POSTGRES_DB" == platform_tests && "$POSTGRES_USER" == platform_tests ]] || exit 1
+    export STUDENT_SESSION_RATE_LIMIT=100 STUDENT_SESSION_RATE_WINDOW_SECONDS=60
+  fi
   if [[ "${TAS_BOARD_GROUP_TEST_ONLY:-0}" == 1 || "${TAS_BOARD_PARALLEL_TEST_ONLY:-0}" == 1 || "${TAS_BOARD_SOAK_GROUP_ONLY:-0}" == 1 ]]; then export TAS_BOARD_PERMIT_LIFETIME_SECONDS=120; fi
   export TAS_BOARD_SIGNING_KEY="$(openssl rand -base64 32)"
   export TAS_BOARD_SCENE_ROOT_KEY="$(openssl rand -base64 32)"
