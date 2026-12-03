@@ -109,5 +109,14 @@ internal sealed class SignalRBoardHub(
         return ack;
     }
 
+    public async Task<SignalRLegacyBoardWriter.FileAck> PutLegacyFile(SignalRLegacyBoardWriter.FileSubmission request)
+    {
+        Limit();
+        var permit = await Bound(true);
+        var ack = await writer.PutFile(permit, request, Context.ConnectionAborted);
+        await Bound(true);
+        return ack;
+    }
+
     public void Leave() { Limit(); Context.Items.Remove(PermitKey); }
 }

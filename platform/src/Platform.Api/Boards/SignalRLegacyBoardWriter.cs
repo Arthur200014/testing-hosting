@@ -15,6 +15,9 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
 {
     public sealed record Submission(string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
     public sealed record Ack(bool Ok, int Seq, string MessageId);
+    public sealed record FileSubmission(string Id, string Name, string MimeType, byte[] Data);
+    public sealed record FileMetadata(string Id, string Name, string MimeType, string Sha256, int Size, int Width, int Height, DateTime CreatedAt);
+    public sealed record FileAck(bool Ok, FileMetadata File);
     public sealed record CheckpointSubmission(int Base, string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
     public sealed record CheckpointAck(bool Ok, bool Accepted, int? Base = null, string? MessageId = null, int? Head = null);
 
@@ -265,5 +268,75 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config)
         }
         await tx.CommitAsync(ct);
         return new(true, true, request.Base, request.MessageId);
+    }
+
+    internal async Task<FileAck> PutFile(BoardPrototypeEndpoints.Permit permit, FileSubmission? request, CancellationToken ct)
+    {
+        if (request is null) throw new HubException("INVALID_FILE");
+        var f = SignalRLegacyFileValidation.Validate(request.Id, request.Name, request.MimeType, request.Data);
+        await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
+        await c.OpenAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await using (var create = Command(c, tx, permit, """
+            INSERT INTO tas_board_rt02_test.board_heads(workspace,board,revision,bytes)
+            VALUES(@w,@b,0,0) ON CONFLICT DO NOTHING
+            """)) await create.ExecuteNonQueryAsync(ct);
+        await using (var locked = Command(c, tx, permit, """
+            SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
+            """)) await locked.ExecuteScalarAsync(ct);
+
+        FileMetadata? previous = null;
+        await using (var find = Command(c, tx, permit, """
+            SELECT name,mime_type,sha256,data,size,width,height,created_at FROM tas_board_rt02_test.board_files
+            WHERE workspace=@w AND board=@b AND id=@id
+            """))
+        {
+            find.Parameters.AddWithValue("id", f.Id);
+            await using var row = await find.ExecuteReaderAsync(ct);
+            if (await row.ReadAsync(ct))
+            {
+                if (row.GetString(0) != f.Name || row.GetString(1) != f.MimeType || row.GetString(2) != f.Sha256 ||
+                    !CryptographicOperations.FixedTimeEquals(row.GetFieldValue<byte[]>(3), f.Data))
+                    throw new HubException("FILE_CONFLICT");
+                previous = new(f.Id, row.GetString(0), row.GetString(1), row.GetString(2), row.GetInt32(4),
+                    row.GetInt32(5), row.GetInt32(6), row.GetDateTime(7));
+            }
+        }
+        if (previous is not null)
+        {
+            await tx.CommitAsync(ct);
+            return new(true, previous);
+        }
+        await using (var quota = Command(c, tx, permit, """
+            SELECT count(*),coalesce(sum(size),0),coalesce(sum(pixels),0)::bigint FROM tas_board_rt02_test.board_files
+            WHERE workspace=@w AND board=@b
+            """))
+        await using (var row = await quota.ExecuteReaderAsync(ct))
+        {
+            if (!await row.ReadAsync(ct) || row.GetInt64(0) >= 64 ||
+                row.GetInt64(1) + f.Size > 16777216 || row.GetInt64(2) + f.Pixels > 16777216)
+                throw new HubException("FILE_QUOTA");
+        }
+        DateTime created;
+        await using (var insert = Command(c, tx, permit, """
+            INSERT INTO tas_board_rt02_test.board_files(workspace,board,id,actor,name,mime_type,data,sha256,size,width,height,pixels)
+            VALUES(@w,@b,@id,@actor,@name,@mime,@data,@sha,@size,@width,@height,@pixels)
+            RETURNING created_at
+            """))
+        {
+            insert.Parameters.AddWithValue("id", f.Id);
+            insert.Parameters.AddWithValue("actor", permit.user);
+            insert.Parameters.AddWithValue("name", f.Name);
+            insert.Parameters.AddWithValue("mime", f.MimeType);
+            insert.Parameters.AddWithValue("data", f.Data);
+            insert.Parameters.AddWithValue("sha", f.Sha256);
+            insert.Parameters.AddWithValue("size", f.Size);
+            insert.Parameters.AddWithValue("width", f.Width);
+            insert.Parameters.AddWithValue("height", f.Height);
+            insert.Parameters.AddWithValue("pixels", f.Pixels);
+            created = (DateTime)(await insert.ExecuteScalarAsync(ct) ?? throw new HubException("FILE_WRITE_FAILED"));
+        }
+        await tx.CommitAsync(ct);
+        return new(true, new(f.Id, f.Name, f.MimeType, f.Sha256, f.Size, f.Width, f.Height, created));
     }
 }

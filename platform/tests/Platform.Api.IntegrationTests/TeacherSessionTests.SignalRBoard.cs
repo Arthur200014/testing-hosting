@@ -271,6 +271,27 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(4, latest.GetProperty("head").GetInt32());
         Assert.Equal("new-signalr-frame", latest.GetProperty("frames")[0].GetProperty("messageId").GetString());
         Assert.Single(latest.GetProperty("frames")[0].GetProperty("fileIds").EnumerateArray());
+        using var fileSocket = await RtConnect(host);
+        Assert.False((await RtCall(fileSocket, "Join", permit)).TryGetProperty("error", out _));
+        var uploaded = new { id = "new-file", name = "new.pdf", mimeType = "application/pdf", data = file };
+        var fileAck = (await RtCall(fileSocket, "PutLegacyFile", uploaded)).GetProperty("result").GetProperty("file");
+        Assert.Equal(sha, fileAck.GetProperty("sha256").GetString());
+        Assert.Equal(fileAck.GetProperty("createdAt").GetString(), (await RtCall(fileSocket, "PutLegacyFile", uploaded))
+            .GetProperty("result").GetProperty("file").GetProperty("createdAt").GetString());
+        Assert.Equal(file, (await RtCall(fileSocket, "GetLegacyFile", uploaded.id)).GetProperty("result")
+            .GetProperty("file").GetProperty("data").GetBytesFromBase64());
+        Assert.True((await RtCall(fileSocket, "PutLegacyFile", new { uploaded.id, name = "changed.pdf", uploaded.mimeType, uploaded.data })).TryGetProperty("error", out _));
+        Assert.True((await RtCall(fileSocket, "PutLegacyFile", new { id = "bad-pdf", uploaded.name, uploaded.mimeType, data = new byte[32] })).TryGetProperty("error", out _));
+        Assert.True((await RtCall(fileSocket, "PutLegacyFile", new { id = "bad-name", name = "../bad.pdf", uploaded.mimeType, uploaded.data })).TryGetProperty("error", out _));
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        // Use the canonical PNG fixture with a valid CRC and zlib data.
+        var pngUpload = new { id = "tiny-png", name = "tiny.png", mimeType = "image/png", data = png };
+        var pngAck = (await RtCall(fileSocket, "PutLegacyFile", pngUpload)).GetProperty("result").GetProperty("file");
+        Assert.Equal(1, pngAck.GetProperty("width").GetInt32());
+        Assert.Equal(1, pngAck.GetProperty("height").GetInt32());
+        Assert.True((await RtCall(fileSocket, "PutLegacyFile", new { id = "wrong-mime", pngUpload.name, mimeType = "image/jpeg", pngUpload.data })).TryGetProperty("error", out _));
+        Assert.False((await RtCall(fileSocket, "Join", otherPermit)).TryGetProperty("error", out _));
+        Assert.True((await RtCall(fileSocket, "GetLegacyFile", uploaded.id)).TryGetProperty("error", out _));
         using var checkpointSocket = await RtConnect(host);
         Assert.False((await RtCall(checkpointSocket, "Join", permit)).TryGetProperty("error", out _));
         var staleCheckpoint = new { @base = 3, messageId = "stale-cp", ciphertext = checkpointBytes, iv, fileIds = new[] { fileId } };
