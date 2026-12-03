@@ -81,7 +81,7 @@ RUN --mount=type=secret,id=build_ca,required=false \
     if [ -s /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi && \
     npm ci --no-audit --no-fund
 COPY board-prototype/ ./
-RUN npm run editor:build && npm prune --omit=dev --no-audit --no-fund
+RUN npm run editor:build -- --mode hosted
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 RUN apt-get update && \
@@ -89,9 +89,8 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --chown=$APP_UID:$APP_UID --from=build /app/publish ./
-COPY --from=board-editor-build /usr/local/bin/node /usr/local/bin/node
 COPY --chown=$APP_UID:$APP_UID teacher.html student.html *.mjs *.css /app/board-cabinet/
-COPY --chown=$APP_UID:$APP_UID --from=board-editor-build /cabinet/board-prototype/ /app/board-cabinet/board-prototype/
+COPY --chown=$APP_UID:$APP_UID --from=board-editor-build /cabinet/board-prototype/editor/dist/ /app/board-cabinet/board-prototype/editor/dist/
 # Opt-in admin console importers; never execute when the web app starts.
 COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/student-importer /app/importers/students/
 COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/homework-importer /app/importers/homework/

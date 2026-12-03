@@ -117,7 +117,7 @@ public static class BoardPrototypeEndpoints
             TimeProvider clock, IAuthorizationService authorization, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            if (hostedPilot is not null && !hostedPilot.IsRelay(http)) return Results.NotFound();
+            if (hostedPilot is not null) return Results.NotFound();
             var permit = ReadPermit(key, request.Token, clock.GetUtcNow().ToUnixTimeSeconds());
             if (permit is null || !WorkspaceAllowed(permit.workspace)) return Results.NotFound();
             if (!await CanUsePermitAsync(permit, db, authorization, ct)) return Results.NotFound();
