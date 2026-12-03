@@ -299,6 +299,7 @@
   <link rel="stylesheet" href="./teacher-calendar.css">
   <link rel="stylesheet" href="./teacher-homework.css">
   <link rel="stylesheet" href="./teacher-finance.css">
+  <link rel="stylesheet" href="./tas-select.css">
 </head>
 <body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
@@ -431,6 +432,7 @@
   </dialog>
 
   <script type="module">
+    import {installTasSelects} from "./tas-select.mjs";
     import {createUiMotion} from './ui-motion.mjs';
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
     import {pupilFeedbackKey, feedbackEditor, feedbackSave} from './pupil-feedback.mjs';
@@ -459,6 +461,7 @@
     import { classBoardEntries, renderBoardCards } from './board-catalog-ui.mjs';
     (async () => {
       'use strict';
+      installTasSelects();
       const API = 'https://arthur200014-testing-hosting-8c4e.twc1.net';
       const browserSession = createBrowserSession(API, 'teacher');
       const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: new Date().toISOString().slice(0, 7), classStatsType: 'all', classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', periodPreview: null };
@@ -1810,7 +1813,7 @@
         focusCabinetReturn('[data-open-learning]');
       }
       function dialogFields(dialog) {
-        return [...dialog.querySelectorAll('button,input,select,textarea,summary')].filter(el => !el.matches(':disabled') && el.offsetParent !== null);
+        return [...dialog.querySelectorAll('button,input,select:not(.tas-native-select),textarea,summary,[data-tas-select-trigger][tabindex="0"]')].filter(el => !el.matches(':disabled') && el.offsetParent !== null);
       }
       function cancelLessonPlan() {
         if (document.querySelector('#lessonPlannerForm[data-dirty="1"]') &&
@@ -3789,7 +3792,7 @@
         if (state.resultDraft) {
           if (event.key==='Escape' && !state.resultDraft.saving) { event.preventDefault(); state.resultDraft=null; render(); document.querySelector('[data-open-lesson-result]')?.focus(); return; }
           if (event.key==='Tab') {
-            const controls=[...document.querySelectorAll('.lesson-result-modal button:not([disabled]), .lesson-result-modal select:not([disabled]), .lesson-result-modal textarea:not([disabled])')];
+            const controls=[...document.querySelectorAll('.lesson-result-modal button:not([disabled]), .lesson-result-modal select:not([disabled]):not(.tas-native-select), .lesson-result-modal [data-tas-select-trigger][tabindex="0"], .lesson-result-modal textarea:not([disabled])')];
             if (event.shiftKey && document.activeElement===controls[0]) { event.preventDefault(); controls.at(-1)?.focus(); }
             else if (!event.shiftKey && document.activeElement===controls.at(-1)) { event.preventDefault(); controls[0]?.focus(); }
           }

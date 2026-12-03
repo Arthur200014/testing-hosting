@@ -1,0 +1,20 @@
+/* TAS control surface: native form semantics, custom listbox on all browsers. */
+.tas-select-wrap{display:grid;position:relative;grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%;width:100%;align-self:center}
+.tas-select-wrap>select.tas-native-select{grid-area:1/1;opacity:0!important;pointer-events:none!important;min-width:0;max-width:100%;width:100%;margin:0!important}
+.tas-select-trigger{grid-area:1/1;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;min-height:44px;padding:9px 12px;border:1px solid #d6d6d6;border-radius:10px;background:#fff;color:#222;font:inherit;font-weight:500;line-height:1.35;cursor:pointer;box-sizing:border-box}
+.tas-select-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tas-select-chevron{width:8px;height:8px;flex:none;border-right:1.6px solid #555;border-bottom:1.6px solid #555;transform:rotate(45deg);margin:0 3px 4px 0}
+.tas-select-trigger[aria-expanded=true] .tas-select-chevron{transform:rotate(225deg);margin:4px 3px 0 0}
+.tas-select-trigger:focus-visible,.tas-select-trigger[aria-expanded=true]{outline:2px solid #7957d5;outline-offset:2px;border-color:#7957d5}
+.tas-select-trigger[aria-disabled=true]{cursor:not-allowed;opacity:.55;background:#f4f4f4}
+.tas-select-trigger[aria-invalid=true]{border-color:#b73245}
+.tas-select-popup{position:fixed;inset:auto;margin:0;padding:5px;z-index:2147483000;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;border:1px solid #dedde4;border-radius:14px;background:#fff;color:#222;box-shadow:0 10px 32px #22222220;font:500 14px/1.4 var(--tas-font,Montserrat,system-ui,sans-serif);scrollbar-width:thin;text-align:left}
+.tas-select-option{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:10px 11px;border-radius:9px;box-sizing:border-box;cursor:pointer}
+.tas-select-option-label{min-width:0;overflow-wrap:anywhere}
+.tas-select-option[aria-selected=true]{background:#f1edff;color:#493194;font-weight:600}
+.tas-select-option.is-active:not([aria-disabled=true]){background:#e9e3fb;color:#30215c}
+.tas-select-option[aria-disabled=true]{opacity:.44;cursor:not-allowed}
+.tas-select-tick{flex:none;width:15px;text-align:center;font-weight:700}
+.tas-select-group,.tas-select-empty{font-size:12px;color:#666;padding:9px 11px}
+.check-list .tas-select-wrap{max-width:150px;margin-left:auto}
+@media(max-width:480px){.tas-select-popup{font-size:14px}.tas-select-trigger{font-size:14px}}
