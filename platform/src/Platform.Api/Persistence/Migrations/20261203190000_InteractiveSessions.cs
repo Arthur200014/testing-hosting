@@ -29,9 +29,10 @@ public sealed class InteractiveSessions : Migration
             workspace_id uuid NOT NULL,
             session_id uuid NOT NULL,
             membership_id uuid NOT NULL,
+            student_id uuid NOT NULL,
             PRIMARY KEY (workspace_id,session_id,membership_id),
             FOREIGN KEY (workspace_id,session_id) REFERENCES platform."InteractiveSessions" (workspace_id,id) ON DELETE CASCADE,
-            FOREIGN KEY (workspace_id,membership_id) REFERENCES platform."WorkspaceStudentMemberships" ("WorkspaceId","Id") ON DELETE RESTRICT
+            FOREIGN KEY (workspace_id,membership_id,student_id) REFERENCES platform."WorkspaceStudentMemberships" ("WorkspaceId","Id","StudentId") ON DELETE RESTRICT
         );
         CREATE INDEX "IX_InteractiveParticipants_Member" ON platform."InteractiveParticipants" (workspace_id,membership_id,session_id);
         CREATE TABLE platform."InteractiveStreams" (

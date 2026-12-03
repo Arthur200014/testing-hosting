@@ -70,11 +70,12 @@ internal sealed class InteractiveJournal(IConfiguration config)
         if(inserted==1)
         {
             await using var q=new NpgsqlCommand("""
-                INSERT INTO platform."InteractiveParticipants" (workspace_id,session_id,membership_id)
-                SELECT @w,@s,member FROM unnest(@members::uuid[]) AS member
+                INSERT INTO platform."InteractiveParticipants" (workspace_id,session_id,membership_id,student_id)
+                SELECT @w,@s,m."Id",m."StudentId" FROM platform."WorkspaceStudentMemberships" m
+                WHERE m."WorkspaceId"=@w AND m."Id"=ANY(@members::uuid[])
                 """,c,tx);
             SessionScope(q,workspace,request.RequestId);q.Parameters.AddWithValue("members",members);
-            await q.ExecuteNonQueryAsync(ct);
+            if(await q.ExecuteNonQueryAsync(ct)!=members.Length)throw new HubException("OPERATION_CONFLICT");
         }
         else
         {
