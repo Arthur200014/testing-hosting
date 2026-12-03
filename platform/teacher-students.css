@@ -140,3 +140,15 @@ body.roster-drawer-open #notice:not([hidden]) {position:fixed;right:12px;bottom:
 @media(prefers-reduced-motion:reduce){.teacher-cabinet #content .learning-modal .learning-type{transition:none!important}}
 
 .roster-drawer-scroll section.roster-training-details{border:0;padding:0;border-radius:0;font-size:inherit;display:grid;gap:12px}
+
+body.teacher-cabinet #content .learning-modal .learning-type>span.learning-type-icon{display:grid;place-items:center;border-radius:14px}
+body.teacher-cabinet #content .learning-modal .learning-type>span.learning-type-icon svg{width:36px;height:36px;margin:0;display:block}
+body.teacher-cabinet #content .learning-modal .learning-type strong{color:#25213b;font-size:clamp(16px,2vw,20px)}
+body.teacher-cabinet #content .learning-modal .learning-type>span:not(.learning-type-icon)>span{color:#57546a}
+body.teacher-cabinet #content .learning-modal .learning-type:nth-child(2) .learning-type-icon{background:#d7e9ff;color:#285c96}
+body.teacher-cabinet #content .learning-modal .learning-type:nth-child(2) .learning-type-icon svg{stroke:#285c96}
+body.teacher-cabinet #content .learning-modal .learning-type:nth-child(3) .learning-type-icon{background:#d7eee4;color:#226951}
+body.teacher-cabinet #content .learning-modal .learning-type:nth-child(3) .learning-type-icon svg{stroke:#226951}
+body.teacher-cabinet #content .unified-class-create .class-field-head{display:flex;position:static;height:auto;width:auto;overflow:visible;clip-path:none}
+body.teacher-cabinet #content .unified-class-create .class-field-head>span:first-child{display:block;position:static;width:auto;height:auto;clip-path:none;color:#3d374e;font-weight:600}
+@media(max-width:760px){body.teacher-cabinet #content .unified-class-create .class-cover-display{min-height:90px;height:100px}}

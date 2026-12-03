@@ -1514,6 +1514,7 @@
         form.querySelector('[data-invite-display]')?.remove();
         const section=form.querySelector('.class-invitation-section');
         section.querySelector('.class-section-top').innerHTML='<h3>'+(group?'Участники группы':'Ученик')+'</h3><p class="class-setting-note">'+(group?'Добавьте уже созданных учеников или пригласите их после сохранения.':'Выберите ученика из списка или заполните данные нового.')+'</p>';
+        if(group){const firstSettings=form.querySelector('[data-settings-toggle="price"]')?.closest('.class-ref-section');const capacity=form.querySelector('.group-settings');if(firstSettings){form.insertBefore(section,firstSettings);if(capacity)form.insertBefore(capacity,firstSettings);}}
         if(!group){
           const existing=section.querySelector('.class-student-picker');
           existing.dataset.classExisting='';
