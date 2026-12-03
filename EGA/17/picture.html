@@ -780,6 +780,7 @@ async function startTas(){
   for(const id of ['shared-launch','k-joint','export-pdf','k-export-top','k-export-pdf','joint-export-theory']){
    const b=el(id);b.hidden=true;b.style.display='none';b.onclick=null;
   }
+  el('formula-launch').hidden=false;
   const localGo=window.jLocalGo;window.jLocalGo=function(n){localGo(n);if(tasReady&&!tasRestoring)tasSend(tasAdapter.navigate(lessonPage()));};
   const wrap=fn=>function(...args){const result=fn.apply(this,args);if(result?.then)result.then(saveTasGame,tasFailure);else saveTasGame();return result;};
   open=wrap(open);close=wrap(close);choose=wrap(choose);next=wrap(next);start=wrap(start);openCard=wrap(openCard);renderShelf=wrap(renderShelf);

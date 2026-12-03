@@ -8,6 +8,7 @@ import {chromium} from 'playwright';
 
 const childOrigin='https://arthur200014.github.io';
 const childPath='/testing-hosting/EGA/14/stereo-mini.html';
+const planimetryPath='/testing-hosting/EGA/17/picture.html';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -26,6 +27,7 @@ window.openFixture=async({session,token,role})=>{
  window.rtClient=client;
  await client.connect();
  frame=createSandboxedInteractiveFrame({session,client,role});
+ frame.frame.style.cssText='display:block;width:100%;height:calc(100vh - 60px);border:0';
  document.querySelector('main').append(frame.frame);
  window.closeFixture=()=>frame.close();
  return true;
@@ -88,7 +90,8 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await c.route('**/*',async route=>{
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
-   if(u.origin===childOrigin&&u.pathname===childPath)return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL('../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
+   if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&u.pathname===planimetryPath))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
+   if(realPage&&u.origin===childOrigin&&u.pathname==='/testing-hosting/EGA/17/picture-consequences.js')return route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(new URL('../EGA/17/picture-consequences.js',import.meta.url),'utf8')});
    if(realPage&&u.origin===childOrigin&&/^\/testing-hosting\/shared\/interactive\/v1\/[a-z0-9-]+\.(?:js|mjs)$/.test(u.pathname)){
     const name=u.pathname.split('/').pop();
     return route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(new URL('../shared/interactive/v1/'+name,import.meta.url),'utf8')});
@@ -106,7 +109,8 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses});return {c,p};}
   await p.evaluate(args=>window.openFixture(args),{session:s,token,role});
   const f=p.frameLocator('iframe');
-  if(realPage)await f.locator('[data-tas-status]').filter({hasText:/TAS · Сохранено/}).waitFor({timeout:30000});
+  if(realPage)try{await f.locator('[data-tas-status]').filter({hasText:/TAS · Сохранено/}).waitFor({timeout:30000});}
+  catch(e){console.error('Real lesson initialization',s.materialId,await f.locator('[data-tas-status]').textContent({timeout:1000}).catch(()=>'<no status>'),errors.slice(-5));throw e;}
   else await f.locator('#ready').filter({hasText:/^isolated$/}).waitFor();
   assert.equal(await p.locator('iframe').getAttribute('sandbox'),'allow-scripts');
   return {c,p,f,forbidden};
@@ -117,6 +121,23 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await new Promise(r=>setTimeout(r,150));
  }assert.fail('Expected durable event not received: '+kind);};
  const saved=async x=>x.f.locator('#ack').filter({hasText:/^saved [0-9]+$/}).waitFor({timeout:45000});
+ async function drawIn(x,areaSelector,inkSelector){
+  const area=x.f.locator(areaSelector);await area.scrollIntoViewIfNeeded();
+  const b=await area.boundingBox();assert.ok(b&&b.width>100&&b.height>50);
+  // Real pointer input, but only on the visible drawing surface rather than
+  // a clipped part of the full-page SVG outside the iframe viewport.
+  const target=await area.evaluate((e,selector)=>{
+   const r=e.getBoundingClientRect(),ink=document.querySelector(selector);
+   for(const fy of [.35,.45,.55,.65])for(const fx of [.2,.3,.4]){
+    const x=r.left+r.width*fx,y=r.top+r.height*fy,x2=x+Math.min(60,r.width*.15),y2=y+Math.min(25,r.height*.1);
+    if(document.elementFromPoint(x,y)===ink&&document.elementFromPoint(x2,y2)===ink)return {dx:x-r.left,dy:y-r.top,dx2:x2-r.left,dy2:y2-r.top};
+   }return null;
+  },inkSelector);
+  assert.ok(target,'Visible pen target must be actual sheet SVG');
+  await x.p.mouse.move(b.x+target.dx,b.y+target.dy);await x.p.mouse.down();
+  await x.p.mouse.move(b.x+target.dx2,b.y+target.dy2,{steps:10});await x.p.mouse.up();
+  await x.f.locator(inkSelector+' path[data-ink-id]').first().waitFor();
+ }
  try{
   const klass={id:group.id,kind:'group',title:'Тестовая пара',members:north.students.map((s,i)=>({membershipId:s.membershipId,studentName:'Ученик '+(i+1),isApproved:true}))};
   const teacherLibrary=await open('teacher',north.token,session,[klass]);
@@ -178,10 +199,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await ready(stereo);
   const rotated=await figure.innerHTML();
   await stereo.f.locator('[data-tool=pen]').click();
-  const box=await stereo.f.locator('#inkA').boundingBox();assert.ok(box&&box.width>100&&box.height>100);
-  await stereo.p.mouse.move(box.x+box.width*.15,box.y+box.height*.22);await stereo.p.mouse.down();
-  await stereo.p.mouse.move(box.x+box.width*.36,box.y+box.height*.31,{steps:10});await stereo.p.mouse.up();
-  await stereo.f.locator('#inkA path[data-ink-id]').first().waitFor();
+  await drawIn(stereo,'#paperA','#inkA');
   await ready(stereo);
   // Inspect the actual durable event stream from a fresh trusted teacher connection.
   const check=await t.p.evaluate(async({sessionId,token,member})=>{
@@ -204,6 +222,42 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   assert.deepEqual(restored.forbidden,[]);
   console.log('PASS: real stereo-mini.html personal mode: answer, page, rotation, completed ink, fresh browser restore; no Firebase/GAS');
   await restored.c.close();
+  const geometry=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
+   materialId:'ege-task17-geometry-freehand-v2',materialVersion:1,mode:'personal',classKind:'group',classId:group.id,participantIds:[north.students[0].membershipId]});
+  const geo=await open('student',students[0].accessToken,geometry,null,true);
+  await geo.f.locator('#next').click();await geo.f.locator('#page').waitFor();
+  assert.equal(await geo.f.locator('#page').inputValue(),'2');await ready(geo);
+  await geo.f.locator('#worksheet-quiz-toggle').click();
+  await geo.f.locator('.slide.active [data-quiz-action=yes]').click();
+  await geo.f.locator('.slide.active .worksheet-quiz-feedback').waitFor();await ready(geo);
+  await geo.f.locator('#worksheet-quiz-toggle').click();
+  await geo.f.locator('[data-jtool=pen]').click();
+  await drawIn(geo,'.slide.active .free-panel[data-slot="1"] .free-paper','#joint-ink');await ready(geo);
+  await geo.f.locator('[data-jtool=cursor]').click();
+  await geo.f.locator('#formula-launch').click();
+  await geo.f.locator('#k-options .k-option').first().click();await geo.f.locator('#k-feedback').waitFor();await ready(geo);
+  const question=await geo.f.locator('#k-question').textContent();
+  const selected=await geo.f.locator('#k-options button').evaluateAll(bs=>bs.every(b=>b.disabled));
+  assert.equal(selected,true);
+  const geoCheck=await t.p.evaluate(async({sessionId,token,member})=>{
+   const {createInteractiveSessionClient}=await import('/rt04-fixture/session.mjs');
+   const c=createInteractiveSessionClient({origin:location.origin,sessionId,getAccessToken:async()=>token,autoPoll:false});
+   const values=[];c.subscribe('student/'+member.replaceAll('-',''),e=>values.push(e));await c.connect();await c.flush();c.leave();return values;
+  },{sessionId:geometry.id,token:north.token,member:north.students[0].membershipId});
+  assert.ok(geoCheck.some(e=>e.target==='planimetry:game'&&e.value.selected!==null));
+  assert.ok(geoCheck.some(e=>e.target==='planimetry:quiz:2:1'&&e.value.answers.length===1));
+  assert.ok(geoCheck.some(e=>e.kind==='ink'&&e.value.done===true));
+  assert.deepEqual(geo.forbidden,[]);await geo.c.close();
+  const geoRestored=await open('student',students[0].accessToken,geometry,null,true);
+  await geoRestored.f.locator('#fq.open').waitFor();
+  assert.equal(await geoRestored.f.locator('#k-question').textContent(),question);
+  assert.equal(await geoRestored.f.locator('#k-options button').evaluateAll(bs=>bs.every(b=>b.disabled)),true);
+  await geoRestored.f.locator('#fq-close').click();assert.equal(await geoRestored.f.locator('#page').inputValue(),'2');
+  await geoRestored.f.locator('#joint-ink path[data-ink-id]').first().waitFor();
+  await geoRestored.f.locator('#worksheet-quiz-toggle').click();
+  await geoRestored.f.locator('.slide.active .worksheet-quiz-feedback').waitFor();
+  assert.deepEqual(geoRestored.forbidden,[]);await geoRestored.c.close();
+  console.log('PASS: actual picture.html worksheet navigation, quiz, ink, kitchen answer and fresh restore, no Firebase/GAS');
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
   assert.ok(sockets.length>=5&&sockets.every(s=>s===api.replace('http:','ws:')+'/hubs/interactives'));

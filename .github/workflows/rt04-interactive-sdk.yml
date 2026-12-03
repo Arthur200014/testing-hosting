@@ -14,6 +14,7 @@ on:
       - 'shared/interactive/v1/stereo-tas-adapter.test.mjs'
       - 'EGA/14/stereo-mini.html'
       - 'shared/interactive/v1/planimetry-tas-adapter.mjs'
+      - 'shared/interactive/v1/planimetry-tas-adapter.test.mjs'
       - 'EGA/17/picture.html'
       - 'shared/interactive/v1/interactive-lesson-broker.test.mjs'
       - 'platform/interactive-*.mjs'
@@ -37,7 +38,7 @@ jobs:
         with:
           node-version: '22'
       - name: SDK wire, retry, isolation and bounded outbox
-        run: node --test shared/interactive/v1/signalr-session-client.test.mjs shared/interactive/v1/interactive-lesson-broker.test.mjs platform/interactive-library.test.mjs shared/interactive/v1/stereo-tas-adapter.test.mjs
+        run: node --test shared/interactive/v1/signalr-session-client.test.mjs shared/interactive/v1/interactive-lesson-broker.test.mjs platform/interactive-library.test.mjs shared/interactive/v1/stereo-tas-adapter.test.mjs shared/interactive/v1/planimetry-tas-adapter.test.mjs
       - run: docker compose --env-file .env.example --profile test build tests
       - name: Real isolated PostgreSQL and SignalR authorization, private streams, retry, modes and board regression
         run: >-
