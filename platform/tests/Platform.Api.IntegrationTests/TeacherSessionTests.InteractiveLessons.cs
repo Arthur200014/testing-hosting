@@ -57,7 +57,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(3,catalog!.Length);Assert.All(catalog,x=>Assert.Equal(x.GetProperty("id").GetString()!="ege-task17-planimetry-kitchen-v1",x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(3,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -145,6 +145,38 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(2,(await RtCall(p1,"Submit",privateAttempt)).GetProperty("result").GetProperty("revision").GetInt32());
         await Error(p1,"Submit",new{privateAttempt.protocolVersion,operationId=Guid.NewGuid(),baseRevision=2,privateAttempt.stream,privateAttempt.kind,privateAttempt.target,privateAttempt.value});
         Assert.Empty((await RtCall(p2,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+        // Formula material: a closed round is projected once, not written to
+        // the general test table; accepted attempts cannot reopen it.
+        var formula=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=formula,materialId="ege-task17-planimetry-kitchen-v1",materialVersion=1,mode="shared",classKind="group",classId=group})).StatusCode);
+        using var ft=await InteractiveConnect(host);using var fa=await InteractiveConnect(host);using var fb=await InteractiveConnect(host);
+        await Join(ft,teacher,formula);var fslot=(await Join(fa,a,formula)).GetProperty("participantSlot").GetInt32();await Join(fb,b,formula);
+        var fr=Guid.NewGuid();
+        object Public(int revision,int nonce,int? card,bool finished,int[] order)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream="shared",kind="object",target="planimetry:game-public",
+            value=new{roundId=fr,nonce,cardId=card,turn=fslot,open=true,finished,order,selected=(int?)null,attempted=Array.Empty<int>(),first=Array.Empty<int>(),mistakes=Array.Empty<int>()}};
+        object Attempt(int revision,int nonce,int selected)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream="personal",kind="object",target="planimetry:attempt:"+fr.ToString("D")+":"+nonce,
+            value=new{roundId=fr,nonce,cardId=0,selected}};
+        Assert.Equal(1,(await RtCall(ft,"Submit",Public(0,1,0,false,[0,1,2,3]))).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(ft,"Submit",Public(1,1,0,false,[1,0,2,3]));
+        await Error(fb,"Submit",Attempt(0,1,1));
+        var wrong=Attempt(0,1,1);
+        Assert.Equal(1,(await RtCall(fa,"Submit",wrong)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(1,(await RtCall(fa,"Submit",wrong)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(2,(await RtCall(ft,"Submit",Public(1,2,0,false,[0,1,2,3]))).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(2,(await RtCall(fa,"Submit",Attempt(1,2,0))).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(3,(await RtCall(ft,"Submit",Public(2,2,null,true,[]))).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(ft,"Submit",Public(3,3,0,false,[0,1,2,3]));
+        await Error(fa,"Submit",Attempt(2,2,0));
+        var summary=await client.GetFromJsonAsync<JsonElement[]>(api+"/sessions/"+formula+"/formula-results");
+        var score=Assert.Single(summary!);Assert.Equal(first,score.GetProperty("membershipId").GetGuid());
+        Assert.Equal(2,score.GetProperty("attemptCount").GetInt32());Assert.Equal(1,score.GetProperty("answeredCount").GetInt32());
+        Assert.Equal(0,score.GetProperty("correctCount").GetInt32());Assert.Equal(1,score.GetProperty("completedCount").GetInt32());Assert.Equal(0,score.GetProperty("percent").GetInt32());
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",b);
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement[]>(studentApi+"/"+formula+"/formula-results"))!);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",foreign);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"/sessions/"+formula+"/formula-results")).StatusCode);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
         await Join(p1,a,led);await Error(p1,"Submit",obj);
         await Error(p2,"Join",b,personal);
         var personalJoin=await Join(p1,a,personal);

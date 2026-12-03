@@ -141,7 +141,13 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
             attemptSlot=Array.IndexOf(roster,b.Member)+1;
             if(attemptSlot is <1 or >2)throw new HubException("ACCESS_DENIED");
         }
-        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted,attemptSlot);
+        var formulaState=session.MaterialId=="ege-task17-planimetry-kitchen-v1" &&
+            request.Target is ("planimetry:game" or "planimetry:game-public");
+        if(formulaState && (request.Kind!="object" ||
+            (request.Target=="planimetry:game" ? b.Role!="student"||session.Mode!="personal"||stream!="student/"+b.Member.ToString("N") :
+                b.Role!="teacher"||session.Mode=="personal"||stream!="shared")))
+            throw new HubException("INVALID_EVENT");
+        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted,attemptSlot,formulaState);
         await Check(b);
         return ack;
     }

@@ -48,7 +48,29 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
   await page.goto(parent);const frame=page.frameLocator('iframe');
   await frame.locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
   await frame.locator('#next').click();assert.equal(await frame.locator('#page').inputValue(),'2');
-  await frame.locator('#formula-launch').click();await frame.locator('#k-options button').first().click();
+  await frame.locator('#formula-launch').click();
+  const checkDock=async()=>{
+   const read=()=>frame.locator('body').evaluate(body=>{
+    const bar=body.querySelector('#joint-tools').getBoundingClientRect(),shell=body.querySelector('#fq .k-shell').getBoundingClientRect();
+    const controls=[...body.querySelectorAll('#k-options button,#k-continue,#fq-close')].filter(e=>e.getBoundingClientRect().width>0);
+    return {dock:bar.width>0&&bar.top>=shell.bottom,clear:controls.every(e=>{
+     const r=e.getBoundingClientRect();return r.right<=bar.left||r.left>=bar.right||r.bottom<=bar.top||r.top>=bar.bottom;
+    })};
+   });
+   // Resize events are delivered to the child asynchronously. Require the
+   // final settled geometry, not the previous viewport's last layout.
+   const deadline=Date.now()+3000;let result=await read();
+   while((!result.dock||!result.clear)&&Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,30));result=await read();
+   }
+   assert.deepEqual(result,{dock:true,clear:true});
+  };
+  await checkDock();
+  await page.locator('iframe').evaluate(f=>{f.style.width='1100px';f.style.height='800px';});await checkDock();
+  await page.locator('iframe').evaluate(f=>{f.style.width='390px';f.style.height='680px';});await checkDock();
+  await page.locator('iframe').evaluate(f=>{f.style.width='1400px';f.style.height='850px';});await checkDock();
+  await frame.locator('#fq-close').click();await frame.locator('#formula-launch').click();await checkDock();
+  await frame.locator('#k-options button').first().click();
   await page.waitForFunction(()=>window.events.some(x=>x.target==='planimetry:game'&&x.value.selected!==null));
   const recorded=await page.evaluate(()=>window.events);assert.ok(recorded.some(x=>x.target==='planimetry:navigation'&&x.value==='sheet:2'));
   assert.ok(recorded.every(x=>['planimetry:game','planimetry:navigation'].includes(x.target)));
@@ -63,5 +85,65 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
   await invalid.locator('[data-tas-status]').filter({hasText:'TAS parent required'}).waitFor();
   assert.equal(await invalid.locator('body').evaluate(b=>b.inert),true);assert.deepEqual(tasCalls,[]);assert.deepEqual(errors,[]);
   await c.close();
+ }finally{await browser.close();}
+});
+
+
+test('legacy Firebase joint room completes a wrong-then-correct round and submits exactly one GAS result', {timeout:90000}, async()=>{
+ const browser=await chromium.launch({headless:true});
+ const posts=[],firebaseImports=[],errors=[];
+ const code='SYNTHETIC-FORMULA-ONLY',student='synthetic-formula-id';
+ let h=2166136261;for(const ch of code){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}const player='p_'+(h>>>0).toString(36);
+ const card=JSON.parse(html.match(/const cards=(\[.*?\]);\n/)[1])[0];
+ const id='22222222-2222-4222-8222-222222222222',round='33333333-3333-4333-8333-333333333333';
+ const state={sessionId:id,roundId:round,status:'playing',gamePhase:'playing',limit:1,chapter:'all',mode:'all',revision:1,
+  players:{[player]:{slot:1,name:'Synthetic student',verified:true,joinedAt:Date.now()}},order:[player],turn:player,
+  pool:[card.id],card:card.id,cardOptions:{[card.id]:[card.a,...card.wrong]},options:[card.a,...card.wrong],selected:null,nonce:1,shelf:0,
+  done:{},mistakes:{},attempted:{},first:{},stats:{[player]:{attempts:0,first:0,completed:0,answered:0}},
+  board:{},reveals:{},boardMeta:{},roundResults:{},view:'kitchen',page:1,startedAt:Date.now()-10000,finishedAt:0};
+ const dbModule=`
+ const stateRoot='sharedInteractives/ege-task17-planimetry-kitchen-v1/currentSession';
+ const data=new Map([[stateRoot+'/state',${JSON.stringify(state)}],[stateRoot+'/members',{}],['.info/connected',true]]);
+ const subs=new Map(),copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
+ const snap=(p,v)=>({key:p.split('/').pop(),exists:()=>v!=null,val:()=>copy(v)});
+ export const getDatabase=()=>({}),ref=(_db,path)=>path;
+ export async function get(p){return snap(p,data.get(p));}
+ export async function set(p,v){data.set(p,copy(v));if(p.startsWith(stateRoot+'/members/')){const key=p.split('/').pop(),m=data.get(stateRoot+'/members');if(v==null)delete m[key];else m[key]=v;emit(stateRoot+'/members');}emit(p);}
+ function emit(p){for(const f of subs.get(p)||[])queueMicrotask(()=>f(snap(p,data.get(p))));}
+ export async function runTransaction(p,update){const v=update(copy(data.get(p)));if(v===undefined)return {committed:false,snapshot:snap(p,data.get(p))};await set(p,v);return {committed:true,snapshot:snap(p,v)};}
+ export function onValue(p,fn){if(!subs.has(p))subs.set(p,new Set());subs.get(p).add(fn);queueMicrotask(()=>fn(snap(p,data.get(p))));return()=>subs.get(p)?.delete(fn);}
+ export const onChildAdded=()=>()=>{},onChildChanged=()=>()=>{},onChildRemoved=()=>()=>{},onDisconnect=()=>({remove:async()=>{},cancel:async()=>{}});
+ `;
+ try{
+  const c=await browser.newContext({viewport:{width:1500,height:950}});
+  await c.addInitScript(({code,student})=>{if(window===window.top){localStorage.setItem('egeStudentCode',code);localStorage.setItem('egeStudentName','Synthetic student');localStorage.setItem('egeStudentId',student);}},{code,student});
+  await c.route('**/*',async r=>{
+   const u=new URL(r.request().url());
+   if(u.origin===origin&&u.pathname===path)return r.fulfill({contentType:'text/html',body:html});
+   if(u.origin===origin&&u.pathname.startsWith(root+'shared/interactive/v1/')&&/^[a-z0-9-]+\.(?:js|mjs)$/.test(u.pathname.split('/').pop())){
+    return r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(new URL('../shared/interactive/v1/'+u.pathname.split('/').pop(),import.meta.url),'utf8')});
+   }
+   if(u.hostname==='www.gstatic.com'&&u.pathname.endsWith('/firebase-app.js')){firebaseImports.push('app');return r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:'export const initializeApp=()=>({});'});}
+   if(u.hostname==='www.gstatic.com'&&u.pathname.endsWith('/firebase-database.js')){firebaseImports.push('database');return r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:dbModule});}
+   if(/script\.google(?:usercontent)?\.com/.test(u.hostname)){
+    if(r.request().method()==='POST')posts.push(JSON.parse(r.request().postData()));
+    return r.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"ok":true}'});
+   }
+   return r.abort();
+  });
+  const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(url);
+  await p.locator('#shared-launch').click();await p.locator('#j-student').click();await p.locator('#j-join').click();
+  await p.locator('#fq.open').waitFor();
+  await p.locator('#k-options .k-option').nth(1).click();await p.locator('#k-feedback.bad').waitFor();
+  await p.locator('#k-continue').click();await p.locator('#k-feedback').waitFor({state:'hidden'});
+  await p.locator('#k-options .k-option').first().click();await p.locator('#k-feedback:not(.bad)').waitFor();
+  await p.locator('#k-continue').click();
+  await p.waitForFunction(()=>JSON.parse(localStorage.getItem('ege-task17-planimetry-kitchen-v1:saved')||'{}')['33333333-3333-4333-8333-333333333333-'+
+    (()=>{let h=2166136261;for(const ch of 'SYNTHETIC-FORMULA-ONLY'){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}return'p_'+(h>>>0).toString(36)})()]===true);
+  assert.deepEqual(firebaseImports.sort(),['app','database']);assert.equal(posts.length,1);
+  assert.equal(posts[0].studentId,student);assert.equal(posts[0].testId,'EGE-17-KITCHEN-FORMULAS');
+  assert.equal(posts[0].attemptCount,2);assert.equal(posts[0].answeredCount,1);assert.equal(posts[0].correctCount,0);assert.equal(posts[0].percent,0);
+  await p.evaluate(()=>window.dispatchEvent(new Event('online')));await p.waitForFunction(()=>JSON.parse(localStorage.getItem('ege-task17-planimetry-kitchen-v1:pendingTestResults')||'[]').length===0);
+  assert.equal(posts.length,1);assert.deepEqual(errors,[]);await c.close();
  }finally{await browser.close();}
 });

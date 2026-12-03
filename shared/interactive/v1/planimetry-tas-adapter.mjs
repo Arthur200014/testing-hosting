@@ -8,6 +8,7 @@ function createAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChan
  if(channel.session.materialId!==materialId)throw new Error('Wrong lesson');
  const {teacher,personal,limit,slot,member,ownStream,navigationStream,inkStream,streams}=twoSeatLessonRouting(channel);
  const scope=channel.session.id,ids=new Set(cardIds),chapterSet=new Set(['all',...chapters]);
+ const formula=materialId==='ege-task17-planimetry-kitchen-v1';
  const validPage=p=>Number.isSafeInteger(p)&&p>=1&&p<=pageCount;
  const validIds=a=>Array.isArray(a)&&a.length<=ids.size&&new Set(a).size===a.length&&a.every(id=>ids.has(id));
  const validGame=g=>g&&uuid.test(g.roundId)&&chapterSet.has(g.chapter)&&['all','errors'].includes(g.mode)&&
@@ -15,7 +16,7 @@ function createAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChan
   (g.cardId===null||ids.has(g.cardId)&&g.pool.includes(g.cardId))&&Array.isArray(g.order)&&g.order.length<=4&&
   g.order.every(x=>Number.isInteger(x)&&x>=0&&x<4)&&new Set(g.order).size===g.order.length&&
   (g.cardId===null||g.order.length===4)&&(g.selected===null||g.cardId!==null&&Number.isInteger(g.selected)&&g.selected>=0&&g.selected<g.order.length)&&
-  Number.isInteger(g.shelf)&&g.shelf>=0&&g.shelf<=Math.ceil(ids.size/10)&&Number.isInteger(g.streak)&&g.streak>=0&&g.streak<=ids.size&&typeof g.open==='boolean'&&typeof g.started==='boolean';
+  Number.isInteger(g.shelf)&&g.shelf>=0&&g.shelf<=Math.ceil(ids.size/10)&&Number.isInteger(g.streak)&&g.streak>=0&&g.streak<=ids.size&&typeof g.open==='boolean'&&typeof g.started==='boolean'&&(!formula||g.finished===undefined||typeof g.finished==='boolean'&&(!g.finished||g.cardId===null&&g.selected===null));
  const validPublicGame=g=>validGame(g)&&g.selected===null&&
   ['attempted','first','mistakes'].every(k=>g[k].length===0)&&g.streak===0&&
   Number.isSafeInteger(g.nonce)&&g.nonce>=1&&g.nonce<=100000&&Number.isInteger(g.turn)&&g.turn>=1&&g.turn<=limit;
@@ -26,6 +27,7 @@ function createAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChan
  const validQuizKey=k=>/^\d{1,4}:[12]$/.test(k)&&Number(k.split(':')[1])===slot&&validPage(Number(k.split(':')[0]));
  const validRevealKey=k=>/^free_\d{1,4}_[12]$/.test(k)&&Number(k.split('_')[2])<=limit&&validPage(Number(k.split('_')[1]));
  const state={page:1,game:null,publicGame:null,attempts:{},quizzes:{},reveals:{},sharedReveals:{}};
+ const presentations=new Map();
  let disposed=false;
  const ink=createTasInkAdapter({channel,scope,writeStream:inkStream,readStreams:[],surfacePattern:/^(?:p[1-9]\d{0,3}|k_[a-f0-9-]{36}_(?:\d{1,4}|summary))$/i,
   decodeMeta:v=>v?.kind==='page'&&validPage(v.page)?{kind:'page',page:v.page,limit}:v?.kind==='kitchen'&&uuid.test(v.roundId)?{kind:'kitchen',roundId:v.roundId,cardId:ids.has(v.cardId)?v.cardId:null,...(materialId==='ege-task17-planimetry-kitchen-v1'&&Array.isArray(v.order)&&v.order.length===4&&new Set(v.order).size===4&&v.order.every(x=>Number.isInteger(x)&&x>=0&&x<4)?{order:v.order.slice()}: {})}:null,onError});
@@ -35,7 +37,10 @@ function createAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChan
   if(e.kind==='ink'){if(!participant)ink.accept(e);return;}
   if(stream===navigationStream&&e.kind==='page'&&k==='planimetry:navigation'){const m=/^sheet:(\d{1,4})$/.exec(v);if(m&&validPage(Number(m[1])))state.page=Number(m[1]);}
   else if(personal&&stream===ownStream&&e.kind==='object'&&k==='planimetry:game'&&validGame(v))state.game=clone(v);
-  else if(!personal&&stream==='shared'&&e.kind==='object'&&k==='planimetry:game-public'&&validPublicGame(v))state.publicGame=clone(v);
+  else if(!personal&&stream==='shared'&&e.kind==='object'&&k==='planimetry:game-public'&&validPublicGame(v)){
+   state.publicGame=clone(v);
+   if(formula&&v.cardId!==null&&!presentations.has(attemptKey(v)))presentations.set(attemptKey(v),{cardId:v.cardId,order:v.order.slice(),turn:v.turn});
+  }
   else if(!personal&&e.kind==='object'&&k.startsWith('planimetry:attempt:')&&validAttempt(v)&&k==='planimetry:attempt:'+attemptKey(v)){
    const seat=teacher?participant:stream===ownStream?slot:0;
    if(!seat)return;
@@ -55,12 +60,22 @@ function createAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChan
  }));
  const send=(stream,kind,target,value)=>disposed?Promise.reject(new Error('Lesson closed')):channel.send(stream,kind,target,value);
  return {scope,ink,slot,limit,member,teacher,personal,read:()=>clone(state),
+  formulaProgress(roundId){
+   if(!formula||personal)return null;
+   const attempted=new Set(),first=new Set(),mistakes=new Set(),done=new Set();
+   const ordered=Object.entries(state.attempts).filter(([,a])=>a.roundId===roundId).sort((a,b)=>a[1].nonce-b[1].nonce);
+   for(const [key,a] of ordered){const p=presentations.get(attemptKey(a));if(!p||p.cardId!==a.cardId||Number(key.split(':')[0])!==p.turn)continue;
+    const fresh=!attempted.has(a.cardId);attempted.add(a.cardId);
+    if(p.order[a.selected]===0){if(fresh)first.add(a.cardId);done.add(a.cardId);mistakes.delete(a.cardId);}else mistakes.add(a.cardId);
+   }
+   return {attempted:[...attempted],first:[...first],mistakes:[...mistakes],done:[...done]};
+  },
   navigate(page){return (teacher||personal)&&validPage(page)?send(navigationStream,'page','planimetry:navigation','sheet:'+page):Promise.reject(new Error('Invalid sheet'));},
   game(value){return personal&&validGame(value)?send(ownStream,'object','planimetry:game',value):Promise.reject(new Error('Invalid game'));},
   publicGame(value){return !personal&&teacher&&validPublicGame(value)?send('shared','object','planimetry:game-public',value):Promise.reject(new Error('Invalid public game'));},
   attempt(value){
    const g=state.publicGame;
-   return !personal&&!teacher&&validAttempt(value)&&g?.open&&g.turn===slot&&g.roundId===value.roundId&&
+   return !personal&&!teacher&&validAttempt(value)&&g?.open&&!g.finished&&g.turn===slot&&g.roundId===value.roundId&&
     g.nonce===value.nonce&&g.cardId===value.cardId&&!state.attempts[slot+':'+attemptKey(value)]?
     send('personal','object','planimetry:attempt:'+attemptKey(value),value):Promise.reject(new Error('Invalid game attempt'));
   },

@@ -25,7 +25,11 @@ window.openFixture=async({session,token,role,inspection=null,teacherRoster=null}
  let frame;
  const client=createInteractiveSessionClient({origin:location.origin,sessionId:session.id,getAccessToken:async()=>token,
   onStatus:s=>{status.textContent=s.state;frame?.status(s);}});
- window.rtClient=client;
+ window.rtClient=client;window.fixturePublicTurns=[];
+ const subscribe=client.subscribe;client.subscribe=(stream,fn,opts)=>subscribe(stream,e=>{
+  if(stream==='shared'&&e.target==='planimetry:game-public'&&e.value.open&&e.value.cardId!==null)window.fixturePublicTurns.push(e.value);
+  fn(e);
+ },opts);
  const joined=await client.connect();window.rtJoined=joined;
  frame=createSandboxedInteractiveFrame({session:joined,client,role,inspection,teacherRoster,onPdf:async(blob,mode)=>{window.lastPdf={mode,size:blob.size,header:await blob.slice(0,5).text()};}});
  frame.frame.style.cssText='display:block;width:100%;height:calc(100vh - 60px);border:0';
@@ -62,7 +66,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,3);assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,false);
+ assert.equal(catalog.length,3);assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,true);
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -397,12 +401,60 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   assert.equal(await fmB.f.locator('#next').isDisabled(),true);
   await fmTeacher.f.locator('#formula-launch').click();await Promise.all(fmStudents.map(x=>x.f.locator('#fq.open').waitFor()));
   assert.equal(await fmB.f.locator('#k-options button').evaluateAll(bs=>bs.every(b=>b.disabled)),true);
-  await fmA.f.locator('#k-options .k-option').first().click();
-  await fmTeacher.f.locator('#k-feedback').waitFor();assert.equal(await fmB.f.locator('#k-feedback').isVisible(),false);
+  const getTurn=async(x,previous=0)=>{
+   await x.p.waitForFunction(previous=>window.fixturePublicTurns.some(v=>v.nonce>previous),previous);
+   return x.p.evaluate(previous=>window.fixturePublicTurns.filter(v=>v.nonce>previous).at(-1),previous);
+  };
+  const firstTurn=await getTurn(fmTeacher);assert.equal(firstTurn.turn,1);
+  await fmA.f.locator('#k-options .k-option').nth(firstTurn.order.findIndex(x=>x!==0)).click();
+  await fmTeacher.f.locator('#k-feedback.bad').waitFor();assert.equal(await fmB.f.locator('#k-feedback').isVisible(),false);
   await fmTeacher.f.locator('#k-continue').click();await ready(fmTeacher);
   await fmTeacher.f.locator('#k-feedback').waitFor({state:'hidden'});
+  const retry=await getTurn(fmTeacher,firstTurn.nonce);assert.equal(retry.cardId,firstTurn.cardId);assert.equal(retry.turn,1);
+  await fmA.f.locator('#k-options .k-option').nth(retry.order.indexOf(0)).click();
+  await fmTeacher.f.locator('#k-feedback:not(.bad)').waitFor();
+  await fmTeacher.f.locator('#k-continue').click();await ready(fmTeacher);
+  await fmTeacher.f.locator('#k-feedback').waitFor({state:'hidden'});
+  const second=await getTurn(fmTeacher,retry.nonce);assert.equal(second.turn,2);assert.notEqual(second.cardId,retry.cardId);
+  await fmB.f.locator('#k-options .k-option').nth(second.order.indexOf(0)).click();
+  await fmTeacher.f.locator('#k-feedback:not(.bad)').waitFor();
+  await fmTeacher.f.locator('#j-finish').click();await ready(fmTeacher);
+  await fmA.f.locator('#k-question').filter({hasText:'Результат'}).waitFor();
+  const results=await call('teacher/interactive-lessons/sessions/'+formulaPair.id+'/formula-results',north.token);
+  const bySlot=slot=>results.find(r=>r.membershipId===north.students[fmSlots.indexOf(slot)].membershipId);
+  assert.deepEqual([bySlot(1).attemptCount,bySlot(1).answeredCount,bySlot(1).correctCount,bySlot(1).completedCount,bySlot(1).percent],[2,1,0,1,0]);
+  assert.deepEqual([bySlot(2).attemptCount,bySlot(2).answeredCount,bySlot(2).correctCount,bySlot(2).completedCount,bySlot(2).percent],[1,1,1,1,100]);
+  const privateRows=await call('student/interactive-lessons/sessions/'+formulaPair.id+'/formula-results',students[fmSlots.indexOf(1)].accessToken);
+  assert.deepEqual(privateRows,[bySlot(1)]);
+  await call('teacher/interactive-lessons/sessions/'+formulaPair.id+'/formula-results',south.token,undefined,404);
   for(const x of [fmTeacher,...fmStudents]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
   console.log('PASS: formula.html shared teacher presentation and private active-seat attempt on real SignalR/PostgreSQL');
+  const formulaLibrary=await open('teacher',north.token,formula,[klass],true);
+  await formulaLibrary.p.getByLabel('Учебный материал').selectOption('ege-task17-planimetry-kitchen-v1');
+  await formulaLibrary.p.getByLabel('Режим').selectOption('personal');
+  await formulaLibrary.p.getByRole('checkbox',{name:'Ученик 2'}).uncheck();
+  await formulaLibrary.p.getByRole('button',{name:'Создать назначение'}).click();
+  await formulaLibrary.p.getByRole('status').filter({hasText:'Назначение сохранено.'}).waitFor();
+  const formulaCard=formulaLibrary.p.locator('article').filter({hasText:'Формулы планиметрии ЕГЭ №17'}).filter({hasText:'Самостоятельная работа'}).first();
+  await formulaCard.getByRole('button',{name:'Открыть урок'}).click();
+  await formulaLibrary.p.frameLocator('iframe').locator('[data-tas-status]').filter({hasText:'Только просмотр'}).waitFor();
+  await formulaLibrary.p.getByRole('button',{name:'Закрыть урок'}).click();
+  const formulaLearner=await open('student',students[0].accessToken,formula,[klass],true);
+  const learnerFormulaCard=formulaLearner.p.locator('article').filter({hasText:'Формулы планиметрии ЕГЭ №17'}).filter({hasText:'Самостоятельная работа'}).first();
+  await learnerFormulaCard.getByRole('button',{name:'Открыть урок'}).click();
+  const ff=formulaLearner.p.frameLocator('iframe');
+  await ff.locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
+  await ff.locator('#formula-launch').click();await ff.locator('#k-options .k-option').first().click();
+  await ff.locator('#k-feedback').waitFor();await ff.locator('#j-finish').click();
+  await ff.locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
+  await formulaLearner.p.getByRole('button',{name:'Закрыть урок'}).click();
+  await learnerFormulaCard.getByRole('button',{name:'Результаты игры'}).click();
+  await learnerFormulaCard.getByText('Ваш результат ·',{exact:false}).waitFor();
+  assert.match(await learnerFormulaCard.textContent(),/попыток: 1/);
+  await formulaCard.getByRole('button',{name:'Результаты игры'}).click();
+  await formulaCard.getByText('попыток: 1',{exact:false}).waitFor();
+  await formulaLearner.c.close();await formulaLibrary.c.close();
+  console.log('PASS: formula library assignment, teacher inspection, real learner launch and completed practice result');
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
   assert.ok(sockets.length>=5&&sockets.every(s=>s===api.replace('http:','ws:')+'/hubs/interactives'));

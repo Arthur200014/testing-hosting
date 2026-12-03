@@ -54,7 +54,8 @@ internal static class InteractiveEndpoints
                 return Results.NotFound();
             var available=await ClassMembers(db,workspace,request.ClassKind,request.ClassId,ct);
             var members=request.ParticipantIds??available;
-            if(members.Length==0||members.Length>100||members.Except(available).Any())return Results.BadRequest();
+            if(members.Length==0||members.Length>100||members.Except(available).Any()||
+                request.MaterialId=="ege-task17-planimetry-kitchen-v1"&&members.Length>2)return Results.BadRequest();
             try { return Results.Ok(await journal.Create(workspace,request,members,ct)); }
             catch (HubException) { return Results.Conflict(); }
         });
@@ -81,6 +82,17 @@ internal static class InteractiveEndpoints
                 {
                     if(!await ClassBoardAccess.CanAccessAsync(p,captured,classKind,classId,db,ct))return Results.NotFound();
                     return Results.Ok(await journal.List(Workspace(p),classId,classKind,captured=="student"?Member(p):null,ct));
+                }).RequireAuthorization(captured);
+            app.MapGet("/api/v1/"+captured+"/interactive-lessons/sessions/{id:guid}/formula-results",
+                async (Guid id,ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
+                {
+                    var workspace=Workspace(p);
+                    var session=await journal.Get(workspace,id,ct);
+                    if(session is null||session.MaterialId!="ege-task17-planimetry-kitchen-v1"||
+                        !await ClassBoardAccess.CanAccessAsync(p,captured,session.ClassKind,session.ClassId,db,ct)||
+                        captured=="student"&&!await journal.IsParticipant(workspace,id,Member(p),ct))
+                        return Results.NotFound();
+                    return Results.Ok(await journal.FormulaResults(workspace,session,captured=="student"?Member(p):null,ct));
                 }).RequireAuthorization(captured);
             app.MapGet("/api/v1/"+captured+"/interactive-lessons/sessions/{id:guid}",
                 async (Guid id,ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
