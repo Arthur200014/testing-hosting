@@ -28,7 +28,7 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
    const u=new URL(r.request().url());
    if(u.origin===parent)return r.fulfill({contentType:'text/html',body:parentHtml});
    if(u.origin===origin&&u.pathname===path)return r.fulfill({contentType:'text/html',body:html});
-   if(u.origin===origin&&u.pathname.startsWith(root+'shared/interactive/v1/')&&/^[a-z0-9-]+\.mjs$/.test(u.pathname.split('/').pop())){
+   if(u.origin===origin&&u.pathname.startsWith(root+'shared/interactive/v1/')&&/^[a-z0-9-]+\.(?:js|mjs)$/.test(u.pathname.split('/').pop())){
     const body=await readFile(new URL('../shared/interactive/v1/'+u.pathname.split('/').pop(),import.meta.url),'utf8');
     return r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
    }
