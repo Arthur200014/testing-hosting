@@ -177,7 +177,7 @@ internal sealed class InteractiveJournal(IConfiguration config)
         return q;
     }
 
-    internal async Task<Ack> Append(Guid workspace, Guid session, string stream, Guid actor, Submission request, CancellationToken ct, int attemptSlot=0)
+    internal async Task<Ack> Append(Guid workspace, Guid session, string stream, Guid actor, Submission request, CancellationToken ct, int attemptSlot=0, bool formulaState=false)
     {
         var size = Validate(request);
         await using var c = await Open(ct);
@@ -213,6 +213,7 @@ internal sealed class InteractiveJournal(IConfiguration config)
         }
         if (prior.HasValue) { await tx.CommitAsync(ct); return new(request.OperationId,prior.Value); }
         if (request.BaseRevision != head) throw new HubException("REVISION_CONFLICT");
+        if(formulaState)await CheckFormulaState(c,tx,workspace,session,stream,request,ct);
         if(attemptSlot>0)
             await CheckKitchenAttempt(c,tx,workspace,session,stream,request,attemptSlot,ct);
         if (head >= MaxRevision || bytes + size > MaxStreamBytes) throw new HubException("STREAM_QUOTA");
@@ -263,6 +264,71 @@ internal sealed class InteractiveJournal(IConfiguration config)
     {
         number=0;
         return value.TryGetProperty(key,out var field)&&field.ValueKind==JsonValueKind.Number&&field.TryGetInt32(out number);
+    }
+
+    private static async Task CheckFormulaState(NpgsqlConnection c,NpgsqlTransaction tx,Guid workspace,Guid session,
+        string stream,Submission request,CancellationToken ct)
+    {
+        var v=request.Value;
+        if(!v.TryGetProperty("roundId",out var id)||id.ValueKind!=JsonValueKind.String||
+            !Guid.TryParseExact(id.GetString(),"D",out var round)||round==Guid.Empty||
+            !v.TryGetProperty("cardId",out var card)||!v.TryGetProperty("selected",out var selected)||
+            !v.TryGetProperty("order",out var order)||order.ValueKind!=JsonValueKind.Array)
+            throw new HubException("INVALID_EVENT");
+        bool finished=false;
+        if(v.TryGetProperty("finished",out var f))
+        {
+            if(f.ValueKind is not (JsonValueKind.True or JsonValueKind.False))throw new HubException("INVALID_EVENT");
+            finished=f.GetBoolean();
+        }
+        var values=new List<int>();
+        foreach(var item in order.EnumerateArray())
+        {
+            if(item.ValueKind!=JsonValueKind.Number||!item.TryGetInt32(out var n)||n is <0 or >3)throw new HubException("INVALID_EVENT");
+            values.Add(n);
+        }
+        if(card.ValueKind==JsonValueKind.Null)
+        {
+            if(values.Count!=0||selected.ValueKind!=JsonValueKind.Null)throw new HubException("INVALID_EVENT");
+        }
+        else if(finished||!IntField(v,"cardId",out var n)||n is <0 or >97||values.Count!=4||values.Distinct().Count()!=4||
+            selected.ValueKind!=JsonValueKind.Null&&(!IntField(v,"selected",out var answer)||answer is <0 or >3))
+            throw new HubException("INVALID_EVENT");
+        if(!finished)
+        {
+            await using var q=Scoped(c,tx,workspace,session,stream,"""
+                SELECT EXISTS(SELECT 1 FROM platform."InteractiveEventHistory"
+                WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND target=@target
+                AND value->>'roundId'=@round AND value->>'finished'='true')
+                """);
+            q.Parameters.AddWithValue("target",request.Target);q.Parameters.AddWithValue("round",round.ToString("D"));
+            if((bool)(await q.ExecuteScalarAsync(ct))!)throw new HubException("INVALID_EVENT");
+        }
+        if(request.Target!="planimetry:game-public")return;
+        if(!IntField(v,"nonce",out var nonce)||nonce is <1 or >100000||!IntField(v,"turn",out var turn)||turn is <1 or >2)
+            throw new HubException("INVALID_EVENT");
+        if(card.ValueKind==JsonValueKind.Null)return;
+        // A public turn's option ordering/card/seat is immutable; only its
+        // open/close state or progress may change. The score uses this ordering.
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            SELECT value::text FROM platform."InteractiveEventHistory"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND target=@target
+            AND value->>'roundId'=@round AND jsonb_typeof(value->'cardId')='number'
+            ORDER BY revision DESC LIMIT 1
+            """))
+        {
+            q.Parameters.AddWithValue("target",request.Target);q.Parameters.AddWithValue("round",round.ToString("D"));
+            if(await q.ExecuteScalarAsync(ct) is string previous)
+            {
+                using var old=JsonDocument.Parse(previous);var p=old.RootElement;
+                if(IntField(p,"nonce",out var oldNonce)&&(oldNonce>nonce||
+                    oldNonce==nonce&&(!IntField(p,"cardId",out var oldCard)||oldCard!=card.GetInt32()||
+                    !IntField(p,"turn",out var oldTurn)||oldTurn!=turn||!p.TryGetProperty("order",out var oldOrder)||
+                    oldOrder.ValueKind!=JsonValueKind.Array||oldOrder.GetRawText()!=order.GetRawText()&&
+                    !oldOrder.EnumerateArray().Select(x=>x.GetInt32()).SequenceEqual(values))))
+                    throw new HubException("INVALID_EVENT");
+            }
+        }
     }
 
     private static async Task CheckKitchenAttempt(NpgsqlConnection c,NpgsqlTransaction tx,Guid workspace,Guid session,
