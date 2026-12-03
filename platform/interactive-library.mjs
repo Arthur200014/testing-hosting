@@ -52,9 +52,9 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
     select('Режим',Object.entries(modes),mode,v=>{mode=v;pending=null;},'mode'));
    const fields=node('fieldset',null,'stack');fields.disabled=saving;fields.append(node('legend','Участники'));
    for(const m of klass?.members?.filter(m=>m.isApproved)||[]){
-    const label=node('label',null,'row'),box=node('input');box.type='checkbox';box.checked=members.includes(m.membershipId);box.onchange=()=>{members=box.checked?[...new Set([...members,m.membershipId])]:members.filter(x=>x!==m.membershipId);pending=null;save.disabled=!klass||!materialId||!members.length||saving;};label.append(box,doc.createTextNode(m.studentName||'Ученик'));fields.append(label);
+    const label=node('label',null,'row'),box=node('input');box.type='checkbox';box.checked=members.includes(m.membershipId);box.onchange=()=>{members=box.checked?[...new Set([...members,m.membershipId])]:members.filter(x=>x!==m.membershipId);pending=null;save.disabled=!klass||!materialId||!members.length||saving||loading;};label.append(box,doc.createTextNode(m.studentName||'Ученик'));fields.append(label);
    }
-   const save=button(saving?'Сохранение…':'Создать назначение',null,saving||!klass||!materialId||!members.length,'primary');save.type='submit';save.dataset.intFocus='save';
+   const save=button(saving?'Сохранение…':'Создать назначение',null,saving||loading||!klass||!materialId||!members.length,'primary');save.type='submit';save.dataset.intFocus='save';
    form.append(fields,node('p','Назначения хранятся отдельно от ДЗ. Запуск доступен после проверки учебного материала.','muted small'),save);
    form.onsubmit=e=>{e.preventDefault();e.stopPropagation();void submit();};wrap.append(form);
   }
@@ -119,7 +119,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
  function reset(){generation++;request++;closeLesson();root?.replaceChildren();root=null;catalog=null;rows=[];selection='';materialId='';mode='shared';members=[];pending=null;loading=saving=failure=false;notice='';}
  async function openLink(hash){
   const match=/^#interactive=([0-9a-f-]{36})$/i.exec(hash||'');if(!enabled||role!=='student'||!match||!uuid.test(match[1]))return;
-  if(!catalog)try{catalog=await api('catalog');}catch(e){announce(e.message,true);return;}
+  const g=generation;if(!catalog)try{const result=await api('catalog');if(g!==generation)return;catalog=result;}catch(e){if(g===generation)announce(e.message,true);return;}
   return open(match[1]);
  }
  return {enabled,mount,reset,openLink,refresh:()=>load(true)};

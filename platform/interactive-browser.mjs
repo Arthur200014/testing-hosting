@@ -13,6 +13,11 @@ const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SD
 <script type="module">
 import {createInteractiveSessionClient} from '/rt04-fixture/session.mjs';
 import {createSandboxedInteractiveFrame} from '/rt04-fixture/broker.mjs';
+import {createInteractiveLibrary} from '/rt04-fixture/interactive-library.mjs';
+window.openLibrary=({token,role,classes})=>{
+ const library=createInteractiveLibrary({origin:location.origin,role,getToken:()=>token,getClasses:()=>classes,enabled:true});
+ const root=document.createElement('section');root.dataset.interactiveLibrary='';document.querySelector('main').append(root);library.mount(root);return true;
+};
 window.openFixture=async({session,token,role})=>{
  const status=document.querySelector('#state');
  let frame;
@@ -66,6 +71,9 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  const assets={
   '/rt04-fixture/session.mjs':await readFile(new URL('./interactive-session-client.mjs',import.meta.url),'utf8'),
   '/rt04-fixture/broker.mjs':await readFile(new URL('./interactive-lesson-broker.mjs',import.meta.url),'utf8'),
+  '/rt04-fixture/interactive-library.mjs':await readFile(new URL('./interactive-library.mjs',import.meta.url),'utf8'),
+  '/rt04-fixture/interactive-session-client.mjs':await readFile(new URL('./interactive-session-client.mjs',import.meta.url),'utf8'),
+  '/rt04-fixture/interactive-lesson-broker.mjs':await readFile(new URL('./interactive-lesson-broker.mjs',import.meta.url),'utf8'),
   [childModule]:await readFile(new URL('../shared/interactive/v1/tas-lesson-channel.mjs',import.meta.url),'utf8')
  };
  const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
@@ -74,7 +82,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  const container=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,
   '--filter','label=com.docker.compose.service=api','--format','{{.ID}}'],{encoding:'utf8'}).trim();
  assert.match(container,/^[a-f0-9]{12,64}$/);
- async function open(role,token,s=session){
+ async function open(role,token,s=session,libraryClasses=null){
   const c=await browser.newContext({viewport:{width:1100,height:800}});
   await c.route('**/*',route=>{
    const u=new URL(route.request().url());
@@ -89,6 +97,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   p.on('websocket',ws=>sockets.push(ws.url()));
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
+  if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses});return {c,p};}
   await p.evaluate(args=>window.openFixture(args),{session:s,token,role});
   const f=p.frameLocator('iframe');
   await f.locator('#ready').filter({hasText:/^isolated$/}).waitFor();
@@ -102,6 +111,22 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  }assert.fail('Expected durable event not received: '+kind);};
  const saved=async x=>x.f.locator('#ack').filter({hasText:/^saved [0-9]+$/}).waitFor({timeout:45000});
  try{
+  const klass={id:group.id,kind:'group',title:'Тестовая пара',members:north.students.map((s,i)=>({membershipId:s.membershipId,studentName:'Ученик '+(i+1),isApproved:true}))};
+  const teacherLibrary=await open('teacher',north.token,session,[klass]);
+  await teacherLibrary.p.getByLabel('Учебный материал').selectOption('ege-task17-geometry-freehand-v2');
+  await teacherLibrary.p.getByLabel('Режим').selectOption('personal');
+  await teacherLibrary.p.getByRole('checkbox',{name:'Ученик 2'}).uncheck();
+  await teacherLibrary.p.getByRole('button',{name:'Создать назначение'}).click();
+  await teacherLibrary.p.getByRole('status').filter({hasText:'Назначение сохранено.'}).waitFor();
+  await teacherLibrary.p.getByText('Планиметрия ЕГЭ №17',{exact:true}).filter({visible:true}).last().waitFor();
+  assert.equal(await teacherLibrary.p.getByRole('button',{name:'Открыть урок'}).count(),0,'Unadapted materials must not launch');
+  const learnerLibrary=await open('student',students[0].accessToken,session,[klass]);
+  await learnerLibrary.p.locator('article').filter({hasText:'Планиметрия ЕГЭ №17'}).waitFor();
+  const otherLibrary=await open('student',students[1].accessToken,session,[klass]);
+  await otherLibrary.p.locator('article').filter({hasText:'Стереометрия ЕГЭ №14'}).waitFor();
+  assert.equal(await otherLibrary.p.locator('article').filter({hasText:'Планиметрия ЕГЭ №17'}).count(),0);
+  await teacherLibrary.c.close();await learnerLibrary.c.close();await otherLibrary.c.close();
+  console.log('PASS: real library controller, approved participant selection, persisted assignment, student discovery, unadapted launch blocked');
   const t=await open('teacher',north.token),a=await open('student',students[0].accessToken),b=await open('student',students[1].accessToken);
   await t.f.locator('#point').click();await saved(t);
   await waitEvent(a,'object',{x:12,y:7});await waitEvent(b,'object',{x:12,y:7});
