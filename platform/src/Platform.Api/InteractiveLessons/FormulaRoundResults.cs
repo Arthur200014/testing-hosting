@@ -92,21 +92,20 @@ internal static class FormulaRoundResults
             }
             // Nonce is the teacher-issued turn sequence across participants.
             // One accepted attempt per (round, nonce, seat) is journal-enforced.
-            foreach(var (id,r) in rounds.Where(x=>x.Value.Finish.HasValue))
+            var accepted=new Dictionary<Guid,SortedDictionary<int,(Guid Member,Card Card,int Selected)>>();
+            var slots=roster.Select((member,index)=>(member,index)).ToDictionary(x=>"student/"+x.member.ToString("N"),x=>x.index+1);
+            foreach(var e in entries.Where(e=>e.Target.StartsWith("planimetry:attempt:",StringComparison.Ordinal)))
             {
-                var attempts=new SortedDictionary<int,(Guid Member,Card Card,int Selected)>();
-                for(var slot=1;slot<=roster.Length;slot++)
-                {
-                    var member=roster[slot-1];var stream="student/"+member.ToString("N");
-                    foreach(var e in entries.Where(e=>e.Stream==stream&&e.Target.StartsWith("planimetry:attempt:",StringComparison.Ordinal)))
-                    {
-                        if(!Id(e.Value,out var round)||round!=id||!Int(e.Value,"nonce",out var nonce)||
-                            nonce>r.Finish!.Value||!r.Cards.TryGetValue(nonce,out var card)||card.Turn!=slot||
-                            !Int(e.Value,"cardId",out var cardId)||cardId!=card.Id||!Int(e.Value,"selected",out var selected)||selected is <0 or >3)continue;
-                        attempts.TryAdd(nonce,(member,card,selected));
-                    }
-                }
-                foreach(var a in attempts.Values)Count(r,a.Member,a.Card,a.Selected);
+                if(!slots.TryGetValue(e.Stream,out var slot)||!Id(e.Value,out var id)||!rounds.TryGetValue(id,out var r)||
+                    !r.Finish.HasValue||!Int(e.Value,"nonce",out var nonce)||nonce>r.Finish.Value||
+                    !r.Cards.TryGetValue(nonce,out var card)||card.Turn!=slot||
+                    !Int(e.Value,"cardId",out var cardId)||cardId!=card.Id||!Int(e.Value,"selected",out var selected)||selected is <0 or >3)continue;
+                if(!accepted.TryGetValue(id,out var attempts))accepted[id]=attempts=new();
+                attempts.TryAdd(nonce,(roster[slot-1],card,selected));
+            }
+            foreach(var (id,attempts) in accepted)
+            {
+                var r=rounds[id];foreach(var a in attempts.Values)Count(r,a.Member,a.Card,a.Selected);
                 foreach(var (member,score) in r.Scores)if(viewer is null||viewer==member)rows.Add(Row(id,member,score));
             }
         }
