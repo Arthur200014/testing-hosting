@@ -5,12 +5,12 @@ import {createInteractiveLessonBroker,createSandboxedInteractiveFrame,interactiv
 import {acceptTasLessonChannel} from './tas-lesson-channel.mjs';
 const session={id:'11111111-1111-4111-8111-111111111111',materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',participantCount:2,participantSlot:1,secret:'must-not-cross'};
 const id='22222222-2222-4222-8222-222222222222';
-function fixture(role='student',mode='shared'){
+function fixture(role='student',mode='shared',onPdf=null){
  const {port1,port2}=new MessageChannel(),subscribers=new Map(),sent=[],messages=[];
  let left=0;
  const client={subscribe(stream,fn){subscribers.set(stream,fn);return ()=>subscribers.delete(stream);},
  send:async(...args)=>{sent.push(args);return {revision:1,secret:'never send'};},leave(){left++;}};
- const broker=createInteractiveLessonBroker({client,session:{...session,mode,participantSlot:role==='teacher'?0:1},role,port:port1});
+ const broker=createInteractiveLessonBroker({client,session:{...session,mode,participantSlot:role==='teacher'?0:1},role,port:port1,onPdf});
  port2.on('message',m=>messages.push(m));broker.start();
  const wait=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}assert.fail('message timeout');};
  const request=(stream,kind,value={x:1},extra={})=>port2.postMessage({type:'send',id,stream,kind,target:'point-a',value,...extra});
@@ -82,4 +82,20 @@ test('child accepts only configured TAS parent and transferred port',async()=>{
  port1.postMessage({type:'init',protocolVersion:1,session,role:'student',capabilities:interactiveCapabilities('student','personal')});
  const adapter=await ready;assert.equal(adapter.role,'student');await assert.rejects(adapter.send('shared','object','x',{}));
  adapter.close();port1.close();
+});
+
+
+test('PDF handoff validates file type, signature, size and role without sending bytes to realtime storage',async()=>{
+ const accepted=[],f=fixture('student','personal',(blob,mode)=>accepted.push({blob,mode}));
+ try{
+  await f.wait(()=>f.messages.length===1);assert.equal(f.messages[0].capabilities.pdf,true);
+  const valid=new Blob(['%PDF-1.4\nsynthetic\n%%EOF\n'],{type:'application/pdf'});
+  for(const [mode,blob] of [['all',valid],['notes',new Blob(['not PDF'],{type:'text/plain'})],['notes',new Blob(['not a valid PDF but long enough'],{type:'application/pdf'})]]){
+   const n=f.messages.length;f.port2.postMessage({type:'pdf',id,mode,blob});await f.wait(()=>f.messages.length>n);
+   assert.equal(f.messages.at(-1).ok,false);
+  }
+  const n=f.messages.length;f.port2.postMessage({type:'pdf',id,mode:'notes',blob:valid});
+  await f.wait(()=>f.messages.length>n);
+  assert.equal(f.messages.at(-1).ok,true);assert.equal(accepted.length,1);assert.equal(accepted[0].mode,'notes');assert.equal(f.sent.length,0);
+ }finally{f.close();}
 });

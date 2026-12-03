@@ -252,7 +252,7 @@ import {tasUuid} from '../../shared/interactive/v1/tas-ink-adapter.mjs';
 const tasRequested=new URLSearchParams(location.search).get('tas')==='1';
 if(tasRequested)document.body.inert=true;
 (function(){
-let tasAdapter=null,tasReady=false,tasRestoring=false,tasGameQueued=false,tasGameLast='',tasFailed=false;
+let tasAdapter=null,tasChannel=null,tasReady=false,tasRestoring=false,tasGameQueued=false,tasGameLast='',tasFailed=false;
 const tasQuizzes=new Map();
 function tasFailure(){tasFailed=true;const n=document.querySelector('[data-tas-status]');if(n)n.textContent='TAS · Есть неподтверждённые изменения';}
 function tasSend(p){p.catch(tasFailure);}
@@ -703,7 +703,7 @@ function clonePage(n,reveals){const node=slides[n-1].cloneNode(true);node.queryS
 function restoreKitchenClone(key,meta){const tmp=document.createElement('template');if(shotCache.has(key)){tmp.innerHTML=shotCache.get(key);return tmp.content.firstElementChild;}const node=modal.cloneNode(true),c=meta?.cardId!=null?jCard(meta.cardId):null;const q=id=>node.querySelector('#'+id);if(!c){q('k-meta').textContent='КНИГА РЕЦЕПТОВ';q('k-question').textContent='Игра завершена';q('k-drawing').innerHTML='<div style="font-size:74px">🍲</div>';q('k-options').replaceChildren();q('k-feedback').hidden=false;q('k-feedback').textContent='Собрано '+(meta?.done||[]).length+' из '+(meta?.pool||[]).length+' ингредиентов.';return node;}q('k-meta').textContent=c.chapter+' · ингредиент '+String(c.id+1).padStart(2,'0')+' · лист '+c.page;q('k-question').textContent=c.q;q('k-current-icon').textContent=icon(c);q('k-drawing').innerHTML=c.diagram;q('k-options').replaceChildren();const opts=meta?.options?.length?meta.options:[c.a,...c.wrong];opts.forEach((o,i)=>{const b=document.createElement('button');b.className='k-option';b.innerHTML='<span class="letter">'+(i+1)+'</span><span>'+fmt(o)+'</span>';if(meta.selected!=null){if(o===c.a)b.classList.add('correct');else if(i===meta.selected)b.classList.add('incorrect');}q('k-options').append(b);});q('k-feedback').hidden=meta?.selected==null;q('k-feedback').innerHTML=meta?.selected==null?'':'<b>Правильное обоснование</b>'+fmt(c.a);q('k-feedback').classList.toggle('bad',meta?.selected!=null&&opts[meta.selected]!==c.a);const p=(meta?.pool||[]).map(jCard).filter(Boolean),d=new Set(meta?.done||[]),m=new Set(meta?.mistakes||[]);q('k-count').textContent=d.size+' / '+p.length;q('k-fill').style.width=(p.length?100*d.size/p.length:0)+'%';q('k-streak').textContent='Серия: '+(meta?.streak||0);q('k-first').textContent='С первого раза: '+(meta?.first||[]).length;q('k-shelf').replaceChildren();p.slice((meta?.shelf||0)*per,((meta?.shelf||0)+1)*per).forEach(card=>{const b=document.createElement('button');b.className='k-ingredient'+(d.has(card.id)?' done':m.has(card.id)?' err':'')+(card.id===c.id?' selected':'');b.innerHTML='<span class="num">'+String(card.id+1).padStart(2,'0')+'</span><span class="emoji">'+(d.has(card.id)?'✓':icon(card))+'</span><span class="state">'+(d.has(card.id)?'✓':m.has(card.id)?'↻':'')+'</span><span class="lab">'+esc(shortNames[card.block]||card.title)+'</span>';q('k-shelf').append(b);});q('k-shelf-count').textContent=((meta?.shelf||0)+1)+' / '+Math.max(1,Math.ceil(p.length/per));q('k-fx')?.replaceChildren();return node;}
 function exportPage(key,source){const list=source.board[key];if(key.startsWith('p')){const n=Number(key.slice(1)),node=clonePage(n,source.reveals);freeRender(node,Number(source.boardMeta?.[key]?.limit)||1,source.reveals,false,source.players||{});inkOnClone(node,list,PAGE_W,PAGE_H);return {node,w:PAGE_W,h:PAGE_H};}const node=restoreKitchenClone(key,source.boardMeta?.[key]);node.classList.add('lesson-fixed','open');const host=node.querySelector('.k-shell');host.style.transform='none';inkOnClone(host,list,KITCHEN_W,KITCHEN_H);return{node,w:KITCHEN_W,h:KITCHEN_H};}
 const notesButtons=['export-pdf','k-export-pdf','k-export-top','joint-export-theory'];
-function canExportAll(){return jAuth&&jRole!=='student';}
+function canExportAll(){return tasAdapter?tasAdapter.teacher:jAuth&&jRole!=='student';}
 function syncAllExportButtons(){document.querySelectorAll('.teacher-export-all').forEach(b=>{b.hidden=!canExportAll();b.disabled=exporting;});}
 const worksheetExporter=createWorksheetPdfExporter({
  getRole:()=>canExportAll()?'teacher':jRole,
@@ -711,7 +711,7 @@ const worksheetExporter=createWorksheetPdfExporter({
   await flushInk();
   if(mode==='all'){const limit=freeMode();return slides.map((_,i)=>({number:i+1,limit}));}
   let source={board:jClone(boardData()),boardMeta:jClone(metaData()),reveals:jClone(worksheetReveals()),players:jRole?jClone(jState?.players||{}):{}};
-  if(!jRole&&!Object.values(source.board).some(x=>Object.keys(x||{}).length)){
+  if(!tasAdapter&&!jRole&&!Object.values(source.board).some(x=>Object.keys(x||{}).length)){
    source=archive||jJson(JAPP+':lastNotes',null)||source;
   }
   if(kitchenOpen())cacheKitchen(jBoardKey());
@@ -742,6 +742,7 @@ async function downloadWorksheets(mode){
  try{
   const blob=await worksheetExporter.export(mode);
   if(!blob){notice('Пока нет листов с записями. Сделайте запись карандашом.');return;}
+  if(tasChannel){await tasChannel.exportPdf(blob,mode);notice('PDF готов в кабинете TAS.');return;}
   const url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download=mode==='all'?'Планиметрия-все-листы-'+slides.length+'.pdf':'Планиметрия-конспект.pdf';
   document.body.append(link);link.click();link.remove();
@@ -786,7 +787,7 @@ async function startTas(){
  const indicator=document.createElement('p');indicator.dataset.tasStatus='';indicator.setAttribute('role','status');
  indicator.style.cssText='position:fixed;top:8px;right:12px;z-index:10000;background:#fff8eb;padding:8px 12px;border-radius:8px';indicator.textContent='TAS · Подключение…';document.body.append(indicator);
  try{
-  const channel=await acceptTasLessonChannel();
+  const channel=await acceptTasLessonChannel();tasChannel=channel;
   tasAdapter=createPlanimetryTasAdapter({channel,pageCount:slides.length,cardIds:cards.map(c=>c.id),chapters:[...new Set(cards.map(c=>c.chapter))],onError:tasFailure,
    onChange:state=>{
     if(!tasReady||tasAdapter.personal)return;
@@ -795,7 +796,7 @@ async function startTas(){
     finally{tasRestoring=false;}
    }});
   mistakes=new Set();soloKitchenId=tasUuid();selectInkSession();jBoard();
-  for(const id of ['shared-launch','k-joint','export-pdf','k-export-top','k-export-pdf','joint-export-theory']){
+  for(const id of ['shared-launch','k-joint']){
    const b=el(id);b.hidden=true;b.style.display='none';b.onclick=null;
   }
   el('formula-launch').hidden=!tasAdapter.personal;

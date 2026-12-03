@@ -11,7 +11,12 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
         event.data.protocolVersion!==1||event.ports?.length!==1)return;
       clearTimeout(timer);win.removeEventListener('message',receive);
       const port=event.ports[0],subscribers=new Map(),pending=new Map(),statusHandlers=new Set();
-      let initialized=false,closed=false,info,lastStatus;const backlog=new Map();let bufferedBytes=0,bufferedCount=0;
+      let initialized=false,closed=false,info,lastStatus;
+      function requestId(){
+        const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+        const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+        return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+      }const backlog=new Map();let bufferedBytes=0,bufferedCount=0;
       function close(){
         if(closed)return;closed=true;clearTimeout(timer);port.close();
         for(const entry of pending.values()){clearTimeout(entry.timer);entry.reject(new Error('TAS channel closed'));}
@@ -39,12 +44,23 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
               if(closed||!knownKinds.has(kind)||!Object.hasOwn(info.capabilities.writable,stream)||
                 !info.capabilities.writable[stream].includes(kind)||pending.size>=32)return Promise.reject(new Error('Unavailable operation'));
               // crypto.randomUUID is unavailable in some opaque sandbox contexts.
-              const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
-              const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(''),id=h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+              const id=requestId();
               return new Promise((resolve,reject)=>{
                 const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Confirmation unavailable'));},30000);
                 pending.set(id,{resolve,reject,timer});
                 try{port.postMessage({type:'send',id,stream,kind,target,value});}
+                catch(e){clearTimeout(timer);pending.delete(id);reject(e);}
+              });
+            },
+            exportPdf(blob,mode){
+              if(closed||!info.capabilities.pdf||!(blob instanceof Blob)||blob.size>32*1024*1024||
+                 !['notes','all'].includes(mode)||mode==='all'&&info.role!=='teacher'||pending.size>=32)
+                return Promise.reject(new Error('PDF unavailable'));
+              const id=requestId();
+              return new Promise((resolve,reject)=>{
+                const timer=setTimeout(()=>{pending.delete(id);reject(new Error('PDF confirmation unavailable'));},30000);
+                pending.set(id,{resolve,reject,timer});
+                try{port.postMessage({type:'pdf',id,mode,blob});}
                 catch(e){clearTimeout(timer);pending.delete(id);reject(e);}
               });
             },close
@@ -57,7 +73,7 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
         }else if(data?.type==='status'){
           lastStatus=data;for(const callback of statusHandlers)callback(data);
           if(data.state==='blocked'||data.state==='closed')close();
-        }else if(data?.type==='result'){
+        }else if(data?.type==='result'||data?.type==='pdf-result'){
           const entry=pending.get(data.id);if(!entry)return;
           pending.delete(data.id);clearTimeout(entry.timer);
           if(data.ok)entry.resolve({revision:data.revision});else entry.reject(Object.assign(new Error(data.error),{code:data.error}));

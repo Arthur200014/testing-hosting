@@ -16,7 +16,7 @@ export function createAssignment({material,klass,mode,participantIds,requestId})
 }
 export const interactiveLibraryEnabled=(origin,doc=globalThis.document)=>origin===globalThis.location?.origin&&Boolean(doc?.querySelector('meta[name="tas-interactives"][content="1"]'));
 export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=async()=>{},enabled=interactiveLibraryEnabled(origin),doc=globalThis.document}){
- let generation=0,request=0,root=null,catalog=null,rows=[],selection='',materialId='',mode='shared',members=[],pending=null,loading=false,saving=false,notice='',failure=false,dialog=null,frame=null,client=null,launch=0;
+ let generation=0,request=0,root=null,catalog=null,rows=[],selection='',materialId='',mode='shared',members=[],pending=null,loading=false,saving=false,notice='',failure=false,dialog=null,frame=null,client=null,launch=0,pdfUrl=null;
  const classes=()=>getClasses().filter(validClass);
  const chosen=()=>classes().find(c=>key(c)===selection);
  const material=(id,version)=>catalog?.find(m=>m.id===id&&m.version===version);
@@ -73,6 +73,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
   root.replaceChildren(wrap);if(focus)root.querySelector('[data-int-focus="'+focus+'"]')?.focus({preventScroll:true});
  }
  function closeLesson(){
+  if(pdfUrl){URL.revokeObjectURL(pdfUrl);pdfUrl=null;}
   launch++;const f=frame;frame=null;const c=client;client=null;const d=dialog;dialog=null;
   f?.close();c?.leave();if(d){if(d.open)d.close();d.remove();}
  }
@@ -82,12 +83,19 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
    const session=await api('sessions/'+id);if(g!==generation||seq!==launch)return;
    if(!material(session.materialId,session.materialVersion)?.launchReady)throw new Error('Учебный материал ещё проверяется.');
    const d=node('dialog',null,'card');dialog=d;d.setAttribute('aria-label','Интерактивный урок');d.style.cssText='width:min(96vw,1600px);max-width:96vw;height:94vh;max-height:94vh;padding:12px;box-sizing:border-box';
-   const header=node('div',null,'section-head'),state=node('span','Подключение…'),back=button('Закрыть урок',closeLesson);state.setAttribute('role','status');header.append(state,back);d.append(header);doc.body.append(d);
+   const header=node('div',null,'section-head'),state=node('span','Подключение…'),back=button('Закрыть урок',closeLesson);state.setAttribute('role','status');const download=node('a','Скачать готовый PDF','secondary');download.hidden=true;
+   header.append(state,download,back);d.append(header);doc.body.append(d);
    d.addEventListener('close',()=>{if(dialog===d)closeLesson();if(trigger?.isConnected)trigger.focus();},{once:true});d.showModal();back.focus();
    const c=createInteractiveSessionClient({origin,sessionId:id,getAccessToken:async()=>{await fresh();return getToken();},onStatus:s=>{if(dialog!==d)return;state.textContent=({ready:'Сохранено',syncing:'Восстановление урока…',pending:'Сохранение…',offline:'Нет связи · ожидаем подтверждение',blocked:'Доступ закрыт',conflict:'Изменение не сохранено',closed:'Урок закрыт'})[s.state]||'Подключение…';frame?.status(s);}});client=c;
    const joined=await c.connect();if(g!==generation||seq!==launch||dialog!==d){c.leave();return;}
    if(joined.id!==session.id||joined.materialId!==session.materialId||joined.materialVersion!==session.materialVersion||joined.mode!==session.mode)throw new Error('Параметры урока изменились.');
-   frame=createSandboxedInteractiveFrame({document:doc,session:joined,client:c,role,onClose:()=>{if(dialog===d)closeLesson();}});frame.frame.style.cssText='display:block;width:100%;height:calc(100% - 50px);border:0';d.append(frame.frame);
+   frame=createSandboxedInteractiveFrame({document:doc,session:joined,client:c,role,onClose:()=>{if(dialog===d)closeLesson();},onPdf:(blob,mode)=>{
+    if(dialog!==d)throw new Error('Lesson closed');
+    if(pdfUrl)URL.revokeObjectURL(pdfUrl);
+    pdfUrl=URL.createObjectURL(blob);download.href=pdfUrl;
+    download.download=(session.materialId.includes('task17')?'planimetry':'stereometry')+'-'+mode+'.pdf';
+    download.hidden=false;state.textContent='PDF готов к скачиванию.';
+   }});frame.frame.style.cssText='display:block;width:100%;height:calc(100% - 50px);border:0';d.append(frame.frame);
   }catch(e){if(g===generation&&seq===launch){closeLesson();announce(e.message,true);}}
  }
  async function load(reload=false){

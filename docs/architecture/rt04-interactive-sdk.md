@@ -25,3 +25,5 @@ First additive slice, opt-in `InteractiveLessons__Enabled=true`; no production a
 - Stereo adapter now supports shared and teacher-led session routing for one or two participants; the stable ordinal selects variant A/B. Only teacher sends navigation/reveal/method, student work/answer objects remain personal. Shared student typed private work targets rejected by the hub. Actual paired Chromium scenario added; CI acceptance pending, no launch activation.
 
 - Shared two-seat routing is now common to both material adapters. Planimetry paired worksheet navigation/reveal and per-slot quizzes use typed events; the shared kitchen game remains explicitly disabled and pending, rather than falling back to Firebase. Browser acceptance added for teacher-led A/B worksheet. No production activation.
+
+- PDF uses existing worksheet capture and a bounded Blob transfer through the same trusted MessagePort. The broker validates mode/role/type/size/signature and offers a user-clicked download link in the cabinet; no sandbox download privilege, no automatic open, no realtime/DB write. Real browser PDF capture is now a required targeted check.

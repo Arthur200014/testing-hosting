@@ -26,7 +26,7 @@ window.openFixture=async({session,token,role})=>{
   onStatus:s=>{status.textContent=s.state;frame?.status(s);}});
  window.rtClient=client;
  const joined=await client.connect();window.rtJoined=joined;
- frame=createSandboxedInteractiveFrame({session:joined,client,role});
+ frame=createSandboxedInteractiveFrame({session:joined,client,role,onPdf:async(blob,mode)=>{window.lastPdf={mode,size:blob.size,header:await blob.slice(0,5).text()};}});
  frame.frame.style.cssText='display:block;width:100%;height:calc(100vh - 60px);border:0';
  document.querySelector('main').append(frame.frame);
  window.closeFixture=()=>frame.close();
@@ -201,6 +201,9 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await stereo.f.locator('[data-tool=pen]').click();
   await drawIn(stereo,'#paperA','#inkA');
   await ready(stereo);
+  await stereo.f.locator('#pdfNotes').click();
+  await stereo.p.waitForFunction(()=>window.lastPdf?.header==='%PDF-'&&window.lastPdf?.size>1000,{},{timeout:45000});
+  assert.equal(await stereo.p.evaluate(()=>window.lastPdf.mode),'notes');
   // Inspect the actual durable event stream from a fresh trusted teacher connection.
   const check=await t.p.evaluate(async({sessionId,token,member})=>{
    const {createInteractiveSessionClient}=await import('/rt04-fixture/session.mjs');
@@ -263,6 +266,8 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await geo.f.locator('#worksheet-quiz-toggle').click();
   await geo.f.locator('[data-jtool=pen]').click();
   await drawIn(geo,'.slide.active .free-panel[data-slot="1"] .free-paper','#joint-ink');await ready(geo);
+  await geo.f.locator('#export-pdf').click();
+  await geo.p.waitForFunction(()=>window.lastPdf?.header==='%PDF-'&&window.lastPdf?.size>1000,{},{timeout:45000});
   await geo.f.locator('[data-jtool=cursor]').click();
   await geo.f.locator('#formula-launch').click();
   await geo.f.locator('#k-options .k-option').first().click();await geo.f.locator('#k-feedback').waitFor();await ready(geo);
@@ -272,7 +277,12 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   const geoCheck=await t.p.evaluate(async({sessionId,token,member})=>{
    const {createInteractiveSessionClient}=await import('/rt04-fixture/session.mjs');
    const c=createInteractiveSessionClient({origin:location.origin,sessionId,getAccessToken:async()=>token,autoPoll:false});
-   const values=[];c.subscribe('student/'+member.replaceAll('-',''),e=>values.push(e));await c.connect();await c.flush();c.leave();return values;
+   const values=[];c.subscribe('student/'+member.replaceAll('-',''),e=>values.push(e));await c.connect();
+   const until=Date.now()+15000;
+   const complete=()=>values.some(e=>e.target==='planimetry:game'&&e.value.selected!==null)&&
+    values.some(e=>e.target==='planimetry:quiz:2:1'&&e.value.answers.length===1)&&values.some(e=>e.kind==='ink'&&e.value.done===true);
+   while(!complete()&&Date.now()<until){await c.flush();await new Promise(r=>setTimeout(r,150));}
+   c.leave();return values;
   },{sessionId:geometry.id,token:north.token,member:north.students[0].membershipId});
   assert.ok(geoCheck.some(e=>e.target==='planimetry:game'&&e.value.selected!==null));
   assert.ok(geoCheck.some(e=>e.target==='planimetry:quiz:2:1'&&e.value.answers.length===1));
