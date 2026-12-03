@@ -149,6 +149,23 @@ public sealed partial class TeacherSessionTests
         var retryBatch=(await RtCall(p1,"SubmitBatch",(object)batch)).GetProperty("result");
         Assert.Equal(new[]{2,3},retryBatch.GetProperty("acks").EnumerateArray().Select(x=>x.GetProperty("revision").GetInt32()).ToArray());
         Assert.Equal(3,(await RtCall(p1,"Replay","personal",0)).GetProperty("result").GetProperty("head").GetInt32());
+        using var checkpointClient=await InteractiveConnect(host);await Join(checkpointClient,a,personal);
+        for(var start=3;start<18;start+=5)
+        {
+            var writes=Enumerable.Range(start,5).Select(i=>new {protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=i,stream="personal",
+                kind="answer",target="checkpoint-"+i,value="synthetic"}).ToArray();
+            var reply=(await RtCall(checkpointClient,"SubmitBatch",(object)writes)).GetProperty("result");
+            Assert.Equal(5,reply.GetProperty("acks").GetArrayLength());
+        }
+        var snapshot=(await RtCall(checkpointClient,"GetCheckpoint","personal")).GetProperty("result");
+        Assert.Equal(18,snapshot.GetProperty("revision").GetInt32());
+        Assert.Equal(Enumerable.Range(1,18).ToArray(),snapshot.GetProperty("events").EnumerateArray().Select(x=>x.GetProperty("revision").GetInt32()).ToArray());
+        Assert.Equal(19,(await RtCall(checkpointClient,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=18,stream="personal",kind="answer",target="tail",value="synthetic"}))
+            .GetProperty("result").GetProperty("revision").GetInt32());
+        var tail=(await RtCall(checkpointClient,"Replay","personal",18)).GetProperty("result");
+        Assert.Equal("tail",tail.GetProperty("events")[0].GetProperty("target").GetString());
+        Assert.Equal(18,(await RtCall(checkpointClient,"GetCheckpoint","personal")).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(checkpointClient,"GetCheckpoint","student/"+second.ToString("N"));
         await Join(t,teacher,personal);
         // A teacher may inspect the assigned student, not a different member
         // of the same class, an outsider, or a fabricated membership.

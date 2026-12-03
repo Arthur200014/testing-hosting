@@ -102,7 +102,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
         // Actor is useful in trusted cabinet inspection but not required by the
         // existing HTML content. Do not send membership/workspace identifiers.
         post({type:'event',stream,event:{revision:event.revision,kind:event.kind,target:event.target,value:event.value}});
-      }));}
+      },{checkpoint:true}));}
     }catch(error){close();throw error;}
   }
   return {start,status,close,get closed(){return closed;}};

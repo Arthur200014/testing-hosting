@@ -4,6 +4,7 @@ on:
     paths:
       - 'platform/src/Platform.Api/InteractiveLessons/**'
       - 'platform/src/Platform.Api/Persistence/Migrations/*InteractiveSessions.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*InteractiveCheckpoints.cs'
       - 'platform/src/Platform.Api/Program.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.InteractiveLessons.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.BoardPrototype.cs'

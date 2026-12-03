@@ -275,6 +275,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await geo.f.locator('#worksheet-quiz-toggle').click();
   await geo.f.locator('[data-jtool=pen]').click();
   await drawIn(geo,'.slide.active .free-panel[data-slot="1"] .free-paper','#joint-ink');await ready(geo);
+  await geo.f.locator('[data-jtool=cursor]').click();
   await geo.f.locator('#export-pdf').click();
   await geo.p.waitForFunction(()=>window.lastPdf?.header==='%PDF-'&&window.lastPdf?.size>1000,{},{timeout:45000});
   await geo.f.locator('[data-jtool=cursor]').click();

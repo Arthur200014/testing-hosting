@@ -23,6 +23,7 @@ internal static class InteractiveProtocol
     internal sealed record Ack(Guid OperationId, int Revision);
     internal sealed record Frame(Guid OperationId, int Revision, Guid Actor, string Kind, string Target, JsonElement Value);
     internal sealed record Page(int Head, int Next, bool More, Frame[] Events);
+    internal sealed record Checkpoint(int Revision, Frame[] Events);
 
     internal static bool Valid(CreateRequest? request) => request is not null &&
         request.RequestId != Guid.Empty && request.ClassId != Guid.Empty &&

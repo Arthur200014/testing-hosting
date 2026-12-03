@@ -219,6 +219,75 @@ internal sealed class InteractiveJournal(IConfiguration config)
         q.Parameters.AddWithValue("base",request.BaseRevision);
     }
 
+    // Lossless, bounded prefix checkpoint. It deliberately retains every
+    // original event/receipt until material-specific projection and archival
+    // compaction have been validated. Never accept a client-generated state.
+    internal async Task<Checkpoint?> GetCheckpoint(Guid workspace,Guid session,string stream,CancellationToken ct)
+    {
+        const int maxFrames=512, maxBytes=1024*1024;
+        var jsonOptions=new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        await using var c=await Open(ct);
+        await using var tx=await c.BeginTransactionAsync(ct);
+        int head;
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            SELECT revision FROM platform."InteractiveStreams"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream FOR UPDATE
+            """))head=(int?)await q.ExecuteScalarAsync(ct)??0;
+        if(head<16){await tx.CommitAsync(ct);return null;}
+        var target=Math.Min(head,maxFrames);
+        Checkpoint? saved=null;
+        bool saturated=false;
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            SELECT revision,frames,saturated FROM platform."InteractiveCheckpoints"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream
+            """))
+        await using(var reader=await q.ExecuteReaderAsync(ct))
+        {
+            if(await reader.ReadAsync(ct))
+            {
+                saved=new(reader.GetInt32(0),JsonSerializer.Deserialize<Frame[]>(reader.GetString(1),jsonOptions)!);
+                saturated=reader.GetBoolean(2);
+            }
+        }
+        if(saved is not null&&(saturated||saved.Revision>=target||target-saved.Revision<32))
+        {await tx.CommitAsync(ct);return saved;}
+        var frames=new List<Frame>();var bytes=2;
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            SELECT operation_id,revision,actor,kind,target,value FROM platform."InteractiveEvents"
+            WHERE workspace_id=@w AND session_id=@s AND stream=@stream AND revision<=@target
+            ORDER BY revision
+            """))
+        {
+            q.Parameters.AddWithValue("target",target);
+            await using var reader=await q.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct))
+            {
+                using var json=JsonDocument.Parse(reader.GetString(5));
+                var frame=new Frame(reader.GetGuid(0),reader.GetInt32(1),reader.GetGuid(2),reader.GetString(3),reader.GetString(4),json.RootElement.Clone());
+                var cost=JsonSerializer.SerializeToUtf8Bytes(frame,jsonOptions).Length+1;
+                if(bytes+cost>maxBytes){saturated=true;break;}
+                if(frame.Revision!=frames.Count+1)throw new HubException("INVALID_CURSOR");
+                bytes+=cost;frames.Add(frame);
+            }
+        }
+        if(frames.Count==0){await tx.CommitAsync(ct);return null;}
+        var checkpoint=new Checkpoint(frames[^1].Revision,frames.ToArray());
+        await using(var q=Scoped(c,tx,workspace,session,stream,"""
+            INSERT INTO platform."InteractiveCheckpoints"(workspace_id,session_id,stream,revision,frames,saturated)
+            VALUES(@w,@s,@stream,@revision,@frames,@saturated)
+            ON CONFLICT(workspace_id,session_id,stream) DO UPDATE
+            SET revision=EXCLUDED.revision,frames=EXCLUDED.frames,saturated=EXCLUDED.saturated
+            """))
+        {
+            q.Parameters.AddWithValue("revision",checkpoint.Revision);
+            q.Parameters.AddWithValue("frames",NpgsqlDbType.Jsonb,JsonSerializer.Serialize(checkpoint.Events,jsonOptions));
+            q.Parameters.AddWithValue("saturated",saturated);
+            await q.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return checkpoint;
+    }
+
     internal async Task<Page> Replay(Guid workspace, Guid session, string stream, int after, CancellationToken ct)
     {
         if (after is < 0 or > MaxRevision) throw new HubException("INVALID_CURSOR");

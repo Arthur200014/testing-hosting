@@ -128,23 +128,29 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         await Check(b);
         return ack;
     }
+    private async Task<string> ReadStream(Binding b,Session session,string stream)
+    {
+        var resolved=ResolveStream(b.Role,b.Member,session.Mode,stream,false);
+        if (b.Role == "teacher" && resolved.StartsWith("student/", StringComparison.Ordinal) &&
+            (!Guid.TryParseExact(resolved[8..],"N",out var student) ||
+             !await journal.IsParticipant(b.Workspace,b.SessionId,student,Context.ConnectionAborted)))
+            throw new HubException("ACCESS_DENIED");
+        return resolved;
+    }
+    public async Task<Checkpoint?> GetCheckpoint(string stream)
+    {
+        Limit();var b=Bound();var session=await Check(b);
+        var resolved=await ReadStream(b,session,stream);
+        var checkpoint=await journal.GetCheckpoint(b.Workspace,b.SessionId,resolved,Context.ConnectionAborted);
+        await ReadStream(b,await Check(b),stream);
+        return checkpoint;
+    }
     public async Task<Page> Replay(string stream,int after)
     {
         Limit();var b=Bound();var session=await Check(b);
-        var resolved=ResolveStream(b.Role,b.Member,session.Mode,stream,false);
-        // Teacher inspection is scoped to the frozen participant roster, not
-        // arbitrary membership IDs supplied by the trusted cabinet.
-        async Task CheckInspection()
-        {
-            if (b.Role == "teacher" && resolved.StartsWith("student/", StringComparison.Ordinal) &&
-                (!Guid.TryParseExact(resolved[8..], "N", out var student) ||
-                 !await journal.IsParticipant(b.Workspace,b.SessionId,student,Context.ConnectionAborted)))
-                throw new HubException("ACCESS_DENIED");
-        }
-        await CheckInspection();
+        var resolved=await ReadStream(b,session,stream);
         var page=await journal.Replay(b.Workspace,b.SessionId,resolved,after,Context.ConnectionAborted);
-        await Check(b);
-        await CheckInspection();
+        await ReadStream(b,await Check(b),stream);
         return page;
     }
     public void Leave() { Limit();Context.Items.Remove(BindingKey); }

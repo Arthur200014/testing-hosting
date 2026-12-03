@@ -109,7 +109,24 @@ export function createInteractiveSessionClient({origin,sessionId,getAccessToken,
     if(joined&&joined.key!==key)throw error('IDENTITY_CHANGED');
     joined={...response,key};
   }
+  function deliver(stream,sub,event){
+    if(event.revision!==sub.after+1||!uuid.test(event.operationId||'')||!uuid.test(event.actor||'')||
+       !kinds.has(event.kind)||!targetPattern.test(event.target||''))throw error('INVALID_REPLAY');
+    if(subscribers.get(stream)!==sub)return false;
+    try{sub.handler(event);}catch{throw error('SUBSCRIBER_FAILED');}
+    sub.after=event.revision;return true;
+  }
   async function pull(stream,sub){
+    if(sub.checkpoint&&!sub.checkpointRead&&sub.after===0){
+      const snapshot=await connection.invoke('GetCheckpoint',[stream]);
+      if(snapshot!=null){
+        if(!Number.isSafeInteger(snapshot.revision)||snapshot.revision<1||snapshot.revision>512||
+           !Array.isArray(snapshot.events)||snapshot.events.length!==snapshot.revision||
+           size(JSON.stringify(snapshot.events))>1024*1024)throw error('INVALID_REPLAY');
+        for(const event of snapshot.events)if(!deliver(stream,sub,event))return true;
+      }
+      sub.checkpointRead=true;
+    }
     for(let i=0;i<2;i++){
       const cursor=sub.after;
       const page=await connection.invoke('Replay',[stream,cursor]);
@@ -117,13 +134,7 @@ export function createInteractiveSessionClient({origin,sessionId,getAccessToken,
         !Array.isArray(page.events)||page.events.length>32||
         page.next!==cursor+page.events.length||page.next>page.head||page.more!==(page.next<page.head)||
         page.more&&page.events.length===0)throw error('INVALID_REPLAY');
-      for(const event of page.events){
-        if(event.revision!==sub.after+1||!uuid.test(event.operationId||'')||!uuid.test(event.actor||'')||
-          !kinds.has(event.kind)||!targetPattern.test(event.target||''))throw error('INVALID_REPLAY');
-        if(subscribers.get(stream)!==sub)return true;
-        try{sub.handler(event);}catch{throw error('SUBSCRIBER_FAILED');}
-        sub.after=event.revision;
-      }
+      for(const event of page.events)if(!deliver(stream,sub,event))return true;
       if(!page.more)return true;
     }
     return false;
@@ -197,10 +208,10 @@ export function createInteractiveSessionClient({origin,sessionId,getAccessToken,
   async function connect(){started=true;await flush();
     if(terminal)throw terminal;if(closed||!connection?.connected||!joined)throw error('DISCONNECTED');
     return joined.session;}
-  function subscribe(stream,handler){
+  function subscribe(stream,handler,{checkpoint=false}={}){
     if(closed||terminal||!streamPattern.test(stream)||typeof handler!=='function'||
       subscribers.has(stream)||subscribers.size>=4)throw error('INVALID_SUBSCRIPTION');
-    const sub={after:0,handler};subscribers.set(stream,sub);schedule();
+    const sub={after:0,handler,checkpoint,checkpointRead:false};subscribers.set(stream,sub);schedule();
     return ()=>{if(subscribers.get(stream)===sub)subscribers.delete(stream);};
   }
   function send(stream,kind,target,value){

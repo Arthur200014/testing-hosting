@@ -14,6 +14,10 @@ function fixture(){
           if(deny)throw Object.assign(new Error('denied'),{code:'ACCESS_DENIED'});
           if(method==='Join')return {protocolVersion:1,session:{id,mode:'shared',materialId:'pilot',materialVersion:1,participantCount:2,participantSlot:changedSlot?2:1},
             role:'student',workspace,member:changed?workspace:member,expiresAt:Math.floor(Date.now()/1000)+120};
+          if(method==='GetCheckpoint'){
+            const rows=streams.get(args[0])||[];
+            return rows.length<16?null:{revision:16,events:rows.slice(0,16)};
+          }
           if(method==='Replay'){
             const [stream,after]=args,events=streams.get(stream)||[],page=events.slice(after,after+32);
             return {head:events.length,next:after+page.length,more:after+page.length<events.length,events:page};
@@ -106,4 +110,14 @@ test('batch rejection commits prefix, rejects failed operation and retries only 
  await f.client.flush();assert.equal((await first).revision,1);await rejected;assert.equal(f.client.pending,1);
  assert.equal(f.sent.length,2);await f.client.flush();assert.equal((await last).revision,2);
  assert.equal(f.sent[2].baseRevision,1);assert.equal(f.streams.get('shared').length,2);f.client.leave();
+});
+
+
+test('checkpoint restores an exact bounded prefix and then the ordered event tail',async()=>{
+ const f=fixture(),seen=[];
+ const rows=Array.from({length:20},(_,i)=>({revision:i+1,operationId:'bbbbbbbb-bbbb-4bbb-8bbb-'+String(i+1).padStart(12,'0'),actor:member,kind:'object',target:'p'+i,value:{x:i}}));
+ f.streams.set('shared',rows);
+ f.client.subscribe('shared',e=>seen.push(e),{checkpoint:true});
+ await f.client.connect();assert.deepEqual(seen,rows);await f.client.flush();
+ assert.equal(seen.length,20);f.client.leave();
 });
