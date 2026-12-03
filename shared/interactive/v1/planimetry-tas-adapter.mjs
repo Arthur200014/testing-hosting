@@ -2,8 +2,10 @@ import {createTasInkAdapter} from './tas-ink-adapter.mjs';
 import {twoSeatLessonRouting} from './tas-lesson-channel.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clone=x=>JSON.parse(JSON.stringify(x));
-export function createPlanimetryTasAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChange=()=>{}}){
- if(channel.session.materialId!=='ege-task17-geometry-freehand-v2')throw new Error('Wrong lesson');
+export function createPlanimetryTasAdapter(options){return createAdapter(options,'ege-task17-geometry-freehand-v2');}
+export function createFormulaTasAdapter(options){return createAdapter(options,'ege-task17-planimetry-kitchen-v1');}
+function createAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChange=()=>{}},materialId){
+ if(channel.session.materialId!==materialId)throw new Error('Wrong lesson');
  const {teacher,personal,limit,slot,member,ownStream,navigationStream,inkStream,streams}=twoSeatLessonRouting(channel);
  const scope=channel.session.id,ids=new Set(cardIds),chapterSet=new Set(['all',...chapters]);
  const validPage=p=>Number.isSafeInteger(p)&&p>=1&&p<=pageCount;
