@@ -302,6 +302,7 @@
   <link rel="stylesheet" href="./tas-select.css">
   <link rel="stylesheet" href="./tas-experience.css">
   <link rel="stylesheet" href="./teacher-class-stats.css">
+  <link rel="stylesheet" href="./tas-collection.css">
 </head>
 <body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
@@ -434,6 +435,7 @@
   </dialog>
 
   <script type="module">
+    import {collectionPage,collectionPager,restorePagerFocus} from "./tas-collection.mjs";
     import {buildClassStats,renderClassStats} from "./teacher-class-stats.mjs";
     import {showTasLoading,setTasBusy} from "./tas-experience.mjs";
     import {installTasSelects} from "./tas-select.mjs";
@@ -471,6 +473,8 @@
       const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: calendarDay().slice(0,7), classStatsType: 'all', classStatsSort:'attention',classStatsMobile:'summary',classStatsAttention:false,classStatsPage:1,classStatsMemberPage:1,classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', periodPreview: null };
       const lessonBoard = createLessonBoard(API, () => state.token);
       const boardFilters = { search:'', classId:'' };
+      const collectionPages={};
+      const resetCollections=(...keys)=>keys.forEach(key=>delete collectionPages[key]);
       const workspaceFilters={classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30};
       if (lessonBoard.enabled) {
         const entry = document.querySelector('[data-coming="Доски"]');
@@ -525,7 +529,7 @@
         lessonBoard.close();
         $('classAnnouncementsDialog').close();
         $('classRepresentativesDialog').close();
-        Object.assign(boardFilters, { search:'', classId:'' });Object.assign(workspaceFilters,{classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30});
+        resetCollections(...Object.keys(collectionPages));Object.assign(boardFilters, { search:'', classId:'' });Object.assign(workspaceFilters,{classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30});
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
         state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
@@ -1067,13 +1071,13 @@
               `<option value="${safe(item.classId)}" ${item.classId === boardFilters.classId ? 'selected' : ''}>${safe(item.title)}</option>`).join('')}</select></label>
           </div>
           <div data-board-cards class="work-board-grid">
-            ${renderBoardCards(entries, boardFilters, safe)}
+            ${renderBoardCards(entries, boardFilters, safe, collectionPages)}
           </div>
         </section>`;
       }
       function updateBoardCards() {
         const cards = document.querySelector('[data-board-cards]');
-        if (cards) cards.innerHTML = renderBoardCards(classBoardEntries(state.data), boardFilters, safe);
+        if (cards) cards.innerHTML = renderBoardCards(classBoardEntries(state.data), boardFilters, safe, collectionPages);
       }
       function representativesShortcut(item) {
         return item.persistent && !item.isArchived
@@ -1590,16 +1594,17 @@
         const kindMatches=x=>workspaceFilters.classKind==='all'||(workspaceFilters.classKind==='group'?x.kind==='group':workspaceFilters.classKind==='unscheduled'?!x.nextLesson:x.kind!=='group');
         const visible = classes.filter(matches).filter(kindMatches).sort((a,b)=>workspaceFilters.classOrder==='title'?String(a.title).localeCompare(String(b.title),'ru'):(a.nextLesson?Date.parse(a.nextLesson.lessonAt):Infinity)-(b.nextLesson?Date.parse(b.nextLesson.lessonAt):Infinity)||String(a.title).localeCompare(String(b.title),'ru'));
         const visibleArchived = archivedClasses.filter(matches);
+        const classPage=collectionPage(visible,collectionPages,'classes',6),archivePage=collectionPage(visibleArchived,collectionPages,'archive',6);
         const today = dayKey(new Date());
         const todayLessons = d.lessons.filter(x => dayKey(x.lessonAt) === today)
           .sort((a, b) => new Date(a.lessonAt) - new Date(b.lessonAt));
         const completed = todayLessons.filter(x => new Date(x.lessonAt) < new Date()).length;
         const cards = state.classTab === 'classes'
-          ? (visible.length ? `<div class="class-list work-class-grid">${visible.map(workClassCard).join('')}</div>` : `<div class="empty work-empty"><h2>${classes.length?'Классы не найдены':'Начните обучение'}</h2><p>${classes.length?'Измените поиск или фильтр.':'Создайте индивидуальный или групповой класс, чтобы планировать уроки.'}</p>${classes.length?'<button type="button" class="secondary" data-work-class-reset>Сбросить фильтры</button>':''}</div>`)
+          ? (visible.length ? `<div class="class-list work-class-grid">${classPage.items.map(workClassCard).join('')}</div>${collectionPager(classPage)}` : `<div class="empty work-empty"><h2>${classes.length?'Классы не найдены':'Начните обучение'}</h2><p>${classes.length?'Измените поиск или фильтр.':'Создайте индивидуальный или групповой класс, чтобы планировать уроки.'}</p>${classes.length?'<button type="button" class="secondary" data-work-class-reset>Сбросить фильтры</button>':''}</div>`)
           : state.classTab === 'statistics'
             ? classStatistics(classes)
             : (visibleArchived.length
-              ? `<div class="class-list">${visibleArchived.map(classArchiveCard).join('')}</div>`
+              ? `<div class="class-list">${archivePage.items.map(classArchiveCard).join('')}</div>${collectionPager(archivePage)}`
               : `<div class="empty">${query ? 'По запросу ничего не найдено.' : 'В архиве пока нет классов.'}</div>`);
         const nextToday = todayLessons.find(x=>new Date(x.lessonAt) >= new Date());
         return `<div class="classes-layout work-classes ${state.classTab==='statistics'?'stats-mode':''}"><section class="classes-main">
@@ -1642,7 +1647,7 @@
       }
       function studentRows(query=state.studentSearch||'') {
         if(!$('studentRows')) return;
-        const rows=rosterRows(state.data,query,state.rosterArchived);
+        const rows=rosterRows(state.data,query,state.rosterArchived,collectionPages);
         $('studentRows').innerHTML=rows.students;
         $('rosterGroupRows').innerHTML=rows.groups;
         $('rosterStudentCount').textContent=rows.studentCount;
@@ -1980,9 +1985,10 @@
         const d=state.data,panel=state.homeworkPanel||'queue',cards=homeworkCards(d),current=cards.filter(x=>x.status!=='graded').length;
         const tabs=[['queue','Текущие'],['checked','Проверенные'],['catalog','Шаблоны']];
         const legacyPanel=panel==='catalog'?'catalog':panel==='history'?'history':panel==='create'?'create':'';
-        const templates=`<section class="hw-templates" ${panel==='catalog'?'':'hidden'}><h2>Шаблоны заданий</h2><div class="hw-grid">${(d.nativeTasks||[]).map(t=>`<article class="hw-card item"><header><strong>${safe(t.title)}</strong></header><p class="hw-card-title">${safe(String(t.prompt||'').slice(0,160))}</p><button class="hw-button hw-outline" type="button" data-hw-use-template="${safe(t.id)}">Назначить</button></article>`).join('')||'<p class="hw-empty">Шаблонов пока нет.</p>'}</div></section>`;
+        const templatePage=collectionPage(d.nativeTasks||[],collectionPages,'templates',6);
+        const templates=`<section class="hw-templates" ${panel==='catalog'?'':'hidden'}><h2>Шаблоны заданий</h2><div class="hw-grid">${templatePage.items.map(t=>`<article class="hw-card item"><header><strong>${safe(t.title)}</strong></header><p class="hw-card-title">${safe(String(t.prompt||'').slice(0,160))}</p><button class="hw-button hw-outline" type="button" data-hw-use-template="${safe(t.id)}">Назначить</button></article>`).join('')||'<p class="hw-empty">Шаблонов пока нет.</p>'}</div>${collectionPager(templatePage)}</section>`;
         return `<div class="reference-homework" ${state.hwDraft?'inert aria-hidden="true"':''}><header class="hw-toolbar"><h1>Домашние задания <span class="hw-count">${panel==='checked'?cards.length-current:panel==='catalog'?(d.nativeTasks||[]).length:current}</span></h1><nav class="homework-tabs" aria-label="Разделы заданий">${tabs.map(([id,label])=>`<button type="button" data-homework-panel="${id}" aria-pressed="${panel===id}">${label}</button>`).join('')}</nav><button type="button" class="hw-button hw-solid" data-hw-add>Добавить ДЗ</button></header>
-          <div data-homework-section="queue" ${['queue','checked'].includes(panel)?'':'hidden'}>${renderHomeworkQueue(d,panel)}</div>${templates}
+          <div data-homework-section="queue" ${['queue','checked'].includes(panel)?'':'hidden'}>${renderHomeworkQueue(d,panel,collectionPages)}</div>${templates}
           <details class="hw-aux" ${legacyPanel?'open':''}><summary>Дополнительные действия и история</summary><div class="row"><button type="button" class="secondary" data-homework-panel="create">Создать шаблон / назначить</button><button type="button" class="secondary" data-homework-panel="catalog">Внешний каталог</button><button type="button" class="secondary" data-homework-panel="history">История сдач</button></div>
           <section class="homework-panel grid two" data-homework-section="create" ${panel === 'create' ? '' : 'hidden'} aria-label="Создание и назначение заданий">
 <div class="card stack"><h2>Создать ДЗ на платформе</h2><form id="nativeTaskForm" class="stack">
@@ -2178,13 +2184,14 @@
           (!ledger.membership || invoice.membershipId === ledger.membership) &&
           (!ledger.status || invoiceStatus(invoice, today) === ledger.status) &&
           (!query || [invoice.studentName,invoice.description].some(value => value.toLocaleLowerCase('ru-RU').includes(query))));
-        return list(rows, 'Счетов по выбранным условиям нет.', invoice => {
+        const page=collectionPage(rows,collectionPages,'invoices',8);
+        return list(page.items, 'Счетов по выбранным условиям нет.', invoice => {
           const status = invoiceStatus(invoice, today);
           return `<div class="item"><div><strong>${safe(invoice.studentName)} · ${safe(invoice.description)}</strong>
             <small>К оплате: ${safe(money(remaining(invoice)))} · ${invoiceStatuses[status]}${invoice.dueOn ? ' · до ' + safe(invoiceDay(invoice.dueOn)) : ''}</small></div>
             <button type="button" class="secondary" data-open-invoice="${safe(invoice.id)}"
               aria-label="Открыть счёт: ${safe(invoice.description)}">Открыть</button></div>`;
-        });
+        })+collectionPager(page);
       }
       function invoiceDetail(invoice) {
         const balance = remaining(invoice);
@@ -2264,7 +2271,8 @@
             ${sub?.resetAt ? `<small>Начало пакета: ${safe(date(sub.resetAt))}</small>` : ''}</div>
             <button class="secondary small-button" type="button" data-edit-sub="${safe(student.membershipId)}">${sub ? 'Изменить' : 'Настроить'}</button></div>`;
         });
-        return rows.length ? `<div class="list">${rows.join('')}</div>` : '<div class="empty">Нет учеников по выбранным условиям.</div>';
+        const page=collectionPage(rows,collectionPages,'subscriptions',8);
+        return rows.length ? `<div class="list">${page.items.join('')}</div>${collectionPager(page)}` : '<div class="empty">Нет учеников по выбранным условиям.</div>';
       }
       function subscriptions() {
         const d = state.data;
@@ -2282,14 +2290,14 @@
           <button class="secondary" type="button" data-cancel-account-form="subscriptionForm">Отменить</button></div></form></div></div>`;
       }
       function results() {
-        return renderResultJournal(state.data,{student:state.resultStudent,kind:workspaceFilters.resultKind,limit:workspaceFilters.resultLimit},safe);
+        return renderResultJournal(state.data,{student:state.resultStudent,kind:workspaceFilters.resultKind,limit:workspaceFilters.resultLimit},safe,collectionPages);
       }
       async function loadFinancePayments(force=false){
         const generation=state.generation,loadId=state.viewLoadId;const keys=(state.data.invoices||[]).filter(x=>Number(x.paid)>0).map(x=>invoicePaymentsKey(x.id));state.financeLoading=keys.length>0;state.financeError=false;if(state.view==='report')render();
         let error=false;for(let i=0;i<keys.length;i+=6){if(state.generation!==generation||state.viewLoadId!==loadId)return;const results=await Promise.allSettled(keys.slice(i,i+6).map(key=>loadKey(key,force)));if(results.some(x=>x.status==='rejected'))error=true;}
         if(state.generation!==generation||state.viewLoadId!==loadId)return;state.financeLoading=false;state.financeError=error;if(state.view==='report')render();
       }
-      function report(){return renderFinance(state.data,state.finance,{loading:state.financeLoading,error:state.financeError,pupil:state.finance.tab==='pupil'?pupilReport():''});}
+      function report(){return renderFinance(state.data,state.finance,{loading:state.financeLoading,error:state.financeError,pupil:state.finance.tab==='pupil'?pupilReport():'',pages:collectionPages});}
       function closeFinanceDialog(){const selector=state.finance.returnTo||'[data-finance-graphs]';uiMotion.cancel($('financeDialog'));state.finance.dialog='';render();focusCabinetReturn(selector);}
       function pupilReport() {
         const students = state.data.students || [];
@@ -2333,7 +2341,7 @@
         if(state.library.folderId && state.library.folderId!=='unfiled' && !(state.data.libraryFolders || []).some(f=>f.id===state.library.folderId)) {
           state.library.folderId='';rememberLibraryFolder();
         }
-        return renderLibrary(state.data,state.library,safe,state.fileUpload);
+        return renderLibrary(state.data,state.library,safe,state.fileUpload,collectionPages);
       }
       function render() {
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
@@ -2522,7 +2530,7 @@
       }
       function updateLibraryResults() {
         const results=document.getElementById('libraryResults');
-        if(results) results.innerHTML=renderLibraryResults(state.data,state.library,safe);
+        if(results) results.innerHTML=renderLibraryResults(state.data,state.library,safe,collectionPages);
         document.querySelectorAll('[data-library-type]').forEach(button=>{
           const active=button.dataset.libraryType===state.library.kind;
           button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
@@ -2676,13 +2684,13 @@
       }
       $('content').addEventListener('input', event => {
         if (event.target.matches('[data-board-search]')) {
-          boardFilters.search = event.target.value;
+          resetCollections('boards');boardFilters.search = event.target.value;
           updateBoardCards();
         }
       });
       $('content').addEventListener('change', event => {
         if (!event.target.matches('[data-board-class]')) return;
-        boardFilters.classId = event.target.value;
+        resetCollections('boards');boardFilters.classId = event.target.value;
         updateBoardCards();
       });
       const mobileNavToggle = $('teacherNavToggle'), mobileMore = $('mobileMore');
@@ -2724,7 +2732,7 @@
           state.studentCard = null;
           render();
         } else {
-          if (view === 'boards') Object.assign(boardFilters, { search:'', classId:'' });
+          if (view === 'boards') {resetCollections('boards');Object.assign(boardFilters, { search:'', classId:'' });}
           setView(view);
           if (state.view !== view) return;
         }
@@ -2769,11 +2777,11 @@
         if(target.closest('#nativeTaskForm,#nativeAssignForm,#homeworkForm,#catalogForm'))target.form.dataset.dirty='1';
         if(target.closest('#hwDrawer')){if(target.closest('[data-native-grade]')){target.form.dataset.dirty='1';state.hwDraft.dirty=true;state.hwDraft.grades||={};const g=state.hwDraft.grades[target.form.dataset.nativeGrade]||={};g[target.name]=target.value;}else updateHomeworkDraft(target);return;}
         if (target.matches('[data-sub-search]')) {
-          billingFilters.query = target.value;
+          resetCollections('subscriptions');billingFilters.query = target.value;
           $('subscriptionRows').innerHTML = subscriptionRows();
         }
         if (target.matches('[data-invoice-search]')) {
-          ledger.query = target.value;
+          resetCollections('invoices');ledger.query = target.value;
           $('invoiceRows').innerHTML = invoiceRows();
         }
         const form = target.closest('#teacherInviteForm, #teacherProfileForm, #teacherRemindersForm, #teacherPaymentDetailsForm, #subscriptionForm, #invoiceForm, #invoicePaymentForm');
@@ -2782,12 +2790,12 @@
       $('content').addEventListener('change', event => {
         if(event.target.closest('#hwDrawer')){if(!event.target.matches('[data-hw-search]'))updateHomeworkDraft(event.target);if(event.target.matches('select[data-hw-field]'))render();return;}
         if (event.target.matches('[data-invoice-filter]')) {
-          ledger[event.target.dataset.invoiceFilter] = event.target.value;
+          resetCollections('invoices');ledger[event.target.dataset.invoiceFilter] = event.target.value;
           $('invoiceRows').innerHTML = invoiceRows();
           return;
         }
         if (!event.target.matches('[data-sub-status]')) return;
-        billingFilters.status = event.target.value;
+        resetCollections('subscriptions');billingFilters.status = event.target.value;
         $('subscriptionRows').innerHTML = subscriptionRows();
       });
 
@@ -2800,7 +2808,7 @@
       $('content').addEventListener('toggle',event=>{if(event.target.matches('[data-material-menu]') && event.target.isConnected) state.library.manageOpen=event.target.open;},true);
       $('content').addEventListener('input', event => {
         if(event.target.closest('#fileUploadForm') && event.target.name==='title') {state.fileUpload.title=event.target.value;state.fileUpload.requestId=null;return;}
-        if(event.target.id==='librarySearch') {state.library.query=event.target.value;updateLibraryResults();return;}
+        if(event.target.id==='librarySearch') {resetCollections('library');state.library.query=event.target.value;updateLibraryResults();return;}
         if(event.target.matches('[data-recording-search]')) {
           state.library.recordingQuery=event.target.value;
           const input=event.target,start=input.selectionStart;render();const next=document.querySelector('[data-recording-search]');next.focus();next.setSelectionRange(start,start);return;
@@ -2817,10 +2825,10 @@
         }
         if (draft && state.lessonPlan?.fromCalendar) captureCalendarPlanDraft(draft);
         if (event.target.closest('#studentForm')) event.target.closest('#studentForm').dataset.dirty='1';
-        if (event.target.id === 'studentSearch') {state.studentSearch=event.target.value;studentRows(event.target.value.trim());}
+        if (event.target.id === 'studentSearch') {resetCollections('students','groups');state.studentSearch=event.target.value;studentRows(event.target.value.trim());}
         if (event.target.id === 'classSearch') {
           const position = event.target.selectionStart;
-          state.classSearch = event.target.value;
+          resetCollections('classes','archive');state.classSearch = event.target.value;
           if(state.classTab==='statistics')resetClassStatsPage();
           render();
           const input = $('classSearch');
@@ -2833,7 +2841,7 @@
           render();document.querySelector('[data-file-upload-panel]').open=true;return;
         }
         if(event.target.matches('[data-library-program], [data-library-sort]')) {
-          state.library[event.target.matches('[data-library-program]')?'programId':'sort']=event.target.value;
+          resetCollections('library');state.library[event.target.matches('[data-library-program]')?'programId':'sort']=event.target.value;
           updateLibraryResults();return;
         }
         if (event.target.id === 'calendarDate') {
@@ -2920,9 +2928,9 @@
           return;
         }
         if (event.target.id === 'classStatsType'||event.target.id==='classStatsSort') { if(event.target.id==='classStatsType')state.classStatsType=event.target.value;else state.classStatsSort=event.target.value;resetClassStatsPage();render();return; }
-        if (['workClassKind','workClassOrder'].includes(event.target.id)){workspaceFilters[event.target.id==='workClassKind'?'classKind':'classOrder']=event.target.value;const id=event.target.id;render();$(id)?.focus({preventScroll:true});return;}
-        if(event.target.id==='workResultKind'){workspaceFilters.resultKind=event.target.value;workspaceFilters.resultLimit=30;render();$('workResultKind')?.focus({preventScroll:true});return;}
-        if (event.target.id === 'resultStudent') { state.resultStudent = event.target.value; workspaceFilters.resultLimit=30;render();$('resultStudent')?.focus({preventScroll:true}); }
+        if (['workClassKind','workClassOrder'].includes(event.target.id)){resetCollections('classes');workspaceFilters[event.target.id==='workClassKind'?'classKind':'classOrder']=event.target.value;const id=event.target.id;render();$(id)?.focus({preventScroll:true});return;}
+        if(event.target.id==='workResultKind'){resetCollections('results');workspaceFilters.resultKind=event.target.value;workspaceFilters.resultLimit=30;render();$('workResultKind')?.focus({preventScroll:true});return;}
+        if (event.target.id === 'resultStudent') { resetCollections('results');state.resultStudent = event.target.value; workspaceFilters.resultLimit=30;render();$('resultStudent')?.focus({preventScroll:true}); }
         if (event.target.id === 'reportStudent') { state.reportStudent = event.target.value; render(); }
         if (event.target.matches('#subscriptionForm select[name="membershipId"]')) {
           const form = event.target.form;
@@ -2963,7 +2971,7 @@
         if(event.target.closest('[data-roster-new-class]')){const id=state.createdStudentMembership,pricing=state.createdStudentPricing;if(!id||!closeNewStudent())return;state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.classCreate=true;render();const form=$('classForm');if(form){form.elements.studentMembershipId.value=id;form.elements.title.value=studentName(id).slice(0,50);form.querySelector('[data-choose-student]')?.click();if(pricing){for(const [name,enabled] of [['price',pricing.amount!==''],['duration',true]]){const toggle=form.elements[name+'Enabled'];toggle.checked=enabled;toggle.dispatchEvent(new Event('change',{bubbles:true}));}form.elements.priceAmount.value=pricing.amount||'0';form.elements.priceCurrency.value=pricing.currency;form.elements.durationMinutes.value=pricing.duration;}form.elements.title.focus();}}return;}
         if(event.target.closest('[data-roster-copy-code]')){try{await navigator.clipboard.writeText(state.inviteCode);showNotice('Код скопирован');}catch{showNotice('Выделите и скопируйте код вручную.',true);}return;}
         const filter=event.target.closest('[data-roster-filter]');
-        if(filter){state.rosterArchived=filter.dataset.rosterFilter==='archive';render();document.querySelector('[data-roster-filter="'+filter.dataset.rosterFilter+'"]')?.focus();return;}
+        if(filter){resetCollections('students','groups');state.rosterArchived=filter.dataset.rosterFilter==='archive';render();document.querySelector('[data-roster-filter="'+filter.dataset.rosterFilter+'"]')?.focus();return;}
         if(event.target.closest('[data-roster-hide-hint]')){state.rosterHintHidden=true;render();$('studentSearch')?.focus();return;}
         if(event.target.closest('[data-roster-jump]')){$('rosterGroups')?.scrollIntoView({block:'start',behavior:'instant'});$('rosterGroups')?.focus({preventScroll:true});return;}
         if(event.target.closest('[data-roster-add-group]')){state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.groupCreate=true;render();document.querySelector('#groupForm input')?.focus();}return;}
@@ -3132,7 +3140,7 @@
         const folderNav=event.target.closest('[data-library-folder]');
         if(folderNav) {
           if(!canLeaveLibraryDraft()) return;
-          state.library.folderId=folderNav.dataset.libraryFolder;state.library.folderEditor='';state.library.selected='';state.library.manageOpen=false;
+          resetCollections('library');state.library.folderId=folderNav.dataset.libraryFolder;state.library.folderEditor='';state.library.selected='';state.library.manageOpen=false;
           rememberLibraryFolder();render();return;
         }
         if(event.target.closest('[data-library-folder-create], [data-library-folder-rename]')) {
@@ -3160,7 +3168,7 @@
           return;
         }
         const libraryType=event.target.closest('[data-library-type]');
-        if(libraryType) {state.library.kind=libraryType.dataset.libraryType;updateLibraryResults();return;}
+        if(libraryType) {resetCollections('library');state.library.kind=libraryType.dataset.libraryType;updateLibraryResults();return;}
         const libraryPreview=event.target.closest('[data-library-preview]');
         if(libraryPreview || event.target.closest('[data-library-close]')) {
           if(!canLeaveLibraryDraft()) return;
@@ -3462,7 +3470,19 @@
         }
         const editClass = event.target.closest('[data-edit-class]');
         if (editClass) { state.classEdit = editClass.dataset.editClass; render(); return; }
-        if(event.target.closest('[data-work-class-reset]')){workspaceFilters.classKind='all';workspaceFilters.classOrder='next';state.classSearch='';render();$('classSearch')?.focus();return;}
+        const pageControl=event.target.closest('[data-tas-page]');
+        if(pageControl&&!pageControl.disabled){
+          const key=pageControl.dataset.tasPage,direction=pageControl.dataset.direction;
+          collectionPages[key]=Number(pageControl.dataset.page);
+          if(key==='boards')updateBoardCards();
+          else if(['students','groups'].includes(key))studentRows();
+          else if(key==='library')updateLibraryResults();
+          else if(key==='invoices')$('invoiceRows').innerHTML=invoiceRows();
+          else if(key==='subscriptions')$('subscriptionRows').innerHTML=subscriptionRows();
+          else render();
+          restorePagerFocus($('content'),key,direction);return;
+        }
+        if(event.target.closest('[data-work-class-reset]')){resetCollections('classes');workspaceFilters.classKind='all';workspaceFilters.classOrder='next';state.classSearch='';render();$('classSearch')?.focus();return;}
         if(event.target.closest('[data-work-results-more]')){workspaceFilters.resultLimit+=30;render();document.querySelector('[data-work-results-more]')?.focus();return;}
         if(event.target.closest('[data-work-upload]')){const panel=document.querySelector('[data-file-upload-panel]');if(panel){panel.open=true;panel.querySelector('input[type=file]')?.focus();}return;}
         const classTab = event.target.closest('[data-class-tab]');
@@ -3849,7 +3869,7 @@
       }
       $('content').addEventListener('submit', async event => {
         event.preventDefault(); const form = event.target;
-        if(form.id==='financeHistoryForm'){const from=formValue(form,'from'),to=formValue(form,'to');state.finance.from=from;state.finance.to=to;if(!from||!to||from>to){state.finance.error='Дата окончания должна быть не раньше начала.';}else{state.finance.historyFrom=from;state.finance.historyTo=to;state.finance.error='';}render();$('financeHistoryForm')?.querySelector('button')?.focus();return;}
+        if(form.id==='financeHistoryForm'){const from=formValue(form,'from'),to=formValue(form,'to');state.finance.from=from;state.finance.to=to;if(!from||!to||from>to){state.finance.error='Дата окончания должна быть не раньше начала.';}else{resetCollections('finance');state.finance.historyFrom=from;state.finance.historyTo=to;state.finance.error='';}render();$('financeHistoryForm')?.querySelector('button')?.focus();return;}
         if(form.id==='hwComposeForm'){await sendHomeworkDraft();return;}
         if(form.id==='recordingForm') {
           if(!canLeaveLibraryDraft(form)) return;

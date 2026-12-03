@@ -1,3 +1,4 @@
+import {collectionPage,collectionPager} from './tas-collection.mjs';
 import {renderRecordingLibrary} from './lesson-recordings.mjs';
 import { materialAction, fileSize, renderFileUpload } from './material-file.mjs';
 const unique = values => [...new Set(values.filter(Boolean))];
@@ -144,12 +145,12 @@ export function renderLibraryFolders(data,state,safe) {
     ${state.folderEditor==='create' || editor?`<form id="libraryFolderForm" class="stack" data-library-item="folder:${safe(editor?.id || 'new')}" data-folder-id="${safe(editor?.id || '')}" data-revision="${editor?.revision || 0}"><label>${editor?'Название папки':'Новая папка'}<input name="title" maxlength="100" required value="${safe(editor?.title || '')}"></label><div class="row"><button type="submit" class="primary">Сохранить папку</button><button type="button" class="secondary" data-library-folder-cancel>Отмена</button></div></form>`:''}
   </section>`;
 }
-export function renderLibraryResults(data,filters,safe) {
-  const entries=filterLibrary(data,filters);
-  return `<p class="muted small" role="status">Найдено: ${entries.length}</p>${entries.length?entries.map(x=>`<article class="item work-library-row" data-library-entry="${safe(x.key)}"><span class="work-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${x.kind==='task'?'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4':x.fileId?'M5 3h9l5 5v13H5zM14 3v6h5':'M10 13l4-4M9 15l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0'}"/></svg></span><div style="min-width:0;overflow-wrap:anywhere"><strong>${safe(x.title)}</strong><small>${x.kind==='task'?'Шаблон задания':x.fileId?'Файл · '+fileSize(x.sizeBytes):'Материал по ссылке'} · ${safe(x.programIds.map(id=>(data.programs || []).find(p=>p.id===id)?.displayName || 'Программа').join(', ') || 'Без программы')}</small></div><button type="button" class="secondary small-button" data-library-preview="${safe(x.key)}">Просмотреть</button></article>`).join(''):'<div class="empty">Ничего не найдено. Измените поиск или фильтры.</div>'}`;
+export function renderLibraryResults(data,filters,safe,pages={}) {
+  const entries=filterLibrary(data,filters),page=collectionPage(entries,pages,'library',8);
+  return `<p class="muted small" role="status">Найдено: ${entries.length}</p>${entries.length?page.items.map(x=>`<article class="item work-library-row" data-library-entry="${safe(x.key)}"><span class="work-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${x.kind==='task'?'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4':x.fileId?'M5 3h9l5 5v13H5zM14 3v6h5':'M10 13l4-4M9 15l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0'}"/></svg></span><div style="min-width:0;overflow-wrap:anywhere"><strong>${safe(x.title)}</strong><small>${x.kind==='task'?'Шаблон задания':x.fileId?'Файл · '+fileSize(x.sizeBytes):'Материал по ссылке'} · ${safe(x.programIds.map(id=>(data.programs || []).find(p=>p.id===id)?.displayName || 'Программа').join(', ') || 'Без программы')}</small></div><button type="button" class="secondary small-button" data-library-preview="${safe(x.key)}">Просмотреть</button></article>`).join(''):'<div class="empty">Ничего не найдено. Измените поиск или фильтры.</div>'}${collectionPager(page)}`;
 }
 const webUrl = value => { try {const u=new URL(value);return ['http:','https:'].includes(u.protocol)?u.href:null;} catch{return null;} };
-export function renderLibrary(data,state,safe,upload=null) {
+export function renderLibrary(data,state,safe,upload=null,pages={}) {
   if(state.section==='recordings') return renderRecordingLibrary(data,state,safe);
   const entry=libraryEntries(data).find(x=>x.key===state.selected);
   const options=targets=>'<option value="">Выберите место</option>'+targets.map(t=>`<option value="${safe(t.key)}">${safe(t.label)}</option>`).join('');
@@ -163,7 +164,7 @@ export function renderLibrary(data,state,safe,upload=null) {
     <div class="form-row work-filter-row"><label>Поиск<input id="librarySearch" type="search" value="${safe(state.query)}" placeholder="Название, условие или адрес ссылки"></label><label>Программа<select data-library-program><option value="">Все программы</option>${(data.programs || []).map(p=>`<option value="${safe(p.id)}" ${state.programId===p.id?'selected':''}>${safe(p.displayName)}</option>`).join('')}<option value="unlinked" ${state.programId==='unlinked'?'selected':''}>Без программы</option></select></label><label>Сортировка<select data-library-sort><option value="newest" ${state.sort==='newest'?'selected':''}>Сначала новые</option><option value="title" ${state.sort==='title'?'selected':''}>По названию</option></select></label></div>
     <div class="class-tabs" role="group" aria-label="Тип содержимого">${[['all','Всё'],['task','Шаблоны'],['file','Файлы'],['material','Ссылки']].map(([id,label])=>`<button type="button" class="${state.kind===id?'active':''}" aria-pressed="${state.kind===id}" data-library-type="${id}">${label}</button>`).join('')}</div>
 
-    <div class="library-layout"><section class="stack work-library-list" id="libraryResults">${renderLibraryResults(data,state,safe)}</section>
+    <div class="library-layout"><section class="stack work-library-list" id="libraryResults">${renderLibraryResults(data,state,safe,pages)}</section>
       <section class="card stack work-library-detail" aria-label="Предпросмотр" data-library-detail ${entry?'':'data-work-detail-empty'} style="min-width:0;overflow-wrap:anywhere">${entry?`
         <div class="section-head"><h2>${safe(entry.title)}</h2><button type="button" class="secondary small-button" data-library-close>Закрыть</button></div>
         <span class="pill">${entry.kind==='task'?'Шаблон задания':entry.fileId?'Файл':'Ссылка'} · Привязок: ${count}</span>

@@ -32,6 +32,7 @@ export async function verifySelectFixture(page){
   await trigger.press('End');await trigger.press('Enter');assert.equal(await select.inputValue(),'d');
   await trigger.click();await page.keyboard.press('Escape');assert.equal(await select.inputValue(),'d');
   await form.locator('button').click();await page.waitForFunction(()=>document.querySelector('#tas-select-fixture .tas-select-value')?.textContent==='Не выбрано');
+  await form.evaluate(f=>f.reportValidity());assert.equal(await trigger.getAttribute('aria-invalid'),'true');assert.equal(await form.locator('.tas-select-error').isVisible(),true);
   await select.selectOption('b');assert.equal(await trigger.locator('.tas-select-value').textContent(),'Бета');
   await select.evaluate(n=>n.disabled=true);await page.waitForFunction(()=>document.querySelector('#tas-select-fixture .tas-select-trigger')?.getAttribute('aria-disabled')==='true');
   await select.evaluate(n=>n.disabled=false);await trigger.click();await page.locator('.tas-select-popup [role=option]').last().click();assert.equal(await select.inputValue(),'d');

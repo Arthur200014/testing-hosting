@@ -1,0 +1,14 @@
+/* Shared collection navigation: bounded pages, stable targets, no decorative delay. */
+.tas-collection-pager{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;color:#555;font:500 13px/1.4 var(--tas-font,Montserrat,system-ui,sans-serif);min-width:0}
+.tas-collection-pager>div{display:flex;align-items:center;gap:8px;margin-left:auto}
+.tas-collection-pager strong{font-size:13px;color:#222;white-space:nowrap}
+body:is(.teacher-cabinet,.student-cabinet) .tas-collection-pager button{display:grid;place-items:center;border:1px solid #e0d9f2;border-radius:11px;background:#fff;color:#6242bd;min-width:44px;width:44px;height:44px;padding:0;font:600 24px/1 Montserrat,system-ui,sans-serif;box-shadow:none}
+body:is(.teacher-cabinet,.student-cabinet) .tas-collection-pager button:disabled{opacity:.38;cursor:not-allowed}
+body:is(.teacher-cabinet,.student-cabinet) .tas-collection-pager button:focus-visible{outline:2px solid #7957d5;outline-offset:2px}
+@media(hover:hover) and (pointer:fine){body:is(.teacher-cabinet,.student-cabinet) .tas-collection-pager button:not(:disabled):hover{background:#f2edff}}
+.hw-status-summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 16px}.hw-status-summary>span{display:inline-flex;align-items:center;gap:8px;background:#f6f3fa;color:#333;border-radius:12px;padding:9px 12px;font-size:13px;min-height:40px}.hw-status-summary>span strong{font-size:15px;color:#6242bd}.hw-status-summary>span[data-status=overdue]{background:#fce8f1}.hw-status-summary>span[data-status=overdue] strong{color:#923761}
+.hw-queue-empty{display:grid;justify-items:center;text-align:center;gap:10px;padding:28px 16px;border:1px solid #e8e2f2;border-radius:20px;background:#faf8ff;color:#222}.hw-queue-empty .hw-empty-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:15px;background:#e9e1ff;color:#6242bd;font-size:24px;font-weight:700}.hw-queue-empty h2{font-size:19px!important;margin:0;color:#222}.hw-queue-empty p{font-size:13px;color:#555;margin:0;max-width:44ch;text-wrap:pretty}
+.student-cabinet [data-work-card][hidden]{display:none!important}
+.student-cabinet #notice[data-tas-success]{background:#e4f5ec;color:#1c654c;border:1px solid #bfded0;padding:12px 14px;border-radius:12px;font-weight:600}
+.student-cabinet #notice[data-tas-success]::before{content:'✓';margin-right:8px}
+@media(max-width:760px){.hw-status-summary>span{flex:1 1 40%;justify-content:space-between}.tas-collection-pager{padding-block:8px}}

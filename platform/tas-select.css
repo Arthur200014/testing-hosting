@@ -20,3 +20,5 @@
 @media(max-width:480px){.tas-select-popup{font-size:14px}.tas-select-trigger{font-size:14px}}
 
 .tas-select-wrap[hidden]{display:none!important}
+
+.tas-select-error{grid-area:2/1;color:#a02d42;font-size:12px;line-height:1.4;margin-top:5px}.tas-select-error[hidden]{display:none!important}

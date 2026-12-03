@@ -1,3 +1,4 @@
+import {collectionPage,collectionPager} from './tas-collection.mjs';
 import {homeIcon} from './teacher-home.mjs';
 import {calendarTime,calendarDay} from './teacher-calendar.mjs';
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -10,13 +11,14 @@ const button=(text,attrs,kind='outline')=>`<button type="button" class="roster-b
 const round=(icon,attrs)=>`<button type="button" class="roster-circle" ${attrs}>${icon}</button>`;
 const normalized=q=>String(q??'').trim().toLocaleLowerCase('ru-RU');
 const matches=(q,...names)=>names.some(name=>normalized(name).includes(normalized(q)));
-export function rosterRows(data,query='',archived=false){
+export function rosterRows(data,query='',archived=false,pages={}){
  const students=(data.students||[]).filter(s=>matches(query,s.studentName,s.programName,s.grade));
  const groups=(data.groups||[]).filter(g=>Boolean(g.isArchived)===archived&&matches(query,g.title,...(g.members||[]).map(m=>m.studentName)));
  const archivedClasses=(data.classes||[]).filter(c=>c.isArchived&&matches(query,c.studentName,c.title));
  const invoiceBalance=id=>(data.invoices||[]).filter(i=>i.membershipId===id&&!i.cancelledAt).reduce((sum,i)=>sum+Math.max(0,Math.round(Number(i.amount)*100)-Math.round(Number(i.paid)*100)),0)/100;
  const subMap=new Map((data.subscriptions||[]).map(s=>[s.membershipId,s]));
- const cards=students.map(s=>{
+ const studentPage=collectionPage(archived?archivedClasses:students,pages,'students',6),groupPage=collectionPage(groups,pages,'groups',6);
+ const cards=archived?[]:studentPage.items.map(s=>{
   const id=safe(s.membershipId),name=safe(s.studentName),sub=subMap.get(s.membershipId),individual=(data.classes||[]).find(c=>c.studentMembershipId===s.membershipId&&!c.isArchived);
   const invite=individual&&individual.invitationStatus!=='accepted';
   return `<article class="roster-student item" data-roster-student="${id}">
@@ -28,13 +30,13 @@ export function rosterRows(data,query='',archived=false){
    <div class="roster-extra"><button type="button" data-edit-student="${id}">Изменить</button><button type="button" data-report="${id}">Отчёт</button></div>
   </article>`;
  });
- const groupRows=groups.map(g=>{
+ const groupRows=groupPage.items.map(g=>{
    const id=safe(g.id),name=safe(g.title),members=g.members||[];
    const upcoming=(data.lessons||[]).filter(l=>l.groupClassId===g.id&&Date.parse(l.lessonAt)>=Date.now()).sort((a,b)=>Date.parse(a.lessonAt)-Date.parse(b.lessonAt))[0];
    const debt=members.some(m=>invoiceBalance(m.membershipId)>0);
    return `<article class="roster-group"><div class="roster-group-person"><span class="roster-group-avatars">${members.slice(0,2).map(m=>'<span class="roster-avatar">'+initials(m.studentName)+'</span>').join('')||'<span class="roster-avatar">Г</span>'}</span><div><button class="roster-name" type="button" data-roster-class="${id}">${name}</button><small>${members.length} участников</small></div></div><div class="roster-group-meta"><span>Ближайшее занятие: ${upcoming?safe(calendarDay(upcoming.lessonAt).split('-').reverse().join('.')+' '+calendarTime(upcoming.lessonAt)):'—'}</span>${debt?'<strong>Есть неоплаченные счета</strong>':''}</div><div class="roster-group-actions">${button('ДЗ','data-roster-class="'+id+'" data-roster-tab="homework"')}${round(icons.edit,'data-roster-class="'+id+'" data-roster-edit aria-label="Изменить группу: '+name+'"')}${round(icons.file,'data-roster-class="'+id+'" data-roster-tab="information" aria-label="Информация о группе: '+name+'"')}${round(icons.chevron,'data-roster-class="'+id+'" aria-label="Открыть группу: '+name+'"')}</div></article>`;
  });
- return {studentCount:archived?archivedClasses.length:students.length,groupCount:groups.length,students:archived?'<p class="roster-archive-note">Архив учеников пока не доступен через API. Ниже архивные индивидуальные обучения.</p>'+archivedClasses.map(c=>`<article class="roster-group"><button class="roster-name" type="button" data-roster-class="${safe(c.id)}">${safe(c.title||c.studentName)}</button></article>`).join(''):cards.join('')||'<p class="roster-empty">Ученики не найдены.</p>',groups:groupRows.join('')||'<p class="roster-empty">Групп нет.</p>'};
+ return {studentCount:archived?archivedClasses.length:students.length,groupCount:groups.length,students:(archived?'<p class="roster-archive-note">Архив учеников пока не доступен через API. Ниже архивные индивидуальные обучения.</p>'+studentPage.items.map(c=>`<article class="roster-group"><button class="roster-name" type="button" data-roster-class="${safe(c.id)}">${safe(c.title||c.studentName)}</button></article>`).join(''):cards.join('')||'<p class="roster-empty">Ученики не найдены.</p>')+collectionPager(studentPage),groups:(groupRows.join('')||'<p class="roster-empty">Групп нет.</p>')+collectionPager(groupPage)};
 }
 export function renderRoster(state,programOptions,editForm){
  const archive=Boolean(state.rosterArchived),open=Boolean(state.newStudentOpen||state.inviteCode);
