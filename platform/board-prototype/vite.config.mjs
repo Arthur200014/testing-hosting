@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import { cp, mkdir, rm, copyFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 const replacement = resolve('node_modules/@fontsource/arimo/files/arimo-latin-400-normal.woff2');
-export default defineConfig({root:'editor',base:'./',server:{host:'127.0.0.1',fs:{allow:[process.cwd(),resolve('../lesson-board-ui.mjs')]}},
+export default defineConfig(({mode})=>({resolve: {alias: mode==='hosted' ? {'socket.io-client':resolve('editor/hosted-no-legacy.mjs')} : {}},root:'editor',base:'./',server:{host:'127.0.0.1',fs:{allow:[process.cwd(),resolve('../lesson-board-ui.mjs')]}},
   plugins:[{name:'reviewed-local-font-assets',enforce:'pre',
     resolveId(source){
       // Replace only the legacy export fallback. Preserve the replacement font bytes/name metadata.
@@ -16,4 +16,4 @@ export default defineConfig({root:'editor',base:'./',server:{host:'127.0.0.1',fs
       await copyFile('THIRD_PARTY_NOTICES.txt','editor/public/THIRD_PARTY_NOTICES.txt');
       await copyFile('FONT_NOTICES.txt','editor/public/FONT_NOTICES.txt');
     }
-  }]});
+  }]}));

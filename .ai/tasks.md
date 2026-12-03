@@ -5,9 +5,9 @@
 ## Текущая очередь
 
 - **Последний релиз** — единое создание класса, PR #154 (`7605e9b`); целевой Chromium/Impeccable PASS, live проверяется.
-- **Активная ветка продуктовой разработки** — `realtime/rt-01-signalr-core`, draft PR #155. RT-01 DONE (CI 47114398581); RT-02 DONE на изолированном стенде (`66a0bbf`, [SignalR CI 47119545604](https://github.com/Arthur200014/testing-hosting/actions/runs/47119545604), [legacy regression 47119556833](https://github.com/Arthur200014/testing-hosting/actions/runs/47119556833): PASS). Не переключать production до RT-03 и отдельного решения владельца.
-- **Активный приоритет P0 (решение владельца 03.12.2026)** — миграция транспорта действующей доски Socket.IO → SignalR на C#/ASP.NET Core 10. Excalidraw и данные оставить. RT-01 DONE; RT-02 DONE (изолированная функциональная совместимость); RT-03 IN_PROGRESS, production-миграция не выполнена.
-- **Ближайшая проверяемая операция** — RT-03 техническая приёмка PASS на изолированной базе (CI 47138883973: точный hosted layout + SQL; 47138883772: 6 C# + 4 JS, browser restore; 47139164730: PR legacy/core/browser; 47138337693: candidate 21/40, delivery/server ack p95 177/24.1363 и 316/73.3238 ms). Переход окончательный, без возврата на Socket.IO. Запустить read-only Timeweb preflight, подтвердить актуальный production backup и metadata/роль оператора через приватную консоль (platform/deploy/signalr-preflight-readonly.sql), согласовать окно и разрешение владельца на отключение legacy; затем выполнить контролируемый cutover и WSS synthetic live acceptance. Рабочие данные и main до согласования не менять. [Регламент](../docs/deployment/rt03-signalr-cutover.md).
+- **Активная ветка продуктовой разработки** — `realtime/rt03-retire-production-relay`. PR #155 слит в main; RT-01/02 DONE, RT-03 production cutover и live acceptance PASS. Финальный cleanup проходит целевой CI.
+- **Активный приоритет P0** — SignalR/C# уже единственный рабочий realtime-транспорт; RT-03 IN_PROGRESS только до удаления production relay и проверки новой сборки.
+- **Ближайшая проверяемая операция** — исключить серверный Node.js/Socket.IO/YARP и legacy transport из рабочего образа/браузерного bundle, сохранив изолированные fixtures исторических данных для регрессий. [Production WSS PASS](https://github.com/Arthur200014/testing-hosting/actions/runs/47162871522) 03.12.2026 после CORS. Проверить hosted-only Docker/Chromium, слить и подтвердить live. Затем RT-04 SDK интерактивов.
 
 ### Очередь realtime и образовательной среды (строго по порядку)
 

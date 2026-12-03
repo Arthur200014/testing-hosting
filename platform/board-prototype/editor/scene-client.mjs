@@ -1,4 +1,4 @@
-import { io } from 'socket.io-client';
+import { io } from 'socket.io-client'; // Vite hosted build aliases this to a fail-closed test-only stub.
 import { createSignalRTransport } from './signalr-transport.mjs';
 import {reconcileScene,sceneFingerprint} from './reconcile.mjs';
 import {boardApiPath,hostedBoardPrefix} from '../../lesson-board-ui.mjs';
@@ -32,12 +32,13 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   if(!['socketio','signalr'].includes(transport))throw new Error('Unsupported board transport');
   const marker=typeof document!=='undefined'?document.querySelector('meta[name="tas-board-transport"]')?.content:undefined;
   const hostedSignalR=Boolean(hosted && relay.origin===location.origin && (marker==='signalr'&&location.protocol==='https:' || marker==='signalr-test'&&location.origin==='http://127.0.0.1:18081'));
+  if(import.meta.env.MODE==='hosted' && !hostedSignalR) throw new Error('Hosted editor requires SignalR');
   if(transport==='signalr'&&!hostedSignalR&&(!loopback.includes(relay.hostname)||!loopback.includes(globalThis.location?.hostname)))
     throw new Error('SignalR requires server-selected same-origin hosted mode or isolated loopback');
   const disconnected=()=>status('Нет связи — правки не подтверждены');
   const connectError=()=>status('Нет доступа или соединения');
   let network;
-  if(transport==='signalr') network=createSignalRTransport(url,{hosted:hostedSignalR,onDisconnect:disconnected,onConnectError:connectError});
+  if(import.meta.env.MODE==='hosted'||transport==='signalr') network=createSignalRTransport(url,{hosted:hostedSignalR,onDisconnect:disconnected,onConnectError:connectError});
   else {
     const socket=io(url,{path:hosted+'/socket.io',auth:{token:permit.token,workspace:permit.workspace,board:permit.board},transports:['websocket'],reconnection:false,autoConnect:false,timeout:5000});
     socket.on('disconnect',disconnected);socket.on('connect_error',connectError);
