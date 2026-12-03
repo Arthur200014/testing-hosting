@@ -432,7 +432,7 @@ function attachInk(){disposeInk();const scope=room||'solo',author=role?member:'s
  ref:p=>p,tool,color:$('inkColor').value,width:$('inkWidth').value,canDraw:()=>!busy&&(!role||!!roomState),onError:()=>status('Ошибка сохранения · очередь сохранена')});
  inkA=make('inkA','A');if(role==='teacher'&&roomState?.limit===2)inkB=make('inkB','B');updateInk();
 }
-function updateInk(){inkA?.stream.setSurface(sheetSurface(mainPanel()));inkB?.stream.setSurface(sheetSurface('B'));updateLegacyInk();const inRoom=!!role;const teacher=role==='teacher';$('roomEntry').hidden=inRoom;$('roomActive').hidden=!inRoom;$('shared-launch').toggleAttribute('data-active',inRoom);$('roomCreate').disabled=inRoom||busy;$('roomJoin').disabled=inRoom||busy;$('roomRestore').disabled=inRoom||busy;$('pdfAll').hidden=!teacher;for(const id of ['construct','errors','shuffle','reset'])$(id).hidden=inRoom;$('modules').disabled=role==='student'&&!tasPersonal;$('jumper').disabled=role==='student'&&!tasPersonal;$('prev').disabled=role==='student'&&!tasPersonal||idx===0;$('next').disabled=role==='student'&&!tasPersonal;$('jumper').value=idx;$('solution').disabled=role==='student'||locked;show.hidden=Boolean(current().steps&&(!current().order||current().control&&!trainingRun?.complete))||role==='student'&&!roomState?.reveals?.[basePage()+(slot===2?'B':'A')];$('inkClear').disabled=role==='student';$('variantB').hidden=!(teacher&&roomState?.limit===2);updatePerspective();
+function updateInk(){inkA?.stream.setSurface(sheetSurface(mainPanel()));inkB?.stream.setSurface(sheetSurface('B'));updateLegacyInk();const inRoom=!!role;const teacher=role==='teacher';$('roomEntry').hidden=inRoom;$('roomActive').hidden=!inRoom;$('shared-launch').toggleAttribute('data-active',inRoom);$('roomCreate').disabled=inRoom||busy;$('roomJoin').disabled=inRoom||busy;$('roomRestore').disabled=inRoom||busy;$('pdfAll').hidden=!teacher||tasActive;for(const id of ['construct','errors','shuffle','reset'])$(id).hidden=inRoom;$('modules').disabled=role==='student'&&!tasPersonal;$('jumper').disabled=role==='student'&&!tasPersonal;$('prev').disabled=role==='student'&&!tasPersonal||idx===0;$('next').disabled=role==='student'&&!tasPersonal;$('jumper').value=idx;$('solution').disabled=role==='student'||locked;show.hidden=Boolean(current().steps&&(!current().order||current().control&&!trainingRun?.complete))||role==='student'&&!roomState?.reveals?.[basePage()+(slot===2?'B':'A')];$('inkClear').disabled=role==='student';$('variantB').hidden=!(teacher&&roomState?.limit===2);updatePerspective();
  if(!$('variantB').hidden){const b=taskB(basePage());$('variantTitle').textContent='Вариант Б · задача '+b.id;$('variantQuestion').textContent=b.q;$('variantOptions').innerHTML=(b.options||[]).map(mathText).join(' · ');$('showB').hidden=Boolean(b.steps&&!b.order);drawVariantB(b);}
 }
 function render(){finishInk();rotation=role?-32:(inkA?.stream.getRecords(sheetSurface('A'))[0]?.meta?.rotation??inkA?.stream.getRecords(surface('A'))[0]?.meta?.rotation??-32);resetPreview(previewA,rotation);resetPreview(previewB,-32);previewB.open=!!roomState?.reveals?.[basePage()+'B'];renderTask();updateInk()}
@@ -444,8 +444,9 @@ if(old?.page!==s.page||Boolean(s.reveals?.[s.page+'B'])!==Boolean(old?.reveals?.
  previewB.open=Boolean(s.reveals?.[s.page+'B']);drawVariantB();
 }const camera=s.cameras?.[workKey()];
  if(camera&&(tasPersonal||camera.actor!==member)&&camera!==old?.cameras?.[workKey()]&&Number.isFinite(camera.angle)&&Number.isFinite(camera.tilt)){
-  Object.assign(previewA,{angle:camera.angle,tilt:camera.tilt});draw();
+  if(tasPersonal&&!reveal)rotation=camera.angle;else Object.assign(previewA,{angle:camera.angle,tilt:camera.tilt});draw();
  }
+ if(tasPersonal){for(const work of Object.values(s.work||{})){if(work.training?.complete||!work.training&&work.feedback?.ok===true)saved[work.task]='ok';else if(work.feedback?.ok===false&&saved[work.task]!=='ok')saved[work.task]='no';}stats();$('modules').disabled=false;$('jumper').disabled=false;}
  receiveMethod(s.method,old?.method);pullProgress();status((connected?'В сети':'Нет связи')+' · '+roleName())}
 const validateStudent=createStudentJsonpTransport({api:'https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec',timeoutMs:15000});
 const runtimeFor=(create,sessionId)=>create({data:false,realtime:{config:CONFIG,namespace:'sharedInteractives',appId:APP,sessionId}});
@@ -536,7 +537,7 @@ function hasMainInk(){
 function orbitAllowed(panel){
  if(tool!=='cursor')return false;
  if(panel==='B')return previewB.open;
- return reveal||(!role&&!hasMainInk());
+ return reveal||((!role||tasPersonal)&&!hasMainInk());
 }
 function updatePerspective(){
  for(const [panel,view,isOpen,base] of [['A',previewA,reveal,rotation],['B',previewB,previewB.open,-32]]){
@@ -639,7 +640,7 @@ $('pdfNotes').onclick=()=>pdf('notes');$('pdfAll').onclick=()=>pdf('all');
 function publishCamera(panel,view){
  if(!role||!rt)return;
  const key=workKey(panel==='B'?'B':mainPanel());
- rt.transport.set('state/cameras/'+key,{angle:view.angle,tilt:view.tilt,actor:member}).catch(()=>{});
+ rt.transport.set('state/cameras/'+key,{angle:tasPersonal&&panel==='A'&&!reveal?rotation:view.angle,tilt:view.tilt,actor:member}).catch(()=>{});
 }
 const viewProgress=key=>roomState?.work?.[key]||null;
 const workKey=(panel=mainPanel())=>String(basePage())+panel;
@@ -668,8 +669,7 @@ function pullProgress(){
  const data=viewProgress(workKey());
  if(!data||data.task!==current().id||data===lastWork)return;
  lastWork=data;
- if(data.actor===member&&localRevision===data.revision)return;
- if(tasPersonal&&typeof data.feedback?.ok==='boolean'){saved[data.task]=data.feedback.ok?'ok':'no';stats();}
+ if(data.actor===member&&localRevision)return;
  selected=data.selected??null;
  chain=Array.isArray(data.chain)?data.chain.filter(k=>typeof k==='string'&&/^[A-Za-z]\w{0,8}$/.test(k)).slice(0,12):[];
  addedPoints=data.points||{};addedCounter=Math.max(0,...Object.keys(addedPoints).map(k=>Number(k.slice(1))).filter(Number.isFinite));

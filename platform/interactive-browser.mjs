@@ -82,15 +82,21 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  const container=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,
   '--filter','label=com.docker.compose.service=api','--format','{{.ID}}'],{encoding:'utf8'}).trim();
  assert.match(container,/^[a-f0-9]{12,64}$/);
- async function open(role,token,s=session,libraryClasses=null){
+ async function open(role,token,s=session,libraryClasses=null,realPage=false){
   const c=await browser.newContext({viewport:{width:1100,height:800}});
-  await c.route('**/*',route=>{
+  const forbidden=[];
+  await c.route('**/*',async route=>{
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
-   if(u.origin===childOrigin&&u.pathname===childPath)return route.fulfill({contentType:'text/html',body:child});
+   if(u.origin===childOrigin&&u.pathname===childPath)return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL('../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
+   if(realPage&&u.origin===childOrigin&&/^\/testing-hosting\/shared\/interactive\/v1\/[a-z0-9-]+\.(?:js|mjs)$/.test(u.pathname)){
+    const name=u.pathname.split('/').pop();
+    return route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(new URL('../shared/interactive/v1/'+name,import.meta.url),'utf8')});
+   }
    if((u.origin===api&&u.pathname.startsWith('/rt04-fixture/')||u.origin===childOrigin&&u.pathname===childModule)&&Object.hasOwn(assets,u.pathname))
     return route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:assets[u.pathname]});
    if(u.origin===api)return route.continue();
+   if(realPage&&/firebase|googleapis|script\.google/i.test(u.hostname))forbidden.push(u.hostname);
    return route.abort();
   });
   const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));
@@ -100,9 +106,10 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses});return {c,p};}
   await p.evaluate(args=>window.openFixture(args),{session:s,token,role});
   const f=p.frameLocator('iframe');
-  await f.locator('#ready').filter({hasText:/^isolated$/}).waitFor();
+  if(realPage)await f.locator('[data-tas-status]').filter({hasText:/TAS · Сохранено/}).waitFor({timeout:30000});
+  else await f.locator('#ready').filter({hasText:/^isolated$/}).waitFor();
   assert.equal(await p.locator('iframe').getAttribute('sandbox'),'allow-scripts');
-  return {c,p,f};
+  return {c,p,f,forbidden};
  }
  const events=async x=>JSON.parse(await x.f.locator('#events').textContent()||'[]');
  const waitEvent=async(x,kind,value)=>{for(let i=0;i<80;i++){
@@ -152,6 +159,51 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   const reopened=await open('student',students[0].accessToken,assigned);await waitEvent(reopened,'object',{x:12,y:7});
   assert.ok(!(await events(reopened)).some(e=>e.event.kind==='answer'));
   console.log('PASS: real API restart, pending edit not falsely saved, replay in fresh browser, separate personal assignment');
+  // Actual repository HTML and modules, not the simplified transport fixture.
+  const real=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
+   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'personal',classKind:'group',classId:group.id,participantIds:[north.students[0].membershipId]});
+  const stereo=await open('student',students[0].accessToken,real,null,true);
+  const ready=async x=>x.f.locator('[data-tas-status]').filter({hasText:/^TAS · Сохранено$/}).waitFor({timeout:30000});
+  const startTitle=await stereo.f.locator('#tasknum').textContent();
+  // First task has multiple-choice answers. Capture a real local answer.
+  await stereo.f.locator('#answers [data-o]').first().click();
+  await stereo.f.locator('#feedback').filter({hasText:/Верно|Пока неверно/}).waitFor();
+  await ready(stereo);
+  await stereo.f.locator('#next').click();
+  await stereo.f.locator('#tasknum').filter({hasNotText:startTitle}).waitFor();
+  await ready(stereo);const nextTitle=await stereo.f.locator('#tasknum').textContent();
+  const figure=stereo.f.locator('#svg'),before=await figure.innerHTML();
+  await figure.focus();await stereo.p.keyboard.press('ArrowRight');
+  assert.notEqual(await figure.innerHTML(),before,'Real stereometry rotation must change drawing');
+  await ready(stereo);
+  const rotated=await figure.innerHTML();
+  await stereo.f.locator('[data-tool=pen]').click();
+  const box=await stereo.f.locator('#inkA').boundingBox();assert.ok(box&&box.width>100&&box.height>100);
+  await stereo.p.mouse.move(box.x+box.width*.15,box.y+box.height*.22);await stereo.p.mouse.down();
+  await stereo.p.mouse.move(box.x+box.width*.36,box.y+box.height*.31,{steps:10});await stereo.p.mouse.up();
+  await stereo.f.locator('#inkA path[data-ink-id]').first().waitFor();
+  await ready(stereo);
+  // Inspect the actual durable event stream from a fresh trusted teacher connection.
+  const check=await t.p.evaluate(async({sessionId,token,member})=>{
+   const {createInteractiveSessionClient}=await import('/rt04-fixture/session.mjs');
+   const c=createInteractiveSessionClient({origin:location.origin,sessionId,getAccessToken:async()=>token,autoPoll:false});
+   const values=[];c.subscribe('student/'+member.replaceAll('-',''),e=>values.push(e));await c.connect();await c.flush();c.leave();return values;
+  },{sessionId:real.id,token:north.token,member:north.students[0].membershipId});
+  assert.ok(check.some(e=>e.kind==='object'&&e.target.startsWith('stereo:work:')));
+  assert.ok(check.some(e=>e.kind==='page'));assert.ok(check.some(e=>e.kind==='camera'));
+  assert.ok(check.some(e=>e.kind==='ink'&&e.value.done===true),'Durable completed stroke required');
+  assert.deepEqual(stereo.forbidden,[],'TAS page must not contact Firebase or GAS');
+  await stereo.c.close();
+  const restored=await open('student',students[0].accessToken,real,null,true);
+  assert.equal(await restored.f.locator('#tasknum').textContent(),nextTitle);
+  assert.equal(await restored.f.locator('#svg').innerHTML(),rotated);
+  await restored.f.locator('#inkA path[data-ink-id]').first().waitFor();
+  await restored.f.locator('[data-tool=cursor]').click();
+  await restored.f.locator('#prev').click();await restored.f.locator('#tasknum').filter({hasText:startTitle}).waitFor();
+  await restored.f.locator('#feedback').filter({hasText:/Верно|Пока неверно/}).waitFor();
+  assert.deepEqual(restored.forbidden,[]);
+  console.log('PASS: real stereo-mini.html personal mode: answer, page, rotation, completed ink, fresh browser restore; no Firebase/GAS');
+  await restored.c.close();
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
   assert.ok(sockets.length>=5&&sockets.every(s=>s===api.replace('http:','ws:')+'/hubs/interactives'));

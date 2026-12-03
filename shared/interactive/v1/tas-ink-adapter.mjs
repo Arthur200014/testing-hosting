@@ -52,6 +52,7 @@ export function createTasInkAdapter({channel,scope,writeStream,readStreams=[writ
   return ()=>listeners[kind].delete(fn);
  }
  return {
+  accept,
   newKey(path){if(path!==root||disposed)throw new Error('Invalid ink scope');return tasUuid();},
   update(path,value){if(disposed)return Promise.reject(new Error('Ink closed'));return channel.send(writeStream,'ink','stroke:'+recordKey(path),value);},
   subscribeChildAdded:(path,fn)=>subscribe('added',path,fn),subscribeChildChanged:(path,fn)=>subscribe('changed',path,fn),subscribeChildRemoved:(path,fn)=>subscribe('removed',path,fn),

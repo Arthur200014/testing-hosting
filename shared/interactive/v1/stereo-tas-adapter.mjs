@@ -20,7 +20,9 @@ export function createStereoTasAdapter({channel,initialPage,initialSection='all'
  const validWork=value=>value&&typeof value==='object'&&validPage(value.task)&&typeof value.revision==='string'&&value.revision.length<=80&&
   (value.selected==null||boundedNumber(value.selected)||safeText(value.selected))&&Array.isArray(value.chain)&&value.chain.length<=12&&value.chain.every(k=>/^[A-Za-z]\w{0,8}$/.test(k))&&
   value.points&&typeof value.points==='object'&&Object.keys(value.points).length<=30&&Object.entries(value.points).every(([k,p])=>/^p\d{1,4}$/.test(k)&&p&&/^[A-Za-z]\w{0,8}$/.test(p.a)&&/^[A-Za-z]\w{0,8}$/.test(p.b)&&boundedNumber(p.value,100));
+ const ink=createTasInkAdapter({channel,scope,writeStream:stream,readStreams:[],surfacePattern:/^task-[1-9]\d{0,3}-[AB](?:-sheet)?$/,onError});
  const un=channel.subscribe(stream,event=>{
+  if(event.kind==='ink'){ink.accept(event);return;}
   const v=event.value,k=event.target;
   if(event.kind==='page'&&k==='stereo:navigation'){
    const m=/^task:(\d{1,4}):section:(all|\d{1,2})$/.exec(v);if(!m)return;
@@ -36,7 +38,7 @@ export function createStereoTasAdapter({channel,initialPage,initialSection='all'
   emit();
  });
  const off=channel.onStatus(s=>{online=['ready','pending'].includes(s.state);for(const cb of connectionListeners)cb(snap(online));});
- const ink=createTasInkAdapter({channel,scope,writeStream:stream,surfacePattern:/^task-[1-9]\d{0,3}-[AB](?:-sheet)?$/,onError});
+
  function send(kind,target,value){if(disposed)return Promise.reject(new Error('Lesson closed'));return channel.send(stream,kind,target,value);}
  const transport={
   ...ink,
