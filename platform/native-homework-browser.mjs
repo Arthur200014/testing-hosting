@@ -44,7 +44,7 @@ const rosterGroups=(rosterMode||hwMode||financeMode||navMode)?[{id:'99999999-999
 let createCount=0,hwTaskWrites=0,hwAssignAttempts=0,hwAssignWrites=0,hwRetryId='',hwGradeWrites=0,hwFailRead=hwMode;
 let editCount = 0,navReadFail=navMode,navFolderWrites=0;
 const navFolders=[],navClassId='12121212-1212-4212-8212-121212121212';
-const tasks = [], assignments = [], statsClasses=[],navTests=[];
+const tasks = [], assignments = [], statsClasses=[],navTests=[];let navClassRetryId='';
 const navStudentWorks=[];
 if(navMode)tasks.push({id:'13131313-1313-4313-8313-131313131313',programId,title:'Логарифмические неравенства',prompt:'Решите пять примеров',createdAt:new Date().toISOString()});
 const lessons = [{
@@ -93,6 +93,18 @@ async function mockApi(page) {
     if(financeMode&&path==='teacher/tuition-invoices/'+homeInvoices[0].id+'/payments'){
       if(request.method()==='GET'){if(financeReadFail){financeReadFail=false;return send({title:'Synthetic payment read failure'},503);}return send(financePayments);}
       if(request.method()==='POST'){financeWriteAttempts++;assert.equal(body.amount,200);assert.equal(body.receivedOn,calendarDay());assert.equal(body.note,'Тест оплаты');assert.ok(body.requestId);if(financeWriteAttempts===1){financeRetryId=body.requestId;return send({title:'Synthetic uncertain payment'},503);}assert.equal(body.requestId,financeRetryId);const payment={id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',amount:body.amount,receivedOn:body.receivedOn,note:body.note};financePayments.push(payment);homeInvoices[0].paid+=body.amount;financeWrites++;return send(payment,201);}
+    }
+    if(navMode&&path==='teacher/students'&&request.method()==='POST'){
+      assert.equal(body.studentName,'Новый ученик класса');assert.equal(body.programId,programId);assert.ok(body.requestId);assert.equal(body.profile.grade,'11');
+      const created={membershipId:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',studentId:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',programId,programName:programs[0].displayName,studentName:body.studentName,...body.profile};
+      assert.ok(!students.some(x=>x.membershipId===created.membershipId),'student must not be created twice on class retry');students.push(created);return send({...created,inviteCode:'SYNTHETIC-CLASS-CODE'},201);
+    }
+    if(navMode&&path==='teacher/classes'&&request.method()==='POST'){
+      assert.equal(body.studentMembershipId,'dddddddd-dddd-4ddd-8ddd-dddddddddddd');assert.equal(body.title,'Класс с новым учеником');assert.ok(body.requestId);
+      if(!navClassRetryId){navClassRetryId=body.requestId;return send({title:'Synthetic class retry'},503);}
+      assert.equal(body.requestId,navClassRetryId);
+      const item={id:'ffffffff-ffff-4fff-8fff-ffffffffffff',title:body.title,studentMembershipId:body.studentMembershipId,studentName:'Новый ученик класса',programId,programName:programs[0].displayName,isArchived:false,revision:1,coverStyle:'lavender'};
+      statsClasses.push(item);return send(item,201);
     }
     if(rosterMode&&path==='teacher/students'&&request.method()==='POST'){
       assert.equal(body.studentName,'Новый синтетический ученик');assert.equal(body.programId,programId);assert.ok(body.requestId);assert.equal(body.profile.grade,'11');assert.equal(body.profile.targetScore,'90+');assert.equal(body.profile.initialScore,'45');assert.equal(body.profile.parentName,'Тестовый родитель');assert.equal(body.profile.notes,'Телефон: 000-TEST\nМессенджер: @synthetic\nИсточник: Тест\nУсловия для настройки обучения: 1500 RUB за 90 мин.\nПробное занятие');assert.equal(body.profile.targetGrade,'5');

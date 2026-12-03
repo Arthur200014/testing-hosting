@@ -55,7 +55,7 @@ export async function verifyRoster({teacher}){
  assert.ok(await teacher.locator('[data-new-student]').evaluate(el=>document.activeElement===el));
  await teacher.locator('[data-new-student]').click();
  assert.equal(await form.locator('[name="studentName"]').inputValue(),'');
- if(!await form.locator('.roster-training-details').evaluate(el=>el.open))await form.locator('.roster-training-details summary').click();
+ assert.equal(await form.locator('details.roster-training-details').count(),0);assert.ok(await form.locator('[name="programId"]').isVisible());
  assert.ok(await form.locator('[name="priceAmount"]').isVisible());
  assert.ok(await form.locator('[name="contactPhone"]').isVisible());
  for(const [name,value] of Object.entries({studentName:'Новый синтетический ученик',grade:'11',targetScore:'90+',initialScore:'45',targetGrade:'5',parentName:'Тестовый родитель',notes:'Пробное занятие',contactPhone:'000-TEST',contactMessenger:'@synthetic',contactSource:'Тест',priceAmount:'1500',durationMinutes:'90'}))await form.locator('[name="'+name+'"]').fill(value);
@@ -81,7 +81,8 @@ export async function verifyRoster({teacher}){
  assert.ok(await teacher.locator('#subscriptionForm select[name="membershipId"]').inputValue());
  await go('students','.reference-roster');
  await teacher.locator('[data-roster-add-group]').click();
- await teacher.locator('#groupForm').waitFor();
+ await teacher.locator('.learning-modal').waitFor();await teacher.locator('[data-learning-type="group"]').click();
+ await teacher.locator('#groupForm').waitFor();assert.equal(await teacher.locator('.class-record-section').count(),0);await shot('unified-group-create-1712',true);
  await teacher.locator('[data-cancel-class]').click();
  await go('students','.reference-roster');
  await teacher.locator('[data-open-student]').first().click();
