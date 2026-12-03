@@ -201,9 +201,11 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await stereo.f.locator('[data-tool=pen]').click();
   await drawIn(stereo,'#paperA','#inkA');
   await ready(stereo);
+  await stereo.f.locator('#lesson-menu summary').click();
   await stereo.f.locator('#pdfNotes').click();
   await stereo.p.waitForFunction(()=>window.lastPdf?.header==='%PDF-'&&window.lastPdf?.size>1000,{},{timeout:45000});
   assert.equal(await stereo.p.evaluate(()=>window.lastPdf.mode),'notes');
+  await stereo.f.locator('#lesson-menu summary').click();
   // Inspect the actual durable event stream from a fresh trusted teacher connection.
   const check=await t.p.evaluate(async({sessionId,token,member})=>{
    const {createInteractiveSessionClient}=await import('/rt04-fixture/session.mjs');

@@ -119,3 +119,25 @@ test('teacher inspection maps only authorized selected student to a read-only ch
   await wait(3);assert.equal(messages[2].ok,false);assert.equal(sent.length,0);
  }finally{broker.close();port2.close();}
 });
+
+
+test('child synchronously marks a write pending before broker receives it and never claims a rejected write saved',async()=>{
+ const handlers=new Map(),parent={},win={parent,addEventListener(k,v){handlers.set(k,v);},removeEventListener(k){handlers.delete(k);}};
+ const {port1,port2}=new MessageChannel(),received=[];
+ const ready=acceptTasLessonChannel({window:win,timeout:1000});
+ handlers.get('message')({source:parent,origin:'http://127.0.0.1:18081',data:{type:'tas:interactive-channel',protocolVersion:1},ports:[port2]});
+ port1.on('message',m=>received.push(m));
+ port1.postMessage({type:'init',protocolVersion:1,session,role:'student',capabilities:interactiveCapabilities('student','personal')});
+ const a=await ready,states=[];a.onStatus(s=>states.push(s.state));
+ const wait=async predicate=>{for(let i=0;i<100&&!predicate();i++)await new Promise(r=>setTimeout(r,5));assert.ok(predicate());};
+ try{
+  port1.postMessage({type:'status',state:'ready',pending:0});await wait(()=>states.at(-1)==='ready');
+  const saved=a.send('personal','answer','q1','first');assert.equal(states.at(-1),'pending');
+  await wait(()=>received.length===1);port1.postMessage({type:'status',state:'ready',pending:0});
+  port1.postMessage({type:'result',id:received[0].id,ok:true,revision:1});await saved;assert.equal(states.at(-1),'ready');
+  const failed=a.send('personal','answer','q1','second');const rejected=assert.rejects(failed,{code:'REVISION_CONFLICT'});
+  await wait(()=>received.length===2);port1.postMessage({type:'result',id:received[1].id,ok:false,error:'REVISION_CONFLICT'});
+  await rejected;assert.equal(states.at(-1),'conflict');
+  port1.postMessage({type:'status',state:'ready',pending:0});await new Promise(r=>setTimeout(r,10));assert.equal(states.at(-1),'conflict');
+ }finally{a.close();port1.close();}
+});

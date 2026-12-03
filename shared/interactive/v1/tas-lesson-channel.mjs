@@ -11,12 +11,22 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
         event.data.protocolVersion!==1||event.ports?.length!==1)return;
       clearTimeout(timer);win.removeEventListener('message',receive);
       const port=event.ports[0],subscribers=new Map(),pending=new Map(),statusHandlers=new Set();
-      let initialized=false,closed=false,info,lastStatus;
+      let initialized=false,closed=false,info,lastStatus,writeFailure=false;
       function requestId(){
         const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
         const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
         return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
-      }const backlog=new Map();let bufferedBytes=0,bufferedCount=0;
+      }
+      function effectiveStatus(){
+        const localWrites=[...pending.values()].filter(x=>x.write).length;
+        const remote=lastStatus||{type:'status',state:'syncing',pending:0};
+        if(['closed','blocked','offline'].includes(remote.state))return remote;
+        if(writeFailure)return {...remote,state:'conflict',pending:Math.max(localWrites,remote.pending||0)};
+        if(localWrites)return {...remote,state:'pending',pending:Math.max(localWrites,remote.pending||0)};
+        return remote;
+      }
+      function notifyStatus(){const status=effectiveStatus();for(const cb of statusHandlers)cb(status);}
+      const backlog=new Map();let bufferedBytes=0,bufferedCount=0;
       function close(){
         if(closed)return;closed=true;clearTimeout(timer);port.close();
         for(const entry of pending.values()){clearTimeout(entry.timer);entry.reject(new Error('TAS channel closed'));}
@@ -39,17 +49,17 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
               const buffered=backlog.get(stream);if(buffered){backlog.delete(stream);for(const entry of buffered){bufferedBytes-=entry.bytes;bufferedCount--;callback(entry.event);}}
               return ()=>set.delete(callback);
             },
-            onStatus(callback){statusHandlers.add(callback);if(lastStatus)callback(lastStatus);return ()=>statusHandlers.delete(callback);},
+            onStatus(callback){statusHandlers.add(callback);if(lastStatus||pending.size)callback(effectiveStatus());return ()=>statusHandlers.delete(callback);},
             send(stream,kind,target,value){
               if(closed||!knownKinds.has(kind)||!Object.hasOwn(info.capabilities.writable,stream)||
                 !info.capabilities.writable[stream].includes(kind)||pending.size>=32)return Promise.reject(new Error('Unavailable operation'));
               // crypto.randomUUID is unavailable in some opaque sandbox contexts.
               const id=requestId();
               return new Promise((resolve,reject)=>{
-                const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Confirmation unavailable'));},30000);
-                pending.set(id,{resolve,reject,timer});
+                const timer=setTimeout(()=>{pending.delete(id);writeFailure=true;notifyStatus();reject(new Error('Confirmation unavailable'));},30000);
+                pending.set(id,{resolve,reject,timer,write:true});notifyStatus();
                 try{port.postMessage({type:'send',id,stream,kind,target,value});}
-                catch(e){clearTimeout(timer);pending.delete(id);reject(e);}
+                catch(e){clearTimeout(timer);pending.delete(id);writeFailure=true;notifyStatus();reject(e);}
               });
             },
             exportPdf(blob,mode){
@@ -71,12 +81,16 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
           if(set?.size){for(const callback of set)callback(data.event);}
           else {const bytes=new TextEncoder().encode(JSON.stringify(data.event)).length;if(++bufferedCount>8192||(bufferedBytes+=bytes)>32*1024*1024){close();return;}let list=backlog.get(data.stream);if(!list)backlog.set(data.stream,list=[]);list.push({event:data.event,bytes});}
         }else if(data?.type==='status'){
-          lastStatus=data;for(const callback of statusHandlers)callback(data);
+          lastStatus=data;notifyStatus();
           if(data.state==='blocked'||data.state==='closed')close();
         }else if(data?.type==='result'||data?.type==='pdf-result'){
           const entry=pending.get(data.id);if(!entry)return;
           pending.delete(data.id);clearTimeout(entry.timer);
-          if(data.ok)entry.resolve({revision:data.revision});else entry.reject(Object.assign(new Error(data.error),{code:data.error}));
+          if(data.ok)entry.resolve({revision:data.revision});else {
+            if(entry.write)writeFailure=true;
+            entry.reject(Object.assign(new Error(data.error),{code:data.error}));
+          }
+          if(entry.write)notifyStatus();
         }
       };
       port.start?.();

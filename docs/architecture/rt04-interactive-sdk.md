@@ -29,3 +29,5 @@ First additive slice, opt-in `InteractiveLessons__Enabled=true`; no production a
 - PDF uses existing worksheet capture and a bounded Blob transfer through the same trusted MessagePort. The broker validates mode/role/type/size/signature and offers a user-clicked download link in the cabinet; no sandbox download privilege, no automatic open, no realtime/DB write. Real browser PDF capture is now a required targeted check.
 
 - Teacher inspection: authorized roster endpoint returns only assigned members and slots to the trusted cabinet. Selected private stream is mapped to the child as personal, with an empty writable capability and inert read-only lesson view. No membership IDs or token cross the iframe channel. Teacher can switch inspection from the cabinet; initial real stereo inspection test added.
+
+- Child channel marks writes pending before handing them to MessagePort. A remote ready message does not override local in-flight operations; rejected writes retain a conflict status until reopening, preventing a false saved indication. PDF transfers do not alter durable save state.
