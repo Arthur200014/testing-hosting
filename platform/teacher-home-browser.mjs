@@ -57,7 +57,7 @@ export async function verifyTeacherHome({teacher}) {
    return {background:style.backgroundColor,display:style.display,width:b.width,top:getComputedStyle(aside).top,buttonRadius:getComputedStyle(nav.querySelector('[data-view="home"]')).borderTopRightRadius};
  });
  const expectedRail=await signature();
- assert.equal(expectedRail.background,'rgb(244, 244, 244)');
+ assert.equal(expectedRail.background,'rgb(229, 226, 239)');
  assert.equal(expectedRail.display,'flex');
  const routes=await teacher.locator('#teacherNav button[data-view]:not(:disabled)').evaluateAll(nodes=>nodes.map(n=>n.dataset.view));
  for(const route of routes){

@@ -119,3 +119,7 @@ html[data-tas-input=pointer] body:is(.teacher-cabinet,.student-cabinet) :is(.tas
 
 body:is(.teacher-cabinet,.student-cabinet) :is(input,textarea,.tas-select-trigger):focus-visible{border-color:#7957d5}
 html[data-tas-input=keyboard] body:is(.teacher-cabinet,.student-cabinet) :is(.tas-collection-pager button,.work-class-actions button,.student-work-next,.home-button,.roster-button,.hw-button,.fin-button){transition:none;scale:none}
+
+/* The source artwork is on white: blend white into the new panel rather than showing a rectangle. */
+body.teacher-cabinet #content .home-illustration{mix-blend-mode:multiply}
+body.teacher-cabinet #content .home-journey-card{isolation:isolate}
