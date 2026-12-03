@@ -763,27 +763,59 @@ if(tasRequested){
  }
  document.querySelectorAll('.teacher-export-all').forEach(b=>{b.hidden=true;b.style.display='none';b.onclick=null;});
  window.__startFormulaTas=async({acceptTasLessonChannel,createFormulaTasAdapter,tasUuid})=>{
-  let channel,adapter,ready=false,restoring=false,failed=false,queued=false,last='';
+  let channel,adapter,ready=false,restoring=false,failed=false,queued=false,last='',turn=1,nonce=0,publicLast='',publicPending='',projectionLast='';
   const fail=()=>{failed=true;indicator.textContent='TAS · Есть неподтверждённые изменения';document.body.inert=true;};
   const send=p=>Promise.resolve(p).catch(fail);
   try{
    channel=await acceptTasLessonChannel();
-   // This first slice implements the personal trainer. The server catalog
-   // remains unchanged until the shared lesson, drawing and PDF are accepted.
-   if(channel.session.mode!=='personal'||channel.role!=='student')throw Error('Этот режим урока ещё проверяется.');
-   adapter=createFormulaTasAdapter({channel,pageCount:slides.length,cardIds:cards.map(c=>c.id),chapters:[...new Set(cards.map(c=>c.chapter))],onError:fail});
+   adapter=createFormulaTasAdapter({channel,pageCount:slides.length,cardIds:cards.map(c=>c.id),chapters:[...new Set(cards.map(c=>c.chapter))],onError:fail,onChange:state=>{
+    if(!ready||failed||adapter.personal&&!channel.capabilities.readOnly)return;
+    restoring=true;try{
+     if(lessonPage()!==state.page)window.jLocalGo(state.page-1);
+     if(adapter.personal&&state.game&&JSON.stringify(state.game)!==last)restoreGame(state.game);
+     applyRound(state);
+    }finally{restoring=false;}
+   }});
    soloKitchenId=tasUuid();
    function snapshot(){
     const base=current?[current.a,...current.wrong]:[];
     const chosen=answered?[...el('k-options').children].findIndex(x=>x.classList.contains(correct?'correct':'incorrect')):-1;
     return {roundId:soloKitchenId,chapter:select.value,mode,pool:pool.map(c=>c.id),done:[...done],attempted:[...attempted],first:[...first],mistakes:[...mistakes],cardId:current?.id??null,order:current?options.map(o=>base.indexOf(o)):[],selected:chosen<0?null:chosen,shelf,streak,started,open:kitchenOpen()};
    }
+   const publicKey=g=>JSON.stringify([g.roundId,g.nonce,g.turn,g.chapter,g.mode,g.pool,g.done,g.cardId,g.order,g.shelf,g.started,g.open]);
    function saveGame(){
-    if(!ready||restoring||failed||queued||channel.capabilities.readOnly||!started)return;
+    if(!ready||restoring||failed||queued||channel.capabilities.readOnly||!started||!adapter.personal&&!adapter.teacher)return;
     queued=true;queueMicrotask(()=>{
      queued=false;if(!ready||restoring||failed)return;
-     const value=snapshot(),json=JSON.stringify(value);if(json===last)return;last=json;send(adapter.game(value));
+     const value=snapshot();
+     if(adapter.personal){const json=JSON.stringify(value);if(json===last)return;last=json;send(adapter.game(value));return;}
+     const publicValue={...value,selected:null,attempted:[],first:[],mistakes:[],streak:0,turn,nonce:Math.max(1,nonce)};
+     const json=publicKey(publicValue);if(json===publicLast)return;publicLast=publicPending=json;send(adapter.publicGame(publicValue));
     });
+   }
+   function configureRound(){
+    if(adapter.personal)return;
+    const teacher=adapter.teacher,ownTurn=turn===adapter.slot;
+    for(const b of el('k-options').querySelectorAll('button'))b.disabled=teacher||!ownTurn||answered||!!channel.capabilities.readOnly;
+    el('k-continue').disabled=!teacher||!answered||busy;
+    el('fq-close').disabled=!teacher;el('k-source').disabled=!teacher||!current;
+    for(const id of ['k-prev','k-next-shelf','k-reset','k-errors'])if(!teacher)el(id).disabled=true;
+    select.disabled=!teacher;
+    if(!teacher)for(const b of el('k-shelf').querySelectorAll('button'))b.disabled=true;
+    if(!answered&&current)el('k-chef-speech').textContent='Ход: ученик '+(turn===2?'Б':'А');
+   }
+   function applyRound(state){
+    if(adapter.personal||!state.publicGame)return;
+    const g=state.publicGame,json=publicKey(g);
+    if(adapter.teacher&&publicPending&&publicPending!==json)return;
+    if(publicPending===json)publicPending='';
+    const seat=adapter.teacher?g.turn:adapter.slot,attempt=state.attempts[seat+':'+g.roundId+':'+g.nonce];
+    const selected=attempt&&attempt.cardId===g.cardId&&seat===g.turn?attempt.selected:null;
+    const signature=JSON.stringify([g,selected]);if(signature===projectionLast)return;
+    projectionLast=signature;publicLast=json;turn=g.turn;nonce=g.nonce;
+    const value={...g,selected};
+    if(adapter.teacher&&selected!==null&&g.cardId!==null&&g.order[selected]===0&&!value.done.includes(g.cardId))value.done=[...value.done,g.cardId];
+    restoreGame(value);configureRound();
    }
    function restoreGame(g){
     if(!g)return;round++;el('k-fx').replaceChildren();soloKitchenId=g.roundId;select.value=g.chapter;mode=g.mode;pool=g.pool.map(jCard).filter(Boolean);
@@ -800,13 +832,30 @@ if(tasRequested){
     update();modal.classList.toggle('open',g.open);last=JSON.stringify(snapshot());
    }
    const localGo=window.jLocalGo;window.jLocalGo=function(n){
+    if(!restoring&&(!adapter.teacher&&!adapter.personal||failed||channel.capabilities.readOnly))return;
     localGo(n);if(ready&&!restoring&&!failed&&!channel.capabilities.readOnly)send(adapter.navigate(lessonPage()));
    };
    const wrap=fn=>function(...args){
     if(!ready&&!restoring||failed||channel.capabilities.readOnly&&!restoring)return;
     const result=fn.apply(this,args);if(result?.then)result.then(saveGame,fail);else saveGame();return result;
    };
-   const startOriginal=start;start=function(...args){const result=startOriginal.apply(this,args);soloKitchenId=tasUuid();return result;};
+   const startOriginal=start;start=function(...args){if(!restoring){turn=1;nonce=0;}const result=startOriginal.apply(this,args);soloKitchenId=tasUuid();return result;};
+   if(!adapter.personal){
+    const teacher=adapter.teacher,openOriginal=open,closeOriginal=close,chooseOriginal=choose,nextOriginal=next,cardOriginal=openCard,shelfOriginal=renderShelf,startRound=start;
+    el('formula-launch').hidden=!teacher;if(!teacher)el('formula-launch').style.display='none';
+    if(!teacher)for(const control of document.querySelectorAll('#prev,#next,#page,#chapter,[data-go]'))control.disabled=true;
+    open=function(...args){if(!teacher&&!restoring)return;const result=openOriginal.apply(this,args);configureRound();return result;};
+    close=function(...args){if(!teacher&&!restoring)return;return closeOriginal.apply(this,args);};
+    start=function(...args){if(!teacher&&!restoring)return;return startRound.apply(this,args);};
+    openCard=function(...args){if(!teacher&&!restoring)return;if(!restoring)nonce++;return cardOriginal.apply(this,args);};
+    next=function(...args){if(!teacher||!answered||busy)return;if(correct)turn=turn%adapter.limit+1;const result=nextOriginal.apply(this,args);configureRound();return result;};
+    choose=function(i){
+     if(teacher||restoring||channel.capabilities.readOnly||turn!==adapter.slot||answered||busy||!current)return;
+     const g=adapter.read().publicGame;if(!g?.open||g.cardId!==current.id||g.nonce!==nonce)return;
+     chooseOriginal.call(this,i);if(answered)send(adapter.attempt({roundId:g.roundId,nonce:g.nonce,cardId:g.cardId,selected:i}));configureRound();
+    };
+    renderShelf=function(...args){const result=shelfOriginal.apply(this,args);configureRound();return result;};
+   }
    open=wrap(open);close=wrap(close);choose=wrap(choose);next=wrap(next);start=wrap(start);openCard=wrap(openCard);renderShelf=wrap(renderShelf);
    el('k-source').onclick=()=>{if(current){window.jLocalGo(pagePosition(current.page)-1);close();}};
    // Existing lessonReveal is a standalone-only control in this first slice.
@@ -816,7 +865,7 @@ if(tasRequested){
    channel.onStatus(status=>{
     indicator.textContent=failed?'TAS · Есть неподтверждённые изменения':status.state==='ready'&&channel.capabilities.readOnly?'TAS · Только просмотр':({ready:'TAS · Сохранено',pending:'TAS · Сохранение…',syncing:'TAS · Восстановление…',offline:'TAS · Нет связи',blocked:'TAS · Доступ закрыт',conflict:'TAS · Изменение не сохранено',closed:'TAS · Урок закрыт'})[status.state]||'TAS';
     if(status.state==='ready'&&!ready&&!failed){
-     restoring=true;const saved=adapter.read();window.jLocalGo(saved.page-1);restoreGame(saved.game);restoring=false;ready=true;document.body.inert=!!channel.capabilities.readOnly;
+     restoring=true;const saved=adapter.read();window.jLocalGo(saved.page-1);restoreGame(saved.game);applyRound(saved);restoring=false;ready=true;document.body.inert=!!channel.capabilities.readOnly;
     }
     if(['blocked','closed','conflict'].includes(status.state)){failed=true;document.body.inert=true;}
    });
