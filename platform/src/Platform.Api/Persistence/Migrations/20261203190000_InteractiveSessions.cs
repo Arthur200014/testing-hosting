@@ -25,6 +25,15 @@ public sealed class InteractiveSessions : Migration
             FOREIGN KEY (workspace_id,group_class_id) REFERENCES platform."TeacherGroupClasses" ("WorkspaceId","Id") ON DELETE RESTRICT,
             CHECK (num_nonnulls(individual_class_id,group_class_id)=1)
         );
+        CREATE TABLE platform."InteractiveParticipants" (
+            workspace_id uuid NOT NULL,
+            session_id uuid NOT NULL,
+            membership_id uuid NOT NULL,
+            PRIMARY KEY (workspace_id,session_id,membership_id),
+            FOREIGN KEY (workspace_id,session_id) REFERENCES platform."InteractiveSessions" (workspace_id,id) ON DELETE CASCADE,
+            FOREIGN KEY (workspace_id,membership_id) REFERENCES platform."WorkspaceStudentMemberships" ("WorkspaceId","Id") ON DELETE RESTRICT
+        );
+        CREATE INDEX "IX_InteractiveParticipants_Member" ON platform."InteractiveParticipants" (workspace_id,membership_id,session_id);
         CREATE TABLE platform."InteractiveStreams" (
             workspace_id uuid NOT NULL,
             session_id uuid NOT NULL,
@@ -55,6 +64,7 @@ public sealed class InteractiveSessions : Migration
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
         DROP TABLE platform."InteractiveEvents";
         DROP TABLE platform."InteractiveStreams";
+        DROP TABLE platform."InteractiveParticipants";
         DROP TABLE platform."InteractiveSessions";
         """);
 }

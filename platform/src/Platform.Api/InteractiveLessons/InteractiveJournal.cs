@@ -32,29 +32,97 @@ internal sealed class InteractiveJournal(IConfiguration config)
             reader.IsDBNull(4) ? "group" : "individual", reader.GetGuid(reader.IsDBNull(4) ? 5 : 4));
     }
 
-    internal async Task<Session> Create(Guid workspace, CreateRequest request, CancellationToken ct)
+    private static void SessionScope(NpgsqlCommand q, Guid workspace, Guid session)
     {
-        await using (var c = await Open(ct))
+        q.Parameters.AddWithValue("w",workspace);q.Parameters.AddWithValue("s",session);
+    }
+    internal async Task<bool> IsParticipant(Guid workspace, Guid session, Guid member, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        await using var q=new NpgsqlCommand("""
+            SELECT EXISTS(SELECT 1 FROM platform."InteractiveParticipants" WHERE workspace_id=@w AND session_id=@s AND membership_id=@member)
+            """,c);
+        SessionScope(q,workspace,session);q.Parameters.AddWithValue("member",member);
+        return (bool)(await q.ExecuteScalarAsync(ct))!;
+    }
+
+    internal async Task<Session> Create(Guid workspace, CreateRequest request, Guid[] members, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        await using var tx=await c.BeginTransactionAsync(ct);
+        int inserted;
         await using (var q = new NpgsqlCommand("""
             INSERT INTO platform."InteractiveSessions"
                 (workspace_id,id,material_id,material_version,mode,individual_class_id,group_class_id)
             VALUES(@w,@s,@material,@version,@mode,@individual,@group)
             ON CONFLICT (workspace_id,id) DO NOTHING
-            """, c))
+            """, c,tx))
         {
-            q.Parameters.AddWithValue("w", workspace);
-            q.Parameters.AddWithValue("s", request.RequestId);
+            SessionScope(q,workspace,request.RequestId);
             q.Parameters.AddWithValue("material", request.MaterialId);
             q.Parameters.AddWithValue("version", request.MaterialVersion);
             q.Parameters.AddWithValue("mode", request.Mode);
             q.Parameters.AddWithValue("individual", NpgsqlDbType.Uuid, request.ClassKind == "individual" ? (object)request.ClassId : DBNull.Value);
             q.Parameters.AddWithValue("group", NpgsqlDbType.Uuid, request.ClassKind == "group" ? (object)request.ClassId : DBNull.Value);
+            inserted=await q.ExecuteNonQueryAsync(ct);
+        }
+        var expected=new Session(request.RequestId,request.MaterialId,request.MaterialVersion,request.Mode,request.ClassKind,request.ClassId);
+        if(inserted==1)
+        {
+            await using var q=new NpgsqlCommand("""
+                INSERT INTO platform."InteractiveParticipants" (workspace_id,session_id,membership_id)
+                SELECT @w,@s,member FROM unnest(@members::uuid[]) AS member
+                """,c,tx);
+            SessionScope(q,workspace,request.RequestId);q.Parameters.AddWithValue("members",members);
             await q.ExecuteNonQueryAsync(ct);
         }
-        var result = await Get(workspace, request.RequestId, ct);
-        if (result != new Session(request.RequestId,request.MaterialId,request.MaterialVersion,request.Mode,request.ClassKind,request.ClassId))
-            throw new HubException("OPERATION_CONFLICT");
-        return result;
+        else
+        {
+            await using(var q=new NpgsqlCommand("""
+                SELECT id,material_id,material_version,mode,individual_class_id,group_class_id
+                FROM platform."InteractiveSessions" WHERE workspace_id=@w AND id=@s FOR UPDATE
+                """,c,tx))
+            {
+                SessionScope(q,workspace,request.RequestId);
+                await using var reader=await q.ExecuteReaderAsync(ct);
+                if(!await reader.ReadAsync(ct))throw new HubException("OPERATION_CONFLICT");
+                var existing=new Session(reader.GetGuid(0),reader.GetString(1),reader.GetInt32(2),reader.GetString(3),
+                    reader.IsDBNull(4)?"group":"individual",reader.GetGuid(reader.IsDBNull(4)?5:4));
+                if(existing!=expected)throw new HubException("OPERATION_CONFLICT");
+            }
+            await using(var q=new NpgsqlCommand("""
+                SELECT membership_id FROM platform."InteractiveParticipants" WHERE workspace_id=@w AND session_id=@s
+                """,c,tx))
+            {
+                SessionScope(q,workspace,request.RequestId);
+                var actual=new List<Guid>();await using var reader=await q.ExecuteReaderAsync(ct);
+                while(await reader.ReadAsync(ct))actual.Add(reader.GetGuid(0));
+                if(!actual.Order().SequenceEqual(members.Order()))throw new HubException("OPERATION_CONFLICT");
+            }
+        }
+        await tx.CommitAsync(ct);
+        return expected;
+    }
+
+    internal async Task<Session[]> List(Guid workspace, Guid classId, string kind, Guid? member, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        await using var q=new NpgsqlCommand("""
+            SELECT s.id,s.material_id,s.material_version,s.mode,s.individual_class_id,s.group_class_id
+            FROM platform."InteractiveSessions" s
+            WHERE s.workspace_id=@w AND
+                ((@kind='individual' AND s.individual_class_id=@class) OR (@kind='group' AND s.group_class_id=@class))
+                AND (@member IS NULL OR EXISTS (SELECT 1 FROM platform."InteractiveParticipants" p
+                    WHERE p.workspace_id=s.workspace_id AND p.session_id=s.id AND p.membership_id=@member))
+            ORDER BY s.created_at DESC,s.id DESC LIMIT 100
+            """,c);
+        q.Parameters.AddWithValue("w",workspace);q.Parameters.AddWithValue("class",classId);q.Parameters.AddWithValue("kind",kind);
+        q.Parameters.AddWithValue("member",NpgsqlDbType.Uuid,(object?)member??DBNull.Value);
+        var results=new List<Session>();
+        await using var reader=await q.ExecuteReaderAsync(ct);
+        while(await reader.ReadAsync(ct))results.Add(new(reader.GetGuid(0),reader.GetString(1),reader.GetInt32(2),reader.GetString(3),
+            reader.IsDBNull(4)?"group":"individual",reader.GetGuid(reader.IsDBNull(4)?5:4)));
+        return results.ToArray();
     }
 
     private static NpgsqlCommand Scoped(NpgsqlConnection c, NpgsqlTransaction tx, Guid workspace, Guid session, string stream, string sql)

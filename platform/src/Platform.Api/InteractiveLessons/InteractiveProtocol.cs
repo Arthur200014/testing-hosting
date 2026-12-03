@@ -18,7 +18,7 @@ internal static class InteractiveProtocol
         new("ege-task14-stereo-mini-v1", 1, "Стереометрия ЕГЭ №14", "EGA/14/stereo-mini.html")
     ];
     internal sealed record Session(Guid Id, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId);
-    internal sealed record CreateRequest(Guid RequestId, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId);
+    internal sealed record CreateRequest(Guid RequestId, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId, Guid[]? ParticipantIds = null);
     internal sealed record Submission(int ProtocolVersion, Guid OperationId, int BaseRevision, string Stream, string Kind, string Target, JsonElement Value);
     internal sealed record Ack(Guid OperationId, int Revision);
     internal sealed record Frame(Guid OperationId, int Revision, Guid Actor, string Kind, string Target, JsonElement Value);
@@ -26,6 +26,8 @@ internal static class InteractiveProtocol
 
     internal static bool Valid(CreateRequest? request) => request is not null &&
         request.RequestId != Guid.Empty && request.ClassId != Guid.Empty &&
+        (request.ParticipantIds is null || request.ParticipantIds.Length is >= 1 and <= 100 &&
+            request.ParticipantIds.All(x=>x!=Guid.Empty) && request.ParticipantIds.Distinct().Count()==request.ParticipantIds.Length) &&
         request.ClassKind is "individual" or "group" &&
         request.Mode is "teacher-led" or "shared" or "personal" &&
         Catalog.Any(x => x.Id == request.MaterialId && x.Version == request.MaterialVersion);
@@ -38,6 +40,7 @@ internal static class InteractiveProtocol
             throw new HubException("ACCESS_DENIED");
         if (stream == "shared")
         {
+            if (role == "student" && mode == "personal") throw new HubException("ACCESS_DENIED");
             if (writing && (kind is "answer" or "hint" or "progress" ||
                 role == "student" && (mode != "shared" || kind is "page" or "reveal")))
                 throw new HubException("ACCESS_DENIED");

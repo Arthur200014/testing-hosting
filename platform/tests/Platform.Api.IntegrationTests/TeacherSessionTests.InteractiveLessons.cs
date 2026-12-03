@@ -70,7 +70,17 @@ public sealed partial class TeacherSessionTests
         var shared=await Create("shared");var led=await Create("teacher-led");
         // Third mode has a distinct durable session, not a shared room with hidden controls.
         var personal=Guid.NewGuid();
-        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=personal,materialId="ege-task14-stereo-mini-v1",materialVersion=1,mode="personal",classKind="group",classId=group})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=personal,materialId="ege-task14-stereo-mini-v1",materialVersion=1,mode="personal",classKind="group",classId=group,participantIds=new[]{first}})).StatusCode);
+        // An explicitly assigned personal lesson is not discoverable by another member of the same class.
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",b);
+        var studentApi="/api/v1/student/interactive-lessons/sessions";
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(studentApi+"/"+personal)).StatusCode);
+        var assigned=await client.GetFromJsonAsync<JsonElement[]>(studentApi+"?classKind=group&classId="+group);
+        Assert.Equal(2,assigned!.Length);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(studentApi+"/"+personal)).StatusCode);
+        var firstAssigned=await client.GetFromJsonAsync<JsonElement[]>(studentApi+"?classKind=group&classId="+group);
+        Assert.Equal(3,firstAssigned!.Length);
 
         using var t=await InteractiveConnect(host);using var p1=await InteractiveConnect(host);using var p2=await InteractiveConnect(host);using var denied=await InteractiveConnect(host);
         async Task Join(WebSocket s,string token,Guid id)=>Assert.Equal(1,(await RtCall(s,"Join",token,id)).GetProperty("result").GetProperty("protocolVersion").GetInt32());
@@ -100,7 +110,8 @@ public sealed partial class TeacherSessionTests
         var replay=(await RtCall(fresh,"Replay","shared",0)).GetProperty("result");
         Assert.Equal(2,replay.GetProperty("head").GetInt32());Assert.Equal(2,replay.GetProperty("events").GetArrayLength());
         await Join(p1,a,led);await Error(p1,"Submit",obj);
-        await Join(p1,a,personal);await Error(p1,"Submit",obj);
+        await Error(p2,"Join",b,personal);
+        await Join(p1,a,personal);await Error(p1,"Submit",obj);await Error(p1,"Replay","shared",0);
         Assert.Equal(1,(await RtCall(p1,"Submit",answer)).GetProperty("result").GetProperty("revision").GetInt32());
         await Join(t,teacher,personal);
         Assert.Equal(0,(await RtCall(t,"Replay","shared",0)).GetProperty("result").GetProperty("head").GetInt32());

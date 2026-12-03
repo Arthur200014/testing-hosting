@@ -59,7 +59,8 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
             !(await authorization.AuthorizeAsync(b.Principal,null,b.Role)).Succeeded)
             throw new HubException("ACCESS_DENIED");
         var session=await journal.Get(b.Workspace,b.SessionId,Context.ConnectionAborted);
-        if (session is null || !await ClassBoardAccess.CanAccessAsync(b.Principal,b.Role,session.ClassKind,session.ClassId,db,Context.ConnectionAborted))
+        if (session is null || !await ClassBoardAccess.CanAccessAsync(b.Principal,b.Role,session.ClassKind,session.ClassId,db,Context.ConnectionAborted) ||
+            b.Role=="student" && !await journal.IsParticipant(b.Workspace,b.SessionId,b.Member,Context.ConnectionAborted))
             throw new HubException("ACCESS_DENIED");
         return session;
     }
