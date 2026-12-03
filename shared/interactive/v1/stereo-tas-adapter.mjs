@@ -1,4 +1,5 @@
-import {createTasInkAdapter,tasUuid} from './tas-ink-adapter.mjs';
+import {createTasInkAdapter} from './tas-ink-adapter.mjs';
+import {twoSeatLessonRouting} from './tas-lesson-channel.mjs';
 
 // Narrow typed translation for the existing stereometry page. This is not a
 // Firebase emulation: no arbitrary paths, transactions, lobbies or auth.
@@ -10,15 +11,8 @@ const boundedNumber=(x,max=10000)=>Number.isFinite(x)&&Math.abs(x)<=max;
 const safeText=x=>typeof x==='string'&&x.length<=256&&!/[<>&]/.test(x);
 export function createStereoTasAdapter({channel,initialPage,initialSection='all',onError=()=>{}}){
  if(channel.session.materialId!=='ege-task14-stereo-mini-v1'||!validPage(initialPage))throw new Error('Wrong lesson');
- const teacher=channel.role==='teacher',personal=channel.session.mode==='personal';
- if(!['teacher','student'].includes(channel.role)||!['personal','teacher-led','shared'].includes(channel.session.mode)||teacher&&personal)
-  throw new Error('Этот режим стереометрии ещё проверяется.');
- const limit=personal?1:channel.session.participantCount,slot=teacher||personal?1:channel.session.participantSlot;
- if(![1,2].includes(limit)||!Number.isInteger(slot)||slot<1||slot>limit)throw new Error('Для этого урока выберите одного или двух учеников.');
- const scope=channel.session.id,member=teacher?'teacher':slot===2?'student-B':'student-A';
- const ownStream=teacher?'shared':'personal',navigationStream=personal?'personal':'shared';
- const inkStream=teacher||channel.session.mode==='shared'?'shared':'personal';
- const streams=personal?['personal']:teacher?['shared']:['shared','personal'];
+ const {teacher,personal,limit,slot,member,ownStream,navigationStream,inkStream,streams}=twoSeatLessonRouting(channel);
+ const scope=channel.session.id;
  let state={page:initialPage,section:initialSection,limit,reveals:{},cameras:{},work:{},method:null},disposed=false,online=false;
  const stateListeners=new Set(),connectionListeners=new Set();
  const emit=()=>{for(const cb of stateListeners)cb(snap(state));};

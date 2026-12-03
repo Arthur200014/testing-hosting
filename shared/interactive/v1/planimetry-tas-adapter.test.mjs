@@ -15,3 +15,24 @@ test('planimetry restores real material IDs and quiz separately, rejects unknown
  await assert.rejects(a.game({...game,cardId:99}));await assert.rejects(a.quiz(2,2,{answers:[true],review:true,startedAt:1}));await assert.rejects(a.navigate(5));
  await a.selfcheck('free_2_1',true);assert.equal(f.sent[0].stream,'personal');a.dispose();
 });
+
+
+test('paired planimetry uses the same server slot contract, private quiz and teacher reveals',async()=>{
+ const listeners=new Map(),sent=[];
+ const channel={session:{id:scope,materialId:'ege-task17-geometry-freehand-v2',mode:'shared',participantCount:2,participantSlot:2},role:'student',
+  subscribe(stream,fn){listeners.set(stream,fn);return()=>listeners.delete(stream);},
+  async send(stream,kind,target,value){sent.push({stream,kind,target,value});return {revision:sent.length};}};
+ const changes=[],a=createPlanimetryTasAdapter({channel,pageCount:4,cardIds:[0,1],chapters:[],onChange:x=>changes.push(x)});
+ assert.equal(a.slot,2);assert.equal(a.limit,2);
+ await assert.rejects(a.navigate(2));await assert.rejects(a.game(game));
+ await assert.rejects(a.quiz(2,1,{answers:[true],review:true,startedAt:1}));
+ await a.quiz(2,2,{answers:[true],review:true,startedAt:1});
+ await a.selfcheck('free_2_2',true);assert.ok(sent.every(x=>x.stream==='personal'));
+ listeners.get('shared')({kind:'page',target:'planimetry:navigation',value:'sheet:2'});
+ listeners.get('shared')({kind:'reveal',target:'planimetry:reveal:free_2_2',value:true});
+ assert.equal(a.read().page,2);assert.equal(a.read().sharedReveals.free_2_2,true);
+ listeners.get('shared')({kind:'object',target:'planimetry:quiz:2:2',value:{answers:[true],review:true,startedAt:1}});
+ assert.deepEqual(a.read().quizzes,{});assert.equal(changes.length,2);a.dispose();
+ const t=createPlanimetryTasAdapter({channel:{...channel,role:'teacher',session:{...channel.session,participantSlot:0}},pageCount:4,cardIds:[0,1],chapters:[]});
+ await t.navigate(2);await t.reveal('free_2_2',true);assert.deepEqual(sent.slice(-2).map(x=>[x.stream,x.kind]),[['shared','page'],['shared','reveal']]);t.dispose();
+});

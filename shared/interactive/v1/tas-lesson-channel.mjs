@@ -68,3 +68,19 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
     win.addEventListener('message',receive);
   });
 }
+
+
+// Shared page-mode contract. The server-assigned ordinal is the only student
+// slot; no material may choose a membership, workspace, or arbitrary stream.
+export function twoSeatLessonRouting(channel){
+ const teacher=channel.role==='teacher',personal=channel.session.mode==='personal';
+ if(!['teacher','student'].includes(channel.role)||!['personal','teacher-led','shared'].includes(channel.session.mode)||teacher&&personal)
+  throw new Error('Этот режим урока ещё проверяется.');
+ const limit=personal?1:channel.session.participantCount,slot=teacher||personal?1:channel.session.participantSlot;
+ if(![1,2].includes(limit)||!Number.isInteger(slot)||slot<1||slot>limit)
+  throw new Error('Для этого урока выберите одного или двух учеников.');
+ return Object.freeze({teacher,personal,limit,slot,member:teacher?'teacher':slot===2?'student-B':'student-A',
+  ownStream:teacher?'shared':'personal',navigationStream:personal?'personal':'shared',
+  inkStream:teacher||channel.session.mode==='shared'?'shared':'personal',
+  streams:personal?['personal']:teacher?['shared']:['shared','personal']});
+}

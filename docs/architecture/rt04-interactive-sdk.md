@@ -23,3 +23,5 @@ First additive slice, opt-in `InteractiveLessons__Enabled=true`; no production a
 - Stable participant ordinal: Join returns participantCount and participantSlot (teacher=0, student=1..N derived from the frozen roster ordered by membership ID). The SDK checks both on reconnect; broker passes only those ordinals, not identity. Paired adapters can use the slots without trusting client assignment. Actual paired page UX still pending.
 
 - Stereo adapter now supports shared and teacher-led session routing for one or two participants; the stable ordinal selects variant A/B. Only teacher sends navigation/reveal/method, student work/answer objects remain personal. Shared student typed private work targets rejected by the hub. Actual paired Chromium scenario added; CI acceptance pending, no launch activation.
+
+- Shared two-seat routing is now common to both material adapters. Planimetry paired worksheet navigation/reveal and per-slot quizzes use typed events; the shared kitchen game remains explicitly disabled and pending, rather than falling back to Firebase. Browser acceptance added for teacher-led A/B worksheet. No production activation.

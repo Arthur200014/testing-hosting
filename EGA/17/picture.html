@@ -448,7 +448,7 @@ function jTarget(){return kitchenOpen()?modal.querySelector('.k-shell'):document
 const useLegacyInk=()=>!!jRole&&jState?.inkProtocol!=='live-v2';
 const soloScope=JAPP+'-solo',soloInkKey=JAPP+':ink-v2:solo';
 let inkSession=null,inkController=null,inkScope='',inkSurface=null;
-function inkAuthor(){return tasAdapter?'student-A':jRole==='teacher'?'teacher':jRole?jKey:'solo';}
+function inkAuthor(){return tasAdapter?tasAdapter.member:jRole==='teacher'?'teacher':jRole?jKey:'solo';}
 function currentInkSession(){return inkScope===(tasAdapter?.scope||(jRole?jSession:soloScope))?inkSession:null;}
 function selectInkSession(){
  const scope=tasAdapter?.scope||(jRole?jSession:soloScope);
@@ -514,7 +514,7 @@ const oldStartSolo=jSoloStart;start=function(m){if(jRole)return;jEndDraw();soloK
 // Allow a completed game to be reopened for its summary, or replayed without replacing the lesson.
 el('j-finish').onclick=jFinish;el('joint-finish-theory').onclick=jFinish;el('joint-back-kitchen').onclick=jBackKitchen;el('j-new-round').onclick=()=>chooseRecipe();el('joint-exit-theory').onclick=()=>jLeave();el('j-exit-hud').onclick=()=>jLeave();el('k-errors').onclick=()=>{if(!jRole)start(mode==='errors'?'all':'errors');else if(jRole==='teacher'&&jGamePhase(jState)==='finished'&&jReviewIds(jState).length)chooseRecipe(jReviewIds(jState));};
 // Freehand layout and teacher-only reveal. Full-page ink is inherited, never reset on reveal.
-function freeMode(){return jRole&&jState?Number(jState.limit)||1:1;}
+function freeMode(){return tasAdapter?tasAdapter.limit:jRole&&jState?Number(jState.limit)||1:1;}
 function freeRender(root,limit,reveals,teacher=false,players=jState?.players){if(!root)return;root.classList.toggle('free-two',limit===2);const page=Number(root.dataset.block);for(const p of root.querySelectorAll('.free-panel')){const slot=Number(p.dataset.slot);p.hidden=slot>limit;const show=!!reveals?.['free_'+page+'_'+slot];p.querySelector('.free-reference').hidden=!show;p.querySelector('.free-condition').hidden=show;const owner=p.querySelector('.free-owner');const name=Object.values(players||{}).find(x=>Number(x.slot)===slot)?.name;owner.textContent=name||(limit===2?'Ученик '+slot:'Самостоятельная работа');}const tools=root.querySelector('.free-teacher');if(tools){tools.hidden=!teacher;tools.querySelectorAll('button').forEach(b=>{const slot=Number(b.dataset.ref);b.hidden=slot>limit;b.textContent=(reveals?.['free_'+page+'_'+slot]?'Скрыть':'Проверить')+' '+(slot===1?'А':'Б');});}}
 const personalRevealsByRoom=new Map();
 const checkDrawing=el('joint-ref-solo');
@@ -531,6 +531,12 @@ function personalReveals(){
  return personalRevealsByRoom.get(scope);
 }
 function worksheetReveals(){
+ if(tasAdapter){
+  const shared=tasAdapter.read().sharedReveals;
+  const visible={...personalReveals()};
+  for(const [key,open] of Object.entries(shared))if(open)visible[key]=true;
+  return visible;
+ }
  if(!jRole)return personalReveals();
  const shared=jState?.reveals||{};
  if(jRole!=='student')return shared;
@@ -546,7 +552,7 @@ const quizSignature=new WeakMap();
 const quizScope=()=>jRole?jSession+':'+(jRole==='teacher'?'teacher':jKey):'solo';
 const quizKey=(page,slot)=>quizScope()+':'+page+':'+slot;
 const quizStorage=(page,slot)=>JAPP+':worksheet-quiz-v1:'+quizKey(page,slot);
-const ownWorksheetSlot=()=>jRole==='student'?Number(jState?.players?.[jKey]?.slot):1;
+const ownWorksheetSlot=()=>tasAdapter?tasAdapter.slot:jRole==='student'?Number(jState?.players?.[jKey]?.slot):1;
 function loadWorksheetQuiz(page,slot){
  const stored=tasAdapter?tasQuizzes.get(page+':'+slot)||{}:jJson(quizStorage(page,slot),{});
  return {answers:Array.isArray(stored.answers)?stored.answers:[],review:stored.review===true,startedAt:stored.startedAt||0};
@@ -628,7 +634,7 @@ quizToggle.onclick=()=>{if(!quizToggle.hidden)toggleWorksheetQuiz(ownWorksheetSl
 teacherQuizButtons.forEach((button,i)=>button.onclick=()=>{if(!button.hidden)toggleWorksheetQuiz(i+1);});
 function updateWorksheetQuiz(slide,isWorksheet){
  const page=lessonPage(),slot=ownWorksheetSlot();
- const personal=isWorksheet&&(!jRole||jRole==='student'&&lessonLive()&&slot>0);
+ const personal=isWorksheet&&(tasAdapter?!tasAdapter.teacher:!jRole||jRole==='student'&&lessonLive()&&slot>0);
  quizToggle.hidden=!personal;
  const personalOpen=personal&&quizOpen.has(quizKey(page,slot));
  quizToggle.textContent=personalOpen?'Закрыть следствия':'Следствия';
@@ -641,7 +647,7 @@ function updateWorksheetQuiz(slide,isWorksheet){
  });
  for(const panel of slide?.querySelectorAll('.free-panel')||[]){
   const variant=Number(panel.dataset.slot);
-  const allowed=isWorksheet&&variant<=freeMode()&&(jRole==='teacher'||variant===slot);
+  const allowed=isWorksheet&&variant<=freeMode()&&(tasAdapter?!tasAdapter.teacher&&variant===slot:jRole==='teacher'||variant===slot);
   renderWorksheetQuiz(panel,page,variant,allowed&&quizOpen.has(quizKey(page,variant)));
  }
 }
@@ -650,19 +656,19 @@ const freeOldBoard=jBoard;
 jBoard=function(){
  const slide=slides[lessonPage()-1],page=Number(slide?.dataset.block);
  const isWorksheet=!kitchenOpen()&&!!slide?.querySelector('.free-panel');
- el('cover-picker').hidden=!!jRole&&jRole!=='teacher';
- const slot=jRole==='student'?Number(jState?.players?.[jKey]?.slot):1;
+ el('cover-picker').hidden=tasAdapter?!tasAdapter.personal&&!tasAdapter.teacher:!!jRole&&jRole!=='teacher';
+ const slot=ownWorksheetSlot();
  const key=answerKey(page,slot);
- const manualCheck=isWorksheet&&(!jRole||jRole==='student'&&lessonLive()&&slot>0&&!jState?.reveals?.[key]);
+ const manualCheck=isWorksheet&&(tasAdapter?!tasAdapter.teacher&&!tasAdapter.read().sharedReveals[key]:!jRole||jRole==='student'&&lessonLive()&&slot>0&&!jState?.reveals?.[key]);
  const reveals=worksheetReveals();
- freeRender(slide,freeMode(),reveals,jRole==='teacher'&&lessonLive());
+ freeRender(slide,freeMode(),reveals,tasAdapter?tasAdapter.teacher:jRole==='teacher'&&lessonLive());
  checkDrawing.hidden=!manualCheck;
  checkDrawing.textContent=reveals[key]?'Скрыть эталон':'Проверить чертёж';
  checkDrawing.setAttribute('aria-expanded',String(manualCheck&&!!reveals[key]));
- const teacher=jRole==='teacher'&&lessonLive()&&isWorksheet;
+ const teacher=(tasAdapter?tasAdapter.teacher:jRole==='teacher'&&lessonLive())&&isWorksheet;
  for(const [id,variant] of [['joint-ref-a',1],['joint-ref-b',2]]){
   const button=el(id);
-  const open=!!jState?.reveals?.[answerKey(page,variant)];
+  const open=tasAdapter?!!tasAdapter.read().sharedReveals[answerKey(page,variant)]:!!jState?.reveals?.[answerKey(page,variant)];
   button.hidden=!teacher||variant>freeMode();
   button.textContent=(open?'Скрыть':'Проверить')+' '+(variant===1?'А':'Б');
   button.setAttribute('aria-expanded',String(open));
@@ -672,7 +678,7 @@ jBoard=function(){
 };
 checkDrawing.onclick=()=>{
  if(checkDrawing.hidden)return;
- const slot=jRole==='student'?Number(jState?.players?.[jKey]?.slot):1;
+ const slot=ownWorksheetSlot();
  const key=answerKey(Number(slides[lessonPage()-1].dataset.block),slot);
  quizOpen.delete(quizKey(lessonPage(),slot));
  const reveals=personalReveals();
@@ -680,7 +686,13 @@ checkDrawing.onclick=()=>{
  if(tasAdapter)tasSend(tasAdapter.selfcheck(key,reveals[key]));
  jBoard();
 };
-document.addEventListener('click',async e=>{const b=e.target.closest('.free-reveal');if(!b||jRole!=='teacher'||!lessonLive())return;const page=Number(b.closest('.slide').dataset.block),slot=Number(b.dataset.ref);quizOpen.delete(quizKey(page,slot));await flushInk();await jMutate(s=>{if(s.page!==page||s.view!=='theory'||slot>s.limit)return false;s.reveals||={};const key='free_'+page+'_'+slot;s.reveals[key]=!s.reveals[key];return true;});});
+document.addEventListener('click',async e=>{const b=e.target.closest('.free-reveal');if(!b)return;
+ if(tasAdapter){
+  if(!tasAdapter.teacher)return;
+  const page=Number(b.closest('.slide').dataset.block),slot=Number(b.dataset.ref),key=answerKey(page,slot);
+  await flushInk();tasSend(tasAdapter.reveal(key,!tasAdapter.read().sharedReveals[key]));return;
+ }
+ if(jRole!=='teacher'||!lessonLive())return;const page=Number(b.closest('.slide').dataset.block),slot=Number(b.dataset.ref);quizOpen.delete(quizKey(page,slot));await flushInk();await jMutate(s=>{if(s.page!==page||s.view!=='theory'||slot>s.limit)return false;s.reveals||={};const key='free_'+page+'_'+slot;s.reveals[key]=!s.reveals[key];return true;});});
 for(const [id,slot] of [['joint-ref-a',1],['joint-ref-b',2]])el(id).onclick=()=>slides[lessonPage()-1]?.querySelector('[data-ref="'+slot+'"]')?.click();
 // Persist the geometry of the layout with every stroke for export after leaving a lesson.
 const oldBoardMetaFree=boardMeta;boardMeta=function(){const m=oldBoardMetaFree();if(m.kind==='page')m.limit=freeMode();return m;};
@@ -775,13 +787,26 @@ async function startTas(){
  indicator.style.cssText='position:fixed;top:8px;right:12px;z-index:10000;background:#fff8eb;padding:8px 12px;border-radius:8px';indicator.textContent='TAS · Подключение…';document.body.append(indicator);
  try{
   const channel=await acceptTasLessonChannel();
-  tasAdapter=createPlanimetryTasAdapter({channel,pageCount:slides.length,cardIds:cards.map(c=>c.id),chapters:[...new Set(cards.map(c=>c.chapter))],onError:tasFailure});
+  tasAdapter=createPlanimetryTasAdapter({channel,pageCount:slides.length,cardIds:cards.map(c=>c.id),chapters:[...new Set(cards.map(c=>c.chapter))],onError:tasFailure,
+   onChange:state=>{
+    if(!tasReady||tasAdapter.personal)return;
+    tasRestoring=true;
+    try{if(lessonPage()!==state.page)window.jLocalGo(state.page-1);jBoard();}
+    finally{tasRestoring=false;}
+   }});
   mistakes=new Set();soloKitchenId=tasUuid();selectInkSession();jBoard();
   for(const id of ['shared-launch','k-joint','export-pdf','k-export-top','k-export-pdf','joint-export-theory']){
    const b=el(id);b.hidden=true;b.style.display='none';b.onclick=null;
   }
-  el('formula-launch').hidden=false;
-  const localGo=window.jLocalGo;window.jLocalGo=function(n){localGo(n);if(tasReady&&!tasRestoring)tasSend(tasAdapter.navigate(lessonPage()));};
+  el('formula-launch').hidden=!tasAdapter.personal;
+  if(!tasAdapter.personal)el('formula-launch').style.display='none';
+  if(!tasAdapter.personal){const personalOpen=open;open=function(){if(tasAdapter.personal)return personalOpen();};}
+  const localGo=window.jLocalGo;window.jLocalGo=function(n){
+   if(!tasRestoring&&!tasAdapter.personal&&!tasAdapter.teacher)return;
+   localGo(n);
+   if(tasReady&&!tasRestoring)tasSend(tasAdapter.navigate(lessonPage()));
+   if(!tasAdapter.personal&&!tasAdapter.teacher)for(const control of document.querySelectorAll('#prev,#next,#page,#worksheet-picker,[data-go]'))control.disabled=true;
+  };
   const wrap=fn=>function(...args){const result=fn.apply(this,args);if(result?.then)result.then(saveTasGame,tasFailure);else saveTasGame();return result;};
   open=wrap(open);close=wrap(close);choose=wrap(choose);next=wrap(next);start=wrap(start);openCard=wrap(openCard);renderShelf=wrap(renderShelf);
   channel.onStatus(s=>{

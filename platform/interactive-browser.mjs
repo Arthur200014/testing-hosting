@@ -238,11 +238,15 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   const titles=await Promise.all(pairStudents.map(x=>x.f.locator('#tasknum').textContent()));
   await pairTeacher.f.locator('#next').click();
   await Promise.all(pairStudents.map((x,i)=>x.f.locator('#tasknum').filter({hasNotText:titles[i]}).waitFor()));
-  await aStudent.f.locator('#answers [data-o]').first().click();await ready(aStudent);
+  await aStudent.f.locator('#answers [data-o]').first().click();
+  await aStudent.f.locator('#feedback').filter({hasText:/Верно|Пока неверно/}).waitFor();await ready(aStudent);
   const pairPrivate=await pairTeacher.p.evaluate(async({sessionId,token,member})=>{
    const {createInteractiveSessionClient}=await import('/rt04-fixture/session.mjs');
    const c=createInteractiveSessionClient({origin:location.origin,sessionId,getAccessToken:async()=>token,autoPoll:false});
-   const values=[];c.subscribe('student/'+member.replaceAll('-',''),e=>values.push(e));await c.connect();await c.flush();c.leave();return values;
+   const values=[];c.subscribe('student/'+member.replaceAll('-',''),e=>values.push(e));await c.connect();
+   const until=Date.now()+15000;
+   while(!values.some(e=>e.target.startsWith('stereo:work:'))&&Date.now()<until){await c.flush();await new Promise(r=>setTimeout(r,150));}
+   c.leave();return values;
   },{sessionId:paired.id,token:north.token,member:north.students[slots.indexOf(1)].membershipId});
   assert.ok(pairPrivate.some(e=>e.target.startsWith('stereo:work:')));
   assert.deepEqual(pairTeacher.forbidden,[]);for(const x of pairStudents)assert.deepEqual(x.forbidden,[]);
@@ -284,6 +288,33 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await geoRestored.f.locator('.slide.active .worksheet-quiz-feedback').waitFor();
   assert.deepEqual(geoRestored.forbidden,[]);await geoRestored.c.close();
   console.log('PASS: actual picture.html worksheet navigation, quiz, ink, kitchen answer and fresh restore, no Firebase/GAS');
+  const geoPair=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
+   materialId:'ege-task17-geometry-freehand-v2',materialVersion:1,mode:'teacher-led',classKind:'group',classId:group.id,
+   participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const geoTeacher=await open('teacher',north.token,geoPair,null,true);
+  const geoStudents=await Promise.all(students.slice(0,2).map(x=>open('student',x.accessToken,geoPair,null,true)));
+  const geoSlots=await Promise.all(geoStudents.map(x=>x.p.evaluate(()=>window.rtJoined.participantSlot)));
+  assert.deepEqual([...geoSlots].sort(),[1,2]);
+  await geoTeacher.f.locator('#next').click();
+  await Promise.all(geoStudents.map(x=>x.f.locator('.slide.active[data-block="2"]').waitFor()));
+  const geoB=geoStudents[geoSlots.indexOf(2)];
+  assert.equal(await geoB.f.locator('#next').isDisabled(),true);
+  await geoTeacher.f.locator('.slide.active .free-reveal[data-ref="1"]').click();
+  await geoStudents[geoSlots.indexOf(1)].f.locator('.slide.active .free-panel[data-slot="1"] .free-reference').waitFor();
+  await geoB.f.locator('#worksheet-quiz-toggle').click();
+  await geoB.f.locator('.slide.active .free-panel[data-slot="2"] [data-quiz-action="yes"]').click();
+  await ready(geoB);
+  const bPrivate=await geoTeacher.p.evaluate(async({sessionId,token,member})=>{
+   const {createInteractiveSessionClient}=await import('/rt04-fixture/session.mjs');
+   const c=createInteractiveSessionClient({origin:location.origin,sessionId,getAccessToken:async()=>token,autoPoll:false});
+   const values=[];c.subscribe('student/'+member.replaceAll('-',''),e=>values.push(e));await c.connect();
+   const until=Date.now()+15000;
+   while(!values.some(e=>e.target==='planimetry:quiz:2:2')&&Date.now()<until){await c.flush();await new Promise(r=>setTimeout(r,150));}
+   c.leave();return values;
+  },{sessionId:geoPair.id,token:north.token,member:north.students[geoSlots.indexOf(2)].membershipId});
+  assert.ok(bPrivate.some(e=>e.target==='planimetry:quiz:2:2'));
+  for(const x of [geoTeacher,...geoStudents]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
+  console.log('PASS: actual paired planimetry teacher-led worksheet, per-slot quiz privacy and teacher reveal');
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
   assert.ok(sockets.length>=5&&sockets.every(s=>s===api.replace('http:','ws:')+'/hubs/interactives'));
