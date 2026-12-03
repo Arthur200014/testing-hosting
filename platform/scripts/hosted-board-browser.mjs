@@ -9,6 +9,20 @@ const hosted = origin + '/board-pilot/cabinet/';
 const password = 'Synthetic-9!' + randomBytes(24).toString('hex');
 const run = randomUUID();
 const secretValues = [password];
+const signalrSockets = new Set();
+function watchTransport(page) {
+  page.on('websocket', socket => {
+    const u = new URL(socket.url());
+    if (u.pathname === '/board-pilot/hubs/board' && u.protocol === 'wss:' && u.host === new URL(origin).host) signalrSockets.add(page);
+  });
+  page.on('request', request => {
+    if (/socket\.io/i.test(new URL(request.url()).pathname)) legacyRequests++;
+  });
+  page.on('websocket', socket => {
+    if (/socket\.io/i.test(new URL(socket.url()).pathname)) legacyRequests++;
+  });
+}
+let legacyRequests = 0;
 
 async function api(path, token, method = 'GET', body, status = 200) {
   const response = await fetch(origin + path, {
@@ -26,17 +40,24 @@ for (let attempt = 0; attempt < 48; attempt++) {
   try {
     const response = await fetch(hosted + 'teacher.html', {signal:AbortSignal.timeout(15000), cache:'no-store'});
     const html = await response.text();
-    deployed = response.ok && html.includes('aria-label="Доски классов"') && html.includes('id="sessionStartup"');
+    deployed = response.ok && html.includes('aria-label="Доски классов"') && html.includes('id="sessionStartup"') && html.includes('name="tas-board-transport" content="signalr"');
   } catch {}
   if (deployed) break;
   await new Promise(resolve => setTimeout(resolve, 10000));
 }
 assert.ok(deployed, 'Waiting for Timeweb deployment: hosted cabinet did not serve the class-only board version');
+const boardResponse = await fetch(origin + '/board-pilot/board/', {signal:AbortSignal.timeout(15000),cache:'no-store'});
+assert.equal(boardResponse.status,200);
+assert.ok((await boardResponse.text()).includes('name="tas-board-transport" content="signalr"'), 'Production editor must serve SignalR marker');
+const oldResponse = await fetch(origin + '/board-pilot/socket.io/?EIO=4&transport=polling', {signal:AbortSignal.timeout(15000)});
+assert.equal(oldResponse.status,404,'Legacy Socket.IO endpoint must be gone');
+console.log('PASS: hosted SignalR marker and legacy endpoint absent');
 const browser = await chromium.launch({headless:true});
 try {
   async function signup(side) {
     const context = await browser.newContext({viewport:{width:1348,height:926}, locale:'ru-RU'});
     const page = await context.newPage();
+    watchTransport(page);
     page.setDefaultTimeout(30000);
     const email = 'tas-board-' + run + '-' + side + '@example.invalid';
     await page.goto(published + 'teacher.html');
@@ -124,6 +145,7 @@ try {
 
   const pupilContext = await browser.newContext({viewport:{width:1348,height:926}});
   const pupilPage = await pupilContext.newPage();
+  watchTransport(pupilPage);
   pupilPage.setDefaultTimeout(30000);
   await pupilPage.goto(published + 'student.html');
   await pupilPage.waitForURL(hosted + 'student.html');
@@ -164,6 +186,7 @@ try {
   await first.context.close();
   const restarted = await browser.newContext({storageState:storage,viewport:{width:1348,height:926}});
   const restartedPage = await restarted.newPage();
+  watchTransport(restartedPage);
   await restartedPage.goto(published + 'teacher.html#class-board=individual/' + classroom.id);
   await restartedPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
   await count(restartedPage.frame({url:origin + '/board-pilot/board/'}), 2);
@@ -172,6 +195,9 @@ try {
   await second.page.reload();
   await second.page.locator('#loginForm button[type="submit"]:enabled').waitFor();
   assert.equal(await second.page.locator('#app').isVisible(), false);
+  assert.ok(signalrSockets.has(first.page) && signalrSockets.has(pupilPage) && signalrSockets.has(restartedPage), 'All editors must actually open production SignalR WSS');
+  assert.equal(legacyRequests, 0, 'No Socket.IO requests or connections allowed');
+  console.log('PASS: teacher, pupil and reopened session used SignalR WSS exclusively');
   console.log('PASS: persistent teacher/pupil login without sign-in flash, same teacher section, class-only cabinet and catalog, joint drawings, reload and new browser context, logout and tenant isolation on Timeweb');
 } catch (error) {
   let message = String(error.message);
