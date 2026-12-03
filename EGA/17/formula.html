@@ -816,7 +816,8 @@ if(tasRequested){
     el('k-continue').disabled=finished||!teacher||!answered||busy;
     el('fq-close').disabled=!teacher;el('k-source').disabled=!teacher||!current;
     for(const id of ['k-prev','k-next-shelf'])if(!teacher)el(id).disabled=true;
-    el('k-reset').disabled=!teacher||!finished&&started;el('k-errors').disabled=!teacher||!finished||!mistakes.size;
+    const review=[...attempted].filter(id=>!first.has(id));el('k-errors').textContent='Ошибки ('+review.length+')';
+    el('k-reset').disabled=!teacher||!finished&&started;el('k-errors').disabled=!teacher||!finished||!review.length;
     select.disabled=!teacher||!finished&&started;
     for(const b of el('k-shelf').querySelectorAll('button'))b.disabled=!teacher||finished||answered||done.has(Number(b.dataset.id));
     if(!answered&&current&&!finished)el('k-chef-speech').textContent='Ход: ученик '+(turn===2?'Б':'А');
@@ -845,7 +846,7 @@ if(tasRequested){
       const f=el('k-feedback');f.hidden=false;f.classList.toggle('bad',!correct);f.innerHTML='<b>'+(correct?'Верно!':'Попробуй ещё раз.')+'</b>'+fmt(c.a);
       el('k-continue').disabled=false;el('k-continue').textContent=correct?'Следующий ингредиент →':'Попробовать ещё раз ↻';
      }
-    }else if(started)empty('Результат · '+done.size+' / '+pool.length,'С первого раза: '+first.size+' из '+pool.length);
+    }else if(started)empty('Результат · '+done.size+' / '+pool.length,'С первого раза: '+first.size+' из '+attempted.size);
     update();modal.classList.toggle('open',g.open);last=JSON.stringify(snapshot());configureRound();
    }
    const localGo=window.jLocalGo;window.jLocalGo=function(n){
@@ -884,6 +885,7 @@ if(tasRequested){
     update();configureRound();saveGame();
    }
    finishButton.onclick=finishRound;
+   if(adapter.teacher)el('k-errors').onclick=()=>{if(finished){mistakes=new Set([...attempted].filter(id=>!first.has(id)));start('errors');}};
    open=wrap(open);close=wrap(close);choose=wrap(choose);next=wrap(next);start=wrap(start);openCard=wrap(openCard);renderShelf=wrap(renderShelf);
    el('k-source').onclick=()=>{if(current){window.jLocalGo(pagePosition(current.page)-1);close();}};
    window.lessonReveal=b=>{
