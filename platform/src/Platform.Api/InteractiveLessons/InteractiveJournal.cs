@@ -142,6 +142,32 @@ internal sealed class InteractiveJournal(IConfiguration config)
         return results.ToArray();
     }
 
+    internal async Task<FormulaRoundResults.Result[]> FormulaResults(Guid workspace, Session session, Guid? viewer, CancellationToken ct)
+    {
+        var roster=await ParticipantRoster(workspace,session.Id,ct);
+        // The formula UI supports at most two seats; bound read size even if
+        // older API clients created a larger assignment.
+        if(roster.Length is <1 or >2)return [];
+        var streams=roster.Select(x=>"student/"+x.ToString("N")).Append("shared").ToArray();
+        if(session.Mode=="personal"&&viewer.HasValue)streams=["student/"+viewer.Value.ToString("N")];
+        await using var c=await Open(ct);
+        await using var q=new NpgsqlCommand("""
+            SELECT stream,revision,target,value::text FROM platform."InteractiveEventHistory"
+            WHERE workspace_id=@w AND session_id=@s AND stream=ANY(@streams)
+            AND kind='object' AND (target='planimetry:game' OR target='planimetry:game-public' OR target LIKE 'planimetry:attempt:%')
+            ORDER BY stream,revision
+            """,c);
+        SessionScope(q,workspace,session.Id);q.Parameters.AddWithValue("streams",streams);
+        var entries=new List<FormulaRoundResults.Entry>();
+        await using var reader=await q.ExecuteReaderAsync(ct);
+        while(await reader.ReadAsync(ct))
+        {
+            using var value=JsonDocument.Parse(reader.GetString(3));
+            entries.Add(new(reader.GetString(0),reader.GetInt32(1),reader.GetString(2),value.RootElement.Clone()));
+        }
+        return FormulaRoundResults.Project(entries,roster,session.Mode=="personal",viewer);
+    }
+
     private static NpgsqlCommand Scoped(NpgsqlConnection c, NpgsqlTransaction tx, Guid workspace, Guid session, string stream, string sql)
     {
         var q = new NpgsqlCommand(sql,c,tx);
