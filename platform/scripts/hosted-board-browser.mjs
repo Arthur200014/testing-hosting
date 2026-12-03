@@ -94,6 +94,9 @@ try {
   }, 201));
   await api('/board-pilot/api/v1/teacher/board-prototype/classes/individual/' + classroom.id + '/permit', second.session.accessToken, 'POST', undefined, 404);
   // The fixtures were created through the API after the cabinet loaded its class list.
+  // The current cabinet opens Home, not the class list. Navigate before
+  // asserting visibility; refresh alone does not change the active view.
+  await first.page.getByRole('button', {name:'Мои классы',exact:true}).click();
   await first.page.locator('#refresh').click();
   await first.page.locator('[data-open-class="' + classroom.id + '"]').waitFor();
   await first.page.getByRole('button', {name:'Доски',exact:true}).click();
