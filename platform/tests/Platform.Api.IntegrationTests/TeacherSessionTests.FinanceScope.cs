@@ -21,7 +21,7 @@ public sealed partial class TeacherSessionTests
         var foreign=await SeedAsync(factory,"finance-foreign","finance-foreign@example.invalid","owner");
         var pupil=await SeedStudentAsync(factory,north.WorkspaceId,"Finance pupil",true);
         var otherPupil=await SeedStudentAsync(factory,foreign.WorkspaceId,"Foreign finance pupil",true);
-        var member=Guid.NewGuid();var classroom=Guid.NewGuid();
+        var member=Guid.NewGuid();var classroom=Guid.NewGuid();var group=Guid.NewGuid();var foreignClass=Guid.NewGuid();
         await using(var scope=factory.Services.CreateAsyncScope())
         {
             var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
@@ -31,6 +31,11 @@ public sealed partial class TeacherSessionTests
             db.TeacherClasses.Add(new TeacherClass{Id=classroom,WorkspaceId=north.WorkspaceId,
                 RequestId=Guid.NewGuid(),StudentMembershipId=pupil,StudentId=student.StudentId,Title="Finance class",
                 PriceAmount=1200,PriceCurrency="RUB",PriceBasis="lesson"});
+            db.TeacherGroupClasses.Add(new TeacherGroupClass{Id=group,WorkspaceId=north.WorkspaceId,
+                RequestId=Guid.NewGuid(),Title="Finance group",PriceAmount=1000,PriceCurrency="RUB",PriceBasis="lesson"});
+            var foreignStudent=await db.WorkspaceStudentMemberships.SingleAsync(m=>m.Id==otherPupil);
+            db.TeacherClasses.Add(new TeacherClass{Id=foreignClass,WorkspaceId=foreign.WorkspaceId,
+                RequestId=Guid.NewGuid(),StudentMembershipId=otherPupil,StudentId=foreignStudent.StudentId,Title="Foreign class"});
             await db.SaveChangesAsync();
         }
         using var host=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
@@ -41,6 +46,9 @@ public sealed partial class TeacherSessionTests
         const string access="/api/v1/teacher/workspace-access/";
         const string real="/api/v1/teacher/tuition-invoices";
         const string subscriptions="/api/v1/teacher/subscriptions";
+        const string prices="/api/v1/teacher/finance/class-prices";
+        Task<HttpResponseMessage> SetPrice(string kind,Guid id,int rev,decimal amount)=>
+            client.PatchAsJsonAsync(prices+"/"+kind+"/"+id,new{expectedRevision=rev,priceAmount=amount,priceCurrency="RUB",priceBasis="lesson"});
 
         async Task<string> SignIn(string slug,string email)
         {
@@ -78,6 +86,7 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(finance+path)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(real)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(subscriptions)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(prices)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await SaveSubscription()).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Grant(read,member,"finance.read")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Invoice(request,pupil)).StatusCode);
@@ -90,6 +99,8 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK,list.StatusCode);Assert.True(list.Headers.CacheControl!.NoStore);
         Assert.Single((await list.Content.ReadFromJsonAsync<JsonElement[]>())!);
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(finance+"class-prices")).StatusCode);
+        Assert.Equal(2,(await client.GetFromJsonAsync<JsonElement[]>(prices))!.Length);
+        Assert.Equal(HttpStatusCode.Forbidden,(await SetPrice("individual",classroom,1,1400)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(finance+"subscriptions")).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(real)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(subscriptions)).StatusCode);
@@ -100,17 +111,26 @@ public sealed partial class TeacherSessionTests
         Use(owner);
         Assert.Equal(HttpStatusCode.Created,(await Grant(write,member,"finance.write")).StatusCode);
         Use(teacher);
+        Assert.Equal(HttpStatusCode.OK,(await SetPrice("individual",classroom,1,1400)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await SetPrice("group",group,1,1100)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await SetPrice("individual",classroom,1,1500)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await SetPrice("individual",foreignClass,1,1400)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PatchAsJsonAsync("/api/v1/teacher/classes/"+classroom,
+            new{expectedRevision=2,title="Unauthorized metadata edit"})).StatusCode);
         Assert.Equal(HttpStatusCode.Created,(await RealPay(invoice,payment)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await Pay(invoice,payment)).StatusCode);
         Assert.Equal(HttpStatusCode.Created,(await SaveSubscription()).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await SaveSubscription()).StatusCode);
         Use(foreignOwner);
         Assert.Equal(HttpStatusCode.NotFound,(await Pay(invoice,Guid.NewGuid())).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await SetPrice("individual",classroom,2,100)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(finance+"invoices/"+invoice+"/payments")).StatusCode);
         Use(owner);
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(access+"finance-grants/"+write+"/revoke",null)).StatusCode);
         Use(teacher);
         Assert.Equal(HttpStatusCode.Forbidden,(await Pay(invoice,payment)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await SetPrice("individual",classroom,2,1600)).StatusCode);
+        Assert.Equal(1400m,(await client.GetFromJsonAsync<JsonElement[]>(prices))!.Single(x=>x.GetProperty("id").GetGuid()==classroom).GetProperty("priceAmount").GetDecimal());
         Assert.Equal(HttpStatusCode.Forbidden,(await RealPay(invoice,payment)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await SaveSubscription()).StatusCode);
         Assert.Single((await client.GetFromJsonAsync<JsonElement[]>(finance+"invoices/"+invoice+"/payments"))!);
