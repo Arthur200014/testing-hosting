@@ -21,7 +21,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~TeacherAssignmentsShadowOwnerOnlyTenantSafeAndRevocationDoesNotRevive|FullyQualifiedName~ClassResourceAccessPreservesLegacyTeacherRightsAndDeniesInvalidScopes|FullyQualifiedName~RemovingWorkspaceAccessInvalidatesExistingJwtImmediately'
+          '--TestCaseFilter:FullyQualifiedName~TeacherAssignmentsShadowOwnerOnlyTenantSafeAndRevocationDoesNotRevive|FullyQualifiedName~LegacyTeacherRevocationWorksBeforeAssignmentMigration|FullyQualifiedName~ClassResourceAccessPreservesLegacyTeacherRightsAndDeniesInvalidScopes|FullyQualifiedName~RemovingWorkspaceAccessInvalidatesExistingJwtImmediately'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v

@@ -103,11 +103,19 @@ internal static class TeacherClassAssignments
 
     // Called in the same transaction/lock as membership revocation. A later
     // invitation never restores these grants.
-    internal static Task<int> RevokeForMemberAsync(PlatformDbContext db,Guid workspace,Guid member,
-        Guid actor,DateTimeOffset now,CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
+    internal static async Task<int> RevokeForMemberAsync(PlatformDbContext db,Guid workspace,Guid member,
+        Guid actor,DateTimeOffset now,CancellationToken ct)
+    {
+        // Expand-compatible binary: before the additive migration exists there
+        // cannot be any assignment rows to revoke. Do not break legacy team
+        // revocation during a deployment with a pending migration.
+        var exists=await db.Database.SqlQueryRaw<bool>(
+            "SELECT to_regclass('platform.\"TeacherClassAssignments\"') IS NOT NULL AS \"Value\"").SingleAsync(ct);
+        if (!exists) return 0;
+        return await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE platform."TeacherClassAssignments"
             SET revoked_at=greatest({now},created_at),revoked_by={actor},revoked_reason='membership'
             WHERE workspace_id={workspace} AND teacher_membership_id={member} AND revoked_at IS NULL
             """,ct);
+    }
 }
