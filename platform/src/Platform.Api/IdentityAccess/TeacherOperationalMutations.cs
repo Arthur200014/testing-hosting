@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Data;
+using System.Text.Json;
 using Npgsql;
 using TestingHosting.Platform.Classes;
 using Microsoft.AspNetCore.Authorization;
@@ -58,6 +59,9 @@ internal static class TeacherOperationalMutations
         { return Results.Conflict(); }
         catch(DbUpdateException e) when(e.InnerException is PostgresException pex&&pex.SqlState is "40001" or "40P01" or "23505")
         { return Results.Conflict(); }
+        // Npgsql EF execution strategy wraps retryable SQL errors on query enumeration.
+        catch(InvalidOperationException e) when(e.InnerException is PostgresException pex&&pex.SqlState is "40001" or "40P01" or "23505")
+        { return Results.Conflict(); }
     }
 
     private static async Task<bool> ScheduleClass(ClaimsPrincipal p,PlatformDbContext db,string? kind,Guid id,CancellationToken ct)
@@ -95,6 +99,47 @@ internal static class TeacherOperationalMutations
         if(link is null||link.IndividualClassId.HasValue==link.GroupClassId.HasValue)return false;
         return await ScheduleClass(p,db,link.IndividualClassId.HasValue?"individual":"group",
             link.IndividualClassId??link.GroupClassId!.Value,ct);
+    }
+
+    internal static async Task<bool> SchedulePreviewVisible(ClaimsPrincipal p,PlatformDbContext db,
+        TeacherPeriodPreviewResult result,CancellationToken ct)
+    {
+        if(result.Candidates is null)return true;
+        var ids=result.Candidates.SelectMany(x=>x.ExistingLessonIds).Distinct().ToArray();
+        return await ScheduleLessonIdsVisible(p,db,ids,ct);
+    }
+
+    private static async Task<bool> ScheduleLessonIdsVisible(ClaimsPrincipal p,PlatformDbContext db,
+        Guid[] ids,CancellationToken ct) =>
+        ids.Length==0||await new TeacherEducationalScope(p,db).Lessons().CountAsync(x=>ids.Contains(x.Id),ct)==ids.Length;
+
+    internal static async Task<bool> SchedulePlan(ClaimsPrincipal p,PlatformDbContext db,
+        TeacherPeriodPlanRequest request,TeacherPeriodPreviewService preview,CancellationToken ct)
+    {
+        if(request.Period is null)return false;
+        // Match the lesson service lock order before checking and creating the batch.
+        await LockLessonWorkspace(p,db,ct);
+        if(!await ScheduleClass(p,db,request.Period.ClassKind,request.Period.ClassId,ct))return false;
+        var workspace=Workspace(p);
+        var prior=await db.Set<TeacherPeriodPlan>().AsNoTracking()
+            .SingleOrDefaultAsync(x=>x.WorkspaceId==workspace&&x.Id==request.RequestId,ct);
+        if(prior is not null)
+        {
+            // Validate the persisted receipt before allowing any idempotent replay.
+            try
+            {
+                var old=JsonSerializer.Deserialize<TeacherPeriodPlanRequest>(prior.RequestJson);
+                var receipt=JsonSerializer.Deserialize<TeacherPeriodPlanResponse>(prior.ResultJson);
+                if(old?.Period is null||receipt?.CreatedLessonIds is null||old.ExpectedCandidates is null||
+                    old.Period.ClassId!=request.Period.ClassId||old.Period.ClassKind!=request.Period.ClassKind)return false;
+                var ids=receipt.CreatedLessonIds.Concat(old.ExpectedCandidates.SelectMany(x=>x.ExistingLessonIds))
+                    .Distinct().ToArray();
+                return await ScheduleLessonIdsVisible(p,db,ids,ct);
+            }
+            catch(JsonException){return false;}
+        }
+        var current=await preview.PreviewAsync(workspace,request.Period,ct);
+        return await SchedulePreviewVisible(p,db,current,ct);
     }
 
     internal static Guid Workspace(ClaimsPrincipal p)=>Guid.Parse(p.FindFirstValue("workspace_id")!);
