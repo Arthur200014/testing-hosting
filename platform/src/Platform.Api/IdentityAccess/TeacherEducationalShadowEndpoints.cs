@@ -31,6 +31,7 @@ internal static class TeacherEducationalShadowEndpoints
         routes.MapGet("/rules/{id:guid}",Rule);
         routes.MapGet("/lessons",Lessons);
         routes.MapGet("/lessons/{id:guid}",Lesson);
+        TeacherHomeworkShadowEndpoints.Map(routes);
     }
 
     private static IQueryable<PupilRow> PupilRows(IQueryable<WorkspaceStudentMembership> query) =>

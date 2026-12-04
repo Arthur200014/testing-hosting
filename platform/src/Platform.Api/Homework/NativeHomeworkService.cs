@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using TestingHosting.Platform.IdentityAccess;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Persistence;
 
@@ -205,14 +207,33 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         return (201, new { assignment.Id, assignment.SubmittedAt });
     }
 
-    public async Task<(int Status, object? Value)> GradeAsync(Guid workspace, GradeNativeAnswerRequest request, CancellationToken ct)
+    public Task<(int Status, object? Value)> GradeAsync(Guid workspace, GradeNativeAnswerRequest request, CancellationToken ct) =>
+        GradeCoreAsync(workspace,request,null,null,ct);
+
+    // Used only by the isolated shadow endpoint. Serialize with assignment
+    // and team revocation; re-check the live session after acquiring the lock.
+    // Keep legacy grade behavior unchanged for existing callers.
+    internal Task<(int Status, object? Value)> GradeAssignedAsync(ClaimsPrincipal principal,
+        GradeNativeAnswerRequest request, IAuthorizationService authorization, CancellationToken ct) =>
+        GradeCoreAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,principal,authorization,ct);
+
+    private async Task<(int Status, object? Value)> GradeCoreAsync(Guid workspace, GradeNativeAnswerRequest request,
+        ClaimsPrincipal? principal, IAuthorizationService? authorization, CancellationToken ct)
     {
         var feedback = string.IsNullOrWhiteSpace(request.Feedback) ? null : request.Feedback.Trim();
         if (request.RequestId == Guid.Empty || request.AssignmentId == Guid.Empty ||
             request.ScorePercent is < 0 or > 100 || feedback?.Length > 2000)
             return (400, "Score must be 0–100; feedback must be at most 2000 characters.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if(principal is not null)
+        {
+            await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+            if(!(await authorization!.AuthorizeAsync(principal,null,"teacher")).Succeeded)
+                return (403,null);
+        }
         await LockAsync(workspace, request.AssignmentId, ct);
+        if(principal is not null && !await new TeacherEducationalScope(principal,db).NativeHomework()
+            .AnyAsync(a=>a.Id==request.AssignmentId,ct)) return (404,null);
         var assignment = await Query(workspace).SingleOrDefaultAsync(x => x.Id == request.AssignmentId, ct);
         if (assignment is null) return (404, null);
         if (assignment.SubmittedAt is null || assignment.SubmissionId is null)
