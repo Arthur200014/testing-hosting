@@ -64,7 +64,7 @@ internal static class TeacherOperationalMutations
         { return Results.Conflict(); }
     }
 
-    private static async Task<bool> AssignedClassLocked(ClaimsPrincipal p,PlatformDbContext db,string? kind,Guid id,CancellationToken ct)
+    internal static async Task<bool> AssignedClassLocked(ClaimsPrincipal p,PlatformDbContext db,string? kind,Guid id,CancellationToken ct)
     {
         if(id==Guid.Empty||kind is not ("individual" or "group"))return false;
         var workspace=Workspace(p);

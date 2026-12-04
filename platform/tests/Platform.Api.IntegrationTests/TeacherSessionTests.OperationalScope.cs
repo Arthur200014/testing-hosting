@@ -203,6 +203,52 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(folder,Assert.Single(await Rows("materials")).GetProperty("folderId").GetGuid());
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"materials/"+privateMaterial+"/delete",
             new{requestId=Guid.NewGuid(),expectedRevision=1})).StatusCode);
+        Task<HttpResponseMessage> ClassAttach(Guid req,Guid cls,Guid mat)=>client.PostAsJsonAsync(api+"class-materials",
+            new{requestId=req,classId=cls,classKind="individual",materialId=mat});
+        Task<HttpResponseMessage> TopicAttach(Guid req,Guid t,Guid mat)=>client.PostAsJsonAsync(api+"topic-materials",
+            new{requestId=req,topicId=t,materialId=mat});
+        Task<HttpResponseMessage> Unlink(Guid mat,object body)=>client.PostAsJsonAsync(api+"materials/"+mat+"/unlink",body);
+        Assert.Equal(HttpStatusCode.NotFound,(await ClassAttach(Guid.NewGuid(),other,material)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await ClassAttach(Guid.NewGuid(),first,privateMaterial)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await TopicAttach(Guid.NewGuid(),privateTopic,material)).StatusCode);
+        var classAttachRequest=Guid.NewGuid();
+        var classLinkResponse=await ClassAttach(classAttachRequest,first,material);
+        Assert.Equal(HttpStatusCode.Created,classLinkResponse.StatusCode);
+        var classLink=(await classLinkResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK,(await ClassAttach(classAttachRequest,first,material)).StatusCode);
+        var topicLinkResponse=await TopicAttach(Guid.NewGuid(),newTopic,material);
+        Assert.Equal(HttpStatusCode.Created,topicLinkResponse.StatusCode);
+        var topicLink=(await topicLinkResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(api+"materials/"+material+"/delete",
+            new{requestId=Guid.NewGuid(),expectedRevision=3})).StatusCode);
+        var classDetach=new{requestId=Guid.NewGuid(),linkKind="class",linkId=classLink};
+        Assert.Equal(HttpStatusCode.OK,(await Unlink(material,classDetach)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Unlink(material,classDetach)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await ClassAttach(classAttachRequest,first,material)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Unlink(material,new{requestId=Guid.NewGuid(),linkKind="topic",linkId=topicLink})).StatusCode);
+        var urlRequest=new{requestId=Guid.NewGuid(),classId=first,classKind="individual",title="Own URL",url="https://example.invalid/material"};
+        var urlResult=await client.PostAsJsonAsync(api+"class-materials",urlRequest);
+        Assert.Equal(HttpStatusCode.Created,urlResult.StatusCode);
+        var urlReceipt=await urlResult.Content.ReadFromJsonAsync<JsonElement>();
+        var urlMaterial=urlReceipt.GetProperty("materialId").GetGuid();
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"class-materials",urlRequest)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Unlink(urlMaterial,new{requestId=Guid.NewGuid(),linkKind="class",linkId=urlReceipt.GetProperty("id").GetGuid()})).StatusCode);
+        Assert.Contains(await Rows("materials"),x=>x.GetProperty("id").GetGuid()==urlMaterial);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"materials/"+urlMaterial+"/delete",
+            new{requestId=Guid.NewGuid(),expectedRevision=1})).StatusCode);
+        Use(owner);
+        var share=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Created,(await client.PostAsJsonAsync(api+"workspace-access/material-shares",new{requestId=share,materialId=privateMaterial})).StatusCode);
+        Use(teacher);
+        var sharedLinkResponse=await ClassAttach(Guid.NewGuid(),first,privateMaterial);
+        Assert.Equal(HttpStatusCode.Created,sharedLinkResponse.StatusCode);
+        var sharedLink=(await sharedLinkResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"materials/"+privateMaterial+"/rename",
+            new{requestId=Guid.NewGuid(),expectedRevision=1,title="No"})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Unlink(privateMaterial,new{requestId=Guid.NewGuid(),linkKind="class",linkId=sharedLink})).StatusCode);
+        Use(owner);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(api+"workspace-access/material-shares/"+share+"/revoke",null)).StatusCode);
+        Use(teacher);
         Assert.Empty(await Rows("schedule-rules"));
         var ruleRequest=Guid.NewGuid();
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(Guid.NewGuid(),other))).StatusCode);
@@ -240,6 +286,15 @@ public sealed partial class TeacherSessionTests
         var lessons=await Rows("lessons");Assert.Equal(2,lessons.Length);
         Assert.Contains(lessons,x=>x.GetProperty("id").GetGuid()==plannedLesson);
         var revision=lessons.Single(x=>x.GetProperty("id").GetGuid()==lessonId).GetProperty("revision").GetString();
+        Task<HttpResponseMessage> AttachLesson(Guid req,Guid l,Guid mat)=>client.PostAsJsonAsync(api+"lesson-materials",
+            new{requestId=req,lessonId=l,materialId=mat});
+        Assert.Equal(HttpStatusCode.NotFound,(await AttachLesson(Guid.NewGuid(),privateId,material)).StatusCode);
+        var lessonAttachRequest=Guid.NewGuid();
+        var lessonLinkResponse=await AttachLesson(lessonAttachRequest,lessonId,material);
+        Assert.Equal(HttpStatusCode.Created,lessonLinkResponse.StatusCode);
+        var lessonLink=(await lessonLinkResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK,(await AttachLesson(lessonAttachRequest,lessonId,material)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Unlink(material,new{requestId=Guid.NewGuid(),linkKind="lesson",linkId=lessonLink})).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"lessons/"+privateId+"/participants/"+pupil+"/result",
             new{expectedRevision=revision,reaction="positive"})).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"lessons/"+lessonId+"/participants/"+pupil+"/result",
@@ -328,6 +383,8 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(0,(await client.GetFromJsonAsync<JsonElement>(pupilPath+"/homework")).GetProperty("total").GetInt32());
         Assert.Empty(await Rows("class-topics"));
         Assert.Empty(await Rows("topic-tasks"));
+        Assert.Equal(HttpStatusCode.NotFound,(await Unlink(material,classDetach)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await AttachLesson(lessonAttachRequest,lessonId,material)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await CreateTopic(topicRequest,first)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await CompleteTopic(newTopic,1)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await AttachTask(attachRequest,newTopic,ownedTask)).StatusCode);

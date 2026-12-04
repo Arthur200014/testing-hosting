@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
+using TestingHosting.Platform.IdentityAccess;
 using Npgsql;
 using TestingHosting.Platform.Persistence;
 
@@ -86,8 +88,12 @@ public sealed class TeacherMaterialService(PlatformDbContext db, TimeProvider cl
         && string.IsNullOrEmpty(uri.UserInfo) && uri.Port == 443
         && !uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
 
-    public async Task<TeacherClassMaterialResult> CreateAsync(
-        Guid workspaceId, TeacherClassMaterialWriteRequest request, CancellationToken ct)
+    public Task<TeacherClassMaterialResult> CreateAsync(Guid workspaceId,TeacherClassMaterialWriteRequest request,CancellationToken ct)=>
+        CreateCoreAsync(workspaceId,request,null,ct);
+    internal Task<TeacherClassMaterialResult> CreateOwnedLinkAsync(ClaimsPrincipal p,TeacherClassMaterialWriteRequest request,CancellationToken ct)=>
+        CreateCoreAsync(TeacherOperationalMutations.Workspace(p),request,p,ct);
+    private async Task<TeacherClassMaterialResult> CreateCoreAsync(
+        Guid workspaceId, TeacherClassMaterialWriteRequest request,ClaimsPrincipal? principal,CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (request.RequestId == Guid.Empty) errors["requestId"] = ["Request ID is required."];
@@ -104,7 +110,7 @@ public sealed class TeacherMaterialService(PlatformDbContext db, TimeProvider cl
             errors["materialId"] = ["Choose an existing material without changing its title/URL."];
         if (errors.Count != 0) return new(TeacherClassMaterialStatus.Invalid, Errors: errors);
 
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;
         await TeacherMaterialManagement.LockAsync(db,workspaceId,ct);
         if(await TeacherMaterialManagement.RevokedAsync(db,workspaceId,request.RequestId,"class",ct)) return new(TeacherClassMaterialStatus.Conflict);
         var previous = await ByRequestAsync(workspaceId, request.RequestId, ct);
@@ -152,6 +158,7 @@ public sealed class TeacherMaterialService(PlatformDbContext db, TimeProvider cl
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
         {
+            if(tx is null)return new(TeacherClassMaterialStatus.Conflict);
             await tx.RollbackAsync(ct);await tx.DisposeAsync();
             db.ChangeTracker.Clear();
             previous = await ByRequestAsync(workspaceId, request.RequestId, ct);
@@ -159,7 +166,9 @@ public sealed class TeacherMaterialService(PlatformDbContext db, TimeProvider cl
                 ? new(TeacherClassMaterialStatus.Duplicate, previous)
                 : new(TeacherClassMaterialStatus.Conflict);
         }
-        await tx.CommitAsync(ct);
+        if(principal is not null&&request.MaterialId is null)
+            await TeacherLibraryOwnership.AddMaterial(principal,db,material.Id,material.CreatedAt,ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return new(TeacherClassMaterialStatus.Created,
             new TeacherClassMaterialView(created.Id, material.Id,
                 created.IndividualClassId, created.GroupClassId, material.Title, material.Url, created.CreatedAt, material.FileAssetId, material.FileAsset?.FileName, material.FileAsset?.SizeBytes, material.FileAsset?.ContentType));
