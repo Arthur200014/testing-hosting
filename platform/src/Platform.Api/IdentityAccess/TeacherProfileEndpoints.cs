@@ -40,7 +40,7 @@ internal static class TeacherProfileEndpoints
                 ? Results.NoContent()
                 : Results.ValidationProblem(new Dictionary<string, string[]>
                     { ["currentPassword"] = ["Текущий пароль неверен или сессия завершилась."] });
-        }).RequireRateLimiting("teacher-password-change").WithMetadata(RestrictedAccessPilot.Covered);
+        }).RequireRateLimiting("teacher-password-change");
 
         profile.MapPatch("", async (UpdateRequest input, ClaimsPrincipal principal, PlatformDbContext db, IAuthorizationService authorization, HttpContext http, CancellationToken ct) =>
         {
