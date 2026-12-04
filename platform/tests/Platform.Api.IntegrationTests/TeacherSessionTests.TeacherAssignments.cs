@@ -88,8 +88,8 @@ public sealed partial class TeacherSessionTests
         // Two independent request IDs racing for one class cannot produce two grants.
         var concurrent=await Task.WhenAll(Grant(Guid.NewGuid(),member,"group",group),
             Grant(Guid.NewGuid(),member,"group",group));
-        Assert.Single(concurrent.Where(x=>x.StatusCode==HttpStatusCode.Created));
-        Assert.Single(concurrent.Where(x=>x.StatusCode==HttpStatusCode.Conflict));
+        Assert.Single(concurrent,x=>x.StatusCode==HttpStatusCode.Created);
+        Assert.Single(concurrent,x=>x.StatusCode==HttpStatusCode.Conflict);
         static ClaimsPrincipal Principal(Guid workspace,Guid membership,Guid actor,string role)=>
             new(new ClaimsIdentity(new[]{new Claim("workspace_id",workspace.ToString()),new Claim("membership_id",membership.ToString()),
                 new Claim("sub",actor.ToString()),new Claim("role","teacher"),new Claim("workspace_role",role)},"synthetic"));
