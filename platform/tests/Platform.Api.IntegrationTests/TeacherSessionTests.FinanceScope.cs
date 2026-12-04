@@ -34,10 +34,14 @@ public sealed partial class TeacherSessionTests
             await db.SaveChangesAsync();
         }
         using var host=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
-            new Dictionary<string,string?>{["TeacherAssignments:ShadowEnabled"]="true"})));
+            new Dictionary<string,string?>{["TeacherAssignments:ShadowEnabled"]="true",
+                ["TeacherAssignments:RestrictedTestWorkspaceId"]=north.WorkspaceId.ToString()})));
         using var client=host.CreateClient();
         const string finance="/api/v1/teacher/finance-shadow/";
         const string access="/api/v1/teacher/workspace-access/";
+        const string real="/api/v1/teacher/tuition-invoices";
+        const string subscriptions="/api/v1/teacher/subscriptions";
+
         async Task<string> SignIn(string slug,string email)
         {
             client.DefaultRequestHeaders.Authorization=null;
@@ -57,6 +61,10 @@ public sealed partial class TeacherSessionTests
             new{requestId=id,membershipId=who,description="Synthetic invoice",amount=1200});
         Task<HttpResponseMessage> Pay(Guid id,Guid operation)=>client.PostAsJsonAsync(finance+"invoices/"+id+"/payments",
             new{requestId=operation,amount=200,receivedOn="2026-01-01",note="Synthetic"});
+        Task<HttpResponseMessage> RealPay(Guid id,Guid operation)=>client.PostAsJsonAsync(real+"/"+id+"/payments",
+            new{requestId=operation,amount=200,receivedOn="2026-01-01",note="Synthetic"});
+        Task<HttpResponseMessage> SaveSubscription()=>client.PostAsJsonAsync(subscriptions+"/"+pupil,
+            new{packageSize=4,lessonPrice=1200m,baseLessonCount=0});
         Use(owner);
         Assert.Equal(HttpStatusCode.Created,(await client.PostAsJsonAsync(access+"class-assignments",
             new{requestId=Guid.NewGuid(),teacherMembershipId=member,classKind="individual",classId=classroom})).StatusCode);
@@ -68,6 +76,9 @@ public sealed partial class TeacherSessionTests
         Use(teacher);
         foreach(var path in new[]{"invoices","subscriptions","class-prices","invoices/"+invoice+"/payments"})
             Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(finance+path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(real)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(subscriptions)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await SaveSubscription()).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Grant(read,member,"finance.read")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Invoice(request,pupil)).StatusCode);
         Use(owner);
@@ -80,13 +91,19 @@ public sealed partial class TeacherSessionTests
         Assert.Single((await list.Content.ReadFromJsonAsync<JsonElement[]>())!);
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(finance+"class-prices")).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(finance+"subscriptions")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(real)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(subscriptions)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await RealPay(invoice,payment)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await SaveSubscription()).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Pay(invoice,payment)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Invoice(request,pupil)).StatusCode);
         Use(owner);
         Assert.Equal(HttpStatusCode.Created,(await Grant(write,member,"finance.write")).StatusCode);
         Use(teacher);
-        Assert.Equal(HttpStatusCode.Created,(await Pay(invoice,payment)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,(await RealPay(invoice,payment)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await Pay(invoice,payment)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,(await SaveSubscription()).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await SaveSubscription()).StatusCode);
         Use(foreignOwner);
         Assert.Equal(HttpStatusCode.NotFound,(await Pay(invoice,Guid.NewGuid())).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(finance+"invoices/"+invoice+"/payments")).StatusCode);
@@ -94,7 +111,10 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(access+"finance-grants/"+write+"/revoke",null)).StatusCode);
         Use(teacher);
         Assert.Equal(HttpStatusCode.Forbidden,(await Pay(invoice,payment)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await RealPay(invoice,payment)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await SaveSubscription()).StatusCode);
         Assert.Single((await client.GetFromJsonAsync<JsonElement[]>(finance+"invoices/"+invoice+"/payments"))!);
+        Assert.Single((await client.GetFromJsonAsync<JsonElement[]>(subscriptions))!);
         Use(owner);
         Assert.Equal(HttpStatusCode.Gone,(await Grant(write,member,"finance.write")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(access+"members/"+member+"/revoke",null)).StatusCode);
@@ -105,6 +125,8 @@ public sealed partial class TeacherSessionTests
         }
         teacher=await SignIn("finance-north","finance-south@example.invalid");Use(teacher);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(finance+"invoices")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(real)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(subscriptions)).StatusCode);
         using var disabled=factory.CreateClient();
         disabled.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         Assert.Equal(HttpStatusCode.NotFound,(await disabled.GetAsync(finance+"invoices")).StatusCode);

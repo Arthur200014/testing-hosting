@@ -1026,7 +1026,8 @@ app.MapGet("/api/v1/teacher/subscriptions", async (
     ClaimsPrincipal principal, TeacherHistoryReader history, CancellationToken cancellationToken) =>
     Results.Ok(await history.ListSubscriptionsAsync(
         Guid.Parse(principal.FindFirstValue("workspace_id")!), cancellationToken)))
-    .RequireAuthorization("teacher");
+    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered)
+    .AddEndpointFilter((ctx,next)=>TestingHosting.Platform.Billing.TeacherFinanceShadowEndpoints.GuardReal(ctx,next));
 
 app.MapPost("/api/v1/teacher/subscriptions/{membershipId:guid}", async (
     Guid membershipId, TeacherSubscriptionWriteRequest request, ClaimsPrincipal principal,
@@ -1045,7 +1046,8 @@ app.MapPost("/api/v1/teacher/subscriptions/{membershipId:guid}", async (
         TeacherSubscriptionWriteStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
         _ => throw new InvalidOperationException("Unknown teacher subscription write result.")
     };
-}).RequireAuthorization("teacher");
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered)
+    .AddEndpointFilter((ctx,next)=>TestingHosting.Platform.Billing.TeacherFinanceShadowEndpoints.GuardReal(ctx,next));
 
 app.MapGet("/api/v1/teacher/library-folders",async(ClaimsPrincipal principal,TeacherLibraryFolderService folders,CancellationToken ct)=>
     Results.Ok(await folders.ListAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),ct))).RequireAuthorization("teacher");
