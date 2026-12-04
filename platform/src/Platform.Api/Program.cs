@@ -467,6 +467,8 @@ app.MapPost("/api/v1/student/groups/invitations/accept", async (
         _ => throw new InvalidOperationException("Unexpected group invitation accept result.")
     };
 }).RequireAuthorization("student");
+// Representative and pupil invitation administration is intentionally owner-only in the restricted pilot.
+// A class educational grant does not authorize creation of new persistent identities.
 var representatives = app.MapGroup("/api/v1/teacher/class-representatives/{kind}/{classId:guid}").RequireAuthorization("teacher");
 representatives.MapGet("", async (string kind, Guid classId, ClaimsPrincipal principal, HttpResponse response,
     ClassRepresentativeService service, CancellationToken ct) =>
@@ -1188,19 +1190,36 @@ app.MapGet("/api/v1/teacher/recordings",async(ClaimsPrincipal principal,HttpResp
 }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 var announcements = app.MapGroup("/api/v1/teacher/class-announcements/{kind}/{classId:guid}").RequireAuthorization("teacher");
 announcements.MapGet("", async (string kind, Guid classId, ClaimsPrincipal principal, HttpResponse response,
-    ClassAnnouncementService service, CancellationToken ct) =>
+    ClassAnnouncementService service, PlatformDbContext db, CancellationToken ct) =>
 {
     response.Headers.CacheControl = "no-store";
+    if(db.IsRestrictedPilot(principal)&&!await ClassResourceAccess.CanAccessAssignedAsync(principal,"teacher",kind,classId,db,ct))
+        return Results.NotFound();
     return await service.TeacherList(Guid.Parse(principal.FindFirstValue("workspace_id")!), kind, classId, ct) is {} rows
         ? Results.Ok(rows) : Results.NotFound();
-});
+}).WithMetadata(RestrictedAccessPilot.Covered);
 announcements.MapPost("", async (string kind, Guid classId, PublishClassAnnouncement request,
-    ClaimsPrincipal principal, ClassAnnouncementService service, CancellationToken ct) =>
-    NativeWrite(await service.Publish(Guid.Parse(principal.FindFirstValue("workspace_id")!), kind, classId, request, ct)));
+    ClaimsPrincipal principal, ClassAnnouncementService service, PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct) =>
+{
+    var workspace=Guid.Parse(principal.FindFirstValue("workspace_id")!);
+    async Task<IResult> Execute()=>NativeWrite(await service.Publish(workspace,kind,classId,request,ct));
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.AssignedClassLocked(principal,db,kind,classId,ct)
+        &&await service.IsScopedRequest(workspace,kind,classId,request.RequestId,ct)
+        ?await Execute():Results.NotFound(),ct);
+}).WithMetadata(RestrictedAccessPilot.Covered);
 announcements.MapPost("/{id:guid}/withdraw", async (string kind, Guid classId, Guid id,
-    ClaimsPrincipal principal, ClassAnnouncementService service, CancellationToken ct) =>
-    await service.Withdraw(Guid.Parse(principal.FindFirstValue("workspace_id")!), kind, classId, id, ct)
-        ? Results.NoContent() : Results.NotFound());
+    ClaimsPrincipal principal, ClassAnnouncementService service, PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct) =>
+{
+    async Task<IResult> Execute()=>await service.Withdraw(Guid.Parse(principal.FindFirstValue("workspace_id")!),kind,classId,id,ct)
+        ?Results.NoContent():Results.NotFound();
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.AssignedClassLocked(principal,db,kind,classId,ct)?await Execute():Results.NotFound(),ct);
+}).WithMetadata(RestrictedAccessPilot.Covered);
 app.MapGet("/api/v1/class-announcements", async (ClaimsPrincipal principal, HttpResponse response,
     ClassAnnouncementService service, CancellationToken ct) =>
 {
