@@ -122,4 +122,51 @@ internal sealed class TeacherEducationalScope
             a.StudentId==s.StudentId && a.ProgramId==s.ProgramId));
     }
 
+    internal IQueryable<TeacherClassTopic> Topics()
+    {
+        var rows=db.TeacherClassTopics.AsNoTracking().Where(t=>workspaces.Any(w=>w.Id==t.WorkspaceId));
+        if(owner)return rows;
+        return rows.Where(t=>individual.Any(c=>c.WorkspaceId==t.WorkspaceId&&c.Id==t.IndividualClassId)
+            ||groups.Any(c=>c.WorkspaceId==t.WorkspaceId&&c.Id==t.GroupClassId));
+    }
+    internal IQueryable<TeacherClassMaterialLink> ClassMaterialLinks()
+    {
+        var rows=db.TeacherClassMaterialLinks.AsNoTracking().Where(t=>workspaces.Any(w=>w.Id==t.WorkspaceId));
+        if(owner)return rows;
+        return rows.Where(t=>individual.Any(c=>c.WorkspaceId==t.WorkspaceId&&c.Id==t.IndividualClassId)
+            ||groups.Any(c=>c.WorkspaceId==t.WorkspaceId&&c.Id==t.GroupClassId));
+    }
+    internal IQueryable<TeacherLessonMaterialLink> LessonMaterialLinks()
+    {
+        var lessons=Lessons();
+        return db.TeacherLessonMaterialLinks.AsNoTracking().Where(t=>lessons.Any(l=>l.WorkspaceId==t.WorkspaceId&&l.Id==t.LessonId));
+    }
+    internal IQueryable<TeacherTopicMaterialLink> TopicMaterialLinks()
+    {
+        var topics=Topics();
+        return db.TeacherTopicMaterialLinks.AsNoTracking().Where(t=>topics.Any(l=>l.WorkspaceId==t.WorkspaceId&&l.Id==t.TopicId));
+    }
+    private sealed record SharedMaterialKey(Guid WorkspaceId,Guid MaterialId);
+    internal IQueryable<TeacherMaterial> Materials()
+    {
+        var rows=db.TeacherMaterials.AsNoTracking().Where(m=>workspaces.Any(w=>w.Id==m.WorkspaceId)
+            &&m.DeletedAt==null&&(m.FileAssetId==null||m.FileAsset!.DeletedAt==null));
+        if(owner)return rows;
+        var classLinks=ClassMaterialLinks();var lessonLinks=LessonMaterialLinks();var topicLinks=TopicMaterialLinks();
+        var shared=db.Database.SqlQueryRaw<SharedMaterialKey>("""
+            SELECT workspace_id AS "WorkspaceId", material_id AS "MaterialId"
+            FROM platform."TeacherMaterialShares" WHERE revoked_at IS NULL
+            """);
+        // No implicit sharing from a common folder or an absent class link.
+        return rows.Where(m=>shared.Any(x=>x.WorkspaceId==m.WorkspaceId&&x.MaterialId==m.Id)
+            ||classLinks.Any(x=>x.WorkspaceId==m.WorkspaceId&&x.MaterialId==m.Id)
+            ||lessonLinks.Any(x=>x.WorkspaceId==m.WorkspaceId&&x.MaterialId==m.Id)
+            ||topicLinks.Any(x=>x.WorkspaceId==m.WorkspaceId&&x.MaterialId==m.Id));
+    }
+    internal IQueryable<LessonRecording> Recordings()
+    {
+        var lessons=Lessons();
+        return db.LessonRecordings.AsNoTracking().Where(r=>lessons.Any(l=>l.WorkspaceId==r.WorkspaceId&&l.Id==r.LessonId));
+    }
+
 }
