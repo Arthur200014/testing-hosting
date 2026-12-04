@@ -14,20 +14,34 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             .Select(x => new NativeTaskView(x.Id, x.ProgramId, x.Title, x.Prompt, x.CreatedAt))
             .ToListAsync(ct);
 
-    public async Task<(int Status, object? Value)> CreateAsync(Guid workspace, CreateNativeTaskRequest request, CancellationToken ct)
+    public Task<(int Status, object? Value)> CreateAsync(Guid workspace, CreateNativeTaskRequest request, CancellationToken ct) =>
+        CreateCoreAsync(workspace,request,null,ct);
+
+    internal Task<(int Status, object? Value)> CreateOwnedAsync(ClaimsPrincipal p,CreateNativeTaskRequest request,CancellationToken ct) =>
+        CreateCoreAsync(TeacherOperationalMutations.Workspace(p),request,p,ct);
+
+    private async Task<(int Status, object? Value)> CreateCoreAsync(Guid workspace, CreateNativeTaskRequest request,
+        ClaimsPrincipal? principal,CancellationToken ct)
     {
         var title = request.Title?.Trim() ?? "";
         var prompt = request.Prompt?.Trim() ?? "";
         if (request.RequestId == Guid.Empty || request.ProgramId == Guid.Empty || title.Length is < 1 or > 200 ||
             prompt.Length is < 1 or > 10000) return (400, "Fill in the program, title (1–200) and task text (1–10000).");
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await LockAsync(workspace, request.RequestId, ct);
         var existing = await db.NativeHomeworkTasks.AsNoTracking().SingleOrDefaultAsync(x =>
             x.WorkspaceId == workspace && x.RequestId == request.RequestId, ct);
         if (existing is not null)
+        {
+            // Shared read/assignment permission never grants template ownership.
+            if(principal is not null&&!await TeacherNativeTaskOwnership.Active(principal,db)
+                .AnyAsync(o=>o.TaskId==existing.Id&&o.ProgramId==existing.ProgramId,ct))return (404,null);
             return existing.ProgramId == request.ProgramId && existing.Title == title && existing.Prompt == prompt
                 ? (200, new NativeTaskView(existing.Id, existing.ProgramId, existing.Title, existing.Prompt, existing.CreatedAt))
                 : (409, "Request ID already used for another task.");
+        }
+        if(principal is not null&&!await new TeacherEducationalScope(principal,db).Pupils()
+            .AnyAsync(p=>p.ProgramId==request.ProgramId,ct))return (404,null);
         if (!await db.Programs.AnyAsync(x => x.WorkspaceId == workspace && x.Id == request.ProgramId && x.IsActive, ct))
             return (404, null);
         var task = new NativeHomeworkTask { Id = Guid.NewGuid(), WorkspaceId = workspace,
@@ -35,7 +49,8 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             CreatedAt = clock.GetUtcNow() };
         db.NativeHomeworkTasks.Add(task);
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if(principal is not null)await TeacherNativeTaskOwnership.AddAsync(principal,db,task,ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return (201, new NativeTaskView(task.Id, task.ProgramId, task.Title, task.Prompt, task.CreatedAt));
     }
 
