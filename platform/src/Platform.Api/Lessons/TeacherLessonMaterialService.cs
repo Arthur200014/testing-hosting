@@ -57,7 +57,7 @@ public sealed class TeacherLessonMaterialService(PlatformDbContext db, TimeProvi
         if (request.MaterialId == Guid.Empty) errors["materialId"] = ["Material ID is required."];
         if (errors.Count > 0) return new(TeacherLessonMaterialStatus.Invalid, Errors: errors);
 
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;
         await TeacherMaterialManagement.LockAsync(db,workspaceId,ct);
         if(await TeacherMaterialManagement.RevokedAsync(db,workspaceId,request.RequestId,"lesson",ct)) return new(TeacherLessonMaterialStatus.Conflict);
         var previous = await ByRequestAsync(workspaceId, request.RequestId, ct);
@@ -95,6 +95,7 @@ public sealed class TeacherLessonMaterialService(PlatformDbContext db, TimeProvi
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException e) when (e.InnerException is PostgresException pg && pg.SqlState == "23505")
         {
+            if(tx is null)return new(TeacherLessonMaterialStatus.Conflict);
             await tx.RollbackAsync(ct);await tx.DisposeAsync();
             db.ChangeTracker.Clear();
             previous = await ByRequestAsync(workspaceId, request.RequestId, ct);
@@ -103,7 +104,7 @@ public sealed class TeacherLessonMaterialService(PlatformDbContext db, TimeProvi
                 ? new(TeacherLessonMaterialStatus.Duplicate, previous)
                 : new(TeacherLessonMaterialStatus.Conflict);
         }
-        await tx.CommitAsync(ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return new(TeacherLessonMaterialStatus.Created,
             (await ByRequestAsync(workspaceId, request.RequestId, ct))!);
     }
