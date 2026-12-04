@@ -1,0 +1,29 @@
+name: SA-00 published formula synthetic smoke
+on:
+  pull_request:
+    paths:
+      - 'platform/scripts/sa00-formula-live.mjs'
+      - '.github/workflows/sa00-formula-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sa00-formula-live
+  cancel-in-progress: false
+jobs:
+  formula-live:
+    # Only the owner's explicitly named internal smoke branch, or manual dispatch.
+    if: github.repository == 'Arthur200014/testing-hosting' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/sa00-formula-live'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: One fresh synthetic workspace only (no real users or legacy writes)
+        env:
+          TAS_LIVE_SYNTHETIC: '1'
+        run: node platform/scripts/sa00-formula-live.mjs
