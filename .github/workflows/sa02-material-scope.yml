@@ -1,0 +1,26 @@
+name: SA-02 material scope
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherScopedMaterialReads.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherMaterialShares.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/20261204170000_TeacherMaterialShares.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.MaterialScope.cs'
+      - '.github/workflows/sa02-material-scope.yml'
+permissions:
+  contents: read
+jobs:
+  material-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Real isolated file, library and recording reads
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~RestrictedMaterialReadsProtectDirectFilesRecordingsAndExplicitShares'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v

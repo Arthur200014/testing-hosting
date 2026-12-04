@@ -21,12 +21,14 @@ internal static class RestrictedAccessPilot
             if(endpoint is not null &&
                 (http.Request.Path.StartsWithSegments("/api/v1/teacher") ||
                     endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(a=>a.Policy=="teacher")) &&
-                endpoint.Metadata.GetMetadata<CoverageMarker>() is null &&
                 http.RequestServices.GetRequiredService<PlatformDbContext>().IsRestrictedPilot(http.User))
             {
                 http.Response.Headers.CacheControl="no-store";
-                http.Response.StatusCode=StatusCodes.Status403Forbidden;
-                return;
+                if(endpoint.Metadata.GetMetadata<CoverageMarker>() is null)
+                {
+                    http.Response.StatusCode=StatusCodes.Status403Forbidden;
+                    return;
+                }
             }
             await next(http);
         });

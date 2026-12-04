@@ -29,6 +29,7 @@ internal static class WorkspaceAccessEndpoints
         {
             TeacherClassAssignments.Map(access);
             TeacherFinanceGrants.Map(access);
+            TeacherMaterialShares.Map(access);
             TestingHosting.Platform.Billing.TeacherFinanceShadowEndpoints.Map(app);
             TeacherEducationalShadowEndpoints.Map(app);
         }
