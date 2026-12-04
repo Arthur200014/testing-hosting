@@ -30,6 +30,17 @@ internal static class TeacherScopedMaterialReads
             .Select(t=>new TeacherClassTopicView(t.Id,t.IndividualClassId,t.GroupClassId,t.Title,t.Plan,
                 t.SortOrder,t.CreatedAt,t.CompletedAt,t.CompletionRevision)).ToListAsync(ct);
 
+    internal static Task<List<TeacherLessonTopicSet>> LessonTopics(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        var scope=new TeacherEducationalScope(p,db);
+        var topics=scope.Topics();
+        return scope.Lessons().Where(l=>!db.TeacherLessonTopicLinks.Any(link=>link.WorkspaceId==l.WorkspaceId&&
+            link.LessonId==l.Id&&!topics.Any(t=>t.Id==link.TopicId&&t.WorkspaceId==link.WorkspaceId&&
+                t.IndividualClassId==l.IndividualClassId&&t.GroupClassId==l.GroupClassId)))
+            .OrderBy(l=>l.Id).Select(l=>new TeacherLessonTopicSet(l.Id,l.TopicRevision,
+                db.TeacherLessonTopicLinks.Where(link=>link.WorkspaceId==l.WorkspaceId&&link.LessonId==l.Id)
+                    .OrderBy(link=>link.TopicId).Select(link=>link.TopicId).ToArray())).ToListAsync(ct);
+    }
     internal static Task<List<TeacherClassMaterialView>> ClassLinks(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {
         var scope=new TeacherEducationalScope(p,db);
