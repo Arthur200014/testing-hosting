@@ -70,6 +70,60 @@ internal static class TeacherOperationalReads
             .OrderByDescending(a=>a.CompletedAt).ThenBy(a=>a.Id)
             .Select(a=>new TeacherHomeworkSubmissionView(a.Id,a.AssignmentId,a.MembershipId,a.StudentId,a.ProgramId,
                 a.ScorePercent,a.DurationSeconds,a.CompletedAt,a.IsLate)).ToListAsync(ct);
+    internal static async Task<StudentHomeworkPage?> PupilHomework(ClaimsPrincipal p,PlatformDbContext db,
+        Guid member,int page,bool results,DateOnly? month,Guid? classId,string? classKind,CancellationToken ct)
+    {
+        var scope=new TeacherEducationalScope(p,db);
+        if(!await scope.Pupils().AnyAsync(m=>m.Id==member,ct))return null;
+        if(classId is Guid cls)
+        {
+            var (individual,groups)=ClassResourceAccess.AssignedVisible(p,"teacher",db);
+            var allowed=classKind=="individual"
+                ? await individual.AnyAsync(c=>c.Id==cls&&c.StudentMembershipId==member,ct)
+                : await groups.AnyAsync(g=>g.Id==cls&&g.Members.Any(e=>e.MembershipId==member&&e.IsApproved),ct);
+            if(!allowed)return null;
+        }
+        var from=month.HasValue?PupilHistoryReader.MoscowStart(month.Value):(DateTimeOffset?)null;
+        var until=month.HasValue?PupilHistoryReader.MoscowStart(month.Value.AddMonths(1)):(DateTimeOffset?)null;
+        var query=scope.NativeHomework().Where(a=>a.MembershipId==member&&(!results||a.GradedAt!=null)&&
+            (!from.HasValue||a.AssignedAt>=from&&a.AssignedAt<until)&&
+            (!classId.HasValue||(classKind=="group"?a.GroupClassId==classId:a.IndividualClassId==classId)));
+        const int size=20;
+        var total=await query.CountAsync(ct);
+        page=Math.Clamp(page,0,Math.Max(0,(total-1)/size));
+        var rows=await query.OrderByDescending(a=>a.AssignedAt).ThenByDescending(a=>a.Id).Skip(page*size).Take(size)
+            .Select(a=>new NativeAssignmentView(a.Id,a.TaskId,a.MembershipId,a.ProgramId,
+                db.NativeHomeworkTasks.Where(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.ProgramId==a.ProgramId).Select(t=>t.Title).First(),
+                db.NativeHomeworkTasks.Where(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.ProgramId==a.ProgramId).Select(t=>t.Prompt).First(),
+                a.AssignedAt,a.DeadlineAt,a.Answer,a.SubmittedAt,a.ScorePercent,a.TeacherFeedback,a.GradedAt,
+                a.GroupClassId,a.IndividualClassId,a.LessonId,a.GroupClassId!=null?a.RequestId:null)).ToListAsync(ct);
+        return new(rows,total,page,size);
+    }
+
+    internal static async Task<PupilHistoryPage?> PupilImportedHistory(ClaimsPrincipal p,PlatformDbContext db,
+        Guid member,int page,bool results,DateOnly? month,CancellationToken ct)
+    {
+        var scope=new TeacherEducationalScope(p,db);
+        if(!await scope.Pupils().AnyAsync(m=>m.Id==member,ct))return null;
+        var from=month.HasValue?PupilHistoryReader.MoscowStart(month.Value):(DateTimeOffset?)null;
+        var until=month.HasValue?PupilHistoryReader.MoscowStart(month.Value.AddMonths(1)):(DateTimeOffset?)null;
+        var submissions=scope.ImportedSubmissions();
+        var query=scope.ImportedHomework().Where(a=>a.MembershipId==member&&
+            (!from.HasValue||a.AssignedAt>=from&&a.AssignedAt<until)&&
+            (!results||a.ScorePercent!=null||submissions.Any(s=>s.AssignmentId==a.Id)));
+        const int size=20;
+        var total=await query.CountAsync(ct);
+        page=Math.Clamp(page,0,Math.Max(0,(total-1)/size));
+        var rows=await query.OrderByDescending(a=>a.AssignedAt).ThenBy(a=>a.Id).Skip(page*size).Take(size).ToListAsync(ct);
+        var ids=rows.Select(a=>a.Id).ToArray();
+        var attempts=await submissions.Where(s=>ids.Contains(s.AssignmentId)).OrderByDescending(s=>s.CompletedAt).ThenBy(s=>s.Id)
+            .Select(s=>new{s.Id,s.AssignmentId,s.ScorePercent,s.CompletedAt,s.DurationSeconds,s.IsLate}).ToListAsync(ct);
+        return new(rows.Select(a=>new PupilHistoryRow(a.Id,a.MembershipId,a.ProgramId,"imported",a.Name,
+            DateOnly.FromDateTime(a.AssignedAt.ToOffset(TimeSpan.FromHours(3)).DateTime),a.ScorePercent,
+            new{a.HomeworkId,a.TaskNumber,a.Url,a.AssignedAt,a.DeadlineAt,a.SubmittedAt,a.Status,a.LegacyLessonId},
+            attempts.Where(s=>s.AssignmentId==a.Id).Cast<object>().ToArray())).ToArray(),total,page,size);
+    }
+
     internal static Task<List<NativeTaskView>> Tasks(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
         new TeacherEducationalScope(p,db).NativeTasks().OrderByDescending(t=>t.CreatedAt).ThenBy(t=>t.Id)
             .Select(t=>new NativeTaskView(t.Id,t.ProgramId,t.Title,t.Prompt,t.CreatedAt)).ToListAsync(ct);
