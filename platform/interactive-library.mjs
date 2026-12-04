@@ -9,6 +9,17 @@ export function classChoices(data){
  return [...(data.classes||[]).map(c=>({...c,kind:'individual',members:[{membershipId:c.studentMembershipId,studentName:c.studentName,isApproved:true}]})),...(data.groups||[]).map(c=>({...c,kind:'group'}))]
  .filter(c=>validClass(c)&&!c.isArchived&&c.members?.some(m=>m.isApproved&&uuid.test(m.membershipId)));
 }
+// A lesson shortcut uses only approved participants of this saved lesson.
+export function lessonInteractiveClass(data,item,lesson){
+ if(!item?.persistent||item.isArchived||!lesson||!validClass(item))return null;
+ const belongs=item.kind==='group'?lesson.groupClassId===item.id&&!lesson.individualClassId:lesson.individualClassId===item.id&&!lesson.groupClassId;
+ if(!belongs)return null;
+ const klass=classChoices(data).find(c=>c.id===item.id&&c.kind===item.kind);
+ if(!klass)return null;
+ const attendees=new Set((lesson.participants||[]).map(x=>x.membershipId));
+ const members=klass.members.filter(m=>m.isApproved&&attendees.has(m.membershipId));
+ return members.length?{...klass,members}:null;
+}
 export function createAssignment({material,klass,mode,participantIds,requestId}){
  if(!material||!klass||!validClass(klass)||!Object.hasOwn(modes,mode)||!uuid.test(requestId))throw new Error('Проверьте параметры занятия.');
  const allowed=new Set(klass.members?.filter(m=>m.isApproved).map(m=>m.membershipId));
@@ -17,7 +28,7 @@ export function createAssignment({material,klass,mode,participantIds,requestId})
  return {requestId,materialId:material.id,materialVersion:material.version,mode,classKind:klass.kind,classId:klass.id,participantIds:[...participantIds].sort()};
 }
 export const interactiveLibraryEnabled=(origin,doc=globalThis.document)=>origin===globalThis.location?.origin&&Boolean(doc?.querySelector('meta[name="tas-interactives"][content="1"]'));
-export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=async()=>{},enabled=interactiveLibraryEnabled(origin),doc=globalThis.document}){
+export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=async()=>{},enabled=interactiveLibraryEnabled(origin),doc=globalThis.document,lessonContext=false}){
  let generation=0,request=0,root=null,catalog=null,rows=[],selection='',materialId='',mode='shared',members=[],pending=null,loading=false,saving=false,notice='',failure=false,dialog=null,frame=null,client=null,launch=0,pdfUrl=null;
  const classes=()=>getClasses().filter(validClass);
  const chosen=()=>classes().find(c=>key(c)===selection);
@@ -38,33 +49,33 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
   const l=node('label',label),s=node('select');s.dataset.intFocus=focus;
   for(const [v,t] of options){const o=node('option',t);o.value=v;s.append(o);}s.value=value;s.disabled=saving;s.onchange=()=>onchange(s.value);l.append(s);return l;
  }
- function resetClass(value){selection=value;members=(chosen()?.members||[]).filter(m=>m.isApproved).map(m=>m.membershipId);rows=[];pending=null;}
+ function resetClass(value){selection=value;members=(chosen()?.members||[]).filter(m=>m.isApproved).map(m=>m.membershipId);if(lessonContext&&members.length>2)members=[];rows=[];pending=null;}
  function paint(){
   if(!root?.isConnected)return;
   const focus=root.contains(doc.activeElement)?doc.activeElement.dataset.intFocus:null;
   const wrap=node('div',null,'stack'),head=node('div',null,'section-head');
-  head.append(node('h2',role==='teacher'?'Интерактивные уроки':'Назначенные интерактивы'),button('Обновить',()=>load(true),saving||loading));wrap.append(head);
+  head.append(node('h2',lessonContext?'Кухня формул · №17':role==='teacher'?'Интерактивные уроки':'Назначенные интерактивы'),button('Обновить',()=>load(true),saving||loading));wrap.append(head);
   const status=node('p',notice);status.dataset.interactiveStatus='';status.setAttribute('role',failure?'alert':'status');wrap.append(status);
   if(!catalog){if(loading)wrap.append(node('p','Загрузка каталога…','muted'));root.replaceChildren(wrap);return;}
-  wrap.append(select('Класс',[['','Выберите класс'],...classes().map(c=>[key(c),c.title])],selection,v=>{resetClass(v);void load();},'class'));
+  if(lessonContext)wrap.append(node('p','Участники текущего занятия. Запуски сохраняются в классе.','muted small'));else wrap.append(select('Класс',[['','Выберите класс'],...classes().map(c=>[key(c),c.title])],selection,v=>{resetClass(v);void load();},'class'));
   const klass=chosen();
   if(role==='teacher'){
    const form=node('form',null,'stack');
-   form.append(select('Учебный материал',[['','Выберите интерактив'],...catalog.map(m=>[m.id,m.title])],materialId,v=>{materialId=v;pending=null;paint();},'material'),
-    select('Режим',Object.entries(modes),mode,v=>{mode=v;pending=null;},'mode'));
+   if(!lessonContext)form.append(select('Учебный материал',[['','Выберите интерактив'],...catalog.map(m=>[m.id,m.title])],materialId,v=>{materialId=v;pending=null;paint();},'material'));
+   form.append(select('Режим',Object.entries(modes),mode,v=>{mode=v;pending=null;},'mode'));
    const fields=node('fieldset',null,'stack');fields.disabled=saving;fields.append(node('legend','Участники'));
    for(const m of klass?.members?.filter(m=>m.isApproved)||[]){
     const label=node('label',null,'row'),box=node('input');box.type='checkbox';box.checked=members.includes(m.membershipId);box.onchange=()=>{members=box.checked?[...new Set([...members,m.membershipId])]:members.filter(x=>x!==m.membershipId);pending=null;save.disabled=!klass||!materialId||!members.length||saving||loading;};label.append(box,doc.createTextNode(m.studentName||'Ученик'));fields.append(label);
    }
-   const save=button(saving?'Сохранение…':'Создать назначение',null,saving||loading||!klass||!materialId||!members.length,'primary');save.type='submit';save.dataset.intFocus='save';
+   const save=button(saving?'Сохранение…':lessonContext?'Создать и открыть':'Создать назначение',null,saving||loading||!klass||!materialId||!members.length,'primary');save.type='submit';save.dataset.intFocus='save';
    form.append(fields,node('p','Назначения хранятся отдельно от ДЗ. Запуск доступен после проверки учебного материала.','muted small'),save);
    form.onsubmit=e=>{e.preventDefault();e.stopPropagation();void submit();};wrap.append(form);
   }
-  wrap.append(node('h3',role==='teacher'?'Сохранённые запуски':'Ваши занятия'));
+  wrap.append(node('h3',lessonContext?'Сохранённые запуски класса':role==='teacher'?'Сохранённые запуски':'Ваши занятия'));
   if(!klass)wrap.append(node('p','Выберите класс.','muted'));
   else if(loading)wrap.append(node('p','Загрузка занятий…','muted'));
-  else if(!rows.length)wrap.append(node('p','Назначений пока нет.','muted'));
-  else for(const row of rows){
+  else if(!rows.some(r=>!lessonContext||r.materialId===formulaId))wrap.append(node('p','Назначений пока нет.','muted'));
+  else for(const row of rows.filter(r=>!lessonContext||r.materialId===formulaId)){
    const m=material(row.materialId,row.materialVersion),card=node('article',null,'card stack');card.append(node('strong',m?.title||row.materialId),node('small',modes[row.mode]||row.mode));
    if(m?.launchReady){
     const openButton=button('Открыть урок',()=>open(row.id,openButton));card.append(openButton);
@@ -124,7 +135,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
     header.append(select('Просмотр',choices,inspection?.membershipId||'',v=>void open(id,trigger,v||null),'inspection'));
    }
    header.append(back);d.append(header);doc.body.append(d);
-   d.addEventListener('close',()=>{if(dialog===d)closeLesson();if(trigger?.isConnected)trigger.focus();},{once:true});d.showModal();back.focus();
+   d.addEventListener('close',()=>{if(dialog===d)closeLesson();if(trigger?.isConnected)trigger.focus();else if(lessonContext)root?.querySelector('[data-int-focus="save"]')?.focus();},{once:true});d.showModal();back.focus();
    const c=createInteractiveSessionClient({origin,sessionId:id,getAccessToken:async()=>{await fresh();return getToken();},onStatus:s=>{if(dialog!==d)return;state.textContent=({ready:inspection?'Только просмотр':'Сохранено',syncing:'Восстановление урока…',pending:'Сохранение…',offline:'Нет связи · ожидаем подтверждение',blocked:'Доступ закрыт',conflict:'Изменение не сохранено',closed:'Урок закрыт'})[s.state]||'Подключение…';frame?.status(s);}});client=c;
    const joined=await c.connect();if(g!==generation||seq!==launch||dialog!==d){c.leave();return;}
    if(joined.id!==session.id||joined.materialId!==session.materialId||joined.materialVersion!==session.materialVersion||joined.mode!==session.mode)throw new Error('Параметры урока изменились.');
@@ -140,7 +151,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
  async function load(reload=false){
   if(!enabled||saving)return;const g=generation,seq=++request;loading=true;notice='';failure=false;paint();
   try{
-   if(!catalog||reload){const result=await api('catalog');if(g!==generation||seq!==request)return;catalog=result;}
+   if(!catalog||reload){const result=await api('catalog');if(g!==generation||seq!==request)return;catalog=result;if(lessonContext){catalog=catalog.filter(m=>m.id===formulaId&&m.launchReady);materialId=catalog[0]?.id||'';}}
    const c=chosen();const result=c?await api('sessions?classKind='+encodeURIComponent(c.kind)+'&classId='+encodeURIComponent(c.id)):[];
    if(g!==generation||seq!==request)return;rows=result;
   }catch(e){if(g===generation&&seq===request){rows=[];notice=e.message;failure=true;}}
@@ -152,6 +163,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
    pending??=createAssignment({material:catalog?.find(m=>m.id===materialId),klass:chosen(),mode,participantIds:members,requestId:crypto.randomUUID()});
    saving=true;notice='Сохранение назначения…';failure=false;paint();const saved=await api('sessions',pending);if(g!==generation)return;
    pending=null;rows=[saved,...rows.filter(x=>x.id!==saved.id)];notice='Назначение сохранено.';
+   if(lessonContext)void open(saved.id,root?.querySelector('[data-int-focus="save"]'));
   }catch(e){if(g===generation){notice=e.message;failure=true;}}
   finally{if(g===generation){saving=false;paint();}}
  }
