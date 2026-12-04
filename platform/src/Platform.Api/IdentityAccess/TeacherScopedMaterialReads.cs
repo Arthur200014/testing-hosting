@@ -10,11 +10,21 @@ namespace TestingHosting.Platform.IdentityAccess;
 // Material sharing allows reading the asset, never reveals unrelated links.
 internal static class TeacherScopedMaterialReads
 {
-    internal static Task<List<TeacherMaterialView>> Library(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
-        new TeacherEducationalScope(p,db).Materials().OrderByDescending(m=>m.CreatedAt).ThenBy(m=>m.Id)
+    internal static Task<List<TeacherMaterialView>> Library(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        var folders=TeacherLibraryOwnership.Folders(p,db);
+        return new TeacherEducationalScope(p,db).Materials().OrderByDescending(m=>m.CreatedAt).ThenBy(m=>m.Id)
             .Select(m=>new TeacherMaterialView(m.Id,m.Title,m.Url,m.CreatedAt,m.FileAssetId,
                 m.FileAsset==null?null:m.FileAsset.FileName,m.FileAsset==null?null:(long?)m.FileAsset.SizeBytes,
-                m.FileAsset==null?null:m.FileAsset.ContentType,m.Revision,null)).ToListAsync(ct);
+                m.FileAsset==null?null:m.FileAsset.ContentType,m.Revision,
+                folders.Any(f=>f.WorkspaceId==m.WorkspaceId&&f.ResourceId==m.FolderId)?m.FolderId:null)).ToListAsync(ct);
+    }
+    internal static Task<List<TeacherLibraryFolder>> Folders(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        var folders=TeacherLibraryOwnership.Folders(p,db);
+        return db.TeacherLibraryFolders.AsNoTracking().Where(f=>folders.Any(o=>o.WorkspaceId==f.WorkspaceId&&o.ResourceId==f.Id))
+            .OrderBy(f=>f.Title).ThenBy(f=>f.Id).ToListAsync(ct);
+    }
     internal static Task<List<TeacherClassTopicView>> Topics(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
         new TeacherEducationalScope(p,db).Topics().OrderBy(t=>t.SortOrder).ThenBy(t=>t.CreatedAt).ThenBy(t=>t.Id)
             .Select(t=>new TeacherClassTopicView(t.Id,t.IndividualClassId,t.GroupClassId,t.Title,t.Plan,
