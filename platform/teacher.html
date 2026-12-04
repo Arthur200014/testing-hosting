@@ -615,6 +615,7 @@
       async function refresh(force = false) {
         if (!state.token) return;
         const view = state.view, loadId = ++state.viewLoadId;
+        $('refresh').disabled = true;
         if (state.restrictedPilot) {
           try {
             const access = await api('teacher/me');
