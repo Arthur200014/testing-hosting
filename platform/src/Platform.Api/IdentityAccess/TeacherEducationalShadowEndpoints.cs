@@ -1,6 +1,9 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.Lessons;
+using TestingHosting.Platform.Students;
 
 namespace TestingHosting.Platform.IdentityAccess;
 
@@ -30,13 +33,13 @@ internal static class TeacherEducationalShadowEndpoints
         routes.MapGet("/lessons/{id:guid}",Lesson);
     }
 
-    private static IQueryable<PupilRow> PupilRows(ClaimsPrincipal p,PlatformDbContext db) =>
-        new TeacherEducationalScope(p,db).Pupils().Select(x=>new PupilRow(x.Id,x.Student.DisplayName,x.Program.Code));
-    private static IQueryable<RuleRow> RuleRows(ClaimsPrincipal p,PlatformDbContext db) =>
-        new TeacherEducationalScope(p,db).Rules().Select(x=>new RuleRow(x.Id,x.IndividualClassId,x.GroupClassId,
+    private static IQueryable<PupilRow> PupilRows(IQueryable<WorkspaceStudentMembership> query) =>
+        query.Select(x=>new PupilRow(x.Id,x.Student.DisplayName,x.Program.Code));
+    private static IQueryable<RuleRow> RuleRows(IQueryable<TeacherScheduleRule> query) =>
+        query.Select(x=>new RuleRow(x.Id,x.IndividualClassId,x.GroupClassId,
             x.DaysMask,x.StartMinute,x.DurationMinutes,x.TimeZoneId,x.IsActive));
-    private static IQueryable<LessonRow> LessonRows(ClaimsPrincipal p,PlatformDbContext db) =>
-        new TeacherEducationalScope(p,db).Lessons().Select(x=>new LessonRow(x.Id,x.IndividualClassId,x.GroupClassId,
+    private static IQueryable<LessonRow> LessonRows(IQueryable<Lesson> query) =>
+        query.Select(x=>new LessonRow(x.Id,x.IndividualClassId,x.GroupClassId,
             x.LessonAt,x.Participants.Count));
 
     // Bounded deterministic pages; direct detail uses exactly the same scope.
@@ -44,25 +47,25 @@ internal static class TeacherEducationalShadowEndpoints
     private static async Task<IResult> Pupils(ClaimsPrincipal p,PlatformDbContext db,int? page,CancellationToken ct)
     {
         if(page is <0 or >10000)return Results.BadRequest();
-        return Results.Ok(await PupilRows(p,db).OrderBy(x=>x.Name).ThenBy(x=>x.Id)
-            .Skip((page??0)*PageSize).Take(PageSize).ToArrayAsync(ct));
+        return Results.Ok(await PupilRows(new TeacherEducationalScope(p,db).Pupils().OrderBy(x=>x.Student.DisplayName).ThenBy(x=>x.Id)
+            .Skip((page??0)*PageSize).Take(PageSize)).ToArrayAsync(ct));
     }
     private static async Task<IResult> Rules(ClaimsPrincipal p,PlatformDbContext db,int? page,CancellationToken ct)
     {
         if(page is <0 or >10000)return Results.BadRequest();
-        return Results.Ok(await RuleRows(p,db).OrderBy(x=>x.Id)
-            .Skip((page??0)*PageSize).Take(PageSize).ToArrayAsync(ct));
+        return Results.Ok(await RuleRows(new TeacherEducationalScope(p,db).Rules().OrderBy(x=>x.Id)
+            .Skip((page??0)*PageSize).Take(PageSize)).ToArrayAsync(ct));
     }
     private static async Task<IResult> Lessons(ClaimsPrincipal p,PlatformDbContext db,int? page,CancellationToken ct)
     {
         if(page is <0 or >10000)return Results.BadRequest();
-        return Results.Ok(await LessonRows(p,db).OrderByDescending(x=>x.LessonAt).ThenBy(x=>x.Id)
-            .Skip((page??0)*PageSize).Take(PageSize).ToArrayAsync(ct));
+        return Results.Ok(await LessonRows(new TeacherEducationalScope(p,db).Lessons().OrderByDescending(x=>x.LessonAt).ThenBy(x=>x.Id)
+            .Skip((page??0)*PageSize).Take(PageSize)).ToArrayAsync(ct));
     }
     private static async Task<IResult> Pupil(Guid id,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct) =>
-        await PupilRows(p,db).SingleOrDefaultAsync(x=>x.Id==id,ct) is {} row ? Results.Ok(row):Results.NotFound();
+        await PupilRows(new TeacherEducationalScope(p,db).Pupils().Where(x=>x.Id==id)).SingleOrDefaultAsync(ct) is {} row ? Results.Ok(row):Results.NotFound();
     private static async Task<IResult> Rule(Guid id,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct) =>
-        await RuleRows(p,db).SingleOrDefaultAsync(x=>x.Id==id,ct) is {} row ? Results.Ok(row):Results.NotFound();
+        await RuleRows(new TeacherEducationalScope(p,db).Rules().Where(x=>x.Id==id)).SingleOrDefaultAsync(ct) is {} row ? Results.Ok(row):Results.NotFound();
     private static async Task<IResult> Lesson(Guid id,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct) =>
-        await LessonRows(p,db).SingleOrDefaultAsync(x=>x.Id==id,ct) is {} row ? Results.Ok(row):Results.NotFound();
+        await LessonRows(new TeacherEducationalScope(p,db).Lessons().Where(x=>x.Id==id)).SingleOrDefaultAsync(ct) is {} row ? Results.Ok(row):Results.NotFound();
 }
