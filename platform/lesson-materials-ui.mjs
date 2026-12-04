@@ -2,7 +2,7 @@ import { materialAction } from './material-file.mjs';
 export function lessonMaterialEntries(data, lessonId) {
   const links = (data.lessonMaterialLinks || []).filter(x => x.lessonId === lessonId);
   const used = new Set(links.map(x => x.materialId));
-  const available = (data.materials || []).filter(x => !used.has(x.id));
+  const available = (data.materials || []).filter(x => x.canReuse!==false && !used.has(x.id));
   return { links, available };
 }
 
