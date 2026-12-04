@@ -128,7 +128,8 @@ internal static class IndependentBoardSharing
             """);
         var scoped=IndependentBoardScopedSharing.Active(db,workspace).Where(x=>x.MembershipId==membership&&
             db.WorkspaceStudentMemberships.Any(m=>m.WorkspaceId==workspace&&m.Id==membership&&m.StudentId==student))
-            .Select(x=>new SharedBoard(x.BoardId,x.Title,x.GrantId,x.Role));
-        return ownerGrants.Concat(scoped);
+            ;
+        return legacy.Where(g=>ownerGrants.Any(o=>o.BoardId==g.BoardId&&o.GrantId==g.GrantId&&o.Role==g.Role)
+            ||scoped.Any(s=>s.BoardId==g.BoardId&&s.GrantId==g.GrantId&&s.Role==g.Role));
     }
 }
