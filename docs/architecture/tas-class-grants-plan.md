@@ -55,3 +55,11 @@
 ## Критерий для дальнейшего решения
 
 Не вводить ограниченный доступ только в ClassResourceAccess: через другие ресурсы это даст неполную защиту. Сначала существующая совместимая foundation (#168), затем grants в shadow, затем end-to-end rollout. При недоступности инфраструктурных сведений готовить только изолированные ветки. SEC-02 persistent student session — отдельный срез (#172), не заменяет grants.
+
+## Первый implementation slice
+
+[PR #175](https://github.com/Arthur200014/testing-hosting/pull/175) draft: one assignment history relation with exactly-one class FK, composite tenant keys, active unique indexes, immutable create request ID and revoked metadata; fixed teacher educational grant, no finance privilege. Owner-only API mapped only in isolated IntegrationTests/Staging with explicit flag; list shadow method not wired to live consumers. Team revoke transaction shares existing lock and revokes grants; prior schema without table remains compatible. [Production gate/runbook](../deployment/sa02-class-assignments-rollout.md). Initial target tests PASS on 7163667, later added DB FK/race/pre-migration tests, exact latest CI must pass before acceptance. No restricted mode, no automatic change to existing accounts.
+
+## Актуальное состояние реализации
+
+[Изолированный restricted pilot и точные CI](sa02-restricted-pilot-evidence-2026-12-04.md) заменяют первоначальный статус выше. Drafts до #184, #182 tests-only merged. Фактический restricted enforcement только в IntegrationTests и только для одного точного синтетического workspace; не production mode. Закрытые неохваченные routes не считаются реализованными. Финансы explicit workspace-wide, shared read не даёт edit. Перечень оставшихся потребителей и production gate — в evidence.
