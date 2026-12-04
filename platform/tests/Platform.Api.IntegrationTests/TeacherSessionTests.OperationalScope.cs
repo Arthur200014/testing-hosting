@@ -169,6 +169,31 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK,(await Assign(assign,task,first,lessonId,pupil)).StatusCode);
         Assert.Single(await Rows("homework/native/assignments"));
         Assert.Single(await Rows("classes/"+first+"/homework"));
+        object Combined(Guid id,Guid cls,Guid taskId,Guid[] members)=>new{
+            lesson=new{requestId=id,individualClassId=cls,lessonAt=start.AddDays(10),
+                participants=members.Select(m=>new{membershipId=m,durationMinutes=60,attendanceStatus="Unknown"})},
+            nativeTaskId=taskId,deadlineHours=24};
+        Task<HttpResponseMessage> Combine(object body)=>client.PostAsJsonAsync(api+"lessons-with-homework",body);
+        var combinedId=Guid.NewGuid();
+        var combined=Combined(combinedId,first,task,new[]{pupil});
+        Assert.Equal(HttpStatusCode.NotFound,(await Combine(Combined(Guid.NewGuid(),other,task,new[]{pupil}))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Combine(Combined(Guid.NewGuid(),first,privateTask,new[]{pupil}))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Combine(Combined(Guid.NewGuid(),first,task,new[]{pupil,otherPupil}))).StatusCode);
+        Assert.Equal(2,(await Rows("lessons")).Length);
+        Assert.Single(await Rows("homework/native/assignments"));
+        Assert.Equal(HttpStatusCode.NotFound,(await Combine(new{lesson=Lesson(Guid.NewGuid(),first),catalogItemId=Guid.NewGuid(),deadlineHours=24})).StatusCode);
+        var combinedResult=await Combine(combined);
+        Assert.Equal(HttpStatusCode.Created,combinedResult.StatusCode);
+        var combinedReceipt=await combinedResult.Content.ReadFromJsonAsync<JsonElement>();
+        var combinedLesson=combinedReceipt.GetProperty("lesson").GetProperty("lessonId").GetGuid();
+        var combinedAssignment=Assert.Single(combinedReceipt.GetProperty("nativeAssignmentIds").EnumerateArray()).GetGuid();
+        var combinedRetry=await Combine(combined);
+        Assert.Equal(HttpStatusCode.OK,combinedRetry.StatusCode);
+        var retryReceipt=await combinedRetry.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(combinedLesson,retryReceipt.GetProperty("lesson").GetProperty("lessonId").GetGuid());
+        Assert.Equal(combinedAssignment,Assert.Single(retryReceipt.GetProperty("nativeAssignmentIds").EnumerateArray()).GetGuid());
+        Assert.Equal(combinedAssignment,Assert.Single(await Rows("lessons/"+combinedLesson+"/homework")).GetProperty("id").GetGuid());
+        Assert.Equal(3,(await Rows("lessons")).Length);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"classes/"+other+"/homework")).StatusCode);
         Use(owner);
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+grant+"/revoke",null)).StatusCode);
@@ -178,15 +203,16 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(ruleRequest,first))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PatchAsJsonAsync(api+"schedule-rules/"+ruleId,RuleEdit(3))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules/"+ruleId+"/disable",new{expectedRevision=3})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Combine(combined)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Plan(ownPlan)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules/period-preview",ownPeriod)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Save(ownRequest,first)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Assign(assign,task,first,lessonId,pupil)).StatusCode);
-        Use(owner);Assert.Equal(4,(await Rows("lessons")).Length);
+        Use(owner);Assert.Equal(5,(await Rows("lessons")).Length);
         var allRules=await Rows("schedule-rules");Assert.Equal(2,allRules.Length);
         Assert.True(allRules.Single(x=>x.GetProperty("id").GetGuid()==privateRuleId).GetProperty("isActive").GetBoolean());
         Assert.False(allRules.Single(x=>x.GetProperty("id").GetGuid()==ruleId).GetProperty("isActive").GetBoolean());
-        Assert.Single(await Rows("homework/native/assignments"));
+        Assert.Equal(2,(await Rows("homework/native/assignments")).Length);
         // Deterministic stale-snapshot exercise in the disposable integration DB.
         // Hold the exact revoke fence and change the grant in a separate transaction;
         // prove the restricted HTTP write is blocked before committing the revoke.

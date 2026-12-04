@@ -1048,10 +1048,12 @@ app.MapPost("/api/v1/teacher/lessons", async (
 
 app.MapPost("/api/v1/teacher/lessons-with-homework", async (
     TeacherLessonHomeworkRequest request, ClaimsPrincipal principal,
-    TeacherLessonHomeworkService lessons, CancellationToken cancellationToken) =>
+    TeacherLessonHomeworkService lessons, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken cancellationToken) =>
 {
-    var result = await lessons.SaveAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), request, cancellationToken);
+    async Task<IResult> Execute(bool restricted)
+    {
+    var result = restricted ? await lessons.SaveAssignedAsync(principal,request,cancellationToken)
+        : await lessons.SaveAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, cancellationToken);
     return result.Status switch
     {
         TeacherLessonHomeworkStatus.Created => Results.Created(
@@ -1063,7 +1065,10 @@ app.MapPost("/api/v1/teacher/lessons-with-homework", async (
         TeacherLessonHomeworkStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
         _ => throw new InvalidOperationException("Unknown combined lesson write result.")
     };
-}).RequireAuthorization("teacher");
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute(false);
+    return await TeacherOperationalMutations.Run(principal,db,authorization,()=>Execute(true),cancellationToken);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/subscriptions", async (
     ClaimsPrincipal principal, TeacherHistoryReader history, CancellationToken cancellationToken) =>
