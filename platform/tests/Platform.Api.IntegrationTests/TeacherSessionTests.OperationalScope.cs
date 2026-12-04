@@ -70,7 +70,22 @@ public sealed partial class TeacherSessionTests
         Task<HttpResponseMessage> Assign(Guid request,Guid taskId,Guid? cls,Guid? lessonId,Guid who)=>
             client.PostAsJsonAsync(api+"homework/native/context-assignments",new{requestId=request,taskId,
                 individualClassId=cls,lessonId,membershipIds=new[]{who},deadlineHours=24});
+        // Cabinet boot and own profile are independent of class grants.
+        Use(teacher);
+        var me=await client.GetFromJsonAsync<JsonElement>(api+"me");
+        Assert.Equal(south.TeacherId,me.GetProperty("teacherId").GetGuid());
+        Assert.Equal(north.WorkspaceId,me.GetProperty("workspaceId").GetGuid());
+        Assert.Equal(member,me.GetProperty("membershipId").GetGuid());
+        Assert.Equal("teacher",me.GetProperty("workspaceRole").GetString());
+        Assert.Empty(await Rows("programs"));
+        var profile=await client.GetFromJsonAsync<JsonElement>(api+"profile");
+        Assert.Equal("ops-south@example.invalid",profile.GetProperty("email").GetString());
+        var ownProfile=await client.PatchAsJsonAsync(api+"profile",new{displayName="Scoped teacher"});
+        Assert.Equal(HttpStatusCode.OK,ownProfile.StatusCode);
+        Assert.Equal("Scoped teacher",(await client.GetFromJsonAsync<JsonElement>(api+"profile")).GetProperty("displayName").GetString());
         Use(owner);
+        Assert.NotEmpty(await Rows("programs"));
+        Assert.Equal("ops-north@example.invalid",(await client.GetFromJsonAsync<JsonElement>(api+"profile")).GetProperty("email").GetString());
         var privateRequest=Guid.NewGuid();
         var privateLesson=await Save(privateRequest,other);
         Assert.Equal(HttpStatusCode.Created,privateLesson.StatusCode);
@@ -80,6 +95,7 @@ public sealed partial class TeacherSessionTests
             (await client.PostAsJsonAsync(grants,new{requestId=id,teacherMembershipId=member,classKind=kind,classId=cls})).StatusCode);
         await Grant(grant,"individual",first);await Grant(groupGrant,"group",group);
         Use(teacher);
+        Assert.Single(await Rows("programs"));
         var classes=await Rows("classes");Assert.Single(classes);Assert.Equal(first,classes[0].GetProperty("id").GetGuid());
         Assert.Equal(JsonValueKind.Null,classes[0].GetProperty("priceAmount").ValueKind);
         var groups=await Rows("groups");Assert.Single(groups);Assert.Single(groups[0].GetProperty("members").EnumerateArray());
@@ -115,5 +131,12 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NotFound,(await Assign(assign,task,first,lessonId,pupil)).StatusCode);
         Use(owner);Assert.Equal(2,(await Rows("lessons")).Length);
         Assert.Single(await Rows("homework/native/assignments"));
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+groupGrant+"/revoke",null)).StatusCode);
+        Use(teacher);
+        Assert.Empty(await Rows("programs"));
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync("/api/v1/teacher-sessions/logout",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await client.GetAsync(api+"me")).StatusCode);
+        Use(owner);
+        Assert.NotEmpty(await Rows("programs"));
     }
 }
