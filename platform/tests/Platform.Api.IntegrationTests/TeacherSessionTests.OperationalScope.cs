@@ -135,7 +135,7 @@ public sealed partial class TeacherSessionTests
         Use(teacher);
         Assert.Empty(await Rows("programs"));
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync("/api/v1/teacher-sessions/logout",null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized,(await client.GetAsync(api+"me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"me")).StatusCode);
         Use(owner);
         Assert.NotEmpty(await Rows("programs"));
     }
