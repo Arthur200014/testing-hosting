@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.Students;
@@ -85,4 +86,96 @@ public sealed partial class TeacherSessionTests
         }
         Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync("/api/v1/student-sessions/current")).StatusCode);
     }
+    [Fact]
+    public async Task BrowserStudentBoundAccessRevokesHttpBoardAndInteractiveWithoutBreakingOtherSessions()
+    {
+        await ResetAsync(factory);
+        var owner=await SeedAsync(factory,"bound-pupil","bound-pupil@example.invalid","owner");
+        var memberId=await SeedStudentAsync(factory,owner.WorkspaceId,"Bound synthetic pupil",true);
+        var classId=Guid.NewGuid();
+        const string code="BOUND-PUPIL-2026";
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var member=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==memberId);
+            var hasher=scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
+            Assert.True(hasher.TryNormalizeWorkspace("bound-pupil",out var slug));
+            Assert.True(hasher.TryNormalizeCode(code,out var normalized));
+            member.CodeHash=hasher.Hash(slug,normalized);
+            db.TeacherClasses.Add(new TestingHosting.Platform.Classes.TeacherClass {
+                Id=classId,WorkspaceId=owner.WorkspaceId,RequestId=Guid.NewGuid(),StudentMembershipId=memberId,
+                StudentId=member.StudentId,Title="Bound class"
+            });
+            await db.SaveChangesAsync();
+        }
+        using var host=BoardHost("IntegrationTests","").WithWebHostBuilder(builder=>
+            builder.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{
+                ["InteractiveLessons:Enabled"]="true"
+            })));
+        using var client=host.CreateClient(new WebApplicationFactoryClientOptions{HandleCookies=false});
+        var login=await LoginAsync(client,"bound-pupil","bound-pupil@example.invalid",Password);
+        Assert.Equal(HttpStatusCode.OK,login.StatusCode);
+        var teacher=(await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!;
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher.AccessToken);
+        var sessionId=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync("/api/v1/teacher/interactive-lessons/sessions",new{
+            requestId=sessionId,materialId="ege-task17-planimetry-kitchen-v1",materialVersion=1,
+            mode="personal",classKind="individual",classId,participantIds=new[]{memberId}
+        })).StatusCode);
+        client.DefaultRequestHeaders.Authorization=null;
+        async Task<(string Token,string Cookie)> SignIn(bool persistent)
+        {
+            var response=await client.PostAsJsonAsync("/api/v1/student-sessions",new{workspace="bound-pupil",code,persistent});
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            var token=(await response.Content.ReadFromJsonAsync<TestingHosting.Platform.StudentSessions.StudentSessionResponse>())!.AccessToken;
+            return (token,persistent?response.Headers.GetValues("Set-Cookie").Single().Split(';')[0]:"");
+        }
+        var first=await SignIn(true);
+        var second=await SignIn(true);
+        var direct=await SignIn(false);
+        void Use(string token)=>client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        const string homework="/api/v1/homework/native/assignments";
+        async Task Expect(string token,HttpStatusCode status)
+        {
+            Use(token);
+            Assert.Equal(status,(await client.GetAsync(homework)).StatusCode);
+        }
+        await Expect(first.Token,HttpStatusCode.OK);
+        await Expect(second.Token,HttpStatusCode.OK);
+        await Expect(direct.Token,HttpStatusCode.OK);
+        Use(first.Token);
+        var permitResponse=await client.PostAsync("/api/v1/student/board-prototype/classes/individual/"+classId+"/permit",null);
+        Assert.Equal(HttpStatusCode.OK,permitResponse.StatusCode);
+        var permit=(await permitResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("token").GetString();
+        var access="/api/v1/board-prototype/access";
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync(access,new{token=permit})).StatusCode);
+        using var socket=await InteractiveConnect(host);
+        Assert.True((await RtCall(socket,"Join",first.Token,sessionId)).TryGetProperty("result",out _));
+        Assert.True((await RtCall(socket,"Replay","personal",0)).TryGetProperty("result",out _));
+        client.DefaultRequestHeaders.Add("Cookie",first.Cookie);
+        var restore=await client.GetAsync("/api/v1/student-sessions/current");
+        Assert.Equal(HttpStatusCode.OK,restore.StatusCode);
+        var renewed=(await restore.Content.ReadFromJsonAsync<TestingHosting.Platform.StudentSessions.StudentSessionResponse>())!.AccessToken;
+        await Expect(renewed,HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync("/api/v1/student-sessions/logout",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.GetAsync("/api/v1/student-sessions/current")).StatusCode);
+        client.DefaultRequestHeaders.Remove("Cookie");
+        await Expect(first.Token,HttpStatusCode.Forbidden);
+        await Expect(renewed,HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(access,new{token=permit})).StatusCode);
+        Assert.True((await RtCall(socket,"Replay","personal",0)).TryGetProperty("error",out _));
+        await Expect(second.Token,HttpStatusCode.OK);
+        await Expect(direct.Token,HttpStatusCode.OK);
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var member=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==memberId);
+            member.CodeHash=System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray());
+            await db.SaveChangesAsync();
+        }
+        await Expect(second.Token,HttpStatusCode.Forbidden);
+        client.DefaultRequestHeaders.Add("Cookie",second.Cookie);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.GetAsync("/api/v1/student-sessions/current")).StatusCode);
+    }
+
 }

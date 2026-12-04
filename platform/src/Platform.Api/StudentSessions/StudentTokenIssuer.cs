@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.IdentityModel.Tokens;
 using TestingHosting.Platform.Configuration;
 
@@ -7,11 +8,13 @@ namespace TestingHosting.Platform.StudentSessions;
 
 public sealed class StudentTokenIssuer(JwtOptions options, TimeProvider timeProvider)
 {
-    public StudentSessionResponse Issue(StudentSessionIdentity identity)
+    internal static string CredentialStamp(byte[] hash) => Convert.ToHexString(SHA256.HashData(hash));
+
+    public StudentSessionResponse Issue(StudentSessionIdentity identity, Guid? browserSessionId = null)
     {
         var now = timeProvider.GetUtcNow();
         var expiresAt = now.AddMinutes(options.LifetimeMinutes);
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Sub, identity.StudentId.ToString()),
             new Claim("workspace_id", identity.WorkspaceId.ToString()),
@@ -19,6 +22,16 @@ public sealed class StudentTokenIssuer(JwtOptions options, TimeProvider timeProv
             new Claim(ClaimTypes.Role, "student"),
             new Claim("role", "student")
         };
+
+        // Only persistent browser tokens are bound to an existing revocable row.
+        // Old/direct nonpersistent clients retain their original short-lived contract.
+        if (browserSessionId is Guid id)
+        {
+            if (id == Guid.Empty || identity.CodeHashSnapshot is not byte[] hash)
+                throw new InvalidOperationException("Persistent student credential is missing.");
+            claims.Add(new Claim(JwtRegisteredClaimNames.Jti, id.ToString()));
+            claims.Add(new Claim("credential_stamp", CredentialStamp(hash)));
+        }
 
         var credentials = new SigningCredentials(
             new SymmetricSecurityKey(Convert.FromBase64String(options.SigningKey)),

@@ -1,6 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TestingHosting.Platform.Configuration;
@@ -37,10 +36,10 @@ public sealed class BrowserSessions(PlatformDbContext db, JwtOptions options, Ti
             new Claim("workspace_role", session.WorkspaceRole)
         });
     }
-    public async Task WriteStudentAsync(HttpContext http, StudentSessionIdentity identity, CancellationToken ct)
+    public async Task<Guid?> WriteStudentAsync(HttpContext http, StudentSessionIdentity identity, CancellationToken ct)
     {
         var hash = identity.CodeHashSnapshot;
-        if (hash is null) return;
+        if (hash is null) return null;
         var session = Guid.NewGuid();
         var expires = clock.GetUtcNow().AddDays(LifetimeDays);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -48,9 +47,9 @@ public sealed class BrowserSessions(PlatformDbContext db, JwtOptions options, Ti
             VALUES ({session}, {identity.MembershipId}, {expires})
             """, ct);
         Write(http, "student", new[] { new Claim("role", "student"), new Claim("session_id", session.ToString()), new Claim("membership_id", identity.MembershipId.ToString()),
-            new Claim("credential_stamp", Stamp(hash)) });
+            new Claim("credential_stamp", StudentTokenIssuer.CredentialStamp(hash)) });
+        return session;
     }
-    private static string Stamp(byte[] hash) => Convert.ToHexString(SHA256.HashData(hash));
     private ClaimsPrincipal? Read(HttpContext http, string role)
     {
         if (!http.Request.Cookies.TryGetValue(Name(role), out var cookie)) return null;
@@ -94,18 +93,19 @@ public sealed class BrowserSessions(PlatformDbContext db, JwtOptions options, Ti
         if (!active) return null;
         var row = await db.WorkspaceStudentMemberships.AsNoTracking().Where(x => x.Id == id && x.IsActive &&
             x.Workspace.IsActive && x.Program.IsActive && x.Student.IsActive)
-            .Select(x => new {x.CodeHash, Identity = new StudentSessionIdentity(x.Id, x.StudentId, x.Student.DisplayName, x.Program.Code, x.WorkspaceId)})
+            .Select(x => new {x.CodeHash, Identity = new StudentSessionIdentity(x.Id, x.StudentId, x.Student.DisplayName, x.Program.Code, x.WorkspaceId, x.CodeHash)})
             .SingleOrDefaultAsync(ct);
-        return row is null || principal!.FindFirstValue("credential_stamp") != Stamp(row.CodeHash) ? null : students.Issue(row.Identity);
+        return row is null || principal!.FindFirstValue("credential_stamp") != StudentTokenIssuer.CredentialStamp(row.CodeHash) ? null : students.Issue(row.Identity, session);
     }
     public async Task RevokeStudentAsync(HttpContext http, CancellationToken ct)
     {
         var principal = Read(http, "student");
-        if (!Guid.TryParse(principal?.FindFirstValue("session_id"), out var session)) return;
+        if (!Guid.TryParse(principal?.FindFirstValue("session_id"), out var session) ||
+            !Guid.TryParse(principal?.FindFirstValue("membership_id"), out var membership)) return;
         var now = clock.GetUtcNow();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE platform."StudentBrowserSessions" SET "RevokedAt"={now}
-            WHERE "Id"={session} AND "RevokedAt" IS NULL
+            WHERE "Id"={session} AND "MembershipId"={membership} AND "RevokedAt" IS NULL
             """, ct);
     }
 
