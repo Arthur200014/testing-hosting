@@ -127,6 +127,13 @@ public sealed partial class TeacherSessionTests
         var privateLesson=await Save(privateRequest,other);
         Assert.Equal(HttpStatusCode.Created,privateLesson.StatusCode);
         var privateId=(await privateLesson.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lessonId").GetGuid();
+        object Recording(Guid req,Guid lesson,int revision=0)=>new{requestId=req,lessonId=lesson,
+            title="Recording",sourceUrl="https://example.invalid/recording",expectedRevision=revision};
+        Task<HttpResponseMessage> AddRecording(Guid req,Guid lesson)=>client.PostAsJsonAsync(api+"recordings",Recording(req,lesson));
+        var privateRecordingRequest=Guid.NewGuid();
+        var privateRecordingResult=await AddRecording(privateRecordingRequest,privateId);
+        Assert.Equal(HttpStatusCode.OK,privateRecordingResult.StatusCode);
+        var privateRecording=(await privateRecordingResult.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var grant=Guid.NewGuid();var groupGrant=Guid.NewGuid();
         async Task Grant(Guid id,string kind,Guid cls)=>Assert.Equal(HttpStatusCode.Created,
             (await client.PostAsJsonAsync(grants,new{requestId=id,teacherMembershipId=member,classKind=kind,classId=cls})).StatusCode);
@@ -295,6 +302,30 @@ public sealed partial class TeacherSessionTests
         var lessonLink=(await lessonLinkResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.OK,(await AttachLesson(lessonAttachRequest,lessonId,material)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await Unlink(material,new{requestId=Guid.NewGuid(),linkKind="lesson",linkId=lessonLink})).StatusCode);
+        Task<HttpResponseMessage> LessonTopics(Guid l,int rev,Guid[] topics)=>client.PostAsJsonAsync(api+"lesson-topics",
+            new{lessonId=l,expectedRevision=rev,topicIds=topics});
+        Assert.Equal(HttpStatusCode.NotFound,(await LessonTopics(privateId,0,new[]{privateTopic})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await LessonTopics(lessonId,0,new[]{privateTopic})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await LessonTopics(lessonId,0,new[]{newTopic,topic})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await LessonTopics(lessonId,0,new[]{topic,newTopic})).StatusCode);
+        var topicSet=(await Rows("lesson-topics")).Single(x=>x.GetProperty("lessonId").GetGuid()==lessonId);
+        Assert.Equal(1,topicSet.GetProperty("revision").GetInt32());
+        Assert.Equal(new[]{newTopic,topic}.Order(),topicSet.GetProperty("topicIds").EnumerateArray().Select(x=>x.GetGuid()).Order());
+        Assert.DoesNotContain(await Rows("lesson-topics"),x=>x.GetProperty("lessonId").GetGuid()==privateId);
+        var ownRecordingRequest=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NotFound,(await AddRecording(Guid.NewGuid(),privateId)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await AddRecording(privateRecordingRequest,lessonId)).StatusCode);
+        var ownRecordingResult=await AddRecording(ownRecordingRequest,lessonId);
+        Assert.Equal(HttpStatusCode.OK,ownRecordingResult.StatusCode);
+        var ownRecording=(await ownRecordingResult.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK,(await AddRecording(ownRecordingRequest,lessonId)).StatusCode);
+        Assert.Equal(ownRecording,Assert.Single(await Rows("recordings")).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"recordings/"+privateRecording+"/edit",Recording(Guid.NewGuid(),lessonId,1))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"recordings/"+ownRecording+"/edit",Recording(Guid.NewGuid(),plannedLesson,1))).StatusCode);
+        var recordingEdit=Recording(Guid.NewGuid(),lessonId,1);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"recordings/"+ownRecording+"/edit",recordingEdit)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"recordings/"+ownRecording+"/edit",recordingEdit)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(api+"recordings/"+ownRecording+"/source")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"lessons/"+privateId+"/participants/"+pupil+"/result",
             new{expectedRevision=revision,reaction="positive"})).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"lessons/"+lessonId+"/participants/"+pupil+"/result",
@@ -385,6 +416,10 @@ public sealed partial class TeacherSessionTests
         Assert.Empty(await Rows("topic-tasks"));
         Assert.Equal(HttpStatusCode.NotFound,(await Unlink(material,classDetach)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await AttachLesson(lessonAttachRequest,lessonId,material)).StatusCode);
+        Assert.Empty(await Rows("lesson-topics"));Assert.Empty(await Rows("recordings"));
+        Assert.Equal(HttpStatusCode.NotFound,(await LessonTopics(lessonId,1,new[]{topic})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await AddRecording(ownRecordingRequest,lessonId)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"recordings/"+ownRecording+"/source")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await CreateTopic(topicRequest,first)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await CompleteTopic(newTopic,1)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await AttachTask(attachRequest,newTopic,ownedTask)).StatusCode);
@@ -394,6 +429,7 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NotFound,(await Save(ownRequest,first)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Assign(assign,task,first,lessonId,pupil)).StatusCode);
         Use(owner);Assert.Equal(5,(await Rows("lessons")).Length);
+        Assert.Equal(2,(await Rows("recordings")).Length);
         Assert.Equal(3,(await client.GetFromJsonAsync<JsonElement>(pupilPath+"/history?source=imported")).GetProperty("total").GetInt32());
         var allRules=await Rows("schedule-rules");Assert.Equal(2,allRules.Length);
         Assert.True(allRules.Single(x=>x.GetProperty("id").GetGuid()==privateRuleId).GetProperty("isActive").GetBoolean());
