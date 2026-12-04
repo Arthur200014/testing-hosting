@@ -33,7 +33,8 @@ public sealed class TeacherPeriodPlanService(PlatformDbContext db,
     {
         if (request.RequestId == Guid.Empty || request.Period is null || request.ExpectedCandidates is null)
             return new(400);
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
         var key = "lesson-workspace:" + workspaceId.ToString("N");
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
         var json = JsonSerializer.Serialize(request);
@@ -83,7 +84,7 @@ public sealed class TeacherPeriodPlanService(PlatformDbContext db,
         db.Set<TeacherPeriodPlan>().Add(new() { Id = request.RequestId, WorkspaceId = workspaceId,
             RequestJson = json, ResultJson = JsonSerializer.Serialize(response) });
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return new(200, response);
     }
 }
