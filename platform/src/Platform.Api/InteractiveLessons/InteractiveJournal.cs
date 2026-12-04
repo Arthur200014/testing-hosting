@@ -168,6 +168,72 @@ internal sealed class InteractiveJournal(IConfiguration config)
         return FormulaRoundResults.Project(entries,roster,session.Mode=="personal",viewer);
     }
 
+    internal sealed record PracticeRow(Guid SessionId, DateTime SessionCreatedAt, string Mode,
+        Guid RoundId, Guid MembershipId, int AttemptCount, int AnsweredCount, int CorrectCount, int CompletedCount, int Percent);
+    internal sealed record PracticeFeed(bool Enabled, bool Truncated, PracticeRow[] Rows);
+    private sealed record PracticeSession(Guid Id, string Mode, DateTime CreatedAt, Guid[] Roster);
+
+    // Reuse the same durable projection as the library. A read-only feed, not
+    // a second score writer. The date is session creation, not round completion:
+    // existing journal events intentionally have no wall-clock timestamp.
+    internal async Task<PracticeFeed> PracticeHistory(Guid workspace, Guid[] individual, Guid[] groups, CancellationToken ct)
+    {
+        const int limit=50;
+        if(workspace==Guid.Empty||(individual.Length==0&&groups.Length==0))return new(true,false,[]);
+        await using var c=await Open(ct);
+        var sessions=new List<PracticeSession>();
+        await using(var q=new NpgsqlCommand("""
+            SELECT s.id,s.mode,s.created_at,ARRAY(SELECT p.membership_id
+                FROM platform."InteractiveParticipants" p WHERE p.workspace_id=s.workspace_id
+                AND p.session_id=s.id ORDER BY p.membership_id)
+            FROM platform."InteractiveSessions" s
+            WHERE s.workspace_id=@w AND s.material_id='ege-task17-planimetry-kitchen-v1'
+              AND (s.individual_class_id=ANY(@individual) OR s.group_class_id=ANY(@groups))
+              AND EXISTS(SELECT 1 FROM platform."InteractiveEventHistory" e
+                WHERE e.workspace_id=s.workspace_id AND e.session_id=s.id AND e.kind='object'
+                AND e.target IN ('planimetry:game','planimetry:game-public') AND e.value->'finished'='true'::jsonb)
+            ORDER BY s.created_at DESC,s.id DESC LIMIT 51
+            """,c))
+        {
+            q.Parameters.AddWithValue("w",workspace);q.Parameters.AddWithValue("individual",individual);q.Parameters.AddWithValue("groups",groups);
+            await using var reader=await q.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct))sessions.Add(new(reader.GetGuid(0),reader.GetString(1),reader.GetDateTime(2),reader.GetFieldValue<Guid[]>(3)));
+        }
+        var truncated=sessions.Count>limit;
+        sessions=sessions.Take(limit).Where(x=>x.Roster.Length is >=1 and <=2).ToList();
+        if(sessions.Count==0)return new(true,truncated,[]);
+        var bySession=sessions.ToDictionary(x=>x.Id);
+        var rows=new List<PracticeRow>();
+        var entries=new List<FormulaRoundResults.Entry>();
+        Guid? current=null;
+        void Flush()
+        {
+            if(current is not Guid id)return;
+            var session=bySession[id];
+            foreach(var r in FormulaRoundResults.Project(entries,session.Roster,session.Mode=="personal",null))
+                rows.Add(new(id,session.CreatedAt,session.Mode,r.RoundId,r.MembershipId,r.AttemptCount,r.AnsweredCount,r.CorrectCount,r.CompletedCount,r.Percent));
+            entries.Clear();
+        }
+        await using(var q=new NpgsqlCommand("""
+            SELECT session_id,stream,revision,target,value::text FROM platform."InteractiveEventHistory"
+            WHERE workspace_id=@w AND session_id=ANY(@ids) AND kind='object'
+              AND (target='planimetry:game' OR target='planimetry:game-public' OR target LIKE 'planimetry:attempt:%')
+            ORDER BY session_id,stream,revision
+            """,c))
+        {
+            q.Parameters.AddWithValue("w",workspace);q.Parameters.AddWithValue("ids",sessions.Select(x=>x.Id).ToArray());
+            await using var reader=await q.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct))
+            {
+                var id=reader.GetGuid(0);if(current!=id){Flush();current=id;}
+                using var value=JsonDocument.Parse(reader.GetString(4));
+                entries.Add(new(reader.GetString(1),reader.GetInt32(2),reader.GetString(3),value.RootElement.Clone()));
+            }
+            Flush();
+        }
+        return new(true,truncated,rows.OrderByDescending(x=>x.SessionCreatedAt).ThenBy(x=>x.SessionId).ThenBy(x=>x.RoundId).ThenBy(x=>x.MembershipId).ToArray());
+    }
+
     private static NpgsqlCommand Scoped(NpgsqlConnection c, NpgsqlTransaction tx, Guid workspace, Guid session, string stream, string sql)
     {
         var q = new NpgsqlCommand(sql,c,tx);

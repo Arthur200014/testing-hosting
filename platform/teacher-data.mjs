@@ -6,7 +6,7 @@ export const teacherPaths = {
   nativeTasks: 'homework/native/tasks', nativeAssignments: 'homework/native/assignments',
   recordings: 'recordings', libraryFolders: 'library-folders', materials: 'materials', classMaterialLinks: 'class-materials', lessonMaterialLinks: 'lesson-materials',
   lessonTopicSets: 'lesson-topics', classTopics: 'class-topics', topicMaterialLinks: 'topic-materials', topicTaskLinks: 'topic-tasks',
-  tests: 'tests/history', liveTests: 'tests/attempts',
+  tests: 'tests/history', liveTests: 'tests/attempts', practiceResults: 'interactive-lessons/practice-results',
   mocks: 'mocks/results', mockSessions: 'mocks/sessions'
 };
 
@@ -53,7 +53,7 @@ export const teacherNeeds = {
   homework: ['students', 'programs', 'groups', 'catalog', 'assignments', 'submissions', 'nativeTasks', 'nativeAssignments'],
   library: ['recordings','libraryFolders','programs','students','classes','groups','lessons','nativeTasks','materials','classMaterialLinks','lessonMaterialLinks','classTopics','topicMaterialLinks','topicTaskLinks'],
   subscriptions: ['students', 'subscriptions'],
-  results: ['students', 'tests', 'liveTests', 'mocks', 'mockSessions'],
+  results: ['students', 'tests', 'liveTests', 'mocks', 'mockSessions', 'practiceResults'],
   report: ['students', 'lessons', 'groups', 'invoices', 'assignments', 'nativeAssignments', 'tests', 'liveTests', 'mocks']
 };
 

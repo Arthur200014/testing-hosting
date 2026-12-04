@@ -20,6 +20,10 @@ on:
       - 'EGA/17/picture.html'
       - 'shared/interactive/v1/interactive-lesson-broker.test.mjs'
       - 'platform/interactive-*.mjs'
+      - 'platform/teacher-data.mjs'
+      - 'platform/teacher-result-journal.mjs'
+      - 'platform/teacher-result-journal.test.mjs'
+      - 'platform/teacher-data.test.mjs'
       - 'platform/teacher.html'
       - 'platform/student.html'
       - 'platform/teacher-library.mjs'
@@ -41,6 +45,8 @@ jobs:
           node-version: '22'
       - name: SDK wire, retry, isolation and bounded outbox
         run: node --test shared/interactive/v1/signalr-session-client.test.mjs shared/interactive/v1/interactive-lesson-broker.test.mjs platform/interactive-library.test.mjs shared/interactive/v1/stereo-tas-adapter.test.mjs shared/interactive/v1/planimetry-tas-adapter.test.mjs
+      - name: Practice results journal and cached data loading
+        run: node --test platform/teacher-result-journal.test.mjs platform/teacher-data.test.mjs
       - run: docker compose --env-file .env.example --profile test build tests
       - name: Real isolated PostgreSQL and SignalR authorization, private streams, retry, modes and board regression
         run: >-
