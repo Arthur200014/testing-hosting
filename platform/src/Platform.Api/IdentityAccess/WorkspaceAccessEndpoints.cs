@@ -26,7 +26,10 @@ internal static class WorkspaceAccessEndpoints
         // No production endpoint until the staged authorization rollout is accepted.
         if (app.Configuration.GetValue<bool>("TeacherAssignments:ShadowEnabled") &&
             (app.Environment.IsStaging() || app.Environment.IsEnvironment("IntegrationTests")))
+        {
             TeacherClassAssignments.Map(access);
+            TeacherEducationalShadowEndpoints.Map(app);
+        }
 
         app.MapPost("/api/v1/teacher-invitation-acceptance", AcceptAsync)
             .AddEndpointFilter(NoStore).RequireRateLimiting("teacher-invitation-acceptance");

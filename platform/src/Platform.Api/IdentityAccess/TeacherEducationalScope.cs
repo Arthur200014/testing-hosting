@@ -1,0 +1,83 @@
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.Lessons;
+using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.Students;
+
+namespace TestingHosting.Platform.IdentityAccess;
+
+// Restricted-mode read scope under development. All predicates are composed in SQL
+// at the read boundary; do not cache grants or materialize all workspace resources.
+// Callers MUST first authorize the current teacher session. No live consumer yet.
+internal sealed class TeacherEducationalScope
+{
+    private readonly PlatformDbContext db;
+    private readonly IQueryable<Workspace> workspaces;
+    private readonly IQueryable<TeacherClass> individual;
+    private readonly IQueryable<TeacherGroupClass> groups;
+    private readonly bool owner;
+
+    internal TeacherEducationalScope(ClaimsPrincipal principal, PlatformDbContext db)
+    {
+        this.db=db;
+        var role=principal.FindFirstValue("workspace_role");
+        owner=role=="owner";
+        workspaces=db.Workspaces.Where(_=>false);
+        individual=db.TeacherClasses.Where(_=>false);
+        groups=db.TeacherGroupClasses.Where(_=>false);
+        if (principal.Identity?.IsAuthenticated!=true || principal.FindFirstValue("role")!="teacher" ||
+            role is not ("owner" or "teacher") ||
+            !Guid.TryParse(principal.FindFirstValue("workspace_id"),out var workspace) || workspace==Guid.Empty ||
+            !Guid.TryParse(principal.FindFirstValue("membership_id"),out var member) || member==Guid.Empty ||
+            !Guid.TryParse(principal.FindFirstValue("sub"),out var actor) || actor==Guid.Empty)
+            return;
+        workspaces=db.Workspaces.AsNoTracking().Where(w=>w.Id==workspace && w.IsActive &&
+            db.WorkspaceMemberships.Any(m=>m.WorkspaceId==w.Id && m.Id==member &&
+                m.TeacherUserId==actor && m.Role==role && m.IsActive && m.TeacherUser.IsActive));
+        (individual,groups)=ClassResourceAccess.AssignedVisible(principal,"teacher",db);
+    }
+
+    private IQueryable<WorkspaceStudentMembership> ActivePupils() =>
+        db.WorkspaceStudentMemberships.AsNoTracking().Where(m=>workspaces.Any(w=>w.Id==m.WorkspaceId)
+            && m.IsActive && m.Student.IsActive && m.Program.IsActive);
+
+    // Directory eligibility does NOT grant global pupil history, private notes,
+    // contacts, credentials or finance. Those need independent resource policies.
+    internal IQueryable<WorkspaceStudentMembership> Pupils()
+    {
+        var pupils=ActivePupils();
+        if(owner) return pupils;
+        return pupils.Where(m=>individual.Any(c=>c.WorkspaceId==m.WorkspaceId && c.StudentMembershipId==m.Id
+            && c.StudentId==m.StudentId) || groups.Any(g=>g.WorkspaceId==m.WorkspaceId &&
+                g.Members.Any(e=>e.WorkspaceId==m.WorkspaceId && e.MembershipId==m.Id &&
+                    e.StudentId==m.StudentId && e.IsApproved)));
+    }
+
+    internal IQueryable<TeacherScheduleRule> Rules()
+    {
+        var rules=db.TeacherScheduleRules.AsNoTracking().Where(r=>workspaces.Any(w=>w.Id==r.WorkspaceId));
+        if(owner) return rules;
+        return rules.Where(r=>individual.Any(c=>c.WorkspaceId==r.WorkspaceId && c.Id==r.IndividualClassId)
+            || groups.Any(g=>g.WorkspaceId==r.WorkspaceId && g.Id==r.GroupClassId));
+    }
+
+    internal IQueryable<Lesson> Lessons()
+    {
+        var lessons=db.Lessons.AsNoTracking().Where(l=>workspaces.Any(w=>w.Id==l.WorkspaceId));
+        // Preserve owner access to legacy unlinked history and archived classes.
+        if(owner) return lessons;
+        // An assigned pupil's other classes/lessons are NOT implicitly visible.
+        // Fail closed on missing class link, empty or mixed/stale participants.
+        // The entire lesson is excluded rather than returning a partial roster.
+        var pupils=ActivePupils();
+        return lessons.Where(l=>l.Participants.Any() &&
+            !l.Participants.Any(p=>!pupils.Any(m=>m.WorkspaceId==p.WorkspaceId && m.Id==p.MembershipId &&
+                m.StudentId==p.StudentId && m.ProgramId==p.ProgramId)) &&
+            (individual.Any(c=>c.WorkspaceId==l.WorkspaceId && c.Id==l.IndividualClassId &&
+                !l.Participants.Any(p=>p.MembershipId!=c.StudentMembershipId || p.StudentId!=c.StudentId)) ||
+             groups.Any(g=>g.WorkspaceId==l.WorkspaceId && g.Id==l.GroupClassId &&
+                !l.Participants.Any(p=>!g.Members.Any(e=>e.WorkspaceId==p.WorkspaceId &&
+                    e.MembershipId==p.MembershipId && e.StudentId==p.StudentId && e.IsApproved)))));
+    }
+}
