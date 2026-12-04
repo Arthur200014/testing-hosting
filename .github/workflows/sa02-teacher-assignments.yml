@@ -1,0 +1,27 @@
+name: SA-02 teacher assignment shadow
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherClassAssignments.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/WorkspaceAccessEndpoints.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/ClassResourceAccess.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/20261204150000_TeacherClassAssignments.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.TeacherAssignments.cs'
+      - '.github/workflows/sa02-teacher-assignments.yml'
+permissions:
+  contents: read
+jobs:
+  assignments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Targeted isolated PostgreSQL assignment and existing class policy
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~TeacherAssignmentsShadowOwnerOnlyTenantSafeAndRevocationDoesNotRevive|FullyQualifiedName~ClassResourceAccessPreservesLegacyTeacherRightsAndDeniesInvalidScopes|FullyQualifiedName~RemovingWorkspaceAccessInvalidatesExistingJwtImmediately'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v

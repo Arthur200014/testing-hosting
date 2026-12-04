@@ -59,6 +59,31 @@ public static class ClassResourceAccess
                     e.MembershipId == member && e.IsApproved)));
     }
 
+    private sealed record AssignmentKey(Guid? IndividualClassId, Guid? GroupClassId);
+
+    // Shadow-only proposed policy. Not wired to live class or board endpoints.
+    // Owner/student scopes stay identical; teacher gains only explicit grants.
+    public static Task<Row[]> ListAssignedAsync(ClaimsPrincipal principal, string role, PlatformDbContext db, CancellationToken ct)
+    {
+        var (individual, groups) = Visible(principal,role,db);
+        if (role == "teacher" && principal.FindFirstValue("workspace_role") == "teacher")
+        {
+            if (!Guid.TryParse(principal.FindFirstValue("workspace_id"),out var workspace) ||
+                !Guid.TryParse(principal.FindFirstValue("membership_id"),out var member))
+                return Task.FromResult(Array.Empty<Row>());
+            var grants = db.Database.SqlQuery<AssignmentKey>($"""
+                SELECT individual_class_id AS "IndividualClassId", group_class_id AS "GroupClassId"
+                FROM platform."TeacherClassAssignments"
+                WHERE workspace_id={workspace} AND teacher_membership_id={member} AND revoked_at IS NULL
+                """);
+            individual=individual.Where(x=>grants.Any(g=>g.IndividualClassId==x.Id));
+            groups=groups.Where(x=>grants.Any(g=>g.GroupClassId==x.Id));
+        }
+        return individual.Select(x=>new {x.Id,Kind="individual",x.Title})
+            .Concat(groups.Select(x=>new {x.Id,Kind="group",x.Title}))
+            .Select(x=>new Row(x.Id,x.Kind,x.Title)).ToArrayAsync(ct);
+    }
+
     public static Task<Row[]> ListAsync(ClaimsPrincipal principal, string role, PlatformDbContext db, CancellationToken ct)
     {
         var (individual, groups) = Visible(principal, role, db);

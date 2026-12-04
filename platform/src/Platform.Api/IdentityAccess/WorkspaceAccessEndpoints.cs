@@ -23,6 +23,10 @@ internal static class WorkspaceAccessEndpoints
         access.MapPost("/invitations", InviteAsync);
         access.MapPost("/invitations/{id:guid}/revoke", RevokeInvitationAsync);
         access.MapPost("/members/{id:guid}/revoke", RevokeMemberAsync);
+        // No production endpoint until the staged authorization rollout is accepted.
+        if (app.Configuration.GetValue<bool>("TeacherAssignments:ShadowEnabled") &&
+            (app.Environment.IsStaging() || app.Environment.IsEnvironment("IntegrationTests")))
+            TeacherClassAssignments.Map(access);
 
         app.MapPost("/api/v1/teacher-invitation-acceptance", AcceptAsync)
             .AddEndpointFilter(NoStore).RequireRateLimiting("teacher-invitation-acceptance");
@@ -40,7 +44,7 @@ internal static class WorkspaceAccessEndpoints
     private static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
     private static IResult Conflict(string message) => Results.Conflict(new { title = message });
-    private static Task LockEditsAsync(PlatformDbContext db, CancellationToken ct) =>
+    internal static Task LockEditsAsync(PlatformDbContext db, CancellationToken ct) =>
         db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(8175201964312)", ct);
 
     private static async Task<IResult> ListAsync(ClaimsPrincipal user, PlatformDbContext db, TimeProvider clock, CancellationToken ct)
@@ -112,6 +116,7 @@ internal static class WorkspaceAccessEndpoints
         await db.WorkspaceMemberships.Where(m => m.WorkspaceId == workspace && m.Id == id)
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsActive, false), ct);
         var now = clock.GetUtcNow();
+        await TeacherClassAssignments.RevokeForMemberAsync(db,workspace,id,Guid.Parse(user.FindFirstValue("membership_id")!),now,ct);
         await db.TeacherSessions.Where(s => s.MembershipId == id && s.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now), ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
