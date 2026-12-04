@@ -199,7 +199,8 @@ public sealed partial class TeacherSessionTests
             var blocker=blockerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             var observer=observerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             await using var revokeTx=await blocker.Database.BeginTransactionAsync();
-            await WorkspaceAccessEndpoints.LockEditsAsync(blocker,default);
+            // Match WorkspaceAccessEndpoints.LockEditsAsync without exposing an internal type to tests.
+            await blocker.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(8175201964312)");
             var blockerPid=await blocker.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
             Assert.Equal(1,await blocker.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE platform."TeacherClassAssignments"
