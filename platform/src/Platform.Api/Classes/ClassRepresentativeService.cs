@@ -15,6 +15,7 @@ public sealed class ClassRepresentativeRow
     public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; }
     public Guid MembershipId { get; set; }
+    public Guid StudentId { get; set; }
     public Guid? IndividualClassId { get; set; }
     public Guid? GroupClassId { get; set; }
     public string Name { get; set; } = "";
@@ -34,7 +35,7 @@ public sealed class ClassRepresentativeService(PlatformDbContext db, TimeProvide
             ? Convert.ToHexString(SHA256.HashData(Convert.FromHexString(value))) : null;
 
     private IQueryable<ClassRepresentativeRow> Rows => db.Database.SqlQueryRaw<ClassRepresentativeRow>("""
-        SELECT "WorkspaceId","Id","MembershipId","IndividualClassId","GroupClassId","Name",
+        SELECT "WorkspaceId","Id","MembershipId","StudentId","IndividualClassId","GroupClassId","Name",
             "CodeHash","IssuedAt","ExpiresAt","AcceptedAt","RevokedAt","SessionHash","SessionExpiresAt"
         FROM platform."ClassRepresentativeInvitations"
         """);
@@ -49,19 +50,19 @@ public sealed class ClassRepresentativeService(PlatformDbContext db, TimeProvide
         _ => Task.FromResult(false)
     };
 
-    private async Task<(string ClassTitle, string StudentName, Guid StudentId)?> Subject(Guid workspace, Guid? individual,
+    private async Task<(string ClassTitle, string StudentName, Guid StudentId, Guid ProgramId)?> Subject(Guid workspace, Guid? individual,
         Guid? group, Guid member, CancellationToken ct)
     {
         var pupil = await db.WorkspaceStudentMemberships.Where(m => m.WorkspaceId == workspace && m.Id == member &&
-                m.IsActive && m.Student.IsActive && m.Program.IsActive)
-            .Select(m => new {m.StudentId, m.Student.DisplayName}).SingleOrDefaultAsync(ct);
+                m.IsActive && m.Student.IsActive && m.Program.IsActive && m.Workspace.IsActive)
+            .Select(m => new {m.StudentId, m.ProgramId, m.Student.DisplayName}).SingleOrDefaultAsync(ct);
         if (pupil == null) return null;
         var title = individual != null
             ? await db.TeacherClasses.Where(c => c.WorkspaceId == workspace && c.Id == individual &&
-                !c.IsArchived && c.StudentMembershipId == member).Select(c => c.Title).SingleOrDefaultAsync(ct)
+                !c.IsArchived && c.StudentMembershipId == member && c.StudentId==pupil.StudentId).Select(c => c.Title).SingleOrDefaultAsync(ct)
             : await db.TeacherGroupClasses.Where(c => c.WorkspaceId == workspace && c.Id == group &&
-                !c.IsArchived && c.Members.Any(m => m.MembershipId == member && m.IsApproved)).Select(c => c.Title).SingleOrDefaultAsync(ct);
-        return title == null ? null : (title, pupil.DisplayName, pupil.StudentId);
+                !c.IsArchived && c.Members.Any(m => m.WorkspaceId==workspace && m.MembershipId == member && m.StudentId==pupil.StudentId && m.IsApproved)).Select(c => c.Title).SingleOrDefaultAsync(ct);
+        return title == null ? null : (title, pupil.DisplayName, pupil.StudentId,pupil.ProgramId);
     }
 
     private static RepresentativeInvitation Describe(ClassRepresentativeRow row, DateTimeOffset now)
@@ -127,7 +128,7 @@ public sealed class ClassRepresentativeService(PlatformDbContext db, TimeProvide
         if (codeHash == null || sessionHash == null || codeHash == sessionHash) return false;
         var now = clock.GetUtcNow();
         var row = await Rows.Where(x => x.CodeHash == codeHash && x.RevokedAt == null).SingleOrDefaultAsync(ct);
-        if (row == null || await Subject(row.WorkspaceId, row.IndividualClassId, row.GroupClassId, row.MembershipId, ct) == null)
+        if (row == null || await Subject(row.WorkspaceId, row.IndividualClassId, row.GroupClassId, row.MembershipId, ct) is not {} subject || subject.StudentId!=row.StudentId)
             return false;
         if (row.AcceptedAt != null) return row.SessionHash == sessionHash && row.SessionExpiresAt > now;
         var expires = now.AddDays(30);
@@ -148,16 +149,21 @@ public sealed class ClassRepresentativeService(PlatformDbContext db, TimeProvide
         var now = clock.GetUtcNow();
         var row = await Rows.Where(x => x.SessionHash == hash && x.RevokedAt == null && x.SessionExpiresAt > now)
             .SingleOrDefaultAsync(ct);
-        if (row == null || await Subject(row.WorkspaceId, row.IndividualClassId, row.GroupClassId, row.MembershipId, ct) is not {} subject)
+        if (row == null || await Subject(row.WorkspaceId, row.IndividualClassId, row.GroupClassId, row.MembershipId, ct) is not {} subject || subject.StudentId!=row.StudentId)
             return null;
         var lessons = await (from lesson in db.Lessons
             where lesson.WorkspaceId == row.WorkspaceId && (row.IndividualClassId != null
                 ? lesson.IndividualClassId == row.IndividualClassId : lesson.GroupClassId == row.GroupClassId)
             from participant in lesson.Participants
-            where participant.MembershipId == row.MembershipId
+            where participant.WorkspaceId==row.WorkspaceId && participant.MembershipId == row.MembershipId
+                && participant.StudentId==row.StudentId && participant.ProgramId==subject.ProgramId
             orderby lesson.LessonAt descending, lesson.Id descending
             select new RepresentativeLesson(lesson.Title, lesson.LessonAt, participant.AttendanceStatus))
             .Take(8).ToListAsync(ct);
+        // A second current-session check avoids returning cabinet details after a
+        // revoke committed while the history query was in flight.
+        if(!await Rows.AnyAsync(x=>x.WorkspaceId==row.WorkspaceId&&x.Id==row.Id&&x.SessionHash==hash&&
+            x.RevokedAt==null&&x.SessionExpiresAt>clock.GetUtcNow(),ct))return null;
         return new(row.Name, subject.ClassTitle, subject.StudentName, lessons);
     }
 
