@@ -11,12 +11,20 @@ internal static class TeacherLibraryOwnership
     private static Guid Workspace(ClaimsPrincipal p)=>Guid.TryParse(p.FindFirstValue("workspace_id"),out var w)?w:Guid.Empty;
     private static Guid Member(ClaimsPrincipal p)=>Guid.TryParse(p.FindFirstValue("membership_id"),out var m)?m:Guid.Empty;
     internal static IQueryable<Key> Materials(ClaimsPrincipal p,PlatformDbContext db)=>db.Database.SqlQuery<Key>($"""
-        SELECT workspace_id AS "WorkspaceId",material_id AS "ResourceId" FROM platform."TeacherMaterialOwners"
-        WHERE workspace_id={Workspace(p)} AND teacher_membership_id={Member(p)} AND revoked_at IS NULL
+        SELECT o.workspace_id AS "WorkspaceId",o.material_id AS "ResourceId" FROM platform."TeacherMaterialOwners" o
+        JOIN platform."WorkspaceMemberships" m ON m."WorkspaceId"=o.workspace_id AND m."Id"=o.teacher_membership_id
+        JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId"
+        JOIN platform."Workspaces" w ON w."Id"=m."WorkspaceId"
+        WHERE o.workspace_id={Workspace(p)} AND o.teacher_membership_id={Member(p)} AND o.revoked_at IS NULL
+          AND m."IsActive" AND t."IsActive" AND w."IsActive" AND m."Role"='teacher'
         """);
     internal static IQueryable<Key> Folders(ClaimsPrincipal p,PlatformDbContext db)=>db.Database.SqlQuery<Key>($"""
-        SELECT workspace_id AS "WorkspaceId",folder_id AS "ResourceId" FROM platform."TeacherLibraryFolderOwners"
-        WHERE workspace_id={Workspace(p)} AND teacher_membership_id={Member(p)} AND revoked_at IS NULL
+        SELECT o.workspace_id AS "WorkspaceId",o.folder_id AS "ResourceId" FROM platform."TeacherLibraryFolderOwners" o
+        JOIN platform."WorkspaceMemberships" m ON m."WorkspaceId"=o.workspace_id AND m."Id"=o.teacher_membership_id
+        JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId"
+        JOIN platform."Workspaces" w ON w."Id"=m."WorkspaceId"
+        WHERE o.workspace_id={Workspace(p)} AND o.teacher_membership_id={Member(p)} AND o.revoked_at IS NULL
+          AND m."IsActive" AND t."IsActive" AND w."IsActive" AND m."Role"='teacher'
         """);
     internal static Task<int> AddMaterial(ClaimsPrincipal p,PlatformDbContext db,Guid id,DateTimeOffset now,CancellationToken ct)=>
         db.Database.ExecuteSqlInterpolatedAsync($"""
