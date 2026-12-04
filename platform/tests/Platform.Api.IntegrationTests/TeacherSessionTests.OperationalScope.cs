@@ -23,7 +23,7 @@ public sealed partial class TeacherSessionTests
         var otherPupil=await SeedStudentAsync(factory,north.WorkspaceId,"Private pupil",true);
         var privateProgram=await SeedProgramAsync(factory,north.WorkspaceId);
         await SeedProgramAsync(factory,south.WorkspaceId);
-        Guid programId=Guid.Empty,privateTaskRequest=Guid.NewGuid();
+        Guid programId=Guid.Empty,privateTaskRequest=Guid.NewGuid(),privateTopic=Guid.NewGuid(),privateTopicRequest=Guid.NewGuid();
         Guid member=Guid.NewGuid(),first=Guid.NewGuid(),other=Guid.NewGuid(),group=Guid.NewGuid(),topic=Guid.NewGuid(),
             task=Guid.NewGuid(),privateTask=Guid.NewGuid();
         await using(var scope=factory.Services.CreateAsyncScope())
@@ -45,6 +45,8 @@ public sealed partial class TeacherSessionTests
                     MembershipId=otherPupil,StudentId=n.StudentId,IsApproved=false});
             db.TeacherClassTopics.Add(new TeacherClassTopic{Id=topic,WorkspaceId=north.WorkspaceId,
                 IndividualClassId=first,RequestId=Guid.NewGuid(),Title="Scoped topic"});
+            db.TeacherClassTopics.Add(new TeacherClassTopic{Id=privateTopic,WorkspaceId=north.WorkspaceId,
+                IndividualClassId=other,RequestId=privateTopicRequest,Title="Private topic"});
             db.NativeHomeworkTasks.AddRange(new[]{task,privateTask}.Select(id=>new NativeHomeworkTask{Id=id,
                 WorkspaceId=north.WorkspaceId,ProgramId=m.ProgramId,RequestId=id==privateTask?privateTaskRequest:Guid.NewGuid(),Title="Task",Prompt="Solve",
                 CreatedAt=DateTimeOffset.UtcNow}));
@@ -135,6 +137,30 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK,ownTaskRetry.StatusCode);
         Assert.Equal(ownedTask,(await ownTaskRetry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
         Assert.Equal(2,(await Rows("homework/native/tasks")).Length);
+        object NewTopic(Guid id,Guid cls)=>new{requestId=id,classId=cls,classKind="individual",title="New topic",plan="Plan"};
+        Task<HttpResponseMessage> CreateTopic(Guid id,Guid cls)=>client.PostAsJsonAsync(api+"class-topics",NewTopic(id,cls));
+        Assert.Equal(HttpStatusCode.NotFound,(await CreateTopic(Guid.NewGuid(),other)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await CreateTopic(privateTopicRequest,first)).StatusCode);
+        var topicRequest=Guid.NewGuid();
+        var topicCreated=await CreateTopic(topicRequest,first);
+        Assert.Equal(HttpStatusCode.Created,topicCreated.StatusCode);
+        var newTopic=(await topicCreated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK,(await CreateTopic(topicRequest,first)).StatusCode);
+        Task<HttpResponseMessage> CompleteTopic(Guid id,int revision)=>client.PostAsJsonAsync(api+"class-topics/completion",
+            new{topicId=id,completed=true,expectedRevision=revision});
+        Assert.Equal(HttpStatusCode.NotFound,(await CompleteTopic(privateTopic,0)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await CompleteTopic(newTopic,0)).StatusCode);
+        var move=new{topicId=newTopic,direction="up",expectedOrder=new[]{topic,newTopic}};
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"class-topics/move",move)).StatusCode);
+        Assert.Equal(new[]{newTopic,topic},(await Rows("class-topics")).Select(t=>t.GetProperty("id").GetGuid()));
+        Task<HttpResponseMessage> AttachTask(Guid req,Guid t,Guid taskId)=>client.PostAsJsonAsync(api+"topic-tasks",
+            new{requestId=req,topicId=t,taskId});
+        var attachRequest=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NotFound,(await AttachTask(Guid.NewGuid(),privateTopic,ownedTask)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await AttachTask(Guid.NewGuid(),newTopic,privateTask)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,(await AttachTask(attachRequest,newTopic,ownedTask)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await AttachTask(attachRequest,newTopic,ownedTask)).StatusCode);
+        Assert.Equal(2,(await Rows("topic-tasks")).Length);
         Assert.Empty(await Rows("schedule-rules"));
         var ruleRequest=Guid.NewGuid();
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(Guid.NewGuid(),other))).StatusCode);
@@ -258,6 +284,11 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules/"+ruleId+"/disable",new{expectedRevision=3})).StatusCode);
         Assert.Equal(0,(await client.GetFromJsonAsync<JsonElement>(pupilPath+"/history?source=imported")).GetProperty("total").GetInt32());
         Assert.Equal(0,(await client.GetFromJsonAsync<JsonElement>(pupilPath+"/homework")).GetProperty("total").GetInt32());
+        Assert.Empty(await Rows("class-topics"));
+        Assert.Empty(await Rows("topic-tasks"));
+        Assert.Equal(HttpStatusCode.NotFound,(await CreateTopic(topicRequest,first)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await CompleteTopic(newTopic,1)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await AttachTask(attachRequest,newTopic,ownedTask)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Combine(combined)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Plan(ownPlan)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules/period-preview",ownPeriod)).StatusCode);

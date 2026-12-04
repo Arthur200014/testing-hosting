@@ -64,7 +64,7 @@ internal static class TeacherOperationalMutations
         { return Results.Conflict(); }
     }
 
-    private static async Task<bool> ScheduleClass(ClaimsPrincipal p,PlatformDbContext db,string? kind,Guid id,CancellationToken ct)
+    private static async Task<bool> AssignedClassLocked(ClaimsPrincipal p,PlatformDbContext db,string? kind,Guid id,CancellationToken ct)
     {
         if(id==Guid.Empty||kind is not ("individual" or "group"))return false;
         var workspace=Workspace(p);
@@ -83,7 +83,7 @@ internal static class TeacherOperationalMutations
     internal static async Task<bool> ScheduleCreate(ClaimsPrincipal p,PlatformDbContext db,
         TeacherScheduleRuleCreateRequest request,CancellationToken ct)
     {
-        if(!await ScheduleClass(p,db,request.ClassKind,request.ClassId,ct))return false;
+        if(!await AssignedClassLocked(p,db,request.ClassKind,request.ClassId,ct))return false;
         var workspace=Workspace(p);
         // Do not distinguish a private request ID from a missing resource.
         var prior=await db.TeacherScheduleRules.AsNoTracking().Where(r=>r.WorkspaceId==workspace&&r.RequestId==request.RequestId)
@@ -97,7 +97,7 @@ internal static class TeacherOperationalMutations
         var link=await db.TeacherScheduleRules.AsNoTracking().Where(r=>r.WorkspaceId==Workspace(p)&&r.Id==ruleId)
             .Select(r=>new{r.IndividualClassId,r.GroupClassId}).SingleOrDefaultAsync(ct);
         if(link is null||link.IndividualClassId.HasValue==link.GroupClassId.HasValue)return false;
-        return await ScheduleClass(p,db,link.IndividualClassId.HasValue?"individual":"group",
+        return await AssignedClassLocked(p,db,link.IndividualClassId.HasValue?"individual":"group",
             link.IndividualClassId??link.GroupClassId!.Value,ct);
     }
 
@@ -119,7 +119,7 @@ internal static class TeacherOperationalMutations
         if(request.Period is null)return false;
         // Match the lesson service lock order before checking and creating the batch.
         await LockLessonWorkspace(p,db,ct);
-        if(!await ScheduleClass(p,db,request.Period.ClassKind,request.Period.ClassId,ct))return false;
+        if(!await AssignedClassLocked(p,db,request.Period.ClassKind,request.Period.ClassId,ct))return false;
         var workspace=Workspace(p);
         var prior=await db.Set<TeacherPeriodPlan>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.WorkspaceId==workspace&&x.Id==request.RequestId,ct);
@@ -140,6 +140,46 @@ internal static class TeacherOperationalMutations
         }
         var current=await preview.PreviewAsync(workspace,request.Period,ct);
         return await SchedulePreviewVisible(p,db,current,ct);
+    }
+
+    internal static async Task<bool> TopicCreate(ClaimsPrincipal p,PlatformDbContext db,
+        TeacherClassTopicCreateRequest request,CancellationToken ct)
+    {
+        if(!await AssignedClassLocked(p,db,request.ClassKind,request.ClassId,ct))return false;
+        var prior=await db.TeacherClassTopics.AsNoTracking().Where(t=>t.WorkspaceId==Workspace(p)&&t.RequestId==request.RequestId)
+            .Select(t=>new{t.IndividualClassId,t.GroupClassId}).SingleOrDefaultAsync(ct);
+        return prior is null||(prior.IndividualClassId==(request.ClassKind=="individual"?request.ClassId:(Guid?)null)
+            &&prior.GroupClassId==(request.ClassKind=="group"?request.ClassId:(Guid?)null));
+    }
+
+    internal static async Task<bool> Topic(ClaimsPrincipal p,PlatformDbContext db,Guid topicId,CancellationToken ct)
+    {
+        var link=await db.TeacherClassTopics.AsNoTracking().Where(t=>t.WorkspaceId==Workspace(p)&&t.Id==topicId)
+            .Select(t=>new{t.IndividualClassId,t.GroupClassId}).SingleOrDefaultAsync(ct);
+        if(link is null||link.IndividualClassId.HasValue==link.GroupClassId.HasValue)return false;
+        return await AssignedClassLocked(p,db,link.IndividualClassId.HasValue?"individual":"group",
+            link.IndividualClassId??link.GroupClassId!.Value,ct);
+    }
+
+    internal static async Task<bool> TopicTask(ClaimsPrincipal p,PlatformDbContext db,TeacherTopicTaskRequest request,CancellationToken ct)
+    {
+        if(!await Topic(p,db,request.TopicId,ct))return false;
+        var scope=new TeacherEducationalScope(p,db);
+        var task=await scope.NativeTasks().Where(t=>t.Id==request.TaskId)
+            .Select(t=>new{t.ProgramId}).SingleOrDefaultAsync(ct);
+        if(task is null)return false;
+        var workspace=Workspace(p);
+        var prior=await db.TeacherTopicTaskLinks.AsNoTracking().Where(l=>l.WorkspaceId==workspace&&l.RequestId==request.RequestId)
+            .Select(l=>new{l.TopicId,l.TaskId}).SingleOrDefaultAsync(ct);
+        if(prior is not null&&(prior.TopicId!=request.TopicId||prior.TaskId!=request.TaskId))return false;
+        // A template for an unrelated program must not become visible merely
+        // because the teacher can edit a topic in another class.
+        var pupils=scope.Pupils().Where(m=>m.ProgramId==task.ProgramId);
+        return await scope.Topics().Where(t=>t.Id==request.TopicId).AnyAsync(t=>
+            db.TeacherClasses.Any(c=>c.WorkspaceId==workspace&&c.Id==t.IndividualClassId&&
+                pupils.Any(m=>m.Id==c.StudentMembershipId))||
+            db.TeacherGroupEnrollments.Any(e=>e.WorkspaceId==workspace&&e.GroupClassId==t.GroupClassId&&
+                e.IsApproved&&pupils.Any(m=>m.Id==e.MembershipId)),ct);
     }
 
     internal static Guid Workspace(ClaimsPrincipal p)=>Guid.Parse(p.FindFirstValue("workspace_id")!);
