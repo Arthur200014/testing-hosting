@@ -16,8 +16,8 @@ const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SD
 import {createInteractiveSessionClient} from '/rt04-fixture/session.mjs';
 import {createSandboxedInteractiveFrame} from '/rt04-fixture/broker.mjs';
 import {createInteractiveLibrary} from '/rt04-fixture/interactive-library.mjs';
-window.openLibrary=({token,role,classes})=>{
- const library=createInteractiveLibrary({origin:location.origin,role,getToken:()=>token,getClasses:()=>classes,enabled:true});
+window.openLibrary=({token,role,classes,lessonContext=false})=>{
+ const library=createInteractiveLibrary({origin:location.origin,role,getToken:()=>token,getClasses:()=>classes,enabled:true,lessonContext});
  const root=document.createElement('section');root.dataset.interactiveLibrary='';document.querySelector('main').append(root);library.mount(root);return true;
 };
 window.openFixture=async({session,token,role,inspection=null,teacherRoster=null})=>{
@@ -89,7 +89,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  const container=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,
   '--filter','label=com.docker.compose.service=api','--format','{{.ID}}'],{encoding:'utf8'}).trim();
  assert.match(container,/^[a-f0-9]{12,64}$/);
- async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null){
+ async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
   const c=await browser.newContext({viewport:{width:1100,height:800}});
   const forbidden=[];
   await c.route('**/*',async route=>{
@@ -111,7 +111,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   p.on('websocket',ws=>sockets.push(ws.url()));
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
-  if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses});return {c,p};}
+  if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
   const teacherRoster=realPage&&role==='teacher'&&!inspection&&s.mode!=='personal'?
    await call('teacher/interactive-lessons/sessions/'+s.id+'/participants',token):null;
   await p.evaluate(args=>window.openFixture(args),{session:s,token,role,inspection,teacherRoster});
@@ -455,6 +455,16 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await formulaCard.getByText('попыток: 1',{exact:false}).waitFor();
   await formulaLearner.c.close();await formulaLibrary.c.close();
   console.log('PASS: formula library assignment, teacher inspection, real learner launch and completed practice result');
+  const shortcut=await open('teacher',north.token,formula,[{...klass,members:klass.members.slice(0,1)}],true,null,true);
+  await shortcut.p.getByRole('heading',{name:'Кухня формул · №17'}).waitFor();
+  assert.equal(await shortcut.p.getByLabel('Класс',{exact:true}).count(),0);
+  assert.equal(await shortcut.p.getByRole('checkbox').count(),1);
+  await shortcut.p.getByRole('button',{name:'Создать и открыть'}).click();
+  await shortcut.p.frameLocator('iframe').locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
+  await shortcut.p.getByRole('button',{name:'Закрыть урок'}).click();
+  await shortcut.p.getByRole('heading',{name:'Кухня формул · №17'}).waitFor();
+  await shortcut.c.close();
+  console.log('PASS: lesson-context formula launch and return without navigating away');
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
   assert.ok(sockets.length>=5&&sockets.every(s=>s===api.replace('http:','ws:')+'/hubs/interactives'));
