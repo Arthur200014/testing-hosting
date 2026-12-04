@@ -124,6 +124,7 @@ internal static class WorkspaceAccessEndpoints
         var now = clock.GetUtcNow();
         await TeacherClassAssignments.RevokeForMemberAsync(db,workspace,id,Guid.Parse(user.FindFirstValue("membership_id")!),now,ct);
         await TeacherFinanceGrants.RevokeForMemberAsync(db,workspace,id,Guid.Parse(user.FindFirstValue("membership_id")!),now,ct);
+        await TeacherNativeTaskOwnership.RevokeForMemberAsync(db,workspace,id,Guid.Parse(user.FindFirstValue("membership_id")!),now,ct);
         await db.TeacherSessions.Where(s => s.MembershipId == id && s.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now), ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
