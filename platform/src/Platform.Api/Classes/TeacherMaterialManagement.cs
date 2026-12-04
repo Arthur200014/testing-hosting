@@ -44,7 +44,7 @@ public sealed class TeacherMaterialManagement(PlatformDbContext db, TimeProvider
         var title=request.Title?.Trim() ?? "";
         if(request.RequestId==Guid.Empty || request.ExpectedRevision<1 || title.Length is <1 or >250) return (400,"Укажите название длиной 1–250 символов.");
         var hash=Hash(id,request.ExpectedRevision+":"+title);
-        await using var tx=await db.Database.BeginTransactionAsync(ct);await LockAsync(db,workspace,ct);
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;await LockAsync(db,workspace,ct);
         if(await Replay(workspace,request.RequestId,"rename",hash,ct) is {} replay) return replay;
         var material=await db.TeacherMaterials.Include(x=>x.FileAsset).SingleOrDefaultAsync(x=>x.WorkspaceId==workspace && x.Id==id && x.DeletedAt==null,ct);
         if(material is null) return (404,null);
@@ -52,7 +52,7 @@ public sealed class TeacherMaterialManagement(PlatformDbContext db, TimeProvider
         if(material.FileAsset is {} file && file.UploadTitle is null) file.UploadTitle=material.Title;
         material.Title=title;material.Revision++;
         Receipt(workspace,request.RequestId,id,"rename",hash,material.Revision);
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return (200,new{MaterialId=id,material.Revision});
+        await db.SaveChangesAsync(ct);if(tx is not null)await tx.CommitAsync(ct);return (200,new{MaterialId=id,material.Revision});
     }
     public async Task<(int Status,object? Value)> UnlinkAsync(Guid workspace,Guid id,UnlinkMaterialRequest request,CancellationToken ct)
     {
@@ -81,7 +81,7 @@ public sealed class TeacherMaterialManagement(PlatformDbContext db, TimeProvider
     {
         if(request.RequestId==Guid.Empty || request.ExpectedRevision<1 || request.FolderId==Guid.Empty) return (400,"Выберите папку и актуальную версию материала.");
         var hash=Hash(id,request.ExpectedRevision+":"+request.FolderId);
-        await using var tx=await db.Database.BeginTransactionAsync(ct);await LockAsync(db,workspace,ct);
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;await LockAsync(db,workspace,ct);
         if(await Replay(workspace,request.RequestId,"move",hash,ct) is {} replay) return replay;
         var material=await db.TeacherMaterials.SingleOrDefaultAsync(x=>x.WorkspaceId==workspace && x.Id==id && x.DeletedAt==null,ct);
         if(material is null) return (404,null);
@@ -89,13 +89,13 @@ public sealed class TeacherMaterialManagement(PlatformDbContext db, TimeProvider
         if(request.FolderId is {} folder && !await db.TeacherLibraryFolders.AnyAsync(x=>x.WorkspaceId==workspace && x.Id==folder,ct)) return (404,null);
         material.FolderId=request.FolderId;material.Revision++;
         Receipt(workspace,request.RequestId,id,"move",hash,material.Revision);
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return (200,new{MaterialId=id,material.Revision});
+        await db.SaveChangesAsync(ct);if(tx is not null)await tx.CommitAsync(ct);return (200,new{MaterialId=id,material.Revision});
     }
     public async Task<(int Status,object? Value)> DeleteAsync(Guid workspace,Guid id,DeleteMaterialRequest request,CancellationToken ct)
     {
         if(request.RequestId==Guid.Empty || request.ExpectedRevision<1) return (400,"Обновите материал перед удалением.");
         var hash=Hash(id,request.ExpectedRevision.ToString());
-        await using var tx=await db.Database.BeginTransactionAsync(ct);await LockAsync(db,workspace,ct);
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;await LockAsync(db,workspace,ct);
         if(await Replay(workspace,request.RequestId,"delete",hash,ct) is {} replay) return replay;
         var material=await db.TeacherMaterials.Include(x=>x.FileAsset).SingleOrDefaultAsync(x=>x.WorkspaceId==workspace && x.Id==id && x.DeletedAt==null,ct);
         if(material is null) return (404,null);
@@ -110,6 +110,6 @@ public sealed class TeacherMaterialManagement(PlatformDbContext db, TimeProvider
             if(content is not null) db.TeacherFileContents.Remove(content);
         }
         Receipt(workspace,request.RequestId,id,"delete",hash,material.Revision);
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return (200,new{MaterialId=id,material.Revision});
+        await db.SaveChangesAsync(ct);if(tx is not null)await tx.CommitAsync(ct);return (200,new{MaterialId=id,material.Revision});
     }
 }

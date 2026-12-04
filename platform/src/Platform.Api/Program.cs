@@ -1125,14 +1125,32 @@ app.MapPost("/api/v1/teacher/subscriptions/{membershipId:guid}", async (
 }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered)
     .AddEndpointFilter((ctx,next)=>TestingHosting.Platform.Billing.TeacherFinanceShadowEndpoints.GuardReal(ctx,next));
 
-app.MapGet("/api/v1/teacher/library-folders",async(ClaimsPrincipal principal,TeacherLibraryFolderService folders,CancellationToken ct)=>
-    Results.Ok(await folders.ListAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),ct))).RequireAuthorization("teacher");
-app.MapPost("/api/v1/teacher/library-folders",async(CreateLibraryFolderRequest request,ClaimsPrincipal principal,TeacherLibraryFolderService folders,CancellationToken ct)=>
-    NativeWrite(await folders.WriteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),null,request.RequestId,0,request.Title,ct))).RequireAuthorization("teacher");
-app.MapPost("/api/v1/teacher/library-folders/{id:guid}/rename",async(Guid id,RenameLibraryFolderRequest request,ClaimsPrincipal principal,TeacherLibraryFolderService folders,CancellationToken ct)=>
-    NativeWrite(await folders.WriteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request.RequestId,request.ExpectedRevision,request.Title,ct))).RequireAuthorization("teacher");
-app.MapPost("/api/v1/teacher/materials/{id:guid}/move",async(Guid id,MoveMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,CancellationToken ct)=>
-    NativeWrite(await materials.MoveAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct))).RequireAuthorization("teacher");
+app.MapGet("/api/v1/teacher/library-folders",async(ClaimsPrincipal principal,TeacherLibraryFolderService folders,PlatformDbContext db,CancellationToken ct)=>
+    Results.Ok(db.IsRestrictedPilot(principal)?await TeacherScopedMaterialReads.Folders(principal,db,ct)
+        :await folders.ListAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),ct)))
+    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+app.MapPost("/api/v1/teacher/library-folders",async(CreateLibraryFolderRequest request,ClaimsPrincipal principal,TeacherLibraryFolderService folders,PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    if(!db.IsRestrictedPilot(principal))return NativeWrite(await folders.WriteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),null,request.RequestId,0,request.Title,ct));
+    return await TeacherOperationalMutations.Run(principal,db,authorization,
+        async()=>NativeWrite(await folders.WriteOwnedAsync(principal,null,request.RequestId,0,request.Title,ct)),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+app.MapPost("/api/v1/teacher/library-folders/{id:guid}/rename",async(Guid id,RenameLibraryFolderRequest request,ClaimsPrincipal principal,TeacherLibraryFolderService folders,PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    if(!db.IsRestrictedPilot(principal))return NativeWrite(await folders.WriteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request.RequestId,request.ExpectedRevision,request.Title,ct));
+    return await TeacherOperationalMutations.Run(principal,db,authorization,
+        async()=>NativeWrite(await folders.WriteOwnedAsync(principal,id,request.RequestId,request.ExpectedRevision,request.Title,ct)),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+app.MapPost("/api/v1/teacher/materials/{id:guid}/move",async(Guid id,MoveMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    async Task<IResult> Execute()=>NativeWrite(await materials.MoveAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct));
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherLibraryOwnership.ManageMaterial(principal,db,id,request.RequestId,"move",request.FolderId,ct)?await Execute():Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/recordings",async(ClaimsPrincipal principal,HttpResponse response,LessonRecordingService recordings,PlatformDbContext db,CancellationToken ct)=> {
     response.Headers.CacheControl="no-store";return Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherScopedMaterialReads.Recordings(principal,db,ct)
@@ -1176,12 +1194,24 @@ app.MapGet("/api/v1/recordings/{id:guid}/source",async(Guid id,ClaimsPrincipal p
     response.Headers.CacheControl="no-store";return await recordings.StudentSourceAsync(principal,id,ct) is {} url?Results.Ok(new{url}):Results.NotFound();
 }).RequireAuthorization("student");
 
-app.MapPost("/api/v1/teacher/materials/{id:guid}/rename",async(Guid id,RenameMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,CancellationToken ct)=>
-    NativeWrite(await materials.RenameAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct))).RequireAuthorization("teacher");
+app.MapPost("/api/v1/teacher/materials/{id:guid}/rename",async(Guid id,RenameMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    async Task<IResult> Execute()=>NativeWrite(await materials.RenameAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct));
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherLibraryOwnership.ManageMaterial(principal,db,id,request.RequestId,"rename",null,ct)?await Execute():Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapPost("/api/v1/teacher/materials/{id:guid}/unlink",async(Guid id,UnlinkMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,CancellationToken ct)=>
     NativeWrite(await materials.UnlinkAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct))).RequireAuthorization("teacher");
-app.MapPost("/api/v1/teacher/materials/{id:guid}/delete",async(Guid id,DeleteMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,CancellationToken ct)=>
-    NativeWrite(await materials.DeleteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct))).RequireAuthorization("teacher");
+app.MapPost("/api/v1/teacher/materials/{id:guid}/delete",async(Guid id,DeleteMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    async Task<IResult> Execute()=>NativeWrite(await materials.DeleteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct));
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherLibraryOwnership.ManageMaterial(principal,db,id,request.RequestId,"delete",null,ct)?await Execute():Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 // Authorization is carried in headers; file IDs are never public download URLs.
 static IResult FileResult(HttpResponse response, FileDownload? file)
@@ -1190,11 +1220,14 @@ static IResult FileResult(HttpResponse response, FileDownload? file)
     return file is null ? Results.NotFound() : Results.File(file.Bytes,file.ContentType,file.FileName);
 }
 app.MapPost("/api/v1/teacher/files/{requestId:guid}", async (Guid requestId,string? fileName,string? title,
-    HttpRequest request,ClaimsPrincipal principal,TeacherFileService files,CancellationToken ct) =>
+    HttpRequest request,ClaimsPrincipal principal,TeacherFileService files,PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct) =>
 {
-    var result=await files.UploadAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),requestId,fileName,title,request.Body,request.ContentLength,ct);
+    var result=db.IsRestrictedPilot(principal)
+        ?await files.UploadOwnedAsync(principal,requestId,fileName,title,request.Body,request.ContentLength,authorization,ct)
+        :await files.UploadAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),requestId,fileName,title,request.Body,request.ContentLength,ct);
     return result.Status is 200 or 201 ? Results.Json(result.Value,statusCode:result.Status) : Results.Problem(statusCode:result.Status,title:result.Value?.ToString());
-}).RequireAuthorization("teacher").RequireRateLimiting("file-uploads");
+}).RequireAuthorization("teacher").RequireRateLimiting("file-uploads").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapGet("/api/v1/teacher/files/{id:guid}/content",async(Guid id,HttpResponse response,ClaimsPrincipal principal,TeacherFileService files,PlatformDbContext db,CancellationToken ct)=>
     FileResult(response,db.IsRestrictedPilot(principal) ? await TeacherScopedMaterialReads.Download(principal,db,id,ct)
         : await files.TeacherDownloadAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,ct)))

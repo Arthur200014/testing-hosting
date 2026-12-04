@@ -160,7 +160,8 @@ internal sealed class TeacherEducationalScope
             FROM platform."TeacherMaterialShares" WHERE revoked_at IS NULL
             """);
         // No implicit sharing from a common folder or an absent class link.
-        return rows.Where(m=>shared.Any(x=>x.WorkspaceId==m.WorkspaceId&&x.MaterialId==m.Id)
+        var owned=TeacherLibraryOwnership.Materials(principal,db);
+        return rows.Where(m=>owned.Any(o=>o.WorkspaceId==m.WorkspaceId&&o.ResourceId==m.Id)||shared.Any(x=>x.WorkspaceId==m.WorkspaceId&&x.MaterialId==m.Id)
             ||classLinks.Any(x=>x.WorkspaceId==m.WorkspaceId&&x.MaterialId==m.Id)
             ||lessonLinks.Any(x=>x.WorkspaceId==m.WorkspaceId&&x.MaterialId==m.Id)
             ||topicLinks.Any(x=>x.WorkspaceId==m.WorkspaceId&&x.MaterialId==m.Id));

@@ -119,8 +119,10 @@ public sealed partial class TeacherSessionTests
         Assert.Single(recordings);Assert.Equal(recording,recordings[0].GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(api+"recordings/"+recording+"/source")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"recordings/"+privateRecording+"/source")).StatusCode);
-        // Unknown material ownership: edit/delete and representative management are not enabled in pilot.
-        Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsJsonAsync(api+"materials/"+assets["shared"].Material+"/rename",new{})).StatusCode);
+        // Shared read does not grant ownership. The now-reviewed rename route
+        // returns the same 404 for a private/unowned resource as a missing ID.
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"materials/"+assets["shared"].Material+"/rename",
+            new{requestId=Guid.NewGuid(),expectedRevision=1,title="Forbidden rename"})).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"class-representatives/individual/"+first)).StatusCode);
         Use(owner);
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(access+"class-assignments/"+grant+"/revoke",null)).StatusCode);
