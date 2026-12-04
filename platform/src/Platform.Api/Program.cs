@@ -521,6 +521,12 @@ app.MapPost("/api/v1/teacher/schedule-rules/period-preview", async (
     if(db.IsRestrictedPilot(principal)&&!await ClassResourceAccess.CanAccessAssignedAsync(principal,"teacher",request.ClassKind??"",request.ClassId,db,ct)) return Results.NotFound();
     var result = await preview.PreviewAsync(
         Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+    if(db.IsRestrictedPilot(principal)&&result.Candidates is not null)
+    {
+        var ids=result.Candidates.SelectMany(x=>x.ExistingLessonIds).Distinct().ToArray();
+        if(ids.Length!=0&&await new TeacherEducationalScope(principal,db).Lessons().CountAsync(x=>ids.Contains(x.Id),ct)!=ids.Length)
+            return Results.NotFound();
+    }
     return result.NotFound ? Results.NotFound()
         : result.Errors is not null ? Results.ValidationProblem(result.Errors)
         : Results.Ok(result.Candidates);
@@ -534,57 +540,78 @@ app.MapGet("/api/v1/teacher/schedule-rules", async (
 
 app.MapPost("/api/v1/teacher/schedule-rules", async (
     TeacherScheduleRuleCreateRequest request, ClaimsPrincipal principal,
-    TeacherScheduleRuleService schedule, CancellationToken ct) =>
+    TeacherScheduleRuleService schedule, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await schedule.CreateAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherScheduleRuleStatus.Created => Results.Created(
-            $"/api/v1/teacher/schedule-rules/{result.Response!.Id}", result.Response),
-        TeacherScheduleRuleStatus.Unchanged => Results.Ok(result.Response),
-        TeacherScheduleRuleStatus.NotFound => Results.NotFound(),
-        TeacherScheduleRuleStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherScheduleRuleStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "Schedule overlaps another active class slot, the zone differs, or request ID is reused."),
-        _ => throw new InvalidOperationException("Unexpected schedule create status.")
-    };
-}).RequireAuthorization("teacher");
+        var result = await schedule.CreateAsync(
+            Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+        return result.Status switch
+        {
+            TeacherScheduleRuleStatus.Created => Results.Created(
+                $"/api/v1/teacher/schedule-rules/{result.Response!.Id}", result.Response),
+            TeacherScheduleRuleStatus.Unchanged => Results.Ok(result.Response),
+            TeacherScheduleRuleStatus.NotFound => Results.NotFound(),
+            TeacherScheduleRuleStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherScheduleRuleStatus.Conflict => Results.Problem(statusCode: 409,
+                title: "Schedule overlaps another active class slot, the zone differs, or request ID is reused."),
+            _ => throw new InvalidOperationException("Unexpected schedule create status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.ScheduleCreate(principal,db,request,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPatch("/api/v1/teacher/schedule-rules/{ruleId:guid}", async (
     Guid ruleId, TeacherScheduleRuleUpdateRequest request, ClaimsPrincipal principal,
-    TeacherScheduleRuleService schedule, CancellationToken ct) =>
+    TeacherScheduleRuleService schedule, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await schedule.UpdateAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), ruleId, request, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherScheduleRuleStatus.Updated or TeacherScheduleRuleStatus.Unchanged => Results.Ok(result.Response),
-        TeacherScheduleRuleStatus.NotFound => Results.NotFound(),
-        TeacherScheduleRuleStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherScheduleRuleStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "Schedule changed, is archived, or overlaps another active slot."),
-        _ => throw new InvalidOperationException("Unexpected schedule update status.")
-    };
-}).RequireAuthorization("teacher");
+        var result = await schedule.UpdateAsync(
+            Guid.Parse(principal.FindFirstValue("workspace_id")!), ruleId, request, ct);
+        return result.Status switch
+        {
+            TeacherScheduleRuleStatus.Updated or TeacherScheduleRuleStatus.Unchanged => Results.Ok(result.Response),
+            TeacherScheduleRuleStatus.NotFound => Results.NotFound(),
+            TeacherScheduleRuleStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherScheduleRuleStatus.Conflict => Results.Problem(statusCode: 409,
+                title: "Schedule changed, is archived, or overlaps another active slot."),
+            _ => throw new InvalidOperationException("Unexpected schedule update status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.ScheduleExisting(principal,db,ruleId,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/schedule-rules/{ruleId:guid}/disable", async (
     Guid ruleId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherScheduleRuleService schedule, CancellationToken ct) =>
+    TeacherScheduleRuleService schedule, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await schedule.DisableAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), ruleId,
-        request.ExpectedRevision, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherScheduleRuleStatus.Updated or TeacherScheduleRuleStatus.Unchanged => Results.Ok(result.Response),
-        TeacherScheduleRuleStatus.NotFound => Results.NotFound(),
-        TeacherScheduleRuleStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherScheduleRuleStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "Schedule changed. Refresh and retry."),
-        _ => throw new InvalidOperationException("Unexpected schedule disable status.")
-    };
-}).RequireAuthorization("teacher");
+        var result = await schedule.DisableAsync(
+            Guid.Parse(principal.FindFirstValue("workspace_id")!), ruleId,
+            request.ExpectedRevision, ct);
+        return result.Status switch
+        {
+            TeacherScheduleRuleStatus.Updated or TeacherScheduleRuleStatus.Unchanged => Results.Ok(result.Response),
+            TeacherScheduleRuleStatus.NotFound => Results.NotFound(),
+            TeacherScheduleRuleStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherScheduleRuleStatus.Conflict => Results.Problem(statusCode: 409,
+                title: "Schedule changed. Refresh and retry."),
+            _ => throw new InvalidOperationException("Unexpected schedule disable status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.ScheduleExisting(principal,db,ruleId,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 // Workspace-bound reusable materials and their class attachments.
 // Class-scoped program topics are independent from the legacy LearningProgram directory.
