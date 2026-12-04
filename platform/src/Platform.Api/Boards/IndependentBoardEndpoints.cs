@@ -36,10 +36,14 @@ internal static class IndependentBoardEndpoints
                 || (input.IndividualClassId.HasValue && input.GroupClassId.HasValue))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["board"] = ["Укажите название до 120 символов и выберите один класс."] });
 
+            async Task<IResult> Apply()
+            {
+            var restricted=db.IsRestrictedPilot(principal);
             var individual = input.IndividualClassId;
             var group = input.GroupClassId;
             if (input.LessonId is Guid lessonId)
             {
+                if(restricted&&!await TeacherOperationalMutations.ExistingLesson(principal,db,lessonId,ct)) return Results.NotFound();
                 var lesson = await db.Lessons.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Id == lessonId)
                     .Select(x => new { x.IndividualClassId, x.GroupClassId }).SingleOrDefaultAsync(ct);
                 if (lesson is null) return Results.NotFound();
@@ -54,16 +58,9 @@ internal static class IndependentBoardEndpoints
             if (group is Guid groupId && !await db.TeacherGroupClasses.AnyAsync(x => x.WorkspaceId == workspace && x.Id == groupId && !x.IsArchived, ct))
                 return Results.NotFound();
 
-            async Task<IResult> Apply()
+            if(restricted&&!input.LessonId.HasValue)
             {
-            var restricted=db.IsRestrictedPilot(principal);
-            if(restricted)
-            {
-                if(input.LessonId is Guid linkedLesson)
-                {
-                    if(!await TeacherOperationalMutations.ExistingLesson(principal,db,linkedLesson,ct)) return Results.NotFound();
-                }
-                else if(individual is Guid i)
+                if(individual is Guid i)
                 {
                     if(!await TeacherOperationalMutations.AssignedClassLocked(principal,db,"individual",i,ct)) return Results.NotFound();
                 }
@@ -86,7 +83,7 @@ internal static class IndependentBoardEndpoints
                         AND b."GroupClassId" IS NOT DISTINCT FROM EXCLUDED."GroupClassId"
                         AND b."LessonId" IS NOT DISTINCT FROM EXCLUDED."LessonId"))
                 """, ct);
-            var saved = affected == 1 ? await Owned(db, workspace, owner).SingleOrDefaultAsync(x => x.Id == boardId, ct) : null;
+            var saved = affected == 1 ? await Visible(principal,db,workspace,owner).SingleOrDefaultAsync(x => x.Id == boardId, ct) : null;
             return saved is null ? Results.NotFound() : Results.Ok(saved);
             }
             return db.IsRestrictedPilot(principal)
