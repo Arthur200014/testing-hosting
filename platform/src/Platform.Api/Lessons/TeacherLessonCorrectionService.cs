@@ -24,7 +24,7 @@ public sealed class TeacherLessonCorrectionService(PlatformDbContext db, TimePro
             reaction is not (null or "positive" or "neutral" or "negative") || feedback?.Length > 2000)
             return new(TeacherLessonCorrectionStatus.InvalidRequest, Errors: new()
             { ["result"] = ["Проверьте реакцию, комментарий (до 2000 символов) и обновите занятие."] });
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var workspaceKey = "lesson-workspace:" + workspaceId.ToString("N");
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({workspaceKey}, 0))", ct);
         var lesson = await db.Lessons.Include(x => x.Participants)
@@ -38,7 +38,7 @@ public sealed class TeacherLessonCorrectionService(PlatformDbContext db, TimePro
             return new(TeacherLessonCorrectionStatus.Conflict);
         participant.Reaction = reaction; participant.Feedback = feedback;
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return new(TeacherLessonCorrectionStatus.Updated, TeacherLessonRevision.FromEntity(lesson));
     }
 
@@ -77,7 +77,7 @@ public sealed class TeacherLessonCorrectionService(PlatformDbContext db, TimePro
         }
         if (errors.Count > 0) return new(TeacherLessonCorrectionStatus.InvalidRequest, Errors: errors);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var workspaceKey = "lesson-workspace:" + workspaceId.ToString("N");
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({workspaceKey}, 0))", ct);
@@ -131,7 +131,7 @@ public sealed class TeacherLessonCorrectionService(PlatformDbContext db, TimePro
             row.AttendanceStatus = p.AttendanceStatus!;
         }
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        if(transaction is not null)await transaction.CommitAsync(ct);
         return new(TeacherLessonCorrectionStatus.Updated, TeacherLessonRevision.FromEntity(lesson));
     }
 

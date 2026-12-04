@@ -311,17 +311,17 @@ app.MapGet("/api/v1/teacher/programs", async (
 }).RequireAuthorization("teacher");
 
 app.MapGet("/api/v1/teacher/students", async (
-    ClaimsPrincipal principal, TeacherStudentDirectory directory, CancellationToken cancellationToken) =>
+    ClaimsPrincipal principal, TeacherStudentDirectory directory, PlatformDbContext db, CancellationToken cancellationToken) =>
 {
     var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
-    return Results.Ok(await directory.ListAsync(workspaceId, cancellationToken));
-}).RequireAuthorization("teacher");
+    return Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Pupils(principal,db,cancellationToken) : await directory.ListAsync(workspaceId, cancellationToken));
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 
 app.MapGet("/api/v1/teacher/groups", async (
-    ClaimsPrincipal principal, TeacherGroupService groups, CancellationToken ct) =>
-    Results.Ok(await groups.ListAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
-    .RequireAuthorization("teacher");
+    ClaimsPrincipal principal, TeacherGroupService groups, PlatformDbContext db, CancellationToken ct) =>
+    Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Groups(principal,db,ct) : await groups.ListAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
+    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/groups", async (
     TeacherCreateGroupRequest request, ClaimsPrincipal principal, TeacherGroupService groups, CancellationToken ct) =>
@@ -503,20 +503,21 @@ app.MapPost("/api/v1/teacher/schedule-rules/period-plan", async (
 
 app.MapPost("/api/v1/teacher/schedule-rules/period-preview", async (
     TeacherPeriodPreviewRequest request, ClaimsPrincipal principal,
-    TeacherPeriodPreviewService preview, CancellationToken ct) =>
+    TeacherPeriodPreviewService preview, PlatformDbContext db, CancellationToken ct) =>
 {
+    if(db.IsRestrictedPilot(principal)&&!await ClassResourceAccess.CanAccessAssignedAsync(principal,"teacher",request.ClassKind??"",request.ClassId,db,ct)) return Results.NotFound();
     var result = await preview.PreviewAsync(
         Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
     return result.NotFound ? Results.NotFound()
         : result.Errors is not null ? Results.ValidationProblem(result.Errors)
         : Results.Ok(result.Candidates);
-}).RequireAuthorization("teacher");
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/schedule-rules", async (
-    ClaimsPrincipal principal, TeacherScheduleRuleService schedule, CancellationToken ct) =>
-    Results.Ok(await schedule.ListAsync(
+    ClaimsPrincipal principal, TeacherScheduleRuleService schedule, PlatformDbContext db, CancellationToken ct) =>
+    Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Rules(principal,db,ct) : await schedule.ListAsync(
         Guid.Parse(principal.FindFirstValue("workspace_id")!), ct))
-).RequireAuthorization("teacher");
+).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/schedule-rules", async (
     TeacherScheduleRuleCreateRequest request, ClaimsPrincipal principal,
@@ -744,11 +745,11 @@ app.MapPost("/api/v1/teacher/class-materials", async (
 }).RequireAuthorization("teacher");
 
 app.MapGet("/api/v1/teacher/classes", async (
-    ClaimsPrincipal principal, TeacherClassService classes, CancellationToken cancellationToken) =>
+    ClaimsPrincipal principal, TeacherClassService classes, PlatformDbContext db, CancellationToken cancellationToken) =>
 {
     var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
-    return Results.Ok(await classes.ListAsync(workspaceId, cancellationToken));
-}).RequireAuthorization("teacher");
+    return Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Classes(principal,db,cancellationToken) : await classes.ListAsync(workspaceId, cancellationToken));
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/classes", async (
     TeacherCreateClassRequest request, ClaimsPrincipal principal,
@@ -893,13 +894,13 @@ app.MapPost("/api/v1/teacher/students", async (
 }).RequireAuthorization("teacher");
 
 app.MapGet("/api/v1/teacher/students/{membershipId:guid}", async (
-    Guid membershipId, ClaimsPrincipal principal, TeacherStudentDirectory directory,
+    Guid membershipId, ClaimsPrincipal principal, TeacherStudentDirectory directory, PlatformDbContext db,
     CancellationToken cancellationToken) =>
 {
     var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
-    var student = await directory.GetAsync(workspaceId, membershipId, cancellationToken);
+    var student = db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Pupil(principal,db,membershipId,cancellationToken) : await directory.GetAsync(workspaceId, membershipId, cancellationToken);
     return student is null ? Results.NotFound() : Results.Ok(student);
-}).RequireAuthorization("teacher");
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/students/{membershipId:guid}/edit", async (
     Guid membershipId, TeacherEditStudentRequest request, ClaimsPrincipal principal,
@@ -931,61 +932,76 @@ app.MapPost("/api/v1/teacher/students/{membershipId:guid}/archive", async (
 }).RequireAuthorization("teacher");
 
 app.MapGet("/api/v1/teacher/lessons", async (
-    ClaimsPrincipal principal, TeacherHistoryReader history, CancellationToken cancellationToken) =>
-    Results.Ok(await history.ListLessonsAsync(
+    ClaimsPrincipal principal, TeacherHistoryReader history, PlatformDbContext db, CancellationToken cancellationToken) =>
+    Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Lessons(principal,db,cancellationToken) : await history.ListLessonsAsync(
         Guid.Parse(principal.FindFirstValue("workspace_id")!), cancellationToken)))
-    .RequireAuthorization("teacher");
+    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/lessons/{lessonId:guid}/participants/{membershipId:guid}/result", async (
     Guid lessonId, Guid membershipId, TeacherLessonFeedbackRequest request, ClaimsPrincipal principal,
-    TeacherLessonCorrectionService lessons, CancellationToken ct) =>
+    TeacherLessonCorrectionService lessons,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await lessons.FeedbackAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), lessonId, membershipId, request, ct);
-    return result.Status switch
-    {
-        TeacherLessonCorrectionStatus.Updated or TeacherLessonCorrectionStatus.Unchanged => Results.Ok(result.Response),
-        TeacherLessonCorrectionStatus.NotFound => Results.NotFound(),
-        TeacherLessonCorrectionStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        _ => Results.Problem(statusCode: 409, title: "Результаты изменились. Обновите занятие и повторите изменение.")
-    };
-}).RequireAuthorization("teacher");
+    async Task<IResult> Execute()
+    {        var result = await lessons.FeedbackAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), lessonId, membershipId, request, ct);
+        return result.Status switch
+        {
+            TeacherLessonCorrectionStatus.Updated or TeacherLessonCorrectionStatus.Unchanged => Results.Ok(result.Response),
+            TeacherLessonCorrectionStatus.NotFound => Results.NotFound(),
+            TeacherLessonCorrectionStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
+            _ => Results.Problem(statusCode: 409, title: "Результаты изменились. Обновите занятие и повторите изменение.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.ExistingLesson(principal,db,lessonId,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/lessons/{lessonId:guid}/correct", async (
     Guid lessonId, TeacherLessonCorrectionRequest request, ClaimsPrincipal principal,
-    TeacherLessonCorrectionService lessons, CancellationToken cancellationToken) =>
+    TeacherLessonCorrectionService lessons,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken cancellationToken) =>
 {
-    var result = await lessons.CorrectAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), lessonId, request, cancellationToken);
-    return result.Status switch
-    {
-        TeacherLessonCorrectionStatus.Updated or TeacherLessonCorrectionStatus.Unchanged =>
-            Results.Ok(result.Response),
-        TeacherLessonCorrectionStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "The lesson has changed. Reload before correcting it."),
-        TeacherLessonCorrectionStatus.NotFound => Results.NotFound(),
-        TeacherLessonCorrectionStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        _ => throw new InvalidOperationException("Unknown lesson correction result.")
-    };
-}).RequireAuthorization("teacher");
+    async Task<IResult> Execute()
+    {        var result = await lessons.CorrectAsync(
+            Guid.Parse(principal.FindFirstValue("workspace_id")!), lessonId, request, cancellationToken);
+        return result.Status switch
+        {
+            TeacherLessonCorrectionStatus.Updated or TeacherLessonCorrectionStatus.Unchanged =>
+                Results.Ok(result.Response),
+            TeacherLessonCorrectionStatus.Conflict => Results.Problem(statusCode: 409,
+                title: "The lesson has changed. Reload before correcting it."),
+            TeacherLessonCorrectionStatus.NotFound => Results.NotFound(),
+            TeacherLessonCorrectionStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
+            _ => throw new InvalidOperationException("Unknown lesson correction result.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.ExistingLesson(principal,db,lessonId,cancellationToken) ? await Execute() : Results.NotFound(),cancellationToken);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/lessons", async (
-    TeacherLessonWriteRequest request, ClaimsPrincipal principal, TeacherLessonService lessons,
+    TeacherLessonWriteRequest request, ClaimsPrincipal principal, TeacherLessonService lessons,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,
     CancellationToken cancellationToken) =>
 {
-    var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
-    var result = await lessons.SaveAsync(workspaceId, request, cancellationToken);
-    return result.Status switch
-    {
-        TeacherLessonWriteStatus.Created => Results.Created(
-            $"/api/v1/teacher/lessons/{result.Response!.LessonId}", result.Response),
-        TeacherLessonWriteStatus.Duplicate => Results.Ok(result.Response),
-        TeacherLessonWriteStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "The request ID is already associated with a different lesson."),
-        TeacherLessonWriteStatus.MembershipNotFound => Results.NotFound(),
-        TeacherLessonWriteStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        _ => throw new InvalidOperationException("Unknown teacher lesson write result.")
-    };
-}).RequireAuthorization("teacher");
+    async Task<IResult> Execute()
+    {        var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
+        var result = await lessons.SaveAsync(workspaceId, request, cancellationToken);
+        return result.Status switch
+        {
+            TeacherLessonWriteStatus.Created => Results.Created(
+                $"/api/v1/teacher/lessons/{result.Response!.LessonId}", result.Response),
+            TeacherLessonWriteStatus.Duplicate => Results.Ok(result.Response),
+            TeacherLessonWriteStatus.Conflict => Results.Problem(statusCode: 409,
+                title: "The request ID is already associated with a different lesson."),
+            TeacherLessonWriteStatus.MembershipNotFound => Results.NotFound(),
+            TeacherLessonWriteStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
+            _ => throw new InvalidOperationException("Unknown teacher lesson write result.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.NewLesson(principal,db,request,cancellationToken) ? await Execute() : Results.NotFound(),cancellationToken);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/lessons-with-homework", async (
     TeacherLessonHomeworkRequest request, ClaimsPrincipal principal,
@@ -1131,17 +1147,17 @@ static IResult NativeWrite((int Status, object? Value) result) => result.Status 
 };
 
 app.MapGet("/api/v1/teacher/homework/native/tasks", async (ClaimsPrincipal principal,
-    NativeHomeworkService homework, CancellationToken ct) =>
-    Results.Ok(await homework.TasksAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
-    .RequireAuthorization("teacher");
+    NativeHomeworkService homework, PlatformDbContext db, CancellationToken ct) =>
+    Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Tasks(principal,db,ct) : await homework.TasksAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
+    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapPost("/api/v1/teacher/homework/native/tasks", async (CreateNativeTaskRequest request,
     ClaimsPrincipal principal, NativeHomeworkService homework, CancellationToken ct) =>
     NativeWrite(await homework.CreateAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct)))
     .RequireAuthorization("teacher");
 app.MapGet("/api/v1/teacher/homework/native/assignments", async (ClaimsPrincipal principal,
-    NativeHomeworkService homework, CancellationToken ct) =>
-    Results.Ok(await homework.TeacherAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
-    .RequireAuthorization("teacher");
+    NativeHomeworkService homework, PlatformDbContext db, CancellationToken ct) =>
+    Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.NativeAssignments(principal,db,ct) : await homework.TeacherAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
+    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapGet("/api/v1/teacher/students/{membershipId:guid}/feedback", async (Guid membershipId, ClaimsPrincipal principal,
     PupilFeedbackService feedback, CancellationToken ct) =>
     await feedback.ReadAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, ct) is { } value
@@ -1169,41 +1185,70 @@ app.MapGet("/api/v1/teacher/students/{membershipId:guid}/homework", async (Guid 
 })
     .RequireAuthorization("teacher");
 app.MapGet("/api/v1/teacher/groups/{groupId:guid}/homework", async (Guid groupId, ClaimsPrincipal principal,
-    NativeHomeworkService homework, CancellationToken ct) =>
-    await homework.GroupAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, ct) is { } rows
-        ? Results.Ok(rows) : Results.NotFound())
-    .RequireAuthorization("teacher");
+    NativeHomeworkService homework,PlatformDbContext db,CancellationToken ct) =>
+{
+    if(db.IsRestrictedPilot(principal))
+    {
+        if(!await ClassResourceAccess.CanAccessAssignedAsync(principal,"teacher","group",groupId,db,ct))return Results.NotFound();
+        return Results.Ok(await TeacherOperationalReads.NativeAssignments(principal,db,ct,group:groupId));
+    }
+    return await homework.GroupAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),groupId,ct) is {} rows
+        ? Results.Ok(rows):Results.NotFound();
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapGet("/api/v1/teacher/classes/{classId:guid}/homework", async (Guid classId, ClaimsPrincipal principal,
-    NativeHomeworkService homework, CancellationToken ct) =>
-    await homework.ClassAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), classId, ct) is { } rows
-        ? Results.Ok(rows) : Results.NotFound())
-    .RequireAuthorization("teacher");
+    NativeHomeworkService homework,PlatformDbContext db,CancellationToken ct) =>
+{
+    if(db.IsRestrictedPilot(principal))
+    {
+        if(!await ClassResourceAccess.CanAccessAssignedAsync(principal,"teacher","individual",classId,db,ct))return Results.NotFound();
+        return Results.Ok(await TeacherOperationalReads.NativeAssignments(principal,db,ct,individual:classId));
+    }
+    return await homework.ClassAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),classId,ct) is {} rows
+        ? Results.Ok(rows):Results.NotFound();
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapGet("/api/v1/teacher/lessons/{lessonId:guid}/homework", async (Guid lessonId, ClaimsPrincipal principal,
-    NativeHomeworkService homework, CancellationToken ct) =>
-    await homework.LessonAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), lessonId, ct) is { } rows
-        ? Results.Ok(rows) : Results.NotFound())
-    .RequireAuthorization("teacher");
-app.MapPost("/api/v1/teacher/homework/native/context-assignments", async (AssignNativeTaskRequest request,
-    ClaimsPrincipal principal, NativeHomeworkService homework, CancellationToken ct) =>
-    request.GroupClassId is null && request.IndividualClassId is null
-        ? NativeWrite((400, "Class context is required."))
-        : NativeWrite(await homework.AssignAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct)))
-    .RequireAuthorization("teacher");
-app.MapPost("/api/v1/teacher/homework/native/group-assignments", async (AssignNativeTaskRequest request,
-    ClaimsPrincipal principal, NativeHomeworkService service, CancellationToken ct) =>
-    request.GroupClassId is null
-        ? NativeWrite((400, "Group is required."))
-        : NativeWrite(await service.AssignAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct)))
-    .RequireAuthorization("teacher");
+    NativeHomeworkService homework,PlatformDbContext db,CancellationToken ct) =>
+{
+    if(db.IsRestrictedPilot(principal))
+    {
+        if(!await new TeacherEducationalScope(principal,db).Lessons().AnyAsync(l=>l.Id==lessonId,ct))return Results.NotFound();
+        return Results.Ok(await TeacherOperationalReads.NativeAssignments(principal,db,ct,lesson:lessonId));
+    }
+    return await homework.LessonAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),lessonId,ct) is {} rows
+        ? Results.Ok(rows):Results.NotFound();
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+app.MapPost("/api/v1/teacher/homework/native/context-assignments",async(AssignNativeTaskRequest request,ClaimsPrincipal principal,
+    NativeHomeworkService homework,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    if(request.GroupClassId is null && request.IndividualClassId is null)return NativeWrite((400,"Class context is required."));
+    async Task<IResult> Execute()=>NativeWrite(await homework.AssignAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,ct));
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.Assignment(principal,db,request,ct)?await Execute():Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+app.MapPost("/api/v1/teacher/homework/native/group-assignments",async(AssignNativeTaskRequest request,ClaimsPrincipal principal,
+    NativeHomeworkService service,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    if(request.GroupClassId is null)return NativeWrite((400,"Class context is required."));
+    async Task<IResult> Execute()=>NativeWrite(await service.AssignAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,ct));
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.Assignment(principal,db,request,ct)?await Execute():Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
-app.MapPost("/api/v1/teacher/homework/native/assignments", async (AssignNativeTaskRequest request,
-    ClaimsPrincipal principal, NativeHomeworkService homework, CancellationToken ct) =>
-    NativeWrite(await homework.AssignAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct)))
-    .RequireAuthorization("teacher");
+app.MapPost("/api/v1/teacher/homework/native/assignments",async(AssignNativeTaskRequest request,ClaimsPrincipal principal,
+    NativeHomeworkService homework,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    
+    async Task<IResult> Execute()=>NativeWrite(await homework.AssignAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,ct));
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.Assignment(principal,db,request,ct)?await Execute():Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapPost("/api/v1/teacher/homework/native/grades", async (GradeNativeAnswerRequest request,
-    ClaimsPrincipal principal, NativeHomeworkService homework, CancellationToken ct) =>
-    NativeWrite(await homework.GradeAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct)))
-    .RequireAuthorization("teacher");
+    ClaimsPrincipal principal, NativeHomeworkService homework, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct) =>
+    NativeWrite(db.IsRestrictedPilot(principal) ? await homework.GradeAssignedAsync(principal,request,authorization,ct) : await homework.GradeAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct)))
+    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapGet("/api/v1/homework/native/assignments", async (ClaimsPrincipal principal,
     NativeHomeworkService homework, CancellationToken ct) =>
     await homework.StudentAssignmentsAsync(principal, ct) is { } items ? Results.Ok(items) : Results.Unauthorized())
@@ -1233,11 +1278,11 @@ app.MapPost("/api/v1/teacher/homework/catalog", async (
 }).RequireAuthorization("teacher");
 
 app.MapGet("/api/v1/teacher/homework/assignments", async (
-    Guid? membershipId, ClaimsPrincipal principal, TeacherHomeworkReader homework,
+    Guid? membershipId, ClaimsPrincipal principal, TeacherHomeworkReader homework, PlatformDbContext db,
     CancellationToken cancellationToken) =>
-    Results.Ok(await homework.AssignmentsAsync(
+    Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Imported(principal,db,membershipId,cancellationToken) : await homework.AssignmentsAsync(
         Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, cancellationToken)))
-    .RequireAuthorization("teacher");
+    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/homework/assignments", async (
     TeacherAssignHomeworkRequest request, ClaimsPrincipal principal,
@@ -1259,11 +1304,11 @@ app.MapPost("/api/v1/teacher/homework/assignments", async (
 }).RequireAuthorization("teacher");
 
 app.MapGet("/api/v1/teacher/homework/submissions", async (
-    Guid? membershipId, ClaimsPrincipal principal, TeacherHomeworkReader homework,
+    Guid? membershipId, ClaimsPrincipal principal, TeacherHomeworkReader homework, PlatformDbContext db,
     CancellationToken cancellationToken) =>
-    Results.Ok(await homework.SubmissionsAsync(
+    Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Submissions(principal,db,membershipId,cancellationToken) : await homework.SubmissionsAsync(
         Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, cancellationToken)))
-    .RequireAuthorization("teacher");
+    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/tests/history", async (
     Guid? membershipId, ClaimsPrincipal principal, TeacherResultsReader results,

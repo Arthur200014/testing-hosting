@@ -169,4 +169,17 @@ internal sealed class TeacherEducationalScope
         return db.LessonRecordings.AsNoTracking().Where(r=>lessons.Any(l=>l.WorkspaceId==r.WorkspaceId&&l.Id==r.LessonId));
     }
 
+    internal IQueryable<NativeHomeworkTask> NativeTasks()
+    {
+        var tasks=db.NativeHomeworkTasks.AsNoTracking().Where(t=>workspaces.Any(w=>w.Id==t.WorkspaceId));
+        if(owner)return tasks;
+        var topics=Topics();var assignments=NativeHomework();
+        // A task template is not globally shared merely because it uses the
+        // same program. Read/reuse only an explicitly scoped attachment or
+        // previously visible assignment. New private ownership is separate.
+        return tasks.Where(t=>assignments.Any(a=>a.WorkspaceId==t.WorkspaceId&&a.TaskId==t.Id&&a.ProgramId==t.ProgramId)
+            ||db.TeacherTopicTaskLinks.Any(l=>l.WorkspaceId==t.WorkspaceId&&l.TaskId==t.Id&&l.ProgramId==t.ProgramId&&
+                topics.Any(x=>x.WorkspaceId==l.WorkspaceId&&x.Id==l.TopicId)));
+    }
+
 }
