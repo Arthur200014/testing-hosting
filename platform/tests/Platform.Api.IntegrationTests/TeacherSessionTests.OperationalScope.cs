@@ -194,6 +194,44 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(combinedAssignment,Assert.Single(retryReceipt.GetProperty("nativeAssignmentIds").EnumerateArray()).GetGuid());
         Assert.Equal(combinedAssignment,Assert.Single(await Rows("lessons/"+combinedLesson+"/homework")).GetProperty("id").GetGuid());
         Assert.Equal(3,(await Rows("lessons")).Length);
+        // Same pupil, different class and missing legacy association: only the
+        // explicitly linked assignment and its exact submission are visible.
+        Guid visibleImported=Guid.NewGuid(),privateImported=Guid.NewGuid(),unlinkedImported=Guid.NewGuid();
+        await using(var historyScope=factory.Services.CreateAsyncScope())
+        {
+            var db=historyScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var m=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupil);
+            var ownLegacy=await db.Lessons.Where(x=>x.Id==lessonId).Select(x=>x.LegacyLessonId).SingleAsync();
+            var privateLegacy=await db.Lessons.Where(x=>x.Id==privateId).Select(x=>x.LegacyLessonId).SingleAsync();
+            foreach(var pair in new[]{(visibleImported,ownLegacy),(privateImported,privateLegacy),(unlinkedImported,(string?)null)})
+            {
+                db.HomeworkAssignments.Add(new HomeworkAssignment{Id=pair.Item1,WorkspaceId=north.WorkspaceId,
+                    MembershipId=pupil,StudentId=m.StudentId,ProgramId=m.ProgramId,
+                    AssignmentRecordId="fixture-"+pair.Item1.ToString("N"),HomeworkId="fixture",TaskNumber=1,
+                    Name="Fixture history",Url="https://example.invalid/homework",AssignedAt=start,DeadlineAt=start.AddDays(1),
+                    Status="assigned",ScorePercent=80,SchemaVersion="fixture",LegacyLessonId=pair.Item2});
+                db.HomeworkSubmissions.Add(new HomeworkSubmission{Id=Guid.NewGuid(),WorkspaceId=north.WorkspaceId,
+                    AssignmentId=pair.Item1,MembershipId=pupil,StudentId=m.StudentId,ProgramId=m.ProgramId,
+                    EventId=Guid.NewGuid().ToString("N"),ScorePercent=80,DurationSeconds=60,CompletedAt=start.AddHours(1),
+                    CreatedAt=start.AddHours(1),SchemaVersion="fixture"});
+            }
+            await db.SaveChangesAsync();
+        }
+        var pupilPath=api+"students/"+pupil;
+        var imported=await client.GetFromJsonAsync<JsonElement>(pupilPath+"/history?source=imported&month=2030-01&results=true&page=999");
+        Assert.Equal(1,imported.GetProperty("total").GetInt32());
+        var importedRow=Assert.Single(imported.GetProperty("items").EnumerateArray());
+        Assert.Equal(visibleImported,importedRow.GetProperty("id").GetGuid());
+        Assert.Single(importedRow.GetProperty("attempts").EnumerateArray());
+        var pupilHomework=await client.GetFromJsonAsync<JsonElement>(pupilPath+"/homework?classKind=individual&classId="+first);
+        Assert.Equal(2,pupilHomework.GetProperty("total").GetInt32());
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(pupilPath+"/homework?classKind=individual&classId="+other)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"students/"+otherPupil+"/history?source=imported")).StatusCode);
+        foreach(var source in new[]{"tests","liveTests","mocks","mockTasks","mockSessions"})
+            Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(pupilPath+"/history?source="+source)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(pupilPath+"/feedback")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"tests/history?membershipId="+pupil)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"mocks/results?membershipId="+pupil)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"classes/"+other+"/homework")).StatusCode);
         Use(owner);
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+grant+"/revoke",null)).StatusCode);
@@ -203,12 +241,15 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(ruleRequest,first))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PatchAsJsonAsync(api+"schedule-rules/"+ruleId,RuleEdit(3))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules/"+ruleId+"/disable",new{expectedRevision=3})).StatusCode);
+        Assert.Equal(0,(await client.GetFromJsonAsync<JsonElement>(pupilPath+"/history?source=imported")).GetProperty("total").GetInt32());
+        Assert.Equal(0,(await client.GetFromJsonAsync<JsonElement>(pupilPath+"/homework")).GetProperty("total").GetInt32());
         Assert.Equal(HttpStatusCode.NotFound,(await Combine(combined)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Plan(ownPlan)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules/period-preview",ownPeriod)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Save(ownRequest,first)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Assign(assign,task,first,lessonId,pupil)).StatusCode);
         Use(owner);Assert.Equal(5,(await Rows("lessons")).Length);
+        Assert.Equal(3,(await client.GetFromJsonAsync<JsonElement>(pupilPath+"/history?source=imported")).GetProperty("total").GetInt32());
         var allRules=await Rows("schedule-rules");Assert.Equal(2,allRules.Length);
         Assert.True(allRules.Single(x=>x.GetProperty("id").GetGuid()==privateRuleId).GetProperty("isActive").GetBoolean());
         Assert.False(allRules.Single(x=>x.GetProperty("id").GetGuid()==ruleId).GetProperty("isActive").GetBoolean());
