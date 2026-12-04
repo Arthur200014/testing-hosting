@@ -57,7 +57,7 @@ public sealed class LessonRecordingService(PlatformDbContext db,TimeProvider clo
             (id.HasValue?request.ExpectedRevision<1:request.ExpectedRevision!=0)) return (400,"Укажите занятие, название и HTTPS-ссылку на внешний источник.");
         var kind=id.HasValue?"edit":"create";
         var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new{id,request.LessonId,title,source,request.ExpectedRevision,Until=request.AccessUntil?.ToUniversalTime(),request.IsAvailable}))));
-        await using var tx=await db.Database.BeginTransactionAsync(ct);await TeacherMaterialManagement.LockAsync(db,workspace,ct);
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;await TeacherMaterialManagement.LockAsync(db,workspace,ct);
         var previous=await db.LessonRecordingOperations.AsNoTracking().SingleOrDefaultAsync(x=>x.WorkspaceId==workspace && x.RequestId==request.RequestId && x.Kind==kind,ct);
         if(previous is not null) {
             if(previous.PayloadHash!=hash) return (409,"Запрос уже использован для другого изменения.");
@@ -76,7 +76,7 @@ public sealed class LessonRecordingService(PlatformDbContext db,TimeProvider clo
         } else {row=new(){Id=Guid.NewGuid(),WorkspaceId=workspace,LessonId=lesson.Id,Title=title,SourceUrl=source,CreatedAt=clock.GetUtcNow()};db.LessonRecordings.Add(row);}
         row.LessonId=lesson.Id;row.Title=title;row.SourceUrl=source;row.AccessUntil=request.AccessUntil?.ToUniversalTime();row.IsAvailable=request.IsAvailable;
         db.LessonRecordingOperations.Add(new(){WorkspaceId=workspace,RequestId=request.RequestId,RecordingId=row.Id,Kind=kind,PayloadHash=hash,ResultRevision=row.Revision});
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return (200,new{row.Id,row.Revision});
+        await db.SaveChangesAsync(ct);if(tx is not null)await tx.CommitAsync(ct);return (200,new{row.Id,row.Revision});
     }
     private async Task<(Guid Workspace,Guid Member)?> StudentAsync(ClaimsPrincipal principal,CancellationToken ct)
     {
