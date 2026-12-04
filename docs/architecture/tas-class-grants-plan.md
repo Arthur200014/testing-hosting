@@ -1,6 +1,6 @@
 # SA-02 — проект границ разрешений преподавателей (SEC-01/03/05)
 
-Статус: проект решения для согласования, не включён в production. Основа: [security baseline](tas-security-baseline-2026-12-04.md), [architecture](../../.ai/architecture.md), [ClassResourceAccess](../../platform/src/Platform.Api/IdentityAccess/ClassResourceAccess.cs), [WorkspaceAccessEndpoints](../../platform/src/Platform.Api/IdentityAccess/WorkspaceAccessEndpoints.cs). Снимок runtime-кода после PR #168: 4b4fc3c. Не считать создание отдельных ролей полным ограничением доступа, пока все пути чтения и записи не покрыты.
+Статус: базовая матрица утверждена владельцем 04.12.2026, не включена в production. Детали минимальных полей, дополнительных операций и отдельного finance grant уточнять только при расширении сверх утверждённого доступа. Legacy workspace не переключать автоматически. Основа: [security baseline](tas-security-baseline-2026-12-04.md), [architecture](../../.ai/architecture.md), [ClassResourceAccess](../../platform/src/Platform.Api/IdentityAccess/ClassResourceAccess.cs), [WorkspaceAccessEndpoints](../../platform/src/Platform.Api/IdentityAccess/WorkspaceAccessEndpoints.cs). Снимок runtime-кода после PR #168: 4b4fc3c. Не считать создание отдельных ролей полным ограничением доступа, пока все пути чтения и записи не покрыты.
 
 ## Целевые разрешения
 
@@ -45,7 +45,7 @@
 
 ## Очерёдность безопасной реализации
 
-1. Утвердить матрицу и legacy/restricted режим с владельцем. Подтвердить private DB role, restore/PITR и необходимые права миграции. Не начинать additive schema в production до этого.
+1. Базовая матрица и сохранение действующих аккаунтов утверждены 04.12.2026. Владелец сообщил о weekly backup; подтвердить private DB role, restore/PITR, retention и необходимые права миграции. Не начинать additive schema в production до этого. Допустима реализация в изолированной ветке/БД.
 2. Создать additive schema и owner-only assignment API в изолированной БД. Existing workspace остаётся legacy. Проверить composite FK, роль, idempotency, конкурентный revoke, запрет escalation и отсутствие изменения данных класса/уроков.
 3. Shadow-evaluation на одной синтетической области: списки классов + class/lesson board + Interactive API/Hub. Сравнить legacy vs proposed decisions, не логировать имена/работы/токены. Нельзя объявить workspace restricted, пока параллельные API открыты.
 4. Перенести последовательно schedule/lesson → pupil/history → homework/results → file/recording/representative → finance. Каждый срез имеет список read/write endpoints, общую resource policy, проверки list/detail/mutations, mixed resource batch, two workspace/two teacher and revoke. Не включать глобальный RLS и не менять scoring/IDs.
