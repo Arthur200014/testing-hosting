@@ -116,9 +116,9 @@ try{
   await page.locator('#lessonPlannerForm [name="deadlineHours"]').selectOption('48');
   const combined=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher/lessons-with-homework'&&r.request().method()==='POST');
   await page.locator('#lessonPlannerForm button[type="submit"]').click();
-  const saved=await combined;
-  assert.equal(saved.status(),201);
-  const receipt=await saved.json();
+  const combinedSaved=await combined;
+  assert.equal(combinedSaved.status(),201);
+  const receipt=await combinedSaved.json();
   assert.equal(receipt.nativeAssignmentIds.length,1);
   await page.locator('#calendarLessonDialog').waitFor({state:'detached'});
   const lessonRows=await call('teacher/lessons',teacher.accessToken);
