@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using System.Data;
+using Npgsql;
+using TestingHosting.Platform.Classes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Homework;
@@ -21,6 +24,79 @@ internal static class TeacherOperationalMutations
         if(result is IStatusCodeHttpResult status&&status.StatusCode is >=200 and <300)await tx.CommitAsync(ct);
         return result;
     }
+    // Schedule operations retain Serializable isolation. A transaction waiting on
+    // an advisory lock may already have a snapshot: lock the actual session and
+    // grant rows too, so a concurrent revoke causes a serialization failure
+    // rather than authorizing from a stale snapshot.
+    internal static async Task<IResult> RunSerializable(ClaimsPrincipal p,PlatformDbContext db,
+        IAuthorizationService authorization,Func<Task<IResult>> action,CancellationToken ct)
+    {
+        try
+        {
+            await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+            await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+            var session=Guid.Parse(p.FindFirstValue("jti")!);
+            var member=Guid.Parse(p.FindFirstValue("membership_id")!);
+            var actor=Guid.Parse(p.FindFirstValue("sub")!);
+            var workspace=Workspace(p);
+            var locked=await db.Database.SqlQuery<Guid>($"""
+                SELECT s."Id" AS "Value" FROM platform."TeacherSessions" s
+                JOIN platform."WorkspaceMemberships" m ON m."Id"=s."MembershipId"
+                JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId"
+                JOIN platform."Workspaces" w ON w."Id"=m."WorkspaceId"
+                WHERE s."Id"={session} AND m."Id"={member} AND t."Id"={actor} AND w."Id"={workspace}
+                FOR SHARE OF s,m,t,w
+                """).ToListAsync(ct);
+            if(locked.Count!=1||!(await authorization.AuthorizeAsync(p,null,"teacher")).Succeeded)
+                return Results.Forbid();
+            var result=await action();
+            if(result is IStatusCodeHttpResult status&&status.StatusCode is >=200 and <300)
+                await tx.CommitAsync(ct);
+            return result;
+        }
+        catch(PostgresException e) when(e.SqlState is "40001" or "40P01" or "23505")
+        { return Results.Conflict(); }
+        catch(DbUpdateException e) when(e.InnerException is PostgresException pex&&pex.SqlState is "40001" or "40P01" or "23505")
+        { return Results.Conflict(); }
+    }
+
+    private static async Task<bool> ScheduleClass(ClaimsPrincipal p,PlatformDbContext db,string? kind,Guid id,CancellationToken ct)
+    {
+        if(id==Guid.Empty||kind is not ("individual" or "group"))return false;
+        var workspace=Workspace(p);
+        var member=Guid.Parse(p.FindFirstValue("membership_id")!);
+        Guid? individual=kind=="individual"?id:null;
+        Guid? group=kind=="group"?id:null;
+        var grants=await db.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM platform."TeacherClassAssignments"
+            WHERE workspace_id={workspace} AND teacher_membership_id={member} AND revoked_at IS NULL
+              AND (individual_class_id={individual} OR group_class_id={group})
+            FOR SHARE
+            """).ToListAsync(ct);
+        return grants.Count==1&&await Class(p,db,individual,group,ct);
+    }
+
+    internal static async Task<bool> ScheduleCreate(ClaimsPrincipal p,PlatformDbContext db,
+        TeacherScheduleRuleCreateRequest request,CancellationToken ct)
+    {
+        if(!await ScheduleClass(p,db,request.ClassKind,request.ClassId,ct))return false;
+        var workspace=Workspace(p);
+        // Do not distinguish a private request ID from a missing resource.
+        var prior=await db.TeacherScheduleRules.AsNoTracking().Where(r=>r.WorkspaceId==workspace&&r.RequestId==request.RequestId)
+            .Select(r=>new{r.IndividualClassId,r.GroupClassId}).SingleOrDefaultAsync(ct);
+        return prior is null||(prior.IndividualClassId==(request.ClassKind=="individual"?request.ClassId:(Guid?)null)
+            &&prior.GroupClassId==(request.ClassKind=="group"?request.ClassId:(Guid?)null));
+    }
+
+    internal static async Task<bool> ScheduleExisting(ClaimsPrincipal p,PlatformDbContext db,Guid ruleId,CancellationToken ct)
+    {
+        var link=await db.TeacherScheduleRules.AsNoTracking().Where(r=>r.WorkspaceId==Workspace(p)&&r.Id==ruleId)
+            .Select(r=>new{r.IndividualClassId,r.GroupClassId}).SingleOrDefaultAsync(ct);
+        if(link is null||link.IndividualClassId.HasValue==link.GroupClassId.HasValue)return false;
+        return await ScheduleClass(p,db,link.IndividualClassId.HasValue?"individual":"group",
+            link.IndividualClassId??link.GroupClassId!.Value,ct);
+    }
+
     internal static Guid Workspace(ClaimsPrincipal p)=>Guid.Parse(p.FindFirstValue("workspace_id")!);
 
     private static async Task LockLessonWorkspace(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
