@@ -113,7 +113,9 @@ public sealed class TeacherScheduleRuleService(PlatformDbContext db, TimeProvide
         var zone = request.TimeZoneId!.Trim();
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            // An isolated restricted caller may already own the Serializable transaction.
+            await using var transaction = db.Database.CurrentTransaction is null
+                ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
             var previous = await Scoped(workspaceId).AsNoTracking()
                 .SingleOrDefaultAsync(x => x.RequestId == request.RequestId, ct);
             if (previous is not null)
@@ -141,7 +143,7 @@ public sealed class TeacherScheduleRuleService(PlatformDbContext db, TimeProvide
             };
             db.TeacherScheduleRules.Add(rule);
             await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+            if (transaction is not null) await transaction.CommitAsync(ct);
             return new(TeacherScheduleRuleStatus.Created, View(rule));
         }
         catch (PostgresException e) when (e.SqlState is "40001" or "23505")
@@ -164,7 +166,9 @@ public sealed class TeacherScheduleRuleService(PlatformDbContext db, TimeProvide
         if (errors.Count > 0) return new(TeacherScheduleRuleStatus.Invalid, Errors: errors);
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            // An isolated restricted caller may already own the Serializable transaction.
+            await using var transaction = db.Database.CurrentTransaction is null
+                ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
             var rule = await Scoped(workspaceId).SingleOrDefaultAsync(x => x.Id == ruleId, ct);
             if (rule is null) return new(TeacherScheduleRuleStatus.NotFound);
             if (rule.Revision != request.ExpectedRevision)
@@ -188,7 +192,7 @@ public sealed class TeacherScheduleRuleService(PlatformDbContext db, TimeProvide
             rule.IsActive = request.IsActive;
             rule.Revision++;
             await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+            if (transaction is not null) await transaction.CommitAsync(ct);
             return new(TeacherScheduleRuleStatus.Updated, View(rule));
         }
         catch (DbUpdateConcurrencyException) { return new(TeacherScheduleRuleStatus.Conflict); }
