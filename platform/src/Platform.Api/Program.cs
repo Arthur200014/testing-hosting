@@ -638,35 +638,49 @@ app.MapGet("/api/v1/teacher/topic-tasks", async (
 
 app.MapPost("/api/v1/teacher/topic-tasks", async (
     TeacherTopicTaskRequest request, ClaimsPrincipal principal,
-    TeacherClassTopicService service, CancellationToken ct) =>
+    TeacherClassTopicService service, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await service.AttachTaskAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherTopicStatus.Created => Results.Created("/api/v1/teacher/topic-tasks", result.TaskLink),
-        TeacherTopicStatus.Duplicate => Results.Ok(result.TaskLink),
-        TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherTopicStatus.NotFound => Results.NotFound(),
-        TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Task already attached or request conflicts."),
-        _ => throw new InvalidOperationException("Unexpected topic task status.")
-    };
-}).RequireAuthorization("teacher");
+        var result = await service.AttachTaskAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+        return result.Status switch
+        {
+            TeacherTopicStatus.Created => Results.Created("/api/v1/teacher/topic-tasks", result.TaskLink),
+            TeacherTopicStatus.Duplicate => Results.Ok(result.TaskLink),
+            TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherTopicStatus.NotFound => Results.NotFound(),
+            TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Task already attached or request conflicts."),
+            _ => throw new InvalidOperationException("Unexpected topic task status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.TopicTask(principal,db,request,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/class-topics", async (
     TeacherClassTopicCreateRequest request, ClaimsPrincipal principal,
-    TeacherClassTopicService service, CancellationToken ct) =>
+    TeacherClassTopicService service, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await service.CreateAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherTopicStatus.Created => Results.Created("/api/v1/teacher/class-topics", result.Topic),
-        TeacherTopicStatus.Duplicate => Results.Ok(result.Topic),
-        TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherTopicStatus.NotFound => Results.NotFound(),
-        TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Topic request conflicts."),
-        _ => throw new InvalidOperationException("Unexpected topic create status.")
-    };
-}).RequireAuthorization("teacher");
+        var result = await service.CreateAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+        return result.Status switch
+        {
+            TeacherTopicStatus.Created => Results.Created("/api/v1/teacher/class-topics", result.Topic),
+            TeacherTopicStatus.Duplicate => Results.Ok(result.Topic),
+            TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherTopicStatus.NotFound => Results.NotFound(),
+            TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Topic request conflicts."),
+            _ => throw new InvalidOperationException("Unexpected topic create status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.TopicCreate(principal,db,request,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/topic-materials", async (
     TeacherTopicMaterialRequest request, ClaimsPrincipal principal,
@@ -686,33 +700,47 @@ app.MapPost("/api/v1/teacher/topic-materials", async (
 
 app.MapPost("/api/v1/teacher/class-topics/completion", async (
     TeacherTopicCompletionRequest request, ClaimsPrincipal principal,
-    TeacherClassTopicService service, CancellationToken ct) =>
+    TeacherClassTopicService service, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await service.CompleteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherTopicStatus.Updated => Results.Ok(result.Topic),
-        TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherTopicStatus.NotFound => Results.NotFound(),
-        TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Topic status changed. Reload before updating."),
-        _ => throw new InvalidOperationException("Unexpected topic completion status.")
-    };
-}).RequireAuthorization("teacher");
+        var result = await service.CompleteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+        return result.Status switch
+        {
+            TeacherTopicStatus.Updated => Results.Ok(result.Topic),
+            TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherTopicStatus.NotFound => Results.NotFound(),
+            TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Topic status changed. Reload before updating."),
+            _ => throw new InvalidOperationException("Unexpected topic completion status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.Topic(principal,db,request.TopicId,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/class-topics/move", async (
     TeacherTopicMoveRequest request, ClaimsPrincipal principal,
-    TeacherClassTopicService service, CancellationToken ct) =>
+    TeacherClassTopicService service, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await service.MoveAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherTopicStatus.Updated => Results.Ok(result.Topic),
-        TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherTopicStatus.NotFound => Results.NotFound(),
-        TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Topics changed. Reload before moving."),
-        _ => throw new InvalidOperationException("Unexpected topic move status.")
-    };
-}).RequireAuthorization("teacher");
+        var result = await service.MoveAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+        return result.Status switch
+        {
+            TeacherTopicStatus.Updated => Results.Ok(result.Topic),
+            TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherTopicStatus.NotFound => Results.NotFound(),
+            TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Topics changed. Reload before moving."),
+            _ => throw new InvalidOperationException("Unexpected topic move status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.Topic(principal,db,request.TopicId,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/lesson-topics", async (
     ClaimsPrincipal principal, TeacherLessonTopicService service, CancellationToken ct) =>
