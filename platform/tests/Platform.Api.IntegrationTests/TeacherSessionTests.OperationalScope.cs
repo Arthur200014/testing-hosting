@@ -187,6 +187,44 @@ public sealed partial class TeacherSessionTests
         Assert.True(allRules.Single(x=>x.GetProperty("id").GetGuid()==privateRuleId).GetProperty("isActive").GetBoolean());
         Assert.False(allRules.Single(x=>x.GetProperty("id").GetGuid()==ruleId).GetProperty("isActive").GetBoolean());
         Assert.Single(await Rows("homework/native/assignments"));
+        // Deterministic stale-snapshot exercise in the disposable integration DB.
+        // Hold the exact revoke fence and change the grant in a separate transaction;
+        // prove the restricted HTTP write is blocked before committing the revoke.
+        var racingRequest=Guid.NewGuid();
+        using(var racingClient=host.CreateClient())
+        {
+            racingClient.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+            await using var blockerScope=factory.Services.CreateAsyncScope();
+            await using var observerScope=factory.Services.CreateAsyncScope();
+            var blocker=blockerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var observer=observerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            await using var revokeTx=await blocker.Database.BeginTransactionAsync();
+            await WorkspaceAccessEndpoints.LockEditsAsync(blocker,default);
+            var blockerPid=await blocker.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+            Assert.Equal(1,await blocker.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE platform."TeacherClassAssignments"
+                SET revoked_at=greatest(now(),created_at),revoked_by={north.MembershipId},revoked_reason='owner'
+                WHERE workspace_id={north.WorkspaceId} AND id={groupGrant} AND revoked_at IS NULL
+                """));
+            var pending=racingClient.PostAsJsonAsync(api+"schedule-rules",new{requestId=racingRequest,classId=group,
+                classKind="group",daysMask=127,startMinute=840,durationMinutes=60,timeZoneId="UTC",isActive=true});
+            var observed=false;
+            for(var i=0;i<200&&!pending.IsCompleted;i++)
+            {
+                observed=await observer.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS(SELECT 1 FROM pg_stat_activity a
+                        WHERE a.wait_event_type='Lock' AND {blockerPid}=ANY(pg_blocking_pids(a.pid))
+                          AND a.query LIKE '%pg_advisory_xact_lock%') AS "Value"
+                    """).SingleAsync();
+                if(observed)break;
+                await Task.Delay(50);
+            }
+            await revokeTx.CommitAsync();
+            var racingResult=await pending;
+            Assert.True(observed,"Expected exact advisory-lock wait before grant revoke commit.");
+            Assert.Contains(racingResult.StatusCode,new[]{HttpStatusCode.Conflict,HttpStatusCode.NotFound});
+            Assert.False(await observer.TeacherScheduleRules.AsNoTracking().AnyAsync(x=>x.RequestId==racingRequest));
+        }
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+groupGrant+"/revoke",null)).StatusCode);
         Use(teacher);
         Assert.Empty(await Rows("programs"));
