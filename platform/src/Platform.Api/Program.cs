@@ -750,24 +750,32 @@ app.MapPost("/api/v1/teacher/class-topics/move", async (
 }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/lesson-topics", async (
-    ClaimsPrincipal principal, TeacherLessonTopicService service, CancellationToken ct) =>
-    Results.Ok(await service.ListAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct))
-).RequireAuthorization("teacher");
+    ClaimsPrincipal principal, TeacherLessonTopicService service,PlatformDbContext db,CancellationToken ct) =>
+    Results.Ok(db.IsRestrictedPilot(principal)?await TeacherScopedMaterialReads.LessonTopics(principal,db,ct)
+        :await service.ListAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),ct))
+).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapPost("/api/v1/teacher/lesson-topics", async (
     TeacherLessonTopicRequest request, ClaimsPrincipal principal,
-    TeacherLessonTopicService service, CancellationToken ct) =>
+    TeacherLessonTopicService service,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct) =>
 {
-    var result = await service.ReplaceAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status switch {
-        TeacherLessonTopicStatus.Updated => Results.Ok(result.Value),
-        TeacherLessonTopicStatus.Invalid => Results.ValidationProblem(new Dictionary<string,string[]> {
-            ["topics"] = ["Укажите занятие, ревизию и до 50 разных тем."] }),
-        TeacherLessonTopicStatus.NotFound => Results.NotFound(),
-        TeacherLessonTopicStatus.Conflict => Results.Problem(statusCode:409,
-            title:"Темы занятия изменены. Обновите данные перед сохранением."),
-        _ => throw new InvalidOperationException("Unexpected lesson topics status.")
-    };
-}).RequireAuthorization("teacher");
+
+    async Task<IResult> Execute()
+    {
+        var result = await service.ReplaceAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+        return result.Status switch {
+            TeacherLessonTopicStatus.Updated => Results.Ok(result.Value),
+            TeacherLessonTopicStatus.Invalid => Results.ValidationProblem(new Dictionary<string,string[]> {
+                ["topics"] = ["Укажите занятие, ревизию и до 50 разных тем."] }),
+            TeacherLessonTopicStatus.NotFound => Results.NotFound(),
+            TeacherLessonTopicStatus.Conflict => Results.Problem(statusCode:409,
+                title:"Темы занятия изменены. Обновите данные перед сохранением."),
+            _ => throw new InvalidOperationException("Unexpected lesson topics status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.LessonTopics(principal,db,request,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/materials", async (
     ClaimsPrincipal principal, TeacherMaterialService materials, PlatformDbContext db, CancellationToken ct) =>
@@ -1199,10 +1207,22 @@ app.MapGet("/api/v1/class-announcements", async (ClaimsPrincipal principal, Http
     response.Headers.CacheControl = "no-store";
     return await service.StudentList(principal, ct) is {} rows ? Results.Ok(rows) : Results.Unauthorized();
 }).RequireAuthorization("student");
-app.MapPost("/api/v1/teacher/recordings",async(RecordingWriteRequest request,ClaimsPrincipal principal,LessonRecordingService recordings,CancellationToken ct)=>
-    NativeWrite(await recordings.WriteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),null,request,ct))).RequireAuthorization("teacher");
-app.MapPost("/api/v1/teacher/recordings/{id:guid}/edit",async(Guid id,RecordingWriteRequest request,ClaimsPrincipal principal,LessonRecordingService recordings,CancellationToken ct)=>
-    NativeWrite(await recordings.WriteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct))).RequireAuthorization("teacher");
+app.MapPost("/api/v1/teacher/recordings",async(RecordingWriteRequest request,ClaimsPrincipal principal,LessonRecordingService recordings,PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    async Task<IResult> Execute()=>NativeWrite(await recordings.WriteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),null,request,ct));
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.Recording(principal,db,null,request,ct)?await Execute():Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+app.MapPost("/api/v1/teacher/recordings/{id:guid}/edit",async(Guid id,RecordingWriteRequest request,ClaimsPrincipal principal,LessonRecordingService recordings,PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    async Task<IResult> Execute()=>NativeWrite(await recordings.WriteAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct));
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.Recording(principal,db,id,request,ct)?await Execute():Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapGet("/api/v1/teacher/recordings/{id:guid}/source",async(Guid id,ClaimsPrincipal principal,HttpResponse response,LessonRecordingService recordings,PlatformDbContext db,CancellationToken ct)=> {
     response.Headers.CacheControl="no-store";
     var source=db.IsRestrictedPilot(principal) ? await TeacherScopedMaterialReads.RecordingSource(principal,db,id,ct)
