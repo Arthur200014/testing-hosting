@@ -218,6 +218,7 @@ async function mockApi(page) {
         'teacher/topic-materials': [],
         'teacher/topic-tasks': [],
         'teacher/mocks/sessions': [],
+        'teacher/interactive-lessons/practice-results': {enabled:false,truncated:false,rows:[]},
         'teacher/profile/settings': {lessonReminders:false,overdueInvoiceReminders:false,paymentRecipient:null,paymentBank:null,paymentUrl:null},
         'teacher/tests/history': navMode?[{membershipId:memberId,testId:'synthetic-log',topicName:'Логарифмы',taskNumber:15,testDate:calendarDay(),scorePercent:85},...navTests]:[],
         'teacher/tests/attempts': navMode?[{membershipId:memberId,testId:'synthetic-live',topic:'Тригонометрия',taskNumber:13,completedAt:new Date().toISOString(),correct:8,total:10,percent:80}]:[],

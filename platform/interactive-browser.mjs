@@ -457,6 +457,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   console.log('PASS: formula library assignment, teacher inspection, real learner launch and completed practice result');
   const shortcut=await open('teacher',north.token,formula,[{...klass,members:klass.members.slice(0,1)}],true,null,true);
   await shortcut.p.getByRole('heading',{name:'Кухня формул · №17'}).waitFor();
+  await shortcut.p.getByRole('checkbox').first().waitFor();
   assert.equal(await shortcut.p.getByLabel('Класс',{exact:true}).count(),0);
   assert.equal(await shortcut.p.getByRole('checkbox').count(),1);
   await shortcut.p.getByRole('button',{name:'Создать и открыть'}).click();
