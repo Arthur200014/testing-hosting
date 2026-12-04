@@ -506,6 +506,7 @@
       const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:');
       const requiredKeys = view => {
         if (!state.restrictedPilot) return needs[view];
+        if(view==='results') return ['students'];
         const keys=needs[view].filter(key=>key!=='catalog'&&(state.financeRead||!financeKeys(key)));
         if(view==='homework') keys.push('classes');
         if(view==='lessons') keys.push('nativeTasks');
@@ -644,7 +645,7 @@
               $('content').replaceChildren();
               return setView('home');
             }
-            if (force) invalidate(requiredKeys(view));
+            if (force) invalidate([...new Set([...requiredKeys(view),...Object.keys(state.data).filter(k=>/^student(Homework|History):/.test(k)),...Object.keys(state.inflight).filter(k=>/^student(Homework|History):/.test(k))])]);
           } catch (error) {
             if (state.token && loadId === state.viewLoadId) { showNotice(error.message,true); $('refresh').disabled=false; }
             return;
@@ -659,6 +660,7 @@
         const selectedMaterialClass = view === 'overview' && state.selectedClass && state.classDetailTab === 'materials' &&
           teacherClasses().some(item => item.id === state.selectedClass && item.persistent);
         const selectedStudentCard=view==='students' && !!state.studentCard;
+        if(selectedStudentCard&&state.restrictedPilot){state.studentCard.restricted=true;if(state.studentCard.tab==='feedback')state.studentCard.tab='tasks';if(!pupilAllowedSources(state.studentCard.tab,true).includes(state.studentCard.workSource||'native')){state.studentCard.workSource='native';state.studentCard.workId='';state.studentCard.workPage=0;state.studentCard.workMock=null;state.studentCard.historyReturn=null;}}
         const selectedLessonDetail = view === 'overview' && !!state.selectedClass && !!state.selectedLesson;
         const selectedProgramClass = view === 'overview' && state.selectedClass && state.classDetailTab === 'program' &&
           teacherClasses().some(item => item.id === state.selectedClass && item.persistent);
@@ -2432,6 +2434,10 @@
           <button class="secondary" type="button" data-cancel-account-form="subscriptionForm">Отменить</button></div></form></div>`:'<p class="muted">Только просмотр абонементов.</p>'}</div>`;
       }
       function results() {
+        if(state.restrictedPilot){
+          const pupils=collectionPage(state.data.students||[],collectionPages,'restrictedResults',8);
+          return `<section class="work-results stack" data-restricted-results><header class="work-heading"><div><h1>Результаты</h1><p>История работ учеников назначенных классов. Общий журнал тестов и пробников недоступен без подтверждённой связи с классом.</p></div></header>${list(pupils.items,'Нет доступных учеников.',p=>`<article class="item"><div><strong>${safe(p.studentName)}</strong><small>${safe(p.programName)}</small></div><button class="secondary" type="button" data-open-pupil-results="${safe(p.membershipId)}">Открыть результаты</button></article>`)}${collectionPager(pupils)}</section>`;
+        }
         return renderResultJournal(state.data,{student:state.resultStudent,kind:workspaceFilters.resultKind,limit:workspaceFilters.resultLimit},safe,collectionPages);
       }
       async function loadFinancePayments(force=false){
@@ -3022,7 +3028,7 @@
         if(event.target.matches('[data-pupil-work-source], [data-pupil-work-month], [data-pupil-work-class]')) {
           const card=state.studentCard;if(!card || !canLeaveStudentEdit()) {render();return;}
           if(event.target.matches('[data-pupil-work-source]')) {
-            if(!pupilAllowedSources(card.tab).includes(event.target.value)) {render();return;}
+            if(!pupilAllowedSources(card.tab,state.restrictedPilot).includes(event.target.value)) {render();return;}
             card.workSource=event.target.value;card.workClass='';card.workMock=null;card.historyReturn=null;
           } else if(event.target.matches('[data-pupil-work-month]')) {card.workMonth=event.target.value;card.workMock=null;card.historyReturn=null;}
           else {const value=event.target.value;if(value && !studentClassRelations(state.data,card.membershipId).some(c=>c.membershipId===card.membershipId && c.classKind+'~'+c.id===value)) {render();return;}card.workClass=value;}
@@ -3143,7 +3149,7 @@
         const rosterSub=event.target.closest('[data-roster-sub]');
         if(rosterSub){await setView('subscriptions');if(state.view==='subscriptions'){const select=$('subscriptionForm')?.elements.membershipId;if(select){select.value=rosterSub.dataset.rosterSub;select.dispatchEvent(new Event('change',{bubbles:true}));select.focus();}}return;}
         const rosterHomework=event.target.closest('[data-roster-homework]');
-        if(rosterHomework){try{const card=beginStudentCard(state.data,rosterHomework.dataset.rosterHomework);card.tab='tasks';state.studentCard=card;await refresh();}catch(error){showNotice(error.message,true);}return;}
+        if(rosterHomework){try{const card=beginStudentCard(state.data,rosterHomework.dataset.rosterHomework,null,state.restrictedPilot);card.tab='tasks';state.studentCard=card;await refresh();}catch(error){showNotice(error.message,true);}return;}
         const homeworkTab=event.target.closest('[data-homework-panel]');
         if(homeworkTab){if(document.querySelector('.reference-homework form[data-dirty="1"]')&&!confirm('Отменить несохранённые изменения задания?'))return;for(const form of document.querySelectorAll('.reference-homework form[data-dirty="1"]'))delete form.dataset.dirty;state.homeworkPanel=homeworkTab.dataset.homeworkPanel;render();document.querySelector('[data-homework-panel="'+state.homeworkPanel+'"]')?.focus();return;}
         const hwAdd=event.target.closest('[data-hw-add],[data-hw-use-template]');
@@ -3844,20 +3850,20 @@
           captureCalendarPlanDraft(form);
           return;
         }
-        const openStudent = event.target.closest('[data-open-student], [data-roster-open]');
+        const openStudent = event.target.closest('[data-open-student], [data-roster-open], [data-open-pupil-results]');
         if (openStudent) {
           if(!canLeaveStudentEdit() || !canLeaveProgramDrafts()) return;
-          const generation=state.generation,id=openStudent.dataset.openStudent||openStudent.dataset.rosterOpen;
+          const generation=state.generation,id=openStudent.dataset.openStudent||openStudent.dataset.rosterOpen||openStudent.dataset.openPupilResults;
           const owner=state.view==='overview'?teacherClasses().find(c=>c.id===(openStudent.dataset.studentOriginClass || state.selectedClass)):null;
           const origin=owner?{classId:owner.id,classKind:owner.kind || 'individual',legacy:owner.persistent===false,lessonId:owner.id===state.selectedClass?(state.selectedLesson || null):null,tab:state.classDetailTab}:null;
-          try {const card=beginStudentCard(state.data,id,origin);await setView('students');if(generation!==state.generation || state.view!=='students') return;state.studentCard=card;await refresh();}
+          try {const card=beginStudentCard(state.data,id,origin,state.restrictedPilot);if(openStudent.hasAttribute('data-open-pupil-results'))card.tab='results';await setView('students');if(generation!==state.generation || state.view!=='students') return;state.studentCard=card;await refresh();}
           catch(error) {showNotice(error.message,true);}return;
         }
         if(event.target.closest('[data-student-card-retry]')) {await refresh(true);return;}
         if(event.target.closest('[data-student-card-close]')) {if(!canLeaveStudentEdit()) return;state.studentCard=null;render();return;}
         if(event.target.closest('[data-student-card-return]')) {const card=state.studentCard;await studentCardTarget(resolveStudentOrigin(state.data,card?.origin,card?.membershipId));return;}
         const studentTab=event.target.closest('[data-student-card-tab]');
-        if(studentTab) {if(!state.studentCard || !['attendance','tasks','results','feedback','classes','profile'].includes(studentTab.dataset.studentCardTab) || !canLeaveStudentEdit()) return;state.studentCard.tab=studentTab.dataset.studentCardTab;state.studentCard.workPage=0;state.studentCard.workId='';state.studentCard.workMock=null;state.studentCard.historyReturn=null;if(!pupilAllowedSources(state.studentCard.tab).includes(state.studentCard.workSource || 'native')) state.studentCard.workSource='native';await refresh();return;}
+        if(studentTab) {if(!state.studentCard || (state.restrictedPilot&&studentTab.dataset.studentCardTab==='feedback') || !['attendance','tasks','results','feedback','classes','profile'].includes(studentTab.dataset.studentCardTab) || !canLeaveStudentEdit()) return;state.studentCard.tab=studentTab.dataset.studentCardTab;state.studentCard.workPage=0;state.studentCard.workId='';state.studentCard.workMock=null;state.studentCard.historyReturn=null;if(!pupilAllowedSources(state.studentCard.tab,state.restrictedPilot).includes(state.studentCard.workSource || 'native')) state.studentCard.workSource='native';await refresh();return;}
         if(event.target.closest('[data-pupil-work-clear]')) {const card=state.studentCard;if(!card || !canLeaveStudentEdit()) return;card.workMonth='';card.workClass='';card.workPage=0;card.workId='';card.workMock=null;card.historyReturn=null;await refresh();return;}
         const mockParts=event.target.closest('[data-student-mock-parts]');
         if(mockParts) {

@@ -49,3 +49,12 @@ test('pupil work uses a scoped page, escapes answers and preserves zero grades',
  assert.match(detail,/&lt;script&gt;/);assert.match(detail,/&lt;img&gt;/);assert.match(detail,/Оценка: 0%/);assert.match(detail,/id="studentGrade-work" data-student-grade/);
  card.tab='results';assert.equal(studentHomeworkKey(card),'studentHomework:a:results:2');d[studentHomeworkKey(card)]={items:[],total:0,page:0,pageSize:20};assert.match(renderStudentHomework(d,card,safe),/Проверенных работ пока нет/);
 });
+
+test('restricted pupil card renders only supported history sources and no owner editing controls',()=>{
+ const d=fixture(),card={...beginStudentCard(d,'a',null,true),tab:'results'};
+ const html=renderStudentCard(d,card,safe);
+ assert.match(html,/value="native"/);assert.match(html,/value="imported"/);
+ assert.doesNotMatch(html,/value="tests"|value="mocks"|value="liveTests"|data-student-card-tab="feedback"|data-edit-student|data-archive=/);
+ const ownerHtml=renderStudentCard(d,{...card,restricted:false},safe);
+ assert.match(ownerHtml,/value="tests"/);assert.match(ownerHtml,/data-edit-student/);
+});
