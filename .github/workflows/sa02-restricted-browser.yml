@@ -1,5 +1,16 @@
 name: SA-02 restricted browser smoke
 on:
+  push:
+    branches: ['test/sa02-restricted-browser-runner']
+    paths:
+      - 'platform/sa02-restricted-browser.mjs'
+      - 'platform/scripts/calendar-real-browser.sh'
+      - 'platform/teacher.html'
+      - 'platform/teacher-data.mjs'
+      - 'platform/teacher-home.mjs'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs'
+      - '.github/workflows/sa02-restricted-browser.yml'
   pull_request:
     paths:
       - 'platform/sa02-restricted-browser.mjs'
