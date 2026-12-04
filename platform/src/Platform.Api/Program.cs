@@ -1201,9 +1201,14 @@ app.MapGet("/api/v1/teacher/homework/native/tasks", async (ClaimsPrincipal princ
     Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.Tasks(principal,db,ct) : await homework.TasksAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
     .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapPost("/api/v1/teacher/homework/native/tasks", async (CreateNativeTaskRequest request,
-    ClaimsPrincipal principal, NativeHomeworkService homework, CancellationToken ct) =>
-    NativeWrite(await homework.CreateAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct)))
-    .RequireAuthorization("teacher");
+    ClaimsPrincipal principal, NativeHomeworkService homework, PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
+{
+    if(!db.IsRestrictedPilot(principal))
+        return NativeWrite(await homework.CreateAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,ct));
+    return await TeacherOperationalMutations.Run(principal,db,authorization,
+        async()=>NativeWrite(await homework.CreateOwnedAsync(principal,request,ct)),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapGet("/api/v1/teacher/homework/native/assignments", async (ClaimsPrincipal principal,
     NativeHomeworkService homework, PlatformDbContext db, CancellationToken ct) =>
     Results.Ok(db.IsRestrictedPilot(principal) ? await TeacherOperationalReads.NativeAssignments(principal,db,ct) : await homework.TeacherAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))

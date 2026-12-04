@@ -14,6 +14,7 @@ namespace TestingHosting.Platform.IdentityAccess;
 internal sealed class TeacherEducationalScope
 {
     private readonly PlatformDbContext db;
+    private readonly ClaimsPrincipal principal;
     private readonly IQueryable<Workspace> workspaces;
     private readonly IQueryable<TeacherClass> individual;
     private readonly IQueryable<TeacherGroupClass> groups;
@@ -22,6 +23,7 @@ internal sealed class TeacherEducationalScope
     internal TeacherEducationalScope(ClaimsPrincipal principal, PlatformDbContext db)
     {
         this.db=db;
+        this.principal=principal;
         var role=principal.FindFirstValue("workspace_role");
         owner=role=="owner";
         workspaces=db.Workspaces.Where(_=>false);
@@ -177,7 +179,9 @@ internal sealed class TeacherEducationalScope
         // A task template is not globally shared merely because it uses the
         // same program. Read/reuse only an explicitly scoped attachment or
         // previously visible assignment. New private ownership is separate.
-        return tasks.Where(t=>assignments.Any(a=>a.WorkspaceId==t.WorkspaceId&&a.TaskId==t.Id&&a.ProgramId==t.ProgramId)
+        var owned=TeacherNativeTaskOwnership.Active(principal,db);
+        return tasks.Where(t=>owned.Any(o=>o.WorkspaceId==t.WorkspaceId&&o.TaskId==t.Id&&o.ProgramId==t.ProgramId)
+            ||assignments.Any(a=>a.WorkspaceId==t.WorkspaceId&&a.TaskId==t.Id&&a.ProgramId==t.ProgramId)
             ||db.TeacherTopicTaskLinks.Any(l=>l.WorkspaceId==t.WorkspaceId&&l.TaskId==t.Id&&l.ProgramId==t.ProgramId&&
                 topics.Any(x=>x.WorkspaceId==l.WorkspaceId&&x.Id==l.TopicId)));
     }

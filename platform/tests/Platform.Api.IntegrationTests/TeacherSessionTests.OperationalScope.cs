@@ -23,6 +23,7 @@ public sealed partial class TeacherSessionTests
         var otherPupil=await SeedStudentAsync(factory,north.WorkspaceId,"Private pupil",true);
         var privateProgram=await SeedProgramAsync(factory,north.WorkspaceId);
         await SeedProgramAsync(factory,south.WorkspaceId);
+        Guid programId=Guid.Empty,privateTaskRequest=Guid.NewGuid();
         Guid member=Guid.NewGuid(),first=Guid.NewGuid(),other=Guid.NewGuid(),group=Guid.NewGuid(),topic=Guid.NewGuid(),
             task=Guid.NewGuid(),privateTask=Guid.NewGuid();
         await using(var scope=factory.Services.CreateAsyncScope())
@@ -30,6 +31,7 @@ public sealed partial class TeacherSessionTests
             var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             var m=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupil);
             var n=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==otherPupil);
+            programId=m.ProgramId;
             db.WorkspaceMemberships.Add(new WorkspaceMembership{Id=member,WorkspaceId=north.WorkspaceId,
                 TeacherUserId=south.TeacherId,Role="teacher"});
             db.TeacherClasses.AddRange(new[]{first,other}.Select(id=>new TeacherClass{Id=id,WorkspaceId=north.WorkspaceId,
@@ -44,7 +46,7 @@ public sealed partial class TeacherSessionTests
             db.TeacherClassTopics.Add(new TeacherClassTopic{Id=topic,WorkspaceId=north.WorkspaceId,
                 IndividualClassId=first,RequestId=Guid.NewGuid(),Title="Scoped topic"});
             db.NativeHomeworkTasks.AddRange(new[]{task,privateTask}.Select(id=>new NativeHomeworkTask{Id=id,
-                WorkspaceId=north.WorkspaceId,ProgramId=m.ProgramId,RequestId=Guid.NewGuid(),Title="Task",Prompt="Solve",
+                WorkspaceId=north.WorkspaceId,ProgramId=m.ProgramId,RequestId=id==privateTask?privateTaskRequest:Guid.NewGuid(),Title="Task",Prompt="Solve",
                 CreatedAt=DateTimeOffset.UtcNow}));
             db.TeacherTopicTaskLinks.Add(new TeacherTopicTaskLink{Id=Guid.NewGuid(),WorkspaceId=north.WorkspaceId,
                 RequestId=Guid.NewGuid(),TopicId=topic,TaskId=task,ProgramId=m.ProgramId});
@@ -80,6 +82,10 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(member,me.GetProperty("membershipId").GetGuid());
         Assert.Equal("teacher",me.GetProperty("workspaceRole").GetString());
         Assert.Empty(await Rows("programs"));
+        var ownedRequest=Guid.NewGuid();
+        object NewTask(Guid req,Guid program)=>new{requestId=req,programId=program,title="Own task",prompt="Solve"};
+        Task<HttpResponseMessage> CreateTask(Guid req,Guid program)=>client.PostAsJsonAsync(api+"homework/native/tasks",NewTask(req,program));
+        Assert.Equal(HttpStatusCode.NotFound,(await CreateTask(ownedRequest,programId)).StatusCode);
         var profile=await client.GetFromJsonAsync<JsonElement>(api+"profile");
         Assert.Equal("ops-south@example.invalid",profile.GetProperty("email").GetString());
         var ownProfile=await client.PatchAsJsonAsync(api+"profile",new{displayName="Scoped teacher"});
@@ -120,6 +126,15 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(JsonValueKind.Null,groups[0].GetProperty("priceAmount").ValueKind);
         Assert.Single(await Rows("students"));Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"students/"+otherPupil)).StatusCode);
         Assert.Empty(await Rows("lessons"));Assert.Single(await Rows("homework/native/tasks"));
+        Assert.Equal(HttpStatusCode.NotFound,(await CreateTask(privateTaskRequest,programId)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await CreateTask(Guid.NewGuid(),privateProgram)).StatusCode);
+        var createOwned=await CreateTask(ownedRequest,programId);
+        Assert.Equal(HttpStatusCode.Created,createOwned.StatusCode);
+        var ownedTask=(await createOwned.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var ownTaskRetry=await CreateTask(ownedRequest,programId);
+        Assert.Equal(HttpStatusCode.OK,ownTaskRetry.StatusCode);
+        Assert.Equal(ownedTask,(await ownTaskRetry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        Assert.Equal(2,(await Rows("homework/native/tasks")).Length);
         Assert.Empty(await Rows("schedule-rules"));
         var ruleRequest=Guid.NewGuid();
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(Guid.NewGuid(),other))).StatusCode);
@@ -296,9 +311,26 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+groupGrant+"/revoke",null)).StatusCode);
         Use(teacher);
         Assert.Empty(await Rows("programs"));
+        Assert.Equal(ownedTask,Assert.Single(await Rows("homework/native/tasks")).GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync("/api/v1/teacher-sessions/logout",null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"me")).StatusCode);
         Use(owner);
         Assert.Equal(2,(await Rows("programs")).Length);
+        Assert.Equal(3,(await Rows("homework/native/tasks")).Length);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(api+"workspace-access/members/"+member+"/revoke",null)).StatusCode);
+        await using(var reinviteScope=factory.Services.CreateAsyncScope())
+        {
+            var db=reinviteScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(1,await db.Database.SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM platform."TeacherNativeTaskOwners"
+                WHERE workspace_id={north.WorkspaceId} AND teacher_membership_id={member} AND task_id={ownedTask}
+                  AND revoked_at IS NOT NULL AND revoked_by={north.MembershipId}
+                """).SingleAsync());
+            await db.WorkspaceMemberships.Where(m=>m.Id==member).ExecuteUpdateAsync(s=>s.SetProperty(m=>m.IsActive,true));
+        }
+        var reinvited=await SignIn("ops-north","ops-south@example.invalid");
+        Use(reinvited);
+        Assert.Empty(await Rows("homework/native/tasks"));
+        Assert.Equal(HttpStatusCode.NotFound,(await CreateTask(ownedRequest,programId)).StatusCode);
     }
 }
