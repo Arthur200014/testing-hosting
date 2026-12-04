@@ -283,13 +283,21 @@ app.MapPost("/api/v1/teacher-registrations", async (
     };
 }).RequireRateLimiting("teacher-sessions");
 
-app.MapGet("/api/v1/teacher/me", (ClaimsPrincipal principal) => Results.Ok(new
+app.MapGet("/api/v1/teacher/me", async (ClaimsPrincipal principal, PlatformDbContext db, HttpResponse response, CancellationToken ct) =>
 {
-    TeacherId = principal.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub),
-    WorkspaceId = principal.FindFirstValue("workspace_id"),
-    MembershipId = principal.FindFirstValue("membership_id"),
-    WorkspaceRole = principal.FindFirstValue("workspace_role")
-})).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+    response.Headers.CacheControl = "no-store";
+    var restricted = db.IsRestrictedPilot(principal);
+    var financeRead = !restricted || await TestingHosting.Platform.Billing.TeacherFinanceShadowEndpoints.Allowed(principal, db, false, ct);
+    var financeWrite = !restricted || await TestingHosting.Platform.Billing.TeacherFinanceShadowEndpoints.Allowed(principal, db, true, ct);
+    return Results.Ok(new
+    {
+        TeacherId = principal.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub),
+        WorkspaceId = principal.FindFirstValue("workspace_id"),
+        MembershipId = principal.FindFirstValue("membership_id"),
+        WorkspaceRole = principal.FindFirstValue("workspace_role"),
+        RestrictedPilot = restricted, FinanceRead = financeRead, FinanceWrite = financeWrite
+    });
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 TeacherProfileEndpoints.Map(app);
 WorkspaceAccessEndpoints.Map(app);
