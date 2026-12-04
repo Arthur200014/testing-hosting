@@ -134,11 +134,36 @@ public sealed partial class TeacherSessionTests
         var privateRecordingResult=await AddRecording(privateRecordingRequest,privateId);
         Assert.Equal(HttpStatusCode.OK,privateRecordingResult.StatusCode);
         var privateRecording=(await privateRecordingResult.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var privateAnnouncement=Guid.NewGuid();var announcement=Guid.NewGuid();
+        string Ann(Guid cls)=>api+"class-announcements/individual/"+cls;
+        string Rep(Guid cls)=>api+"class-representatives/individual/"+cls;
+        object Notice(Guid id)=>new{requestId=id,title="Synthetic notice",body="Class-only notice"};
+        Assert.Equal(HttpStatusCode.Created,(await client.PostAsJsonAsync(Ann(other),Notice(privateAnnouncement))).StatusCode);
+        var representative=Guid.NewGuid();
+        var invitationCode=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
+        var representativeSession=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
+        var invitation=new{requestId=representative,membershipId=pupil,name="Synthetic representative",code=invitationCode};
+        Assert.Equal(HttpStatusCode.Created,(await client.PostAsJsonAsync(Rep(first),invitation)).StatusCode);
+        using var parent=host.CreateClient();
+        Assert.Equal(HttpStatusCode.NoContent,(await parent.PostAsJsonAsync("/api/v1/representative/accept",
+            new{code=invitationCode,sessionKey=representativeSession})).StatusCode);
+        parent.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",representativeSession);
         var grant=Guid.NewGuid();var groupGrant=Guid.NewGuid();
         async Task Grant(Guid id,string kind,Guid cls)=>Assert.Equal(HttpStatusCode.Created,
             (await client.PostAsJsonAsync(grants,new{requestId=id,teacherMembershipId=member,classKind=kind,classId=cls})).StatusCode);
         await Grant(grant,"individual",first);await Grant(groupGrant,"group",group);
         Use(teacher);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(Ann(other))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(Ann(first),Notice(privateAnnouncement))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,(await client.PostAsJsonAsync(Ann(first),Notice(announcement))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(Ann(first),Notice(announcement))).StatusCode);
+        Assert.Equal(announcement,Assert.Single((await client.GetFromJsonAsync<JsonElement[]>(Ann(first)))!).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsync(Ann(first)+"/"+privateAnnouncement+"/withdraw",null)).StatusCode);
+        // Assigned educational class is not a permission to issue persistent identities.
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(Rep(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsJsonAsync(Rep(first),invitation)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsync(Rep(first)+"/"+representative+"/revoke",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsJsonAsync(api+"classes/"+first+"/invitation",new{expectedRevision=1})).StatusCode);
         Assert.NotEqual(privateProgram,Assert.Single(await Rows("programs")).GetProperty("id").GetGuid());
         var classes=await Rows("classes");Assert.Single(classes);Assert.Equal(first,classes[0].GetProperty("id").GetGuid());
         Assert.Equal(JsonValueKind.Null,classes[0].GetProperty("priceAmount").ValueKind);
@@ -402,9 +427,17 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"tests/history?membershipId="+pupil)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"mocks/results?membershipId="+pupil)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"classes/"+other+"/homework")).StatusCode);
+        var cabinet=await parent.GetFromJsonAsync<JsonElement>("/api/v1/representative/session");
+        Assert.Equal("Ops pupil",cabinet.GetProperty("studentName").GetString());
+        Assert.Equal(3,cabinet.GetProperty("lessons").GetArrayLength());
+        Assert.False((await parent.GetAsync(api+"lessons")).IsSuccessStatusCode);
         Use(owner);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(Rep(first)+"/"+representative+"/revoke",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await parent.GetAsync("/api/v1/representative/session")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+grant+"/revoke",null)).StatusCode);
         Use(teacher);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(Ann(first))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsync(Ann(first)+"/"+announcement+"/withdraw",null)).StatusCode);
         Assert.Empty(await Rows("lessons"));Assert.Empty(await Rows("homework/native/assignments"));
         Assert.Empty(await Rows("schedule-rules"));
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(ruleRequest,first))).StatusCode);
