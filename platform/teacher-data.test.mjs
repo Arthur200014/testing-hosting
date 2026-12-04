@@ -13,15 +13,15 @@ test('opens Meleto class overview with five reads and loads other tabs on demand
   await open('overview');
   assert.deepEqual(calls.sort(), ['classes', 'groups', 'lessons', 'schedule-rules', 'students']);
   await open('results');
-  assert.equal(calls.length, 9); // students already loaded; tests/mocks are fetched now.
+  assert.equal(calls.length, 10); // students already loaded; tests/mocks/practice are fetched now.
   await open('overview');
-  assert.equal(calls.length, 9); // returning to a fresh tab uses memory cache.
+  assert.equal(calls.length, 10); // returning to a fresh tab uses memory cache.
   await Promise.all(teacherNeeds.overview.map(key =>
     loadTeacherKey(state, key, request, () => {}, true, () => time)));
-  assert.equal(calls.length, 14); // explicit refresh reads only the active tab.
+  assert.equal(calls.length, 15); // explicit refresh reads only the active tab.
   time += 30001;
   await open('overview');
-  assert.equal(calls.length, 19); // stale data is refreshed on the next visit.
+  assert.equal(calls.length, 20); // stale data is refreshed on the next visit.
 });
 
 test('old responses cannot overwrite data after session change or mutation', async () => {

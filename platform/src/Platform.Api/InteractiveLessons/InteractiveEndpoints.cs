@@ -32,7 +32,19 @@ internal static class InteractiveEndpoints
     internal static void Map(WebApplication app)
     {
         // Pilot is opt-in. Existing Firebase lessons and production board remain unchanged.
-        if (!app.Configuration.GetValue<bool>("InteractiveLessons:Enabled")) return;
+        var enabled=app.Configuration.GetValue<bool>("InteractiveLessons:Enabled");
+        // Always return an explicit disabled state so the regular results
+        // journal remains available on installations without the pilot.
+        app.MapGet("/api/v1/teacher/interactive-lessons/practice-results",
+            async (ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
+            {
+                if(!enabled)return Results.Ok(new InteractiveJournal.PracticeFeed(false,false,[]));
+                var classes=await ClassBoardAccess.ListAsync(p,"teacher",db,ct);
+                return Results.Ok(await journal.PracticeHistory(Workspace(p),
+                    classes.Where(x=>x.Kind=="individual").Select(x=>x.Id).ToArray(),
+                    classes.Where(x=>x.Kind=="group").Select(x=>x.Id).ToArray(),ct));
+            }).RequireAuthorization("teacher");
+        if (!enabled) return;
         var allowed = StartupConfiguration.GetAllowedOrigins(app.Configuration);
         app.Use(async (http,next) =>
         {

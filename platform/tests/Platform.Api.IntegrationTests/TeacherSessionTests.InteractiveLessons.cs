@@ -168,6 +168,17 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(3,(await RtCall(ft,"Submit",Public(2,2,null,true,[]))).GetProperty("result").GetProperty("revision").GetInt32());
         await Error(ft,"Submit",Public(3,3,0,false,[0,1,2,3]));
         await Error(fa,"Submit",Attempt(2,2,0));
+        var feed=await client.GetFromJsonAsync<JsonElement>(api+"/practice-results");
+        Assert.True(feed.GetProperty("enabled").GetBoolean());
+        var history=Assert.Single(feed.GetProperty("rows").EnumerateArray());
+        Assert.Equal(formula,history.GetProperty("sessionId").GetGuid());
+        Assert.Equal(first,history.GetProperty("membershipId").GetGuid());
+        Assert.Equal(fr,history.GetProperty("roundId").GetGuid());
+        Assert.Equal(0,history.GetProperty("percent").GetInt32());
+        Assert.Equal(2,history.GetProperty("attemptCount").GetInt32());
+        Assert.True(history.GetProperty("sessionCreatedAt").TryGetDateTime(out _));
+        var repeat=await client.GetFromJsonAsync<JsonElement>(api+"/practice-results");
+        Assert.Single(repeat.GetProperty("rows").EnumerateArray());
         var summary=await client.GetFromJsonAsync<JsonElement[]>(api+"/sessions/"+formula+"/formula-results");
         var score=Assert.Single(summary!);Assert.Equal(first,score.GetProperty("membershipId").GetGuid());
         Assert.Equal(2,score.GetProperty("attemptCount").GetInt32());Assert.Equal(1,score.GetProperty("answeredCount").GetInt32());
@@ -176,6 +187,8 @@ public sealed partial class TeacherSessionTests
         Assert.Empty((await client.GetFromJsonAsync<JsonElement[]>(studentApi+"/"+formula+"/formula-results"))!);
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",foreign);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"/sessions/"+formula+"/formula-results")).StatusCode);
+        var foreignFeed=await client.GetFromJsonAsync<JsonElement>(api+"/practice-results");
+        Assert.Empty(foreignFeed.GetProperty("rows").EnumerateArray());
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
         await Join(p1,a,led);await Error(p1,"Submit",obj);
         await Error(p2,"Join",b,personal);
