@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.Homework;
 using TestingHosting.Platform.Lessons;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.Students;
@@ -80,4 +81,45 @@ internal sealed class TeacherEducationalScope
                 !l.Participants.Any(p=>!g.Members.Any(e=>e.WorkspaceId==p.WorkspaceId &&
                     e.MembershipId==p.MembershipId && e.StudentId==p.StudentId && e.IsApproved)))));
     }
+    internal IQueryable<NativeHomeworkAssignment> NativeHomework()
+    {
+        var rows=db.NativeHomeworkAssignments.AsNoTracking().Where(a=>workspaces.Any(w=>w.Id==a.WorkspaceId));
+        if(owner) return rows;
+        var pupils=ActivePupils();
+        var lessons=Lessons();
+        return rows.Where(a=>pupils.Any(m=>m.WorkspaceId==a.WorkspaceId && m.Id==a.MembershipId &&
+                m.StudentId==a.StudentId && m.ProgramId==a.ProgramId) &&
+            (individual.Any(c=>c.WorkspaceId==a.WorkspaceId && c.Id==a.IndividualClassId &&
+                c.StudentMembershipId==a.MembershipId && c.StudentId==a.StudentId) ||
+             groups.Any(g=>g.WorkspaceId==a.WorkspaceId && g.Id==a.GroupClassId &&
+                g.Members.Any(e=>e.WorkspaceId==a.WorkspaceId && e.MembershipId==a.MembershipId &&
+                    e.StudentId==a.StudentId && e.IsApproved))) &&
+            (!a.LessonId.HasValue || lessons.Any(l=>l.WorkspaceId==a.WorkspaceId && l.Id==a.LessonId &&
+                l.IndividualClassId==a.IndividualClassId && l.GroupClassId==a.GroupClassId &&
+                l.Participants.Any(p=>p.WorkspaceId==a.WorkspaceId && p.MembershipId==a.MembershipId &&
+                    p.StudentId==a.StudentId && p.ProgramId==a.ProgramId))));
+    }
+
+    // Imported homework has no authoritative class FK. A verified legacy
+    // lesson reference and exact participant identity are required, not a
+    // guessed association by name, date, request prefix or current pupil.
+    internal IQueryable<HomeworkAssignment> ImportedHomework()
+    {
+        var rows=db.HomeworkAssignments.AsNoTracking().Where(a=>workspaces.Any(w=>w.Id==a.WorkspaceId));
+        if(owner) return rows;
+        var lessons=Lessons();
+        return rows.Where(a=>a.LegacyLessonId!=null && a.LegacyLessonId!="" &&
+            lessons.Any(l=>l.WorkspaceId==a.WorkspaceId && l.LegacyLessonId==a.LegacyLessonId &&
+                l.Participants.Any(p=>p.WorkspaceId==a.WorkspaceId && p.MembershipId==a.MembershipId &&
+                    p.StudentId==a.StudentId && p.ProgramId==a.ProgramId)));
+    }
+
+    internal IQueryable<HomeworkSubmission> ImportedSubmissions()
+    {
+        var assignments=ImportedHomework();
+        return db.HomeworkSubmissions.AsNoTracking().Where(s=>assignments.Any(a=>
+            a.WorkspaceId==s.WorkspaceId && a.Id==s.AssignmentId && a.MembershipId==s.MembershipId &&
+            a.StudentId==s.StudentId && a.ProgramId==s.ProgramId));
+    }
+
 }
