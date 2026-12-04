@@ -236,7 +236,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
         if (request.TopicId == Guid.Empty) errors["topicId"] = ["Topic is required."];
         if (request.MaterialId == Guid.Empty) errors["materialId"] = ["Material is required."];
         if (errors.Count > 0) return new(TeacherTopicStatus.Invalid, Errors: errors);
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;
         await TeacherMaterialManagement.LockAsync(db,workspaceId,ct);
         if(await TeacherMaterialManagement.RevokedAsync(db,workspaceId,request.RequestId,"topic",ct)) return new(TeacherTopicStatus.Conflict);
         var prior = await db.TeacherTopicMaterialLinks.AsNoTracking().SingleOrDefaultAsync(
@@ -266,6 +266,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
         {
+            if(tx is null)return new(TeacherTopicStatus.Conflict);
             await tx.RollbackAsync(ct);await tx.DisposeAsync();
             db.ChangeTracker.Clear();
             prior = await db.TeacherTopicMaterialLinks.AsNoTracking().SingleOrDefaultAsync(
@@ -275,7 +276,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
                 ? new(TeacherTopicStatus.Duplicate, Material: await ByLinkAsync(workspaceId, prior.Id, ct))
                 : new(TeacherTopicStatus.Conflict);
         }
-        await tx.CommitAsync(ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return new(TeacherTopicStatus.Created,
             Material: await ByLinkAsync(workspaceId, link.Id, ct));
     }
