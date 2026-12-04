@@ -43,7 +43,7 @@ public sealed class TeacherLessonTopicService(PlatformDbContext db, TimeProvider
             request.TopicIds.Count != request.TopicIds.Distinct().Count())
             return new(TeacherLessonTopicStatus.Invalid);
         var desired = request.TopicIds.Order().ToArray();
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await using var tx = db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct):null;
         try
         {
             var lesson = await db.Lessons.AsNoTracking().SingleOrDefaultAsync(
@@ -81,7 +81,7 @@ public sealed class TeacherLessonTopicService(PlatformDbContext db, TimeProvider
                 WorkspaceId = workspaceId, LessonId = lesson.Id, TopicId = id, CreatedAt = clock.GetUtcNow()
             }));
             await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            if(tx is not null)await tx.CommitAsync(ct);
             return new(TeacherLessonTopicStatus.Updated, new(lesson.Id, lesson.TopicRevision + 1, desired));
         }
         catch (Exception ex) when (IsWriteConflict(ex))
