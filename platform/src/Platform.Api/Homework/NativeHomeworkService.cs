@@ -47,7 +47,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             (request.GroupClassId != null && request.IndividualClassId != null) ||
             (request.LessonId != null && request.GroupClassId == null && request.IndividualClassId == null) || request.DeadlineHours is not (24 or 48 or 72))
             return (400, "Choose a task, students and a 24/48/72 hour deadline.");
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await LockAsync(workspace, request.RequestId, ct);
         var existing = await db.NativeHomeworkAssignments.AsNoTracking()
             .Where(x => x.WorkspaceId == workspace && x.RequestId == request.RequestId).ToListAsync(ct);
@@ -102,7 +102,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             AssignedAt = now, DeadlineAt = now.AddHours(request.DeadlineHours) }).ToArray();
         db.NativeHomeworkAssignments.AddRange(items);
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return (201, items.Select(x => x.Id).ToArray());
     }
 

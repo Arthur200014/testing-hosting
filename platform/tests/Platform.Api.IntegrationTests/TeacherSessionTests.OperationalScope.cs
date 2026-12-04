@@ -1,0 +1,119 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.Homework;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+
+namespace TestingHosting.Platform.IntegrationTests;
+public sealed partial class TeacherSessionTests
+{
+    [Fact]
+    public async Task RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant()
+    {
+        await ResetAsync(factory);
+        var north=await SeedAsync(factory,"ops-north","ops-north@example.invalid","owner");
+        var south=await SeedAsync(factory,"ops-south","ops-south@example.invalid","teacher");
+        var pupil=await SeedStudentAsync(factory,north.WorkspaceId,"Ops pupil",true);
+        var otherPupil=await SeedStudentAsync(factory,north.WorkspaceId,"Private pupil",true);
+        Guid member=Guid.NewGuid(),first=Guid.NewGuid(),other=Guid.NewGuid(),group=Guid.NewGuid(),topic=Guid.NewGuid(),
+            task=Guid.NewGuid(),privateTask=Guid.NewGuid();
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var m=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupil);
+            var n=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==otherPupil);
+            db.WorkspaceMemberships.Add(new WorkspaceMembership{Id=member,WorkspaceId=north.WorkspaceId,
+                TeacherUserId=south.TeacherId,Role="teacher"});
+            db.TeacherClasses.AddRange(new[]{first,other}.Select(id=>new TeacherClass{Id=id,WorkspaceId=north.WorkspaceId,
+                StudentMembershipId=pupil,StudentId=m.StudentId,Title="Ops class",RequestId=Guid.NewGuid(),
+                PriceAmount=1200,PriceCurrency="RUB",PriceBasis="lesson"}));
+            db.TeacherGroupClasses.Add(new TeacherGroupClass{Id=group,WorkspaceId=north.WorkspaceId,
+                RequestId=Guid.NewGuid(),Title="Ops group",PriceAmount=1000,PriceCurrency="RUB",PriceBasis="lesson"});
+            db.TeacherGroupEnrollments.AddRange(new TeacherGroupEnrollment{Id=Guid.NewGuid(),WorkspaceId=north.WorkspaceId,
+                GroupClassId=group,MembershipId=pupil,StudentId=m.StudentId,IsApproved=true},
+                new TeacherGroupEnrollment{Id=Guid.NewGuid(),WorkspaceId=north.WorkspaceId,GroupClassId=group,
+                    MembershipId=otherPupil,StudentId=n.StudentId,IsApproved=false});
+            db.TeacherClassTopics.Add(new TeacherClassTopic{Id=topic,WorkspaceId=north.WorkspaceId,
+                IndividualClassId=first,RequestId=Guid.NewGuid(),Title="Scoped topic"});
+            db.NativeHomeworkTasks.AddRange(new[]{task,privateTask}.Select(id=>new NativeHomeworkTask{Id=id,
+                WorkspaceId=north.WorkspaceId,ProgramId=m.ProgramId,RequestId=Guid.NewGuid(),Title="Task",Prompt="Solve",
+                CreatedAt=DateTimeOffset.UtcNow}));
+            db.TeacherTopicTaskLinks.Add(new TeacherTopicTaskLink{Id=Guid.NewGuid(),WorkspaceId=north.WorkspaceId,
+                RequestId=Guid.NewGuid(),TopicId=topic,TaskId=task,ProgramId=m.ProgramId});
+            await db.SaveChangesAsync();
+        }
+        using var host=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
+            new Dictionary<string,string?>{["TeacherAssignments:ShadowEnabled"]="true",
+                ["TeacherAssignments:RestrictedTestWorkspaceId"]=north.WorkspaceId.ToString()})));
+        using var client=host.CreateClient();
+        const string api="/api/v1/teacher/";const string grants=api+"workspace-access/class-assignments";
+        async Task<string> SignIn(string slug,string email)
+        {
+            client.DefaultRequestHeaders.Authorization=null;
+            var res=await LoginAsync(client,slug,email,Password);Assert.Equal(HttpStatusCode.OK,res.StatusCode);
+            return (await res.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+        }
+        void Use(string token)=>client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        var owner=await SignIn("ops-north","ops-north@example.invalid");
+        var teacher=await SignIn("ops-north","ops-south@example.invalid");
+        async Task<JsonElement[]> Rows(string path)=>(await client.GetFromJsonAsync<JsonElement[]>(api+path))!;
+        var start=new DateTimeOffset(2030,1,1,10,0,0,TimeSpan.Zero);
+        object Lesson(Guid request,Guid? cls)=>new{requestId=request,individualClassId=cls,lessonAt=start,
+            title="Synthetic lesson",participants=new[]{new{membershipId=pupil,durationMinutes=60,attendanceStatus="Unknown"}}};
+        Task<HttpResponseMessage> Save(Guid id,Guid? cls)=>client.PostAsJsonAsync(api+"lessons",Lesson(id,cls));
+        Task<HttpResponseMessage> Assign(Guid request,Guid taskId,Guid? cls,Guid? lessonId,Guid who)=>
+            client.PostAsJsonAsync(api+"homework/native/context-assignments",new{requestId=request,taskId,
+                individualClassId=cls,lessonId,membershipIds=new[]{who},deadlineHours=24});
+        Use(owner);
+        var privateRequest=Guid.NewGuid();
+        var privateLesson=await Save(privateRequest,other);
+        Assert.Equal(HttpStatusCode.Created,privateLesson.StatusCode);
+        var privateId=(await privateLesson.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lessonId").GetGuid();
+        var grant=Guid.NewGuid();var groupGrant=Guid.NewGuid();
+        async Task Grant(Guid id,string kind,Guid cls)=>Assert.Equal(HttpStatusCode.Created,
+            (await client.PostAsJsonAsync(grants,new{requestId=id,teacherMembershipId=member,classKind=kind,classId=cls})).StatusCode);
+        await Grant(grant,"individual",first);await Grant(groupGrant,"group",group);
+        Use(teacher);
+        var classes=await Rows("classes");Assert.Single(classes);Assert.Equal(first,classes[0].GetProperty("id").GetGuid());
+        Assert.Equal(JsonValueKind.Null,classes[0].GetProperty("priceAmount").ValueKind);
+        var groups=await Rows("groups");Assert.Single(groups);Assert.Single(groups[0].GetProperty("members").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null,groups[0].GetProperty("priceAmount").ValueKind);
+        Assert.Single(await Rows("students"));Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"students/"+otherPupil)).StatusCode);
+        Assert.Empty(await Rows("lessons"));Assert.Single(await Rows("homework/native/tasks"));
+        Assert.Equal(HttpStatusCode.NotFound,(await Save(privateRequest,first)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Save(Guid.NewGuid(),other)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Save(Guid.NewGuid(),null)).StatusCode);
+        var ownRequest=Guid.NewGuid();var own=await Save(ownRequest,first);Assert.Equal(HttpStatusCode.Created,own.StatusCode);
+        var lessonId=(await own.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lessonId").GetGuid();
+        Assert.Equal(HttpStatusCode.OK,(await Save(ownRequest,first)).StatusCode);
+        var lessons=await Rows("lessons");Assert.Single(lessons);Assert.Equal(lessonId,lessons[0].GetProperty("id").GetGuid());
+        var revision=lessons[0].GetProperty("revision").GetString();
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"lessons/"+privateId+"/participants/"+pupil+"/result",
+            new{expectedRevision=revision,reaction="positive"})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"lessons/"+lessonId+"/participants/"+pupil+"/result",
+            new{expectedRevision=revision,reaction="positive"})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Assign(Guid.NewGuid(),privateTask,first,lessonId,pupil)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Assign(Guid.NewGuid(),task,other,privateId,pupil)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Assign(Guid.NewGuid(),task,first,privateId,pupil)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Assign(Guid.NewGuid(),task,first,lessonId,otherPupil)).StatusCode);
+        var assign=Guid.NewGuid();Assert.Equal(HttpStatusCode.Created,(await Assign(assign,task,first,lessonId,pupil)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await Assign(assign,task,first,lessonId,pupil)).StatusCode);
+        Assert.Single(await Rows("homework/native/assignments"));
+        Assert.Single(await Rows("classes/"+first+"/homework"));
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"classes/"+other+"/homework")).StatusCode);
+        Use(owner);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+grant+"/revoke",null)).StatusCode);
+        Use(teacher);
+        Assert.Empty(await Rows("lessons"));Assert.Empty(await Rows("homework/native/assignments"));
+        Assert.Equal(HttpStatusCode.NotFound,(await Save(ownRequest,first)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Assign(assign,task,first,lessonId,pupil)).StatusCode);
+        Use(owner);Assert.Equal(2,(await Rows("lessons")).Length);
+        Assert.Single(await Rows("homework/native/assignments"));
+    }
+}

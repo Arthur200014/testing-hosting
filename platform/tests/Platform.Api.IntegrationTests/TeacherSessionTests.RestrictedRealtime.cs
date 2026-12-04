@@ -71,9 +71,10 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NotFound,(await LessonPermit(unlinked)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await CreateSession(first,Guid.NewGuid())).StatusCode);
         // Uncovered legacy teacher endpoints cannot bypass the isolated pilot.
-        foreach(var path in new[]{"/api/v1/teacher/lessons","/api/v1/teacher/students","/api/v1/teacher/tuition-invoices",
-            "/api/v1/teacher/homework/native/assignments",interactive+"practice-results"})
+        foreach(var path in new[]{"/api/v1/teacher/tuition-invoices",interactive+"practice-results"})
             Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(path)).StatusCode);
+        foreach(var path in new[]{"/api/v1/teacher/lessons","/api/v1/teacher/students","/api/v1/teacher/homework/native/assignments"})
+            Assert.Empty((await client.GetFromJsonAsync<JsonElement[]>(path))!);
         Use(legacy);
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync("/api/v1/teacher/lessons")).StatusCode);
         Use(owner);
