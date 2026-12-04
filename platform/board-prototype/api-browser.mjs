@@ -103,7 +103,10 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
         await p.locator('[data-open-class-lesson="'+entry.id+'"]').click();
         const detail = p.locator('.class-lesson-detail');
         await detail.locator('h1').waitFor();
-        assert.equal(await detail.getByRole('button', {name:/доск/i}).count(), 0);
+        const lessonBoard = detail.locator('[data-open-class-board="'+north.item.id+'"][data-class-kind="individual"]');
+        assert.equal(await detail.locator('[data-open-class-board]').count(),1,'one board shortcut in saved lesson');
+        await lessonBoard.waitFor({state:'visible'});
+        assert.equal(await lessonBoard.textContent(),'Доска','shortcut targets the existing permanent class board');
         await p.locator('[data-back-class-lessons]').click();
       }
       const trigger = p.locator('.class-detail-banner [data-open-class-board="'+north.item.id+'"]');

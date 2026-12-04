@@ -1482,6 +1482,16 @@ try {
   assert.equal(profileLoginReply.status(),200,'student login succeeds after respecting the rate window');const profileSession=await profileLoginReply.json();assert.equal(profileSession.student.displayName,finalPupilName,'student session uses persisted display name');
   await profileStudentPage.locator('#studentName').filter({hasText:finalPupilName}).waitFor();
   const answerForm = profileStudentPage.locator('[data-assignment="'+workId+'"]');
+  // The pending list is paginated (four cards per page). Reach this exact
+  // assignment through the visible UI instead of filling its hidden DOM node.
+  await profileStudentPage.locator('[data-student-collection="student-pending"] [data-work-card]').first().waitFor();
+  await answerForm.waitFor({state:'attached'});
+  for(let pageIndex=0; !(await answerForm.isVisible()) && pageIndex<21; pageIndex++) {
+    const nextPage=profileStudentPage.locator('[data-tas-pager="student-pending"] [data-direction="1"]:not(:disabled)');
+    assert.equal(await nextPage.count(),1,'target assignment must be reachable through pending pagination');
+    await nextPage.click();
+  }
+  await answerForm.waitFor({state:'visible'});
   await answerForm.locator('textarea').fill('Ответ ученика: 5 < 6');
   await answerForm.locator('button[type="submit"]').press('Enter');
   const submittedCard = profileStudentPage.locator('[data-work-card="'+workId+'"]');
