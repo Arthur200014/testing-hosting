@@ -99,6 +99,10 @@ public sealed class TeacherLessonHomeworkService(
         var lesson=request.Lesson;
         var workspace=TeacherOperationalMutations.Workspace(p);
         if(!await TeacherOperationalMutations.NewLesson(p,db,lesson,ct))return new(TeacherLessonHomeworkStatus.NotFound);
+        var legacyLock=workspace.ToString("N")+":"+lesson.RequestId.ToString("N");
+        var nativeLock="native-homework:"+legacyLock;
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({legacyLock},0))",ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({nativeLock},0))",ct);
         var prefix="api:"+lesson.RequestId.ToString("N")+":";
         if(await db.HomeworkAssignments.AsNoTracking().AnyAsync(x=>x.WorkspaceId==workspace&&x.AssignmentRecordId.StartsWith(prefix),ct))
             return new(TeacherLessonHomeworkStatus.NotFound);
