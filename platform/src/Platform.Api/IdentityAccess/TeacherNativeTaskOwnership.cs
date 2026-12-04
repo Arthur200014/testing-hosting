@@ -10,8 +10,8 @@ internal static class TeacherNativeTaskOwnership
     internal sealed record Key(Guid WorkspaceId,Guid TaskId,Guid ProgramId);
     internal static IQueryable<Key> Active(ClaimsPrincipal p,PlatformDbContext db)
     {
-        var workspace=TeacherOperationalMutations.Workspace(p);
-        var member=Guid.Parse(p.FindFirstValue("membership_id")!);
+        Guid.TryParse(p.FindFirstValue("workspace_id"),out var workspace);
+        Guid.TryParse(p.FindFirstValue("membership_id"),out var member);
         return db.Database.SqlQuery<Key>($"""
             SELECT workspace_id AS "WorkspaceId",task_id AS "TaskId",program_id AS "ProgramId"
             FROM platform."TeacherNativeTaskOwners"
