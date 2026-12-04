@@ -20,7 +20,8 @@ internal static class TeacherEducationalShadowEndpoints
 
     internal static void Map(WebApplication app)
     {
-        var routes=app.MapGroup("/api/v1/teacher/access-shadow").RequireAuthorization("teacher");
+        var routes=app.MapGroup("/api/v1/teacher/access-shadow").RequireAuthorization("teacher")
+            .WithMetadata(RestrictedAccessPilot.Covered);
         routes.AddEndpointFilter((ctx,next)=>{
             ctx.HttpContext.Response.Headers.CacheControl="no-store";
             return next(ctx);

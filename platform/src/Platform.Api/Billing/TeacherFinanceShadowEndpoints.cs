@@ -34,7 +34,8 @@ internal static class TeacherFinanceShadowEndpoints
 
     internal static void Map(WebApplication app)
     {
-        var finance=app.MapGroup("/api/v1/teacher/finance-shadow").RequireAuthorization("teacher");
+        var finance=app.MapGroup("/api/v1/teacher/finance-shadow").RequireAuthorization("teacher")
+            .WithMetadata(RestrictedAccessPilot.Covered);
         finance.AddEndpointFilter(async(ctx,next)=>{
             var http=ctx.HttpContext;
             http.Response.Headers.CacheControl="no-store";

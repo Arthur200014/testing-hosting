@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.IdentityAccess;
 
 namespace TestingHosting.Platform.Boards;
 
@@ -63,21 +64,22 @@ public static class BoardPrototypeEndpoints
         foreach (var (routes, policy) in new[] { (teacherRoutes, "teacher"), (studentRoutes, "student") })
         {
             routes.MapGet("/classes", async (ClaimsPrincipal principal, PlatformDbContext db, CancellationToken ct) =>
-                Results.Ok(await ClassBoardAccess.ListAsync(principal, policy, db, ct)));
+                Results.Ok(await ClassBoardAccess.ListAsync(principal, policy, db, ct)))
+                .WithMetadata(RestrictedAccessPilot.Covered);
             routes.MapPost("/classes/{kind}/{classId:guid}/permit", async (string kind, Guid classId,
                 ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
                 if (!await ClassBoardAccess.CanAccessAsync(principal, policy, kind, classId, db, ct)) return Results.NotFound();
                 return Issue(principal, policy, Guid.Empty, null, clock, classId:classId, classKind:kind);
-            });
+            }).WithMetadata(RestrictedAccessPilot.Covered);
             routes.MapPost("/lessons/{lessonId:guid}/permit",
                 async (Guid lessonId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
                 {
                     http.Response.Headers.CacheControl = "no-store";
                     if (!await CanAccess(principal, policy, lessonId, db, ct)) return Results.NotFound();
                     return Issue(principal, policy, lessonId, null, clock);
-                });
+                }).WithMetadata(RestrictedAccessPilot.Covered);
         }
         IndependentBoardEndpoints.Map(teacherRoutes,
             async (Guid boardId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
@@ -175,6 +177,8 @@ public static class BoardPrototypeEndpoints
         if (!Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspace)
             || !Guid.TryParse(principal.FindFirstValue("sub"), out var user)) return false;
         if (role is not ("teacher" or "student")) return false;
+        if (db.IsRestrictedPilot(principal))
+            return await new TeacherEducationalScope(principal,db).Lessons().AnyAsync(l=>l.Id==lessonId,ct);
         var student = role == "student";
         var membership = Guid.Empty;
         if (student && !Guid.TryParse(principal.FindFirstValue("membership_id"), out membership)) return false;

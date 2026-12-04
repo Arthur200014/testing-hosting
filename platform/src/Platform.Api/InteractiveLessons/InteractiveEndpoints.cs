@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Boards;
 using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.IdentityAccess;
 using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 
 namespace TestingHosting.Platform.InteractiveLessons;
@@ -55,7 +56,8 @@ internal static class InteractiveEndpoints
             await next(http);
         });
         app.MapHub<InteractiveHub>(Path,options=>options.Transports=HttpTransportType.WebSockets);
-        var teachers=app.MapGroup("/api/v1/teacher/interactive-lessons").RequireAuthorization("teacher");
+        var teachers=app.MapGroup("/api/v1/teacher/interactive-lessons").RequireAuthorization("teacher")
+            .WithMetadata(RestrictedAccessPilot.Covered);
         teachers.MapGet("/catalog",()=>Results.Ok(Catalog));
         app.MapGet("/api/v1/student/interactive-lessons/catalog",()=>Results.Ok(Catalog)).RequireAuthorization("student");
         teachers.MapPost("/sessions",async (CreateRequest request,ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
@@ -94,7 +96,7 @@ internal static class InteractiveEndpoints
                 {
                     if(!await ClassBoardAccess.CanAccessAsync(p,captured,classKind,classId,db,ct))return Results.NotFound();
                     return Results.Ok(await journal.List(Workspace(p),classId,classKind,captured=="student"?Member(p):null,ct));
-                }).RequireAuthorization(captured);
+                }).RequireAuthorization(captured).WithMetadata(RestrictedAccessPilot.Covered);
             app.MapGet("/api/v1/"+captured+"/interactive-lessons/sessions/{id:guid}/formula-results",
                 async (Guid id,ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
                 {
@@ -105,7 +107,7 @@ internal static class InteractiveEndpoints
                         captured=="student"&&!await journal.IsParticipant(workspace,id,Member(p),ct))
                         return Results.NotFound();
                     return Results.Ok(await journal.FormulaResults(workspace,session,captured=="student"?Member(p):null,ct));
-                }).RequireAuthorization(captured);
+                }).RequireAuthorization(captured).WithMetadata(RestrictedAccessPilot.Covered);
             app.MapGet("/api/v1/"+captured+"/interactive-lessons/sessions/{id:guid}",
                 async (Guid id,ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
                 {
@@ -114,7 +116,7 @@ internal static class InteractiveEndpoints
                         captured=="student" && !await journal.IsParticipant(Workspace(p),id,Member(p),ct))
                         return Results.NotFound();
                     return Results.Ok(session);
-                }).RequireAuthorization(captured);
+                }).RequireAuthorization(captured).WithMetadata(RestrictedAccessPilot.Covered);
         }
     }
 }

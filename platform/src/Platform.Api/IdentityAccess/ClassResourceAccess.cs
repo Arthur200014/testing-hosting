@@ -100,6 +100,15 @@ public static class ClassResourceAccess
             .ToArrayAsync(ct);
     }
 
+    internal static Task<bool> CanAccessAssignedAsync(ClaimsPrincipal principal,string role,string kind,Guid id,
+        PlatformDbContext db,CancellationToken ct)
+    {
+        if(id==Guid.Empty || kind is not ("individual" or "group")) return Task.FromResult(false);
+        var classes=AssignedVisible(principal,role,db);
+        return kind=="individual" ? classes.Individual.AnyAsync(x=>x.Id==id,ct)
+            : classes.Groups.AnyAsync(x=>x.Id==id,ct);
+    }
+
     public static Task<bool> CanAccessAsync(ClaimsPrincipal principal, string role, string kind, Guid id,
         PlatformDbContext db, CancellationToken ct)
     {
