@@ -632,9 +632,15 @@
               invalidate([...new Set([...Object.keys(state.data),...Object.keys(state.inflight)])].filter(financeKeys));
               ledger = blankLedger();
               state.finance = newFinanceState();
+            } else if (!state.financeWrite) {
+              ledger.creating=false;
             }
             syncRestrictedFinanceNavigation();
-            if (!state.financeRead && ['invoices','subscriptions','report'].includes(view)) return setView('home');
+            if (!state.financeRead && ['invoices','subscriptions','report'].includes(view)) {
+              // Access revocation must not be blocked by a dirty financial form.
+              $('content').replaceChildren();
+              return setView('home');
+            }
             if (force) invalidate(requiredKeys(view));
           } catch (error) {
             if (state.token && loadId === state.viewLoadId) { showNotice(error.message,true); $('refresh').disabled=false; }
