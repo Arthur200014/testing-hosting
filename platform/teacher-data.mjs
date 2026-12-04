@@ -120,6 +120,10 @@ export function loadTeacherKey(state, key, request, onUpdate, force = false, now
     onUpdate(key);
   }).catch(error => {
     if (generation === state.generation && keyVersion === (state.keyVersions?.[key] || 0)) {
+      if (state.restrictedPilot && [403,404].includes(error.status)) {
+        delete state.data[key];
+        delete state.loadedAt[key];
+      }
       state.loadErrors[key] = error;
       onUpdate(key);
     }
