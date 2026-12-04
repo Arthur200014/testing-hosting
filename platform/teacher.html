@@ -605,7 +605,7 @@
           selectedMaterialClass ? ['materials','classMaterialLinks'] :
           classTasks ? ['programs','nativeTasks',contextHomeworkKey(teacherClasses().find(x=>x.id===state.selectedClass))] :
           view === 'overview' && state.classTab === 'statistics' ? ['assignments','nativeAssignments'] : [];
-        const loading = [...new Set([...needs[view], ...extra])].map(key => loadKey(key, force));
+        const loading = [...new Set([...needs[view], ...extra])].map(key => key==='practiceResults'?loadKey(key,force).catch(()=>{}):loadKey(key,force));
         if (['profile','lessons','invoices'].includes(view)) {
           // The calendar and ledger must stay usable during an API rollout.
           loading.push(loadKey('profileSettings', force).catch(() => {}));
@@ -2435,7 +2435,7 @@
         for (const node of document.querySelectorAll('#app > aside, #app > .skip-content, #teacherMain > .top'))
           node.inert = planning || choosing || creatingStudent || homeworkOpen || financeOpen;
         {
-          const missing = needs[state.view].filter(key => !Object.hasOwn(state.data, key));
+          const missing = needs[state.view].filter(key => key!=='practiceResults'&&!Object.hasOwn(state.data, key));
           if (missing.length) {
             const error = missing.map(key => state.loadErrors?.[key]).find(Boolean);
             if (error) {

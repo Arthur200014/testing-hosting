@@ -7,11 +7,13 @@ test('practice is deduplicated and filtered without entering test metrics',()=>{
  const rows=journalRows(data,'a');assert.equal(rows.length,2);
  assert.equal(rows[0].kind,'practice');assert.equal(rows[0].score,0);assert.equal(rows[1].score,85);
  const html=renderResultJournal(data,{student:'a',kind:'practice'},String);
- assert.match(html,/Кухня формул/);assert.match(html,/С первого раза 0\/1/);assert.match(html,/Начало занятия:/);
- assert.match(html,/Последний оценённый тест<\/span><strong>85%/);
+ assert.match(html,/Кухня формул/);assert.match(html,/С первого раза 0\/1/);assert.match(html,/Начало сессии:/);
+ assert.match(html,/Верно с первого раза<\/span><strong>0%/);
+ assert.match(html,/Завершённых раундов<\/span><strong>1/);
  assert.doesNotMatch(html,/Synthetic B<\/h3>/);
  const tests=renderResultJournal(data,{student:'a',kind:'test'},String);
  assert.doesNotMatch(tests,/Интерактивная практика<\/span>/);
+ assert.match(tests,/Последний оценённый тест<\/span><strong>85%/);
 });
 test('disabled, unavailable and limited practice feeds are explicit',()=>{
  assert.match(renderResultJournal({...data,practiceResults:{enabled:false,rows:[]}},{student:'',kind:'practice'},String),/не включены/);
