@@ -294,6 +294,7 @@ app.MapGet("/api/v1/teacher/me", (ClaimsPrincipal principal) => Results.Ok(new
 TeacherProfileEndpoints.Map(app);
 WorkspaceAccessEndpoints.Map(app);
 TestingHosting.Platform.Billing.TuitionLedgerEndpoints.Map(app);
+TestingHosting.Platform.Billing.ClassPriceEndpoints.Map(app);
 
 app.MapGet("/api/v1/teacher/programs", async (
     ClaimsPrincipal principal, PlatformDbContext db, WorkspaceLookupCache cache, HttpResponse response,
