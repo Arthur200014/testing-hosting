@@ -59,6 +59,9 @@ internal static class TeacherOperationalMutations
         { return Results.Conflict(); }
         catch(DbUpdateException e) when(e.InnerException is PostgresException pex&&pex.SqlState is "40001" or "40P01" or "23505")
         { return Results.Conflict(); }
+        // Npgsql EF execution strategy wraps retryable SQL errors on query enumeration.
+        catch(InvalidOperationException e) when(e.InnerException is PostgresException pex&&pex.SqlState is "40001" or "40P01" or "23505")
+        { return Results.Conflict(); }
     }
 
     private static async Task<bool> ScheduleClass(ClaimsPrincipal p,PlatformDbContext db,string? kind,Guid id,CancellationToken ct)
