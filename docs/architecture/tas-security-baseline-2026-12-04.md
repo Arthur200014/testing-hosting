@@ -73,3 +73,38 @@
 3. SA-02 first slice: только после согласования матрицы — characterization tests текущего доступа, additive grants migration и centralized class resource policy за флагом; тесты класса, доски и интерактивов, две независимые рабочие области и два преподавателя в одном workspace, owner/teacher/student/viewer/revoke, без изменения scoring, IDs, transport. Отдельно SEC-02 session lifecycle; не ломать legacy access clients.
 
 Статусы SA-00 PARTIAL/BLOCKED (authorized live NOT_RUN); SA-01 IN_PROGRESS (static baseline готов, runtime evidence/role matrix/restore не закрыты). SA-02 NOT_STARTED. Код, production configuration, секреты и реальные данные не менялись.
+
+## Дополнение SA-00 / подготовка SA-02, 04.12.2026
+
+- [PR #167](https://github.com/Arthur200014/testing-hosting/pull/167) merged 8a02a98. Причина тайм-аута homework: 21 pending assignment, 4 на странице, тест заполнял скрытый DOM. Теперь переходит по видимым next-page controls к точному assignment ID; прежние проверки отправки/оценки/сохранения сохранены. [Browser job](https://github.com/Arthur200014/testing-hosting/actions/runs/47325995980/job/145017174517) PASS на b248748. Два старых board browser fixtures требовали отсутствия кнопки доски, после PR #164 она корректно добавлена; ожидание теперь проверяет ровно один shortcut к постоянной class board. [Board CI](https://github.com/Arthur200014/testing-hosting/actions/runs/47326858498) и [interactive CI](https://github.com/Arthur200014/testing-hosting/actions/runs/47326858760) PASS на 1564c0d. Нагрузочные jobs SKIPPED, не запускались вручную.
+- [PR #169](https://github.com/Arthur200014/testing-hosting/pull/169), [live run 47327331855](https://github.com/Arthur200014/testing-hosting/actions/runs/47327331855) PASS на 628b597: флаг и опубликованный HTML, auth catalog, teacher lesson shortcut + return, pupil personal formula + finished round, совпадающий teacher/student result, practice feed, reload without duplicate, WSS, no legacy network. Предыдущий проход остановился на неоднозначном custom select и исправлен. Использовались два свежих синтетических пространства (по одному на попытку), существующие данные не изменены; synthetic records сохраняются, автоматического удаления workspace нет. SA-00 DONE; остальные интерактивы не переносить.
+- [PR #168](https://github.com/Arthur200014/testing-hosting/pull/168) draft: ClassResourceAccess в IdentityAccess, прежний ClassBoardAccess facade, deny malformed/mismatched principal and inactive membership, owner/teacher legacy access unchanged, pupil individual/approved group scope. [Targeted CI](https://github.com/Arthur200014/testing-hosting/actions/runs/47326300770) 3/3 PASS: class policy, stable board, interactive sessions. Hosted-only 47326305391 PASS, broad postgres 47326289505 PASS на 50cbf7d; старый board browser ожидал отсутствие кнопки (исправлено в #167), head 4fdb87d обновлён с main и новые checks ещё не завершены. Не изменены schema/production flags или assignment permissions. SA-02 foundation не опубликован.
+
+### SA-01: недостающие доказательства среды (read-only)
+
+Существующий [isolated restore smoke](../../platform/scripts/isolated-restore-smoke.sh) проверяет синтетические workspace/program и migrations, не PITR production. [Staging конфигурация](../deployment/tas-staging.md) подготовлена, фактическое размещение не подтверждено. Для инвентаризации PostgreSQL в приватной консоли с intended runtime role и отдельно operator role использовать read-only metadata, не выводить строки учеников, пароль, connection string или имена ролей в публичные логи. Пример безопасной проверки текущей роли:
+
+```sql
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '10s';
+SET LOCAL lock_timeout = '2s';
+SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole
+FROM pg_roles WHERE rolname = current_user;
+SELECT n.nspname AS schema_name, count(*) AS tables,
+       count(*) FILTER (WHERE c.relowner = (SELECT oid FROM pg_roles WHERE rolname=current_user)) AS owned_tables,
+       count(*) FILTER (WHERE c.relrowsecurity) AS rls_enabled,
+       count(*) FILTER (WHERE c.relforcerowsecurity) AS rls_forced,
+       count(*) FILTER (WHERE has_table_privilege(c.oid,'SELECT')) AS readable,
+       count(*) FILTER (WHERE has_table_privilege(c.oid,'INSERT')) AS insertable,
+       count(*) FILTER (WHERE has_table_privilege(c.oid,'UPDATE')) AS updatable,
+       count(*) FILTER (WHERE has_table_privilege(c.oid,'DELETE')) AS deletable
+FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname IN ('platform','tas_board_pilot') AND c.relkind IN ('r','p')
+GROUP BY n.nspname ORDER BY n.nspname;
+SELECT nspname, has_schema_privilege(oid,'USAGE') AS usage,
+       has_schema_privilege(oid,'CREATE') AS can_create
+FROM pg_namespace WHERE nspname IN ('platform','tas_board_pilot');
+ROLLBACK;
+```
+
+Это инструкция, **NOT_RUN**: GitHub connection не имеет private Timeweb DB console. Не делать вывод о production roles из local compose. Дополнительно сверить в панели частоту/retention backup и PITR, подтвердить RPO/RTO, провести isolated restore с тестовыми сценами/receipts/files, измерить p95 на synthetic workspace. Матрица grant policy согласуется до enforcement. Текущий статус: SA-00 DONE, SA-01 IN_PROGRESS, SA-02 draft foundation.
