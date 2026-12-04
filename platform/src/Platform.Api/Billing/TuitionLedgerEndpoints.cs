@@ -20,6 +20,11 @@ internal static class TuitionLedgerEndpoints
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             return await next(context);
         });
+        MapRoutes(group);
+    }
+
+    internal static void MapRoutes(RouteGroupBuilder group)
+    {
         group.MapGet("", async (ClaimsPrincipal principal, PlatformDbContext db, CancellationToken ct) =>
             Results.Ok(await Invoices(db, Workspace(principal)).OrderByDescending(x => x.CreatedAt)
                 .ThenByDescending(x => x.Id).ToListAsync(ct)));
@@ -118,7 +123,7 @@ internal static class TuitionLedgerEndpoints
             return Invalid("note", "Введите примечание до 200 символов.");
 
         var workspace = Workspace(principal);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var invoice = await LockAsync(db, workspace, id, ct);
         if (invoice is null) return Results.NotFound();
         var previous = await db.Database.SqlQuery<Payment>($"""
@@ -138,14 +143,14 @@ internal static class TuitionLedgerEndpoints
             VALUES ({paymentId},{id},{input.RequestId},{input.Amount},{input.ReceivedOn},{note},{teacher})
             """, ct);
         var payment = await Payments(db, workspace, id).SingleAsync(x => x.Id == paymentId, ct);
-        await transaction.CommitAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         return Results.Json(payment, statusCode: 201);
     }
 
     private static async Task<IResult> CancelAsync(Guid id, ClaimsPrincipal principal, PlatformDbContext db, CancellationToken ct)
     {
         var workspace = Workspace(principal);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var invoice = await LockAsync(db, workspace, id, ct);
         if (invoice is null) return Results.NotFound();
         if (invoice.CancelledAt is not null) return Results.Ok(invoice);
@@ -154,7 +159,7 @@ internal static class TuitionLedgerEndpoints
             UPDATE platform."TuitionInvoices" SET "CancelledAt"=now() WHERE "Id"={id} AND "WorkspaceId"={workspace}
             """, ct);
         var result = await Invoices(db, workspace).SingleAsync(x => x.Id == id, ct);
-        await transaction.CommitAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         return Results.Ok(result);
     }
 }
