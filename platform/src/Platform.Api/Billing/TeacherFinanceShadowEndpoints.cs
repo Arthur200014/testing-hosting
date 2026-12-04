@@ -9,7 +9,8 @@ namespace TestingHosting.Platform.Billing;
 
 // Isolated shadow API only. Explicit finance grant is workspace-wide, never
 // derived from a pupil or class assignment. Write implies read because write
-// responses contain financial data. Existing cabinet routes stay unchanged.
+// responses contain financial data. Real cabinet routes use the same guard
+// only for the exact isolated restricted pilot; legacy workspaces stay unchanged.
 internal static class TeacherFinanceShadowEndpoints
 {
     internal static async Task<bool> Allowed(ClaimsPrincipal p,PlatformDbContext db,bool write,CancellationToken ct)
@@ -36,24 +37,7 @@ internal static class TeacherFinanceShadowEndpoints
     {
         var finance=app.MapGroup("/api/v1/teacher/finance-shadow").RequireAuthorization("teacher")
             .WithMetadata(RestrictedAccessPilot.Covered);
-        finance.AddEndpointFilter(async(ctx,next)=>{
-            var http=ctx.HttpContext;
-            http.Response.Headers.CacheControl="no-store";
-            var db=http.RequestServices.GetRequiredService<PlatformDbContext>();
-            var authorization=http.RequestServices.GetRequiredService<IAuthorizationService>();
-            var ct=http.RequestAborted;
-            var write=!HttpMethods.IsGet(http.Request.Method);
-            await using var tx=await db.Database.BeginTransactionAsync(ct);
-            // Existing team lock also serializes grant/revoke and the protected
-            // operation. A grant cannot disappear between check and commit.
-            await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-            if(!(await authorization.AuthorizeAsync(http.User,null,"teacher")).Succeeded ||
-                !await Allowed(http.User,db,write,ct)) return Results.Forbid();
-            var result=await next(ctx);
-            if(result is IStatusCodeHttpResult status && status.StatusCode is >=200 and <300)
-                await tx.CommitAsync(ct);
-            return result;
-        });
+        finance.AddEndpointFilter((ctx,next)=>AuthorizeAndRun(ctx,next,true));
         TuitionLedgerEndpoints.MapRoutes(finance.MapGroup("/invoices"));
         finance.MapGet("/subscriptions",async(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
             Results.Ok(await db.SubscriptionSnapshots.AsNoTracking().Where(x=>x.WorkspaceId==Workspace(p))
@@ -78,5 +62,29 @@ internal static class TeacherFinanceShadowEndpoints
                     .Select(x=>new {x.Id,Kind="group",x.PriceAmount,x.PriceCurrency,x.PriceBasis}))
                 .OrderBy(x=>x.Kind).ThenBy(x=>x.Id).ToArrayAsync(ct)));
     }
+    private static async ValueTask<object?> AuthorizeAndRun(EndpointFilterInvocationContext ctx,EndpointFilterDelegate next,bool shadow)
+    {
+            var http=ctx.HttpContext;
+            http.Response.Headers.CacheControl="no-store";
+            var db=http.RequestServices.GetRequiredService<PlatformDbContext>();
+            if(!shadow&&!db.IsRestrictedPilot(http.User)) return await next(ctx);
+            var authorization=http.RequestServices.GetRequiredService<IAuthorizationService>();
+            var ct=http.RequestAborted;
+            var write=!HttpMethods.IsGet(http.Request.Method);
+            await using var tx=await db.Database.BeginTransactionAsync(ct);
+            // Existing team lock also serializes grant/revoke and the protected
+            // operation. A grant cannot disappear between check and commit.
+            await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+            if(!(await authorization.AuthorizeAsync(http.User,null,"teacher")).Succeeded ||
+                !await Allowed(http.User,db,write,ct)) return Results.Forbid();
+            var result=await next(ctx);
+            if(result is IStatusCodeHttpResult status && status.StatusCode is >=200 and <300)
+                await tx.CommitAsync(ct);
+            return result;
+    }
+
+    internal static ValueTask<object?> GuardReal(EndpointFilterInvocationContext ctx,EndpointFilterDelegate next)=>
+        AuthorizeAndRun(ctx,next,false);
+
     private static Guid Workspace(ClaimsPrincipal p)=>Guid.Parse(p.FindFirstValue("workspace_id")!);
 }

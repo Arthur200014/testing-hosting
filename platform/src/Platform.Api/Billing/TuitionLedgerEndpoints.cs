@@ -14,12 +14,9 @@ internal static class TuitionLedgerEndpoints
 
     public static void Map(WebApplication app)
     {
-        var group = app.MapGroup("/api/v1/teacher/tuition-invoices").RequireAuthorization("teacher");
-        group.AddEndpointFilter(async (context, next) =>
-        {
-            context.HttpContext.Response.Headers.CacheControl = "no-store";
-            return await next(context);
-        });
+        var group = app.MapGroup("/api/v1/teacher/tuition-invoices").RequireAuthorization("teacher")
+            .WithMetadata(TestingHosting.Platform.IdentityAccess.RestrictedAccessPilot.Covered);
+        group.AddEndpointFilter((context,next)=>TeacherFinanceShadowEndpoints.GuardReal(context,next));
         MapRoutes(group);
     }
 
