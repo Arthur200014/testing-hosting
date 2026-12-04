@@ -40,6 +40,17 @@ VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-0000000
         'SYNTHETIC', 'Synthetic restore probe', true, now());
 SQL
 
+# Add the actual migrated interactive/file storage contracts, not a mock schema.
+"${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" < platform/test-fixtures/sa01-restore-seed.sql >/dev/null
+snapshot() {
+  "${compose[@]}" exec -T db psql -Atq -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" < platform/test-fixtures/sa01-restore-verify.sql
+}
+source_snapshot="$(snapshot "$POSTGRES_DB")"
+[[ "$source_snapshot" =~ ^[0-9a-f]{64}$ ]]
+# Validate the read-only metadata query against the disposable schema;
+# this is NOT evidence about production role privileges.
+"${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" < platform/deploy/sa01-db-role-readonly.sql >/dev/null
+
 "${compose[@]}" exec -T db pg_dump -Fc --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB" > "$dump"
 test -s "$dump"
 "${compose[@]}" exec -T db createdb -U "$POSTGRES_USER" platform_restore_target
@@ -79,4 +90,6 @@ SQL
 test "$(query platform_restore_target "SELECT count(*) FROM platform.\"Workspaces\" WHERE \"Slug\" = 'rollback-probe'")" = 0
 test "$(query platform_restore_target "$counts_sql")" = '1:1'
 
+test "$(snapshot platform_restore_target)" = "$source_snapshot"
+echo 'PASS: synthetic restored interactive archive + tail + checkpoint + operation IDs, class/participant/file links and SHA-256'
 echo 'PASS: isolated synthetic pg_dump/pg_restore, migrations, application rows and rollback'
