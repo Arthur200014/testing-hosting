@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {mkdir} from 'node:fs/promises';
+import {chromium} from 'playwright';
+const api=process.env.TAS_REAL_API, site=process.env.TAS_REAL_SITE;
+const password=process.env.TAS_REAL_TEST_PASSWORD;
+for(const address of [api,site]){
+  const url=new URL(address);
+  assert.equal(url.protocol,'http:');assert.equal(url.hostname,'127.0.0.1');
+}
+assert.ok(password?.length>=16);
+const output=process.env.TAS_SCREENSHOT_DIR||'test-results/sa02-restricted';
+await mkdir(output,{recursive:true});
+const workspace='tas-calendar-north', ownerEmail='calendar-north@example.invalid', teacherEmail='calendar-south@example.invalid';
+async function call(path,token,body,expected=200,method=body?'POST':'GET'){
+  const res=await fetch(api+'/api/v1/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+  assert.equal(res.status,expected,method+' '+path+' status');
+  const raw=await res.text();return raw?JSON.parse(raw):null;
+}
+const owner=await call('teacher-sessions',null,{workspace,email:ownerEmail,password});
+const teacher=await call('teacher-sessions',null,{workspace,email:teacherEmail,password});
+const identity=await call('teacher/me',teacher.accessToken);
+assert.equal(identity.workspaceId,process.env.TAS_RESTRICTED_WORKSPACE_ID);
+assert.equal(identity.workspaceRole,'teacher');
+const [program]=await call('teacher/programs',owner.accessToken);
+const classes=[];
+for(const title of ['SA02 Assigned class','SA02 Private class']){
+  const pupil=await call('teacher/students',owner.accessToken,{requestId:randomUUID(),programId:program.id,studentName:title+' pupil'},201);
+  classes.push(await call('teacher/classes',owner.accessToken,{requestId:randomUUID(),studentMembershipId:pupil.membershipId,title},201));
+}
+const [assigned,hidden]=classes;
+assert.deepEqual(await call('teacher/classes',teacher.accessToken),[]);
+await call('teacher/finance/class-prices',teacher.accessToken,undefined,403);
+console.log('PASS: restricted mode active, no class or finance grant');
+const browser=await chromium.launch({headless:true});
+try{
+  const context=await browser.newContext({viewport:{width:1440,height:900},locale:'ru-RU'});
+  // Only the isolated real API is reachable; never fall back to Timeweb.
+  await context.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    return url.origin===api||url.origin===site?route.continue():route.abort('blockedbyclient');
+  });
+  const page=await context.newPage();
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(site+'/platform/teacher.html');
+  await page.locator('#loginForm [name="email"]').fill(teacherEmail);
+  await page.locator('#loginForm [name="password"]').fill(password);
+  const submit=async()=>{
+    const result=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher-sessions'&&r.request().method()==='POST');
+    await page.locator('#loginForm button[type="submit"]').click();return result;
+  };
+  let response=await submit();
+  if((await response.json()).workspaces){
+    await page.locator('#workspaceChoice select').selectOption(workspace);
+    response=await submit();
+  }
+  assert.equal(response.status(),200);
+  await page.locator('#app:not([hidden])').waitFor();
+  await page.locator('.nav [data-view="overview"]').click();
+  await page.locator('#refresh:not([disabled])').waitFor();
+  assert.equal(await page.getByText('SA02 Assigned class',{exact:true}).count(),0);
+  assert.equal(await page.getByText('SA02 Private class',{exact:true}).count(),0);
+  await page.screenshot({path:output+'/01-no-grant.png'});
+  console.log('PASS: browser login and empty class list without grants');
+  const grant=randomUUID();
+  await call('teacher/workspace-access/class-assignments',owner.accessToken,{requestId:grant,teacherMembershipId:identity.membershipId,classKind:'individual',classId:assigned.id},201);
+  await page.locator('#refresh').click();
+  await page.getByText('SA02 Assigned class',{exact:true}).first().waitFor();
+  assert.equal(await page.getByText('SA02 Private class',{exact:true}).count(),0);
+  await page.screenshot({path:output+'/02-assigned.png'});
+  console.log('PASS: assigned class displayed; private class absent');
+  const read=randomUUID();
+  await call('teacher/workspace-access/finance-grants',owner.accessToken,{requestId:read,teacherMembershipId:identity.membershipId,permission:'finance.read'},201);
+  await call('teacher/finance/class-prices',teacher.accessToken);
+  await call('teacher/finance/class-prices/individual/'+assigned.id,teacher.accessToken,{expectedRevision:1,priceAmount:1200,priceCurrency:'RUB',priceBasis:'lesson'},403,'PATCH');
+  const write=randomUUID();
+  await call('teacher/workspace-access/finance-grants',owner.accessToken,{requestId:write,teacherMembershipId:identity.membershipId,permission:'finance.write'},201);
+  await call('teacher/finance/class-prices/individual/'+assigned.id,teacher.accessToken,{expectedRevision:1,priceAmount:1200,priceCurrency:'RUB',priceBasis:'lesson'},200,'PATCH');
+  await call('teacher/workspace-access/finance-grants/'+write+'/revoke',owner.accessToken,{},204);
+  await call('teacher/finance/class-prices/individual/'+assigned.id,teacher.accessToken,{expectedRevision:2,priceAmount:1500,priceCurrency:'RUB',priceBasis:'lesson'},403,'PATCH');
+  console.log('PASS: real API finance read/write/revoke (not UI acceptance)');
+  await call('teacher/workspace-access/class-assignments/'+grant+'/revoke',owner.accessToken,{},204);
+  await page.locator('#refresh').click();
+  await page.locator('#refresh:not([disabled])').waitFor();
+  assert.equal(await page.getByText('SA02 Assigned class',{exact:true}).count(),0);
+  await page.screenshot({path:output+'/03-revoked.png'});
+  assert.deepEqual(errors,[]);
+  console.log('PASS: open browser class list refresh after revoke');
+}finally{await browser.close();}
