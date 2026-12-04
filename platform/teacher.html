@@ -503,6 +503,13 @@
         year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
       const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Аналитика и финансы', 'Занятия, поступления и отчёты учеников'] };
       const needs = teacherNeeds;
+      const financeKeys = key => ['invoices','subscriptions'].includes(key) || key.startsWith('invoicePayments:');
+      const requiredKeys = view => needs[view].filter(key => !state.restrictedPilot || state.financeRead || !financeKeys(key));
+      function syncRestrictedFinanceNavigation() {
+        for (const button of document.querySelectorAll('[data-view="invoices"],[data-view="subscriptions"],[data-view="report"],[data-mobile-view="invoices"],[data-mobile-view="subscriptions"],[data-mobile-view="report"]')) {
+          button.hidden = !!state.restrictedPilot && !state.financeRead;
+        }
+      }
       const list = (items, empty, item) => items.length ? `<div class="list">${items.map(item).join('')}</div>` : `<div class="empty">${safe(empty)}</div>`;
       const studentName = id => state.data.students?.find(x => x.membershipId === id)?.studentName || 'Ученик';
       const programName = id => state.data.programs?.find(x => x.id === id)?.displayName || 'Программа';
@@ -520,6 +527,8 @@
       }
       function logout(message = '') {
         cabinetPositionKey = "";
+        state.restrictedPilot = false; state.financeRead = false; state.financeWrite = false;
+        syncRestrictedFinanceNavigation();
         browserSession.stop();
         Object.assign(billingFilters, {query:'',status:''});
         ledger = blankLedger();
@@ -566,10 +575,26 @@
             body: body ? JSON.stringify(body) : undefined
           });
         } catch (error) { throw new Error(error.name === 'TimeoutError' ? 'Сервер не ответил вовремя. Повторите загрузку.' : 'Нет соединения с сервером. Проверьте сеть и доступность API.'); }
-        if ((response.status === 401 || response.status === 403) && token && token === state.token) { logout('Сессия завершилась. Войдите ещё раз.'); throw new Error('Сессия завершилась.'); }
+        if ((response.status === 401 || response.status === 403) && token && token === state.token) {
+          let permissionDenied = false;
+          // The restricted pilot distinguishes a denied resource from an invalid session.
+          // Revalidate against the actual authenticated identity, never the client role alone.
+          if (response.status === 403 && state.restrictedPilot && path !== 'teacher/me') {
+            try {
+              const check = await fetch(API + boardApiPath('teacher/me'), {
+                method:'GET', mode:'cors', cache:'no-store', signal:AbortSignal.timeout(20000),
+                headers:{Authorization:'Bearer '+token}
+              });
+              permissionDenied = check.ok;
+            } catch {}
+          }
+          if (token !== state.token) throw new Error('Сессия завершилась.');
+          if (!permissionDenied) { logout('Сессия завершилась. Войдите ещё раз.'); throw new Error('Сессия завершилась.'); }
+        }
         const data = response.status === 204 ? null : await response.json().catch(() => null);
         if (!response.ok) {
           const reason = response.status === 401 ? 'Неверные данные для входа или сессия истекла.'
+            : response.status === 403 ? 'Нет разрешения на это действие.'
             : response.status === 404 ? (path.startsWith('teacher/board-prototype/') ? 'Доски недоступны для этого рабочего пространства. Проверьте доступ к пилоту.' : 'Запись или программа не найдена в вашем пространстве.')
             : response.status === 409 ? (path.startsWith('teacher/tuition-invoices') || path.startsWith('teacher/workspace-access') ? data?.title : null) ||
               'Конфликт с уже сохранённой записью. Обновите данные.'
@@ -585,11 +610,31 @@
       }
       function loadKey(key, force = false) {
         return loadTeacherKey(state, key, path => api('teacher/' + path),
-          updated => { if (state.token && needs[state.view].includes(updated)) render(); }, force);
+          updated => { if (state.token && requiredKeys(state.view).includes(updated)) render(); }, force);
       }
       async function refresh(force = false) {
         if (!state.token) return;
         const view = state.view, loadId = ++state.viewLoadId;
+        if (state.restrictedPilot) {
+          try {
+            const access = await api('teacher/me');
+            if (!state.token || loadId !== state.viewLoadId) return;
+            if (access.restrictedPilot !== true) { logout('Сессия изменилась. Войдите ещё раз.'); return; }
+            state.financeRead = access.financeRead === true;
+            state.financeWrite = access.financeWrite === true;
+            if (!state.financeRead) {
+              invalidate(Object.keys(state.data).filter(financeKeys));
+              ledger = blankLedger();
+              state.finance = newFinanceState();
+            }
+            syncRestrictedFinanceNavigation();
+            if (!state.financeRead && ['invoices','subscriptions','report'].includes(view)) return setView('home');
+            if (force) invalidate(requiredKeys(view));
+          } catch (error) {
+            if (state.token && loadId === state.viewLoadId) { showNotice(error.message,true); $('refresh').disabled=false; }
+            return;
+          }
+        }
         $('refresh').disabled = true;
         showNotice('');
         $('notice').dataset.tasQuiet=''; $('notice').hidden=false;
@@ -607,8 +652,8 @@
           selectedMaterialClass ? ['materials','classMaterialLinks'] :
           classTasks ? ['programs','nativeTasks',contextHomeworkKey(teacherClasses().find(x=>x.id===state.selectedClass))] :
           view === 'overview' && state.classTab === 'statistics' ? ['assignments','nativeAssignments'] : [];
-        const loading = [...new Set([...needs[view], ...extra])].map(key => key==='practiceResults'?loadKey(key,force).catch(()=>{}):loadKey(key,force));
-        if (['profile','lessons','invoices'].includes(view)) {
+        const loading = [...new Set([...requiredKeys(view), ...extra])].filter(key=>!state.restrictedPilot||state.financeRead||!financeKeys(key)).map(key => key==='practiceResults'?loadKey(key,force).catch(()=>{}):loadKey(key,force));
+        if (!state.restrictedPilot && ['profile','lessons','invoices'].includes(view)) {
           // The calendar and ledger must stay usable during an API rollout.
           loading.push(loadKey('profileSettings', force).catch(() => {}));
         }
@@ -629,6 +674,7 @@
           body => api('teacher/' + path, { method: 'POST', body }));
       }
       function setView(view) {
+        if (state.restrictedPilot && !state.financeRead && ['invoices','subscriptions','report'].includes(view)) view='home';
         if(state.classCreationBusy)return Promise.resolve();
         if(state.view==='overview'&&view!=='overview'&&state.classDraftStudent){if(!confirm('Ученик уже создан. Покинуть форму класса?'))return Promise.resolve();state.classCreatedInvite=state.classDraftStudent;state.classDraftStudent=null;}
         if(state.view==='report'&&view!=='report'&&state.finance.dialog){state.finance.dialog='';uiMotion.cancel($('financeDialog'));}
@@ -2439,7 +2485,7 @@
         for (const node of document.querySelectorAll('#app > aside, #app > .skip-content, #teacherMain > .top'))
           node.inert = planning || choosing || creatingStudent || homeworkOpen || financeOpen;
         {
-          const missing = needs[state.view].filter(key => key!=='practiceResults'&&!Object.hasOwn(state.data, key));
+          const missing = requiredKeys(state.view).filter(key => key!=='practiceResults'&&!Object.hasOwn(state.data, key));
           if (missing.length) {
             const error = missing.map(key => state.loadErrors?.[key]).find(Boolean);
             if (error) {
@@ -2450,7 +2496,7 @@
             return;
           }
         }
-        $('content').innerHTML = ({ home:()=>renderTeacherHome(state.data,studentName), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        $('content').innerHTML = ({ home:()=>renderTeacherHome(state.data,studentName,undefined,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
         if(state.view==='library'&&state.library.section==='interactives')interactiveLibrary.mount(document.querySelector('[data-interactive-library]'));
         const lessonRoot=document.querySelector('[data-lesson-interactive]');
         const lessonItem=lessonRoot&&teacherClasses().find(x=>x.id===state.selectedClass);
@@ -2506,6 +2552,9 @@
         const workspace = session.workspace;
         invalidate();
         state.token = session.accessToken; state.expiresAt = session.expiresAt; state.workspace = workspace;
+        state.restrictedPilot = session.restrictedPilot === true;
+        state.financeRead = false; state.financeWrite = false;
+        syncRestrictedFinanceNavigation();
         browserSession.accept(session);
         state.studentCard=null;state.studentSearch='';state.editStudent='';state.editSnapshot=null;
         state.library=newLibraryState();state.libraryStorageKey='tas:library-folder:'+session.workspaceId+':'+session.teacherId;
