@@ -88,6 +88,12 @@ public sealed partial class TeacherSessionTests
         Use(owner);
         Assert.Equal(2,(await Rows("programs")).Length);
         Assert.Equal("ops-north@example.invalid",(await client.GetFromJsonAsync<JsonElement>(api+"profile")).GetProperty("email").GetString());
+        object Rule(Guid request,Guid cls)=>new{requestId=request,classId=cls,classKind="individual",
+            daysMask=127,startMinute=720,durationMinutes=60,timeZoneId="UTC",isActive=true};
+        var privateRuleRequest=Guid.NewGuid();
+        var privateRule=await client.PostAsJsonAsync(api+"schedule-rules",Rule(privateRuleRequest,other));
+        Assert.Equal(HttpStatusCode.Created,privateRule.StatusCode);
+        var privateRuleId=(await privateRule.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var privateRequest=Guid.NewGuid();
         var privateLesson=await Save(privateRequest,other);
         Assert.Equal(HttpStatusCode.Created,privateLesson.StatusCode);
@@ -104,6 +110,22 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(JsonValueKind.Null,groups[0].GetProperty("priceAmount").ValueKind);
         Assert.Single(await Rows("students"));Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"students/"+otherPupil)).StatusCode);
         Assert.Empty(await Rows("lessons"));Assert.Single(await Rows("homework/native/tasks"));
+        Assert.Empty(await Rows("schedule-rules"));
+        var ruleRequest=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(Guid.NewGuid(),other))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(privateRuleRequest,first))).StatusCode);
+        var newRule=await client.PostAsJsonAsync(api+"schedule-rules",Rule(ruleRequest,first));
+        Assert.Equal(HttpStatusCode.Created,newRule.StatusCode);
+        var ruleId=(await newRule.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(ruleRequest,first))).StatusCode);
+        Assert.Equal(ruleId,Assert.Single(await Rows("schedule-rules")).GetProperty("id").GetGuid());
+        object RuleEdit(int revision)=>new{expectedRevision=revision,daysMask=127,startMinute=780,
+            durationMinutes=60,timeZoneId="UTC",isActive=true};
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PatchAsJsonAsync(api+"schedule-rules/"+privateRuleId,RuleEdit(1))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules/"+privateRuleId+"/disable",new{expectedRevision=1})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PatchAsJsonAsync(api+"schedule-rules/"+ruleId,RuleEdit(1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PatchAsJsonAsync(api+"schedule-rules/"+ruleId,RuleEdit(1))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"schedule-rules/"+ruleId+"/disable",new{expectedRevision=2})).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Save(privateRequest,first)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Save(Guid.NewGuid(),other)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Save(Guid.NewGuid(),null)).StatusCode);
@@ -129,9 +151,16 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+grant+"/revoke",null)).StatusCode);
         Use(teacher);
         Assert.Empty(await Rows("lessons"));Assert.Empty(await Rows("homework/native/assignments"));
+        Assert.Empty(await Rows("schedule-rules"));
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(ruleRequest,first))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PatchAsJsonAsync(api+"schedule-rules/"+ruleId,RuleEdit(3))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules/"+ruleId+"/disable",new{expectedRevision=3})).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Save(ownRequest,first)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await Assign(assign,task,first,lessonId,pupil)).StatusCode);
         Use(owner);Assert.Equal(2,(await Rows("lessons")).Length);
+        var allRules=await Rows("schedule-rules");Assert.Equal(2,allRules.Length);
+        Assert.True(allRules.Single(x=>x.GetProperty("id").GetGuid()==privateRuleId).GetProperty("isActive").GetBoolean());
+        Assert.False(allRules.Single(x=>x.GetProperty("id").GetGuid()==ruleId).GetProperty("isActive").GetBoolean());
         Assert.Single(await Rows("homework/native/assignments"));
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+groupGrant+"/revoke",null)).StatusCode);
         Use(teacher);
