@@ -289,7 +289,7 @@ app.MapGet("/api/v1/teacher/me", (ClaimsPrincipal principal) => Results.Ok(new
     WorkspaceId = principal.FindFirstValue("workspace_id"),
     MembershipId = principal.FindFirstValue("membership_id"),
     WorkspaceRole = principal.FindFirstValue("workspace_role")
-})).RequireAuthorization("teacher");
+})).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 TeacherProfileEndpoints.Map(app);
 WorkspaceAccessEndpoints.Map(app);
@@ -300,6 +300,19 @@ app.MapGet("/api/v1/teacher/programs", async (
     CancellationToken cancellationToken) =>
 {
     var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
+    // Restricted users must not reuse a workspace-wide cached directory.
+    if (db.IsRestrictedPilot(principal))
+    {
+        response.Headers.CacheControl = "no-store";
+        var pupils = new TeacherEducationalScope(principal, db).Pupils();
+        var scoped = await db.Programs.AsNoTracking()
+            .Where(x => x.WorkspaceId == workspaceId && x.IsActive &&
+                pupils.Any(p => p.ProgramId == x.Id))
+            .OrderBy(x => x.DisplayName).ThenBy(x => x.Id)
+            .Select(x => new ProgramLookup(x.Id, x.Code, x.DisplayName))
+            .ToListAsync(cancellationToken);
+        return Results.Ok(scoped);
+    }
     var (programs, cacheStatus) = await cache.ReadAsync(workspaceId, "programs", () => db.Programs.AsNoTracking()
         .Where(x => x.WorkspaceId == workspaceId && x.IsActive)
         .OrderBy(x => x.DisplayName).ThenBy(x => x.Id)
@@ -308,7 +321,7 @@ app.MapGet("/api/v1/teacher/programs", async (
     response.Headers.CacheControl = "no-store";
     response.Headers["X-TAS-Cache"] = cacheStatus;
     return Results.Ok(programs);
-}).RequireAuthorization("teacher");
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/students", async (
     ClaimsPrincipal principal, TeacherStudentDirectory directory, PlatformDbContext db, CancellationToken cancellationToken) =>
@@ -1353,7 +1366,7 @@ app.MapPost("/api/v1/teacher-sessions/logout", async (
     browserSessions.Clear(http, "teacher");
     await sessions.RevokeCurrentAsync(principal, cancellationToken);
     return Results.NoContent();
-}).RequireAuthorization("teacher");
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/test-attempts", async (
     TestAttemptRequest request,
