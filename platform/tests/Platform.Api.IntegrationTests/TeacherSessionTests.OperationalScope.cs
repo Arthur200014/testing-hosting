@@ -96,6 +96,17 @@ public sealed partial class TeacherSessionTests
         Use(owner);
         Assert.Equal(2,(await Rows("programs")).Length);
         Assert.Equal("ops-north@example.invalid",(await client.GetFromJsonAsync<JsonElement>(api+"profile")).GetProperty("email").GetString());
+        var privateFolderRequest=Guid.NewGuid();
+        var privateFolderResult=await client.PostAsJsonAsync(api+"library-folders",new{requestId=privateFolderRequest,title="Private folder"});
+        Assert.Equal(HttpStatusCode.OK,privateFolderResult.StatusCode);
+        var privateFolder=(await privateFolderResult.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Task<HttpResponseMessage> Upload(Guid id)=>client.PostAsync(api+"files/"+id+"?fileName=fixture.txt&title=Fixture",new StringContent("synthetic text"));
+        var privateFileRequest=Guid.NewGuid();
+        var privateFileResult=await Upload(privateFileRequest);
+        Assert.Equal(HttpStatusCode.Created,privateFileResult.StatusCode);
+        var privateMaterialReceipt=await privateFileResult.Content.ReadFromJsonAsync<JsonElement>();
+        var privateMaterial=privateMaterialReceipt.GetProperty("id").GetGuid();
+        var privateFile=privateMaterialReceipt.GetProperty("fileId").GetGuid();
         object Rule(Guid request,Guid cls)=>new{requestId=request,classId=cls,classKind="individual",
             daysMask=127,startMinute=720,durationMinutes=60,timeZoneId="UTC",isActive=true};
         var privateRuleRequest=Guid.NewGuid();
@@ -161,6 +172,37 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.Created,(await AttachTask(attachRequest,newTopic,ownedTask)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await AttachTask(attachRequest,newTopic,ownedTask)).StatusCode);
         Assert.Equal(2,(await Rows("topic-tasks")).Length);
+        Assert.Empty(await Rows("library-folders"));Assert.Empty(await Rows("materials"));
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"files/"+privateFile+"/content")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await Upload(privateFileRequest)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"library-folders",new{requestId=privateFolderRequest,title="Private folder"})).StatusCode);
+        var folderRequest=Guid.NewGuid();
+        var folderResult=await client.PostAsJsonAsync(api+"library-folders",new{requestId=folderRequest,title="Own folder"});
+        Assert.Equal(HttpStatusCode.OK,folderResult.StatusCode);
+        var folder=(await folderResult.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(folder,Assert.Single(await Rows("library-folders")).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"library-folders/"+privateFolder+"/rename",
+            new{requestId=Guid.NewGuid(),expectedRevision=1,title="No"})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"library-folders/"+folder+"/rename",
+            new{requestId=Guid.NewGuid(),expectedRevision=1,title="Renamed folder"})).StatusCode);
+        var ownFileRequest=Guid.NewGuid();
+        var fileResult=await Upload(ownFileRequest);Assert.Equal(HttpStatusCode.Created,fileResult.StatusCode);
+        var materialReceipt=await fileResult.Content.ReadFromJsonAsync<JsonElement>();
+        var material=materialReceipt.GetProperty("id").GetGuid();var ownFile=materialReceipt.GetProperty("fileId").GetGuid();
+        Assert.Equal(HttpStatusCode.OK,(await Upload(ownFileRequest)).StatusCode);
+        Assert.Equal("synthetic text",await client.GetStringAsync(api+"files/"+ownFile+"/content"));
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"materials/"+privateMaterial+"/rename",
+            new{requestId=Guid.NewGuid(),expectedRevision=1,title="No"})).StatusCode);
+        var rename=new{requestId=Guid.NewGuid(),expectedRevision=1,title="Renamed file"};
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"materials/"+material+"/rename",rename)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"materials/"+material+"/rename",rename)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"materials/"+material+"/move",
+            new{requestId=Guid.NewGuid(),expectedRevision=2,folderId=privateFolder})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"materials/"+material+"/move",
+            new{requestId=Guid.NewGuid(),expectedRevision=2,folderId=folder})).StatusCode);
+        Assert.Equal(folder,Assert.Single(await Rows("materials")).GetProperty("folderId").GetGuid());
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"materials/"+privateMaterial+"/delete",
+            new{requestId=Guid.NewGuid(),expectedRevision=1})).StatusCode);
         Assert.Empty(await Rows("schedule-rules"));
         var ruleRequest=Guid.NewGuid();
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(Guid.NewGuid(),other))).StatusCode);
@@ -343,11 +385,19 @@ public sealed partial class TeacherSessionTests
         Use(teacher);
         Assert.Empty(await Rows("programs"));
         Assert.Equal(ownedTask,Assert.Single(await Rows("homework/native/tasks")).GetProperty("id").GetGuid());
+        Assert.Equal(material,Assert.Single(await Rows("materials")).GetProperty("id").GetGuid());
+        var delete=new{requestId=Guid.NewGuid(),expectedRevision=3};
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"materials/"+material+"/delete",delete)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"materials/"+material+"/delete",delete)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"files/"+ownFile+"/content")).StatusCode);
+        Assert.Empty(await Rows("materials"));
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync("/api/v1/teacher-sessions/logout",null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"me")).StatusCode);
         Use(owner);
         Assert.Equal(2,(await Rows("programs")).Length);
         Assert.Equal(3,(await Rows("homework/native/tasks")).Length);
+        Assert.Equal(privateMaterial,Assert.Single(await Rows("materials")).GetProperty("id").GetGuid());
+        Assert.Equal(2,(await Rows("library-folders")).Length);
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(api+"workspace-access/members/"+member+"/revoke",null)).StatusCode);
         await using(var reinviteScope=factory.Services.CreateAsyncScope())
         {
@@ -362,6 +412,9 @@ public sealed partial class TeacherSessionTests
         var reinvited=await SignIn("ops-north","ops-south@example.invalid");
         Use(reinvited);
         Assert.Empty(await Rows("homework/native/tasks"));
+        Assert.Empty(await Rows("library-folders"));Assert.Empty(await Rows("materials"));
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"library-folders/"+folder+"/rename",
+            new{requestId=Guid.NewGuid(),expectedRevision=2,title="No revive"})).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await CreateTask(ownedRequest,programId)).StatusCode);
     }
 }
