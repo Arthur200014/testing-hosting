@@ -1,6 +1,77 @@
-# Текущая архитектура TAS
+# Архитектура TAS: текущее состояние и утверждённая цель
 
-[Статус релиза и проверок](memory.md)
+[Статус релиза и проверок](memory.md) · [Порядок реализации и критерии](tasks.md) · [Обязательные security/release правила](rules.md)
+
+## Целевая архитектура 04.12.2026 (решение владельца)
+
+Это целевой проект, НЕ описание уже развёрнутых сервисов. Сохраняем один репозиторий, ASP.NET Core/C#, PostgreSQL, SignalR, Excalidraw, действующие URL и данные. **Гибрид: модульный монолит для бизнес-логики, независимо запускаемые workers для ресурсоёмких задач и отдельный медиасервер.** Не переходить на микросервисы/Kubernetes или брокер сообщений без измеренного основания. Не переписывать всё разом. Исходный код и проверки определяют реальное состояние.
+
+```mermaid
+flowchart TD
+  UI[React + TypeScript + Vite: кабинеты, Studio, Call Lab] --> API[ASP.NET Core: модульный монолит REST + SignalR]
+  API --> PG[(PostgreSQL: доменные данные, события, очередь)]
+  API --> S3[(S3: файлы и записи)]
+  API --> VIDEO[Модуль видеозвонков: Telemost / LiveKit adapters]
+  VIDEO --> TM[Телемост: основной кандидат]
+  VIDEO --> LK[LiveKit SFU: резервный отдельный процесс]
+  UI -. WebRTC media .-> LK
+  PG --> AI[AI Worker: grading / generation]
+  PG --> MEDIA[Media Worker: PDF / recording / import]
+  AI --> PROVIDER[AI Gateway: разрешённые модели]
+  AI --> MATH[Изолированный math validator по необходимости]
+  MEDIA --> S3
+```
+
+### Границы, владение и размещение
+
+| Модуль | Владеет | Размещение |
+|---|---|---|
+| Identity / Workspaces / Access | Аккаунты, memberships, сессии, разрешения, отзыв | API |
+| Students / Classes / Scheduling | Ученики, назначение преподавателей, классы, расписание, занятия и посещаемость | API |
+| Homework / Assessment | Каталог, назначения, сдачи, критерии, итоговые оценки | API |
+| Billing | Счета, платежи, абонементы, тарифы SaaS отдельно | API |
+| Analytics | Read models и отчёты, 80/20 без неутверждённых изменений | API |
+| Content / Interactive Engine | Каталог, схемы компонентов, версии, публикации, запуск, попытки | API + TypeScript renderer/editor |
+| Realtime Core / Boards | Авторизованные соединения, события, durable replay, сцены Excalidraw | SignalR в API; выделение только при измеренной необходимости |
+| VideoConferencing | Независимый от провайдера ID звонка, права, комнаты, lifecycle, переключение | API; медиапотоки вне API |
+| AI | Заявки, шаблоны, маршрутизация моделей, лимиты, usage, результаты-предложения | API orchestration + отдельный .NET Worker |
+| Media / Notifications | Длительные задачи, экспорт, обработка файлов, доставка уведомлений | Worker, при росте независимый пул |
+| File Management | Метаданные, права, жизненный цикл объекта | API + PostgreSQL; приватное S3 по мере необходимости |
+
+Одна .NET solution с отдельными проектами/процессами по реальной границе; сначала feature folders и вертикальные срезы в существующем Platform.Api, затем project boundaries там, где они дают пользу. Composition root Program.cs только конфигурация/DI/middleware/MapModuleEndpoints; модули владеют бизнес-правилами и записями, связываются через явные application contracts, команды/запросы и события, не через произвольные записи в чужие таблицы. Общий DbContext допустим на переходе; вынести конфигурации IEntityTypeConfiguration по модулям, не менять схему ради перемещения файлов. Не создавать общий Shared/God service. PostgreSQL транзакции для атомарных инвариантов; outbox/inbox и идемпотентность для фоновых эффектов. OpenAPI и генерируемый типизированный TS-клиент; стабильные /api/v1, контракты ошибок, additive/versioned изменения. Не вводить CQRS/DDD-слои ради терминов.
+
+Физически начать с текущего API на Timeweb, PostgreSQL и статического frontend; выделенные процессы AI/Media добавлять по мере реализации и измерения, LiveKit — отдельный медиасервер/контейнер с отдельными CPU/network limits (предпочтительно отдельный узел). S3, балансировщик, Redis/Valkey, реплики БД и дополнительные хосты — только после замеров/согласования расходов. Для горизонтального API: не хранить единственную копию состояния в RAM, shared key/config, distributed quotas/leases, корректная координация SignalR и routing/stickiness по выбранному транспорту; проверять гонки и восстановление на двух экземплярах. Не обещать 10k преподавателей без нагрузки: это ориентир проектирования, не подтверждённая ёмкость.
+
+### Зафиксированные проблемы аудита и направление исправлений
+
+Снимок аудита main ef2991c (04.12): teacher.html ~412 КБ / 4440 строк, Program.cs ~80 КБ / 1367 строк, PlatformDbContext.cs ~57 КБ / 848 строк; модули уже частично существуют. teacher-data.mjs: 7–14 базовых ресурсов для тяжёлых экранов, 30s cache + inflight dedup + invalidation; число ресурсов не равно фактическому числу запросов. Boards/InteractiveHub используют pull replay с повторной авторизацией; это осознанная защита приватности, а не доказанная проблема производительности. InteractiveHub содержит предметные ветвления planimetry/stereo/formula; хранение учебных файлов в PG ограничено 5 MiB/файл и 100 MiB/workspace; доступ учителя к классам по workspace требует явной политики назначения. Legacy GAS/Firebase и TAS параллельны по режимам. Конкретный порядок — SA в tasks.md. Не заявлять найденную утечку/перегрузку без воспроизведения.
+
+### Frontend: постепенный переход, не редизайн
+
+React + TypeScript (strict) + Vite, TanStack Query для server state после пилота; статическая сборка допустима на GitHub Pages или согласованном origin. React уже используется в Excalidraw, не переписывать редактор. Общие дизайн-токены, доступные UI-компоненты и API-клиент, feature modules по разделам, lazy loading, отдельный client state; разделить глобальный state, шаблоны, lifecycle, запросы. Начать с небольшого read-only экрана, затем ученики/карточка, календарь/классы, ДЗ, библиотека/результаты/финансы, кабинеты ученика и представителя. Сохранить публичные пути, deep links, назад/вперёд, авторизацию, историю, mobile, формы, дизайн и анимации; старый экран доступен до доказанной паритетности, один writer. Проверить base path GitHub Pages, cache busting, совместимость старой вкладки с новым API; не публиковать секреты в Vite env/build. При необходимости согласовать first-party origin/BFF для сессий; не считать CORS аутентификацией.
+
+### Безопасность и данные
+
+Tenant isolation — WorkspaceId из проверенной идентичности, composite keys/FK и проверки resource membership, deny by default; единая policy RBAC + object-level authorization для API/SignalR/файлов/звонков/AI. Owner/teacher/student/representative/viewer сохраняются; проектируем admin/methodist/учителя по назначенным классам, финансы и служебные права отдельно; точную матрицу и миграцию существующих прав согласовать до изменения. PostgreSQL RLS — дополнительная защита после аудита: non-owner runtime role без BYPASSRLS, tenant context transaction-local, FORCE RLS где нужно, отдельно migrations/import/backup role, pooled connection reset, отдельные тесты EF/raw SQL/worker и fail-closed без контекста. Не считать RLS заменой application checks. Не допускать доступ по произвольному ID. Аудит критических действий, короткие токены, единый отзыв сессии и проверка прав активных соединений. Секреты только серверные; TLS, безопасные cookies, CSP, XSS/CSRF/SSRF/SQLi защита, ограничения загрузок и rate limits. Подробный обязательный регламент — rules.md.
+
+### Interactive Engine / TAS Studio
+
+Сохраняем legacy HTML через проверенные адаптеры. Новые уроки — декларативные версионированные документы (JSON Schema + типы TS/C#): pages/blocks/componentId/type/version/config, явные inputs/state/events/answers/rubric, ссылки на assets. Registry разрешённых компонентов (теория/KaTeX, 2D SVG/Canvas, 3D Three.js по лицензии, графики/ползунки, вопросы, доказательства, игры, рисование, медиа). Renderer и editor используют один registry; draft→preview→validate→publish immutable version; assignment/session/attempt фиксируют version и rubric, новые правки не меняют старую историю. Ответы/критерии не отдавать ученику до разрешённого момента. Не доверять клиентскому score. Движок проверяет schema, limits, разрешения и математические правила на сервере; перенос предметных веток Hub в зарегистрированные validators по material/version/type (allowlist, private by default, без произвольного выполнения кода). SDK transport-independent на клиенте, SignalR в TAS; отдельные shared/private streams, учитель ведёт/совместная/личная работа, replay/checkpoint и quotas. Для пользовательского HTML — sandbox iframe на отдельном origin, строгий CSP и сетевой allowlist, MessageChannel с проверенным origin/source/handshake и схемой сообщений, без токенов/доступа к кабинету; не исполнять AI-generated JS в trusted origin. Сначала вертикальный срез 2–3 компонентов, затем расширение; не менять 80/20.
+
+### AI Engine: проверка ДЗ и генерация
+
+AI Gateway абстрагирует provider/model; никаких ключей в браузере. Structured output/schema, versioned prompts/rubrics, правила модели и budgets, timeout, circuit breaker, retries с backoff, usage ledger (workspace/job/model/tokens/cost), quotas и резервирование бюджета атомарно. Очередь в PostgreSQL: job_id, workspace/resource/version, state, attempts, available_at, lease/fencing, idempotency key, heartbeat, cancellation, retry/dead-letter; API отвечает после durable enqueue (202 + status), worker отдельно от HTTP/SignalR, повторная доставка допустима, доменный эффект однократен. Transactional outbox там, где запись и постановка задачи должны быть атомарны. Внешний timeout не должен бесконтрольно повторять платный запрос; reconciliation и provider idempotency при наличии. Fairness и лимит concurrency по workspace. Никаких RabbitMQ/Kafka до доказанной необходимости.
+
+Grading flow: сдача фото/PDF/текста/числа → безопасное извлечение и распознавание → детерминированная проверка простых ответов/ОДЗ/эквивалентности с учётом домена → LLM анализ шагов и доказательств по версии rubric → structured evidence (ошибка, фрагмент, предложенный балл, объяснение, неопределённость) → teacher review → публикация в Homework/Assessment. SymPy/Python — опциональный ограниченный math worker без eval произвольного ввода, сети/секретов и с CPU/memory/time limits; не заменять C# backend. Числовые ответы без LLM, неоднозначные доказательства и OCR — на проверку учителя; пороги confidence калибровать на эталонной выборке, не верить самоуверенности модели. AI не меняет официальные результаты/80/20 без утверждённой политики. Хранить immutable input/rubric/model/prompt version, provenance, исправления учителя и минимально необходимые артефакты. Содержимое ДЗ — недоверенные данные (prompt injection), никаких tools/секретов/админских действий; минимизация ПДн несовершеннолетних, разрешённые провайдеры/договоры/локализация/retention согласовать до отправки реальных работ. Генерация урока: запрос → JSON структурированного документа → schema/math/content validation → draft → teacher approval → publish; AI не публикует и не выполняет произвольный JS.
+
+### VideoConferencing: Call Lab и резервный LiveKit
+
+Call Lab — единый UI; модуль C# владеет TAS CallSession (workspace, class/lesson, participants, lifecycle, provider, providerRoomId, generation, timestamps), а не медиатрафиком. IVideoProvider с capability matrix (create/join/end/health/recording по реально доступным API), TelemostProvider основной кандидат, LiveKitProvider резервный. Существующий [Call Lab](../call-lab/README.md) описывает эксперимент: GitHub Actions создаёт ссылку Телемоста, встроенный PeerJS-звонок независим, Node server.js альтернативный; публичный Actions Summary может раскрыть join_url, НЕ использовать для приватных уроков. Сверить текущий код/условия API/способ встраивания и реальную конфигурацию LiveKit, наличие которого не подтверждено этим аудитом. Не обещать бесшовность, бесплатность, автоматическую диагностику/запись или доступность за рубежом до проверок. Телемост использует внешнюю инфраструктуру; LiveKit SFU/WebRTC/TURN — отдельное развёртывание, медиапотоки browser↔provider, не через API/SignalR. Сервер выдаёт короткоживущие scoped credentials после проверки участника, не доверять room/role из браузера, выдавать publish/subscribe права минимально. Provider webhooks подписаны, replay protected, идемпотентны; ссылки/токены не в логах, URL аналитики или публичном CI. Смена провайдера: один активный room generation, atomic CAS/fencing, ручное переключение первым этапом, автоматическое только по проверенному health; переподключение с явным статусом, занятие/доска/интерактив/прогресс остаются неизменными. Не создавать дубликаты комнат при retry, не переключать обратно автоматически посреди урока. Запись — отдельный opt-in, согласие/индикатор/политика хранения, LiveKit Egress или поддерживаемый провайдер, приватный S3, ограниченный доступ. Проверки network/NAT/TURN, права, потеря связи, повтор, failure/failover и нагрузка по фактическому профилю.
+
+### Storage, надёжность и эксплуатация
+
+PostgreSQL — источник истины; private S3 для крупных документов/изображений/записей, PG metadata + checksum, upload pending→scan/validate→ready, presigned URL только после auth с коротким TTL, quotas, lifecycle, deletion/retention, reconcile orphan objects. Миграция байтов: copy/verify hash/read fallback в переходе, не два writer, удалить старое только после подтверждения/согласования. Защита от потери: зафиксировать RPO/RTO, backup/PITR и периодическую restore-проверку на изолированной БД, включая связи, сцены, receipts и файлы; не восстанавливать production из теста. OpenTelemetry traces/metrics/logs с correlation ID, без ПДн и секретов; p50/p95/p99 API, DB latency/query count/pool/locks, SignalR delivery/ack/reconnect/replay, worker lag/errors/cost, video bitrate/packet loss/egress, CPU/RAM/disk/network; baseline → оптимизация → измерение. Агрегирующие read API и пагинация по фактическим нуждам (calendar from/to, dashboard, library cursor), EXPLAIN ANALYZE только на безопасных данных; индексы по профилям. Realtime push только безопасные уведомления о revision после commit, scoped subscribers/revocation, replay остаётся обязательным; не broadcast приватные payload. Кэш/Redis только при доказанном bottleneck, tenant-scoped keys и invalidation. Development/staging/production изолированы credentials/DB/storage/AI budgets; feature flags per workspace, canary, safe roll-forward/rollback совместимой версии. SaaS admin отдельно от owner кабинета: минимальные support permissions, audited access, без скрытого доступа к ученическим данным.
+
 
 ## Где работает платформа
 
@@ -52,8 +123,8 @@
 
 ### RT-04 — интерактивные уроки
 
-PR #157 (`ef85d4a`) слит: изолированная приёмка пилотов №14/№17 PASS. Production-флаг интерактивов остаётся OFF; переход существующих сценариев и включение нового writer требуют отдельного согласования. RT-05 начинается с инвентаризации, сохраняет URL/ID и переносит материалы по одному без двойной записи. Durable lossless archive: 65 536 ревизий при прежней квоте 16 MiB; это не неограниченное хранение.
+PR #157 (`ef85d4a`) слит: изолированная приёмка пилотов №14/№17 PASS. На приёмке RT-04 production-флаг был OFF; 04.12 владелец сообщил о включении InteractiveLessons__Enabled=true для пилота RT-05, live не подтверждён. Другие сценарии/новые writers требуют отдельного согласования. RT-05 начинается с инвентаризации, сохраняет URL/ID и переносит материалы по одному без двойной записи. Durable lossless archive: 65 536 ревизий при прежней квоте 16 MiB; это не неограниченное хранение.
 
-Каталог и версионированные материалы; отдельная сессия на запуск, участники, назначения, попытки и прогресс, снимки состояния. Предлагаемые сущности — InteractiveLessons, InteractiveLessonVersions, InteractiveSessions, InteractiveParticipants, InteractiveAttempts, InteractiveProgress; финальные имена/границы сверить с текущими моделями ДЗ/lesson. Запуск из «Библиотека → Интерактивные уроки» и из класса, защищённая ссылка, режимы совместной/самостоятельной работы, история и возобновление. Начать с EGA/17/picture.html и EGA/14/stereo-mini.html: прежние ID/URL/контент сохранить, подключить SDK и серверные попытки. Мигрировать Firebase/GAS по одному сценарию с проверкой результата и отсутствием двойной записи; исторический импорт и общий GAS-переход остаются отдельным решением. Интерактивные результаты первоначально отдельно от 80/20 отчёта.
+Каталог и версионированные материалы; отдельная сессия на запуск, участники, назначения, попытки и прогресс, снимки состояния. Предлагаемые сущности — InteractiveLessons, InteractiveLessonVersions, InteractiveSessions, InteractiveParticipants, InteractiveAttempts, InteractiveProgress; финальные имена/границы сверить с текущими моделями ДЗ/lesson. Запуск из «Библиотека → Интерактивные уроки» и из класса, защищённая ссылка, режимы совместной/самостоятельной работы, история и возобновление. Исторические пилоты RT-04 — EGA/17/picture.html и EGA/14/stereo-mini.html; RT-05 сейчас ограничен EGA/17/formula.html: прежние ID/URL/контент сохранить, подключить SDK и серверные попытки. Мигрировать Firebase/GAS по одному сценарию с проверкой результата и отсутствием двойной записи; исторический импорт и общий GAS-переход остаются отдельным решением. Интерактивные результаты первоначально отдельно от 80/20 отчёта.
 
 Встроенный редактор уроков: упорядоченные страницы/компоненты, preview, черновик/публикация, версии и повторное использование. Компоненты: теория/LaTeX, 2D-геометрия, графики/параметры, 3D, тест/ответ/подсказка, доказательства, игры, доска, проверенные HTML-модули. ИИ впоследствии создаёт типизированные данные компонентов по схеме, математический контент проверяется перед публикацией; не исполнять произвольный сгенерированный JS с правами кабинета. HTML-модули изолировать, ограничить сообщения/доступ, не передавать токены. KaTeX/Three.js и другие библиотеки проверить по лицензиям и фактическим требованиям перед добавлением. Не выбирать AI-провайдера или платную инфраструктуру без отдельной задачи.
