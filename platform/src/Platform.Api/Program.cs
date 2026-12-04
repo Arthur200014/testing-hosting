@@ -684,19 +684,26 @@ app.MapPost("/api/v1/teacher/class-topics", async (
 
 app.MapPost("/api/v1/teacher/topic-materials", async (
     TeacherTopicMaterialRequest request, ClaimsPrincipal principal,
-    TeacherClassTopicService service, CancellationToken ct) =>
+    TeacherClassTopicService service, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await service.AttachAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherTopicStatus.Created => Results.Created("/api/v1/teacher/topic-materials", result.Material),
-        TeacherTopicStatus.Duplicate => Results.Ok(result.Material),
-        TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherTopicStatus.NotFound => Results.NotFound(),
-        TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Topic material already attached or request conflicts."),
-        _ => throw new InvalidOperationException("Unexpected topic material status.")
-    };
-}).RequireAuthorization("teacher");
+        var result = await service.AttachAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+        return result.Status switch
+        {
+            TeacherTopicStatus.Created => Results.Created("/api/v1/teacher/topic-materials", result.Material),
+            TeacherTopicStatus.Duplicate => Results.Ok(result.Material),
+            TeacherTopicStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherTopicStatus.NotFound => Results.NotFound(),
+            TeacherTopicStatus.Conflict => Results.Problem(statusCode:409, title:"Topic material already attached or request conflicts."),
+            _ => throw new InvalidOperationException("Unexpected topic material status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherMaterialMutationScope.TopicAttach(principal,db,request,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/class-topics/completion", async (
     TeacherTopicCompletionRequest request, ClaimsPrincipal principal,
@@ -776,20 +783,27 @@ app.MapGet("/api/v1/teacher/lesson-materials", async (
 
 app.MapPost("/api/v1/teacher/lesson-materials", async (
     TeacherLessonMaterialWriteRequest request, ClaimsPrincipal principal,
-    TeacherLessonMaterialService materials, CancellationToken ct) =>
+    TeacherLessonMaterialService materials, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await materials.AttachAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherLessonMaterialStatus.Created => Results.Created("/api/v1/teacher/lesson-materials", result.Response),
-        TeacherLessonMaterialStatus.Duplicate => Results.Ok(result.Response),
-        TeacherLessonMaterialStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherLessonMaterialStatus.NotFound => Results.NotFound(),
-        TeacherLessonMaterialStatus.Conflict => Results.Problem(
-            statusCode: 409, title: "Material already attached or request ID conflicts."),
-        _ => throw new InvalidOperationException("Unexpected lesson material link status.")
-    };
-}).RequireAuthorization("teacher");
+        var result = await materials.AttachAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+        return result.Status switch
+        {
+            TeacherLessonMaterialStatus.Created => Results.Created("/api/v1/teacher/lesson-materials", result.Response),
+            TeacherLessonMaterialStatus.Duplicate => Results.Ok(result.Response),
+            TeacherLessonMaterialStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherLessonMaterialStatus.NotFound => Results.NotFound(),
+            TeacherLessonMaterialStatus.Conflict => Results.Problem(
+                statusCode: 409, title: "Material already attached or request ID conflicts."),
+            _ => throw new InvalidOperationException("Unexpected lesson material link status.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherMaterialMutationScope.LessonAttach(principal,db,request,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/class-materials", async (
     ClaimsPrincipal principal, TeacherMaterialService materials, PlatformDbContext db, CancellationToken ct) =>
@@ -799,21 +813,29 @@ app.MapGet("/api/v1/teacher/class-materials", async (
 
 app.MapPost("/api/v1/teacher/class-materials", async (
     TeacherClassMaterialWriteRequest request, ClaimsPrincipal principal,
-    TeacherMaterialService materials, CancellationToken ct) =>
+    TeacherMaterialService materials, PlatformDbContext db, Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await materials.CreateAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status switch
+
+    async Task<IResult> Execute()
     {
-        TeacherClassMaterialStatus.Created => Results.Created(
-            "/api/v1/teacher/class-materials", result.Response),
-        TeacherClassMaterialStatus.Duplicate => Results.Ok(result.Response),
-        TeacherClassMaterialStatus.Invalid => Results.ValidationProblem(result.Errors!),
-        TeacherClassMaterialStatus.NotFound => Results.NotFound(),
-        TeacherClassMaterialStatus.Conflict => Results.Problem(
-            statusCode: 409, title: "Material is already attached or request ID conflicts."),
-        _ => throw new InvalidOperationException("Unexpected class material write result.")
-    };
-}).RequireAuthorization("teacher");
+        var result = db.IsRestrictedPilot(principal)?await materials.CreateOwnedLinkAsync(principal,request,ct)
+            :await materials.CreateAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,ct);
+        return result.Status switch
+        {
+            TeacherClassMaterialStatus.Created => Results.Created(
+                "/api/v1/teacher/class-materials", result.Response),
+            TeacherClassMaterialStatus.Duplicate => Results.Ok(result.Response),
+            TeacherClassMaterialStatus.Invalid => Results.ValidationProblem(result.Errors!),
+            TeacherClassMaterialStatus.NotFound => Results.NotFound(),
+            TeacherClassMaterialStatus.Conflict => Results.Problem(
+                statusCode: 409, title: "Material is already attached or request ID conflicts."),
+            _ => throw new InvalidOperationException("Unexpected class material write result.")
+        };
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
+        await TeacherMaterialMutationScope.ClassAttach(principal,db,request,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapGet("/api/v1/teacher/classes", async (
     ClaimsPrincipal principal, TeacherClassService classes, PlatformDbContext db, CancellationToken cancellationToken) =>
@@ -1202,8 +1224,13 @@ app.MapPost("/api/v1/teacher/materials/{id:guid}/rename",async(Guid id,RenameMat
     return await TeacherOperationalMutations.Run(principal,db,authorization,async()=>
         await TeacherLibraryOwnership.ManageMaterial(principal,db,id,request.RequestId,"rename",null,ct)?await Execute():Results.NotFound(),ct);
 }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
-app.MapPost("/api/v1/teacher/materials/{id:guid}/unlink",async(Guid id,UnlinkMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,CancellationToken ct)=>
-    NativeWrite(await materials.UnlinkAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct))).RequireAuthorization("teacher");
+app.MapPost("/api/v1/teacher/materials/{id:guid}/unlink",async(Guid id,UnlinkMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+{
+    if(!db.IsRestrictedPilot(principal))return NativeWrite(await materials.UnlinkAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,request,ct));
+    return await TeacherOperationalMutations.Run(principal,db,authorization,
+        async()=>NativeWrite(await TeacherMaterialMutationScope.Unlink(principal,db,materials,id,request,ct)),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 app.MapPost("/api/v1/teacher/materials/{id:guid}/delete",async(Guid id,DeleteMaterialRequest request,ClaimsPrincipal principal,TeacherMaterialManagement materials,PlatformDbContext db,
     Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
 {
