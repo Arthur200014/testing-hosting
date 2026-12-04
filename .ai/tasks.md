@@ -27,6 +27,12 @@
 - Следующая операция: сверить актуальный #206 и целевой run, при FAIL исправить конкретную ошибку, при PASS закрыть только проверенные чтение/навигацию, затем пройти оставшуюся браузерную проверку истории и библиотеку/материалы по фиксированной матрице. Не запускать повторно независимые сценарии без изменения их кода. SA-02 остаётся IN_PROGRESS / production gate BLOCKED; не сливать migration stack и не начинать SA-03. Все прежние инфраструктурные требования сохраняются.
 
 
+### SA-02 library / program / recording integrated E2E snapshot
+
+- #206 `37f93621697c5517a51cf17e48affba90e37ebcd`: [restricted Chromium 47431666066](https://github.com/Arthur200014/testing-hosting/actions/runs/47431666066) SUCCESS (11 checkpoints, including pupil history native class filter/detail, imported empty source and no global requests), RT-04 47431666063 SUCCESS. Nonempty imported attempts, grade and multi-page browser evidence still open; server integration does not replace browser evidence.
+- Active draft [#208](https://github.com/Arthur200014/testing-hosting/pull/208), `test/sa02-library-e2e`, exact head `fc021fb186f9fa9b9c8a0fff6c183f0bf2ed7dbc`. Material DTO canManage/canReuse represents current ownership/shared/link-only scope, client filters reuse and management; old owner contract additive. One real Chromium lifecycle extends existing isolated fixture through class link, topic reorder/complete, topic/lesson links, shared/foreign material denial, folder create/rename/move, real file upload/download/attach/unlink/delete, recording create/edit and class/share revoke. [RT-04 interactive SDK 47435544353](https://github.com/Arthur200014/testing-hosting/actions/runs/47435544353) IN_PROGRESS; [SA-02 restricted browser smoke 47435544294](https://github.com/Arthur200014/testing-hosting/actions/runs/47435544294) IN_PROGRESS; [SA-02 material scope 47435544409](https://github.com/Arthur200014/testing-hosting/actions/runs/47435544409) SUCCESS. These are authored scenarios, not PASS until actual CI evidence. Next: read exact CI logs, fix real failures without weakening checks; finish this linked block before boards/representatives. Do not start SA-03 or production rollout. No unrelated full reruns; draft stack still requires integrated latest main and private infrastructure gates.
+
+
 ## План архитектурного развития SA (обязательный порядок и gates)
 
 | ID / приоритет | Что и как делать | Целевая приёмка / переход |
