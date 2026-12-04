@@ -13,7 +13,7 @@ public static class BoardPrototypeEndpoints
 {
     public sealed record AccessRequest(string? Token);
     internal sealed record Permit(string workspace, string board, string user, string role, string aud,
-        long iat, long exp, string jti, string member, string authRole, string session, string workspaceRole, Guid lesson, Guid? independentBoard = null, Guid? grant = null, Guid? classId = null, string? classKind = null);
+        long iat, long exp, string jti, string member, string authRole, string session, string workspaceRole, Guid lesson, Guid? independentBoard = null, Guid? grant = null, Guid? classId = null, string? classKind = null, string? credentialStamp = null);
 
     public static void Map(WebApplication app)
     {
@@ -104,7 +104,8 @@ public static class BoardPrototypeEndpoints
             var claims = new Permit(workspace.ToString("N"), room, user.ToString("N"),
                 role, "tas-board-prototype", now, Math.Min(now + lifetime, authExpiry), Guid.NewGuid().ToString("N"),
                 principal.FindFirstValue("membership_id")!, policy, principal.FindFirstValue("jti") ?? "",
-                principal.FindFirstValue("workspace_role") ?? "", lessonId, boardId, grant, classId, classKind);
+                principal.FindFirstValue("workspace_role") ?? "", lessonId, boardId, grant, classId, classKind,
+                policy == "student" ? principal.FindFirstValue("credential_stamp") : null);
             var body = Base64Url(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(claims)));
             var token = body + "." + Base64Url(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(body)));
             var context = Encoding.UTF8.GetBytes("tas-board-scene:v1\n" + claims.workspace + "\n" + claims.board);
@@ -126,11 +127,13 @@ public static class BoardPrototypeEndpoints
     }
     internal static async Task<bool> CanUsePermitAsync(Permit permit, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct)
     {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] {
+        var claims = new List<Claim> {
             new Claim("sub", permit.user), new Claim("workspace_id", permit.workspace),
             new Claim("membership_id", permit.member), new Claim("role", permit.authRole),
             new Claim("jti", permit.session), new Claim("workspace_role", permit.workspaceRole)
-        }, "board-permit"));
+        };
+        if (permit.credentialStamp is not null) claims.Add(new Claim("credential_stamp", permit.credentialStamp));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "board-permit"));
         return (await authorization.AuthorizeAsync(principal, null, permit.authRole)).Succeeded
             && (permit.classId is Guid classId
                 ? await ClassBoardAccess.CanAccessAsync(principal, permit.authRole, permit.classKind ?? "", classId, db, ct)

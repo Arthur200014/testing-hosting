@@ -88,6 +88,7 @@ builder.Services.AddSingleton<IPasswordHasher<TeacherUser>, PasswordHasher<Teach
 builder.Services.AddSingleton<TeacherTokenIssuer>();
 builder.Services.AddScoped<BrowserSessions>();
 builder.Services.AddScoped<IAuthorizationHandler, ActiveTeacherSessionHandler>();
+builder.Services.AddScoped<IAuthorizationHandler, ActiveStudentBrowserSessionHandler>();
 builder.Services.AddScoped<TestAttemptService>();
 builder.Services.AddScoped<HomeworkService>();
 builder.Services.AddScoped<NativeHomeworkService>();
@@ -122,7 +123,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("student", policy => policy.RequireAuthenticatedUser().RequireClaim("role", "student"));
+    options.AddPolicy("student", policy => policy.RequireAuthenticatedUser().RequireClaim("role", "student")
+        .AddRequirements(new ActiveStudentBrowserSessionRequirement()));
     options.AddPolicy("teacher", policy => policy.RequireAuthenticatedUser()
         .RequireClaim("role", "teacher").AddRequirements(new ActiveTeacherSessionRequirement()));
     options.AddPolicy("workspace-owner", policy => policy.RequireAuthenticatedUser()
@@ -221,11 +223,12 @@ app.MapPost("/api/v1/student-sessions", async (
     CancellationToken cancellationToken) =>
 {
     var identity = await sessions.ExchangeAsync(request.Workspace, request.Code, cancellationToken);
-    if (identity is not null && request.Persistent) await browserSessions.WriteStudentAsync(http, identity, cancellationToken);
+    Guid? browserSessionId = null;
+    if (identity is not null && request.Persistent) browserSessionId = await browserSessions.WriteStudentAsync(http, identity, cancellationToken);
     return identity is null
         ? Results.Json(new { title = "Invalid student credentials.", status = 401 }, statusCode: 401,
             contentType: "application/problem+json")
-        : Results.Ok(tokenIssuer.Issue(identity));
+        : Results.Ok(tokenIssuer.Issue(identity, browserSessionId));
 }).RequireRateLimiting("student-sessions");
 
 app.MapPost("/api/v1/teacher-sessions", async (
