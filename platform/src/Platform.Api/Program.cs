@@ -215,6 +215,7 @@ app.UseCors("browser");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+RestrictedAccessPilot.Use(app);
 
 app.MapPost("/api/v1/student-sessions", async (
     StudentSessionRequest request,
