@@ -507,12 +507,19 @@ app.MapPost("/api/v1/representative/logout", async (HttpRequest request, ClassRe
 
 app.MapPost("/api/v1/teacher/schedule-rules/period-plan", async (
     TeacherPeriodPlanRequest request, ClaimsPrincipal principal,
-    TeacherPeriodPlanService planner, CancellationToken ct) =>
+    TeacherPeriodPlanService planner, TeacherPeriodPreviewService preview, PlatformDbContext db,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
-    var result = await planner.SaveAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return result.Status == 200 ? Results.Ok(result.Response) : Results.Problem(statusCode: result.Status,
-        title: "Период изменился, содержит конфликт или класс недоступен. Обновите предпросмотр.");
-}).RequireAuthorization("teacher");
+    async Task<IResult> Execute()
+    {
+        var result = await planner.SaveAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
+        return result.Status == 200 ? Results.Ok(result.Response) : Results.Problem(statusCode: result.Status,
+            title: "Период изменился, содержит конфликт или класс недоступен. Обновите предпросмотр.");
+    }
+    if(!db.IsRestrictedPilot(principal))return await Execute();
+    return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,async()=>
+        await TeacherOperationalMutations.SchedulePlan(principal,db,request,preview,ct) ? await Execute() : Results.NotFound(),ct);
+}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 app.MapPost("/api/v1/teacher/schedule-rules/period-preview", async (
     TeacherPeriodPreviewRequest request, ClaimsPrincipal principal,
@@ -521,12 +528,8 @@ app.MapPost("/api/v1/teacher/schedule-rules/period-preview", async (
     if(db.IsRestrictedPilot(principal)&&!await ClassResourceAccess.CanAccessAssignedAsync(principal,"teacher",request.ClassKind??"",request.ClassId,db,ct)) return Results.NotFound();
     var result = await preview.PreviewAsync(
         Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    if(db.IsRestrictedPilot(principal)&&result.Candidates is not null)
-    {
-        var ids=result.Candidates.SelectMany(x=>x.ExistingLessonIds).Distinct().ToArray();
-        if(ids.Length!=0&&await new TeacherEducationalScope(principal,db).Lessons().CountAsync(x=>ids.Contains(x.Id),ct)!=ids.Length)
-            return Results.NotFound();
-    }
+    if(db.IsRestrictedPilot(principal)&&!await TeacherOperationalMutations.SchedulePreviewVisible(principal,db,result,ct))
+        return Results.NotFound();
     return result.NotFound ? Results.NotFound()
         : result.Errors is not null ? Results.ValidationProblem(result.Errors)
         : Results.Ok(result.Candidates);
