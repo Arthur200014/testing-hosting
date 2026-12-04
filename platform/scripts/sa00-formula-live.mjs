@@ -83,7 +83,9 @@ try{
  await panel.getByRole('heading',{name:'Кухня формул · №17'}).waitFor();
  await panel.getByRole('checkbox').first().waitFor();
  assert.equal(await panel.getByRole('checkbox').count(),1);
- await panel.getByLabel('Режим').selectOption('personal');
+ await panel.getByRole('combobox',{name:/^Режим:/}).click();
+ await teacher.getByRole('option',{name:'Самостоятельная работа',exact:true}).click();
+ assert.equal(await panel.locator('select[data-int-focus="mode"]').inputValue(),'personal');
  await panel.getByRole('button',{name:'Создать и открыть'}).click();
  const frame=teacher.frameLocator('dialog iframe');
  await frame.locator('[data-tas-status]').filter({hasText:'Только просмотр'}).waitFor();
