@@ -22,6 +22,9 @@ const teacher=await call('teacher-sessions',null,{workspace,email:teacherEmail,p
 const identity=await call('teacher/me',teacher.accessToken);
 assert.equal(identity.workspaceId,process.env.TAS_RESTRICTED_WORKSPACE_ID);
 assert.equal(identity.workspaceRole,'teacher');
+assert.equal(identity.restrictedPilot,true);
+assert.equal(identity.financeRead,false);
+assert.equal(teacher.restrictedPilot,true);
 const [program]=await call('teacher/programs',owner.accessToken);
 const classes=[];
 for(const title of ['SA02 Assigned class','SA02 Private class']){
@@ -55,7 +58,15 @@ try{
     response=await submit();
   }
   assert.equal(response.status(),200);
-  await page.locator('#app:not([hidden])').waitFor();
+  try { await page.locator('#app:not([hidden])').waitFor(); } catch(error) {
+    await page.screenshot({path:output+'/00-login-failed.png'});
+    console.log('Login error:',await page.locator('#loginError').textContent());
+    throw error;
+  }
+  await page.locator('#content .reference-home').waitFor();
+  assert.equal(await page.locator('.home-finance,.home-debts').count(),0,'No misleading finance summary without permission');
+  assert.equal(await page.locator('.nav [data-view="invoices"]').isVisible(),false);
+  console.log('PASS: restricted home boots without finance grants');
   await page.locator('.nav [data-view="overview"]').click();
   await page.locator('#refresh:not([disabled])').waitFor();
   assert.equal(await page.getByText('SA02 Assigned class',{exact:true}).count(),0);
@@ -80,9 +91,11 @@ try{
   await call('teacher/finance/class-prices/individual/'+assigned.id,teacher.accessToken,{expectedRevision:2,priceAmount:1500,priceCurrency:'RUB',priceBasis:'lesson'},403,'PATCH');
   console.log('PASS: real API finance read/write/revoke (not UI acceptance)');
   await call('teacher/workspace-access/class-assignments/'+grant+'/revoke',owner.accessToken,{},204);
+  const revokedRows=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher/classes'&&r.request().method()==='GET');
   await page.locator('#refresh').click();
+  assert.deepEqual(await (await revokedRows).json(),[]);
   await page.locator('#refresh:not([disabled])').waitFor();
-  assert.equal(await page.getByText('SA02 Assigned class',{exact:true}).count(),0);
+  await page.getByText('SA02 Assigned class',{exact:true}).waitFor({state:'detached'});
   await page.screenshot({path:output+'/03-revoked.png'});
   assert.deepEqual(errors,[]);
   console.log('PASS: open browser class list refresh after revoke');
