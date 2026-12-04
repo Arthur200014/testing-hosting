@@ -503,6 +503,18 @@
         year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
       const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Аналитика и финансы', 'Занятия, поступления и отчёты учеников'] };
       const needs = teacherNeeds;
+      const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:');
+      const requiredKeys = view => {
+        if (!state.restrictedPilot) return needs[view];
+        const keys=needs[view].filter(key => state.financeRead || !financeKeys(key));
+        return view==='invoices' && state.financeRead ? [...new Set([...keys,'classPrices','classes','groups'])] : keys;
+      };
+      const canWriteFinance = () => !state.restrictedPilot || state.financeWrite === true;
+      function syncRestrictedFinanceNavigation() {
+        for (const button of document.querySelectorAll('[data-view="invoices"],[data-view="subscriptions"],[data-view="report"],[data-mobile-view="invoices"],[data-mobile-view="subscriptions"],[data-mobile-view="report"]')) {
+          button.hidden = !!state.restrictedPilot && !state.financeRead;
+        }
+      }
       const list = (items, empty, item) => items.length ? `<div class="list">${items.map(item).join('')}</div>` : `<div class="empty">${safe(empty)}</div>`;
       const studentName = id => state.data.students?.find(x => x.membershipId === id)?.studentName || 'Ученик';
       const programName = id => state.data.programs?.find(x => x.id === id)?.displayName || 'Программа';
@@ -520,6 +532,8 @@
       }
       function logout(message = '') {
         cabinetPositionKey = "";
+        state.restrictedPilot = false; state.financeRead = false; state.financeWrite = false;
+        syncRestrictedFinanceNavigation();
         browserSession.stop();
         Object.assign(billingFilters, {query:'',status:''});
         ledger = blankLedger();
@@ -566,10 +580,26 @@
             body: body ? JSON.stringify(body) : undefined
           });
         } catch (error) { throw new Error(error.name === 'TimeoutError' ? 'Сервер не ответил вовремя. Повторите загрузку.' : 'Нет соединения с сервером. Проверьте сеть и доступность API.'); }
-        if ((response.status === 401 || response.status === 403) && token && token === state.token) { logout('Сессия завершилась. Войдите ещё раз.'); throw new Error('Сессия завершилась.'); }
+        if ((response.status === 401 || response.status === 403) && token && token === state.token) {
+          let permissionDenied = false;
+          // The restricted pilot distinguishes a denied resource from an invalid session.
+          // Revalidate against the actual authenticated identity, never the client role alone.
+          if (response.status === 403 && state.restrictedPilot && path !== 'teacher/me') {
+            try {
+              const check = await fetch(API + boardApiPath('teacher/me'), {
+                method:'GET', mode:'cors', cache:'no-store', signal:AbortSignal.timeout(20000),
+                headers:{Authorization:'Bearer '+token}
+              });
+              permissionDenied = check.ok;
+            } catch {}
+          }
+          if (token !== state.token) throw new Error('Сессия завершилась.');
+          if (!permissionDenied) { logout('Сессия завершилась. Войдите ещё раз.'); throw new Error('Сессия завершилась.'); }
+        }
         const data = response.status === 204 ? null : await response.json().catch(() => null);
         if (!response.ok) {
           const reason = response.status === 401 ? 'Неверные данные для входа или сессия истекла.'
+            : response.status === 403 ? 'Нет разрешения на это действие.'
             : response.status === 404 ? (path.startsWith('teacher/board-prototype/') ? 'Доски недоступны для этого рабочего пространства. Проверьте доступ к пилоту.' : 'Запись или программа не найдена в вашем пространстве.')
             : response.status === 409 ? (path.startsWith('teacher/tuition-invoices') || path.startsWith('teacher/workspace-access') ? data?.title : null) ||
               'Конфликт с уже сохранённой записью. Обновите данные.'
@@ -585,11 +615,38 @@
       }
       function loadKey(key, force = false) {
         return loadTeacherKey(state, key, path => api('teacher/' + path),
-          updated => { if (state.token && needs[state.view].includes(updated)) render(); }, force);
+          updated => { if (state.token && requiredKeys(state.view).includes(updated)) render(); }, force);
       }
       async function refresh(force = false) {
         if (!state.token) return;
         const view = state.view, loadId = ++state.viewLoadId;
+        $('refresh').disabled = true;
+        if (state.restrictedPilot) {
+          try {
+            const access = await api('teacher/me');
+            if (!state.token || loadId !== state.viewLoadId) return;
+            if (access.restrictedPilot !== true) { logout('Сессия изменилась. Войдите ещё раз.'); return; }
+            state.financeRead = access.financeRead === true;
+            state.financeWrite = access.financeWrite === true;
+            if (!state.financeRead) {
+              invalidate([...new Set([...Object.keys(state.data),...Object.keys(state.inflight)])].filter(financeKeys));
+              ledger = blankLedger();
+              state.finance = newFinanceState();
+            } else if (!state.financeWrite) {
+              ledger.creating=false;
+            }
+            syncRestrictedFinanceNavigation();
+            if (!state.financeRead && ['invoices','subscriptions','report'].includes(view)) {
+              // Access revocation must not be blocked by a dirty financial form.
+              $('content').replaceChildren();
+              return setView('home');
+            }
+            if (force) invalidate(requiredKeys(view));
+          } catch (error) {
+            if (state.token && loadId === state.viewLoadId) { showNotice(error.message,true); $('refresh').disabled=false; }
+            return;
+          }
+        }
         $('refresh').disabled = true;
         showNotice('');
         $('notice').dataset.tasQuiet=''; $('notice').hidden=false;
@@ -607,8 +664,8 @@
           selectedMaterialClass ? ['materials','classMaterialLinks'] :
           classTasks ? ['programs','nativeTasks',contextHomeworkKey(teacherClasses().find(x=>x.id===state.selectedClass))] :
           view === 'overview' && state.classTab === 'statistics' ? ['assignments','nativeAssignments'] : [];
-        const loading = [...new Set([...needs[view], ...extra])].map(key => key==='practiceResults'?loadKey(key,force).catch(()=>{}):loadKey(key,force));
-        if (['profile','lessons','invoices'].includes(view)) {
+        const loading = [...new Set([...requiredKeys(view), ...extra])].filter(key=>!state.restrictedPilot||state.financeRead||!financeKeys(key)).map(key => key==='practiceResults'?loadKey(key,force).catch(()=>{}):loadKey(key,force));
+        if (!state.restrictedPilot && ['profile','lessons','invoices'].includes(view)) {
           // The calendar and ledger must stay usable during an API rollout.
           loading.push(loadKey('profileSettings', force).catch(() => {}));
         }
@@ -629,6 +686,7 @@
           body => api('teacher/' + path, { method: 'POST', body }));
       }
       function setView(view) {
+        if (state.restrictedPilot && !state.financeRead && ['invoices','subscriptions','report'].includes(view)) view='home';
         if(state.classCreationBusy)return Promise.resolve();
         if(state.view==='overview'&&view!=='overview'&&state.classDraftStudent){if(!confirm('Ученик уже создан. Покинуть форму класса?'))return Promise.resolve();state.classCreatedInvite=state.classDraftStudent;state.classDraftStudent=null;}
         if(state.view==='report'&&view!=='report'&&state.finance.dialog){state.finance.dialog='';uiMotion.cancel($('financeDialog'));}
@@ -2231,6 +2289,23 @@
         if (invoice.dueOn && invoice.dueOn < today) return 'overdue';
         return invoice.paid > 0 ? 'partial' : 'open';
       }
+      function restrictedClassPrices() {
+        const rows=state.data.classPrices||[];
+        const names=new Map([...(state.data.classes||[]),...(state.data.groups||[])].map(item=>[item.id,item.title]));
+        const renderRow=row=>{
+          const name=names.get(row.id)||(row.kind==='group'?'Групповой класс':'Индивидуальный класс')+' · '+row.id.slice(0,8);
+          const amount=row.priceAmount==null?'Не задана':safe(row.priceAmount)+' '+safe(row.priceCurrency)+' / '+(row.priceBasis==='month'?'месяц':'занятие');
+          const select=(field,values,current)=>'<select name="'+field+'">'+values.map(([value,label])=>'<option value="'+safe(value)+'" '+(current===value?'selected':'')+'>'+safe(label)+'</option>').join('')+'</select>';
+          return `<article class="item stack" data-price-row="${safe(row.id)}"><strong>${safe(name)}</strong><small>Стоимость: ${amount}${row.isArchived?' · В архиве':''}</small>
+            ${canWriteFinance()&&!row.isArchived?`<form class="stack" id="classPrice-${safe(row.id)}" data-class-price data-class-id="${safe(row.id)}" data-kind="${safe(row.kind)}" data-revision="${row.revision}">
+              <div class="form-row"><label>Сумма<input name="priceAmount" type="number" min="0" max="10000000" step="0.01" value="${safe(row.priceAmount??'')}" placeholder="Не задана"></label>
+              <label>Валюта${select('priceCurrency',[['RUB','RUB'],['EUR','EUR'],['USD','USD']],row.priceCurrency||'RUB')}</label></div>
+              <label>Период${select('priceBasis',[['lesson','За занятие'],['month','За месяц']],row.priceBasis||'lesson')}</label>
+              <button type="submit" class="primary">Сохранить стоимость</button></form>`:''}</article>`;
+        };
+        const page=collectionPage(rows,collectionPages,'classPrices',8);
+        return `<section class="card stack" data-restricted-class-prices style="margin-top:16px"><h2>Стоимость занятий</h2><p class="muted small">${canWriteFinance()?'Изменение только стоимости, без доступа к составу класса.':'Только просмотр стоимости.'}</p>${list(page.items,'Нет классов.',renderRow)}${collectionPager(page)}</section>`;
+      }
       function invoiceRows() {
         const query = ledger.query.trim().toLocaleLowerCase('ru-RU');
         const today = moscowToday();
@@ -2261,7 +2336,7 @@
           <h3>Поступления</h3>${payments ? list(payments, 'Поступлений пока нет.', payment =>
             `<div class="item"><div><strong>${safe(money(payment.amount))}</strong>
               <small>${safe(invoiceDay(payment.receivedOn))}${payment.note ? ' · ' + safe(payment.note) : ''}</small></div></div>`) : '<p class="tas-inline-wait" role="status"><i class="tas-load-orbit" aria-hidden="true"></i>Готовим историю оплат…</p>'}
-          ${!invoice.cancelledAt && balance > 0 ? `<h3>Записать полученную оплату</h3>
+          ${canWriteFinance() && !invoice.cancelledAt && balance > 0 ? `<h3>Записать полученную оплату</h3>
             <form id="invoicePaymentForm" class="stack" data-student-id="${safe(invoice.id)}">
               <div class="form-row"><label>Сумма, ₽<input name="amount" type="number" min="0.01" max="${safe(balance)}" step="0.01" required></label>
                 <label>Дата поступления<input name="receivedOn" type="date" value="${today}" max="${today}" required></label></div>
@@ -2269,7 +2344,7 @@
               <div class="row"><button type="submit" class="primary">Записать оплату</button>
                 <button type="button" class="secondary" data-cancel-account-form="invoicePaymentForm">Сбросить ввод</button></div>
             </form>` : ''}
-          ${!invoice.cancelledAt && invoice.paid === 0 ? `<form id="invoiceCancelForm" data-student-id="${safe(invoice.id)}">
+          ${canWriteFinance() && !invoice.cancelledAt && invoice.paid === 0 ? `<form id="invoiceCancelForm" data-student-id="${safe(invoice.id)}">
             <button type="submit" class="secondary danger">Отменить счёт</button></form>` : ''}
         </section>`;
       }
@@ -2283,7 +2358,7 @@
         const today = moscowToday();
         const overdue = state.data.profileSettings?.overdueInvoiceReminders
           ? state.data.invoices.filter(invoice => invoiceStatus(invoice, today) === 'overdue').length : 0;
-        return billingTabs('invoices') + `<div class="row spread" style="margin-bottom:14px"><h2>Счета учеников</h2><button class="primary" type="button" data-new-invoice aria-expanded="${Boolean(ledger.creating && !selected)}">Новый счёт</button></div>` + (overdue ? `<div class="banner row" style="margin-bottom:14px">
+        return billingTabs('invoices') + `<div class="row spread" style="margin-bottom:14px"><h2>Счета учеников</h2>${canWriteFinance()?`<button class="primary" type="button" data-new-invoice aria-expanded="${Boolean(ledger.creating && !selected)}">Новый счёт</button>`:'<span class="muted small">Только просмотр</span>'}</div>` + (overdue ? `<div class="banner row" style="margin-bottom:14px">
           <span>Просроченные счета · ${overdue}</span>
           <button type="button" class="secondary small-button" data-show-overdue-invoices>Показать просроченные</button></div>` : '') + `<div class="grid two">
           <section class="card stack"><label>Поиск по ученику или назначению<input type="search" data-invoice-search value="${safe(ledger.query)}"></label>
@@ -2296,7 +2371,7 @@
               </select></label></div>
             <div id="invoiceRows">${invoiceRows()}</div>
           </section>
-          ${selected ? invoiceDetail(selected) : `<section class="card stack" ${ledger.creating ? "" : "hidden"}><h2>Новый счёт</h2>
+          ${selected ? invoiceDetail(selected) : canWriteFinance()? `<section class="card stack" ${ledger.creating ? "" : "hidden"}><h2>Новый счёт</h2>
             <form id="invoiceForm" class="stack">
               <label>Ученик<select name="membershipId" required><option value="">Выберите ученика</option>${studentOptions}</select></label>
               <label>Назначение<input name="description" maxlength="160" required></label>
@@ -2304,8 +2379,8 @@
                 <label>Оплатить до<input name="dueOn" type="date"></label></div>
               <div class="row"><button type="submit" class="primary" ${students.length ? '' : 'disabled'}>Создать счёт</button>
                 <button type="button" class="secondary" data-cancel-account-form="invoiceForm">Сбросить ввод</button></div>
-            </form></section>`}
-        </div>`;
+            </form></section>` : ''}
+        </div>` + (state.restrictedPilot ? restrictedClassPrices() : '');
       }
       function subscriptionRows() {
         const d = state.data;
@@ -2323,7 +2398,7 @@
             <small>${safe(student.programName)} · ${details}</small>
             ${sub?.lessonPrice != null ? `<small>Стоимость пакета: ${safe(money(sub.lessonPrice * sub.packageSize))}</small>` : ''}
             ${sub?.resetAt ? `<small>Начало пакета: ${safe(date(sub.resetAt))}</small>` : ''}</div>
-            <button class="secondary small-button" type="button" data-edit-sub="${safe(student.membershipId)}">${sub ? 'Изменить' : 'Настроить'}</button></div>`;
+            ${canWriteFinance()?`<button class="secondary small-button" type="button" data-edit-sub="${safe(student.membershipId)}">${sub ? 'Изменить' : 'Настроить'}</button>`:''}</div>`;
         });
         const page=collectionPage(rows,collectionPages,'subscriptions',8);
         return rows.length ? `<div class="list">${page.items.join('')}</div>${collectionPager(page)}` : '<div class="empty">Нет учеников по выбранным условиям.</div>';
@@ -2336,12 +2411,12 @@
               <option value="set" ${billingFilters.status === 'set' ? 'selected' : ''}>Настроен</option>
               <option value="unset" ${billingFilters.status === 'unset' ? 'selected' : ''}>Не настроен</option>
             </select></label></div><div id="subscriptionRows">${subscriptionRows()}</div></div>
-          <div class="card stack"><div><h2>Настройка абонемента</h2><p class="muted small">Здесь задаются размер и стоимость пакета занятий.</p></div>
+          ${canWriteFinance()?`<div class="card stack"><div><h2>Настройка абонемента</h2><p class="muted small">Здесь задаются размер и стоимость пакета занятий.</p></div>
           <form id="subscriptionForm" class="stack"><label><span>Ученик</span><select name="membershipId" required><option value="">Выберите ученика</option>${options(d.students || [], 'membershipId', 'studentName')}</select></label>
           <div class="form-row"><label><span>Размер пакета</span><input name="packageSize" type="number" min="1" max="1000" value="8" required></label><label><span>Цена урока, ₽</span><input name="lessonPrice" type="number" min="0" step="0.01" placeholder="Неизвестно"></label></div>
           <div class="form-row"><label><span>Начало пакета</span><input name="resetAt" type="datetime-local"></label><label><span>Базовое число занятий</span><input name="baseLessonCount" type="number" min="0" placeholder="Неизвестно"></label></div>
           <div class="row"><button class="primary" type="submit">Сохранить</button>
-          <button class="secondary" type="button" data-cancel-account-form="subscriptionForm">Отменить</button></div></form></div></div>`;
+          <button class="secondary" type="button" data-cancel-account-form="subscriptionForm">Отменить</button></div></form></div>`:'<p class="muted">Только просмотр абонементов.</p>'}</div>`;
       }
       function results() {
         return renderResultJournal(state.data,{student:state.resultStudent,kind:workspaceFilters.resultKind,limit:workspaceFilters.resultLimit},safe,collectionPages);
@@ -2439,7 +2514,7 @@
         for (const node of document.querySelectorAll('#app > aside, #app > .skip-content, #teacherMain > .top'))
           node.inert = planning || choosing || creatingStudent || homeworkOpen || financeOpen;
         {
-          const missing = needs[state.view].filter(key => key!=='practiceResults'&&!Object.hasOwn(state.data, key));
+          const missing = requiredKeys(state.view).filter(key => key!=='practiceResults'&&!Object.hasOwn(state.data, key));
           if (missing.length) {
             const error = missing.map(key => state.loadErrors?.[key]).find(Boolean);
             if (error) {
@@ -2450,7 +2525,7 @@
             return;
           }
         }
-        $('content').innerHTML = ({ home:()=>renderTeacherHome(state.data,studentName), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        $('content').innerHTML = ({ home:()=>renderTeacherHome(state.data,studentName,undefined,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
         if(state.view==='library'&&state.library.section==='interactives')interactiveLibrary.mount(document.querySelector('[data-interactive-library]'));
         const lessonRoot=document.querySelector('[data-lesson-interactive]');
         const lessonItem=lessonRoot&&teacherClasses().find(x=>x.id===state.selectedClass);
@@ -2506,6 +2581,9 @@
         const workspace = session.workspace;
         invalidate();
         state.token = session.accessToken; state.expiresAt = session.expiresAt; state.workspace = workspace;
+        state.restrictedPilot = session.restrictedPilot === true;
+        state.financeRead = false; state.financeWrite = false;
+        syncRestrictedFinanceNavigation();
         browserSession.accept(session);
         state.studentCard=null;state.studentSearch='';state.editStudent='';state.editSnapshot=null;
         state.library=newLibraryState();state.libraryStorageKey='tas:library-folder:'+session.workspaceId+':'+session.teacherId;
@@ -3137,6 +3215,7 @@
         if (event.target.closest('[data-hide-teacher-invitation]')) { teacherInvitation = null; render(); return; }
         const invoiceTarget = event.target.closest('[data-open-invoice], [data-close-invoice], [data-invoices-for], [data-new-invoice]');
         if (invoiceTarget) {
+          if(invoiceTarget.hasAttribute('data-new-invoice')&&!canWriteFinance())return;
           const draft = document.querySelector('#invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"]');
           if (draft?.querySelector('button[type="submit"]').disabled) return;
           if (draft && !confirm('Отменить несохранённый ввод?')) return;
@@ -3944,6 +4023,20 @@
       $('content').addEventListener('submit', async event => {
         event.preventDefault(); const form = event.target;
         if(['classForm','groupForm'].includes(form.id)&&state.classCreationBusy)return;
+        if(form.matches('[data-class-price]')){
+          if(!state.restrictedPilot||!canWriteFinance()) {showNotice('Нет разрешения на изменение стоимости.',true);return;}
+          const row=(state.data.classPrices||[]).find(x=>x.id===form.dataset.classId&&x.kind===form.dataset.kind);
+          if(!row||row.isArchived){showNotice('Класс больше недоступен.',true);return;}
+          form.libraryKeys=['classPrices','classes','groups'];
+          return onForm(form,async()=>{
+            const value=formValue(form,'priceAmount');
+            await api('teacher/finance/class-prices/'+row.kind+'/'+row.id,{method:'PATCH',body:{
+              expectedRevision:Number(form.dataset.revision),priceAmount:value===''?null:Number(value),
+              priceCurrency:value===''?null:formValue(form,'priceCurrency'),priceBasis:value===''?null:formValue(form,'priceBasis')
+            }});
+          });
+        }
+        if(state.restrictedPilot&&!canWriteFinance()&&['invoiceForm','invoicePaymentForm','invoiceCancelForm','subscriptionForm'].includes(form.id)){showNotice('Нет разрешения на изменение финансов.',true);return;}
         if(form.id==='financeHistoryForm'){const from=formValue(form,'from'),to=formValue(form,'to');state.finance.from=from;state.finance.to=to;if(!from||!to||from>to){state.finance.error='Дата окончания должна быть не раньше начала.';}else{resetCollections('finance');state.finance.historyFrom=from;state.finance.historyTo=to;state.finance.error='';}render();$('financeHistoryForm')?.querySelector('button')?.focus();return;}
         if(form.id==='hwComposeForm'){await sendHomeworkDraft();return;}
         if(form.id==='recordingForm') {
