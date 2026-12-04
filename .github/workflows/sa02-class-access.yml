@@ -1,0 +1,25 @@
+name: SA-02 class access boundary
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/IdentityAccess/ClassResourceAccess.cs'
+      - 'platform/src/Platform.Api/Boards/ClassBoardAccess.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ClassResourceAccess.cs'
+      - '.github/workflows/sa02-class-access.yml'
+permissions:
+  contents: read
+jobs:
+  class-access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Targeted PostgreSQL class policy and direct board/interactive dependencies
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~ClassResourceAccessPreservesLegacyTeacherRightsAndDeniesInvalidScopes|FullyQualifiedName~ClassBoardIsStableAcrossLessonsAndSharedWithClassPupilOnly|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
