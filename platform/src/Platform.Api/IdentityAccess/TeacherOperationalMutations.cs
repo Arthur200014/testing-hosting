@@ -215,9 +215,38 @@ internal static class TeacherOperationalMutations
         await LockLessonWorkspace(p,db,ct);
         var link=await db.Lessons.AsNoTracking().Where(l=>l.WorkspaceId==Workspace(p)&&l.Id==id)
             .Select(l=>new{l.IndividualClassId,l.GroupClassId}).SingleOrDefaultAsync(ct);
-        return link is not null&&await Class(p,db,link.IndividualClassId,link.GroupClassId,ct)&&
+        return link is not null&&link.IndividualClassId.HasValue!=link.GroupClassId.HasValue&&
+            await AssignedClassLocked(p,db,link.IndividualClassId.HasValue?"individual":"group",
+                link.IndividualClassId??link.GroupClassId!.Value,ct)&&
             await new TeacherEducationalScope(p,db).Lessons().AnyAsync(l=>l.Id==id,ct);
     }
+    internal static async Task<bool> LessonTopics(ClaimsPrincipal p,PlatformDbContext db,TeacherLessonTopicRequest request,CancellationToken ct)
+    {
+        if(!await ExistingLesson(p,db,request.LessonId,ct))return false;
+        var scope=new TeacherEducationalScope(p,db);
+        var lesson=await scope.Lessons().Where(l=>l.Id==request.LessonId)
+            .Select(l=>new{l.WorkspaceId,l.IndividualClassId,l.GroupClassId}).SingleAsync(ct);
+        var topics=scope.Topics().Where(t=>t.IndividualClassId==lesson.IndividualClassId&&t.GroupClassId==lesson.GroupClassId);
+        if(await db.TeacherLessonTopicLinks.AsNoTracking().AnyAsync(l=>l.WorkspaceId==lesson.WorkspaceId&&
+            l.LessonId==request.LessonId&&!topics.Any(t=>t.Id==l.TopicId),ct))return false;
+        return request.TopicIds is null||await topics.CountAsync(t=>request.TopicIds.Contains(t.Id),ct)==request.TopicIds.Distinct().Count();
+    }
+
+    internal static async Task<bool> Recording(ClaimsPrincipal p,PlatformDbContext db,Guid? id,RecordingWriteRequest request,CancellationToken ct)
+    {
+        if(!await ExistingLesson(p,db,request.LessonId,ct))return false;
+        var workspace=Workspace(p);
+        await TeacherMaterialManagement.LockAsync(db,workspace,ct);
+        // Restricted editors cannot transfer recording access to a different
+        // lesson's roster. Owner may still do so through the legacy route.
+        var recordings=new TeacherEducationalScope(p,db).Recordings().Where(r=>r.LessonId==request.LessonId);
+        if(id is Guid target&&!await recordings.AnyAsync(r=>r.Id==target,ct))return false;
+        var kind=id.HasValue?"edit":"create";
+        var prior=await db.LessonRecordingOperations.AsNoTracking().Where(o=>o.WorkspaceId==workspace&&
+            o.RequestId==request.RequestId&&o.Kind==kind).Select(o=>(Guid?)o.RecordingId).SingleOrDefaultAsync(ct);
+        return prior is null||((id is null||id==prior)&&await recordings.AnyAsync(r=>r.Id==prior,ct));
+    }
+
     internal static async Task<bool> Assignment(ClaimsPrincipal p,PlatformDbContext db,AssignNativeTaskRequest request,CancellationToken ct)
     {
         // Match native service lock order: request first, then class/lesson.
