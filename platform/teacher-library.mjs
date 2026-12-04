@@ -33,6 +33,7 @@ export function filterLibrary(data, filters) {
       Date.parse(b.createdAt || 0)-Date.parse(a.createdAt || 0) || a.key.localeCompare(b.key));
 }
 export function libraryTargets(entry,data,assignment=false) {
+  if(entry.kind==='material'&&entry.canReuse===false)return [];
   const classes=libraryClasses(data).filter(c=>!c.isArchived);
   const compatible = item => entry.kind==='material' || programsFor(item,data).includes(entry.programId);
   const result=[];
@@ -88,6 +89,7 @@ export function materialManagementAction(entry,operation,data,values={}) {
     if(!link) throw new Error('Привязка изменилась. Обновите библиотеку.');
     return {path:root+'/unlink',body:{linkKind:link.kind,linkId:link.id},keys:[{class:'classMaterialLinks',topic:'topicMaterialLinks',lesson:'lessonMaterialLinks'}[link.kind]]};
   }
+  if(entry.canManage===false)throw new Error('Этот материал доступен только для чтения.');
   const expectedRevision=Number(values.revision);
   if(!Number.isInteger(expectedRevision) || expectedRevision<1) throw new Error('Обновите материал перед изменением.');
   if(operation==='move') {
@@ -108,9 +110,9 @@ export function libraryUsedBytes(data) {
   return (data.materials || []).filter(x=>x.fileId && !x.deletedAt).reduce((sum,x)=>sum+Math.max(0,Number(x.sizeBytes)||0),0);
 }
 export function renderMaterialManagement(entry,data,safe,open=false) {
-  const links=materialBindings(entry,data);
+  const links=materialBindings(entry,data),manage=entry.canManage!==false;
   return `<details data-material-menu ${open?'open':''}><summary>Действия с материалом</summary><div class="stack" style="margin-top:16px">
-    <form id="libraryRenameForm" class="stack" data-library-item="${safe(entry.key)}" data-revision="${Number(entry.revision || 1)}">
+    ${manage?`<form id="libraryRenameForm" class="stack" data-library-item="${safe(entry.key)}" data-revision="${Number(entry.revision || 1)}">
       <label>Название в библиотеке<input name="title" maxlength="250" required value="${safe(entry.title)}"></label>
       <p class="muted small">Меняется название в библиотеке, классах и кабинете ученика. Имя и содержимое файла сохраняются.</p>
       <div class="row"><button type="submit" class="primary">Сохранить название</button><button type="button" class="secondary" data-library-management-cancel>Отмена</button></div>
@@ -119,12 +121,12 @@ export function renderMaterialManagement(entry,data,safe,open=false) {
       <label>Папка<select name="folderId"><option value="">Без папки</option>${(data.libraryFolders || []).map(f=>`<option value="${safe(f.id)}" ${entry.folderId===f.id?'selected':''}>${safe(f.title)}</option>`).join('')}</select></label>
       <div class="row"><button type="submit" class="secondary">Переместить</button><button type="button" class="secondary" data-library-management-cancel>Отмена</button></div>
       <p class="muted small">Перемещение сохраняет привязки и доступ учеников.</p>
-    </form>
+    </form>`:'<p class="muted small">Материал другого преподавателя: изменять и удалять его нельзя.</p>'}
     <h3>Где используется · ${links.length}</h3>
     ${links.map(link=>`<div class="item" data-material-binding="${safe(link.key)}"><span>${safe(link.label)}</span><button type="button" class="secondary small-button" data-library-unlink="${safe(link.key)}" data-material-id="${safe(entry.id)}">Отвязать</button></div>`).join('') || '<p class="muted small">Привязок нет.</p>'}
     <p class="muted small">После отвязки доступ через выбранный класс, тему или занятие прекращается. Общий материал остаётся в библиотеке.</p>
-    <form id="libraryDeleteForm" data-library-item="${safe(entry.key)}" data-revision="${Number(entry.revision || 1)}"><button type="submit" class="secondary" ${links.length?'disabled':''}>${entry.fileId?'Удалить неиспользуемый файл':'Удалить ссылку из библиотеки'}</button></form>
-    ${links.length?'<p class="muted small">Удаление доступно после снятия всех привязок.</p>':''}
+    ${manage?`<form id="libraryDeleteForm" data-library-item="${safe(entry.key)}" data-revision="${Number(entry.revision || 1)}"><button type="submit" class="secondary" ${links.length?'disabled':''}>${entry.fileId?'Удалить неиспользуемый файл':'Удалить ссылку из библиотеки'}</button></form>
+    ${links.length?'<p class="muted small">Удаление доступно после снятия всех привязок.</p>':''}`:''}
   </div></details>`;
 }
 export function libraryFolderAction(folder,values={}) {
@@ -172,7 +174,7 @@ export function renderLibrary(data,state,safe,upload=null,pages={},interactiveEn
         <span class="pill">${entry.kind==='task'?'Шаблон задания':entry.fileId?'Файл':'Ссылка'} · Привязок: ${count}</span>
         ${entry.kind==='task'?`<p style="white-space:pre-wrap" data-library-prompt>${safe(entry.prompt)}</p>`:`<p>${safe(entry.fileName || entry.url)}${entry.fileId?' · '+safe(fileSize(entry.sizeBytes)):''}</p>${materialAction(entry,safe)}`}
         ${entry.kind==='material'?renderMaterialManagement(entry,data,safe,state.manageOpen):''}
-        <form id="libraryAttachForm" class="stack" data-library-item="${safe(entry.key)}"><h3>Использовать готовое</h3><label>Куда прикрепить<select name="target" required>${options(targets)}</select></label><p class="muted small">Добавляется привязка. Сам ${entry.kind==='task'?'шаблон':'материал'} остаётся в библиотеке.</p><div class="row"><button type="submit" class="primary" ${targets.length?'':'disabled'}>Прикрепить</button><button type="button" class="secondary" data-library-cancel>Отмена</button></div>${targets.length?'':'<p class="muted small">Нет подходящих мест для новой привязки.</p>'}</form>
+        ${entry.kind==='material'&&entry.canReuse===false?'<p class="muted small" data-material-readonly>Доступ только через назначенный класс. Повторное использование недоступно.</p>':`<form id="libraryAttachForm" class="stack" data-library-item="${safe(entry.key)}"><h3>Использовать готовое</h3><label>Куда прикрепить<select name="target" required>${options(targets)}</select></label><p class="muted small">Добавляется привязка. Сам ${entry.kind==='task'?'шаблон':'материал'} остаётся в библиотеке.</p><div class="row"><button type="submit" class="primary" ${targets.length?'':'disabled'}>Прикрепить</button><button type="button" class="secondary" data-library-cancel>Отмена</button></div>${targets.length?'':'<p class="muted small">Нет подходящих мест для новой привязки.</p>'}</form>`}
         ${entry.kind==='task'?`<form id="libraryAssignJumpForm" class="stack" data-library-item="${safe(entry.key)}"><h3>Назначить ученикам</h3><label>Класс или занятие<select name="target" required>${options(destinations)}</select></label><button type="submit" class="secondary" ${destinations.length?'':'disabled'}>Перейти к назначению</button><p class="muted small">Получателей и срок выберите на следующем экране.</p></form>`:''}
       `:'<h2>Предпросмотр</h2><p class="muted">Выберите материал в списке, чтобы посмотреть его и прикрепить к классу.</p>'}</section>
     </div>    <section class="stack library-tools" aria-label="Файлы и папки">

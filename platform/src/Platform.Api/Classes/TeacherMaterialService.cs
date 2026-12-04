@@ -32,7 +32,7 @@ public sealed class TeacherClassMaterialLink
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-public sealed record TeacherMaterialView(Guid Id, string Title, string Url, DateTimeOffset CreatedAt, Guid? FileId = null, string? FileName = null, long? SizeBytes = null, string? ContentType = null, int Revision = 1, Guid? FolderId = null);
+public sealed record TeacherMaterialView(Guid Id, string Title, string Url, DateTimeOffset CreatedAt, Guid? FileId = null, string? FileName = null, long? SizeBytes = null, string? ContentType = null, int Revision = 1, Guid? FolderId = null, bool CanManage = true, bool CanReuse = true);
 public sealed record TeacherClassMaterialView(
     Guid Id, Guid MaterialId, Guid? IndividualClassId, Guid? GroupClassId,
     string Title, string Url, DateTimeOffset CreatedAt, Guid? FileId = null, string? FileName = null, long? SizeBytes = null, string? ContentType = null);
