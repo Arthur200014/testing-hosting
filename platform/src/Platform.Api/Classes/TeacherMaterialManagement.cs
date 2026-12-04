@@ -58,7 +58,7 @@ public sealed class TeacherMaterialManagement(PlatformDbContext db, TimeProvider
     {
         if(request.RequestId==Guid.Empty || request.LinkId==Guid.Empty || request.LinkKind is not ("class" or "topic" or "lesson")) return (400,"Выберите существующую привязку.");
         var kind="unlink-"+request.LinkKind;var hash=Hash(id,request.LinkId.ToString("N"));
-        await using var tx=await db.Database.BeginTransactionAsync(ct);await LockAsync(db,workspace,ct);
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;await LockAsync(db,workspace,ct);
         if(await Replay(workspace,request.RequestId,kind,hash,ct) is {} replay) return replay;
         var material=await db.TeacherMaterials.AsNoTracking().SingleOrDefaultAsync(x=>x.WorkspaceId==workspace && x.Id==id && x.DeletedAt==null,ct);
         if(material is null) return (404,null);
@@ -75,7 +75,7 @@ public sealed class TeacherMaterialManagement(PlatformDbContext db, TimeProvider
         }
         Receipt(workspace,attachRequest,id,"attach-"+request.LinkKind,request.LinkId.ToString("N"),material.Revision);
         Receipt(workspace,request.RequestId,id,kind,hash,material.Revision);
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return (200,new{MaterialId=id,material.Revision});
+        await db.SaveChangesAsync(ct);if(tx is not null)await tx.CommitAsync(ct);return (200,new{MaterialId=id,material.Revision});
     }
     public async Task<(int Status,object? Value)> MoveAsync(Guid workspace,Guid id,MoveMaterialRequest request,CancellationToken ct)
     {
