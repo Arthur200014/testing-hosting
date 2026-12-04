@@ -1,7 +1,6 @@
 name: SA-02 restricted browser smoke
 on:
-  push:
-    branches: ['test/sa02-restricted-browser-runner']
+  pull_request:
     paths:
       - 'platform/sa02-restricted-browser.mjs'
       - 'platform/scripts/calendar-real-browser.sh'
@@ -11,14 +10,12 @@ on:
       - 'platform/src/Platform.Api/Program.cs'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs'
       - '.github/workflows/sa02-restricted-browser.yml'
-  pull_request:
-    paths:
-      - 'platform/sa02-restricted-browser.mjs'
-      - 'platform/scripts/calendar-real-browser.sh'
-      - '.github/workflows/sa02-restricted-browser.yml'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: sa02-restricted-browser-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 jobs:
   restricted-browser:
     runs-on: ubuntu-24.04
