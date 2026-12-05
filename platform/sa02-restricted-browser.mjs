@@ -185,11 +185,15 @@ try{
   assert.equal(await page.locator('[data-student-card-tab="feedback"],[data-edit-student],[data-archive]').count(),0);
   await page.locator('[data-student-card-tab="tasks"]').click();
   await page.locator('[data-student-homework] [data-student-work]').first().waitFor();
-  assert.equal(await page.locator('[data-student-work]').count(),2);
+  assert.deepEqual(await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork)),receipt.nativeAssignmentIds);
   await page.locator('[data-pupil-work-class]').selectOption('individual~'+assigned.id);
   await page.locator('[data-student-homework] [data-student-work]').first().waitFor();
-  assert.equal(await page.locator('[data-student-work]').count(),2);
-  await page.locator('[data-student-work-open]').first().click();
+  assert.deepEqual(await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork)),receipt.nativeAssignmentIds);
+  await page.locator('[data-student-card-tab="results"]').click();
+  await page.locator('[data-student-work="'+assignmentId+'"]').waitFor();
+  assert.deepEqual(await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork)),[assignmentId]);
+  assert.ok((await page.locator('[data-student-work="'+assignmentId+'"]').innerText()).includes('80%'));
+  await page.locator('[data-student-work-open="'+assignmentId+'"]').click();
   await page.locator('[data-student-work-detail]').waitFor();
   assert.ok((await page.locator('[data-student-work-detail]').innerText()).includes('SA02 browser native task'));
   await page.locator('[data-pupil-work-source]').selectOption('imported');
