@@ -65,6 +65,17 @@ public sealed class HistoryImportService(Func<PlatformDbContext> dbFactory)
             .Where(x => x.ImportExternalId is not null)
             .ToDictionary(x => x.ImportExternalId!, StringComparer.Ordinal);
 
+        if (apply)
+        {
+            // Prevent a concurrent class-link update from turning an
+            // unscoped legacy lesson into a protected roster mid-import.
+            var legacyIds = lessonRows.Select(x => x.LegacyId).Distinct().ToArray();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT 1 FROM platform."Lessons" WHERE "WorkspaceId"={workspace!.Id}
+                  AND "LegacyLessonId"=ANY({legacyIds})
+                ORDER BY "Id" FOR SHARE
+                """, cancellationToken);
+        }
         var storedLessons = await db.Lessons.AsNoTracking()
             .Where(x => x.WorkspaceId == workspace!.Id).ToListAsync(cancellationToken);
         var lessonByLegacy = storedLessons.ToDictionary(x => x.LegacyLessonId, StringComparer.Ordinal);

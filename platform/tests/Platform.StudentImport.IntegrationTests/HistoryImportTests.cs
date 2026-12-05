@@ -100,6 +100,39 @@ public sealed class HistoryImportTests
             book.Save();
         }
 
+        // A pre-existing class-scoped lesson cannot be expanded by a workbook.
+        Guid scopedLessonId, classId;
+        await using (var db = Connect())
+        {
+            var member = await db.WorkspaceStudentMemberships.SingleAsync(x => x.ImportExternalId == "SYN-1");
+            var cls = new TestingHosting.Platform.Classes.TeacherClass
+            {
+                Id = Guid.NewGuid(), RequestId = Guid.NewGuid(), WorkspaceId = member.WorkspaceId,
+                StudentId = member.StudentId, StudentMembershipId = member.Id, Title = "Synthetic scoped class"
+            };
+            var lesson = new TestingHosting.Platform.Lessons.Lesson
+            {
+                Id = Guid.NewGuid(), WorkspaceId = member.WorkspaceId, LegacyLessonId = "lesson-paired-1",
+                IndividualClassId = cls.Id, LessonAt = new DateTimeOffset(2026, 11, 11, 15, 0, 0, TimeSpan.Zero),
+                CreatedAt = new DateTimeOffset(2026, 11, 11, 17, 0, 0, TimeSpan.Zero)
+            };
+            classId = cls.Id; scopedLessonId = lesson.Id;
+            db.TeacherClasses.Add(cls); await db.SaveChangesAsync();
+            db.Lessons.Add(lesson); await db.SaveChangesAsync();
+        }
+        var scoped = await importer.ImportAsync(source.WorkbookPath, source.MapPath, "synthetic-school", true);
+        Assert.False(scoped.CanApply);
+        Assert.Contains(scoped.Conflicts, x => x.Reason == "native_lesson_conflict");
+        await using (var db = Connect())
+        {
+            Assert.Equal(scopedLessonId, (await db.Lessons.SingleAsync()).Id);
+            Assert.Empty(await db.LessonParticipants.ToListAsync());
+            Assert.Empty(await db.SubscriptionSnapshots.ToListAsync());
+            // Remove only the synthetic conflict fixture before the ordinary import.
+            await db.Lessons.Where(x => x.Id == scopedLessonId).ExecuteDeleteAsync();
+            await db.TeacherClasses.Where(x => x.Id == classId).ExecuteDeleteAsync();
+        }
+
         var first = await importer.ImportAsync(source.WorkbookPath, source.MapPath, "synthetic-school", true);
         Assert.True(first.CanApply);
         Assert.Equal(1, first.LessonsCreated);
