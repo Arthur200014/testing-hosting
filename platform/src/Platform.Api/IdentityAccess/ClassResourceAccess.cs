@@ -59,6 +59,38 @@ public static class ClassResourceAccess
                     e.MembershipId == member && e.IsApproved)));
     }
 
+    private sealed record AssignmentKey(Guid? IndividualClassId, Guid? GroupClassId);
+
+    // Shadow-only proposed policy. Not wired to live class or board endpoints.
+    // Owner/student scopes stay identical; teacher gains only explicit grants.
+    internal static (IQueryable<TeacherClass> Individual, IQueryable<TeacherGroupClass> Groups) AssignedVisible(
+        ClaimsPrincipal principal, string role, PlatformDbContext db)
+    {
+        var (individual, groups) = Visible(principal,role,db);
+        if (role == "teacher" && principal.FindFirstValue("workspace_role") == "teacher")
+        {
+            if (!Guid.TryParse(principal.FindFirstValue("workspace_id"),out var workspace) ||
+                !Guid.TryParse(principal.FindFirstValue("membership_id"),out var member))
+                return (individual.Where(_=>false),groups.Where(_=>false));
+            var grants = db.Database.SqlQuery<AssignmentKey>($"""
+                SELECT individual_class_id AS "IndividualClassId", group_class_id AS "GroupClassId"
+                FROM platform."TeacherClassAssignments"
+                WHERE workspace_id={workspace} AND teacher_membership_id={member} AND revoked_at IS NULL
+                """);
+            individual=individual.Where(x=>grants.Any(g=>g.IndividualClassId==x.Id));
+            groups=groups.Where(x=>grants.Any(g=>g.GroupClassId==x.Id));
+        }
+        return (individual,groups);
+    }
+
+    public static Task<Row[]> ListAssignedAsync(ClaimsPrincipal principal, string role, PlatformDbContext db, CancellationToken ct)
+    {
+        var (individual,groups)=AssignedVisible(principal,role,db);
+        return individual.Select(x=>new {x.Id,Kind="individual",x.Title})
+            .Concat(groups.Select(x=>new {x.Id,Kind="group",x.Title}))
+            .Select(x=>new Row(x.Id,x.Kind,x.Title)).ToArrayAsync(ct);
+    }
+
     public static Task<Row[]> ListAsync(ClaimsPrincipal principal, string role, PlatformDbContext db, CancellationToken ct)
     {
         var (individual, groups) = Visible(principal, role, db);
@@ -66,6 +98,15 @@ public static class ClassResourceAccess
             .Concat(groups.Select(x => new { x.Id, Kind = "group", x.Title }))
             .Select(x => new Row(x.Id, x.Kind, x.Title))
             .ToArrayAsync(ct);
+    }
+
+    internal static Task<bool> CanAccessAssignedAsync(ClaimsPrincipal principal,string role,string kind,Guid id,
+        PlatformDbContext db,CancellationToken ct)
+    {
+        if(id==Guid.Empty || kind is not ("individual" or "group")) return Task.FromResult(false);
+        var classes=AssignedVisible(principal,role,db);
+        return kind=="individual" ? classes.Individual.AnyAsync(x=>x.Id==id,ct)
+            : classes.Groups.AnyAsync(x=>x.Id==id,ct);
     }
 
     public static Task<bool> CanAccessAsync(ClaimsPrincipal principal, string role, string kind, Guid id,

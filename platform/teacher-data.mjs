@@ -1,5 +1,5 @@
 export const teacherPaths = {
-  profile: 'profile', profileSettings: 'profile/settings', workspaceAccess: 'workspace-access', invoices: 'tuition-invoices',
+  profile: 'profile', profileSettings: 'profile/settings', workspaceAccess: 'workspace-access', invoices: 'tuition-invoices', classPrices: 'finance/class-prices',
   classes: 'classes', groups: 'groups', scheduleRules: 'schedule-rules', programs: 'programs', students: 'students', lessons: 'lessons',
   catalog: 'homework/catalog', assignments: 'homework/assignments',
   submissions: 'homework/submissions', subscriptions: 'subscriptions',
@@ -120,6 +120,10 @@ export function loadTeacherKey(state, key, request, onUpdate, force = false, now
     onUpdate(key);
   }).catch(error => {
     if (generation === state.generation && keyVersion === (state.keyVersions?.[key] || 0)) {
+      if (state.restrictedPilot && [403,404].includes(error.status)) {
+        delete state.data[key];
+        delete state.loadedAt[key];
+      }
       state.loadErrors[key] = error;
       onUpdate(key);
     }

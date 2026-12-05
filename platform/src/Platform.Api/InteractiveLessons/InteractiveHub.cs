@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.IdentityModel.Tokens;
 using TestingHosting.Platform.Boards;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 
@@ -147,7 +148,12 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
             (request.Target=="planimetry:game" ? b.Role!="student"||session.Mode!="personal"||stream!="student/"+b.Member.ToString("N") :
                 b.Role!="teacher"||session.Mode=="personal"||stream!="shared")))
             throw new HubException("INVALID_EVENT");
-        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted,attemptSlot,formulaState);
+        var pilot=db.IsRestrictedPilotWorkspace(b.Workspace);
+        var writeScope=pilot&&b.Role=="teacher"
+            ? RestrictedTeacherClassWrite.FromClaims(b.Principal,b.Workspace,session.ClassId,session.ClassKind) : null;
+        var studentScope=pilot&&b.Role=="student"
+            ? new RestrictedStudentClassWrite.Scope(RealtimeWriteIdentity.FromClaims(b.Principal,b.Workspace),session.ClassId,session.ClassKind,b.SessionId) : null;
+        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted,attemptSlot,formulaState,writeScope,studentScope);
         await Check(b);
         return ack;
     }

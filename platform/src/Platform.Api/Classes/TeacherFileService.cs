@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using TestingHosting.Platform.IdentityAccess;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -32,8 +34,14 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock)
 {
     public const int MaxFileBytes = 5 * 1024 * 1024;
     public const long MaxWorkspaceBytes = 100 * 1024 * 1024;
-    public async Task<(int Status, object? Value)> UploadAsync(Guid workspace, Guid requestId, string? fileName,
-        string? title, Stream stream, long? contentLength, CancellationToken ct)
+    public Task<(int Status, object? Value)> UploadAsync(Guid workspace, Guid requestId, string? fileName,
+        string? title, Stream stream, long? contentLength, CancellationToken ct) =>
+        UploadCoreAsync(workspace,requestId,fileName,title,stream,contentLength,null,null,ct);
+    internal Task<(int Status, object? Value)> UploadOwnedAsync(ClaimsPrincipal p,Guid requestId,string? fileName,
+        string? title,Stream stream,long? contentLength,IAuthorizationService authorization,CancellationToken ct) =>
+        UploadCoreAsync(TeacherOperationalMutations.Workspace(p),requestId,fileName,title,stream,contentLength,p,authorization,ct);
+    private async Task<(int Status, object? Value)> UploadCoreAsync(Guid workspace, Guid requestId, string? fileName,
+        string? title, Stream stream, long? contentLength,ClaimsPrincipal? principal,IAuthorizationService? authorization,CancellationToken ct)
     {
         var name = fileName?.Trim() ?? "";
         var caption = string.IsNullOrWhiteSpace(title) ? name : title.Trim();
@@ -53,13 +61,21 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock)
         var type = ContentType(name, bytes);
         if (type is null) return (400, "Поддерживаются PDF, PNG, JPEG и UTF-8 TXT с соответствующим содержимым.");
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        // Read/validate the bounded request before acquiring the global team fence.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if(principal is not null)
+        {
+            await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+            if(!await HttpWriteAuthorization.TeacherAsync(principal,db,authorization!,ct,clock))return (403,null);
+        }
         var key = "file-workspace:" + workspace.ToString("N");
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
         var prior = await db.TeacherFileAssets.AsNoTracking().SingleOrDefaultAsync(x => x.WorkspaceId == workspace && x.RequestId == requestId, ct);
         if (prior is not null)
         {
             var material = await db.TeacherMaterials.AsNoTracking().SingleAsync(x => x.WorkspaceId == workspace && x.FileAssetId == prior.Id, ct);
+            if(principal is not null&&!await TeacherLibraryOwnership.Materials(principal,db)
+                .AnyAsync(o=>o.ResourceId==material.Id,ct))return (404,null);
             if(prior.DeletedAt is not null) return (410,"Файл был удалён. Выберите файл для новой загрузки.");
             return prior.FileName == name && prior.Sha256 == hash && (prior.UploadTitle ?? material.Title) == caption
                 ? (200, View(material, prior)) : (409, "Этот запрос уже использован для другого файла.");
@@ -73,7 +89,9 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock)
         db.TeacherFileAssets.Add(asset);
         db.TeacherFileContents.Add(new() {FileId=asset.Id,WorkspaceId=workspace,Bytes=bytes});
         db.TeacherMaterials.Add(item);
-        await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
+        await db.SaveChangesAsync(ct);
+        if(principal is not null)await TeacherLibraryOwnership.AddMaterial(principal,db,item.Id,item.CreatedAt,ct);
+        await tx.CommitAsync(ct);
         return (201, View(item, asset));
     }
     private static TeacherMaterialView View(TeacherMaterial m, TeacherFileAsset f) =>

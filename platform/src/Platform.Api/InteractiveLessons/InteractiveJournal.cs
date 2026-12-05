@@ -3,12 +3,13 @@ using Microsoft.AspNetCore.SignalR;
 using Npgsql;
 using NpgsqlTypes;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.IdentityAccess;
 using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 
 namespace TestingHosting.Platform.InteractiveLessons;
 
 // All durable state lives in additive PostgreSQL tables, never in the hub process.
-internal sealed class InteractiveJournal(IConfiguration config)
+internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? clock = null)
 {
     private async Task<NpgsqlConnection> Open(CancellationToken ct)
     {
@@ -62,7 +63,8 @@ internal sealed class InteractiveJournal(IConfiguration config)
         return members.ToArray();
     }
 
-    internal async Task<Session> Create(Guid workspace, CreateRequest request, Guid[] members, CancellationToken ct)
+    internal async Task<Session> Create(Guid workspace, CreateRequest request, Guid[] members, CancellationToken ct,
+        RestrictedTeacherClassWrite.Scope? writeScope = null)
     {
         await using var c=await Open(ct);
         await using var tx=await c.BeginTransactionAsync(ct);
@@ -81,6 +83,11 @@ internal sealed class InteractiveJournal(IConfiguration config)
             q.Parameters.AddWithValue("individual", NpgsqlDbType.Uuid, request.ClassKind == "individual" ? (object)request.ClassId : DBNull.Value);
             q.Parameters.AddWithValue("group", NpgsqlDbType.Uuid, request.ClassKind == "group" ? (object)request.ClassId : DBNull.Value);
             inserted=await q.ExecuteNonQueryAsync(ct);
+        }
+        if(writeScope is not null)
+        {
+            await RestrictedTeacherClassWrite.RequireAsync(c,tx,writeScope,clock??TimeProvider.System,ct);
+            await RestrictedTeacherClassWrite.RequireParticipantsAsync(c,tx,writeScope,members,ct);
         }
         var expected=new Session(request.RequestId,request.MaterialId,request.MaterialVersion,request.Mode,request.ClassKind,request.ClassId);
         if(inserted==1)
@@ -243,7 +250,8 @@ internal sealed class InteractiveJournal(IConfiguration config)
         return q;
     }
 
-    internal async Task<Ack> Append(Guid workspace, Guid session, string stream, Guid actor, Submission request, CancellationToken ct, int attemptSlot=0, bool formulaState=false)
+    internal async Task<Ack> Append(Guid workspace, Guid session, string stream, Guid actor, Submission request, CancellationToken ct, int attemptSlot=0, bool formulaState=false,
+        RestrictedTeacherClassWrite.Scope? writeScope = null, RestrictedStudentClassWrite.Scope? studentScope = null)
     {
         var size = Validate(request);
         await using var c = await Open(ct);
@@ -262,6 +270,10 @@ internal sealed class InteractiveJournal(IConfiguration config)
             if (!await reader.ReadAsync(ct)) throw new HubException("ACCESS_DENIED");
             head=reader.GetInt32(0);bytes=reader.GetInt32(1);archivedThrough=reader.GetInt32(2);
         }
+        if(writeScope is not null)
+            await RestrictedTeacherClassWrite.RequireAsync(c,tx,writeScope,clock??TimeProvider.System,ct);
+        if(studentScope is not null)
+            await RestrictedStudentClassWrite.RequireAsync(c,tx,studentScope,clock??TimeProvider.System,ct);
         int? prior = null;
         await using (var q = Scoped(c,tx,workspace,session,stream,"""
             SELECT revision,kind=@kind AND target=@target AND value=@value AND base_revision=@base

@@ -1,0 +1,113 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using TestingHosting.Platform.Persistence;
+
+namespace TestingHosting.Platform.IdentityAccess;
+
+// Shadow preparation: no restricted-mode switch or changes to existing teacher
+// permissions. Only owner-authorized assignment management in isolated environments.
+internal static class TeacherFinanceGrants
+{
+    public sealed record Grant(Guid Id, Guid TeacherMembershipId, string Permission, Guid CreatedBy, DateTimeOffset CreatedAt, Guid? RevokedBy,
+        DateTimeOffset? RevokedAt, string? RevokedReason);
+    public sealed record CreateRequest(Guid RequestId, Guid TeacherMembershipId, string? Permission);
+
+    public static void Map(RouteGroupBuilder access)
+    {
+        access.MapGet("/finance-grants", ListAsync);
+        access.MapPost("/finance-grants", CreateAsync);
+        access.MapPost("/finance-grants/{id:guid}/revoke", RevokeAsync);
+    }
+
+    private static Guid Workspace(ClaimsPrincipal p) => Guid.Parse(p.FindFirstValue("workspace_id")!);
+    private static Guid Actor(ClaimsPrincipal p) => Guid.Parse(p.FindFirstValue("membership_id")!);
+
+    private static IQueryable<Grant> Rows(PlatformDbContext db, Guid workspace) =>
+        db.Database.SqlQuery<Grant>($"""
+            SELECT id AS "Id", teacher_membership_id AS "TeacherMembershipId",
+              permission AS "Permission",
+              created_by AS "CreatedBy", created_at AS "CreatedAt",
+              revoked_by AS "RevokedBy", revoked_at AS "RevokedAt", revoked_reason AS "RevokedReason"
+            FROM platform."TeacherFinanceGrants" WHERE workspace_id={workspace}
+            """);
+
+    private static async Task<IResult> ListAsync(ClaimsPrincipal user, PlatformDbContext db,
+        CancellationToken ct) =>
+        Results.Ok(await Rows(db, Workspace(user)).Where(x=>x.RevokedAt==null)
+            .OrderBy(x=>x.CreatedAt).ThenBy(x=>x.Id).ToArrayAsync(ct));
+
+    private static async Task<IResult> CreateAsync(CreateRequest input, ClaimsPrincipal user,
+        PlatformDbContext db, TimeProvider clock, IAuthorizationService authorization, CancellationToken ct)
+    {
+        if (input.RequestId == Guid.Empty || input.TeacherMembershipId == Guid.Empty ||
+            input.Permission is not ("finance.read" or "finance.write"))
+            return Results.BadRequest();
+        var workspace = Workspace(user);
+        var actor = Actor(user);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+        // Same lock as team invitation/revocation. Recheck after acquiring it.
+        if (!await HttpWriteAuthorization.OwnerAsync(user,db,authorization,clock,ct))
+            return Results.Forbid();
+        var prior = await Rows(db,workspace).SingleOrDefaultAsync(x=>x.Id==input.RequestId,ct);
+        if (prior is not null)
+        {
+            // A retry never reactivates a revoked grant or changes its target.
+            if (prior.TeacherMembershipId != input.TeacherMembershipId || prior.Permission != input.Permission || prior.CreatedBy != actor) return Results.Conflict();
+            return prior.RevokedAt is null ? Results.Ok(prior) : Results.StatusCode(410);
+        }
+        if (!await db.WorkspaceMemberships.AnyAsync(x=>x.WorkspaceId==workspace &&
+            x.Id==input.TeacherMembershipId && x.Role=="teacher" && x.IsActive && x.TeacherUser.IsActive,ct))
+            return Results.NotFound();
+        if (await Rows(db,workspace).AnyAsync(x=>x.TeacherMembershipId==input.TeacherMembershipId &&
+            x.Permission==input.Permission && x.RevokedAt==null,ct))
+            return Results.Conflict();
+        var now = clock.GetUtcNow();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO platform."TeacherFinanceGrants"
+              (workspace_id,id,teacher_membership_id,permission,created_by,created_at)
+            VALUES ({workspace},{input.RequestId},{input.TeacherMembershipId},{input.Permission},{actor},{now})
+            """,ct);
+        var created = await Rows(db,workspace).SingleAsync(x=>x.Id==input.RequestId,ct);
+        await tx.CommitAsync(ct);
+        return Results.Json(created,statusCode:201);
+    }
+
+    private static async Task<IResult> RevokeAsync(Guid id, ClaimsPrincipal user,
+        PlatformDbContext db, TimeProvider clock, IAuthorizationService authorization, CancellationToken ct)
+    {
+        var workspace=Workspace(user);
+        var actor=Actor(user);
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+        if (!await HttpWriteAuthorization.OwnerAsync(user,db,authorization,clock,ct))
+            return Results.Forbid();
+        var updated=await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE platform."TeacherFinanceGrants"
+            SET revoked_at=greatest({clock.GetUtcNow()},created_at),revoked_by={actor},revoked_reason='owner'
+            WHERE workspace_id={workspace} AND id={id} AND revoked_at IS NULL
+            """,ct);
+        if(updated==0 && !await Rows(db,workspace).AnyAsync(x=>x.Id==id,ct)) return Results.NotFound();
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    // Called in the same transaction/lock as membership revocation. A later
+    // invitation never restores these grants.
+    internal static async Task<int> RevokeForMemberAsync(PlatformDbContext db,Guid workspace,Guid member,
+        Guid actor,DateTimeOffset now,CancellationToken ct)
+    {
+        // Expand-compatible binary: before the additive migration exists there
+        // cannot be any assignment rows to revoke. Do not break legacy team
+        // revocation during a deployment with a pending migration.
+        var exists=await db.Database.SqlQueryRaw<bool>(
+            "SELECT to_regclass('platform.\"TeacherFinanceGrants\"') IS NOT NULL AS \"Value\"").SingleAsync(ct);
+        if (!exists) return 0;
+        return await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE platform."TeacherFinanceGrants"
+            SET revoked_at=greatest({now},created_at),revoked_by={actor},revoked_reason='membership'
+            WHERE workspace_id={workspace} AND teacher_membership_id={member} AND revoked_at IS NULL
+            """,ct);
+    }
+}

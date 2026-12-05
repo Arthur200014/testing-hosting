@@ -10,8 +10,20 @@ using TestingHosting.Platform.TestAttempts;
 
 namespace TestingHosting.Platform.Persistence;
 
-public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> options) : DbContext(options)
+public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> options,
+    IConfiguration? configuration=null, IWebHostEnvironment? environment=null) : DbContext(options)
 {
+    // Test harness only, never a production access-mode switch. Existing
+    // constructor calls/importers remain compatible and default to legacy.
+    internal bool IsRestrictedPilot(System.Security.Claims.ClaimsPrincipal principal) =>
+        principal.FindFirst("role")?.Value=="teacher" && principal.FindFirst("workspace_role")?.Value=="teacher" &&
+        Guid.TryParse(principal.FindFirst("workspace_id")?.Value,out var workspace) && IsRestrictedPilotWorkspace(workspace);
+
+    internal bool IsRestrictedPilotWorkspace(Guid workspace) =>
+        environment?.IsEnvironment("IntegrationTests")==true &&
+        Guid.TryParse(configuration?["TeacherAssignments:RestrictedTestWorkspaceId"],out var target) &&
+        target!=Guid.Empty && workspace==target;
+
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<TeacherUser> TeacherUsers => Set<TeacherUser>();
     public DbSet<TeacherSession> TeacherSessions => Set<TeacherSession>();

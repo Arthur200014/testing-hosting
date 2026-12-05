@@ -3,7 +3,7 @@ export function classMaterialEntries(data, item) {
   const links = (data.classMaterialLinks || []).filter(x => item.kind === 'group'
     ? x.groupClassId === item.id : x.individualClassId === item.id);
   const used = new Set(links.map(x => x.materialId));
-  const available = (data.materials || []).filter(x => !used.has(x.id));
+  const available = (data.materials || []).filter(x => x.canReuse!==false && !used.has(x.id));
   return { links, available };
 }
 

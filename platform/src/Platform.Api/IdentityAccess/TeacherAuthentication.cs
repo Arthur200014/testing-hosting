@@ -14,7 +14,7 @@ public sealed record TeacherLoginRequest(string? Workspace, string? Email, strin
 
 public sealed record TeacherLoginResponse(
     string AccessToken, string TokenType, DateTimeOffset ExpiresAt,
-    Guid TeacherId, Guid WorkspaceId, string WorkspaceRole, string Workspace);
+    Guid TeacherId, Guid WorkspaceId, string WorkspaceRole, string Workspace, bool RestrictedPilot = false);
 
 public sealed record TeacherWorkspaceChoice(string Slug, string Role);
 public sealed record TeacherLoginResult(
@@ -96,6 +96,8 @@ public sealed class TeacherSessionService(
         var membershipId = Guid.Parse(principal.FindFirstValue("membership_id")!);
         var sessionId = Guid.Parse(principal.FindFirstValue(JwtRegisteredClaimNames.Jti)!);
         var role = principal.FindFirstValue("workspace_role")!;
+        var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
+        if (role is not ("owner" or "teacher")) return false;
         var user = await db.TeacherUsers.AsNoTracking().SingleOrDefaultAsync(t => t.Id == teacherId, ct);
         if (user?.PasswordHash is not { Length: > 0 } hash ||
             passwordHasher.VerifyHashedPassword(user, hash, currentPassword) == PasswordVerificationResult.Failed)
@@ -108,8 +110,9 @@ public sealed class TeacherSessionService(
         var activeMembership = await db.Database.SqlQuery<Guid>($"""
             SELECT m."Id" AS "Value" FROM platform."WorkspaceMemberships" m
             JOIN platform."Workspaces" w ON w."Id"=m."WorkspaceId"
-            WHERE m."Id"={membershipId} AND m."IsActive" AND m."Role"={role} AND w."IsActive"
-            FOR UPDATE OF m
+            WHERE m."Id"={membershipId} AND m."TeacherUserId"={teacherId} AND m."WorkspaceId"={workspaceId}
+                AND m."IsActive" AND m."Role"={role} AND w."IsActive"
+            FOR UPDATE OF m FOR SHARE OF w
             """).ToListAsync(ct);
         if (activeMembership.Count == 0) return false;
 
@@ -150,7 +153,7 @@ public sealed class TeacherSessionService(
     }
 }
 
-public sealed class TeacherTokenIssuer(JwtOptions options, TimeProvider clock)
+public sealed class TeacherTokenIssuer(JwtOptions options, TimeProvider clock, IConfiguration? configuration = null, IWebHostEnvironment? environment = null)
 {
     public int LifetimeMinutes => options.LifetimeMinutes;
 
@@ -176,7 +179,10 @@ public sealed class TeacherTokenIssuer(JwtOptions options, TimeProvider clock)
                 SecurityAlgorithms.HmacSha256));
         return new TeacherLoginResponse(
             new JwtSecurityTokenHandler().WriteToken(token), "Bearer", expiresAt,
-            membership.TeacherUserId, membership.WorkspaceId, membership.Role, membership.Workspace.Slug);
+            membership.TeacherUserId, membership.WorkspaceId, membership.Role, membership.Workspace.Slug,
+            membership.Role == "teacher" && environment?.IsEnvironment("IntegrationTests") == true &&
+            Guid.TryParse(configuration?["TeacherAssignments:RestrictedTestWorkspaceId"], out var target) &&
+            target != Guid.Empty && target == membership.WorkspaceId);
     }
 }
 

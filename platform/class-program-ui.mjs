@@ -12,7 +12,7 @@ export function renderClassProgram(item, data, safe, list, filter = 'all') {
   if (!Array.isArray(data.classTopics) || !Array.isArray(data.topicMaterialLinks) ||
       !Array.isArray(data.materials) || !Array.isArray(data.topicTaskLinks) || !Array.isArray(data.nativeTasks) || !Array.isArray(data.lessonTopicSets) || !Array.isArray(data.lessons))
     return '<section class="class-subsection" data-class-program><h3>Программа</h3><p role="status">Загружаем темы и материалы…</p></section>';
-  const topics=topicsForClass(item,data), materials=data.materials;
+  const topics=topicsForClass(item,data), materials=data.materials.filter(m=>m.canReuse!==false);
   const writable=item.persistent!==false && !item.isArchived;
   const lessons=data.lessons.filter(x=>lessonBelongsToClass(x,item)).sort((a,b)=>Date.parse(a.lessonAt)-Date.parse(b.lessonAt));
   const completed=topics.filter(x=>x.completedAt).length;

@@ -113,6 +113,45 @@ INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActi
 SELECT gen_random_uuid(),"Id",'TEST-MATH','Учебная математика',true,NOW()
 FROM platform."Workspaces" WHERE "Slug" IN ('tas-calendar-north','tas-calendar-south');
 SQL
+if [[ "${TAS_RESTRICTED_BROWSER_ONLY:-0}" == 1 || "${TAS_RESTRICTED_REALTIME_ONLY:-0}" == 1 ]]; then
+  if [[ "${TAS_RESTRICTED_REALTIME_ONLY:-0}" == 1 ]]; then
+    [[ "$POSTGRES_DB" == platform_tests && "$POSTGRES_USER" == platform_tests && "${TAS_BOARD_TEST_ONLY:-0}" == 1 && "${TAS_SIGNALR_RT02_TEST_ONLY:-0}" == 1 && "${TAS_SIGNALR_HOSTED_TEST_ONLY:-0}" == 1 && "${TAS_RESTRICTED_BROWSER_ONLY:-0}" != 1 && "${TAS_INTERACTIVE_TEST_ONLY:-0}" != 1 ]] || exit 1
+  else
+    [[ "$POSTGRES_DB" == calendar_browser_test && "$POSTGRES_USER" == calendar_browser_test && "${TAS_BOARD_TEST_ONLY:-0}" != 1 && "${TAS_INTERACTIVE_TEST_ONLY:-0}" != 1 ]] || exit 1
+  fi
+  export TAS_RESTRICTED_WORKSPACE_ID="$("${compose[@]}" exec -T db psql -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c 'SELECT "Id" FROM platform."Workspaces" WHERE "Slug" = '\''tas-calendar-north'\''')"
+  [[ "$TAS_RESTRICTED_WORKSPACE_ID" =~ ^[0-9a-f-]{36}$ ]] || exit 1
+  "${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<'SQL'
+INSERT INTO platform."WorkspaceMemberships" ("Id","WorkspaceId","TeacherUserId","Role","IsActive","CreatedAt")
+SELECT gen_random_uuid(),w."Id",t."Id",'teacher',true,now()
+FROM platform."Workspaces" w CROSS JOIN platform."TeacherUsers" t
+WHERE w."Slug"='tas-calendar-north' AND t."Email"='calendar-south@example.invalid';
+SQL
+  cat > "$task_dir/restricted.yaml" <<'YAML'
+services:
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: IntegrationTests
+      TeacherAssignments__ShadowEnabled: "true"
+      TeacherAssignments__RestrictedTestWorkspaceId: ${TAS_RESTRICTED_WORKSPACE_ID}
+YAML
+  if [[ "${TAS_RESTRICTED_REALTIME_ONLY:-0}" == 1 ]]; then
+    cat >> "$task_dir/restricted.yaml" <<'YAML'
+      InteractiveLessons__Enabled: "true"
+      Cors__AllowedOrigins__2: http://127.0.0.1:18081
+YAML
+    compose+=(-f "$task_dir/restricted.yaml")
+  else
+    compose+=(-f compose.yaml -f "$task_dir/restricted.yaml")
+  fi
+  "${compose[@]}" up -d --no-deps --force-recreate api
+  ready=false
+  for attempt in {1..45}; do
+    if curl --silent --fail --max-time 3 "$TAS_REAL_API/health/ready" >/dev/null; then ready=true; break; fi
+    sleep 2
+  done
+  [[ "$ready" == true ]] || exit 1
+fi
 if [[ "${TAS_BOARD_TEST_ONLY:-0}" == 1 || "${TAS_INTERACTIVE_TEST_ONLY:-0}" == 1 ]]; then
   env -u JWT_SIGNING_KEY -u STUDENT_CODE_PEPPER -u TAS_BOARD_SCENE_ROOT_KEY node platform/calendar-real-browser.mjs
   exit 0
@@ -142,4 +181,8 @@ for attempt in {1..15}; do
   if curl --silent --fail "$TAS_REAL_SITE/platform/teacher.html" >/dev/null; then break; fi
   sleep 1
 done
-node platform/calendar-real-browser.mjs
+if [[ "${TAS_RESTRICTED_BROWSER_ONLY:-0}" == 1 ]]; then
+  env -u JWT_SIGNING_KEY -u STUDENT_CODE_PEPPER node platform/sa02-restricted-browser.mjs
+else
+  node platform/calendar-real-browser.mjs
+fi

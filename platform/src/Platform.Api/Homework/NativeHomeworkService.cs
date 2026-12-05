@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using TestingHosting.Platform.IdentityAccess;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Persistence;
 
@@ -12,20 +14,34 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             .Select(x => new NativeTaskView(x.Id, x.ProgramId, x.Title, x.Prompt, x.CreatedAt))
             .ToListAsync(ct);
 
-    public async Task<(int Status, object? Value)> CreateAsync(Guid workspace, CreateNativeTaskRequest request, CancellationToken ct)
+    public Task<(int Status, object? Value)> CreateAsync(Guid workspace, CreateNativeTaskRequest request, CancellationToken ct) =>
+        CreateCoreAsync(workspace,request,null,ct);
+
+    internal Task<(int Status, object? Value)> CreateOwnedAsync(ClaimsPrincipal p,CreateNativeTaskRequest request,CancellationToken ct) =>
+        CreateCoreAsync(TeacherOperationalMutations.Workspace(p),request,p,ct);
+
+    private async Task<(int Status, object? Value)> CreateCoreAsync(Guid workspace, CreateNativeTaskRequest request,
+        ClaimsPrincipal? principal,CancellationToken ct)
     {
         var title = request.Title?.Trim() ?? "";
         var prompt = request.Prompt?.Trim() ?? "";
         if (request.RequestId == Guid.Empty || request.ProgramId == Guid.Empty || title.Length is < 1 or > 200 ||
             prompt.Length is < 1 or > 10000) return (400, "Fill in the program, title (1–200) and task text (1–10000).");
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await LockAsync(workspace, request.RequestId, ct);
         var existing = await db.NativeHomeworkTasks.AsNoTracking().SingleOrDefaultAsync(x =>
             x.WorkspaceId == workspace && x.RequestId == request.RequestId, ct);
         if (existing is not null)
+        {
+            // Shared read/assignment permission never grants template ownership.
+            if(principal is not null&&!await TeacherNativeTaskOwnership.Active(principal,db)
+                .AnyAsync(o=>o.TaskId==existing.Id&&o.ProgramId==existing.ProgramId,ct))return (404,null);
             return existing.ProgramId == request.ProgramId && existing.Title == title && existing.Prompt == prompt
                 ? (200, new NativeTaskView(existing.Id, existing.ProgramId, existing.Title, existing.Prompt, existing.CreatedAt))
                 : (409, "Request ID already used for another task.");
+        }
+        if(principal is not null&&!await new TeacherEducationalScope(principal,db).Pupils()
+            .AnyAsync(p=>p.ProgramId==request.ProgramId,ct))return (404,null);
         if (!await db.Programs.AnyAsync(x => x.WorkspaceId == workspace && x.Id == request.ProgramId && x.IsActive, ct))
             return (404, null);
         var task = new NativeHomeworkTask { Id = Guid.NewGuid(), WorkspaceId = workspace,
@@ -33,7 +49,8 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             CreatedAt = clock.GetUtcNow() };
         db.NativeHomeworkTasks.Add(task);
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if(principal is not null)await TeacherNativeTaskOwnership.AddAsync(principal,db,task,ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return (201, new NativeTaskView(task.Id, task.ProgramId, task.Title, task.Prompt, task.CreatedAt));
     }
 
@@ -45,7 +62,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             (request.GroupClassId != null && request.IndividualClassId != null) ||
             (request.LessonId != null && request.GroupClassId == null && request.IndividualClassId == null) || request.DeadlineHours is not (24 or 48 or 72))
             return (400, "Choose a task, students and a 24/48/72 hour deadline.");
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await LockAsync(workspace, request.RequestId, ct);
         var existing = await db.NativeHomeworkAssignments.AsNoTracking()
             .Where(x => x.WorkspaceId == workspace && x.RequestId == request.RequestId).ToListAsync(ct);
@@ -100,7 +117,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             AssignedAt = now, DeadlineAt = now.AddHours(request.DeadlineHours) }).ToArray();
         db.NativeHomeworkAssignments.AddRange(items);
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return (201, items.Select(x => x.Id).ToArray());
     }
 
@@ -189,6 +206,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         var (workspace, membership, student) = identity.Value;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(workspace, request.AssignmentId, ct);
+        if(!await HttpWriteAuthorization.StudentAsync(principal,db,workspace,clock,ct))return (401,null);
         var assignment = await Query(workspace).SingleOrDefaultAsync(x =>
             x.Id == request.AssignmentId && x.MembershipId == membership &&
             x.StudentId == student, ct);
@@ -205,14 +223,43 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         return (201, new { assignment.Id, assignment.SubmittedAt });
     }
 
-    public async Task<(int Status, object? Value)> GradeAsync(Guid workspace, GradeNativeAnswerRequest request, CancellationToken ct)
+    public Task<(int Status, object? Value)> GradeAsync(Guid workspace, GradeNativeAnswerRequest request, CancellationToken ct) =>
+        GradeCoreAsync(workspace,request,null,null,ct);
+
+    // Used only by the isolated shadow endpoint. Serialize with assignment
+    // and team revocation; re-check the live session after acquiring the lock.
+    // Keep legacy grade behavior unchanged for existing callers.
+    internal Task<(int Status, object? Value)> GradeAssignedAsync(ClaimsPrincipal principal,
+        GradeNativeAnswerRequest request, IAuthorizationService authorization, CancellationToken ct) =>
+        GradeCoreAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,principal,authorization,ct);
+
+    private async Task<(int Status, object? Value)> GradeCoreAsync(Guid workspace, GradeNativeAnswerRequest request,
+        ClaimsPrincipal? principal, IAuthorizationService? authorization, CancellationToken ct)
     {
         var feedback = string.IsNullOrWhiteSpace(request.Feedback) ? null : request.Feedback.Trim();
         if (request.RequestId == Guid.Empty || request.AssignmentId == Guid.Empty ||
             request.ScorePercent is < 0 or > 100 || feedback?.Length > 2000)
             return (400, "Score must be 0–100; feedback must be at most 2000 characters.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if(principal is not null)
+        {
+            await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+            if(!await HttpWriteAuthorization.TeacherAsync(principal,db,authorization!,ct,clock))
+                return (403,null);
+        }
         await LockAsync(workspace, request.AssignmentId, ct);
+        if(principal is not null)
+        {
+            var scope=new TeacherEducationalScope(principal,db);
+            var link=await scope.NativeHomework().Where(a=>a.Id==request.AssignmentId)
+                .Select(a=>new{a.IndividualClassId,a.GroupClassId,a.LessonId,a.MembershipId}).SingleOrDefaultAsync(ct);
+            if(link is null||link.IndividualClassId.HasValue==link.GroupClassId.HasValue||
+                !await TeacherOperationalMutations.AssignedClassLocked(principal,db,
+                    link.IndividualClassId.HasValue?"individual":"group",link.IndividualClassId??link.GroupClassId!.Value,ct)||
+                (link.LessonId is Guid lesson&&!await TeacherOperationalMutations.ExistingLesson(principal,db,lesson,ct))||
+                !await HttpWriteAuthorization.ParticipantsAsync(db,workspace,link.IndividualClassId,link.GroupClassId,[link.MembershipId],ct)||
+                !await scope.NativeHomework().AnyAsync(a=>a.Id==request.AssignmentId,ct))return (404,null);
+        }
         var assignment = await Query(workspace).SingleOrDefaultAsync(x => x.Id == request.AssignmentId, ct);
         if (assignment is null) return (404, null);
         if (assignment.SubmittedAt is null || assignment.SubmissionId is null)

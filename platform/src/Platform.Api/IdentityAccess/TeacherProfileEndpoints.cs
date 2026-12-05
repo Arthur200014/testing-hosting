@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Persistence;
 
@@ -19,10 +20,10 @@ internal static class TeacherProfileEndpoints
             http.Response.Headers.CacheControl = "no-store";
             var row = await Current(db, principal).SingleOrDefaultAsync(ct);
             return row is null ? Results.NotFound() : Results.Ok(row);
-        });
+        }).WithMetadata(RestrictedAccessPilot.Covered);
 
         profile.MapPost("/password", async (PasswordRequest input, ClaimsPrincipal principal,
-            TeacherSessionService sessions, HttpContext http, CancellationToken ct) =>
+            TeacherSessionService sessions, BrowserSessions browserSessions, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             if (input.CurrentPassword is not { Length: > 0 and <= 1024 } current)
@@ -35,28 +36,35 @@ internal static class TeacherProfileEndpoints
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                     { ["newPassword"] = ["Новый пароль должен отличаться от текущего."] });
 
-            return await sessions.ChangePasswordAsync(principal, current, next, ct)
-                ? Results.NoContent()
-                : Results.ValidationProblem(new Dictionary<string, string[]>
+            if (!await sessions.ChangePasswordAsync(principal, current, next, ct))
+                return Results.ValidationProblem(new Dictionary<string, string[]>
                     { ["currentPassword"] = ["Текущий пароль неверен или сессия завершилась."] });
-        }).RequireRateLimiting("teacher-password-change");
+            browserSessions.Clear(http,"teacher");
+            return Results.NoContent();
+        }).RequireRateLimiting("teacher-password-change").WithMetadata(RestrictedAccessPilot.Covered);
 
-        profile.MapPatch("", async (UpdateRequest input, ClaimsPrincipal principal, PlatformDbContext db, HttpContext http, CancellationToken ct) =>
+        profile.MapPatch("", async (UpdateRequest input, ClaimsPrincipal principal, PlatformDbContext db, IAuthorizationService authorization, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             var name = input.DisplayName?.Trim() ?? "";
             if (name.Length is < 1 or > 120 || name.Any(char.IsControl))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["displayName"] = ["Введите имя длиной от 1 до 120 символов."] });
 
-            var row = await Current(db, principal).SingleOrDefaultAsync(ct);
-            if (row is null) return Results.NotFound();
-            var teacher = Guid.Parse(principal.FindFirstValue("sub")!);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO platform."TeacherProfiles" ("TeacherUserId","DisplayName") VALUES ({teacher},{name})
-                ON CONFLICT ("TeacherUserId") DO UPDATE SET "DisplayName"=EXCLUDED."DisplayName"
-                """, ct);
-            return Results.Ok(row with { DisplayName = name });
-        });
+            async Task<IResult> SaveOwnProfile()
+            {
+                var row = await Current(db, principal).SingleOrDefaultAsync(ct);
+                if (row is null) return Results.NotFound();
+                var teacher = Guid.Parse(principal.FindFirstValue("sub")!);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."TeacherProfiles" ("TeacherUserId","DisplayName") VALUES ({teacher},{name})
+                    ON CONFLICT ("TeacherUserId") DO UPDATE SET "DisplayName"=EXCLUDED."DisplayName"
+                    """, ct);
+                return Results.Ok(row with { DisplayName = name });
+            }
+            return db.IsRestrictedPilot(principal)
+                ? await TeacherOperationalMutations.Run(principal, db, authorization, SaveOwnProfile, ct)
+                : await SaveOwnProfile();
+        }).WithMetadata(RestrictedAccessPilot.Covered);
     }
 
     private static IQueryable<ProfileRow> Current(PlatformDbContext db, ClaimsPrincipal principal)

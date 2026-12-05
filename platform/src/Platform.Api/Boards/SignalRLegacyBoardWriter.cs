@@ -6,12 +6,13 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.SignalR;
 using Npgsql;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.IdentityAccess;
 
 namespace TestingHosting.Platform.Boards;
 
 // RT-02 compatibility writer. Only the dedicated test fixture schema is used.
 // This is NOT a production writer or a bridge to the current Node relay.
-internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEnvironment environment)
+internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEnvironment environment, TimeProvider clock)
 {
     public sealed record Submission(string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
     public sealed record Ack(bool Ok, int Seq, string MessageId, long? CommittedAtUnixMs = null, double? ServerAckMs = null);
@@ -62,6 +63,9 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         if ((string?)await cmd.ExecuteScalarAsync(ct) != "signalr") throw new HubException("WRITER_FENCED");
     }
 
+    private Task RequireBoardWrite(NpgsqlConnection c,NpgsqlTransaction tx,BoardPrototypeEndpoints.Permit permit,CancellationToken ct) =>
+        ScopedBoardWriteFence.RequireAsync(c,tx,permit,config,environment,clock,ct);
+
     internal async Task<Ack> Append(BoardPrototypeEndpoints.Permit permit, Submission? request, CancellationToken ct)
     {
         if (request is null || !ValidId(request.MessageId) ||
@@ -89,6 +93,8 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
             head = row.GetInt32(0);
             bytes = row.GetInt64(1);
         }
+
+        await RequireBoardWrite(c, tx, permit, ct);
 
         int? prior = null;
         await using (var find = Command(c, tx, permit, """
@@ -185,6 +191,8 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         await using (var locked = Command(c, tx, permit, """
             SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
             """)) head = (int?)await locked.ExecuteScalarAsync(ct) ?? throw new HubException("MISSING_HEAD");
+
+        await RequireBoardWrite(c, tx, permit, ct);
 
         bool repeated = false;
         await using (var prior = Command(c, tx, permit, """
@@ -297,6 +305,8 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         await using (var locked = Command(c, tx, permit, """
             SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
             """)) await locked.ExecuteScalarAsync(ct);
+
+        await RequireBoardWrite(c, tx, permit, ct);
 
         FileMetadata? previous = null;
         await using (var find = Command(c, tx, permit, """

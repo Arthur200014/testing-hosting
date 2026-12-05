@@ -8,7 +8,7 @@ namespace TestingHosting.Platform.Boards;
 // Disposable RT-01 journal: intentionally separate from tas_board_pilot.
 // RT-02 must implement legacy byte/receipt/checkpoint/file compatibility
 // before using any existing scene or switching writers.
-internal sealed class SignalRBoardJournal(IConfiguration config)
+internal sealed class SignalRBoardJournal(IConfiguration config, IWebHostEnvironment environment, TimeProvider clock)
 {
     public sealed record Ack(Guid OperationId, int Revision);
     public sealed record Frame(Guid OperationId, int Revision, string Actor, byte[] Ciphertext, byte[] Iv);
@@ -76,6 +76,7 @@ internal sealed class SignalRBoardJournal(IConfiguration config)
             head = reader.GetInt32(0); bytes = reader.GetInt64(1);
         }
 
+        await ScopedBoardWriteFence.RequireAsync(c,tx,permit,config,environment,clock,ct);
         int? prior = null;
         await using (var find = Command(c, tx, permit, """
             SELECT revision,ciphertext,iv FROM tas_board_rt01_test.frames

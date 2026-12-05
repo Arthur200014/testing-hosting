@@ -10,7 +10,7 @@ const action=(text,target,kind='solid',attr='')=>`<button type="button" class="h
 const bullets=items=>`<ul class="home-bullets">${items.map(x=>'<li>'+homeIcon('spark')+'<span>'+x+'</span></li>').join('')}</ul>`;
 const title=(name,icon,badge,tone='pink')=>`<div class="home-card-head"><span class="home-icon">${homeIcon(icon)}</span><h2>${name}</h2><span class="home-status home-status-${tone}">${badge}</span></div>`;
 const numberLabel=n=>n+' '+(n%100>=11&&n%100<=14?'учеников':n%10===1?'ученик':n%10>=2&&n%10<=4?'ученика':'учеников');
-export function renderTeacherHome(data,studentName,now=new Date()) {
+export function renderTeacherHome(data,studentName,now=new Date(),financeRead=true) {
   const today=calendarDay(now), date=today.slice(8)+'.'+today.slice(5,7)+'.'+today.slice(2,4);
   const students=data.students||[];
   const lessons=(data.lessons||[]).filter(l=>calendarDay(l.lessonAt)===today).sort((a,b)=>Date.parse(a.lessonAt)-Date.parse(b.lessonAt));
@@ -38,11 +38,11 @@ export function renderTeacherHome(data,studentName,now=new Date()) {
         ${action('Добавить занятие','add-lesson')}
         <img class="home-illustration home-lesson-art" src="${artwork.lesson}" alt="" width="201" height="173">
       </section>
-      <section class="home-journey-card" data-home-card="pay">
+      ${financeRead?`<section class="home-journey-card" data-home-card="pay">
         ${title('Пэй','wallet','Не подключен')}
         ${bullets(['Подключите СБП','Выставьте счет и получите оплату','Есть интеграция с «Мой налог»'])}
         <div class="home-pay-actions">${action('Подключить Пэй',null)}${action('Гайд по функционалу',null,'outline')}</div>
-      </section>
+      </section>`:''}
     </div>
     <section class="home-panel home-agenda" aria-label="Расписание и заметки">
       <div class="home-agenda-column"><header class="home-panel-head"><h2>Расписание на сегодня, ${date}</h2><button class="home-circle" type="button" data-home-action="add-lesson" aria-label="Добавить занятие">${homeIcon('plus')}</button></header>
@@ -56,14 +56,14 @@ export function renderTeacherHome(data,studentName,now=new Date()) {
     </section>
     <div class="home-middle">
       <section class="home-invite"><h2>Пригласите учеников в TAS</h2><p>Пригласите учеников — они смогут<br class="home-desktop-break"> входить в кабинет и выполнять задания</p><button class="home-link" data-home-action="students" type="button">Подробнее</button><img src="${artwork.invite}" alt="" width="132" height="182"></section>
-      <section class="home-debts"><h2>Ваши должники</h2><div class="home-debt-rows">${debts.length?debts.slice(0,3).map(d=>`<div class="home-debt"><span class="home-debt-avatar">${safe(d.name?.trim().charAt(0)||'?')}</span><span>${safe(d.name)}</span><strong>${safe(money(d.amount))}</strong></div>`).join(''):'<p class="home-no-debts">Просроченных счетов нет</p>'}</div>${action('Показать всех ('+debts.length+')','overdue','outline')}</section>
+      ${financeRead?`<section class="home-debts"><h2>Ваши должники</h2><div class="home-debt-rows">${debts.length?debts.slice(0,3).map(d=>`<div class="home-debt"><span class="home-debt-avatar">${safe(d.name?.trim().charAt(0)||'?')}</span><span>${safe(d.name)}</span><strong>${safe(money(d.amount))}</strong></div>`).join(''):'<p class="home-no-debts">Просроченных счетов нет</p>'}</div>${action('Показать всех ('+debts.length+')','overdue','outline')}</section>`:''}
     </div>
-    <section class="home-panel home-finance">
+    ${financeRead?`<section class="home-panel home-finance">
       <div class="home-finance-column"><header class="home-panel-head"><div><h2>Доход за неделю</h2><p class="home-subtle">Нет данных о поступлениях за период</p></div><button type="button" class="home-currency" disabled>RUB <span>›</span></button></header>
         <div class="home-metrics"><div><span>Заработано за неделю</span><strong>—</strong></div><div><span>Ожидаемый недельный заработок</span><strong>—</strong></div></div><div class="home-income-track"></div><div class="home-income-legend"><span>Ожидается</span><span>Получено</span></div></div>
       <div class="home-finance-column"><header class="home-panel-head"><div><h2>Заработок по месяцам</h2><p class="home-subtle">Фактический доход за год</p></div><strong class="home-big-number">—</strong></header>
         <div class="home-metrics"><div><span>Предыдущий месяц</span><strong>—</strong></div><div><span>Текущий месяц</span><strong>—</strong></div></div><div class="home-chart-empty"><span>Нет разбивки поступлений по месяцам</span></div></div>
       <button type="button" class="home-link home-finance-link" data-home-action="invoices">Счета и поступления</button>
-    </section>
+    </section>`:''}
   </div>`;
 }

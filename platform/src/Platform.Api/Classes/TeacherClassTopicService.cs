@@ -90,7 +90,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
             return new(TeacherTopicStatus.Invalid, Errors: new() {
                 ["task"] = ["Request, topic and task IDs are required."]
             });
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
         try
         {
             var topic = await db.TeacherClassTopics.AsNoTracking().SingleOrDefaultAsync(
@@ -117,12 +117,13 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
             };
             db.TeacherTopicTaskLinks.Add(link);
             await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            if(tx is not null)await tx.CommitAsync(ct);
             return new(TeacherTopicStatus.Created, TaskLink:
                 await TaskLinks(workspaceId, link.Id).SingleAsync(ct));
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
         {
+            if(tx is null)return new(TeacherTopicStatus.Conflict);
             await tx.RollbackAsync(ct);
             db.ChangeTracker.Clear();
             var prior = await db.TeacherTopicTaskLinks.AsNoTracking().SingleOrDefaultAsync(
@@ -235,7 +236,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
         if (request.TopicId == Guid.Empty) errors["topicId"] = ["Topic is required."];
         if (request.MaterialId == Guid.Empty) errors["materialId"] = ["Material is required."];
         if (errors.Count > 0) return new(TeacherTopicStatus.Invalid, Errors: errors);
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await using var tx=db.Database.CurrentTransaction is null?await db.Database.BeginTransactionAsync(ct):null;
         await TeacherMaterialManagement.LockAsync(db,workspaceId,ct);
         if(await TeacherMaterialManagement.RevokedAsync(db,workspaceId,request.RequestId,"topic",ct)) return new(TeacherTopicStatus.Conflict);
         var prior = await db.TeacherTopicMaterialLinks.AsNoTracking().SingleOrDefaultAsync(
@@ -265,6 +266,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
         {
+            if(tx is null)return new(TeacherTopicStatus.Conflict);
             await tx.RollbackAsync(ct);await tx.DisposeAsync();
             db.ChangeTracker.Clear();
             prior = await db.TeacherTopicMaterialLinks.AsNoTracking().SingleOrDefaultAsync(
@@ -274,7 +276,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
                 ? new(TeacherTopicStatus.Duplicate, Material: await ByLinkAsync(workspaceId, prior.Id, ct))
                 : new(TeacherTopicStatus.Conflict);
         }
-        await tx.CommitAsync(ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         return new(TeacherTopicStatus.Created,
             Material: await ByLinkAsync(workspaceId, link.Id, ct));
     }
@@ -287,7 +289,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
             return new(TeacherTopicStatus.Invalid, Errors: new() {
                 ["completion"] = ["Topic, completion flag and valid expected revision are required."]
             });
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
         try
         {
             var topic = await db.TeacherClassTopics.AsNoTracking().SingleOrDefaultAsync(
@@ -311,7 +313,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
                     .SetProperty(x => x.CompletedAt, completedAt)
                     .SetProperty(x => x.CompletionRevision, x => x.CompletionRevision + 1), ct);
             if (changed != 1) return new(TeacherTopicStatus.Conflict);
-            await tx.CommitAsync(ct);
+            if(tx is not null)await tx.CommitAsync(ct);
             topic.CompletedAt = completedAt;
             topic.CompletionRevision++;
             return new(TeacherTopicStatus.Updated, Topic: View(topic));
@@ -331,7 +333,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
             return new(TeacherTopicStatus.Invalid, Errors: new() {
                 ["order"] = ["Topic, direction and a distinct order of at most 200 IDs are required."]
             });
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
         try
         {
             var selected = await db.TeacherClassTopics.SingleOrDefaultAsync(
@@ -355,7 +357,7 @@ public sealed class TeacherClassTopicService(PlatformDbContext db, TimeProvider 
             (siblings[idx], siblings[other]) = (siblings[other], siblings[idx]);
             for (var i = 0; i < siblings.Count; i++) siblings[i].SortOrder = (i + 1) * 10;
             await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            if(tx is not null)await tx.CommitAsync(ct);
             return new(TeacherTopicStatus.Updated, Topic: View(selected));
         }
         catch (PostgresException e) when (e.SqlState is "40001" or "40P01")

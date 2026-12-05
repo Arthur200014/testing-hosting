@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.IdentityAccess;
 
 namespace TestingHosting.Platform.Boards;
 
@@ -63,21 +64,22 @@ public static class BoardPrototypeEndpoints
         foreach (var (routes, policy) in new[] { (teacherRoutes, "teacher"), (studentRoutes, "student") })
         {
             routes.MapGet("/classes", async (ClaimsPrincipal principal, PlatformDbContext db, CancellationToken ct) =>
-                Results.Ok(await ClassBoardAccess.ListAsync(principal, policy, db, ct)));
+                Results.Ok(await ClassBoardAccess.ListAsync(principal, policy, db, ct)))
+                .WithMetadata(RestrictedAccessPilot.Covered);
             routes.MapPost("/classes/{kind}/{classId:guid}/permit", async (string kind, Guid classId,
                 ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
                 if (!await ClassBoardAccess.CanAccessAsync(principal, policy, kind, classId, db, ct)) return Results.NotFound();
                 return Issue(principal, policy, Guid.Empty, null, clock, classId:classId, classKind:kind);
-            });
+            }).WithMetadata(RestrictedAccessPilot.Covered);
             routes.MapPost("/lessons/{lessonId:guid}/permit",
                 async (Guid lessonId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
                 {
                     http.Response.Headers.CacheControl = "no-store";
                     if (!await CanAccess(principal, policy, lessonId, db, ct)) return Results.NotFound();
                     return Issue(principal, policy, lessonId, null, clock);
-                });
+                }).WithMetadata(RestrictedAccessPilot.Covered);
         }
         IndependentBoardEndpoints.Map(teacherRoutes,
             async (Guid boardId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
@@ -125,7 +127,7 @@ public static class BoardPrototypeEndpoints
             return Results.NoContent();
         });
     }
-    internal static async Task<bool> CanUsePermitAsync(Permit permit, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct)
+    internal static ClaimsPrincipal PermitPrincipal(Permit permit)
     {
         var claims = new List<Claim> {
             new Claim("sub", permit.user), new Claim("workspace_id", permit.workspace),
@@ -133,16 +135,27 @@ public static class BoardPrototypeEndpoints
             new Claim("jti", permit.session), new Claim("workspace_role", permit.workspaceRole)
         };
         if (permit.credentialStamp is not null) claims.Add(new Claim("credential_stamp", permit.credentialStamp));
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "board-permit"));
-        return (await authorization.AuthorizeAsync(principal, null, permit.authRole)).Succeeded
-            && (permit.classId is Guid classId
-                ? await ClassBoardAccess.CanAccessAsync(principal, permit.authRole, permit.classKind ?? "", classId, db, ct)
-                : permit.independentBoard is Guid board
-                ? (permit.authRole == "teacher"
-                    ? await IndependentBoardEndpoints.OwnsAsync(principal, board, db, ct)
-                    : await IndependentBoardSharing.Granted(db, principal).AnyAsync(x => x.BoardId == board && x.GrantId == permit.grant && x.Role == permit.role, ct))
-                : await CanAccess(principal, permit.authRole, permit.lesson, db, ct));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "board-permit"));
     }
+
+    internal static async Task<bool> CanUsePermitAsync(Permit permit, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct)
+    {
+        var principal=PermitPrincipal(permit);
+        return (await authorization.AuthorizeAsync(principal,null,permit.authRole)).Succeeded &&
+            await CanUseResourceAsync(permit,principal,db,ct);
+    }
+
+    // Shared resource predicate for hub pre/post checks and the locked
+    // transaction-local resource recheck. Identity/session is checked by
+    // the authorization service or the realtime identity row fence.
+    internal static Task<bool> CanUseResourceAsync(Permit permit,ClaimsPrincipal principal,PlatformDbContext db,CancellationToken ct) =>
+        permit.classId is Guid classId
+            ? ClassBoardAccess.CanAccessAsync(principal,permit.authRole,permit.classKind??"",classId,db,ct)
+            : permit.independentBoard is Guid board
+            ? (permit.authRole=="teacher"
+                ? IndependentBoardEndpoints.OwnsAsync(principal,board,db,ct)
+                : IndependentBoardSharing.Granted(db,principal).AnyAsync(x=>x.BoardId==board&&x.GrantId==permit.grant&&x.Role==permit.role,ct))
+            : CanAccess(principal,permit.authRole,permit.lesson,db,ct);
     internal static Permit? ReadPermit(byte[] key, string? token, long now)
     {
         if (token is null || token.Length > 2048) return null;
@@ -175,6 +188,8 @@ public static class BoardPrototypeEndpoints
         if (!Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspace)
             || !Guid.TryParse(principal.FindFirstValue("sub"), out var user)) return false;
         if (role is not ("teacher" or "student")) return false;
+        if (db.IsRestrictedPilot(principal))
+            return await new TeacherEducationalScope(principal,db).Lessons().AnyAsync(l=>l.Id==lessonId,ct);
         var student = role == "student";
         var membership = Guid.Empty;
         if (student && !Guid.TryParse(principal.FindFirstValue("membership_id"), out membership)) return false;

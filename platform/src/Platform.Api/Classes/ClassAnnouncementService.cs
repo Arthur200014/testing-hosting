@@ -45,6 +45,10 @@ public sealed class ClassAnnouncementService(PlatformDbContext db, TimeProvider 
             .Select(a => new ClassAnnouncementView(a.Id, a.Title, a.Body, a.PublishedAt)).ToListAsync(ct);
     }
 
+    internal async Task<bool> IsScopedRequest(Guid workspace,string kind,Guid id,Guid request,CancellationToken ct)
+        => !await Rows(workspace).AnyAsync(a=>a.Id==request&&
+            (kind=="individual"?a.IndividualClassId!=id:a.GroupClassId!=id),ct);
+
     public async Task<(int Status, object? Value)> Publish(Guid workspace, string kind, Guid id,
         PublishClassAnnouncement request, CancellationToken ct)
     {

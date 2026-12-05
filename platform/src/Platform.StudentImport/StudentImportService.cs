@@ -58,6 +58,15 @@ public sealed class StudentImportService(
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
             cancellationToken);
+        // Existing tenant must remain active until apply commits. Missing
+        // tenant is still legal for this explicit provisioning importer.
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM platform."Workspaces" WHERE "Slug"={workspaceSlug} FOR SHARE
+            """, cancellationToken);
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM platform."Programs" p JOIN platform."Workspaces" w ON w."Id"=p."WorkspaceId"
+            WHERE w."Slug"={workspaceSlug} ORDER BY p."Id" FOR SHARE OF p
+            """, cancellationToken);
         var plan = await BuildPlanAsync(dbContext, workbook, programMap, workspaceSlug, cancellationToken);
         if (plan.Diagnostics.Count != 0 || plan.AlreadyApplied)
         {
