@@ -19,6 +19,13 @@ public static class WorkspaceAccessModeReader
 
     public static async Task<WorkspaceAccessModeState> ReadAsync(
         PlatformDbContext db, Guid workspace, CancellationToken ct)
+        => await TryReadAsync(db,workspace,ct)
+            ?? throw new InvalidOperationException("Workspace access mode is unavailable.");
+
+    // Missing/inactive workspace is an authorization denial, not legacy mode.
+    // Database errors and invalid persisted state still propagate fail closed.
+    internal static async Task<WorkspaceAccessModeState?> TryReadAsync(
+        PlatformDbContext db, Guid workspace, CancellationToken ct)
     {
         // No cache and no exception-to-legacy fallback. Only an existing
         // workspace with no explicit row receives the legacy default.
@@ -34,7 +41,8 @@ public static class WorkspaceAccessModeReader
         {
             { Mode: "legacy", Revision: >= 0 } => new(WorkspaceAccessMode.Legacy,row.Revision),
             { Mode: "restricted", Revision: > 0 } => new(WorkspaceAccessMode.Restricted,row.Revision),
-            _ => throw new InvalidOperationException("Workspace access mode is unavailable.")
+            null => null,
+            _ => throw new InvalidOperationException("Workspace access mode is invalid.")
         };
     }
 }

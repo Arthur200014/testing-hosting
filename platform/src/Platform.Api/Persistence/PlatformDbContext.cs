@@ -17,12 +17,17 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
     // consumers read the same durable per-workspace mode, never a global flag.
     // No application writer may change the mode while requests are in flight.
     internal async Task<bool> IsRestrictedWorkspaceAsync(Guid workspace, CancellationToken ct = default)
+        => await TryIsRestrictedWorkspaceAsync(workspace,ct)
+            ?? throw new InvalidOperationException("Workspace access mode is unavailable.");
+
+    internal async Task<bool?> TryIsRestrictedWorkspaceAsync(Guid workspace, CancellationToken ct = default)
     {
         if (environment?.IsEnvironment("IntegrationTests") == true &&
             Guid.TryParse(configuration?["TeacherAssignments:RestrictedTestWorkspaceId"], out var target) &&
             target != Guid.Empty && workspace == target)
             return true;
-        return (await WorkspaceAccessModeReader.ReadAsync(this, workspace, ct)).Mode == WorkspaceAccessMode.Restricted;
+        var mode=await WorkspaceAccessModeReader.TryReadAsync(this,workspace,ct);
+        return mode is null ? null : mode.Mode == WorkspaceAccessMode.Restricted;
     }
 
     internal async Task<bool> IsRestrictedTeacherAsync(System.Security.Claims.ClaimsPrincipal principal,
