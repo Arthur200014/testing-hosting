@@ -121,6 +121,24 @@ try{
   const pupilLogin=pupilPage.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions'&&r.request().method()==='POST');
   await pupilPage.locator('#loginForm button[type="submit"]').click();
   assert.equal((await pupilLogin).status(),200);
+  const classInvitation=await call('teacher/classes/'+assigned.id+'/invitation',owner.accessToken,{expectedRevision:assigned.revision});
+  const joinGroup=await call('teacher/groups',owner.accessToken,{requestId:randomUUID(),title:'SA02 pupil invitation group',memberIds:[pupils[1].membershipId]},201);
+  const groupInvitation=await call('teacher/groups/'+joinGroup.id+'/invitation',owner.accessToken,{expectedRevision:joinGroup.revision});
+  for(const [formId,invitation,route] of [
+    ['classInvitationForm',classInvitation,'classes'],
+    ['groupInvitationForm',groupInvitation,'groups']
+  ]){
+    const form=pupilPage.locator('#'+formId);
+    await form.locator('xpath=..').locator('summary').click();
+    await form.locator('[name="code"]').fill(invitation.code);
+    const accepted=pupilPage.waitForResponse(r=>r.url()===api+'/api/v1/student/'+route+'/invitations/accept'&&r.request().method()==='POST');
+    await form.locator('button[type="submit"]').click();
+    assert.equal((await accepted).status(),200);
+    await pupilPage.locator('#notice').getByText(route==='classes'?'Приглашение в класс подтверждено.':'Вы присоединились к группе.',{exact:true}).waitFor();
+  }
+  assert.equal((await call('teacher/classes',owner.accessToken)).find(x=>x.id===assigned.id).invitationStatus,'accepted');
+  assert.ok((await call('teacher/groups',owner.accessToken)).find(x=>x.id===joinGroup.id).members.some(x=>x.membershipId===pupils[0].membershipId&&x.isApproved));
+  console.log('PASS: real pupil accepts individual and group invitations with scoped roster update');
   const work=pupilPage.locator('[data-work-card="'+assignmentId+'"]');
   await work.locator('textarea[name="answer"]').fill('x = 1');
   const submission=pupilPage.waitForResponse(r=>r.url()===api+'/api/v1/homework/native/submissions'&&r.request().method()==='POST');
@@ -184,12 +202,19 @@ try{
   assert.deepEqual(await page.locator('[data-pupil-work-source] option').evaluateAll(nodes=>nodes.map(n=>n.value)),['native','imported']);
   assert.equal(await page.locator('[data-student-card-tab="feedback"],[data-edit-student],[data-archive]').count(),0);
   await page.locator('[data-student-card-tab="tasks"]').click();
-  await page.locator('[data-student-homework] [data-student-work]').first().waitFor();
-  assert.deepEqual(await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork)),receipt.nativeAssignmentIds);
+  // Tasks includes both pending and graded work; Results includes only graded.
+  // Wait for the new list, not the previously rendered result card.
+  const lessonAssignmentId=receipt.nativeAssignmentIds[0];
+  const allAssignmentIds=[assignmentId,lessonAssignmentId].sort();
+  await page.locator('[data-student-homework] [data-student-work="'+lessonAssignmentId+'"]').waitFor();
+  assert.deepEqual((await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork))).sort(),allAssignmentIds);
+  const filtered=page.waitForResponse(r=>r.url().includes('/homework?')&&r.url().includes('classId='+assigned.id)&&r.request().method()==='GET');
   await page.locator('[data-pupil-work-class]').selectOption('individual~'+assigned.id);
-  await page.locator('[data-student-homework] [data-student-work]').first().waitFor();
-  assert.deepEqual(await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork)),receipt.nativeAssignmentIds);
+  assert.equal((await filtered).status(),200);
+  await page.locator('[data-student-homework] [data-student-work="'+lessonAssignmentId+'"]').waitFor();
+  assert.deepEqual((await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork))).sort(),allAssignmentIds);
   await page.locator('[data-student-card-tab="results"]').click();
+  await page.locator('[data-student-work="'+lessonAssignmentId+'"]').waitFor({state:'detached'});
   await page.locator('[data-student-work="'+assignmentId+'"]').waitFor();
   assert.deepEqual(await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork)),[assignmentId]);
   assert.ok((await page.locator('[data-student-work="'+assignmentId+'"]').innerText()).includes('80%'));
