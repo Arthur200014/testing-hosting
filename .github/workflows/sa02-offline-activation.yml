@@ -1,0 +1,26 @@
+name: SA-02 offline workspace activation
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/IdentityAccess/WorkspaceOfflineActivation.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/WorkspaceMaintenanceAdmission.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*WorkspaceAccessActivationReceipts.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.WorkspaceActivation.cs'
+      - '.github/workflows/sa02-offline-activation.yml'
+permissions:
+  contents: read
+jobs:
+  offline-activation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Real isolated PostgreSQL admission and workspace transition
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~WorkspaceOfflineActivation'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v

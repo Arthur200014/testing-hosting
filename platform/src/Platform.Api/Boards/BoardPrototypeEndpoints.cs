@@ -14,7 +14,7 @@ public static class BoardPrototypeEndpoints
 {
     public sealed record AccessRequest(string? Token);
     internal sealed record Permit(string workspace, string board, string user, string role, string aud,
-        long iat, long exp, string jti, string member, string authRole, string session, string workspaceRole, Guid lesson, Guid? independentBoard = null, Guid? grant = null, Guid? classId = null, string? classKind = null, string? credentialStamp = null);
+        long iat, long exp, string jti, string member, string authRole, string session, string workspaceRole, Guid lesson, Guid? independentBoard = null, Guid? grant = null, Guid? classId = null, string? classKind = null, string? credentialStamp = null, long modeRevision = 0);
 
     public static void Map(WebApplication app)
     {
@@ -71,14 +71,14 @@ public static class BoardPrototypeEndpoints
             {
                 http.Response.Headers.CacheControl = "no-store";
                 if (!await ClassBoardAccess.CanAccessAsync(principal, policy, kind, classId, db, ct)) return Results.NotFound();
-                return Issue(principal, policy, Guid.Empty, null, clock, classId:classId, classKind:kind);
+                return await Issue(principal, policy, Guid.Empty, null, clock, db, ct, classId:classId, classKind:kind);
             }).WithMetadata(RestrictedAccessPilot.Covered);
             routes.MapPost("/lessons/{lessonId:guid}/permit",
                 async (Guid lessonId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
                 {
                     http.Response.Headers.CacheControl = "no-store";
                     if (!await CanAccess(principal, policy, lessonId, db, ct)) return Results.NotFound();
-                    return Issue(principal, policy, lessonId, null, clock);
+                    return await Issue(principal, policy, lessonId, null, clock, db, ct);
                 }).WithMetadata(RestrictedAccessPilot.Covered);
         }
         IndependentBoardEndpoints.Map(teacherRoutes,
@@ -86,7 +86,7 @@ public static class BoardPrototypeEndpoints
             {
                 http.Response.Headers.CacheControl = "no-store";
                 if (!await IndependentBoardEndpoints.OwnsAsync(principal, boardId, db, ct)) return Results.NotFound();
-                return Issue(principal, "teacher", Guid.Empty, boardId, clock);
+                return await Issue(principal, "teacher", Guid.Empty, boardId, clock, db, ct);
             });
         IndependentBoardSharing.Map(teacherRoutes, studentRoutes,
             async (Guid boardId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
@@ -94,20 +94,22 @@ public static class BoardPrototypeEndpoints
                 http.Response.Headers.CacheControl = "no-store";
                 var shared = await (await IndependentBoardSharing.GrantedAsync(db, principal, ct)).SingleOrDefaultAsync(x => x.BoardId == boardId, ct);
                 if (shared is null) return Results.NotFound();
-                return Issue(principal, "student", Guid.Empty, boardId, clock, shared.GrantId, shared.Role);
+                return await Issue(principal, "student", Guid.Empty, boardId, clock, db, ct, shared.GrantId, shared.Role);
             });
-        IResult Issue(ClaimsPrincipal principal, string policy, Guid lessonId, Guid? boardId, TimeProvider clock, Guid? grant = null, string role = "editor", Guid? classId = null, string? classKind = null)
+        async Task<IResult> Issue(ClaimsPrincipal principal, string policy, Guid lessonId, Guid? boardId, TimeProvider clock, PlatformDbContext db, CancellationToken ct, Guid? grant = null, string role = "editor", Guid? classId = null, string? classKind = null)
         {
             var now = clock.GetUtcNow().ToUnixTimeSeconds();
             if (!long.TryParse(principal.FindFirstValue("exp"), out var authExpiry) || authExpiry <= now) return Results.Unauthorized();
             var workspace = Guid.Parse(principal.FindFirstValue("workspace_id")!);
+            var mode=await WorkspaceAccessModeReader.TryReadAsync(db,workspace,ct);
+            if(mode is null)return Results.NotFound();
             var user = Guid.Parse(principal.FindFirstValue("sub")!);
             var room = classId.HasValue ? "class-" + classKind + "-" + classId.Value.ToString("N") : boardId.HasValue ? "board-" + boardId.Value.ToString("N") : "lesson-" + lessonId.ToString("N");
             var claims = new Permit(workspace.ToString("N"), room, user.ToString("N"),
                 role, "tas-board-prototype", now, Math.Min(now + lifetime, authExpiry), Guid.NewGuid().ToString("N"),
                 principal.FindFirstValue("membership_id")!, policy, principal.FindFirstValue("jti") ?? "",
                 principal.FindFirstValue("workspace_role") ?? "", lessonId, boardId, grant, classId, classKind,
-                policy == "student" ? principal.FindFirstValue("credential_stamp") : null);
+                policy == "student" ? principal.FindFirstValue("credential_stamp") : null, mode.Revision);
             var body = Base64Url(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(claims)));
             var token = body + "." + Base64Url(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(body)));
             var context = Encoding.UTF8.GetBytes("tas-board-scene:v1\n" + claims.workspace + "\n" + claims.board);
@@ -142,7 +144,17 @@ public static class BoardPrototypeEndpoints
     {
         var principal=PermitPrincipal(permit);
         return (await authorization.AuthorizeAsync(principal,null,permit.authRole)).Succeeded &&
-            await CanUseResourceAsync(permit,principal,db,ct);
+            await ModeRevisionMatchesAsync(permit,db,ct) && await CanUseResourceAsync(permit,principal,db,ct);
+    }
+
+    // Old signed permits (no revision field) remain compatible only with
+    // implicit legacy revision zero. Activation invalidates every earlier
+    // permit, including nonpersistent pupil permits with no session row.
+    internal static async Task<bool> ModeRevisionMatchesAsync(Permit permit,PlatformDbContext db,CancellationToken ct)
+    {
+        if(!Guid.TryParse(permit.workspace,out var workspace))return false;
+        var mode=await WorkspaceAccessModeReader.TryReadAsync(db,workspace,ct);
+        return mode is not null&&mode.Revision==permit.modeRevision;
     }
 
     // Shared resource predicate for hub pre/post checks and the locked
@@ -166,7 +178,7 @@ public static class BoardPrototypeEndpoints
             var expected = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(parts[0]));
             if (!CryptographicOperations.FixedTimeEquals(expected, Base64UrlEncoder.DecodeBytes(parts[1]))) return null;
             var c = JsonSerializer.Deserialize<Permit>(Base64UrlEncoder.DecodeBytes(parts[0]));
-            if (c is null || c.aud != "tas-board-prototype" || c.role is not ("editor" or "viewer")
+            if (c is null || c.modeRevision<0 || c.aud != "tas-board-prototype" || c.role is not ("editor" or "viewer")
                 || c.session is null || c.workspaceRole is null
                 || c.authRole is not ("teacher" or "student") || c.iat > now || c.exp <= now || c.exp <= c.iat || c.exp - c.iat > 120
                 || !Guid.TryParse(c.workspace, out _) || !Guid.TryParse(c.user, out _) || !Guid.TryParse(c.member, out _)

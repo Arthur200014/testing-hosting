@@ -36,6 +36,7 @@ internal sealed class ScopedBoardWriteFence(NpgsqlConnection c,NpgsqlTransaction
         await using var db=new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>()
             .UseNpgsql(c).Options,config,env);
         await db.Database.UseTransactionAsync(tx,ct);
+        if(!await BoardPrototypeEndpoints.ModeRevisionMatchesAsync(permit,db,ct))throw Denied();
         if(!await db.IsRestrictedWorkspaceAsync(workspace,ct))return;
         if(permit.role!="editor"||!Guid.TryParse(permit.member,out var member)||
             !Guid.TryParse(permit.user,out var actor))throw Denied();

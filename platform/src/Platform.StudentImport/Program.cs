@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.StudentImport;
 using TestingHosting.Platform.Students;
@@ -23,6 +24,7 @@ public static class StudentImportProgram
         {
             var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
             var connectionString = StartupConfiguration.GetConnectionString(configuration);
+            await using var admission=await WorkspaceMaintenanceAdmission.AcquireAsync(connectionString);
             var hasher = new StudentCodeHasher(StartupConfiguration.GetPepper(configuration));
             var options = new DbContextOptionsBuilder<PlatformDbContext>()
                 .UseNpgsql(connectionString, postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "public"))
