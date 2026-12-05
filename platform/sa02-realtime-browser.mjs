@@ -456,7 +456,9 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       await locker.query('COMMIT');
       await unwrap(rosterCreate);
       assert.deepEqual(await createSnapshot(rosterCreateId),{sessions:0,participants:0});
-      await call('teacher/groups/'+group.id,north.token,groupUpdate(changedGroup,[pupil.membershipId,other.membershipId]),200,'PATCH');
+      const restoredGroup=await call('teacher/groups/'+group.id,north.token,groupUpdate(changedGroup,[pupil.membershipId,other.membershipId]),200,'PATCH');
+      assert.deepEqual(restoredGroup.members.map(m=>m.membershipId).sort(),[pupil.membershipId,other.membershipId].sort());
+      assert.ok(restoredGroup.members.every(m=>m.studentName&&m.programName&&m.isApproved));
       await revoke(rosterGrant);
       console.log('PASS: interactive create revalidates exact roster after concurrent pupil removal');
 
