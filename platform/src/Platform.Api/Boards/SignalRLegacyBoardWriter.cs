@@ -63,32 +63,8 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         if ((string?)await cmd.ExecuteScalarAsync(ct) != "signalr") throw new HubException("WRITER_FENCED");
     }
 
-    // First SA-02 slice: restricted teacher class boards in the isolated
-    // pilot only. Acquire exact authorization dependency rows after the room
-    // lock and hold them in THIS journal transaction until commit. A revoke
-    // either precedes authorization (no mutation) or waits for the commit.
-    // Shared locks allow independent rooms/writers to proceed concurrently.
-    // Other resource types and legacy/nonpilot credentials are deliberately
-    // unchanged and require their own fencing/acceptance slices.
-    private async Task RequireRestrictedClassWrite(NpgsqlConnection c, NpgsqlTransaction tx,
-        BoardPrototypeEndpoints.Permit permit, CancellationToken ct)
-    {
-        if (!environment.IsEnvironment("IntegrationTests") ||
-            permit.authRole != "teacher" || permit.workspaceRole != "teacher" ||
-            !Guid.TryParse(config["TeacherAssignments:RestrictedTestWorkspaceId"], out var target) ||
-            target == Guid.Empty || !Guid.TryParse(permit.workspace, out var workspace) || workspace != target ||
-            permit.classId is not Guid classId) return;
-
-        if (permit.role != "editor" || classId == Guid.Empty ||
-            permit.classKind is not ("individual" or "group") ||
-            !Guid.TryParse(permit.member, out var member) ||
-            !Guid.TryParse(permit.user, out var actor) ||
-            !Guid.TryParse(permit.session, out var session))
-            throw new HubException("ACCESS_DENIED");
-
-        await RestrictedTeacherClassWrite.RequireAsync(c,tx,
-            new(workspace,member,actor,session,classId,permit.classKind!,permit.exp),clock,ct);
-    }
+    private Task RequireBoardWrite(NpgsqlConnection c,NpgsqlTransaction tx,BoardPrototypeEndpoints.Permit permit,CancellationToken ct) =>
+        ScopedBoardWriteFence.RequireAsync(c,tx,permit,config,environment,clock,ct);
 
     internal async Task<Ack> Append(BoardPrototypeEndpoints.Permit permit, Submission? request, CancellationToken ct)
     {
@@ -118,7 +94,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
             bytes = row.GetInt64(1);
         }
 
-        await RequireRestrictedClassWrite(c, tx, permit, ct);
+        await RequireBoardWrite(c, tx, permit, ct);
 
         int? prior = null;
         await using (var find = Command(c, tx, permit, """
@@ -216,7 +192,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
             SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
             """)) head = (int?)await locked.ExecuteScalarAsync(ct) ?? throw new HubException("MISSING_HEAD");
 
-        await RequireRestrictedClassWrite(c, tx, permit, ct);
+        await RequireBoardWrite(c, tx, permit, ct);
 
         bool repeated = false;
         await using (var prior = Command(c, tx, permit, """
@@ -330,7 +306,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
             SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
             """)) await locked.ExecuteScalarAsync(ct);
 
-        await RequireRestrictedClassWrite(c, tx, permit, ct);
+        await RequireBoardWrite(c, tx, permit, ct);
 
         FileMetadata? previous = null;
         await using (var find = Command(c, tx, permit, """

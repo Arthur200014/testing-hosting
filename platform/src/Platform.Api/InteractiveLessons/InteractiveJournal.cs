@@ -251,7 +251,7 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
     }
 
     internal async Task<Ack> Append(Guid workspace, Guid session, string stream, Guid actor, Submission request, CancellationToken ct, int attemptSlot=0, bool formulaState=false,
-        RestrictedTeacherClassWrite.Scope? writeScope = null)
+        RestrictedTeacherClassWrite.Scope? writeScope = null, RestrictedStudentClassWrite.Scope? studentScope = null)
     {
         var size = Validate(request);
         await using var c = await Open(ct);
@@ -272,6 +272,8 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
         }
         if(writeScope is not null)
             await RestrictedTeacherClassWrite.RequireAsync(c,tx,writeScope,clock??TimeProvider.System,ct);
+        if(studentScope is not null)
+            await RestrictedStudentClassWrite.RequireAsync(c,tx,studentScope,clock??TimeProvider.System,ct);
         int? prior = null;
         await using (var q = Scoped(c,tx,workspace,session,stream,"""
             SELECT revision,kind=@kind AND target=@target AND value=@value AND base_revision=@base
