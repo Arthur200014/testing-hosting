@@ -1,0 +1,25 @@
+name: SA-03 HTTP telemetry and correlation
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/Observability/**'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/RequestTelemetryTests.cs'
+      - '.github/workflows/sa03-request-telemetry.yml'
+permissions:
+  contents: read
+jobs:
+  telemetry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: HTTP header, status, privacy and metrics tests
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~RequestTelemetryTests'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v

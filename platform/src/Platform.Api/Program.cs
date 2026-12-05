@@ -267,6 +267,7 @@ if (args.Contains("--bootstrap-teacher", StringComparer.Ordinal))
     return;
 }
 
+app.UseMiddleware<TestingHosting.Platform.Observability.RequestTelemetry>();
 app.UseExceptionHandler(exceptionHandlerApp => exceptionHandlerApp.Run(async context =>
 {
     context.Response.StatusCode = StatusCodes.Status500InternalServerError;
