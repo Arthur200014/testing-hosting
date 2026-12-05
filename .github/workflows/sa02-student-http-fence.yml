@@ -2,7 +2,7 @@ name: SA-02 student HTTP session fence
 on:
   pull_request:
     paths:
-      - 'platform/src/Platform.Api/IdentityAccess/HttpStudentSessionFence.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/HttpWriteAuthorization.cs'
       - 'platform/src/Platform.Api/Homework/NativeHomeworkService.cs'
       - 'platform/src/Platform.Api/Homework/HomeworkService.cs'
       - 'platform/src/Platform.Api/TestAttempts/TestAttemptService.cs'
