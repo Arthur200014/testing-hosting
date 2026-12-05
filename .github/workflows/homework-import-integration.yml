@@ -2,6 +2,11 @@ name: Homework import integration
 
 on:
   workflow_dispatch:
+    inputs:
+      synthetic_restore:
+        description: 'Also run disposable synthetic restore (never Timeweb)'
+        type: boolean
+        default: false
   push:
     paths:
       - '.github/workflows/homework-import-integration.yml'
@@ -12,25 +17,74 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.detect.outputs.scope }}
+      restore: ${{ steps.detect.outputs.restore }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 -m unittest discover -s platform/scripts -p test_release_ci_scope.py -v
+      - id: detect
+        env:
+          BASE: ${{ github.event.before }}
+          MANUAL_RESTORE: ${{ inputs.synthetic_restore || false }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo scope=full >> "$GITHUB_OUTPUT"
+            echo "restore=$MANUAL_RESTORE" >> "$GITHUB_OUTPUT"
+          else
+            python3 platform/scripts/release-ci-scope.py --base "$BASE" --head "$GITHUB_SHA"
+          fi
   postgres-integration:
+    needs: scope
+    if: needs.scope.outputs.scope != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Build integration test runner
         run: docker compose --env-file .env.example --profile test build tests
-
-      - name: Run integration tests on PostgreSQL 17
+      - name: Run existing integration suite for unknown or mixed changes
+        if: needs.scope.outputs.scope == 'full'
         run: docker compose --env-file .env.example --profile test run --rm tests
-
+      - name: Run only release/health/telemetry contracts for reviewed release changes
+        if: needs.scope.outputs.scope == 'release'
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~ReleaseIdentityTests|FullyQualifiedName~RequestTelemetryTests|FullyQualifiedName~MigrationHealth'
+          '--logger:console;verbosity=normal'
       - name: Verify isolated API startup, migrations, health and auth rejection
+        if: needs.scope.outputs.scope == 'full'
         run: bash platform/scripts/backend-smoke.sh
-
+      - name: Verify exact isolated runtime identity and hosted responses
+        if: needs.scope.outputs.scope == 'release'
+        run: bash platform/scripts/release-runtime-smoke.sh
       - name: Verify isolated synthetic PostgreSQL backup restore and rollback
+        if: needs.scope.outputs.restore == 'true'
         run: bash platform/scripts/isolated-restore-smoke.sh
-
       - name: Cleanup
         if: always()
         run: docker compose --env-file .env.example --profile test down -v
+  gate:
+    needs: [scope, postgres-integration]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require each selected job to have actually succeeded
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          SELECTED: ${{ needs.scope.outputs.scope }}
+          INTEGRATION_RESULT: ${{ needs.postgres-integration.result }}
+        run: |
+          set -euo pipefail
+          [[ "$SCOPE_RESULT" == success ]]
+          case "$SELECTED" in
+            none) [[ "$INTEGRATION_RESULT" == skipped ]] ;;
+            release|full) [[ "$INTEGRATION_RESULT" == success ]] ;;
+            *) exit 1 ;;
+          esac

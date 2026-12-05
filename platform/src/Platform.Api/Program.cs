@@ -1708,7 +1708,7 @@ app.MapGet("/health/version", (HttpContext http) =>
         : Results.Json(new { schema = 1, commit = releaseIdentity.Commit,
             sourceId = releaseIdentity.SourceId,
             status = releaseIdentity.Commit is null ? "source-only" : "commit-declared" });
-}).AllowAnonymous();
+});
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = registration => registration.Tags.Contains("ready") });

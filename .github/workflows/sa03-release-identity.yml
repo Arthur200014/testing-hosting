@@ -6,6 +6,9 @@ on:
       - 'platform/.dockerignore'
       - 'platform/scripts/release-source-id.sh'
       - 'platform/scripts/release-runtime-smoke.sh'
+      - 'platform/scripts/release-ci-scope.py'
+      - 'platform/scripts/test_release_ci_scope.py'
+      - '.github/workflows/homework-import-integration.yml'
       - 'platform/scripts/verify-release.py'
       - 'platform/scripts/test_verify_release.py'
       - 'platform/src/Platform.Api/Observability/ReleaseIdentity.cs'
@@ -18,7 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m unittest discover -s platform/scripts -p test_verify_release.py -v
+      - run: |
+          python3 -m unittest discover -s platform/scripts -p test_verify_release.py -v
+          python3 -m unittest discover -s platform/scripts -p test_release_ci_scope.py -v
       - name: Confirm build fingerprint matches checkout and changes with source
         shell: bash
         run: |
