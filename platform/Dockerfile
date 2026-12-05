@@ -83,12 +83,28 @@ RUN --mount=type=secret,id=build_ca,required=false \
 COPY board-prototype/ ./
 RUN npm run editor:build -- --mode hosted
 
+# Identity is calculated from the exact Docker build context.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS release-identity
+WORKDIR /identity
+COPY Dockerfile .dockerignore Directory.Build.props ./
+COPY src/ src/
+COPY board-prototype/ board-prototype/
+COPY teacher.html student.html *.mjs *.css ./
+COPY scripts/runtime-entrypoint.sh scripts/release-source-id.sh scripts/
+ARG TAS_BUILD_COMMIT=""
+RUN bash scripts/release-source-id.sh > /tmp/source-id && \
+    if [ -n "$TAS_BUILD_COMMIT" ]; then \
+      printf '%s' "$TAS_BUILD_COMMIT" | grep -Eq '^[0-9a-f]{40}$' && [ "${#TAS_BUILD_COMMIT}" -eq 40 ]; \
+    fi && \
+    printf '{"schema":1,"commit":"%s","sourceId":"%s"}\n' "$TAS_BUILD_COMMIT" "$(cat /tmp/source-id)" > /tmp/tas-release.json
+
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 RUN apt-get update && \
     apt-get install --no-install-recommends -y libgssapi-krb5-2 libstdc++6 && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --chown=$APP_UID:$APP_UID --from=build /app/publish ./
+COPY --from=release-identity --chmod=444 /tmp/tas-release.json /app/tas-release.json
 COPY --chown=$APP_UID:$APP_UID teacher.html student.html *.mjs *.css /app/board-cabinet/
 COPY --chown=$APP_UID:$APP_UID --from=board-editor-build /cabinet/board-prototype/editor/dist/ /app/board-cabinet/board-prototype/editor/dist/
 # Opt-in admin console importers; never execute when the web app starts.

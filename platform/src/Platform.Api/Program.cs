@@ -268,6 +268,20 @@ if (args.Contains("--bootstrap-teacher", StringComparer.Ordinal))
 }
 
 app.UseMiddleware<TestingHosting.Platform.Observability.RequestTelemetry>();
+var releaseIdentity = TestingHosting.Platform.Observability.ReleaseIdentity.Load(
+    Path.Combine(AppContext.BaseDirectory, "tas-release.json"));
+app.Use(async (context, next) =>
+{
+    if (releaseIdentity is not null)
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers["X-TAS-Source"] = releaseIdentity.SourceId;
+            if (releaseIdentity.Commit is not null)
+                context.Response.Headers["X-TAS-Commit"] = releaseIdentity.Commit;
+            return Task.CompletedTask;
+        });
+    await next(context);
+});
 app.UseExceptionHandler(exceptionHandlerApp => exceptionHandlerApp.Run(async context =>
 {
     context.Response.StatusCode = StatusCodes.Status500InternalServerError;
@@ -1685,6 +1699,16 @@ TestingHosting.Platform.Boards.BoardPrototypeEndpoints.Map(app);
 TestingHosting.Platform.Boards.SignalRBoardPilot.Map(app);
 TestingHosting.Platform.InteractiveLessons.InteractiveEndpoints.Map(app);
 app.Services.GetService<TestingHosting.Platform.Boards.HostedBoardPilot>()?.Map(app);
+
+app.MapGet("/health/version", (HttpContext http) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return releaseIdentity is null
+        ? Results.Json(new { status = "unknown" }, statusCode: 503)
+        : Results.Json(new { schema = 1, commit = releaseIdentity.Commit,
+            sourceId = releaseIdentity.SourceId,
+            status = releaseIdentity.Commit is null ? "source-only" : "commit-declared" });
+});
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = registration => registration.Tags.Contains("ready") });

@@ -95,7 +95,7 @@ public sealed partial class TeacherSessionTests
             "/api/v1/student-sessions/logout","/api/v1/teacher-signups","/api/v1/teacher-registrations",
             "/api/v1/teacher-invitation-acceptance","/api/v1/representative/accept",
             "/api/v1/representative/session","/api/v1/representative/logout",
-            "/api/v1/board-prototype/access","/health/live","/health/ready","/health/migrations",
+            "/api/v1/board-prototype/access","/health/live","/health/ready","/health/migrations","/health/version",
             "/hubs/board-rt01","/hubs/board-rt01/negotiate","/hubs/interactives","/hubs/interactives/negotiate"
         };
         var endpoints=host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToArray();
