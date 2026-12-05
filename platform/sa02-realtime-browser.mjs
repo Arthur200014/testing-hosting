@@ -294,9 +294,9 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       void outcome.then(()=>pending.delete(outcome));return outcome;
     }
     const unwrap=async p=>{const outcome=await p;if(outcome.error)throw outcome.error;return outcome.value;};
-    function invoke(permit,target,payload){
-      return track(t.p.evaluate(async ({permit,target,payload})=>{
-        const socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/board-pilot/hubs/board');
+    function invokeHub(path,joinArgs,target,payload){
+      return track(t.p.evaluate(async ({path,joinArgs,target,payload})=>{
+        const socket=new WebSocket(location.origin.replace(/^http/,'ws')+path);
         const sep=String.fromCharCode(30);
         return new Promise((resolve,reject)=>{
           let phase=0,buffer='',done=false;
@@ -314,7 +314,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
               if(data.type===6)continue;
               if(phase===0){
                 if(data.error)return finish(null,new Error(data.error));
-                phase=1;send({type:1,invocationId:'1',target:'Join',arguments:[permit.token]});
+                phase=1;send({type:1,invocationId:'1',target:'Join',arguments:joinArgs});
               }else if(data.type===3&&data.invocationId==='1'){
                 if(data.error)return finish(null,new Error(data.error));
                 phase=2;send({type:1,invocationId:'2',target,arguments:[payload]});
@@ -322,8 +322,9 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
             }
           };
         });
-      },{permit,target,payload}));
+      },{path,joinArgs,target,payload}));
     }
+    const invoke=(permit,target,payload)=>invokeHub('/board-pilot/hubs/board',[permit.token],target,payload);
     async function blockedBy(pid,queryPattern){
       return until(async()=>{
         const result=await observer.query("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND query LIKE $2 AND $1::integer=ANY(pg_blocking_pids(pid))",[pid,queryPattern]);
@@ -345,6 +346,37 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     try{
       await locker.connect();await observer.connect();
       const lockerPid=(await locker.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      // Interactive teacher-led stream, before the teacher logout case.
+      // Same real session used by the earlier synchronized browser lesson.
+      const interactiveGrant=await grant('group',group.id,identity.membershipId);
+      const streamIds=[identity.workspaceId,session.id,'shared'];
+      const operationId=randomUUID();
+      async function interactiveSnapshot(){
+        const q=await observer.query(`
+          SELECT s.revision,s.bytes,s.archived_through,
+            (SELECT count(*)::int FROM platform."InteractiveEventHistory" e
+             WHERE e.workspace_id=s.workspace_id AND e.session_id=s.session_id AND e.stream=s.stream AND e.operation_id=$4) AS events
+          FROM platform."InteractiveStreams" s
+          WHERE s.workspace_id=$1 AND s.session_id=$2 AND s.stream=$3`,[...streamIds,operationId]);
+        assert.equal(q.rowCount,1);return q.rows[0];
+      }
+      const interactiveBefore=await interactiveSnapshot();
+      await locker.query('BEGIN');
+      const streamLock=await locker.query('SELECT revision FROM platform."InteractiveStreams" WHERE workspace_id=$1 AND session_id=$2 AND stream=$3 FOR UPDATE',streamIds);
+      assert.equal(streamLock.rowCount,1);
+      const interactiveWrite=invokeHub('/hubs/interactives',[teacher,session.id],'Submit',{
+        protocolVersion:1,operationId,baseRevision:interactiveBefore.revision,stream:'shared',
+        kind:'page',target:'planimetry:page',value:'3'
+      });
+      await blockedBy(lockerPid,'%InteractiveStreams%');
+      await revoke(interactiveGrant);
+      await call('teacher/interactive-lessons/sessions/'+session.id,teacher,undefined,404);
+      await locker.query('COMMIT');
+      const interactiveResult=await unwrap(interactiveWrite);
+      assert.match(interactiveResult.error??'',/ACCESS_DENIED/);
+      assert.deepEqual(await interactiveSnapshot(),interactiveBefore,'Revoked interactive write must not become durable');
+      await call('student/interactive-lessons/sessions/'+session.id,pupilToken);
+      console.log('PASS: revoke before interactive append, no durable event or revision');
       // Denied operations must leave every durable table unchanged.
       for(const scenario of ['append','file','checkpoint','session']){
         const raceGrant=await grant('individual',assigned,identity.membershipId);
