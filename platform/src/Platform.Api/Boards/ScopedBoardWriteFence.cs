@@ -6,7 +6,7 @@ using TestingHosting.Platform.Persistence;
 
 namespace TestingHosting.Platform.Boards;
 
-// Pilot-only write fence for all hosted board permit forms. The concrete
+// Pilot-only write fence for all board permit forms. The concrete
 // positive authorization rows are locked by the journal transaction, then
 // the canonical existing resource predicate is read on that same connection.
 // Lesson roster checks additionally lock the lesson key against FK inserts.

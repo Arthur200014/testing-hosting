@@ -578,6 +578,27 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       const grantId=p=>JSON.parse(Buffer.from(p.token.split('.')[0],'base64url')).grant;
       assert.notEqual(grantId(freshSharedPermit),grantId(scopedPermit));
       await assert.rejects(unwrap(invoke(scopedPermit,'SubmitLegacy',framePayload(randomUUID()))),/ACCESS_DENIED/);
+      // Positive student editor and reverse grant downgrade: authorized
+      // write holds exact board grant/source rows until its own commit.
+      await seedRoom(freshSharedPermit);
+      const shareReverseId=randomUUID(),shareIds=[freshSharedPermit.workspace,freshSharedPermit.board];
+      const shareReverseBefore=await snapshot(shareIds,shareReverseId);
+      await locker.query('BEGIN');
+      await locker.query('LOCK TABLE tas_board_pilot.board_frames IN SHARE MODE');
+      const shareReverseWrite=invoke(freshSharedPermit,'SubmitLegacy',framePayload(shareReverseId));
+      const shareWriterPid=await blockedBy(lockerPid,'%INSERT INTO tas_board_pilot.board_frames%');
+      const shareDowngrade=track(boardCall(sharePath,teacher,{role:'viewer'},204,'PUT'));
+      await blockedBy(shareWriterPid,'%INSERT INTO platform."IndependentBoardGrants"%');
+      await locker.query('COMMIT');
+      const shareReverseResult=await unwrap(shareReverseWrite);
+      await unwrap(shareDowngrade);
+      assert.ok(shareReverseResult.result?.ok===true||/ACCESS_DENIED/.test(shareReverseResult.error??''));
+      const shareReverseAfter=await snapshot(shareIds,shareReverseId);
+      assert.equal(shareReverseAfter.revision,shareReverseBefore.revision+1);
+      assert.equal(shareReverseAfter.frames,1);
+      assert.equal((await boardCall(studentSharePath,pupilToken,{})).role,'viewer');
+      await assert.rejects(unwrap(invoke(freshSharedPermit,'SubmitLegacy',framePayload(randomUUID()))),/ACCESS_DENIED/);
+      console.log('PASS: authorized pupil editor append commits before waiting viewer downgrade');
       await revoke(freshShareGrant);
       console.log('PASS: regrant does not resurrect old scoped share incarnation');
 
@@ -593,6 +614,94 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
         protocolVersion:1,operationId:seedPersonalOp,baseRevision:seedPersonalBase,stream:'personal',kind:'object',target:'sa02:session-probe',value:{probe:true}
       }));
       assert.equal(seedPersonal.result?.revision,seedPersonalBase+1);
+      // One real roster change invalidates all three in-flight writes:
+      // pupil group board, pupil interactive, and teacher full-roster lesson.
+      const rosterRaceGrant=await grant('group',group.id,identity.membershipId);
+      const groupLesson=beforeLessons.find(l=>l.groupClassId===group.id).id;
+      const groupLessonPermit=await boardCall(boardPath+'lessons/'+groupLesson+'/permit',teacher,{});
+      const pupilGroupPermit=await boardCall(pupilBoardPath+'classes/group/'+group.id+'/permit',pupilToken,{});
+      await seedRoom(groupLessonPermit);await seedRoom(pupilGroupPermit);
+      const rosterRooms=[];
+      for(const [label,p] of [['teacher group lesson roster',groupLessonPermit],['pupil group board membership',pupilGroupPermit]]){
+        const id=randomUUID(),ids=[p.workspace,p.board];rosterRooms.push({label,p,id,ids,before:await snapshot(ids,id)});
+      }
+      const rosterIntOp=randomUUID(),rosterIntBefore=await interactiveSnapshot(rosterIntOp,personalStream);
+      const groupNow=async()=>{const row=(await call('teacher/groups',north.token)).find(x=>x.id===group.id);assert.ok(row);return row;};
+      const currentGroup=await groupNow();
+      await locker.query('BEGIN');
+      for(const item of rosterRooms)await locker.query('SELECT revision FROM tas_board_pilot.board_heads WHERE workspace=$1 AND board=$2 FOR UPDATE',item.ids);
+      await locker.query('SELECT revision FROM platform."InteractiveStreams" WHERE workspace_id=$1 AND session_id=$2 AND stream=$3 FOR UPDATE',personalStream);
+      for(const item of rosterRooms)item.write=invoke(item.p,'SubmitLegacy',framePayload(item.id));
+      const rosterIntWrite=invokeHub('/hubs/interactives',[pupilToken,session.id],'Submit',{
+        protocolVersion:1,operationId:rosterIntOp,baseRevision:rosterIntBefore.revision,stream:'personal',kind:'object',target:'sa02:roster-probe',value:{probe:true}
+      });
+      await until(async()=>{
+        const q=await observer.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND query LIKE '%tas_board_pilot.board_heads%' AND $1::integer=ANY(pg_blocking_pids(pid))",[lockerPid]);
+        return q.rows[0].n===2;
+      },'Both group board writers blocked');
+      await blockedBy(lockerPid,'%InteractiveStreams%');
+      const removedPupil=await call('teacher/groups/'+group.id,north.token,groupUpdate(currentGroup,[other.membershipId]),200,'PATCH');
+      await boardCall(boardPath+'lessons/'+groupLesson+'/permit',teacher,{},404);
+      await boardCall(pupilBoardPath+'classes/group/'+group.id+'/permit',pupilToken,{},404);
+      await call('student/interactive-lessons/sessions/'+session.id,pupilToken,undefined,404);
+      await locker.query('COMMIT');
+      for(const item of rosterRooms){
+        assert.match((await unwrap(item.write)).error??'',/ACCESS_DENIED/);
+        assert.deepEqual(await snapshot(item.ids,item.id),item.before,item.label);
+      }
+      assert.match((await unwrap(rosterIntWrite)).error??'',/ACCESS_DENIED/);
+      assert.deepEqual(await interactiveSnapshot(rosterIntOp,personalStream),rosterIntBefore);
+      const restoredPupil=await call('teacher/groups/'+group.id,north.token,groupUpdate(removedPupil,[pupil.membershipId,other.membershipId]),200,'PATCH');
+      await revoke(rosterRaceGrant);
+      console.log('PASS: pupil removal before group board, full lesson board and interactive writes, no durable mutations');
+
+      // Reverse pupil enrollment order: existing authorized stream writer
+      // holds class/enrollment rows and completes before owner removal.
+      const reversePupilOp=randomUUID(),reversePupilBefore=await interactiveSnapshot(reversePupilOp,personalStream);
+      await locker.query('BEGIN');
+      await locker.query('LOCK TABLE platform."InteractiveEvents" IN SHARE MODE');
+      const reversePupilWrite=invokeHub('/hubs/interactives',[pupilToken,session.id],'Submit',{
+        protocolVersion:1,operationId:reversePupilOp,baseRevision:reversePupilBefore.revision,stream:'personal',kind:'object',target:'sa02:roster-probe',value:{probe:false}
+      });
+      const pupilWriterPid=await blockedBy(lockerPid,'%INSERT INTO platform."InteractiveEvents"%');
+      const waitingRemoval=track(call('teacher/groups/'+group.id,north.token,groupUpdate(restoredPupil,[other.membershipId]),200,'PATCH'));
+      await blockedBy(pupilWriterPid,'%TeacherGroup%');
+      await locker.query('COMMIT');
+      const reversePupilResult=await unwrap(reversePupilWrite);
+      const removal=await unwrap(waitingRemoval);
+      assert.ok(reversePupilResult.result?.revision===reversePupilBefore.revision+1||/ACCESS_DENIED/.test(reversePupilResult.error??''));
+      const reversePupilAfter=await interactiveSnapshot(reversePupilOp,personalStream);
+      assert.equal(reversePupilAfter.revision,reversePupilBefore.revision+1);assert.equal(reversePupilAfter.events,1);
+      await call('student/interactive-lessons/sessions/'+session.id,pupilToken,undefined,404);
+      await call('teacher/groups/'+group.id,north.token,groupUpdate(removal,[pupil.membershipId,other.membershipId]),200,'PATCH');
+      console.log('PASS: authorized pupil event commits before waiting enrollment removal');
+
+      // Owner does not need teacher assignment grants. Direct legacy pupil
+      // code clients still have no persisted session and retain legal access.
+      assert.notEqual(ownerToken,north.token);
+      const ownerClassPermit=await boardCall(permitPath,ownerToken,{});
+      const ownerLessonPermit=await boardCall(boardPath+'lessons/'+lesson+'/permit',ownerToken,{});
+      await seedRoom(ownerClassPermit);await seedRoom(ownerLessonPermit);
+      const ownerBoardId=randomUUID();
+      await boardCall(boardPath+'boards/'+ownerBoardId,ownerToken,{title:'SA02 owner compatibility board'},200,'PUT');
+      const ownerBoardPermit=await boardCall(boardPath+'boards/'+ownerBoardId+'/permit',ownerToken,{});
+      await seedRoom(ownerBoardPermit);
+      await boardCall(boardPath+'boards/'+ownerBoardId+'/members/'+other.membershipId,ownerToken,{role:'editor'},204,'PUT');
+      const legacyPupil=(await call('student-sessions',null,{workspace:north.workspace,code:other.inviteCode})).accessToken;
+      const legacyClaims=JSON.parse(Buffer.from(legacyPupil.split('.')[1],'base64url'));
+      assert.ok(!legacyClaims.jti&&!legacyClaims.credential_stamp,'Direct legacy credential must remain nonpersistent');
+      const legacyPermit=await boardCall(pupilBoardPath+'boards/'+ownerBoardId+'/permit',legacyPupil,{});
+      await seedRoom(legacyPermit);
+      const ownerSessionId=randomUUID();
+      await call('teacher/interactive-lessons/sessions',ownerToken,createPayload(ownerSessionId,[pupil.membershipId,other.membershipId]));
+      const ownerSeedOp=randomUUID();
+      assert.equal((await unwrap(invokeHub('/hubs/interactives',[ownerToken,ownerSessionId],'Submit',{
+        protocolVersion:1,operationId:ownerSeedOp,baseRevision:0,stream:'shared',kind:'page',target:'planimetry:page',value:'2'
+      }))).result?.revision,1);
+      assert.equal((await unwrap(invokeHub('/hubs/interactives',[legacyPupil,ownerSessionId],'Submit',{
+        protocolVersion:1,operationId:randomUUID(),baseRevision:0,stream:'personal',kind:'object',target:'sa02:legacy-probe',value:{probe:true}
+      }))).result?.revision,1);
+      console.log('PASS: owner class, lesson, personal board and interactive writes; legacy pupil owner-share and private stream compatibility');
       const pupilPermit=await boardCall(pupilBoardPath+'classes/individual/'+assigned+'/permit',pupilToken,{});
       const pupilIds=[pupilPermit.workspace,pupilPermit.board],pupilOp=randomUUID(),pupilBefore=await snapshot(pupilIds,pupilOp);
       const pupilIntOp=randomUUID(),pupilIntBefore=await interactiveSnapshot(pupilIntOp,personalStream);
@@ -662,6 +771,27 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       assert.match((await unwrap(logoutIntWrite)).error??'',/ACCESS_DENIED/);
       checkDurable('teacher interactive session logout',logoutIntBefore,await interactiveSnapshot(logoutIntOp));
       await revoke(classLogoutGrant);await revoke(interactiveLogoutGrant);
+      // Revoke the already-existing owner cabinet session too, while the
+      // original owner API session remains valid and can still use resources.
+      const ownerIds=[ownerBoardPermit.workspace,ownerBoardPermit.board],ownerOp=randomUUID(),ownerBefore=await snapshot(ownerIds,ownerOp);
+      const ownerStream=[identity.workspaceId,ownerSessionId,'shared'],ownerIntOp=randomUUID(),ownerIntBefore=await interactiveSnapshot(ownerIntOp,ownerStream);
+      await locker.query('BEGIN');
+      await locker.query('SELECT revision FROM tas_board_pilot.board_heads WHERE workspace=$1 AND board=$2 FOR UPDATE',ownerIds);
+      await locker.query('SELECT revision FROM platform."InteractiveStreams" WHERE workspace_id=$1 AND session_id=$2 AND stream=$3 FOR UPDATE',ownerStream);
+      const ownerWrite=invoke(ownerBoardPermit,'SubmitLegacy',framePayload(ownerOp));
+      const ownerIntWrite=invokeHub('/hubs/interactives',[ownerToken,ownerSessionId],'Submit',{
+        protocolVersion:1,operationId:ownerIntOp,baseRevision:ownerIntBefore.revision,stream:'shared',kind:'page',target:'planimetry:page',value:'3'
+      });
+      await blockedBy(lockerPid,'%tas_board_pilot.board_heads%');await blockedBy(lockerPid,'%InteractiveStreams%');
+      await call('teacher-sessions/logout',ownerToken,{},204);
+      await locker.query('COMMIT');
+      assert.match((await unwrap(ownerWrite)).error??'',/ACCESS_DENIED/);
+      assert.match((await unwrap(ownerIntWrite)).error??'',/ACCESS_DENIED/);
+      assert.deepEqual(await snapshot(ownerIds,ownerOp),ownerBefore);
+      assert.deepEqual(await interactiveSnapshot(ownerIntOp,ownerStream),ownerIntBefore);
+      await boardCall(boardPath+'boards/'+ownerBoardId+'/permit',north.token,{});
+      await call('teacher/interactive-lessons/sessions/'+ownerSessionId,north.token);
+      console.log('PASS: owner session logout fences board and interactive, other owner session remains valid');
       assert.deepEqual(extendedFailures,[],'Remaining board and pupil interactive permission forms must not commit after revoke');
     }finally{
       await locker.end();await Promise.all([...pending]);await observer.end();
