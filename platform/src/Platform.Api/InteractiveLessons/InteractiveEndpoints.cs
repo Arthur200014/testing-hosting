@@ -70,7 +70,13 @@ internal static class InteractiveEndpoints
             var members=request.ParticipantIds??available;
             if(members.Length==0||members.Length>100||members.Except(available).Any()||
                 request.MaterialId=="ege-task17-planimetry-kitchen-v1"&&members.Length>2)return Results.BadRequest();
-            try { return Results.Ok(await journal.Create(workspace,request,members,ct)); }
+            try
+            {
+                var writeScope=db.IsRestrictedPilotWorkspace(workspace)
+                    ? RestrictedTeacherClassWrite.FromClaims(p,workspace,request.ClassId,request.ClassKind!) : null;
+                return Results.Ok(await journal.Create(workspace,request,members,ct,writeScope));
+            }
+            catch (HubException e) when (e.Message=="ACCESS_DENIED") { return Results.NotFound(); }
             catch (HubException) { return Results.Conflict(); }
         });
         teachers.MapGet("/sessions/{id:guid}/participants",async (Guid id,ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>

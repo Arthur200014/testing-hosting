@@ -219,7 +219,11 @@ public sealed class TeacherGroupService(PlatformDbContext db, TimeProvider clock
         group.Revision++;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return new(TeacherGroupStatus.Conflict); }
-        return new(TeacherGroupStatus.Updated, View(group));
+        // Newly added enrollments are tracked without Membership.Student and
+        // Membership.Program navigation data. Reload the persisted projection
+        // before building the response, just as CreateAsync does.
+        var saved = await FindAsync(workspaceId, id, false, ct);
+        return saved is null ? new(TeacherGroupStatus.NotFound) : new(TeacherGroupStatus.Updated, View(saved));
     }
 
     private static TeacherGroupResult InvalidRevision() => new(TeacherGroupStatus.InvalidRequest,

@@ -127,7 +127,7 @@ public static class BoardPrototypeEndpoints
             return Results.NoContent();
         });
     }
-    internal static async Task<bool> CanUsePermitAsync(Permit permit, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct)
+    internal static ClaimsPrincipal PermitPrincipal(Permit permit)
     {
         var claims = new List<Claim> {
             new Claim("sub", permit.user), new Claim("workspace_id", permit.workspace),
@@ -135,16 +135,27 @@ public static class BoardPrototypeEndpoints
             new Claim("jti", permit.session), new Claim("workspace_role", permit.workspaceRole)
         };
         if (permit.credentialStamp is not null) claims.Add(new Claim("credential_stamp", permit.credentialStamp));
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "board-permit"));
-        return (await authorization.AuthorizeAsync(principal, null, permit.authRole)).Succeeded
-            && (permit.classId is Guid classId
-                ? await ClassBoardAccess.CanAccessAsync(principal, permit.authRole, permit.classKind ?? "", classId, db, ct)
-                : permit.independentBoard is Guid board
-                ? (permit.authRole == "teacher"
-                    ? await IndependentBoardEndpoints.OwnsAsync(principal, board, db, ct)
-                    : await IndependentBoardSharing.Granted(db, principal).AnyAsync(x => x.BoardId == board && x.GrantId == permit.grant && x.Role == permit.role, ct))
-                : await CanAccess(principal, permit.authRole, permit.lesson, db, ct));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "board-permit"));
     }
+
+    internal static async Task<bool> CanUsePermitAsync(Permit permit, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct)
+    {
+        var principal=PermitPrincipal(permit);
+        return (await authorization.AuthorizeAsync(principal,null,permit.authRole)).Succeeded &&
+            await CanUseResourceAsync(permit,principal,db,ct);
+    }
+
+    // Shared resource predicate for hub pre/post checks and the locked
+    // transaction-local resource recheck. Identity/session is checked by
+    // the authorization service or the realtime identity row fence.
+    internal static Task<bool> CanUseResourceAsync(Permit permit,ClaimsPrincipal principal,PlatformDbContext db,CancellationToken ct) =>
+        permit.classId is Guid classId
+            ? ClassBoardAccess.CanAccessAsync(principal,permit.authRole,permit.classKind??"",classId,db,ct)
+            : permit.independentBoard is Guid board
+            ? (permit.authRole=="teacher"
+                ? IndependentBoardEndpoints.OwnsAsync(principal,board,db,ct)
+                : IndependentBoardSharing.Granted(db,principal).AnyAsync(x=>x.BoardId==board&&x.GrantId==permit.grant&&x.Role==permit.role,ct))
+            : CanAccess(principal,permit.authRole,permit.lesson,db,ct);
     internal static Permit? ReadPermit(byte[] key, string? token, long now)
     {
         if (token is null || token.Length > 2048) return null;

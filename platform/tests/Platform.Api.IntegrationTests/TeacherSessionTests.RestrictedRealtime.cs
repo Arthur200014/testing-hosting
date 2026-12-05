@@ -146,8 +146,50 @@ public sealed partial class TeacherSessionTests
         Assert.True((await RtCall(boardSocket,"Replay",0)).TryGetProperty("result",out _));
         Assert.True((await RtCall(interactiveSocket,"Join",teacher,session)).TryGetProperty("result",out _));
         Assert.True((await RtCall(interactiveSocket,"Replay","shared",0)).TryGetProperty("result",out _));
-        Use(owner);
-        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+grant+"/revoke",null)).StatusCode);
+        // RT-01 is disposable but must not be an alternate unguarded writer
+        // inside the restricted test workspace. Real row-lock ordering proof.
+        var seedOp=Guid.NewGuid();
+        var seed=(await RtCall(boardSocket,"Submit",new{protocolVersion=1,operationId=seedOp,ciphertext=new byte[32],iv=new byte[12]})).GetProperty("result");
+        Assert.Equal(1,seed.GetProperty("revision").GetInt32());
+        var raceOp=Guid.NewGuid();
+        var roomWorkspace=north.WorkspaceId.ToString("N");var roomBoard="class-individual-"+first.ToString("N");
+        await using(var blockerScope=factory.Services.CreateAsyncScope())
+        await using(var observerScope=factory.Services.CreateAsyncScope())
+        {
+            var blocker=blockerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var observer=observerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            await using var tx=await blocker.Database.BeginTransactionAsync();
+            await blocker.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT revision FROM tas_board_rt01_test.heads
+                WHERE workspace={roomWorkspace} AND board={roomBoard} FOR UPDATE
+                """);
+            var pid=await blocker.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+            var pending=RtCall(boardSocket,"Submit",new{protocolVersion=1,operationId=raceOp,ciphertext=new byte[32],iv=new byte[12]});
+            var observed=false;
+            for(var i=0;i<160&&!pending.IsCompleted;i++)
+            {
+                observed=await observer.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS(SELECT 1 FROM pg_stat_activity a
+                    WHERE {pid}=ANY(pg_blocking_pids(a.pid)) AND a.query LIKE '%tas_board_rt01_test.heads%') AS "Value"
+                    """).SingleAsync();
+                if(observed)break;
+                await Task.Delay(50);
+            }
+            Use(owner);
+            Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+grant+"/revoke",null)).StatusCode);
+            await tx.CommitAsync();
+            var reply=await pending;
+            Assert.True(observed,"Expected blocked RT-01 append before revoke");
+            Assert.Contains("ACCESS_DENIED",reply.GetProperty("error").GetString()!);
+            Assert.Equal(1,await observer.Database.SqlQuery<int>($"""
+                SELECT revision AS "Value" FROM tas_board_rt01_test.heads
+                WHERE workspace={roomWorkspace} AND board={roomBoard}
+                """).SingleAsync());
+            Assert.False(await observer.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM tas_board_rt01_test.frames WHERE workspace={roomWorkspace}
+                AND board={roomBoard} AND operation={raceOp}) AS "Value"
+                """).SingleAsync());
+        }
         Use(teacher);
         Assert.Equal(HttpStatusCode.NotFound,(await ClassPermit(first)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await LessonPermit(lesson)).StatusCode);
