@@ -88,9 +88,13 @@ public sealed partial class TeacherSessionTests
             db.NativeHomeworkTasks.Add(new NativeHomeworkTask{Id=task,WorkspaceId=north.WorkspaceId,ProgramId=m.ProgramId,RequestId=Guid.NewGuid(),Title="Synthetic",Prompt="Solve",CreatedAt=DateTimeOffset.UtcNow});
             db.NativeHomeworkAssignments.Add(new NativeHomeworkAssignment{Id=assignment,WorkspaceId=north.WorkspaceId,MembershipId=pupil,StudentId=m.StudentId,ProgramId=m.ProgramId,TaskId=task,RequestId=Guid.NewGuid(),IndividualClassId=cls,AssignedAt=DateTimeOffset.UtcNow.AddHours(-2),DeadlineAt=DateTimeOffset.UtcNow.AddHours(22),Answer="1",SubmittedAt=DateTimeOffset.UtcNow.AddHours(-1),SubmissionId=Guid.NewGuid()});
             await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_by,changed_at)
+                VALUES ({north.WorkspaceId},'restricted',1,{north.MembershipId},now())
+                """);
         }
         using var host=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{
-            ["TeacherAssignments:ShadowEnabled"]="true",["TeacherAssignments:RestrictedTestWorkspaceId"]=north.WorkspaceId.ToString()})));
+            ["TeacherAssignments:ShadowEnabled"]="false",["TeacherAssignments:RestrictedTestWorkspaceId"]=""})));
         using var ownerClient=host.CreateClient();
         using var login=(await LoginAsync(ownerClient,"http-write-north","http-write-north@example.invalid",Password));
         Assert.Equal(HttpStatusCode.OK,login.StatusCode);

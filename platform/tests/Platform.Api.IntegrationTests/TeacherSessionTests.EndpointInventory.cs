@@ -65,12 +65,14 @@ public sealed partial class TeacherSessionTests
             db.WorkspaceMemberships.Add(new WorkspaceMembership{Id=Guid.NewGuid(),WorkspaceId=owner.WorkspaceId,
                 TeacherUserId=other.TeacherId,Role="teacher"});
             await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_by,changed_at)
+                VALUES ({owner.WorkspaceId},'restricted',1,{owner.MembershipId},now())
+                """);
         }
         using var baseHost=SignalRHost();
         using var host=baseHost.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
-            new Dictionary<string,string?>{["TeacherAssignments:ShadowEnabled"]="true",
-                ["TeacherAssignments:RestrictedTestWorkspaceId"]=owner.WorkspaceId.ToString(),
-                ["InteractiveLessons:Enabled"]="true"})));
+            new Dictionary<string,string?>{["InteractiveLessons:Enabled"]="true"})));
         using var anonymous=host.CreateClient();
         using var teacher=host.CreateClient();
         using var ownerClient=host.CreateClient();

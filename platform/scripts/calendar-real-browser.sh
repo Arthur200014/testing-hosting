@@ -126,14 +126,24 @@ INSERT INTO platform."WorkspaceMemberships" ("Id","WorkspaceId","TeacherUserId",
 SELECT gen_random_uuid(),w."Id",t."Id",'teacher',true,now()
 FROM platform."Workspaces" w CROSS JOIN platform."TeacherUsers" t
 WHERE w."Slug"='tas-calendar-north' AND t."Email"='calendar-south@example.invalid';
+-- Exercise the durable mode, never the isolated environment override.
+INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_by,changed_at)
+SELECT w."Id",'restricted',1,m."Id",now()
+FROM platform."Workspaces" w JOIN platform."WorkspaceMemberships" m ON m."WorkspaceId"=w."Id"
+WHERE w."Slug"='tas-calendar-north' AND m."Role"='owner' AND m."IsActive";
+DO $ BEGIN
+  IF (SELECT count(*) FROM platform."WorkspaceAccessModes" WHERE mode='restricted') <> 1 THEN
+    RAISE EXCEPTION 'Expected one restricted synthetic workspace';
+  END IF;
+END $;
 SQL
   cat > "$task_dir/restricted.yaml" <<'YAML'
 services:
   api:
     environment:
       ASPNETCORE_ENVIRONMENT: IntegrationTests
-      TeacherAssignments__ShadowEnabled: "true"
-      TeacherAssignments__RestrictedTestWorkspaceId: ${TAS_RESTRICTED_WORKSPACE_ID}
+      TeacherAssignments__ShadowEnabled: "false"
+      TeacherAssignments__RestrictedTestWorkspaceId: ""
 YAML
   if [[ "${TAS_RESTRICTED_REALTIME_ONLY:-0}" == 1 ]]; then
     cat >> "$task_dir/restricted.yaml" <<'YAML'
