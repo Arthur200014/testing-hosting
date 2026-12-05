@@ -20,7 +20,7 @@ internal static class TeacherOperationalMutations
     {
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-        if(!(await authorization.AuthorizeAsync(p,null,"teacher")).Succeeded)return Results.Forbid();
+        if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct))return Results.Forbid();
         var result=await action();
         if(result is IStatusCodeHttpResult status&&status.StatusCode is >=200 and <300)await tx.CommitAsync(ct);
         return result;
@@ -36,20 +36,7 @@ internal static class TeacherOperationalMutations
         {
             await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,ct);
             await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-            var session=Guid.Parse(p.FindFirstValue("jti")!);
-            var member=Guid.Parse(p.FindFirstValue("membership_id")!);
-            var actor=Guid.Parse(p.FindFirstValue("sub")!);
-            var workspace=Workspace(p);
-            var locked=await db.Database.SqlQuery<Guid>($"""
-                SELECT s."Id" AS "Value" FROM platform."TeacherSessions" s
-                JOIN platform."WorkspaceMemberships" m ON m."Id"=s."MembershipId"
-                JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId"
-                JOIN platform."Workspaces" w ON w."Id"=m."WorkspaceId"
-                WHERE s."Id"={session} AND m."Id"={member} AND t."Id"={actor} AND w."Id"={workspace}
-                FOR SHARE OF s,m,t,w
-                """).ToListAsync(ct);
-            if(locked.Count!=1||!(await authorization.AuthorizeAsync(p,null,"teacher")).Succeeded)
-                return Results.Forbid();
+            if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct))return Results.Forbid();
             var result=await action();
             if(result is IStatusCodeHttpResult status&&status.StatusCode is >=200 and <300)
                 await tx.CommitAsync(ct);
@@ -205,6 +192,11 @@ internal static class TeacherOperationalMutations
         await LockLessonWorkspace(p,db,ct);
         if(!await Class(p,db,request.IndividualClassId,request.GroupClassId,ct))return false;
         var workspace=Workspace(p);
+        // A valid request must hold the actual eligible pupil rows too.
+        // Leave malformed payload validation to the existing service.
+        var members=request.Participants?.Select(x=>x.MembershipId).ToArray();
+        if(members is {Length:>0 and <=100}&&members.All(x=>x!=Guid.Empty)&&members.Distinct().Count()==members.Length&&
+            !await HttpWriteAuthorization.ParticipantsAsync(db,workspace,request.IndividualClassId,request.GroupClassId,members,ct))return false;
         var legacyId="api:"+request.RequestId.ToString("N");
         var prior=await db.Lessons.AsNoTracking().Where(l=>l.WorkspaceId==workspace&&l.LegacyLessonId==legacyId)
             .Select(l=>l.Id).SingleOrDefaultAsync(ct);
@@ -215,9 +207,20 @@ internal static class TeacherOperationalMutations
         await LockLessonWorkspace(p,db,ct);
         var link=await db.Lessons.AsNoTracking().Where(l=>l.WorkspaceId==Workspace(p)&&l.Id==id)
             .Select(l=>new{l.IndividualClassId,l.GroupClassId}).SingleOrDefaultAsync(ct);
-        return link is not null&&link.IndividualClassId.HasValue!=link.GroupClassId.HasValue&&
-            await AssignedClassLocked(p,db,link.IndividualClassId.HasValue?"individual":"group",
-                link.IndividualClassId??link.GroupClassId!.Value,ct)&&
+        if(link is null||link.IndividualClassId.HasValue==link.GroupClassId.HasValue||
+            !await AssignedClassLocked(p,db,link.IndividualClassId.HasValue?"individual":"group",
+                link.IndividualClassId??link.GroupClassId!.Value,ct))return false;
+        // Hold the lesson key against new participant FK inserts and lock
+        // current participant identities until the protected mutation commits.
+        var workspace=Workspace(p);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM platform."Lessons" WHERE "WorkspaceId"={workspace} AND "Id"={id} FOR UPDATE
+            """,ct);
+        var members=await db.Database.SqlQuery<Guid>($"""
+            SELECT "MembershipId" AS "Value" FROM platform."LessonParticipants"
+            WHERE "WorkspaceId"={workspace} AND "LessonId"={id} ORDER BY "MembershipId" FOR SHARE
+            """).ToArrayAsync(ct);
+        return await HttpWriteAuthorization.ParticipantsAsync(db,workspace,link.IndividualClassId,link.GroupClassId,members,ct)&&
             await new TeacherEducationalScope(p,db).Lessons().AnyAsync(l=>l.Id==id,ct);
     }
     internal static async Task<bool> LessonTopics(ClaimsPrincipal p,PlatformDbContext db,TeacherLessonTopicRequest request,CancellationToken ct)
@@ -254,8 +257,12 @@ internal static class TeacherOperationalMutations
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
         if(!await Class(p,db,request.IndividualClassId,request.GroupClassId,ct))return false;
         var scope=new TeacherEducationalScope(p,db);
-        if(request.LessonId is Guid lesson&&!await scope.Lessons().AnyAsync(l=>l.Id==lesson&&
-            l.IndividualClassId==request.IndividualClassId&&l.GroupClassId==request.GroupClassId,ct))return false;
+        if(request.LessonId is Guid lesson&&(!await ExistingLesson(p,db,lesson,ct)||
+            !await scope.Lessons().AnyAsync(l=>l.Id==lesson&&
+            l.IndividualClassId==request.IndividualClassId&&l.GroupClassId==request.GroupClassId,ct)))return false;
+        var ids=request.MembershipIds?.Distinct().ToArray();
+        if(ids is {Length:>0 and <=100}&&ids.All(x=>x!=Guid.Empty)&&
+            !await HttpWriteAuthorization.ParticipantsAsync(db,workspace,request.IndividualClassId,request.GroupClassId,ids,ct))return false;
         if(!await scope.NativeTasks().AnyAsync(t=>t.Id==request.TaskId,ct))return false;
         return !await db.NativeHomeworkAssignments.AsNoTracking().AnyAsync(a=>a.WorkspaceId==workspace&&
             a.RequestId==request.RequestId&&!scope.NativeHomework().Any(x=>x.Id==a.Id),ct);

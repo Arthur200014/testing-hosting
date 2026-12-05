@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.IdentityAccess;
 
 namespace TestingHosting.Platform.TestAttempts;
 
@@ -29,6 +30,10 @@ public sealed class TestAttemptService(PlatformDbContext dbContext, TimeProvider
             return new(TestAttemptWriteStatus.InvalidIdentity);
         }
 
+        await using var tx=dbContext.IsRestrictedPilotWorkspace(claims.WorkspaceId)
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken):null;
+        if(tx is not null&&!await HttpWriteAuthorization.StudentAsync(principal,dbContext,claims.WorkspaceId,timeProvider,cancellationToken))
+            return new(TestAttemptWriteStatus.InvalidIdentity);
         var identity = await dbContext.WorkspaceStudentMemberships
             .AsNoTracking()
             .Where(membership =>
@@ -105,6 +110,7 @@ public sealed class TestAttemptService(PlatformDbContext dbContext, TimeProvider
         }
 
         var response = await BuildResponseAsync(attempt, duplicate: false, cancellationToken);
+        if(tx is not null)await tx.CommitAsync(cancellationToken);
         return new(TestAttemptWriteStatus.Created, response);
     }
 
