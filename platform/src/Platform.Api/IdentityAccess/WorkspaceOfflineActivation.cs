@@ -71,7 +71,7 @@ public static class WorkspaceOfflineActivation
             verify.Parameters.AddWithValue("tag",tag);
             if(await verify.ExecuteScalarAsync(ct) is not true)return new("control_mismatch");
         }
-        async Task<bool> Quiescent(bool requireClosed=false)
+        async Task<bool> Quiescent(bool requireClosed)
         {
             await using var q=new NpgsqlCommand("""
                 SELECT NOT EXISTS (SELECT 1 FROM pg_stat_activity
@@ -91,7 +91,7 @@ public static class WorkspaceOfflineActivation
             await q.ExecuteNonQueryAsync(token);
         }
         // Never close admission while an active or idle external backend exists.
-        if(!await Quiescent())return new("busy");
+        if(!await Quiescent(requireClosed:false))return new("busy");
         var sealedGate=false;var commitAttempted=false;
         try
         {
@@ -202,7 +202,7 @@ public static class WorkspaceOfflineActivation
                   (workspace_id,revision,owner_membership_id,activated_at,manifest_sha256,teacher_count,class_count,finance_count,material_count)
                 VALUES ({workspace},{revision},{actor},{now},{digest},{members.Length},{classes.Length},{finance.Length},{materials.Length})
                 """,ct);
-            if(!await Quiescent())return new("busy");
+            if(!await Quiescent(requireClosed:true))return new("busy");
             // Ambiguous commit is never followed by automatic reopening.
             commitAttempted=true;
             await tx.CommitAsync(ct);
