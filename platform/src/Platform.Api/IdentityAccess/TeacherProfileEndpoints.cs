@@ -61,7 +61,7 @@ internal static class TeacherProfileEndpoints
                     """, ct);
                 return Results.Ok(row with { DisplayName = name });
             }
-            return db.IsRestrictedPilot(principal)
+            return await db.IsRestrictedTeacherAsync(principal,ct)
                 ? await TeacherOperationalMutations.Run(principal, db, authorization, SaveOwnProfile, ct)
                 : await SaveOwnProfile();
         }).WithMetadata(RestrictedAccessPilot.Covered);

@@ -101,6 +101,18 @@ public sealed class MockHistoryImportTests
             Assert.NotEqual(result.ProgramId, (await db.WorkspaceStudentMemberships.SingleAsync()).ProgramId);
             Assert.Single(await db.HistoricalMockVariants.ToListAsync());
         }
+        // Existing legacy success is preserved; old bulk writer cannot run in restricted mode.
+        await ImportScopeRace.RestrictFixtureAsync(Connect,"history-mocks");
+        foreach(var apply in new[]{false,true})
+        {
+            var denied=await importer.ImportAsync(source.WorkbookPath,source.MapPath,"history-mocks",apply);
+            Assert.False(denied.CanApply);
+            Assert.Contains(denied.Conflicts,x=>x.Reason=="restricted_mode");
+        }
+        await using(var db=Connect())
+        {
+            Assert.Equal(1,await db.HistoricalMockResults.CountAsync()); Assert.Equal(2,await db.HistoricalMockTaskResults.CountAsync()); Assert.Equal(1,await db.HistoricalMockSessions.CountAsync()); Assert.Equal(1,await db.HistoricalMockVariants.CountAsync());
+        }
     }
 
     private static PlatformDbContext Connect()

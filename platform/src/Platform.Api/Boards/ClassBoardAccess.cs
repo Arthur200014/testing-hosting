@@ -8,13 +8,13 @@ namespace TestingHosting.Platform.Boards;
 // route and response contracts. Authorization now belongs to IdentityAccess.
 internal static class ClassBoardAccess
 {
-    internal static Task<ClassResourceAccess.Row[]> ListAsync(ClaimsPrincipal principal, string role,
+    internal static async Task<ClassResourceAccess.Row[]> ListAsync(ClaimsPrincipal principal, string role,
         PlatformDbContext db, CancellationToken ct) =>
-        db.IsRestrictedPilot(principal) ? ClassResourceAccess.ListAssignedAsync(principal,role,db,ct) :
-            ClassResourceAccess.ListAsync(principal, role, db, ct);
+        await db.IsRestrictedTeacherAsync(principal,ct) ? await ClassResourceAccess.ListAssignedAsync(principal,role,db,ct) :
+            await ClassResourceAccess.ListAsync(principal, role, db, ct);
 
-    internal static Task<bool> CanAccessAsync(ClaimsPrincipal principal, string role, string kind, Guid id,
+    internal static async Task<bool> CanAccessAsync(ClaimsPrincipal principal, string role, string kind, Guid id,
         PlatformDbContext db, CancellationToken ct) =>
-        db.IsRestrictedPilot(principal) ? ClassResourceAccess.CanAccessAssignedAsync(principal,role,kind,id,db,ct) :
-            ClassResourceAccess.CanAccessAsync(principal, role, kind, id, db, ct);
+        await db.IsRestrictedTeacherAsync(principal,ct) ? await ClassResourceAccess.CanAccessAssignedAsync(principal,role,kind,id,db,ct) :
+            await ClassResourceAccess.CanAccessAsync(principal, role, kind, id, db, ct);
 }

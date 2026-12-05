@@ -13,16 +13,33 @@ namespace TestingHosting.Platform.Persistence;
 public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> options,
     IConfiguration? configuration=null, IWebHostEnvironment? environment=null) : DbContext(options)
 {
-    // Test harness only, never a production access-mode switch. Existing
-    // constructor calls/importers remain compatible and default to legacy.
-    internal bool IsRestrictedPilot(System.Security.Claims.ClaimsPrincipal principal) =>
-        principal.FindFirst("role")?.Value=="teacher" && principal.FindFirst("workspace_role")?.Value=="teacher" &&
-        Guid.TryParse(principal.FindFirst("workspace_id")?.Value,out var workspace) && IsRestrictedPilotWorkspace(workspace);
+    // The test override remains confined to IntegrationTests. All other
+    // consumers read the same durable per-workspace mode, never a global flag.
+    // No application writer may change the mode while requests are in flight.
+    internal async Task<bool> IsRestrictedWorkspaceAsync(Guid workspace, CancellationToken ct = default)
+        => await TryIsRestrictedWorkspaceAsync(workspace,ct)
+            ?? throw new InvalidOperationException("Workspace access mode is unavailable.");
 
-    internal bool IsRestrictedPilotWorkspace(Guid workspace) =>
-        environment?.IsEnvironment("IntegrationTests")==true &&
-        Guid.TryParse(configuration?["TeacherAssignments:RestrictedTestWorkspaceId"],out var target) &&
-        target!=Guid.Empty && workspace==target;
+    internal async Task<bool?> TryIsRestrictedWorkspaceAsync(Guid workspace, CancellationToken ct = default)
+    {
+        if (environment?.IsEnvironment("IntegrationTests") == true &&
+            Guid.TryParse(configuration?["TeacherAssignments:RestrictedTestWorkspaceId"], out var target) &&
+            target != Guid.Empty && workspace == target)
+            return true;
+        var mode=await WorkspaceAccessModeReader.TryReadAsync(this,workspace,ct);
+        return mode is null ? null : mode.Mode == WorkspaceAccessMode.Restricted;
+    }
+
+    internal async Task<bool> IsRestrictedTeacherAsync(System.Security.Claims.ClaimsPrincipal principal,
+        CancellationToken ct = default)
+    {
+        if (principal.FindFirst("role")?.Value != "teacher" ||
+            principal.FindFirst("workspace_role")?.Value != "teacher")
+            return false;
+        if (!Guid.TryParse(principal.FindFirst("workspace_id")?.Value, out var workspace))
+            throw new InvalidOperationException("Teacher workspace scope is unavailable.");
+        return await IsRestrictedWorkspaceAsync(workspace, ct);
+    }
 
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<TeacherUser> TeacherUsers => Set<TeacherUser>();

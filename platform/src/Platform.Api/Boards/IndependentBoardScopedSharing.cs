@@ -53,7 +53,7 @@ internal static class IndependentBoardScopedSharing
         var workspace=TeacherOperationalMutations.Workspace(p);
         var owner=Guid.Parse(p.FindFirstValue("sub")!);
         var member=Guid.Parse(p.FindFirstValue("membership_id")!);
-        var b=await IndependentBoardEndpoints.Visible(p,db,workspace,owner).SingleOrDefaultAsync(x=>x.Id==board,ct);
+        var b=await (await IndependentBoardEndpoints.VisibleAsync(p,db,workspace,owner,ct)).SingleOrDefaultAsync(x=>x.Id==board,ct);
         if(b is null)return null;
         var scope=new TeacherEducationalScope(p,db);
         if(b.LessonId is Guid lesson&&!await scope.Lessons().AnyAsync(l=>l.Id==lesson&&l.Participants.Any(x=>x.MembershipId==pupil),ct))return null;

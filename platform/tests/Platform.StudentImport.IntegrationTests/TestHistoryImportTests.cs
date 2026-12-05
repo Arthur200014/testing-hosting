@@ -92,6 +92,18 @@ public sealed class TestHistoryImportTests
             Assert.Null(result.StartedAt);
             Assert.Null(result.FinishedAt);
         }
+        // Existing legacy success is preserved; old bulk writer cannot run in restricted mode.
+        await ImportScopeRace.RestrictFixtureAsync(Connect,"history-tests");
+        foreach(var apply in new[]{false,true})
+        {
+            var denied=await importer.ImportAsync(source.WorkbookPath,source.MapPath,"history-tests",apply);
+            Assert.False(denied.CanApply);
+            Assert.Contains(denied.Conflicts,x=>x.Reason=="restricted_mode");
+        }
+        await using(var db=Connect())
+        {
+            Assert.Equal(2,await db.HistoricalTestResults.CountAsync());
+        }
     }
 
     private static PlatformDbContext Connect()

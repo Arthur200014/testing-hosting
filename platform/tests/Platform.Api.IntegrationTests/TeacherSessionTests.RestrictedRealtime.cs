@@ -45,18 +45,22 @@ public sealed partial class TeacherSessionTests
                     AttendanceStatus="Unknown",CreatedAt=DateTimeOffset.UtcNow}]};
             db.Lessons.AddRange(MakeLesson(lesson,first),MakeLesson(otherLesson,other),MakeLesson(unlinked,null));
             await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_by,changed_at)
+                VALUES ({north.WorkspaceId},'restricted',1,{north.MembershipId},now())
+                """);
         }
         using var host=SignalRHost().WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
-            new Dictionary<string,string?>{["TeacherAssignments:ShadowEnabled"]="true",
-                ["TeacherAssignments:RestrictedTestWorkspaceId"]=north.WorkspaceId.ToString(),
-                ["InteractiveLessons:Enabled"]="true"})));
+            new Dictionary<string,string?>{["InteractiveLessons:Enabled"]="true"})));
         using var client=host.CreateClient();
         async Task<string> SignIn(string slug,string email)
         {
             client.DefaultRequestHeaders.Authorization=null;
             var res=await LoginAsync(client,slug,email,Password);
             Assert.Equal(HttpStatusCode.OK,res.StatusCode);
-            return (await res.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+            var login=(await res.Content.ReadFromJsonAsync<TeacherLoginResponse>())!;
+            Assert.Equal(slug=="rt-scope-north" && email=="rt-scope-south@example.invalid",login.RestrictedPilot);
+            return login.AccessToken;
         }
         void Use(string token)=>client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
         var owner=await SignIn("rt-scope-north","rt-scope-north@example.invalid");

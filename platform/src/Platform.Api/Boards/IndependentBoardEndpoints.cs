@@ -23,7 +23,7 @@ internal static class IndependentBoardEndpoints
         {
             http.Response.Headers.CacheControl = "no-store";
             if (!TryScope(principal, out var workspace, out var owner)) return Results.Unauthorized();
-            return Results.Ok(await Visible(principal, db, workspace, owner).OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id).ToListAsync(ct));
+            return Results.Ok(await (await VisibleAsync(principal, db, workspace, owner, ct)).OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id).ToListAsync(ct));
         }).WithMetadata(RestrictedAccessPilot.Covered);
 
         routes.MapPut("/{boardId:guid}", async (Guid boardId, BoardInput input, ClaimsPrincipal principal,
@@ -38,7 +38,7 @@ internal static class IndependentBoardEndpoints
 
             async Task<IResult> Apply()
             {
-            var restricted=db.IsRestrictedPilot(principal);
+            var restricted=await db.IsRestrictedTeacherAsync(principal,ct);
             var individual = input.IndividualClassId;
             var group = input.GroupClassId;
             if (input.LessonId is Guid lessonId)
@@ -83,10 +83,10 @@ internal static class IndependentBoardEndpoints
                         AND b."GroupClassId" IS NOT DISTINCT FROM EXCLUDED."GroupClassId"
                         AND b."LessonId" IS NOT DISTINCT FROM EXCLUDED."LessonId"))
                 """, ct);
-            var saved = affected == 1 ? await Visible(principal,db,workspace,owner).SingleOrDefaultAsync(x => x.Id == boardId, ct) : null;
+            var saved = affected == 1 ? await (await VisibleAsync(principal,db,workspace,owner,ct)).SingleOrDefaultAsync(x => x.Id == boardId, ct) : null;
             return saved is null ? Results.NotFound() : Results.Ok(saved);
             }
-            return db.IsRestrictedPilot(principal)
+            return await db.IsRestrictedTeacherAsync(principal,ct)
                 ? await TeacherOperationalMutations.Run(principal,db,authorization,Apply,ct) : await Apply();
         }).WithMetadata(RestrictedAccessPilot.Covered);
 
@@ -116,7 +116,7 @@ internal static class IndependentBoardEndpoints
                 """, ct);
             return affected == 1 ? Results.Ok(new FolderRow(folderId, title)) : Results.NotFound();
             }
-            return db.IsRestrictedPilot(principal)
+            return await db.IsRestrictedTeacherAsync(principal,ct)
                 ? await TeacherOperationalMutations.Run(principal,db,authorization,Apply,ct) : await Apply();
         }).WithMetadata(RestrictedAccessPilot.Covered);
 
@@ -130,7 +130,7 @@ internal static class IndependentBoardEndpoints
 
             async Task<IResult> Apply()
             {
-            if(db.IsRestrictedPilot(principal)&&!await OwnsAsync(principal,boardId,db,ct))return Results.NotFound();
+            if(await db.IsRestrictedTeacherAsync(principal,ct)&&!await OwnsAsync(principal,boardId,db,ct))return Results.NotFound();
             var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE platform."IndependentBoards" b SET "FolderId"=CAST({input.FolderId} AS uuid)
                 WHERE b."Id"={boardId} AND b."WorkspaceId"={workspace} AND b."OwnerId"={owner}
@@ -138,7 +138,7 @@ internal static class IndependentBoardEndpoints
                 """, ct);
             return affected == 1 ? Results.NoContent() : Results.NotFound();
             }
-            return db.IsRestrictedPilot(principal)
+            return await db.IsRestrictedTeacherAsync(principal,ct)
                 ? await TeacherOperationalMutations.Run(principal,db,authorization,Apply,ct) : await Apply();
         }).WithMetadata(RestrictedAccessPilot.Covered);
 
@@ -149,7 +149,7 @@ internal static class IndependentBoardEndpoints
             if (!TryScope(principal, out var workspace, out var owner)) return Results.Unauthorized();
             async Task<IResult> Apply()
             {
-            if(db.IsRestrictedPilot(principal)&&!await OwnsAsync(principal,boardId,db,ct))return Results.NotFound();
+            if(await db.IsRestrictedTeacherAsync(principal,ct)&&!await OwnsAsync(principal,boardId,db,ct))return Results.NotFound();
             var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE platform."IndependentBoards" b SET "IsFavorite"={input.IsFavorite}
                 WHERE b."Id"={boardId} AND b."WorkspaceId"={workspace} AND b."OwnerId"={owner}
@@ -157,21 +157,21 @@ internal static class IndependentBoardEndpoints
                 """, ct);
             return affected == 1 ? Results.NoContent() : Results.NotFound();
             }
-            return db.IsRestrictedPilot(principal)
+            return await db.IsRestrictedTeacherAsync(principal,ct)
                 ? await TeacherOperationalMutations.Run(principal,db,authorization,Apply,ct) : await Apply();
         }).WithMetadata(RestrictedAccessPilot.Covered);
 
         routes.MapPost("/{boardId:guid}/permit", permit).WithMetadata(RestrictedAccessPilot.Covered);
     }
 
-    public static Task<bool> OwnsAsync(ClaimsPrincipal principal, Guid boardId, PlatformDbContext db, CancellationToken ct) =>
+    public static async Task<bool> OwnsAsync(ClaimsPrincipal principal, Guid boardId, PlatformDbContext db, CancellationToken ct) =>
         TryScope(principal, out var workspace, out var owner)
-            ? Visible(principal, db, workspace, owner).AnyAsync(x => x.Id == boardId, ct) : Task.FromResult(false);
+            && await (await VisibleAsync(principal, db, workspace, owner, ct)).AnyAsync(x => x.Id == boardId, ct);
 
-    internal static IQueryable<BoardRow> Visible(ClaimsPrincipal p,PlatformDbContext db,Guid workspace,Guid owner)
+    internal static async Task<IQueryable<BoardRow>> VisibleAsync(ClaimsPrincipal p,PlatformDbContext db,Guid workspace,Guid owner,CancellationToken ct)
     {
         var rows=Owned(db,workspace,owner);
-        if(!db.IsRestrictedPilot(p))return rows;
+        if(!await db.IsRestrictedTeacherAsync(p,ct))return rows;
         var (individual,groups)=ClassResourceAccess.AssignedVisible(p,"teacher",db);
         var lessons=new TeacherEducationalScope(p,db).Lessons();
         return rows.Where(b=>(

@@ -1,3 +1,4 @@
+using TestingHosting.Platform.IdentityAccess;
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Homework;
@@ -92,6 +93,12 @@ public sealed class HomeworkImportService(Func<PlatformDbContext> dbContextFacto
         {
             diagnostics.Add(new(0, "database", "workspace", workspace is null ? "not_found" : "inactive"));
             return ImportPlan.Empty(workbook, diagnostics);
+        }
+
+        if ((await WorkspaceAccessModeReader.ReadAsync(db,workspace.Id,cancellationToken)).Mode == WorkspaceAccessMode.Restricted)
+        {
+            diagnostics.Add(new(0,"database","workspace","restricted_mode"));
+            return ImportPlan.Empty(workbook,diagnostics);
         }
 
         var appliedBatch = await db.HomeworkImportBatches.AsNoTracking().SingleOrDefaultAsync(

@@ -1,3 +1,4 @@
+using TestingHosting.Platform.IdentityAccess;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,6 +55,36 @@ public sealed class HomeworkImportTests(ApiFactory factory) : IClassFixture<ApiF
         Assert.Equal(1, batch.CatalogRowCount);
         Assert.Equal(1, batch.AssignmentRowCount);
         Assert.Equal(1, batch.SubmissionRowCount);
+    }
+
+    [Fact]
+    public async Task RestrictedWorkspaceRejectsHomeworkImportBeforeBatchWrite()
+    {
+        await ResetDatabaseAsync();
+        var identity=await SeedImportedStudentAsync("homework-import-mode","student-mode");
+        var parsed=Workbook(identity.ProgramSourceId,identity.StudentExternalId);
+        var map=ProgramMap(identity.ProgramSourceId,identity.ProgramCode);
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var workspace=await db.Workspaces.SingleAsync(x=>x.Slug==identity.WorkspaceSlug);
+            var teacher=new TeacherUser{Id=Guid.NewGuid(),Email="mode-import@example.invalid",NormalizedEmail="MODE-IMPORT@EXAMPLE.INVALID"};
+            var member=new WorkspaceMembership{Id=Guid.NewGuid(),WorkspaceId=workspace.Id,TeacherUser=teacher,Role="owner"};
+            db.WorkspaceMemberships.Add(member);
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_by,changed_at)
+                VALUES ({workspace.Id},'restricted',1,{member.Id},now())
+                """);
+        }
+        foreach(var apply in new[]{false,true})
+        {
+            var denied=await CreateService().ExecuteAsync(parsed,map,identity.WorkspaceSlug,apply);
+            Assert.False(denied.CanApply);
+            Assert.Contains(denied.Diagnostics,x=>x.Field=="workspace"&&x.Category=="restricted_mode");
+        }
+        await AssertCountsAsync(0,0,0);
+        await AssertBatchCountAsync(0);
     }
 
     [Fact]

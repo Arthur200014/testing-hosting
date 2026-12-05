@@ -37,7 +37,7 @@ internal static class HttpWriteAuthorization
     internal static async Task<bool> OwnerAsync(ClaimsPrincipal p,PlatformDbContext db,
         IAuthorizationService authorization,TimeProvider clock,CancellationToken ct)
     {
-        if(!db.IsRestrictedPilotWorkspace(TeacherOperationalMutations.Workspace(p)))
+        if(!await db.IsRestrictedWorkspaceAsync(TeacherOperationalMutations.Workspace(p),ct))
             return (await authorization.AuthorizeAsync(p,null,"workspace-owner")).Succeeded;
         return await TeacherAsync(p,db,authorization,ct,clock,"workspace-owner");
     }
@@ -45,7 +45,7 @@ internal static class HttpWriteAuthorization
     internal static async Task<bool> StudentAsync(ClaimsPrincipal p,PlatformDbContext db,
         Guid workspace,TimeProvider clock,CancellationToken ct)
     {
-        if(!db.IsRestrictedPilotWorkspace(workspace))return true;
+        if(!await db.IsRestrictedWorkspaceAsync(workspace,ct))return true;
         try
         {
             var (c,tx)=Current(db);
@@ -64,8 +64,8 @@ internal static class HttpWriteAuthorization
         var http = context.HttpContext;
         var db = http.RequestServices.GetRequiredService<PlatformDbContext>();
         var workspace = Guid.Parse(http.User.FindFirstValue("workspace_id")!);
-        if (!db.IsRestrictedPilotWorkspace(workspace)) return await next(context);
         var ct = http.RequestAborted;
+        if (!await db.IsRestrictedWorkspaceAsync(workspace,ct)) return await next(context);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await StudentAsync(http.User, db, workspace,
                 http.RequestServices.GetRequiredService<TimeProvider>(), ct))

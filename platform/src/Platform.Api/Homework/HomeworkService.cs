@@ -65,7 +65,7 @@ public sealed class HomeworkService(PlatformDbContext dbContext, TimeProvider ti
             cancellationToken);
         if(!await HttpWriteAuthorization.StudentAsync(principal,dbContext,identity.WorkspaceId,timeProvider,cancellationToken))
             return new(HomeworkSubmissionWriteStatus.InvalidIdentity);
-        if(dbContext.IsRestrictedPilotWorkspace(identity.WorkspaceId))
+        if(await dbContext.IsRestrictedWorkspaceAsync(identity.WorkspaceId,cancellationToken))
         {
             identity=await ResolveIdentityAsync(principal,cancellationToken);
             if(identity is null)return new(HomeworkSubmissionWriteStatus.InvalidIdentity);
@@ -140,7 +140,7 @@ public sealed class HomeworkService(PlatformDbContext dbContext, TimeProvider ti
         {
             // EF rolls the failed SaveChanges back to its savepoint. Keep
             // the pilot session locks during idempotent replay authorization.
-            if(!dbContext.IsRestrictedPilotWorkspace(identity.WorkspaceId))
+            if(!await dbContext.IsRestrictedWorkspaceAsync(identity.WorkspaceId,cancellationToken))
                 await transaction.RollbackAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
             var winner = await dbContext.HomeworkSubmissions.AsNoTracking()

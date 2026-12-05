@@ -164,6 +164,15 @@ public sealed class StudentImportService(
             diagnostics.Add(new ImportDiagnostic(0, "workspace", "existing_conflict"));
         }
 
+        // A legacy bulk importer has no scoped actor/grant context. Until a
+        // restricted import contract exists, refuse both planning and apply.
+        if (!createWorkspace && workspace.IsActive &&
+            (await WorkspaceAccessModeReader.ReadAsync(dbContext,workspace.Id,cancellationToken)).Mode == WorkspaceAccessMode.Restricted)
+        {
+            diagnostics.Add(new ImportDiagnostic(0,"workspace","restricted_mode"));
+            return new ImportPlan(workbook.RowCount,workspace,false,[],[],0,false,DateTimeOffset.UtcNow,diagnostics);
+        }
+
         var existingPrograms = createWorkspace
             ? []
             : await dbContext.Programs.Where(item => item.WorkspaceId == workspace.Id).ToListAsync(cancellationToken);

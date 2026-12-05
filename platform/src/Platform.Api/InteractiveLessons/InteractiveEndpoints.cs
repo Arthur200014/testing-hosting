@@ -72,7 +72,7 @@ internal static class InteractiveEndpoints
                 request.MaterialId=="ege-task17-planimetry-kitchen-v1"&&members.Length>2)return Results.BadRequest();
             try
             {
-                var writeScope=db.IsRestrictedPilotWorkspace(workspace)
+                var writeScope=await db.IsRestrictedWorkspaceAsync(workspace,ct)
                     ? RestrictedTeacherClassWrite.FromClaims(p,workspace,request.ClassId,request.ClassKind!) : null;
                 return Results.Ok(await journal.Create(workspace,request,members,ct,writeScope));
             }

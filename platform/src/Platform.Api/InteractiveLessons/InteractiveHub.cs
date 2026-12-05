@@ -148,7 +148,7 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
             (request.Target=="planimetry:game" ? b.Role!="student"||session.Mode!="personal"||stream!="student/"+b.Member.ToString("N") :
                 b.Role!="teacher"||session.Mode=="personal"||stream!="shared")))
             throw new HubException("INVALID_EVENT");
-        var pilot=db.IsRestrictedPilotWorkspace(b.Workspace);
+        var pilot=await db.IsRestrictedWorkspaceAsync(b.Workspace,Context.ConnectionAborted);
         var writeScope=pilot&&b.Role=="teacher"
             ? RestrictedTeacherClassWrite.FromClaims(b.Principal,b.Workspace,session.ClassId,session.ClassKind) : null;
         var studentScope=pilot&&b.Role=="student"

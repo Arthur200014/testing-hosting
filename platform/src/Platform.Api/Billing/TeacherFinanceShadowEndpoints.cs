@@ -10,7 +10,7 @@ namespace TestingHosting.Platform.Billing;
 // Isolated shadow API only. Explicit finance grant is workspace-wide, never
 // derived from a pupil or class assignment. Write implies read because write
 // responses contain financial data. Real cabinet routes use the same guard
-// only for the exact isolated restricted pilot; legacy workspaces stay unchanged.
+// for persisted restricted workspaces; legacy workspaces stay unchanged.
 internal static class TeacherFinanceShadowEndpoints
 {
     internal static async Task<bool> Allowed(ClaimsPrincipal p,PlatformDbContext db,bool write,CancellationToken ct)
@@ -67,9 +67,9 @@ internal static class TeacherFinanceShadowEndpoints
             var http=ctx.HttpContext;
             http.Response.Headers.CacheControl="no-store";
             var db=http.RequestServices.GetRequiredService<PlatformDbContext>();
-            if(!shadow&&!db.IsRestrictedPilot(http.User)) return await next(ctx);
-            var authorization=http.RequestServices.GetRequiredService<IAuthorizationService>();
             var ct=http.RequestAborted;
+            if(!shadow&&!await db.IsRestrictedTeacherAsync(http.User,ct)) return await next(ctx);
+            var authorization=http.RequestServices.GetRequiredService<IAuthorizationService>();
             var write=!HttpMethods.IsGet(http.Request.Method);
             await using var tx=await db.Database.BeginTransactionAsync(ct);
             // Existing team lock also serializes grant/revoke and the protected

@@ -30,7 +30,9 @@ public sealed class TestAttemptService(PlatformDbContext dbContext, TimeProvider
             return new(TestAttemptWriteStatus.InvalidIdentity);
         }
 
-        await using var tx=dbContext.IsRestrictedPilotWorkspace(claims.WorkspaceId)
+        var restricted=await dbContext.TryIsRestrictedWorkspaceAsync(claims.WorkspaceId,cancellationToken);
+        if(restricted is null)return new(TestAttemptWriteStatus.InvalidIdentity);
+        await using var tx=restricted.Value
             ? await dbContext.Database.BeginTransactionAsync(cancellationToken):null;
         if(tx is not null&&!await HttpWriteAuthorization.StudentAsync(principal,dbContext,claims.WorkspaceId,timeProvider,cancellationToken))
             return new(TestAttemptWriteStatus.InvalidIdentity);
