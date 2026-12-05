@@ -149,9 +149,13 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     const personal=randomUUID(),linked=randomUUID(),folder=randomUUID();
     await boardCall(boardPath+'boards/'+personal,teacher,{title:'SA02 personal board'},200,'PUT');
     await boardCall(boardPath+'boards/'+linked,teacher,{title:'SA02 linked board',individualClassId:assigned,lessonId:lesson},200,'PUT');
-    await boardCall(boardPath+'folders/'+folder,teacher,{title:'SA02 folder'},200,'PUT');
+    await boardCall(boardPath+'boards/folders/'+folder,teacher,{title:'SA02 folder'},200,'PUT');
+    assert.ok((await boardCall(boardPath+'boards/folders',teacher)).some(x=>x.id===folder&&x.title==='SA02 folder'));
     await boardCall(boardPath+'boards/'+linked+'/folder',teacher,{folderId:folder},204,'PUT');
     await boardCall(boardPath+'boards/'+linked+'/favorite',teacher,{isFavorite:true},204,'PUT');
+    const linkedMetadata=(await boardCall(boardPath+'boards',teacher)).find(x=>x.id===linked);
+    assert.equal(linkedMetadata?.folderId,folder);
+    assert.equal(linkedMetadata?.isFavorite,true);
     await boardCall(boardPath+'boards/'+linked,teacher,{title:'Invalid detachment'},404,'PUT');
     await boardCall(boardPath+'boards/'+linked+'/members/'+other.membershipId,teacher,{role:'viewer'},404,'PUT');
     await boardCall(boardPath+'boards/'+linked+'/members/'+pupil.membershipId,teacher,{role:'viewer'},204,'PUT');
