@@ -177,7 +177,7 @@ def start_api(image, hosted=True):
     config = {
         "Database__ConnectionString": "Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password="+PG_PASSWORD,
         "Jwt__Issuer": "tas-rehearsal", "Jwt__Audience": "tas-rehearsal", "Jwt__SigningKey": JWT,
-        "Jwt__LifetimeMinutes": "30", "StudentCodes__Pepper": PEPPER,
+        "Jwt__LifetimeMinutes": "10", "StudentCodes__Pepper": PEPPER,
         "Cors__AllowedOrigins__0": ORIGIN, "ASPNETCORE_URLS": "http://+:8080",
         "ASPNETCORE_ENVIRONMENT": "IntegrationTests", "DOTNET_EnableDiagnostics": "0",
         "BoardPrototype__Enabled": "true", "BoardPrototype__HostedPilot": str(hosted).lower(),
@@ -194,7 +194,11 @@ def start_api(image, hosted=True):
           "unexpected container image")
 
 def ready():
-    wait_until(lambda: probe.fetch(ORIGIN,"/health/ready")[0]==200, "API did not become ready")
+    def healthy():
+        state=out("docker","inspect","--format","{{.State.Status}}",API)
+        check(state!="exited", "candidate process exited before readiness")
+        return probe.fetch(ORIGIN,"/health/ready")[0]==200
+    wait_until(healthy, "API did not become ready")
 
 def gate(identity, expected, admitted):
     result = probe.verify(ORIGIN, identity[0], identity[1], isolated=True)
@@ -223,7 +227,7 @@ def rehearsal(base_path, candidate_path):
     docker("run","-d","--name",DB,"--network",NETWORK,"--network-alias","test-db",
            "--mount","type=volume,source="+VOLUME+",target=/var/lib/postgresql/data",
            "--env","POSTGRES_DB","--env","POSTGRES_USER","--env","POSTGRES_PASSWORD","postgres:17-alpine",env=env)
-    wait_until(lambda: docker("exec",DB,"pg_isready","-U","platform_tests","-d","platform_tests",required=False).returncode==0,
+    wait_until(lambda: docker("exec",DB,"pg_isready","-h","127.0.0.1","-U","platform_tests","-d","platform_tests",required=False).returncode==0,
                "isolated PostgreSQL not ready")
     database = db_identity()
     check(database[1] == VOLUME, "not the disposable data volume")
@@ -248,7 +252,8 @@ def rehearsal(base_path, candidate_path):
     wait_until(lambda: out("docker","inspect","--format","{{.State.Status}}",API)=="exited",
                "failed migration did not terminate startup")
     check(int(out("docker","inspect","--format","{{.State.ExitCode}}",API))!=0,"migration failure exited successfully")
-    logs=docker("logs",API).stdout + docker("logs",API).stderr
+    migration_log=docker("logs",API)
+    logs=migration_log.stdout + migration_log.stderr
     check("SA03_REHEARSAL_PREREQUISITE_MISSING" in logs,"unexpected failure cause")
     check(probe.fetch(ORIGIN,"/health/live")[0]==0,"failed migration exposed web server")
     check(gate(candidate,"FAIL",admitted)==base[0],"failed migration admitted")
