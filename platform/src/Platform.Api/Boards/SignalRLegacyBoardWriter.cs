@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.SignalR;
 using Npgsql;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.IdentityAccess;
 
 namespace TestingHosting.Platform.Boards;
 
@@ -85,62 +86,8 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
             !Guid.TryParse(permit.session, out var session))
             throw new HubException("ACCESS_DENIED");
 
-        NpgsqlCommand Scoped(string sql)
-        {
-            var cmd = new NpgsqlCommand(sql, c, tx);
-            cmd.Parameters.AddWithValue("workspace", workspace);
-            cmd.Parameters.AddWithValue("member", member);
-            cmd.Parameters.AddWithValue("actor", actor);
-            cmd.Parameters.AddWithValue("class", classId);
-            cmd.Parameters.AddWithValue("session", session);
-            return cmd;
-        }
-        async Task Require(string sql)
-        {
-            await using var cmd = Scoped(sql);
-            if (await cmd.ExecuteScalarAsync(ct) is null) throw new HubException("ACCESS_DENIED");
-        }
-
-        // Match membership revoke order: membership before assignment/session.
-        await Require("""
-            SELECT 1 FROM platform."WorkspaceMemberships" m
-            JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId"
-            JOIN platform."Workspaces" w ON w."Id"=m."WorkspaceId"
-            WHERE m."WorkspaceId"=@workspace AND m."Id"=@member AND t."Id"=@actor
-              AND m."Role"='teacher' AND m."IsActive" AND t."IsActive" AND w."IsActive"
-            FOR SHARE OF m,t,w
-            """);
-        await Require(permit.classKind == "individual" ? """
-            SELECT 1 FROM platform."TeacherClasses"
-            WHERE "WorkspaceId"=@workspace AND "Id"=@class AND NOT "IsArchived" FOR SHARE
-            """ : """
-            SELECT 1 FROM platform."TeacherGroupClasses"
-            WHERE "WorkspaceId"=@workspace AND "Id"=@class AND NOT "IsArchived" FOR SHARE
-            """);
-        await Require(permit.classKind == "individual" ? """
-            SELECT 1 FROM platform."TeacherClassAssignments"
-            WHERE workspace_id=@workspace AND teacher_membership_id=@member
-              AND individual_class_id=@class AND revoked_at IS NULL FOR SHARE
-            """ : """
-            SELECT 1 FROM platform."TeacherClassAssignments"
-            WHERE workspace_id=@workspace AND teacher_membership_id=@member
-              AND group_class_id=@class AND revoked_at IS NULL FOR SHARE
-            """);
-        await using var sessionLock = Scoped("""
-            SELECT s."ExpiresAt" FROM platform."TeacherSessions" s
-            WHERE s."Id"=@session AND s."MembershipId"=@member AND s."RevokedAt" IS NULL
-            FOR SHARE OF s
-            """);
-        var expiry = await sessionLock.ExecuteScalarAsync(ct);
-        var now = clock.GetUtcNow();
-        var active = expiry switch
-        {
-            DateTime utc => utc > now.UtcDateTime,
-            DateTimeOffset offset => offset > now,
-            _ => false
-        };
-        if (!active || permit.exp <= now.ToUnixTimeSeconds())
-            throw new HubException("ACCESS_DENIED");
+        await RestrictedTeacherClassWrite.RequireAsync(c,tx,
+            new(workspace,member,actor,session,classId,permit.classKind!,permit.exp),clock,ct);
     }
 
     internal async Task<Ack> Append(BoardPrototypeEndpoints.Permit permit, Submission? request, CancellationToken ct)
