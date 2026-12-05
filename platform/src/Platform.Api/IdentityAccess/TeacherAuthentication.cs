@@ -85,8 +85,10 @@ public sealed class TeacherSessionService(
         };
         db.TeacherSessions.Add(session);
         await db.SaveChangesAsync(cancellationToken);
+        var restricted = membership.Role == "teacher" &&
+            await db.IsRestrictedWorkspaceAsync(membership.WorkspaceId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new(Session: tokens.Issue(session, membership));
+        return new(Session: tokens.Issue(session, membership, restricted));
     }
 
     public async Task<bool> ChangePasswordAsync(
@@ -153,11 +155,11 @@ public sealed class TeacherSessionService(
     }
 }
 
-public sealed class TeacherTokenIssuer(JwtOptions options, TimeProvider clock, IConfiguration? configuration = null, IWebHostEnvironment? environment = null)
+public sealed class TeacherTokenIssuer(JwtOptions options, TimeProvider clock)
 {
     public int LifetimeMinutes => options.LifetimeMinutes;
 
-    public TeacherLoginResponse Issue(TeacherSession session, WorkspaceMembership membership)
+    public TeacherLoginResponse Issue(TeacherSession session, WorkspaceMembership membership, bool restricted = false)
     {
         var expiresAt = new[] { session.ExpiresAt, clock.GetUtcNow().AddMinutes(options.LifetimeMinutes) }.Min();
         var claims = new[]
@@ -180,9 +182,7 @@ public sealed class TeacherTokenIssuer(JwtOptions options, TimeProvider clock, I
         return new TeacherLoginResponse(
             new JwtSecurityTokenHandler().WriteToken(token), "Bearer", expiresAt,
             membership.TeacherUserId, membership.WorkspaceId, membership.Role, membership.Workspace.Slug,
-            membership.Role == "teacher" && environment?.IsEnvironment("IntegrationTests") == true &&
-            Guid.TryParse(configuration?["TeacherAssignments:RestrictedTestWorkspaceId"], out var target) &&
-            target != Guid.Empty && target == membership.WorkspaceId);
+            membership.Role == "teacher" && restricted);
     }
 }
 

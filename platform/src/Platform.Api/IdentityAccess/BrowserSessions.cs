@@ -111,7 +111,9 @@ public sealed class BrowserSessions(PlatformDbContext db, JwtOptions options, Ti
             .Where(x => x.Id == id && x.MembershipId == membership && x.RevokedAt == null && x.ExpiresAt > clock.GetUtcNow() &&
                 x.Membership.IsActive && x.Membership.Workspace.IsActive && x.Membership.TeacherUser.IsActive &&
                 x.Membership.Role == role && (role == "teacher" || role == "owner")).SingleOrDefaultAsync(ct);
-        return session is null ? null : teachers.Issue(session, session.Membership);
+        if (session is null) return null;
+        var restricted = role == "teacher" && await db.IsRestrictedWorkspaceAsync(session.Membership.WorkspaceId, ct);
+        return teachers.Issue(session, session.Membership, restricted);
     }
     public async Task<StudentSessionResponse?> RestoreStudentAsync(HttpContext http, CancellationToken ct)
     {

@@ -23,13 +23,24 @@ internal static class WorkspaceAccessEndpoints
         access.MapPost("/invitations", InviteAsync);
         access.MapPost("/invitations/{id:guid}/revoke", RevokeInvitationAsync);
         access.MapPost("/members/{id:guid}/revoke", RevokeMemberAsync);
-        // No production endpoint until the staged authorization rollout is accepted.
-        if (app.Configuration.GetValue<bool>("TeacherAssignments:ShadowEnabled") &&
-            (app.Environment.IsStaging() || app.Environment.IsEnvironment("IntegrationTests")))
+        // Restricted workspace owners must be able to administer grants.
+        // Shadow preview remains isolated; it does not change the durable mode.
+        var shadow = app.Configuration.GetValue<bool>("TeacherAssignments:ShadowEnabled") &&
+            (app.Environment.IsStaging() || app.Environment.IsEnvironment("IntegrationTests"));
+        var grants = access.MapGroup("");
+        grants.AddEndpointFilter(async (context, next) =>
         {
-            TeacherClassAssignments.Map(access);
-            TeacherFinanceGrants.Map(access);
-            TeacherMaterialShares.Map(access);
+            var http = context.HttpContext;
+            var db = http.RequestServices.GetRequiredService<PlatformDbContext>();
+            if (!shadow && !await db.IsRestrictedWorkspaceAsync(WorkspaceId(http.User), http.RequestAborted))
+                return Results.NotFound();
+            return await next(context);
+        });
+        TeacherClassAssignments.Map(grants);
+        TeacherFinanceGrants.Map(grants);
+        TeacherMaterialShares.Map(grants);
+        if (shadow)
+        {
             TestingHosting.Platform.Billing.TeacherFinanceShadowEndpoints.Map(app);
             TeacherEducationalShadowEndpoints.Map(app);
         }
