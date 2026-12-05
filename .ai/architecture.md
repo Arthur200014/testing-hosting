@@ -138,3 +138,7 @@ PR #157 (`ef85d4a`) слит: изолированная приёмка пило
 ## SA-03 — release identity (05.12.2026)
 
 Immutable image metadata: source fingerprint from exact Docker build inputs, optional exact checkout SHA from build arg; no runtime configuration override. Strict release verification checks matching identity, DB/migrations and hosted routes before PASS; source match without SHA explicitly remains unverified. See [runbook](../docs/deployment/sa03-release-verification.md).
+
+## SA-03 — isolated release/forward retry (05.12.2026)
+
+The sequential release rehearsal uses real Docker images and a single disposable PostgreSQL volume. Only a fully successful exact-build HTTP gate changes the synthetic admission marker; partial failures are rejected, and forward retry preserves already acknowledged data. See the [release runbook](../docs/deployment/sa03-release-verification.md). This is not a production traffic switch or zero-downtime guarantee.
