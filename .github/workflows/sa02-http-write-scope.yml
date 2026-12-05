@@ -1,0 +1,32 @@
+name: SA-02 HTTP write authorization
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/IdentityAccess/HttpWriteAuthorization.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherOperationalMutations.cs'
+      - 'platform/src/Platform.Api/Billing/TeacherFinanceShadowEndpoints.cs'
+      - 'platform/src/Platform.Api/Homework/NativeHomeworkService.cs'
+      - 'platform/src/Platform.Api/Homework/HomeworkService.cs'
+      - 'platform/src/Platform.Api/TestAttempts/TestAttemptService.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.HttpWriteScope.cs'
+      - '.github/workflows/sa02-http-write-scope.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sa02-http-write-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  http-write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Real isolated PostgreSQL HTTP session and resource regression
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~RestrictedHttpTeacherWrites|FullyQualifiedName~RestrictedHttpStudentWrites|FullyQualifiedName~RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant|FullyQualifiedName~TestAttemptTests|FullyQualifiedName~HomeworkTests'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
