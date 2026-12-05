@@ -9,6 +9,7 @@ const pg=createRequire(new URL('./board-prototype/package.json',import.meta.url)
 import {chromium} from 'playwright';
 import {openSignalRCompatibilityFixture} from './board-prototype/postgres.mjs';
 import {editorSnapshot} from './board-prototype/browser-probes.mjs';
+import {png} from './board-prototype/file-fixtures.mjs';
 
 export async function runRestrictedRealtime({api,accounts,group,beforeLessons,call,password,output}){
   assert.equal(process.env.TAS_RESTRICTED_REALTIME_ONLY,'1');
@@ -274,34 +275,33 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     assert.ok(sockets.every(x=>!x.includes('socket.io')));
     assert.deepEqual(errors,[]);
     console.log('PASS: owner representative invitation, exact pupil history, reload, independence from teacher class grant and explicit revoke');
-    // Boundary 7: use the real hub and a real PostgreSQL row lock. No sleep
-    // determines ordering: the observer verifies the writer is blocked by us.
-    const raceGrant=await grant('individual',assigned,identity.membershipId);
-    const permit=await boardCall(boardPath+'classes/individual/'+assigned+'/permit',teacher,{});
-    const messageId=randomUUID();
+    // Boundary 7: real hub and PostgreSQL lock observation, not timing guesses.
     const connection=process.env.BOARD_TEST_DATABASE_URL;
     const url=new URL(connection);
     assert.equal(url.hostname,'127.0.0.1');assert.equal(url.port,'15439');
     assert.equal(url.username,'platform_tests');assert.equal(url.pathname,'/platform_tests');
+    const permitPath=boardPath+'classes/individual/'+assigned+'/permit';
     const locker=new pg.Client({connectionString:connection});
     const observer=new pg.Client({connectionString:connection});
-    let submission;
-    try{
-      await locker.connect();await observer.connect();
-      await locker.query('BEGIN');
-      const ids=[permit.workspace,permit.board];
-      const locked=await locker.query('SELECT revision FROM tas_board_pilot.board_heads WHERE workspace=$1 AND board=$2 FOR UPDATE',ids);
-      assert.equal(locked.rowCount,1);
-      const before=locked.rows[0].revision;
-      const pid=(await locker.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-      // Use Chromium's same-origin WebSocket with genuine permit, no mocked replies.
-      submission=t.p.evaluate(async ({permit,messageId})=>{
+    const until=async(check,label)=>{
+      const deadline=Date.now()+10000;
+      while(true){const result=await check();if(result)return result;
+        assert.ok(Date.now()<deadline,label);await new Promise(r=>setTimeout(r,80));}
+    };
+    const pending=new Set();
+    function track(p){
+      const outcome=p.then(value=>({value}),error=>({error}));pending.add(outcome);
+      void outcome.then(()=>pending.delete(outcome));return outcome;
+    }
+    const unwrap=async p=>{const outcome=await p;if(outcome.error)throw outcome.error;return outcome.value;};
+    function invoke(permit,target,payload){
+      return track(t.p.evaluate(async ({permit,target,payload})=>{
         const socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/board-pilot/hubs/board');
         const sep=String.fromCharCode(30);
         return new Promise((resolve,reject)=>{
-          let phase=0,buffer='';
-          const timeout=setTimeout(()=>finish(null,new Error('Race hub deadline')),20000);
-          function finish(value,error){clearTimeout(timeout);socket.close();error?reject(error):resolve(value);}
+          let phase=0,buffer='',done=false;
+          const timeout=setTimeout(()=>finish(null,new Error('Race hub deadline')),25000);
+          function finish(value,error){if(done)return;done=true;clearTimeout(timeout);socket.close();error?reject(error):resolve(value);}
           const send=value=>socket.send(JSON.stringify(value)+sep);
           socket.onopen=()=>send({protocol:'json',version:1});
           socket.onerror=()=>finish(null,new Error('Race hub connection failed'));
@@ -317,33 +317,88 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
                 phase=1;send({type:1,invocationId:'1',target:'Join',arguments:[permit.token]});
               }else if(data.type===3&&data.invocationId==='1'){
                 if(data.error)return finish(null,new Error(data.error));
-                phase=2;send({type:1,invocationId:'2',target:'SubmitLegacy',arguments:[{messageId,ciphertext:btoa('synthetic disposable frame'),iv:btoa(String.fromCharCode(...new Uint8Array(12))),fileIds:[]}]});
+                phase=2;send({type:1,invocationId:'2',target,arguments:[payload]});
               }else if(data.type===3&&data.invocationId==='2')return finish(data);
             }
           };
         });
-      },{permit,messageId}).then(value=>({value}),error=>({error}));
-      const deadline=Date.now()+10000;
-      while(true){
-        const blocked=await observer.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND query LIKE '%tas_board_pilot.board_heads%' AND $1::integer=ANY(pg_blocking_pids(pid))) AS blocked",[pid]);
-        if(blocked.rows[0].blocked)break;
-        assert.ok(Date.now()<deadline,'Writer never reached the held journal row');
-        await new Promise(r=>setTimeout(r,80));
+      },{permit,target,payload}));
+    }
+    async function blockedBy(pid,queryPattern){
+      return until(async()=>{
+        const result=await observer.query("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND query LIKE $2 AND $1::integer=ANY(pg_blocking_pids(pid))",[pid,queryPattern]);
+        assert.ok(result.rowCount<=1,'Ambiguous writer blocker');
+        return result.rows[0]?.pid;
+      },'Expected PostgreSQL blocker not observed: '+queryPattern);
+    }
+    const snapshot=async(ids,messageId)=>{
+      const result=await observer.query(`
+        SELECT h.revision,h.bytes::text AS bytes,
+          (SELECT count(*)::int FROM tas_board_pilot.board_frames f WHERE f.workspace=h.workspace AND f.board=h.board AND f.message_id=$3) AS frames,
+          (SELECT count(*)::int FROM tas_board_pilot.board_receipts r WHERE r.workspace=h.workspace AND r.board=h.board AND r.message_id=$3) AS receipts,
+          (SELECT count(*)::int FROM tas_board_pilot.board_files f WHERE f.workspace=h.workspace AND f.board=h.board AND f.id=$3) AS files,
+          (SELECT base FROM tas_board_pilot.board_checkpoints c WHERE c.workspace=h.workspace AND c.board=h.board) AS checkpoint
+        FROM tas_board_pilot.board_heads h WHERE workspace=$1 AND board=$2`,[...ids,messageId]);
+      assert.equal(result.rowCount,1);return result.rows[0];
+    };
+    const framePayload=id=>({messageId:id,ciphertext:Buffer.from('synthetic disposable frame').toString('base64'),iv:Buffer.alloc(12).toString('base64'),fileIds:[]});
+    try{
+      await locker.connect();await observer.connect();
+      const lockerPid=(await locker.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      // Denied operations must leave every durable table unchanged.
+      for(const scenario of ['append','file','checkpoint','session']){
+        const raceGrant=await grant('individual',assigned,identity.membershipId);
+        const permit=await boardCall(permitPath,teacher,{});
+        const ids=[permit.workspace,permit.board],messageId=randomUUID();
+        const before=await snapshot(ids,messageId);
+        await locker.query('BEGIN');
+        const locked=await locker.query('SELECT revision FROM tas_board_pilot.board_heads WHERE workspace=$1 AND board=$2 FOR UPDATE',ids);
+        assert.equal(locked.rowCount,1);
+        const method=scenario==='file'?'PutLegacyFile':scenario==='checkpoint'?'CheckpointLegacy':'SubmitLegacy';
+        const payload=scenario==='file'?{id:messageId,name:'race.png',mimeType:'image/png',data:png.toString('base64')}:
+          scenario==='checkpoint'?{...framePayload(messageId),base:before.revision}:framePayload(messageId);
+        if(scenario==='checkpoint')assert.ok(before.revision>(before.checkpoint??0),'Checkpoint must be eligible to mutate');
+        const submission=invoke(permit,method,payload);
+        await blockedBy(lockerPid,'%tas_board_pilot.board_heads%');
+        if(scenario==='session'){
+          await call('teacher-sessions/logout',teacher,{},204);
+        }else{
+          await revoke(raceGrant);
+          await boardCall(permitPath,teacher,{},404);
+        }
+        await locker.query('COMMIT');
+        const result=await unwrap(submission);
+        assert.match(result.error??'',/ACCESS_DENIED/);
+        assert.deepEqual(await snapshot(ids,messageId),before,'Revoked in-flight '+scenario+' must not become durable');
+        if(scenario==='session')await revoke(raceGrant);
+        console.log('PASS: revoke before '+scenario+', no durable journal mutation');
+        if(scenario==='checkpoint'){
+          // Reverse ordering must run before session logout. A table SHARE
+          // lock blocks the INSERT after authorization locks are acquired.
+          const reverseGrant=await grant('individual',assigned,identity.membershipId);
+          const reversePermit=await boardCall(permitPath,teacher,{});
+          const reverseId=randomUUID(),prior=await snapshot(ids,reverseId);
+          await locker.query('BEGIN');
+          await locker.query('LOCK TABLE tas_board_pilot.board_frames IN SHARE MODE');
+          const write=invoke(reversePermit,'SubmitLegacy',framePayload(reverseId));
+          const writerPid=await blockedBy(lockerPid,'%INSERT INTO tas_board_pilot.board_frames%');
+          const revocation=track(revoke(reverseGrant));
+          await blockedBy(writerPid,'%UPDATE platform."TeacherClassAssignments"%');
+          await locker.query('COMMIT');
+          const completion=await unwrap(write);
+          await unwrap(revocation);
+          // The post-commit authorization check may race the legitimate
+          // revoke; durable order is authoritative, not the response race.
+          assert.ok(completion.result?.ok===true||/ACCESS_DENIED/.test(completion.error??''));
+          const after=await snapshot(ids,reverseId);
+          assert.equal(after.revision,prior.revision+1);
+          assert.equal(after.frames,1);assert.equal(after.receipts,0);
+          await boardCall(permitPath,teacher,{},404);
+          console.log('PASS: authorized append commits before waiting revoke, exactly one durable frame');
+        }
       }
-      // The write is already in flight but has not acquired its room lock.
-      // Revocation must commit before we release it.
-      await revoke(raceGrant);
-      await boardCall(boardPath+'classes/individual/'+assigned+'/permit',teacher,{},404);
-      await locker.query('COMMIT');
-      const result=await submission;if(result.error)throw result.error;
-      assert.match(result.value.error??'',/ACCESS_DENIED/);
-      const after=await observer.query('SELECT revision FROM tas_board_pilot.board_heads WHERE workspace=$1 AND board=$2',ids);
-      const frames=await observer.query('SELECT count(*)::int AS n FROM tas_board_pilot.board_frames WHERE workspace=$1 AND board=$2 AND message_id=$3',[...ids,messageId]);
-      const receipts=await observer.query('SELECT count(*)::int AS n FROM tas_board_pilot.board_receipts WHERE workspace=$1 AND board=$2 AND message_id=$3',[...ids,messageId]);
-      assert.deepEqual({revision:after.rows[0].revision,frames:frames.rows[0].n,receipts:receipts.rows[0].n},{revision:before,frames:0,receipts:0},'Revoked in-flight write must not become durable');
-      console.log('PASS: exact PostgreSQL lock ordering, revoke before in-flight append, no durable frame or receipt');
     }finally{
-      await locker.end();if(submission)await submission;await observer.end();
+      await locker.end();await Promise.all([...pending]);await observer.end();
     }
 
   }catch(error){
