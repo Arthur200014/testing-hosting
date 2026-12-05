@@ -80,6 +80,12 @@
 - Interactive next slice audit: `InteractiveHub.SubmitCore` already verifies stream/type and participant rules; `InteractiveJournal.Append` independently acquires exact InteractiveStreams row then inserts history event. Reuse scoped teacher class/session row locks on that same transaction after stream lock, not global exclusive advisory lock, preserve student/legacy compatibility and existing idempotency; Create needs its own locked scope/participant proof. Add deterministic RED before GREEN, check event history and revision after revoke. Session logout test ends teacher credentials; any later scenarios need a fresh genuine teacher login or run before logout. Independent/lesson board grants and student authorization still need own coverage; do not merge or claim production readiness.
 
 
+### SA-02 boundary 7 — class-board race matrix PASS, interactive RED (05.12.2026)
+
+- #212 exact `7e47a9aeab31f5931d3ed9303dde22a468e2f7a1`: [hosted realtime 47506960999](https://github.com/Arthur200014/testing-hosting/actions/runs/47506960999) SUCCESS, all five baseline E2E and all five new deterministic checkpoints (revoke before append/file/checkpoint/session, reverse append before waiting revoke). Actual PostgreSQL revision, bytes, frame/file/receipt/checkpoint assertions passed. Scope remains restricted teacher class-board legacy hosted writes in IntegrationTests, not independent/lesson/student or production readiness.
+- `c2574d93be20e1e7bc3a9e464c0329d68fd52d3d` adds first interactive RED regression in same branch: real previously synchronized group planimetry session, regrant teacher, lock exact shared InteractiveStreams row, verify actual blocked Submit via pg_blocking_pids, revoke grant, release row, assert ACCESS_DENIED and unchanged durable revision/bytes/archive/event history for exact operation. Generic browser Hub invocation helper reused for board and interactive, same genuine tokens and no mocked replies. Next check exact CI. If intended durable assertion fails, extract reusable restricted teacher class/session SQL guard (preserve already green board behavior) and call it in InteractiveJournal.Append after stream lock, then verify both orders and session logout. Create/session roster transaction fence separate. No runtime change this commit. No production changes/merge. Do not start SA-03.
+
+
 ## План архитектурного развития SA (обязательный порядок и gates)
 
 | ID / приоритет | Что и как делать | Целевая приёмка / переход |
