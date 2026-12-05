@@ -60,6 +60,7 @@ public sealed partial class TeacherSessionTests
         }
         var cookie=await SignIn(writer);await SignIn(other);
         logout.DefaultRequestHeaders.Add("Cookie",cookie);
+        logout.DefaultRequestHeaders.Add("Sec-Fetch-Site","same-origin");
         var (lockSql,pattern)=kind switch
         {
             "native"=>("LOCK TABLE platform.\"NativeHomeworkAssignments\" IN SHARE MODE","%UPDATE platform.\"NativeHomeworkAssignments\"%"),
