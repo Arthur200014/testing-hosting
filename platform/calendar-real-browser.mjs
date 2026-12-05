@@ -52,6 +52,11 @@ await call('teacher/schedule-rules/'+north.rule.id,south.token,{expectedRevision
 const beforeLessons=await call('teacher/lessons',north.token);
 const beforeRules=await call('teacher/schedule-rules',north.token);
 assert.equal(beforeLessons.length,3);
+if(process.env.TAS_RESTRICTED_REALTIME_ONLY==='1') {
+  const {runRestrictedRealtime}=await import('./sa02-realtime-browser.mjs');
+  await runRestrictedRealtime({api,accounts,group,beforeLessons,call,password,output});
+  process.exit(0);
+}
 if(process.env.TAS_INTERACTIVE_TEST_ONLY==='1') {
   const {runInteractiveBrowser}=await import('./interactive-browser.mjs');
   await runInteractiveBrowser({api,accounts,group,call});

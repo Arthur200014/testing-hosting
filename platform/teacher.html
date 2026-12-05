@@ -817,6 +817,7 @@
           `<label class="class-cover-choice"><span class="class-cover-preview cover-${value}" aria-hidden="true"></span><span>${label}</span><input type="radio" name="coverStyle" value="${value}" ${selected === value ? 'checked' : ''}></label>`).join('');
       }
       function classInvitePanel(item) {
+        if(state.restrictedPilot)return '';
         if (!item.persistent) return '';
         const rawStatus = item.invitationStatus;
         const expired = rawStatus === 'pending' && item.invitationExpiresAt && new Date(item.invitationExpiresAt) <= new Date();
@@ -837,6 +838,7 @@
         ['program','Программа'], ['homework','Задания'], ['payment','Оплата'], ['information','Информация']
       ];
       function groupInvitePanel(item) {
+        if(state.restrictedPilot)return '';
         const issued = state.lastClassInvitation?.id === item.id ? state.lastClassInvitation : null;
         const expired = item.invitationStatus === 'pending' && item.invitationExpiresAt && new Date(item.invitationExpiresAt) <= new Date();
         const status = item.invitationStatus === 'pending' && !expired ? 'Приглашение активно'
@@ -946,10 +948,10 @@
             <span class="group-roster-avatar" style="--avatar:${avatarColor(member.membershipId)}">${safe(initials(member.studentName))}</span>
             <span><button type="button" class="class-text-link" data-open-student="${safe(member.membershipId)}">${safe(member.studentName)}</button><small>${safe(member.programName)}</small></span>
             <span class="group-roster-status">${member.isApproved ? 'Допущен' : 'Ожидает подтверждения'}</span>
-            ${!member.isApproved && !item.isArchived ?
+            ${!state.restrictedPilot && !member.isApproved && !item.isArchived ?
               `<button class="secondary small-button" type="button" data-approve-group="${safe(member.membershipId)}" data-group-id="${safe(item.id)}">Подтвердить</button>` : ''}
           </div>`).join('') : '<p class="muted">В группе пока нет учеников.</p>'}
-          ${!item.isArchived ? `<button type="button" class="secondary" data-edit-group="${safe(item.id)}">Изменить состав</button>` : ''}
+          ${!state.restrictedPilot && !item.isArchived ? `<button type="button" class="secondary" data-edit-group="${safe(item.id)}">Изменить состав</button>` : ''}
         </section>`;
         const metadata = `<div class="class-info-grid">
           <div class="class-info-panel"><h3>Об обучении</h3>
@@ -1003,13 +1005,13 @@
                 ${classAnnouncementShortcut(item)}
               </div></div>
             <div class="class-detail-banner-art" aria-hidden="true"></div>
-            <details class="class-detail-menu"><summary aria-label="Действия с классом">⋮</summary>
+            ${state.restrictedPilot?'':`<details class="class-detail-menu"><summary aria-label="Действия с классом">⋮</summary>
               <div class="class-detail-menu-actions">
                 ${item.isArchived ? `<button type="button" data-restore-class="${safe(item.id)}">Восстановить группу</button>` :
                   `<button type="button" data-edit-group="${safe(item.id)}">Редактировать группу</button>
                   <button type="button" data-archive-class="${safe(item.id)}">В архив</button>`}
               </div>
-            </details>
+            </details>`}
           </div>
           <nav class="class-detail-tabs" aria-label="Разделы класса">
             ${classDetailTabs.map(([id,label]) => `<button type="button" class="${tab===id?'active':''}" data-class-detail-tab="${id}">${label}</button>`).join('')}
@@ -1149,7 +1151,7 @@
         if (cards) cards.innerHTML = renderBoardCards(classBoardEntries(state.data), boardFilters, safe, collectionPages);
       }
       function representativesShortcut(item) {
-        return item.persistent && !item.isArchived
+        return !state.restrictedPilot && item.persistent && !item.isArchived
           ? '<button type="button" class="secondary" data-class-representatives>Представители</button>' : '';
       }
       const representativeDialog = $('classRepresentativesDialog');
@@ -1161,6 +1163,7 @@
       let representativeContext;
 
       function showClassRepresentatives(button) {
+        if(state.restrictedPilot)return;
         const item = teacherClasses().find(x => x.id === state.selectedClass && x.persistent && !x.isArchived);
         if (!item) return;
         const pupils = item.kind === 'group' ? item.members.filter(m => m.isApproved)
@@ -1380,7 +1383,7 @@
               </div>
             </div>
             <div class="class-detail-banner-art" aria-hidden="true"></div>
-            ${item.persistent ? `<details class="class-detail-menu"><summary aria-label="Действия с классом" title="Действия с классом">⋮</summary>
+            ${!state.restrictedPilot && item.persistent ? `<details class="class-detail-menu"><summary aria-label="Действия с классом" title="Действия с классом">⋮</summary>
               <div class="class-detail-menu-actions">
                 ${item.isArchived ? `<button type="button" data-restore-class="${safe(item.id)}">Восстановить класс</button>` :
                   `<button type="button" data-edit-class="${safe(item.id)}">Редактировать</button>
