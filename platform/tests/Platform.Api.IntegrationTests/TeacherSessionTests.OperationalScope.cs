@@ -148,12 +148,12 @@ public sealed partial class TeacherSessionTests
         writer.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
         logout.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
         Assert.Equal(HttpStatusCode.OK,(await writer.PatchAsJsonAsync(api+"profile",new{displayName="Before logout"})).StatusCode);
-        var (table,pattern,success)=kind switch
+        var (lockSql,pattern,success)=kind switch
         {
-            "profile"=>("TeacherProfiles","%INSERT INTO platform.\"TeacherProfiles\"%",HttpStatusCode.OK),
-            "file"=>("TeacherFileAssets","%INSERT INTO platform.\"TeacherFileAssets\"%",HttpStatusCode.Created),
-            "grade"=>("NativeHomeworkAssignments","%UPDATE platform.\"NativeHomeworkAssignments\"%",HttpStatusCode.Created),
-            "price"=>("TeacherClasses","%UPDATE platform.\"TeacherClasses\"%",HttpStatusCode.OK),
+            "profile"=>("LOCK TABLE platform.\"TeacherProfiles\" IN SHARE MODE","%INSERT INTO platform.\"TeacherProfiles\"%",HttpStatusCode.OK),
+            "file"=>("LOCK TABLE platform.\"TeacherFileAssets\" IN SHARE MODE","%INSERT INTO platform.\"TeacherFileAssets\"%",HttpStatusCode.Created),
+            "grade"=>("LOCK TABLE platform.\"NativeHomeworkAssignments\" IN SHARE MODE","%UPDATE platform.\"NativeHomeworkAssignments\"%",HttpStatusCode.Created),
+            "price"=>("LOCK TABLE platform.\"TeacherClasses\" IN SHARE MODE","%UPDATE platform.\"TeacherClasses\"%",HttpStatusCode.OK),
             _=>throw new ArgumentOutOfRangeException(nameof(kind))
         };
         Task<HttpResponseMessage> Write()=>kind switch
@@ -183,8 +183,8 @@ public sealed partial class TeacherSessionTests
         }
         await using var tx=await blocker.Database.BeginTransactionAsync();
         if(writeFirst)
-            // Table name comes only from the fixed synthetic test cases above.
-            await blocker.Database.ExecuteSqlRawAsync("LOCK TABLE platform.\""+table+"\" IN SHARE MODE");
+            // Fixed SQL literal selected by the test case, never concatenated.
+            await blocker.Database.ExecuteSqlRawAsync(lockSql);
         else
             await blocker.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(8175201964312)");
         var pid=await blocker.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
