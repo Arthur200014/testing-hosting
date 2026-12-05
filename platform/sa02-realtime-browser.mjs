@@ -174,7 +174,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     const classGrant2=await grant('individual',assigned,identity.membershipId);
     const groupGrant=await grant('group',group.id,identity.membershipId);
     await t.p.locator('#refresh').click();
-    await openTeacherClass(t,assigned);
+    await openTeacherClass(t.p,assigned);
     await t.p.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
     assert.equal(await t.p.locator('[data-class-representatives],[data-edit-class],[data-archive-class]').count(),0);
     await call('teacher/class-representatives/individual/'+assigned,teacher,undefined,403);
@@ -225,7 +225,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     console.log('PASS: real planimetry assignment in cabinet, synchronized teacher-led slide and active SignalR revoke');
     // The owner retains the separate invitation/revocation lifecycle.
     o=await newPage();const ownerToken=await teacherLogin(o,north.email);
-    await openTeacherClass(o,assigned);
+    await openTeacherClass(o.p,assigned);
     await o.p.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
     await o.p.locator('[data-class-representatives]').click();
     const reps=o.p.locator('#classRepresentativesDialog');
