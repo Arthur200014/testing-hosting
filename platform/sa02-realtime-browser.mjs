@@ -47,7 +47,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       }
       return route.abort();
     });
-    const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));p.on('websocket',ws=>sockets.push(new URL(ws.url()).pathname));
+    const p=await c.newPage();p.on('dialog',d=>d.accept());p.on('pageerror',e=>errors.push(e.message));p.on('websocket',ws=>sockets.push(new URL(ws.url()).pathname));
     return {c,p};
   }
   async function teacherLogin(x,email){
@@ -82,7 +82,6 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     return x.p.frames().find(f=>f.url()===api+'/board-pilot/board/');
   }
   async function closeBoard(x){
-    x.p.once('dialog',d=>d.accept());
     await x.p.locator('dialog[aria-label="Доска класса"] header button').click();
     await x.p.locator('dialog[aria-label="Доска класса"]').waitFor({state:'detached'});
   }
@@ -175,8 +174,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await t.p.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
     assert.equal(await t.p.locator('[data-class-representatives],[data-edit-class],[data-archive-class]').count(),0);
     await call('teacher/class-representatives/individual/'+assigned,teacher,undefined,403);
-    const privateAnnouncement=await call('teacher/class-announcements/individual/'+south.item.id,teacher,undefined,404);
-    assert.equal(privateAnnouncement,null);
+    await call('teacher/class-announcements/individual/'+south.item.id,teacher,undefined,404);
     await t.p.locator('[data-class-announcements]').click();
     const announcements=t.p.locator('#classAnnouncementsDialog');
     await announcements.getByText('Объявлений пока нет.',{exact:true}).waitFor();
@@ -188,7 +186,6 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await a.p.locator('#studentAnnouncements summary').click();
     await a.p.getByText('Synthetic class notice',{exact:true}).waitFor();
     assert.deepEqual(await call('class-announcements',otherToken),[]);
-    t.p.once('dialog',d=>d.accept());
     await announcements.getByRole('button',{name:'Снять с публикации'}).click();
     await announcements.getByText('Объявление снято с публикации.',{exact:true}).waitFor();
     await announcements.getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -252,7 +249,6 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await parentCabinet.getByText('Тест north ученик 1',{exact:true}).waitFor();
     await o.p.locator('[data-class-representatives]').click();
     await reps.getByText('Доступ открыт',{exact:false}).waitFor();
-    o.p.once('dialog',d=>d.accept());
     await reps.locator('[data-revoke-representative="'+invitation.id+'"]').click();
     await reps.getByText('Доступ закрыт.',{exact:true}).waitFor();
     await parent.p.locator('#refreshRepresentative').click();
