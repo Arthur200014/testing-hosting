@@ -49,6 +49,10 @@ public sealed class MockHistoryImportTests
         Assert.Equal("student_not_imported", preview.Skipped[0].Reason);
         await using (var db = Connect()) Assert.Empty(await db.HistoricalMockResults.ToListAsync());
 
+        await ImportScopeRace.RejectDeactivatedWorkspaceAsync(Connect, "history-mocks",
+            () => importer.ImportAsync(source.WorkbookPath, source.MapPath, "history-mocks", true), report => report.CanApply,
+            async db => { Assert.Empty(await db.HistoricalMockResults.ToListAsync()); Assert.Empty(await db.HistoricalMockTaskResults.ToListAsync()); Assert.Empty(await db.HistoricalMockSessions.ToListAsync()); Assert.Empty(await db.HistoricalMockVariants.ToListAsync()); });
+
         var applied = await importer.ImportAsync(source.WorkbookPath, source.MapPath, "history-mocks", true);
         Assert.True(applied.CanApply);
         var replay = await importer.ImportAsync(source.WorkbookPath, source.MapPath, "history-mocks", true);
@@ -103,6 +107,7 @@ public sealed class MockHistoryImportTests
     {
         var connection = Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING")
             ?? throw new InvalidOperationException("TEST_DATABASE_CONNECTION_STRING is required.");
+        ImportScopeRace.RequireDisposable(connection);
         return new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>()
             .UseNpgsql(connection, pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "public")).Options);
     }

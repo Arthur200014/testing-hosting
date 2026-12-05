@@ -56,6 +56,10 @@ public sealed class TestHistoryImportTests
         Assert.Equal("student_not_imported", preview.Skipped[0].Reason);
         await using (var db = Connect()) Assert.Empty(await db.HistoricalTestResults.ToListAsync());
 
+        await ImportScopeRace.RejectDeactivatedWorkspaceAsync(Connect, "history-tests",
+            () => importer.ImportAsync(source.WorkbookPath, source.MapPath, "history-tests", true), report => report.CanApply,
+            async db => { Assert.Empty(await db.HistoricalTestResults.ToListAsync()); });
+
         var applied = await importer.ImportAsync(source.WorkbookPath, source.MapPath, "history-tests", true);
         Assert.True(applied.CanApply);
         Assert.Equal(2, applied.Created);
@@ -94,6 +98,7 @@ public sealed class TestHistoryImportTests
     {
         var connection = Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING")
             ?? throw new InvalidOperationException("TEST_DATABASE_CONNECTION_STRING is required.");
+        ImportScopeRace.RequireDisposable(connection);
         return new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>()
             .UseNpgsql(connection, pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "public")).Options);
     }

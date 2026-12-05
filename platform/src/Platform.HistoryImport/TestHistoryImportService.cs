@@ -33,6 +33,16 @@ public sealed class TestHistoryImportService(Func<PlatformDbContext> dbFactory)
             conflicts.Add(new(issue.RowNumber, "program_map_" + issue.Category));
 
         await using var db = dbFactory();
+        // Plan and apply must use the same snapshot. Lock the target tenant
+        // against deactivation while an authorized operator import is applied.
+        await using var transaction = await db.Database.BeginTransactionAsync(
+            apply ? IsolationLevel.Serializable : IsolationLevel.RepeatableRead, cancellationToken);
+        if (apply)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT 1 FROM platform."Workspaces" WHERE "Slug"={workspaceSlug.Trim().ToLowerInvariant()} AND "IsActive" FOR SHARE
+                """, cancellationToken);
+        else
+            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", cancellationToken);
         var workspace = await db.Workspaces.AsNoTracking().SingleOrDefaultAsync(x =>
             x.Slug == workspaceSlug.Trim().ToLowerInvariant() && x.IsActive, cancellationToken);
         if (workspace is null) conflicts.Add(new(0, "workspace_not_found"));
@@ -97,7 +107,6 @@ public sealed class TestHistoryImportService(Func<PlatformDbContext> dbFactory)
 
         if (conflicts.Count == 0 && apply)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
             db.HistoricalTestResults.AddRange(pending);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
