@@ -507,6 +507,7 @@
       const requiredKeys = view => {
         if (!state.restrictedPilot) return needs[view];
         if(view==='results') return ['students'];
+        if(view==='report') return ['students','lessons','groups','assignments','nativeAssignments',...(state.financeRead?['invoices']:[])];
         const keys=needs[view].filter(key=>key!=='catalog'&&(state.financeRead||!financeKeys(key)));
         if(view==='homework') keys.push('classes');
         if(view==='lessons') keys.push('nativeTasks');
@@ -2458,22 +2459,22 @@
           ? state.reportStudent : students[0].membershipId;
         state.reportStudent = membershipId;
         const student = students.find(x => x.membershipId === membershipId);
-        const r = buildTeacherReport(state.data, membershipId);
+        const r = buildTeacherReport(state.restrictedPilot?{...state.data,tests:[],liveTests:[],mocks:[]}:state.data, membershipId);
         const percent = value => value == null ? '—' : safe(value) + '%';
         const studentOptions = students.map(x => `<option value="${safe(x.membershipId)}" ${x.membershipId === membershipId ? 'selected' : ''}>${safe(x.studentName)} · ${safe(x.programName)}</option>`).join('');
-        const header = `<div class="row spread" style="margin-bottom:18px"><label id="reportStudentLabel" style="min-width:min(100%,350px)"><span>Ученик</span><select id="reportStudent">${studentOptions}</select></label><button id="printReport" class="secondary" type="button" ${r.from ? '' : 'disabled'}>Печать / PDF</button></div>`;
+        const header = `<div class="row spread" style="margin-bottom:18px"><label id="reportStudentLabel" style="min-width:min(100%,350px)"><span>Ученик</span><select id="reportStudent">${studentOptions}</select></label><button id="printReport" class="secondary" type="button" ${r.from ? '' : 'disabled'}>Печать / PDF</button></div>${state.restrictedPilot?'<p class="muted" data-restricted-pupil-report>Отчёт только по назначенным классам. Глобальные тесты и пробники недоступны; итог 80/20 не рассчитывается.</p>':''}`;
         if (!r.from) return header + `<div class="card stack"><h2>${safe(student.studentName)}</h2><p class="muted">Занятий пока нет. Отчёт за последние восемь занятий появится после первой записи.</p></div>`;
         return header + `<div class="card stack" style="margin-bottom:18px"><div><p class="eyebrow">${safe(student.programName)}</p><h2>${safe(student.studentName)}</h2></div><p class="muted">Период: ${safe(r.from)} — ${safe(r.through)} · последние ${r.lessons.length} ${r.lessons.length === 1 ? 'занятие' : 'занятий'}</p></div>
           <div class="grid four" style="margin-bottom:18px">
             <div class="card"><span class="muted">Посещение</span><div class="metric">${r.presentCount}/${r.lessons.length}</div><div class="metric-note">пропущено: ${r.absentCount}; неизвестные статусы не считаются посещением</div></div>
             <div class="card"><span class="muted">ДЗ сданы</span><div class="metric">${r.submittedCount}/${r.homework.length}</div><div class="metric-note">средний балл оценённых: ${percent(r.homeworkAveragePercent)}</div></div>
-            <div class="card"><span class="muted">Тесты</span><div class="metric">${r.tests.length}</div><div class="metric-note">среднее лучших попыток: ${percent(r.testAveragePercent)}</div></div>
+            <div class="card"><span class="muted">Тесты</span><div class="metric">${state.restrictedPilot?'—':r.tests.length}</div><div class="metric-note">среднее лучших попыток: ${percent(r.testAveragePercent)}</div></div>
             <div class="card"><span class="muted">Итог 80% ДЗ / 20% тесты</span><div class="metric">${percent(r.progressPercent)}</div><div class="metric-note">${r.progressPercent == null ? 'Для расчёта нужны оценённые ДЗ и тесты' : 'Только по результатам с известным баллом'}</div></div>
           </div><div class="grid two">
             <div class="card stack"><h2>Занятия</h2>${list(r.lessons, 'Нет занятий.', x => `<div class="item"><div><strong>${safe(date(x.lessonAt))}</strong><small>${safe(x.participation.topicComment || x.participation.taskNumbers || 'Тема не указана')} · ${safe(x.participation.durationMinutes)} мин</small></div><span class="pill ${x.participation.attendanceStatus === 'Absent' ? 'warn' : ''}">${x.participation.attendanceStatus === 'Present' ? 'Был' : x.participation.attendanceStatus === 'Absent' ? 'Пропуск' : safe(x.participation.attendanceStatus)}</span></div>`)}</div>
             <div class="card stack"><h2>Домашние задания</h2>${list(r.homework, 'В выбранном периоде ДЗ нет.', x => `<div class="item"><div><strong>${safe(x.name || 'Домашняя работа')}</strong><small>${x.source === 'native' ? 'Встроенное ДЗ' : 'Из каталога'} · назначено ${safe(date(x.assignedAt))} · до ${safe(date(x.deadlineAt))}</small>${x.source === 'native' ? `<small>${safe(nativeHomeworkDeadlineStatus(x).label)}</small>` : ''}${x.source === 'native' && x.teacherFeedback ? `<small style="white-space:pre-wrap">Комментарий: ${safe(x.teacherFeedback)}</small>` : ''}</div><span class="pill ${x.isSubmitted ? '' : 'warn'}">${x.scorePercent == null ? x.isSubmitted ? 'Сдано · без балла' : 'Не сдано' : percent(x.scorePercent)}</span></div>`)}</div>
-            <div class="card stack"><h2>Лучшие попытки тестов</h2>${list(r.tests, 'В выбранном периоде тестов нет.', x => `<div class="item"><div><strong>${safe(x.topic || x.testId)}</strong><small>${safe(x.at)} · задание ${safe(x.taskNumber)}</small></div><span class="pill">${percent(x.percent)}</span></div>`)}</div>
-            <div class="card stack"><h2>Пробники</h2>${list(r.mocks, 'В выбранном периоде пробников нет.', x => `<div class="item"><div><strong>${safe(x.variantName)}</strong><small>${safe(x.mockDate)} · первичные ${safe(x.primaryScore)}/${safe(x.maxPrimaryScore)}</small></div><span class="pill">${percent(x.scorePercent)}</span></div>`)}</div>
+            <div class="card stack"><h2>Лучшие попытки тестов</h2>${list(r.tests, state.restrictedPilot?'Глобальные тесты недоступны.':'В выбранном периоде тестов нет.', x => `<div class="item"><div><strong>${safe(x.topic || x.testId)}</strong><small>${safe(x.at)} · задание ${safe(x.taskNumber)}</small></div><span class="pill">${percent(x.percent)}</span></div>`)}</div>
+            <div class="card stack"><h2>Пробники</h2>${list(r.mocks, state.restrictedPilot?'Глобальные пробники недоступны.':'В выбранном периоде пробников нет.', x => `<div class="item"><div><strong>${safe(x.variantName)}</strong><small>${safe(x.mockDate)} · первичные ${safe(x.primaryScore)}/${safe(x.maxPrimaryScore)}</small></div><span class="pill">${percent(x.scorePercent)}</span></div>`)}</div>
           </div>`;
       }
       async function returnToRecordingLesson() {

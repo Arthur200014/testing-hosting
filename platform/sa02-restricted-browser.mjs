@@ -381,6 +381,9 @@ try{
   assert.equal(await page.locator('#subscriptionForm,[data-edit-sub]').count(),0);
   await page.screenshot({path:output+'/04-finance-read.png'});
   console.log('PASS: finance.read opens prices, invoices and subscriptions without write controls');
+  const blockedReportRequests=[];
+  const auditReportRequest=req=>{if(/\/api\/v1\/teacher\/(tests\/|mocks\/)/.test(new URL(req.url()).pathname))blockedReportRequests.push(req.url());};
+  page.on('request',auditReportRequest);
   await page.locator('.nav [data-view="report"]').click();
   await page.locator('[data-finance-scope]').waitFor();
   await page.locator('[data-finance-period="all"]').click();
@@ -397,6 +400,18 @@ try{
   assert.equal(await page.locator('[data-finance-add-income],[data-finance-new-invoice],[data-finance-pay]').count(),0);
   await page.locator('[data-finance-tab="wallets"]').click();
   assert.equal(await page.locator('[data-finance-new-invoice]').count(),0);
+  await page.locator('[data-finance-tab="pupil"]').click();
+  await page.locator('[data-restricted-pupil-report]').waitFor();
+  assert.deepEqual((await page.locator('#reportStudent option').evaluateAll(nodes=>nodes.map(n=>n.value))).sort(),
+    educationRows.map(x=>x.membershipId).sort());
+  assert.equal(await page.getByText('SA02 Private class pupil',{exact:true}).count(),0);
+  await page.emulateMedia({media:'print'});
+  assert.equal(await page.locator('[data-restricted-pupil-report]').isVisible(),true);
+  assert.equal(await page.getByText('SA02 Private class pupil',{exact:true}).count(),0);
+  await page.emulateMedia({media:'screen'});
+  assert.deepEqual(blockedReportRequests,[]);
+  page.off('request',auditReportRequest);
+  console.log('PASS: scoped pupil report and print view exclude unassigned pupil and global test/mock sources');
   console.log('PASS: workspace finance total includes unassigned pupil payment, mixed-scope averages unavailable and report read-only');
 
   await page.locator('.nav [data-view="invoices"]').click();
