@@ -225,10 +225,14 @@ await using var admission = !app.Environment.IsEnvironment("IntegrationTests") |
     ? await WorkspaceMaintenanceAdmission.AcquireAsync(StartupConfiguration.GetConnectionString(app.Configuration))
     : null;
 if(admission is not null)
+{
+    var lifetime=app.Lifetime;
     admission.StateChange+=(_,change)=>{
-        if(change.CurrentState is System.Data.ConnectionState.Broken or System.Data.ConnectionState.Closed)
-            app.Lifetime.StopApplication();
+        if(!lifetime.ApplicationStopping.IsCancellationRequested &&
+            change.CurrentState is System.Data.ConnectionState.Broken or System.Data.ConnectionState.Closed)
+            lifetime.StopApplication();
     };
+}
 
 if (args.Contains("--migrate", StringComparer.Ordinal))
 {

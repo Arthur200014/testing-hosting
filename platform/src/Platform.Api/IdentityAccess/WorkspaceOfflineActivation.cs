@@ -71,14 +71,16 @@ public static class WorkspaceOfflineActivation
             verify.Parameters.AddWithValue("tag",tag);
             if(await verify.ExecuteScalarAsync(ct) is not true)return new("control_mismatch");
         }
-        async Task<bool> Quiescent()
+        async Task<bool> Quiescent(bool requireClosed=false)
         {
             await using var q=new NpgsqlCommand("""
                 SELECT NOT EXISTS (SELECT 1 FROM pg_stat_activity
-                    WHERE datname=@name AND pid<>@pid AND backend_type<>'autovacuum worker')
+                    WHERE datname=@name AND pid<>@pid AND backend_type IS DISTINCT FROM 'autovacuum worker')
                    AND NOT EXISTS (SELECT 1 FROM pg_prepared_xacts WHERE database=@name)
+                   AND EXISTS (SELECT 1 FROM pg_database WHERE datname=@name AND datallowconn<>@requireClosed)
                 """,control);
             q.Parameters.AddWithValue("name",name);q.Parameters.AddWithValue("pid",pid);
+            q.Parameters.AddWithValue("requireClosed",requireClosed);
             return await q.ExecuteScalarAsync(ct) is true;
         }
         async Task Gate(bool allow,CancellationToken token)
@@ -100,7 +102,7 @@ public static class WorkspaceOfflineActivation
                 if(await gateCheck.ExecuteScalarAsync(ct) is not true)
                     throw new InvalidOperationException("Database admission was not sealed.");
             }
-            if(!await Quiescent())return new("busy");
+            if(!await Quiescent(requireClosed:true))return new("busy");
             await using var db=new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>()
                 .UseNpgsql(target).Options);
             await using var tx=await db.Database.BeginTransactionAsync(ct);

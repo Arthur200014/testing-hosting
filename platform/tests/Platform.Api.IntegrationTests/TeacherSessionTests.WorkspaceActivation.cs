@@ -48,7 +48,7 @@ public sealed partial class TeacherSessionTests
         async Task<int> OtherBackends()
         {
             await using var cmd=new NpgsqlCommand("""
-                SELECT count(*)::int FROM pg_stat_activity WHERE datname=@name AND backend_type<>'autovacuum worker'
+                SELECT count(*)::int FROM pg_stat_activity WHERE datname=@name AND backend_type IS DISTINCT FROM 'autovacuum worker'
                 """,control);
             cmd.Parameters.AddWithValue("name",name);
             return (int)(await cmd.ExecuteScalarAsync())!;
@@ -103,7 +103,7 @@ public sealed partial class TeacherSessionTests
                     if(!db.Programs.Local.Contains(p))db.Programs.Add(p);
                     var student=new Student{Id=Guid.NewGuid(),DisplayName="Synthetic pupil"};
                     db.WorkspaceStudentMemberships.Add(new WorkspaceStudentMembership{Id=member,WorkspaceId=w.Id,
-                        Program=p,Student=student,CodeHash=member==pupilMember?hasher.Hash(normalizedSlug,normalizedCode):Guid.NewGuid().ToByteArray()});
+                        Program=p,Student=student,CodeHash=member==pupilMember?hasher.Hash(normalizedSlug,normalizedCode):System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray())});
                     db.TeacherClasses.Add(new TeacherClass{Id=id,WorkspaceId=w.Id,StudentMembershipId=member,
                         StudentId=student.Id,RequestId=Guid.NewGuid(),Title="Synthetic class"});
                 }
