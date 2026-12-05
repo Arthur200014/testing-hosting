@@ -13,6 +13,7 @@ using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.StudentSessions;
+using TestingHosting.Platform.Students;
 
 namespace TestingHosting.Platform.IntegrationTests;
 
