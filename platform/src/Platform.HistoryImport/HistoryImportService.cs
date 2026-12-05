@@ -39,6 +39,16 @@ public sealed class HistoryImportService(Func<PlatformDbContext> dbFactory)
             conflicts.Add(new("program-map", diagnostic.RowNumber, diagnostic.Category));
 
         await using var db = dbFactory();
+        // Plan and apply must use the same snapshot. Lock the target tenant
+        // against deactivation while an authorized operator import is applied.
+        await using var transaction = await db.Database.BeginTransactionAsync(
+            apply ? IsolationLevel.Serializable : IsolationLevel.RepeatableRead, cancellationToken);
+        if (apply)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT 1 FROM platform."Workspaces" WHERE "Slug"={workspaceSlug.Trim().ToLowerInvariant()} AND "IsActive" FOR SHARE
+                """, cancellationToken);
+        else
+            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", cancellationToken);
         var workspace = await db.Workspaces.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Slug == workspaceSlug.Trim().ToLowerInvariant() && x.IsActive, cancellationToken);
         if (workspace is null)
@@ -55,6 +65,17 @@ public sealed class HistoryImportService(Func<PlatformDbContext> dbFactory)
             .Where(x => x.ImportExternalId is not null)
             .ToDictionary(x => x.ImportExternalId!, StringComparer.Ordinal);
 
+        if (apply)
+        {
+            // Prevent a concurrent class-link update from turning an
+            // unscoped legacy lesson into a protected roster mid-import.
+            var legacyIds = lessonRows.Select(x => x.LegacyId).Distinct().ToArray();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT 1 FROM platform."Lessons" WHERE "WorkspaceId"={workspace!.Id}
+                  AND "LegacyLessonId"=ANY({legacyIds})
+                ORDER BY "Id" FOR SHARE
+                """, cancellationToken);
+        }
         var storedLessons = await db.Lessons.AsNoTracking()
             .Where(x => x.WorkspaceId == workspace!.Id).ToListAsync(cancellationToken);
         var lessonByLegacy = storedLessons.ToDictionary(x => x.LegacyLessonId, StringComparer.Ordinal);
@@ -78,6 +99,12 @@ public sealed class HistoryImportService(Func<PlatformDbContext> dbFactory)
                     out var membership)) continue;
             if (!lessonByLegacy.TryGetValue(source.LegacyId, out var lesson))
             {
+                // The native API owns this identifier namespace.
+                if (source.LegacyId.StartsWith("api:", StringComparison.Ordinal))
+                {
+                    conflicts.Add(new("Занятия", source.Row, "native_lesson_conflict"));
+                    continue;
+                }
                 lesson = new Lesson
                 {
                     Id = Guid.NewGuid(), WorkspaceId = workspace!.Id, LegacyLessonId = source.LegacyId,
@@ -107,6 +134,15 @@ public sealed class HistoryImportService(Func<PlatformDbContext> dbFactory)
                     previous.AttendanceStatus == source.Attendance)
                     sameParticipants++;
                 else conflicts.Add(new("Занятия", source.Row, "participant_conflict"));
+                continue;
+            }
+
+            // Exact replays above remain legal, but imports must not add
+            // pupils to a native or already class-scoped roster.
+            if (lesson.LegacyLessonId.StartsWith("api:", StringComparison.Ordinal) ||
+                lesson.IndividualClassId.HasValue || lesson.GroupClassId.HasValue)
+            {
+                conflicts.Add(new("Занятия", source.Row, "native_lesson_conflict"));
                 continue;
             }
 
@@ -148,7 +184,6 @@ public sealed class HistoryImportService(Func<PlatformDbContext> dbFactory)
 
         if (conflicts.Count == 0 && apply)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
             db.Lessons.AddRange(newLessons);
             db.LessonParticipants.AddRange(newParticipants);
             db.SubscriptionSnapshots.AddRange(newSnapshots);

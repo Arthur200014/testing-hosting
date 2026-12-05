@@ -87,6 +87,30 @@ public sealed class StudentImportTests
     }
 
     [Fact]
+    public async Task DeactivatedWorkspaceCannotReceiveImportedPupils()
+    {
+        await ResetDatabaseAsync();
+        await using (var db = CreateDbContext())
+        {
+            db.Workspaces.Add(new TestingHosting.Platform.IdentityAccess.Workspace
+            { Id = Guid.NewGuid(), Slug = "synthetic-school" });
+            await db.SaveChangesAsync();
+        }
+        using var input = ImportInput.Create();
+        var runner = CreateRunner();
+        await ImportScopeRace.RejectDeactivatedWorkspaceAsync(CreateDbContext, "synthetic-school",
+            () => runner.RunAsync(input.WorkbookPath, input.MapPath, "synthetic-school", apply: true),
+            report => report.CanApply,
+            async db =>
+            {
+                Assert.Empty(await db.Students.ToListAsync());
+                Assert.Empty(await db.WorkspaceStudentMemberships.ToListAsync());
+                Assert.Empty(await db.Programs.ToListAsync());
+                Assert.Empty(await db.StudentImportBatches.ToListAsync());
+            });
+    }
+
+    [Fact]
     public async Task ConcurrentDuplicateApplyConvergesWithoutDuplicateData()
     {
         await ResetDatabaseAsync();
@@ -281,6 +305,7 @@ public sealed class StudentImportTests
     {
         var connectionString = Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING")
             ?? throw new InvalidOperationException("TEST_DATABASE_CONNECTION_STRING is required.");
+        ImportScopeRace.RequireDisposable(connectionString);
         var options = new DbContextOptionsBuilder<PlatformDbContext>()
             .UseNpgsql(connectionString, postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "public"))
             .Options;

@@ -19,7 +19,7 @@ internal static class HttpWriteAuthorization
              ?? throw new InvalidOperationException("Write authorization requires an active transaction.")));
 
     internal static async Task<bool> TeacherAsync(ClaimsPrincipal p,PlatformDbContext db,
-        IAuthorizationService authorization,CancellationToken ct,TimeProvider? clock=null)
+        IAuthorizationService authorization,CancellationToken ct,TimeProvider? clock=null,string policy="teacher")
     {
         try
         {
@@ -27,9 +27,19 @@ internal static class HttpWriteAuthorization
             var identity=RealtimeWriteIdentity.FromClaims(p,TeacherOperationalMutations.Workspace(p));
             await RealtimeWriteIdentity.RequireTeacherRowsAsync(c,tx,identity,ct);
             await RealtimeWriteIdentity.RequireTeacherSessionAsync(c,tx,identity,clock??TimeProvider.System,ct);
-            return (await authorization.AuthorizeAsync(p,null,"teacher")).Succeeded;
+            return (await authorization.AuthorizeAsync(p,null,policy)).Succeeded;
         }
         catch(HubException e) when(e.Message=="ACCESS_DENIED"){return false;}
+    }
+
+    // Owner grant writes already use the team transaction. Keep legacy
+    // shadow behavior outside the exact restricted pilot.
+    internal static async Task<bool> OwnerAsync(ClaimsPrincipal p,PlatformDbContext db,
+        IAuthorizationService authorization,TimeProvider clock,CancellationToken ct)
+    {
+        if(!db.IsRestrictedPilotWorkspace(TeacherOperationalMutations.Workspace(p)))
+            return (await authorization.AuthorizeAsync(p,null,"workspace-owner")).Succeeded;
+        return await TeacherAsync(p,db,authorization,ct,clock,"workspace-owner");
     }
 
     internal static async Task<bool> StudentAsync(ClaimsPrincipal p,PlatformDbContext db,

@@ -34,6 +34,24 @@ public sealed class HomeworkImportService(Func<PlatformDbContext> dbContextFacto
             {
                 await using var db = dbContextFactory();
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+                // Scope checks must remain valid during commit, not only
+                // at the serializable snapshot used to build the plan.
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    SELECT 1 FROM platform."Workspaces" WHERE "Slug"={workspaceSlug} FOR SHARE
+                    """, cancellationToken);
+                var sourceIds = workbook.Assignments.Select(x => x.StudentExternalId).Distinct().ToArray();
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    SELECT 1 FROM platform."WorkspaceStudentMemberships" m
+                    JOIN platform."Workspaces" w ON w."Id"=m."WorkspaceId"
+                    JOIN platform."Students" s ON s."Id"=m."StudentId"
+                    WHERE w."Slug"={workspaceSlug} AND m."ImportSource"={StudentImportService.ImportSource}
+                      AND m."ImportExternalId"=ANY({sourceIds})
+                    ORDER BY m."Id" FOR SHARE OF m,s
+                    """, cancellationToken);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    SELECT 1 FROM platform."Programs" p JOIN platform."Workspaces" w ON w."Id"=p."WorkspaceId"
+                    WHERE w."Slug"={workspaceSlug} ORDER BY p."Id" FOR SHARE OF p
+                    """, cancellationToken);
                 var plan = await BuildPlanAsync(db, workbook, programMap, workspaceSlug, cancellationToken);
                 if (plan.Diagnostics.Count != 0 || plan.AppliedBatch is not null)
                 {
@@ -261,10 +279,15 @@ public sealed class HomeworkImportService(Func<PlatformDbContext> dbContextFacto
         item.ProgramId == programId && item.ScorePercent == score && item.DurationSeconds == 0 &&
         item.CompletedAt == completedAt && item.IsLate == late && item.SchemaVersion == schemaVersion;
 
-    private static bool IsConcurrencyFailure(Exception exception) =>
-        exception is DbUpdateException or DBConcurrencyException ||
-        exception.InnerException is Npgsql.PostgresException postgres &&
-        postgres.SqlState is Npgsql.PostgresErrorCodes.SerializationFailure or Npgsql.PostgresErrorCodes.UniqueViolation;
+    private static bool IsConcurrencyFailure(Exception exception)
+    {
+        if (exception is DbUpdateException or DBConcurrencyException) return true;
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+            if (current is Npgsql.PostgresException postgres &&
+                postgres.SqlState is Npgsql.PostgresErrorCodes.SerializationFailure or Npgsql.PostgresErrorCodes.UniqueViolation)
+                return true;
+        return false;
+    }
 
     private sealed record ImportPlan(
         ParsedHomeworkWorkbook Workbook,

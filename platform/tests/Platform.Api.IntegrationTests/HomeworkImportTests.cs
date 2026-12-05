@@ -57,6 +57,49 @@ public sealed class HomeworkImportTests(ApiFactory factory) : IClassFixture<ApiF
     }
 
     [Fact]
+    public async Task ConcurrentPupilDeactivationRejectsHomeworkImport()
+    {
+        var connection = new Npgsql.NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING")
+            ?? throw new InvalidOperationException("Integration database required."));
+        Assert.Equal("platform_tests", connection.Database);
+        Assert.Equal("platform_tests", connection.Username);
+        Assert.Contains(connection.Host, new[] { "test-db", "localhost", "127.0.0.1", "::1" });
+        await ResetDatabaseAsync();
+        var identity = await SeedImportedStudentAsync("homework-import-revoke", "synthetic-pupil");
+        var parsed = Workbook(identity.ProgramSourceId, identity.StudentExternalId);
+        var map = ProgramMap(identity.ProgramSourceId, identity.ProgramCode);
+        await using var b = factory.Services.CreateAsyncScope();
+        await using var o = factory.Services.CreateAsyncScope();
+        var blocker = b.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        var observer = o.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        await using var tx = await blocker.Database.BeginTransactionAsync();
+        var pid = await blocker.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+        Assert.Equal(1, await blocker.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE platform."WorkspaceStudentMemberships" SET "IsActive"=false
+            WHERE "ImportExternalId"={identity.StudentExternalId}
+            """));
+        var pending = CreateService().ExecuteAsync(parsed, map, identity.WorkspaceSlug, apply: true);
+        bool observed = false;
+        for (var i = 0; i < 200 && !pending.IsCompleted; i++)
+        {
+            observed = await observer.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM pg_stat_activity a
+                    WHERE {pid}=ANY(pg_blocking_pids(a.pid)) AND a.query LIKE '%WorkspaceStudentMemberships%') AS "Value"
+                """).SingleAsync();
+            if (observed) break;
+            await Task.Delay(50);
+        }
+        await tx.CommitAsync();
+        Assert.True(observed, "Homework importer must wait on the pupil identity row");
+        var result = await pending;
+        Assert.False(result.CanApply);
+        Assert.Contains(result.Diagnostics, x => x.Field == "studentId" && x.Category == "unknown_student");
+        await AssertCountsAsync(0, 0, 0);
+        await AssertBatchCountAsync(0);
+    }
+
+    [Fact]
     public async Task UnknownStudentBlocksWholeApplyWithoutPartialWrites()
     {
         await ResetDatabaseAsync();
