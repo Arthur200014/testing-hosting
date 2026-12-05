@@ -1,0 +1,279 @@
+// Real hosted cabinet + Excalidraw + SignalR + PostgreSQL.
+// Dedicated restricted fixture: no production endpoints or mocked API responses.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {chromium} from 'playwright';
+import {openSignalRCompatibilityFixture} from './board-prototype/postgres.mjs';
+import {editorSnapshot} from './board-prototype/browser-probes.mjs';
+
+export async function runRestrictedRealtime({api,accounts,group,beforeLessons,call,password,output}){
+  assert.equal(process.env.TAS_RESTRICTED_REALTIME_ONLY,'1');
+  assert.equal(process.env.TAS_SIGNALR_HOSTED_TEST_ONLY,'1');
+  assert.equal(api,'http://127.0.0.1:18081');
+  assert.equal(process.env.POSTGRES_DB,'platform_tests');
+  assert.equal(process.env.POSTGRES_USER,'platform_tests');
+  assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
+  const db=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'],{encoding:'utf8'}).trim();
+  assert.match(db,/^[a-f0-9]{12,64}$/);
+  const sql=input=>execFileSync('docker',['exec','-i',db,'psql','-U','platform_tests','-d','platform_tests','-v','ON_ERROR_STOP=1','-At'],{input,encoding:'utf8',stdio:['pipe','pipe','pipe']});
+  const journal=await openSignalRCompatibilityFixture(process.env.BOARD_TEST_DATABASE_URL);await journal.close();
+  sql('ALTER SCHEMA tas_board_rt02_test RENAME TO tas_board_pilot; DROP TABLE tas_board_pilot.writer_fence;');
+  sql(await readFile(new URL('./deploy/signalr-writer-fence.sql',import.meta.url),'utf8'));
+  sql("UPDATE tas_board_pilot.writer_fence SET mode='paused'; UPDATE tas_board_pilot.writer_fence SET mode='signalr';");
+  const north=accounts.north,south=accounts.south;
+  const cabinet=api+'/board-pilot/cabinet/',boardBase=api+'/board-pilot/api/v1/';
+  const grants='teacher/workspace-access/class-assignments';
+  const assigned=north.item.id,lesson=beforeLessons.find(l=>l.individualClassId===assigned).id;
+  const pupil=north.students[0],other=north.students[1];
+  async function boardCall(path,token,body,expected=200,method=body?'POST':'GET'){
+    const response=await fetch(boardBase+path,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+    assert.equal(response.status,expected,method+' '+path);const value=await response.text();return value?JSON.parse(value):null;
+  }
+  const browser=await chromium.launch({headless:true});
+  const errors=[],sockets=[];
+  async function newPage(){
+    const c=await browser.newContext({viewport:{width:1348,height:926},locale:'ru-RU'});
+    // Only the checked-out, real lesson assets are served locally under the
+    // normal child origin. All API and WebSocket traffic goes to the live test API.
+    await c.route('**/*',async route=>{
+      const u=new URL(route.request().url());
+      if(u.origin===api)return route.continue();
+      if(u.origin==='https://arthur200014.github.io'&&u.pathname==='/testing-hosting/EGA/17/picture.html')return route.fulfill({contentType:'text/html',body:await readFile(new URL('../EGA/17/picture.html',import.meta.url),'utf8')});
+      if(u.origin==='https://arthur200014.github.io'&&u.pathname==='/testing-hosting/EGA/17/picture-consequences.js')return route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(new URL('../EGA/17/picture-consequences.js',import.meta.url),'utf8')});
+      if(u.origin==='https://arthur200014.github.io'&&/^\/testing-hosting\/shared\/interactive\/v1\/[a-z0-9-]+\.(js|mjs)$/.test(u.pathname)){
+        return route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(new URL('../shared/interactive/v1/'+u.pathname.split('/').pop(),import.meta.url),'utf8')});
+      }
+      return route.abort();
+    });
+    const p=await c.newPage();p.on('dialog',d=>d.accept());p.on('pageerror',e=>errors.push(e.message));p.on('websocket',ws=>sockets.push(new URL(ws.url()).pathname));
+    return {c,p};
+  }
+  async function teacherLogin(x,email){
+    await x.p.goto(cabinet+'teacher.html');
+    await x.p.locator('#loginForm [name="email"]').fill(email);
+    await x.p.locator('#loginForm [name="password"]').fill(password);
+    async function submit(){
+      const pending=x.p.waitForResponse(r=>r.url()===api+'/api/v1/teacher-sessions'&&r.request().method()==='POST');
+      await x.p.locator('#loginForm button[type="submit"]').click();return pending;
+    }
+    let response=await submit();
+    if((await response.json()).workspaces){await x.p.locator('#workspaceChoice select').selectOption(north.workspace);response=await submit();}
+    assert.equal(response.status(),200);
+    await x.p.locator('#app:not([hidden])').waitFor();
+    await x.p.locator('#content .reference-home').waitFor();
+    return (await response.json()).accessToken;
+  }
+  async function studentLogin(x,member){
+    await x.p.goto(cabinet+'student.html');
+    await x.p.locator('#loginForm [name="workspace"]').fill(north.workspace);
+    await x.p.locator('#loginForm [name="code"]').fill(member.inviteCode);
+    const pending=x.p.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions'&&r.request().method()==='POST');
+    await x.p.locator('#loginForm button[type="submit"]').click();
+    const response=await pending;assert.equal(response.status(),200);
+    await x.p.locator('#dashboard:not([hidden])').waitFor();
+    return (await response.json()).accessToken;
+  }
+  async function openClassBoard(x,selector){
+    await x.p.locator(selector).click();
+    const frame=x.p.frameLocator('dialog[aria-label="Доска класса"] iframe');
+    await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:45000});
+    return x.p.frames().find(f=>f.url()===api+'/board-pilot/board/');
+  }
+  async function closeBoard(x){
+    await x.p.locator('dialog[aria-label="Доска класса"] header button').click();
+    await x.p.locator('dialog[aria-label="Доска класса"]').waitFor({state:'detached'});
+  }
+  async function draw(x,frame,offset){
+    await frame.getByTitle(/Rectangle/).first().click();
+    const b=await x.p.locator('dialog[aria-label="Доска класса"] iframe').boundingBox();
+    await x.p.mouse.move(b.x+300+offset,b.y+220);await x.p.mouse.down();
+    await x.p.mouse.move(b.x+395+offset,b.y+285,{steps:5});await x.p.mouse.up();
+  }
+  async function converge(frames,count){
+    for(const f of frames)await f.waitForFunction(n=>window.__BOARD_EDITOR?.getSceneElements().length===n,count);
+    let prior;
+    for(let i=0;i<100;i++){
+      const rows=await Promise.all(frames.map(f=>f.evaluate(editorSnapshot)));
+      if(rows.every(s=>s.status==='Сохранено'&&s.hash&&s.hash===rows[0].hash)){
+        if(prior===rows[0].hash)return rows[0];prior=rows[0].hash;
+      }
+      await new Promise(r=>setTimeout(r,200));
+    }
+    throw Error('Real hosted editor failed to converge');
+  }
+  async function grant(kind,id,member){
+    const requestId=randomUUID();await call(grants,north.token,{requestId,teacherMembershipId:member,classKind:kind,classId:id},201);return requestId;
+  }
+  async function revoke(id){await call(grants+'/'+id+'/revoke',north.token,{},204);}
+  async function openTeacherClass(p,id){
+    await p.locator('.nav [data-view="overview"]').click();
+    const back=p.locator('[data-back-classes]');if(await back.isVisible())await back.click();
+    await p.locator('[data-open-class="'+id+'"]').click();
+  }
+  let t,a,b,o,parent;
+  try{
+    t=await newPage();const teacher=await teacherLogin(t,south.email);
+    const identity=await call('teacher/me',teacher);
+    assert.equal(identity.restrictedPilot,true);assert.equal(identity.workspaceId,process.env.TAS_RESTRICTED_WORKSPACE_ID);assert.equal(identity.workspaceRole,'teacher');
+    const boardPath='teacher/board-prototype/';
+    const pupilBoardPath='student/board-prototype/';
+    await t.p.locator('.nav [data-view="boards"]').click();
+    await t.p.locator('[data-board-cards]').waitFor();
+    assert.equal(await t.p.locator('[data-open-class-board]').count(),0);
+    await boardCall(boardPath+'classes/individual/'+assigned+'/permit',teacher,{},404);
+    const classGrant=await grant('individual',assigned,identity.membershipId);
+    await t.p.locator('#refresh').click();
+    await t.p.locator('[data-open-class-board="'+assigned+'"]').waitFor();
+    assert.equal(await t.p.locator('[data-open-class-board]').count(),1);
+    await boardCall(boardPath+'classes/group/'+group.id+'/permit',teacher,{},404);
+    await boardCall(boardPath+'lessons/'+lesson+'/permit',teacher,{},200);
+    await boardCall(boardPath+'classes/individual/'+south.item.id+'/permit',teacher,{},404);
+    a=await newPage();const pupilToken=await studentLogin(a,pupil);
+    b=await newPage();const otherToken=await studentLogin(b,other);
+    await a.p.locator('[data-open-class-board="individual/'+assigned+'"]').waitFor();
+    await b.p.locator('[data-open-class-board="group/'+group.id+'"]').waitFor();
+    assert.equal(await b.p.locator('[data-open-class-board="individual/'+assigned+'"]').count(),0);
+    await boardCall(pupilBoardPath+'classes/individual/'+assigned+'/permit',otherToken,{},404);
+    const tf=await openClassBoard(t,'[data-open-class-board="'+assigned+'"]');
+    const af=await openClassBoard(a,'[data-open-class-board="individual/'+assigned+'"]');
+    await draw(t,tf,0);await converge([tf,af],1);
+    await draw(a,af,130);const saved=await converge([tf,af],2);
+    await closeBoard(a);
+    const reopened=await openClassBoard(a,'[data-open-class-board="individual/'+assigned+'"]');
+    assert.deepEqual(await converge([tf,reopened],2),saved);
+    await t.p.screenshot({path:output+'/01-two-editors.png'});
+    console.log('PASS: actual restricted class board catalog, exact class permits, two editor convergence and persisted replay');
+    // Independent board metadata/share scope is checked in the real hosted API.
+    const personal=randomUUID(),linked=randomUUID(),folder=randomUUID();
+    await boardCall(boardPath+'boards/'+personal,teacher,{title:'SA02 personal board'},200,'PUT');
+    await boardCall(boardPath+'boards/'+linked,teacher,{title:'SA02 linked board',individualClassId:assigned,lessonId:lesson},200,'PUT');
+    await boardCall(boardPath+'boards/folders/'+folder,teacher,{title:'SA02 folder'},200,'PUT');
+    assert.ok((await boardCall(boardPath+'boards/folders',teacher)).some(x=>x.id===folder&&x.title==='SA02 folder'));
+    await boardCall(boardPath+'boards/'+linked+'/folder',teacher,{folderId:folder},204,'PUT');
+    await boardCall(boardPath+'boards/'+linked+'/favorite',teacher,{isFavorite:true},204,'PUT');
+    const linkedMetadata=(await boardCall(boardPath+'boards',teacher)).find(x=>x.id===linked);
+    assert.equal(linkedMetadata?.folderId,folder);
+    assert.equal(linkedMetadata?.isFavorite,true);
+    await boardCall(boardPath+'boards/'+linked,teacher,{title:'Invalid detachment'},404,'PUT');
+    await boardCall(boardPath+'boards/'+linked+'/members/'+other.membershipId,teacher,{role:'viewer'},404,'PUT');
+    await boardCall(boardPath+'boards/'+linked+'/members/'+pupil.membershipId,teacher,{role:'viewer'},204,'PUT');
+    assert.ok((await boardCall(pupilBoardPath+'boards',pupilToken)).some(x=>x.id===linked));
+    await revoke(classGrant);
+    await boardCall(boardPath+'classes/individual/'+assigned+'/permit',teacher,{},404);
+    await tf.locator('#status').filter({hasText:/ACCESS_DENIED|Доступ к занятию отозван|Нет доступа к занятию/}).waitFor({timeout:30000});
+    await closeBoard(t);
+    await t.p.locator('#refresh').click();
+    await t.p.locator('[data-open-class-board="'+assigned+'"]').waitFor({state:'detached'});
+    assert.deepEqual((await boardCall(boardPath+'boards',teacher)).map(x=>x.id),[personal]);
+    await boardCall(pupilBoardPath+'boards/'+linked+'/permit',pupilToken,{},404);
+    await draw(a,reopened,260);await converge([reopened],3);
+    await closeBoard(a);
+    console.log('PASS: active restricted board loses access after revoke, pupil class board persists, linked independent board/share removed; personal board retained (metadata API)');
+    const classGrant2=await grant('individual',assigned,identity.membershipId);
+    const groupGrant=await grant('group',group.id,identity.membershipId);
+    await t.p.locator('#refresh').click();
+    await openTeacherClass(t.p,assigned);
+    await t.p.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
+    assert.equal(await t.p.locator('[data-class-representatives],[data-edit-class],[data-archive-class]').count(),0);
+    await call('teacher/class-representatives/individual/'+assigned,teacher,undefined,403);
+    await call('teacher/class-announcements/individual/'+south.item.id,teacher,undefined,404);
+    await t.p.locator('[data-class-announcements]').click();
+    const announcements=t.p.locator('#classAnnouncementsDialog');
+    await announcements.getByText('Объявлений пока нет.',{exact:true}).waitFor();
+    await announcements.getByLabel('Заголовок').fill('SA02 assigned announcement');
+    await announcements.getByLabel('Текст').fill('Synthetic class notice');
+    await announcements.getByRole('button',{name:'Опубликовать'}).click();
+    await announcements.getByText('Объявление опубликовано.',{exact:true}).waitFor();
+    await a.p.locator('#refreshStudent').click();
+    await a.p.locator('#studentAnnouncements summary').click();
+    await a.p.getByText('Synthetic class notice',{exact:true}).waitFor();
+    assert.deepEqual(await call('class-announcements',otherToken),[]);
+    await announcements.getByRole('button',{name:'Снять с публикации'}).click();
+    await announcements.getByText('Объявление снято с публикации.',{exact:true}).waitFor();
+    await announcements.getByRole('button',{name:'Закрыть',exact:true}).click();
+    await a.p.locator('#refreshStudent').click();
+    await a.p.getByText('Synthetic class notice',{exact:true}).waitFor({state:'detached'});
+    console.log('PASS: scoped announcements publish to exact pupil and withdraw; representative administration remains owner-only');
+    await t.p.locator('.nav [data-view="library"]').click();
+    await t.p.locator('[data-library-section="interactives"]').click();
+    const library=t.p.locator('[data-interactive-library]');
+    await library.locator('select[data-int-focus="class"]').selectOption('group/'+group.id);
+    await library.locator('select[data-int-focus="material"]').selectOption('ege-task17-geometry-freehand-v2');
+    await library.locator('select[data-int-focus="mode"]').selectOption('teacher-led');
+    const intSave=t.p.waitForResponse(r=>r.url()===api+'/api/v1/teacher/interactive-lessons/sessions'&&r.request().method()==='POST');
+    await library.getByRole('button',{name:'Создать назначение'}).click();
+    const intResponse=await intSave;assert.equal(intResponse.status(),200);const session=await intResponse.json();
+    await library.getByRole('status').filter({hasText:'Назначение сохранено.'}).waitFor();
+    await a.p.locator('#refreshStudent').click();
+    await a.p.locator('#studentInteractives select[data-int-focus="class"]').selectOption('group/'+group.id);
+    await library.getByRole('button',{name:'Открыть урок'}).click();
+    await a.p.locator('#studentInteractives').getByRole('button',{name:'Открыть урок'}).click();
+    const ti=t.p.frameLocator('dialog iframe'),ai=a.p.frameLocator('dialog iframe');
+    await ti.locator('[data-tas-status]').filter({hasText:/TAS · Сохранено/}).waitFor({timeout:45000});
+    await ai.locator('[data-tas-status]').filter({hasText:/TAS · Сохранено/}).waitFor({timeout:45000});
+    await ti.locator('#next').click();
+    await ai.locator('.slide.active[data-block="2"]').waitFor();
+    await ti.locator('[data-tas-status]').filter({hasText:/TAS · Сохранено/}).waitFor();
+    const teacherDialog=t.p.getByRole('dialog',{name:'Интерактивный урок'});
+    const studentDialog=a.p.getByRole('dialog',{name:'Интерактивный урок'});
+    assert.equal(await teacherDialog.isVisible(),true);
+    assert.equal(await studentDialog.isVisible(),true);
+    await revoke(groupGrant);
+    await call('teacher/interactive-lessons/sessions/'+session.id,teacher,undefined,404);
+    // Polling revalidates the existing SignalR connection. The production broker
+    // intentionally removes the iframe and dialog on blocked; its transient
+    // status and disabled child cannot be clicked reliably after revocation.
+    await teacherDialog.waitFor({state:'detached',timeout:30000});
+    assert.equal(await studentDialog.isVisible(),true);
+    await ai.locator('.slide.active[data-block="2"]').waitFor();
+    await call('student/interactive-lessons/sessions/'+session.id,pupilToken);
+    await a.p.getByRole('button',{name:'Закрыть урок'}).click();
+    console.log('PASS: real planimetry assignment in cabinet, synchronized teacher-led slide and active SignalR revoke');
+    // The owner retains the separate invitation/revocation lifecycle.
+    o=await newPage();const ownerToken=await teacherLogin(o,north.email);
+    await openTeacherClass(o.p,assigned);
+    await o.p.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
+    await o.p.locator('[data-class-representatives]').click();
+    const reps=o.p.locator('#classRepresentativesDialog');
+    await reps.getByText('Приглашений пока нет.',{exact:true}).waitFor();
+    await reps.locator('#representativePupilSelect').selectOption(pupil.membershipId);
+    await reps.getByLabel('Имя представителя').fill('SA02 synthetic representative');
+    await reps.getByRole('button',{name:'Создать ссылку'}).click();
+    await reps.getByText('Ссылка создана.',{exact:true}).waitFor();
+    const representativeUrl=await reps.locator('#representativeLinkValue').inputValue();
+    assert.equal(new URL(representativeUrl).origin,api);
+    const invitation=(await call('teacher/class-representatives/individual/'+assigned,ownerToken))[0];
+    assert.equal(invitation.membershipId,pupil.membershipId);
+    await reps.getByRole('button',{name:'Закрыть',exact:true}).click();
+    parent=await newPage();await parent.p.goto(representativeUrl);
+    await parent.p.getByRole('button',{name:'Открыть доступ'}).click();
+    const parentCabinet=parent.p.locator('#representativeCabinet');
+    await parentCabinet.getByText('Тест north ученик 1',{exact:true}).waitFor();
+    assert.equal(await parentCabinet.getByText('Тест north ученик 2',{exact:true}).count(),0);
+    assert.equal(await parent.p.locator('#dashboard').isVisible(),false);
+    assert.equal(new URL(parent.p.url()).hash,'');
+    await parent.p.reload();
+    await parentCabinet.getByText('Тест north ученик 1',{exact:true}).waitFor();
+    await revoke(classGrant2);
+    await parent.p.locator('#refreshRepresentative').click();
+    await parentCabinet.getByText('Тест north ученик 1',{exact:true}).waitFor();
+    await o.p.locator('[data-class-representatives]').click();
+    await reps.getByText('Доступ открыт',{exact:false}).waitFor();
+    await reps.locator('[data-revoke-representative="'+invitation.id+'"]').click();
+    await reps.getByText('Доступ закрыт.',{exact:true}).waitFor();
+    await parent.p.locator('#refreshRepresentative').click();
+    await parent.p.getByText('Доступ закрыт или срок истёк.',{exact:true}).waitFor();
+    assert.equal(await parentCabinet.isVisible(),false);
+    await parent.p.screenshot({path:output+'/02-representative-revoked.png'});
+    assert.ok(sockets.includes('/board-pilot/hubs/board'));
+    assert.ok(sockets.includes('/hubs/interactives'));
+    assert.ok(sockets.every(x=>!x.includes('socket.io')));
+    assert.deepEqual(errors,[]);
+    console.log('PASS: owner representative invitation, exact pupil history, reload, independence from teacher class grant and explicit revoke');
+  }catch(error){
+    if(t)await t.p.screenshot({path:output+'/99-realtime-failed.png'}).catch(()=>{});
+    throw error;
+  }finally{await browser.close();}
+}
