@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using System.Net;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -37,7 +38,7 @@ public sealed class RequestTelemetryTests(ApiFactory factory) : IClassFixture<Ap
         // TestServer may complete the HTTP response just before finally logs.
         for (var attempt=0;attempt<100 && ids.Any(id=>!sink.Lines.Any(line=>line.Contains(id)));attempt++)
             await Task.Delay(20);
-        foreach(var id in ids) Assert.Single(sink.Lines.Where(line=>line.Contains(id)));
+        foreach(var id in ids) Assert.Single(sink.Lines, line=>line.Contains(id));
         Assert.Contains(sink.Lines, line=>line.Contains(ids[0]) && line.Contains("/health/live") && line.Contains(" 200 "));
         Assert.Contains(sink.Lines, line=>line.Contains(ids[1]) && line.Contains("/api/v1/teacher/students") && line.Contains(" 401 "));
         Assert.Contains(sink.Lines, line=>line.Contains(ids[2]) && line.Contains("unmatched") && line.Contains(" 404 "));
