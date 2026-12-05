@@ -1,0 +1,29 @@
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+namespace TestingHosting.Platform.Persistence.Migrations;
+
+// COPIED only into a detached, synthetic CI worktree, never the main API.
+[DbContext(typeof(PlatformDbContext))]
+[Migration("20990101000000_SyntheticReleaseRehearsal")]
+public sealed class SyntheticReleaseRehearsal : Migration
+{
+    protected override void Up(MigrationBuilder m) => m.Sql("""
+        CREATE TABLE platform."ReleaseRehearsalLedger" (
+            workspace_id uuid PRIMARY KEY REFERENCES platform."Workspaces" ("Id") ON DELETE RESTRICT,
+            marker text NOT NULL
+        );
+        DO $rehearsal$ BEGIN
+            IF current_database() <> 'platform_tests' OR current_user <> 'platform_tests' OR
+                to_regclass('public.sa03_rehearsal_allow') IS NULL THEN
+                RAISE EXCEPTION 'SA03_REHEARSAL_PREREQUISITE_MISSING';
+            END IF;
+        END $rehearsal$;
+        INSERT INTO platform."ReleaseRehearsalLedger" (workspace_id,marker)
+        SELECT "Id",'expanded' FROM platform."Workspaces";
+        """);
+
+    protected override void Down(MigrationBuilder m) =>
+        throw new NotSupportedException("The rehearsal uses forward-only recovery.");
+}
