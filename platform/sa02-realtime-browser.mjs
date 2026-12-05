@@ -215,12 +215,20 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await ai.locator('[data-tas-status]').filter({hasText:/TAS · Сохранено/}).waitFor({timeout:45000});
     await ti.locator('#next').click();
     await ai.locator('.slide.active[data-block="2"]').waitFor();
+    await ti.locator('[data-tas-status]').filter({hasText:/TAS · Сохранено/}).waitFor();
+    const teacherDialog=t.p.getByRole('dialog',{name:'Интерактивный урок'});
+    const studentDialog=a.p.getByRole('dialog',{name:'Интерактивный урок'});
+    assert.equal(await teacherDialog.isVisible(),true);
+    assert.equal(await studentDialog.isVisible(),true);
     await revoke(groupGrant);
     await call('teacher/interactive-lessons/sessions/'+session.id,teacher,undefined,404);
-    // A real user edit through the existing connection forces revalidation.
-    await ti.locator('#next').click();
-    await t.p.locator('dialog [role="status"]').filter({hasText:'Доступ закрыт'}).waitFor({timeout:30000});
-    await t.p.getByRole('button',{name:'Закрыть урок'}).click();
+    // Polling revalidates the existing SignalR connection. The production broker
+    // intentionally removes the iframe and dialog on blocked; its transient
+    // status and disabled child cannot be clicked reliably after revocation.
+    await teacherDialog.waitFor({state:'detached',timeout:30000});
+    assert.equal(await studentDialog.isVisible(),true);
+    await ai.locator('.slide.active[data-block="2"]').waitFor();
+    await call('student/interactive-lessons/sessions/'+session.id,pupilToken);
     await a.p.getByRole('button',{name:'Закрыть урок'}).click();
     console.log('PASS: real planimetry assignment in cabinet, synchronized teacher-led slide and active SignalR revoke');
     // The owner retains the separate invitation/revocation lifecycle.
