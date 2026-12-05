@@ -2,6 +2,10 @@
 
 [Статус релиза и проверок](memory.md) · [Порядок реализации и критерии](tasks.md) · [Обязательные security/release правила](rules.md)
 
+## SA-02: актуальный режим доступа (05.12.2026)
+
+PostgreSQL `WorkspaceAccessModes` is the authoritative per-workspace mode (implicit legacy revision zero; restricted only after explicit offline activation). HTTP, SignalR, interactive and import consumers use the same durable decision. Restricted grants and session revocation are transactional. Board permits bind the mode revision; no automatic mode change. Offline activation requires a complete owner-confirmed manifest, separate operator control connection, verified stopping of every workload process, shared/exclusive process admission lease and sealed database connections. This is intentionally a maintenance outage for the entire database; online toggles and rollback to older bypass binaries are unsupported. Private deployment/activation remains unverified. See [runbook](../docs/deployment/sa02-class-assignments-rollout.md) and [tasks](tasks.md).
+
 ## Целевая архитектура 04.12.2026 (решение владельца)
 
 Это целевой проект, НЕ описание уже развёрнутых сервисов. Сохраняем один репозиторий, ASP.NET Core/C#, PostgreSQL, SignalR, Excalidraw, действующие URL и данные. **Гибрид: модульный монолит для бизнес-логики, независимо запускаемые workers для ресурсоёмких задач и отдельный медиасервер.** Не переходить на микросервисы/Kubernetes или брокер сообщений без измеренного основания. Не переписывать всё разом. Исходный код и проверки определяют реальное состояние.
