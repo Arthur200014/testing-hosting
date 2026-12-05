@@ -70,7 +70,9 @@ public sealed partial class TeacherSessionTests
         var cookie = exchange.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
         client.DefaultRequestHeaders.Add("Cookie", cookie);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/student-sessions/current")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/student-sessions/logout", null)).StatusCode);
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync("/api/v1/student-sessions/logout",null)).StatusCode);
+        client.DefaultRequestHeaders.Remove("Sec-Fetch-Site");
         Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync("/api/v1/student-sessions/current")).StatusCode);
         var renewed = await client.PostAsJsonAsync("/api/v1/student-sessions", new {workspace="persistent-pupil",code=pupil.GetProperty("inviteCode").GetString(),persistent=true});
         Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
@@ -157,7 +159,9 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK,restore.StatusCode);
         var renewed=(await restore.Content.ReadFromJsonAsync<TestingHosting.Platform.StudentSessions.StudentSessionResponse>())!.AccessToken;
         await Expect(renewed,HttpStatusCode.OK);
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync("/api/v1/student-sessions/logout",null)).StatusCode);
+        client.DefaultRequestHeaders.Remove("Sec-Fetch-Site");
         Assert.Equal(HttpStatusCode.NoContent,(await client.GetAsync("/api/v1/student-sessions/current")).StatusCode);
         client.DefaultRequestHeaders.Remove("Cookie");
         await Expect(first.Token,HttpStatusCode.Forbidden);
@@ -177,5 +181,107 @@ public sealed partial class TeacherSessionTests
         client.DefaultRequestHeaders.Add("Cookie",second.Cookie);
         Assert.Equal(HttpStatusCode.NoContent,(await client.GetAsync("/api/v1/student-sessions/current")).StatusCode);
     }
+
+    [Fact]
+    public async Task BrowserStudentCookieLogoutRequiresSameOriginAndPreservesDeniedSessions()
+    {
+        await ResetAsync(factory);
+        var owner = await SeedAsync(factory,"csrf-pupil","csrf-pupil@example.invalid","owner");
+        var pupil = await SeedStudentAsync(factory,owner.WorkspaceId,"Synthetic CSRF pupil",true);
+        const string code = "CSRF-PUPIL-2026";
+        await using(var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var member = await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupil);
+            var hasher = scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
+            Assert.True(hasher.TryNormalizeWorkspace("csrf-pupil",out var slug));
+            Assert.True(hasher.TryNormalizeCode(code,out var normalized));
+            member.CodeHash = hasher.Hash(slug,normalized);
+            await db.SaveChangesAsync();
+        }
+
+        using var host = factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
+            new Dictionary<string,string?>{["Cors:AllowedOrigins:0"]="https://localhost"})));
+        using var tls = host.CreateClient(new WebApplicationFactoryClientOptions{
+            HandleCookies=false,BaseAddress=new Uri("https://localhost")});
+        using var proxy = host.CreateClient(new WebApplicationFactoryClientOptions{
+            HandleCookies=false,BaseAddress=new Uri("http://localhost")});
+
+        async Task<(string Cookie,string Token)> Login()
+        {
+            using var response = await tls.PostAsJsonAsync("/api/v1/student-sessions",
+                new{workspace="csrf-pupil",code,persistent=true});
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            return (response.Headers.GetValues("Set-Cookie").Single().Split(';')[0],
+                (await response.Content.ReadFromJsonAsync<TestingHosting.Platform.StudentSessions.StudentSessionResponse>())!.AccessToken);
+        }
+        async Task AssertSession((string Cookie,string Token) session,bool active)
+        {
+            using var restore = new HttpRequestMessage(HttpMethod.Get,"/api/v1/student-sessions/current");
+            restore.Headers.Add("Cookie",session.Cookie);
+            using var restored = await tls.SendAsync(restore);
+            Assert.Equal(active?HttpStatusCode.OK:HttpStatusCode.NoContent,restored.StatusCode);
+            using var request = new HttpRequestMessage(HttpMethod.Get,"/api/v1/homework/native/assignments");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer",session.Token);
+            using var response = await tls.SendAsync(request);
+            Assert.Equal(active?HttpStatusCode.OK:HttpStatusCode.Forbidden,response.StatusCode);
+        }
+        async Task Logout(HttpClient client,string cookie,string[]? origins,string[]? sites,HttpStatusCode expected,bool forwarded=false)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post,"/api/v1/student-sessions/logout");
+            request.Headers.Add("Cookie",cookie);
+            if(origins is not null) Assert.True(request.Headers.TryAddWithoutValidation("Origin",origins));
+            if(sites is not null) Assert.True(request.Headers.TryAddWithoutValidation("Sec-Fetch-Site",sites));
+            if(forwarded)
+            {
+                request.Headers.Add("X-Forwarded-Host","foreign.invalid");
+                request.Headers.Add("X-Forwarded-Proto","https");
+            }
+            using var response = await client.SendAsync(request);
+            Assert.Equal(expected,response.StatusCode);
+            Assert.Equal(expected==HttpStatusCode.NoContent,response.Headers.Contains("Set-Cookie"));
+        }
+
+        var first = await Login();
+        var other = await Login();
+        // Denied cross-site, same-site sibling, opaque, malformed, missing,
+        // conflicting and spoofed proxy headers must not invalidate either credential.
+        var probes = new (string[]? Origins,string[]? Sites,bool Forwarded)[]
+        {
+            (["https://foreign.invalid"],["cross-site"],false),
+            (["https://sibling.localhost"],["same-site"],false),
+            (["https://sibling.localhost"],null,false),
+            (["https://localhost"],["same-site"],false),
+            (["null"],["same-origin"],false),
+            (["https://localhost/path"],["same-origin"],false),
+            (["http://localhost"],["same-origin"],false),
+            (["https://localhost:444"],["same-origin"],false),
+            (["https://localhost","https://foreign.invalid"],["same-origin"],false),
+            (["https://localhost"],["same-origin","cross-site"],false),
+            (null,null,false),
+            (null,["none"],false),
+            (["https://foreign.invalid"],["same-origin"],true)
+        };
+        foreach(var probe in probes)
+        {
+            await Logout(tls,first.Cookie,probe.Origins,probe.Sites,HttpStatusCode.Forbidden,probe.Forwarded);
+            await AssertSession(first,true);
+        }
+        await Logout(proxy,first.Cookie,["https://foreign.invalid"],["same-origin"],HttpStatusCode.Forbidden,true);
+        await AssertSession(first,true);
+
+        // A genuine external HTTPS origin is compatible with TLS termination.
+        await Logout(proxy,first.Cookie,["https://localhost"],["same-origin"],HttpStatusCode.NoContent);
+        await AssertSession(first,false);
+        await AssertSession(other,true);
+
+        // Origin-only clients and same-origin Fetch Metadata-only clients remain usable.
+        await Logout(tls,other.Cookie,["https://localhost"],null,HttpStatusCode.NoContent);
+        await AssertSession(other,false);
+        var third = await Login();
+        await Logout(tls,third.Cookie,null,["same-origin"],HttpStatusCode.NoContent);
+        await AssertSession(third,false);
+    }
+
 
 }
