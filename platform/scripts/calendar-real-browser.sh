@@ -131,11 +131,11 @@ INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_
 SELECT w."Id",'restricted',1,m."Id",now()
 FROM platform."Workspaces" w JOIN platform."WorkspaceMemberships" m ON m."WorkspaceId"=w."Id"
 WHERE w."Slug"='tas-calendar-north' AND m."Role"='owner' AND m."IsActive";
-DO $ BEGIN
+DO $mode_check$ BEGIN
   IF (SELECT count(*) FROM platform."WorkspaceAccessModes" WHERE mode='restricted') <> 1 THEN
     RAISE EXCEPTION 'Expected one restricted synthetic workspace';
   END IF;
-END $;
+END $mode_check$;
 SQL
   cat > "$task_dir/restricted.yaml" <<'YAML'
 services:
