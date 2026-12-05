@@ -97,6 +97,130 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.Forbidden,(await writer.GetAsync(profile)).StatusCode);
     }
 
+    // Exercise every independent HTTP transaction owner, not just the
+    // profile helper. A real PostgreSQL blocker proves the ordering; use
+    // actual HTTP logout and inspect persisted business state after commit.
+    [Theory]
+    [InlineData("profile",false)]
+    [InlineData("file",false)]
+    [InlineData("file",true)]
+    [InlineData("grade",false)]
+    [InlineData("grade",true)]
+    [InlineData("price",false)]
+    [InlineData("price",true)]
+    public async Task RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant_HttpMutationOrdering(string kind,bool writeFirst)
+    {
+        await ResetAsync(factory);
+        var north=await SeedAsync(factory,"http-order-north","http-order-north@example.invalid","owner");
+        var south=await SeedAsync(factory,"http-order-south","http-order-south@example.invalid","teacher");
+        var pupil=await SeedStudentAsync(factory,north.WorkspaceId,"Synthetic HTTP race pupil",true);
+        var member=Guid.NewGuid();var classroom=Guid.NewGuid();var assignment=Guid.NewGuid();var operation=Guid.NewGuid();
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var m=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupil);
+            db.WorkspaceMemberships.Add(new WorkspaceMembership{Id=member,WorkspaceId=north.WorkspaceId,TeacherUserId=south.TeacherId,Role="teacher"});
+            db.TeacherClasses.Add(new TeacherClass{Id=classroom,WorkspaceId=north.WorkspaceId,RequestId=Guid.NewGuid(),
+                StudentMembershipId=pupil,StudentId=m.StudentId,Title="Synthetic HTTP class",PriceAmount=1200,PriceCurrency="RUB",PriceBasis="lesson"});
+            var task=Guid.NewGuid();var now=DateTimeOffset.UtcNow;
+            db.NativeHomeworkTasks.Add(new NativeHomeworkTask{Id=task,WorkspaceId=north.WorkspaceId,ProgramId=m.ProgramId,
+                RequestId=Guid.NewGuid(),Title="Synthetic race task",Prompt="Solve",CreatedAt=now});
+            db.NativeHomeworkAssignments.Add(new NativeHomeworkAssignment{Id=assignment,WorkspaceId=north.WorkspaceId,ProgramId=m.ProgramId,
+                MembershipId=pupil,StudentId=m.StudentId,TaskId=task,RequestId=Guid.NewGuid(),IndividualClassId=classroom,
+                AssignedAt=now,DeadlineAt=now.AddDays(1),Answer="Synthetic answer",SubmissionId=Guid.NewGuid(),SubmittedAt=now});
+            await db.SaveChangesAsync();
+        }
+        using var host=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
+            new Dictionary<string,string?>{["TeacherAssignments:ShadowEnabled"]="true",
+                ["TeacherAssignments:RestrictedTestWorkspaceId"]=north.WorkspaceId.ToString()})));
+        using var owner=host.CreateClient();using var writer=host.CreateClient();using var logout=host.CreateClient();
+        var ownerLogin=await LoginAsync(owner,"http-order-north","http-order-north@example.invalid",Password);
+        Assert.Equal(HttpStatusCode.OK,ownerLogin.StatusCode);
+        owner.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await ownerLogin.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken);
+        const string api="/api/v1/teacher/";
+        Assert.Equal(HttpStatusCode.Created,(await owner.PostAsJsonAsync(api+"workspace-access/class-assignments",
+            new{requestId=Guid.NewGuid(),teacherMembershipId=member,classKind="individual",classId=classroom})).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,(await owner.PostAsJsonAsync(api+"workspace-access/finance-grants",
+            new{requestId=Guid.NewGuid(),teacherMembershipId=member,permission="finance.write"})).StatusCode);
+        var login=await LoginAsync(writer,"http-order-north","http-order-south@example.invalid",Password);
+        Assert.Equal(HttpStatusCode.OK,login.StatusCode);
+        var token=(await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+        writer.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        logout.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        Assert.Equal(HttpStatusCode.OK,(await writer.PatchAsJsonAsync(api+"profile",new{displayName="Before logout"})).StatusCode);
+        var (table,pattern,success)=kind switch
+        {
+            "profile"=>("TeacherProfiles","%INSERT INTO platform.\"TeacherProfiles\"%",HttpStatusCode.OK),
+            "file"=>("TeacherFileAssets","%INSERT INTO platform.\"TeacherFileAssets\"%",HttpStatusCode.Created),
+            "grade"=>("NativeHomeworkAssignments","%UPDATE platform.\"NativeHomeworkAssignments\"%",HttpStatusCode.Created),
+            "price"=>("TeacherClasses","%UPDATE platform.\"TeacherClasses\"%",HttpStatusCode.OK),
+            _=>throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        Task<HttpResponseMessage> Write()=>kind switch
+        {
+            "profile"=>writer.PatchAsJsonAsync(api+"profile",new{displayName="After logout"}),
+            "file"=>writer.PostAsync(api+"files/"+operation+"?fileName=fixture.txt&title=Race",new StringContent("synthetic bytes")),
+            "grade"=>writer.PostAsJsonAsync(api+"homework/native/grades",new{requestId=operation,assignmentId=assignment,scorePercent=83,feedback="Synthetic grade"}),
+            "price"=>writer.PatchAsJsonAsync(api+"finance/class-prices/individual/"+classroom,new{expectedRevision=1,priceAmount=1400,priceCurrency="RUB",priceBasis="lesson"}),
+            _=>throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        await using var blockerScope=factory.Services.CreateAsyncScope();
+        await using var observerScope=factory.Services.CreateAsyncScope();
+        var blocker=blockerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        var observer=observerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        async Task<int> WaitBlocked(int pid,string query,Task pending)
+        {
+            for(var i=0;i<160&&!pending.IsCompleted;i++)
+            {
+                var pids=await observer.Database.SqlQuery<int>($"""
+                    SELECT a.pid AS "Value" FROM pg_stat_activity a
+                    WHERE {pid}=ANY(pg_blocking_pids(a.pid)) AND a.query LIKE {query}
+                    """).ToListAsync();
+                if(pids.Count>0)return Assert.Single(pids);
+                await Task.Delay(50);
+            }
+            throw new InvalidOperationException("Expected actual PostgreSQL blocker: "+query);
+        }
+        await using var tx=await blocker.Database.BeginTransactionAsync();
+        if(writeFirst)
+            // Table name comes only from the fixed synthetic test cases above.
+            await blocker.Database.ExecuteSqlRawAsync("LOCK TABLE platform.\""+table+"\" IN SHARE MODE");
+        else
+            await blocker.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(8175201964312)");
+        var pid=await blocker.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+        var pending=Write();
+        var writerPid=await WaitBlocked(pid,writeFirst?pattern:"%pg_advisory_xact_lock%",pending);
+        var logoutTask=logout.PostAsync("/api/v1/teacher-sessions/logout",null);
+        if(writeFirst)
+            await WaitBlocked(writerPid,"%UPDATE platform.\"TeacherSessions\"%",logoutTask);
+        else
+            Assert.Equal(HttpStatusCode.NoContent,(await logoutTask).StatusCode);
+        await tx.CommitAsync();
+        Assert.Equal(writeFirst?success:HttpStatusCode.Forbidden,(await pending).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await logoutTask).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await writer.GetAsync(api+"profile")).StatusCode);
+        switch(kind)
+        {
+            case "profile":
+                Assert.Equal(writeFirst?"After logout":"Before logout",await observer.Database.SqlQuery<string>($"""
+                    SELECT "DisplayName" AS "Value" FROM platform."TeacherProfiles" WHERE "TeacherUserId"={south.TeacherId}
+                    """).SingleAsync());break;
+            case "file":
+                var files=await observer.TeacherFileAssets.AsNoTracking().Where(x=>x.WorkspaceId==north.WorkspaceId&&x.RequestId==operation).ToListAsync();
+                Assert.Equal(writeFirst?1:0,files.Count);
+                if(writeFirst)Assert.True(await observer.TeacherFileContents.AnyAsync(x=>x.FileId==files[0].Id));
+                break;
+            case "grade":
+                var grade=await observer.NativeHomeworkAssignments.AsNoTracking().SingleAsync(x=>x.Id==assignment);
+                Assert.Equal(writeFirst?83:(int?)null,grade.ScorePercent);
+                Assert.Equal(writeFirst?operation:(Guid?)null,grade.GradeRequestId);break;
+            case "price":
+                var cls=await observer.TeacherClasses.AsNoTracking().SingleAsync(x=>x.Id==classroom);
+                Assert.Equal(writeFirst?1400m:1200m,cls.PriceAmount);
+                Assert.Equal(writeFirst?2:1,cls.Revision);break;
+        }
+    }
+
     [Fact]
     public async Task RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant()
     {
