@@ -20,7 +20,7 @@ internal static class TeacherOperationalMutations
     {
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-        if(!(await authorization.AuthorizeAsync(p,null,"teacher")).Succeeded)return Results.Forbid();
+        if(!await HttpTeacherSessionFence.AuthorizeAsync(p,db,authorization,"teacher",ct))return Results.Forbid();
         var result=await action();
         if(result is IStatusCodeHttpResult status&&status.StatusCode is >=200 and <300)await tx.CommitAsync(ct);
         return result;
@@ -36,19 +36,7 @@ internal static class TeacherOperationalMutations
         {
             await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,ct);
             await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-            var session=Guid.Parse(p.FindFirstValue("jti")!);
-            var member=Guid.Parse(p.FindFirstValue("membership_id")!);
-            var actor=Guid.Parse(p.FindFirstValue("sub")!);
-            var workspace=Workspace(p);
-            var locked=await db.Database.SqlQuery<Guid>($"""
-                SELECT s."Id" AS "Value" FROM platform."TeacherSessions" s
-                JOIN platform."WorkspaceMemberships" m ON m."Id"=s."MembershipId"
-                JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId"
-                JOIN platform."Workspaces" w ON w."Id"=m."WorkspaceId"
-                WHERE s."Id"={session} AND m."Id"={member} AND t."Id"={actor} AND w."Id"={workspace}
-                FOR SHARE OF s,m,t,w
-                """).ToListAsync(ct);
-            if(locked.Count!=1||!(await authorization.AuthorizeAsync(p,null,"teacher")).Succeeded)
+            if(!await HttpTeacherSessionFence.AuthorizeAsync(p,db,authorization,"teacher",ct))
                 return Results.Forbid();
             var result=await action();
             if(result is IStatusCodeHttpResult status&&status.StatusCode is >=200 and <300)
