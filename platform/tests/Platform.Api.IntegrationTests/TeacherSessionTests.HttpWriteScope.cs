@@ -111,7 +111,9 @@ public sealed partial class TeacherSessionTests
         object Topic(Guid id)=>new{requestId=id,classId=cls,classKind="individual",title="HTTP race topic",plan="Synthetic"};
         var deniedTopic=Guid.NewGuid();
         await RevokeBeforeHttpWrite(SessionId(await SignIn(teacher)),false,
-            ()=>teacher.PostAsJsonAsync(api+"class-topics",Topic(deniedTopic)),HttpStatusCode.Forbidden);
+            ()=>teacher.PostAsJsonAsync(api+"class-topics",Topic(deniedTopic)),HttpStatusCode.Conflict);
+        // Serializable snapshot conflict is mapped to 409; a fresh retry is denied.
+        Assert.Equal(HttpStatusCode.Forbidden,(await teacher.PostAsJsonAsync(api+"class-topics",Topic(deniedTopic))).StatusCode);
         await RevokeBeforeHttpWrite(SessionId(await SignIn(teacher)),false,
             ()=>teacher.PostAsJsonAsync(api+"homework/native/grades",new GradeNativeAnswerRequest(Guid.NewGuid(),assignment,80,"Synthetic")),HttpStatusCode.Forbidden);
         await RevokeBeforeHttpWrite(SessionId(await SignIn(teacher)),false,
