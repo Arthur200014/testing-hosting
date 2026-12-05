@@ -20,7 +20,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
   const sql=input=>execFileSync('docker',['exec','-i',db,'psql','-U','platform_tests','-d','platform_tests','-v','ON_ERROR_STOP=1','-At'],{input,encoding:'utf8',stdio:['pipe','pipe','pipe']});
   const journal=await openSignalRCompatibilityFixture(process.env.BOARD_TEST_DATABASE_URL);await journal.close();
   sql('ALTER SCHEMA tas_board_rt02_test RENAME TO tas_board_pilot; DROP TABLE tas_board_pilot.writer_fence;');
-  sql(await readFile(new URL('./board-prototype/deploy/signalr-writer-fence.sql',import.meta.url),'utf8'));
+  sql(await readFile(new URL('./deploy/signalr-writer-fence.sql',import.meta.url),'utf8'));
   sql("UPDATE tas_board_pilot.writer_fence SET mode='paused'; UPDATE tas_board_pilot.writer_fence SET mode='signalr';");
   const north=accounts.north,south=accounts.south;
   const cabinet=api+'/board-pilot/cabinet/',boardBase=api+'/board-pilot/api/v1/';
