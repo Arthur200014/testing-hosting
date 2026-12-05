@@ -46,7 +46,7 @@ internal static class TeacherMaterialShares
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
         // Same lock as team invitation/revocation. Recheck after acquiring it.
-        if (!(await authorization.AuthorizeAsync(user,null,"workspace-owner")).Succeeded)
+        if (!await HttpTeacherSessionFence.AuthorizeAsync(user,db,authorization,"workspace-owner",ct))
             return Results.Forbid();
         var prior = await Rows(db,workspace).SingleOrDefaultAsync(x=>x.Id==input.RequestId,ct);
         if (prior is not null)
@@ -79,7 +79,7 @@ internal static class TeacherMaterialShares
         var actor=Actor(user);
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-        if (!(await authorization.AuthorizeAsync(user,null,"workspace-owner")).Succeeded)
+        if (!await HttpTeacherSessionFence.AuthorizeAsync(user,db,authorization,"workspace-owner",ct))
             return Results.Forbid();
         var updated=await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE platform."TeacherMaterialShares"

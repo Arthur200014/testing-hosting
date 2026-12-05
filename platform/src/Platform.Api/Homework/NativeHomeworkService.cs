@@ -243,7 +243,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         if(principal is not null)
         {
             await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-            if(!(await authorization!.AuthorizeAsync(principal,null,"teacher")).Succeeded)
+            if(!await HttpTeacherSessionFence.AuthorizeAsync(principal,db,authorization!,"teacher",ct))
                 return (403,null);
         }
         await LockAsync(workspace, request.AssignmentId, ct);

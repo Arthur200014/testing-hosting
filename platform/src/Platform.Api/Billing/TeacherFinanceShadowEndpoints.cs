@@ -75,7 +75,7 @@ internal static class TeacherFinanceShadowEndpoints
             // Existing team lock also serializes grant/revoke and the protected
             // operation. A grant cannot disappear between check and commit.
             await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-            if(!(await authorization.AuthorizeAsync(http.User,null,"teacher")).Succeeded ||
+            if(!await HttpTeacherSessionFence.AuthorizeAsync(http.User,db,authorization,"teacher",ct) ||
                 !await Allowed(http.User,db,write,ct)) return Results.Forbid();
             var result=await next(ctx);
             if(result is IStatusCodeHttpResult status && status.StatusCode is >=200 and <300)
