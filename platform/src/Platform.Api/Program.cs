@@ -20,6 +20,26 @@ using TestingHosting.Platform.Subscriptions;
 using TestingHosting.Platform.TestAttempts;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Private CLI only: no web host, migrations, bootstrap or arbitrary SQL.
+if (args.Contains("--db-role-readonly", StringComparer.Ordinal))
+{
+    try
+    {
+        if (args.Length != 1) throw new InvalidOperationException();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await DatabaseRoleReport.WriteAsync(StartupConfiguration.GetConnectionString(builder.Configuration),
+            Console.Out, timeout.Token);
+    }
+    catch (Exception)
+    {
+        // Do not disclose connection strings, usernames or server errors.
+        Console.Error.WriteLine("Database role report failed; no changes were requested.");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 TestingHosting.Platform.Boards.HostedBoardPilot.Register(builder);
 TestingHosting.Platform.Boards.SignalRBoardPilot.Register(builder);
 TestingHosting.Platform.InteractiveLessons.InteractiveEndpoints.Register(builder);
