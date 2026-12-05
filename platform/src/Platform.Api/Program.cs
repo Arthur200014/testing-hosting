@@ -1329,6 +1329,7 @@ static IResult NativeWrite((int Status, object? Value) result) => result.Status 
     404 => Results.NotFound(),
     409 => Results.Problem(statusCode: 409, title: result.Value?.ToString()),
     401 => Results.Unauthorized(),
+    403 => Results.Forbid(),
     _ => throw new InvalidOperationException("Unknown native homework result.")
 };
 

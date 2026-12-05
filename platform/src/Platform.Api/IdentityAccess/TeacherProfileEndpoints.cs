@@ -23,7 +23,7 @@ internal static class TeacherProfileEndpoints
         }).WithMetadata(RestrictedAccessPilot.Covered);
 
         profile.MapPost("/password", async (PasswordRequest input, ClaimsPrincipal principal,
-            TeacherSessionService sessions, HttpContext http, CancellationToken ct) =>
+            TeacherSessionService sessions, BrowserSessions browserSessions, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             if (input.CurrentPassword is not { Length: > 0 and <= 1024 } current)
@@ -36,11 +36,12 @@ internal static class TeacherProfileEndpoints
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                     { ["newPassword"] = ["Новый пароль должен отличаться от текущего."] });
 
-            return await sessions.ChangePasswordAsync(principal, current, next, ct)
-                ? Results.NoContent()
-                : Results.ValidationProblem(new Dictionary<string, string[]>
+            if (!await sessions.ChangePasswordAsync(principal, current, next, ct))
+                return Results.ValidationProblem(new Dictionary<string, string[]>
                     { ["currentPassword"] = ["Текущий пароль неверен или сессия завершилась."] });
-        }).RequireRateLimiting("teacher-password-change");
+            browserSessions.Clear(http,"teacher");
+            return Results.NoContent();
+        }).RequireRateLimiting("teacher-password-change").WithMetadata(RestrictedAccessPilot.Covered);
 
         profile.MapPatch("", async (UpdateRequest input, ClaimsPrincipal principal, PlatformDbContext db, IAuthorizationService authorization, HttpContext http, CancellationToken ct) =>
         {

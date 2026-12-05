@@ -222,6 +222,106 @@ public sealed partial class TeacherSessionTests
     }
 
     [Fact]
+    public async Task RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant_SelfPassword()
+    {
+        await ResetAsync(factory);
+        var north=await SeedAsync(factory,"password-north","password-north@example.invalid","owner");
+        var south=await SeedAsync(factory,"password-south","password-south@example.invalid","teacher");
+        var member=Guid.NewGuid();
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            db.WorkspaceMemberships.Add(new WorkspaceMembership{Id=member,WorkspaceId=north.WorkspaceId,
+                TeacherUserId=south.TeacherId,Role="teacher"});
+            await db.SaveChangesAsync();
+        }
+        using var host=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
+            new Dictionary<string,string?>{["TeacherAssignments:ShadowEnabled"]="true",
+                ["TeacherAssignments:RestrictedTestWorkspaceId"]=north.WorkspaceId.ToString()})));
+        var options=new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions{HandleCookies=false};
+        using var restricted=host.CreateClient(options);
+        using var otherSpace=host.CreateClient(options);
+        using var owner=host.CreateClient(options);
+        const string loginPath="/api/v1/teacher-sessions",profile="/api/v1/teacher/profile";
+        const string nextPassword="Synthetic-New-Teacher-Password-Only-456!";
+        async Task<string> SignIn(HttpClient c,string workspace,string email,string password,bool persistent=false)
+        {
+            c.DefaultRequestHeaders.Authorization=null;
+            var res=await c.PostAsJsonAsync(loginPath,new TeacherLoginRequest(workspace,email,password,persistent));
+            Assert.Equal(HttpStatusCode.OK,res.StatusCode);
+            if(persistent)
+            {
+                var cookie=res.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+                c.DefaultRequestHeaders.Remove("Cookie");c.DefaultRequestHeaders.Add("Cookie",cookie);
+            }
+            var login=(await res.Content.ReadFromJsonAsync<TeacherLoginResponse>())!;
+            c.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",login.AccessToken);
+            return login.AccessToken;
+        }
+        var original=await SignIn(restricted,"password-north","password-south@example.invalid",Password,true);
+        await SignIn(otherSpace,"password-south","password-south@example.invalid",Password,true);
+        await SignIn(owner,"password-north","password-north@example.invalid",Password);
+        Assert.Equal(HttpStatusCode.OK,(await restricted.GetAsync(profile)).StatusCode);
+        Task<HttpResponseMessage> Change(string current,string next)=>restricted.PostAsJsonAsync(profile+"/password",new{currentPassword=current,newPassword=next});
+        Assert.Equal(HttpStatusCode.BadRequest,(await Change("wrong",nextPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await Change(Password,"short")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await Change(Password,Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await otherSpace.GetAsync(profile)).StatusCode);
+        // Password change must wait on the account lock held by an authorized
+        // restricted profile mutation. Observe both lock dependencies in PG.
+        Assert.Equal(HttpStatusCode.OK,(await restricted.PatchAsJsonAsync(profile,new{displayName="Before change"})).StatusCode);
+        await using var blockerScope=factory.Services.CreateAsyncScope();
+        await using var observerScope=factory.Services.CreateAsyncScope();
+        var blocker=blockerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        var observer=observerScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        await using var tx=await blocker.Database.BeginTransactionAsync();
+        await blocker.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM platform."TeacherProfiles" WHERE "TeacherUserId"={south.TeacherId} FOR UPDATE
+            """);
+        var pid=await blocker.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+        async Task<int> WaitBlocked(int blockerPid,string pattern,Task task)
+        {
+            for(var i=0;i<160&&!task.IsCompleted;i++)
+            {
+                var pids=await observer.Database.SqlQuery<int>($"""
+                    SELECT a.pid AS "Value" FROM pg_stat_activity a
+                    WHERE {blockerPid}=ANY(pg_blocking_pids(a.pid)) AND a.query LIKE {pattern}
+                    """).ToListAsync();
+                if(pids.Count>0)return Assert.Single(pids);
+                await Task.Delay(50);
+            }
+            throw new InvalidOperationException("Expected actual PostgreSQL blocker: "+pattern);
+        }
+        var write=restricted.PatchAsJsonAsync(profile,new{displayName="Authorized before password change"});
+        var writerPid=await WaitBlocked(pid,"%INSERT INTO platform.\"TeacherProfiles\"%",write);
+        var change=Change(Password,nextPassword);
+        await WaitBlocked(writerPid,"%TeacherUsers%FOR UPDATE%",change);
+        await tx.CommitAsync();
+        Assert.Equal(HttpStatusCode.OK,(await write).StatusCode);
+        var changed=await change;
+        Assert.Equal(HttpStatusCode.NoContent,changed.StatusCode);
+        Assert.True(changed.Headers.CacheControl!.NoStore);
+        Assert.Equal("Authorized before password change",await observer.Database.SqlQuery<string>($"""
+            SELECT "DisplayName" AS "Value" FROM platform."TeacherProfiles" WHERE "TeacherUserId"={south.TeacherId}
+            """).SingleAsync());
+        Assert.Equal(0,await observer.TeacherSessions.CountAsync(s=>s.Membership.TeacherUserId==south.TeacherId&&s.RevokedAt==null));
+        Assert.Equal(HttpStatusCode.Forbidden,(await restricted.GetAsync(profile)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await otherSpace.GetAsync(profile)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await Change(nextPassword,Password)).StatusCode);
+        restricted.DefaultRequestHeaders.Authorization=null;otherSpace.DefaultRequestHeaders.Authorization=null;
+        Assert.Equal(HttpStatusCode.NoContent,(await restricted.GetAsync(loginPath+"/current")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await otherSpace.GetAsync(loginPath+"/current")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await owner.GetAsync(profile)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await restricted.PostAsJsonAsync(loginPath,new TeacherLoginRequest(
+            "password-north","password-south@example.invalid",Password))).StatusCode);
+        var fresh=await SignIn(restricted,"password-north","password-south@example.invalid",nextPassword);
+        Assert.NotEqual(original,fresh);
+        Assert.Equal(HttpStatusCode.OK,(await restricted.GetAsync(profile)).StatusCode);
+        await SignIn(otherSpace,"password-south","password-south@example.invalid",nextPassword);
+        Assert.Equal(HttpStatusCode.OK,(await otherSpace.GetAsync(profile)).StatusCode);
+    }
+
+    [Fact]
     public async Task RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant()
     {
         await ResetAsync(factory);
