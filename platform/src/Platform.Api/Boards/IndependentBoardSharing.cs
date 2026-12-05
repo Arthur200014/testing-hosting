@@ -18,7 +18,7 @@ internal static class IndependentBoardSharing
         roster.MapGet("", async (Guid boardId, ClaimsPrincipal principal, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct) =>
         {
             if (!await IndependentBoardEndpoints.OwnsAsync(principal, boardId, db, ct)) return Results.NotFound();
-            if(db.IsRestrictedPilot(principal))
+            if(await db.IsRestrictedTeacherAsync(principal,ct))
                 return Results.Ok(await IndependentBoardScopedSharing.Active(db,TeacherOperationalMutations.Workspace(principal))
                     .Where(x=>x.BoardId==boardId).Select(x=>new GrantRow(x.MembershipId,x.Role)).ToListAsync(ct));
             return Results.Ok(await db.Database.SqlQuery<GrantRow>($"""
@@ -38,7 +38,7 @@ internal static class IndependentBoardSharing
             var workspace = Guid.Parse(principal.FindFirstValue("workspace_id")!);
             if (!await db.WorkspaceStudentMemberships.AnyAsync(x => x.Id == membershipId && x.WorkspaceId == workspace && x.IsActive, ct))
                 return Results.NotFound();
-            if(db.IsRestrictedPilot(principal))
+            if(await db.IsRestrictedTeacherAsync(principal,ct))
             {
                 var source=await IndependentBoardScopedSharing.FindSource(principal,db,boardId,membershipId,ct);
                 if(source is null)return Results.NotFound();
@@ -67,7 +67,7 @@ internal static class IndependentBoardSharing
                 """, ct);
             return Results.NoContent();
             }
-            return db.IsRestrictedPilot(principal)
+            return await db.IsRestrictedTeacherAsync(principal,ct)
                 ?await TeacherOperationalMutations.Run(principal,db,authorization,Apply,ct):await Apply();
         }).WithMetadata(RestrictedAccessPilot.Covered);
 
@@ -77,14 +77,14 @@ internal static class IndependentBoardSharing
             async Task<IResult> Apply()
             {
             if (!await IndependentBoardEndpoints.OwnsAsync(principal, boardId, db, ct)) return Results.NotFound();
-            if(db.IsRestrictedPilot(principal)&&!await IndependentBoardScopedSharing.Active(db,TeacherOperationalMutations.Workspace(principal))
+            if(await db.IsRestrictedTeacherAsync(principal,ct)&&!await IndependentBoardScopedSharing.Active(db,TeacherOperationalMutations.Workspace(principal))
                 .AnyAsync(x=>x.BoardId==boardId&&x.MembershipId==membershipId,ct))return Results.NotFound();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 DELETE FROM platform."IndependentBoardGrants" WHERE "BoardId"={boardId} AND "MembershipId"={membershipId}
                 """, ct);
             return Results.NoContent();
             }
-            return db.IsRestrictedPilot(principal)
+            return await db.IsRestrictedTeacherAsync(principal,ct)
                 ?await TeacherOperationalMutations.Run(principal,db,authorization,Apply,ct):await Apply();
         }).WithMetadata(RestrictedAccessPilot.Covered);
 
@@ -92,14 +92,14 @@ internal static class IndependentBoardSharing
         student.MapGet("", async (ClaimsPrincipal principal, PlatformDbContext db, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            var boards = await Granted(db, principal).OrderBy(x => x.Title).ThenBy(x => x.BoardId)
+            var boards = await (await GrantedAsync(db, principal, ct)).OrderBy(x => x.Title).ThenBy(x => x.BoardId)
                 .Select(x => new { id = x.BoardId, x.Title, x.Role }).ToListAsync(ct);
             return Results.Ok(boards);
         });
         student.MapPost("/{boardId:guid}/permit", permit);
     }
 
-    public static IQueryable<SharedBoard> Granted(PlatformDbContext db, ClaimsPrincipal principal)
+    public static async Task<IQueryable<SharedBoard>> GrantedAsync(PlatformDbContext db, ClaimsPrincipal principal, CancellationToken ct)
     {
         Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspace);
         Guid.TryParse(principal.FindFirstValue("membership_id"), out var membership);
@@ -112,7 +112,7 @@ internal static class IndependentBoardSharing
             JOIN platform."Workspaces" w ON w."Id"=b."WorkspaceId" AND w."IsActive"
             WHERE b."WorkspaceId"={workspace} AND m."Id"={membership} AND m."StudentId"={student} AND m."IsActive"
             """);
-        if(!db.IsRestrictedPilotWorkspace(workspace))return legacy;
+        if(!await db.IsRestrictedWorkspaceAsync(workspace,ct))return legacy;
         // Only active owner grants retain the legacy path inside the pilot.
         // Restricted teacher grants require their exact source assignment.
         var ownerGrants=db.Database.SqlQuery<SharedBoard>($"""

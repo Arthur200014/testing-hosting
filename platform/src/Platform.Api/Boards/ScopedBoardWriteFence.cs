@@ -6,7 +6,7 @@ using TestingHosting.Platform.Persistence;
 
 namespace TestingHosting.Platform.Boards;
 
-// Pilot-only write fence for all board permit forms. The concrete
+// Restricted workspace write fence for all board permit forms. The concrete
 // positive authorization rows are locked by the journal transaction, then
 // the canonical existing resource predicate is read on that same connection.
 // Lesson roster checks additionally lock the lesson key against FK inserts.
@@ -30,9 +30,13 @@ internal sealed class ScopedBoardWriteFence(NpgsqlConnection c,NpgsqlTransaction
     internal static async Task RequireAsync(NpgsqlConnection c,NpgsqlTransaction tx,
         BoardPrototypeEndpoints.Permit permit,IConfiguration config,IWebHostEnvironment env,TimeProvider clock,CancellationToken ct)
     {
-        if(!env.IsEnvironment("IntegrationTests")||
-            !Guid.TryParse(config["TeacherAssignments:RestrictedTestWorkspaceId"],out var target)||target==Guid.Empty||
-            !Guid.TryParse(permit.workspace,out var workspace)||workspace!=target)return;
+        if(!Guid.TryParse(permit.workspace,out var workspace))throw Denied();
+        // Mode is read on the exact journal connection/transaction, not a
+        // host flag or stale permit claim. Test override remains test-only.
+        await using var db=new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>()
+            .UseNpgsql(c).Options,config,env);
+        await db.Database.UseTransactionAsync(tx,ct);
+        if(!await db.IsRestrictedWorkspaceAsync(workspace,ct))return;
         if(permit.role!="editor"||!Guid.TryParse(permit.member,out var member)||
             !Guid.TryParse(permit.user,out var actor))throw Denied();
         var identity=new RealtimeWriteIdentity.Scope(workspace,member,actor,permit.authRole,permit.workspaceRole,
@@ -44,9 +48,6 @@ internal sealed class ScopedBoardWriteFence(NpgsqlConnection c,NpgsqlTransaction
 
         // Existing EF policy remains authoritative, including complex scoped
         // share and lesson predicates. External transaction is NOT owned by EF.
-        await using var db=new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>()
-            .UseNpgsql(c).Options,config,env);
-        await db.Database.UseTransactionAsync(tx,ct);
         if(permit.exp<=clock.GetUtcNow().ToUnixTimeSeconds()||
             !await BoardPrototypeEndpoints.CanUseResourceAsync(permit,BoardPrototypeEndpoints.PermitPrincipal(permit),db,ct))
             throw Denied();

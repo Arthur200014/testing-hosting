@@ -92,7 +92,7 @@ public static class BoardPrototypeEndpoints
             async (Guid boardId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                var shared = await IndependentBoardSharing.Granted(db, principal).SingleOrDefaultAsync(x => x.BoardId == boardId, ct);
+                var shared = await (await IndependentBoardSharing.GrantedAsync(db, principal, ct)).SingleOrDefaultAsync(x => x.BoardId == boardId, ct);
                 if (shared is null) return Results.NotFound();
                 return Issue(principal, "student", Guid.Empty, boardId, clock, shared.GrantId, shared.Role);
             });
@@ -148,14 +148,14 @@ public static class BoardPrototypeEndpoints
     // Shared resource predicate for hub pre/post checks and the locked
     // transaction-local resource recheck. Identity/session is checked by
     // the authorization service or the realtime identity row fence.
-    internal static Task<bool> CanUseResourceAsync(Permit permit,ClaimsPrincipal principal,PlatformDbContext db,CancellationToken ct) =>
+    internal static async Task<bool> CanUseResourceAsync(Permit permit,ClaimsPrincipal principal,PlatformDbContext db,CancellationToken ct) =>
         permit.classId is Guid classId
-            ? ClassBoardAccess.CanAccessAsync(principal,permit.authRole,permit.classKind??"",classId,db,ct)
+            ? await ClassBoardAccess.CanAccessAsync(principal,permit.authRole,permit.classKind??"",classId,db,ct)
             : permit.independentBoard is Guid board
             ? (permit.authRole=="teacher"
-                ? IndependentBoardEndpoints.OwnsAsync(principal,board,db,ct)
-                : IndependentBoardSharing.Granted(db,principal).AnyAsync(x=>x.BoardId==board&&x.GrantId==permit.grant&&x.Role==permit.role,ct))
-            : CanAccess(principal,permit.authRole,permit.lesson,db,ct);
+                ? await IndependentBoardEndpoints.OwnsAsync(principal,board,db,ct)
+                : await (await IndependentBoardSharing.GrantedAsync(db,principal,ct)).AnyAsync(x=>x.BoardId==board&&x.GrantId==permit.grant&&x.Role==permit.role,ct))
+            : await CanAccess(principal,permit.authRole,permit.lesson,db,ct);
     internal static Permit? ReadPermit(byte[] key, string? token, long now)
     {
         if (token is null || token.Length > 2048) return null;
@@ -188,7 +188,7 @@ public static class BoardPrototypeEndpoints
         if (!Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspace)
             || !Guid.TryParse(principal.FindFirstValue("sub"), out var user)) return false;
         if (role is not ("teacher" or "student")) return false;
-        if (db.IsRestrictedPilot(principal))
+        if (await db.IsRestrictedTeacherAsync(principal,ct))
             return await new TeacherEducationalScope(principal,db).Lessons().AnyAsync(l=>l.Id==lessonId,ct);
         var student = role == "student";
         var membership = Guid.Empty;
