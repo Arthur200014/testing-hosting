@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'platform/src/Platform.Api/IdentityAccess/HttpWriteAuthorization.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherFileService.cs'
+      - 'platform/src/Platform.Api/Program.cs'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherOperationalMutations.cs'
       - 'platform/src/Platform.Api/Billing/TeacherFinanceShadowEndpoints.cs'
       - 'platform/src/Platform.Api/Homework/NativeHomeworkService.cs'

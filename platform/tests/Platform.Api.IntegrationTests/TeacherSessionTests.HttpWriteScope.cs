@@ -118,9 +118,14 @@ public sealed partial class TeacherSessionTests
             ()=>teacher.PostAsJsonAsync(api+"homework/native/grades",new GradeNativeAnswerRequest(Guid.NewGuid(),assignment,80,"Synthetic")),HttpStatusCode.Forbidden);
         await RevokeBeforeHttpWrite(SessionId(await SignIn(teacher)),false,
             ()=>teacher.PatchAsJsonAsync(api+"finance/class-prices/individual/"+cls,new{expectedRevision=1,priceAmount=1200,priceCurrency="RUB",priceBasis="lesson"}),HttpStatusCode.Forbidden);
+        var deniedUpload=Guid.NewGuid();
+        await RevokeBeforeHttpWrite(SessionId(await SignIn(teacher)),false,
+            ()=>teacher.PostAsync(api+"files/"+deniedUpload+"?fileName=synthetic.txt&title=Synthetic",new StringContent("synthetic")),HttpStatusCode.Forbidden);
         await using(var scope=factory.Services.CreateAsyncScope())
         {
             var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.False(await db.TeacherFileAssets.AnyAsync(x=>x.RequestId==deniedUpload));
+            Assert.Empty(await db.TeacherFileContents.ToListAsync());
             Assert.False(await db.TeacherClassTopics.AnyAsync(x=>x.RequestId==deniedTopic));
             Assert.Null((await db.NativeHomeworkAssignments.SingleAsync(x=>x.Id==assignment)).GradeRequestId);
             Assert.Null((await db.TeacherClasses.SingleAsync(x=>x.Id==cls)).PriceAmount);
@@ -171,6 +176,9 @@ public sealed partial class TeacherSessionTests
         var pupil=await SeedStudentAsync(factory,north.WorkspaceId,"Synthetic submission pupil",true);
         const string code="HTTP-WRITE-PUPIL-2026";
         var task=Guid.NewGuid();var assignment=Guid.NewGuid();
+        var cls=Guid.NewGuid();var group=Guid.NewGuid();
+        var classCode=new string('A',64);var groupCode=new string('B',64);
+        byte[] InvitationHash(string value)=>System.Security.Cryptography.SHA256.HashData(Convert.FromHexString(value));
         await SeedHomeworkAsync(factory,north.WorkspaceId,pupil);
         await using(var scope=factory.Services.CreateAsyncScope())
         {
@@ -179,6 +187,19 @@ public sealed partial class TeacherSessionTests
             var hasher=scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
             Assert.True(hasher.TryNormalizeWorkspace("http-pupil-north",out var slug));
             Assert.True(hasher.TryNormalizeCode(code,out var normalized));m.CodeHash=hasher.Hash(slug,normalized);
+            db.TeacherClasses.Add(new TeacherClass
+            {
+                Id=cls,RequestId=Guid.NewGuid(),WorkspaceId=north.WorkspaceId,StudentId=m.StudentId,
+                StudentMembershipId=m.Id,Title="Synthetic invitation class",
+                InvitationCodeHash=InvitationHash(classCode),InvitationStatus="pending",
+                InvitationExpiresAt=DateTimeOffset.UtcNow.AddDays(1)
+            });
+            db.TeacherGroupClasses.Add(new TeacherGroupClass
+            {
+                Id=group,RequestId=Guid.NewGuid(),WorkspaceId=north.WorkspaceId,Title="Synthetic invitation group",
+                InvitationCodeHash=InvitationHash(groupCode),InvitationStatus="pending",
+                InvitationExpiresAt=DateTimeOffset.UtcNow.AddDays(1)
+            });
             db.NativeHomeworkTasks.Add(new NativeHomeworkTask{Id=task,WorkspaceId=north.WorkspaceId,ProgramId=m.ProgramId,RequestId=Guid.NewGuid(),Title="Synthetic",Prompt="Solve",CreatedAt=DateTimeOffset.UtcNow});
             db.NativeHomeworkAssignments.Add(new NativeHomeworkAssignment{Id=assignment,WorkspaceId=north.WorkspaceId,MembershipId=pupil,StudentId=m.StudentId,ProgramId=m.ProgramId,TaskId=task,RequestId=Guid.NewGuid(),AssignedAt=DateTimeOffset.UtcNow.AddHours(-2),DeadlineAt=DateTimeOffset.UtcNow.AddHours(22)});
             await db.SaveChangesAsync();
@@ -203,16 +224,22 @@ public sealed partial class TeacherSessionTests
         await RevokeBeforeHttpWrite(SessionId(await SignIn(true)),true,()=>client.PostAsJsonAsync("/api/v1/test-attempts",testRequest),HttpStatusCode.Unauthorized);
         await RevokeBeforeHttpWrite(SessionId(await SignIn(true)),true,()=>client.PostAsJsonAsync("/api/v1/homework-submissions",homeworkRequest),HttpStatusCode.Unauthorized);
         await RevokeBeforeHttpWrite(SessionId(await SignIn(true)),true,()=>client.PostAsJsonAsync("/api/v1/homework/native/submissions",nativeRequest),HttpStatusCode.Unauthorized);
+        await RevokeBeforeHttpWrite(SessionId(await SignIn(true)),true,()=>client.PostAsJsonAsync("/api/v1/student/classes/invitations/accept",new{code=classCode}),HttpStatusCode.Unauthorized);
+        await RevokeBeforeHttpWrite(SessionId(await SignIn(true)),true,()=>client.PostAsJsonAsync("/api/v1/student/groups/invitations/accept",new{code=groupCode}),HttpStatusCode.Unauthorized);
         await using(var scope=factory.Services.CreateAsyncScope())
         {
             var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             Assert.False(await db.TestAttempts.AnyAsync(x=>x.EventId==testEvent));
             Assert.False(await db.HomeworkSubmissions.AnyAsync(x=>x.EventId==homeworkEvent));
             Assert.Null((await db.NativeHomeworkAssignments.SingleAsync(x=>x.Id==assignment)).SubmissionId);
+            Assert.Equal("pending",(await db.TeacherClasses.SingleAsync(x=>x.Id==cls)).InvitationStatus);
+            Assert.Empty(await db.TeacherGroupEnrollments.Where(x=>x.GroupClassId==group).ToListAsync());
         }
         // Existing direct clients have no persisted session by design. Their
         // legitimate results and retries still use exact tenant/pupil identity.
         await SignIn(false);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync("/api/v1/student/classes/invitations/accept",new{code=classCode})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync("/api/v1/student/groups/invitations/accept",new{code=groupCode})).StatusCode);
         foreach(var (route,body) in new (string,object)[]{("/api/v1/test-attempts",testRequest),("/api/v1/homework-submissions",homeworkRequest),("/api/v1/homework/native/submissions",nativeRequest)})
         {
             Assert.Equal(HttpStatusCode.Created,(await client.PostAsJsonAsync(route,body)).StatusCode);
@@ -224,6 +251,8 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(1,await db.TestAttempts.CountAsync(x=>x.EventId==testEvent&&x.MembershipId==pupil&&x.WorkspaceId==north.WorkspaceId));
             Assert.Equal(1,await db.HomeworkSubmissions.CountAsync(x=>x.EventId==homeworkEvent&&x.MembershipId==pupil&&x.WorkspaceId==north.WorkspaceId));
             Assert.Equal(submission,(await db.NativeHomeworkAssignments.SingleAsync(x=>x.Id==assignment)).SubmissionId);
+            Assert.Equal("accepted",(await db.TeacherClasses.SingleAsync(x=>x.Id==cls)).InvitationStatus);
+            Assert.Single(await db.TeacherGroupEnrollments.Where(x=>x.GroupClassId==group&&x.MembershipId==pupil).ToListAsync());
         }
     }
 }

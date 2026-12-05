@@ -46,6 +46,26 @@ internal static class HttpWriteAuthorization
         catch(HubException e) when(e.Message=="ACCESS_DENIED"){return false;}
     }
 
+    // Invitations also change the pupil roster. Keep the student identity
+    // valid through the service's SaveChanges and the HTTP commit.
+    internal static async ValueTask<object?> GuardStudentMutation(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        var db = http.RequestServices.GetRequiredService<PlatformDbContext>();
+        var workspace = Guid.Parse(http.User.FindFirstValue("workspace_id")!);
+        if (!db.IsRestrictedPilotWorkspace(workspace)) return await next(context);
+        var ct = http.RequestAborted;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await StudentAsync(http.User, db, workspace,
+                http.RequestServices.GetRequiredService<TimeProvider>(), ct))
+            return Results.Unauthorized();
+        var result = await next(context);
+        if (result is IStatusCodeHttpResult status && status.StatusCode is >= 200 and < 300)
+            await tx.CommitAsync(ct);
+        return result;
+    }
+
     internal static async Task<bool> ParticipantsAsync(PlatformDbContext db,Guid workspace,
         Guid? individual,Guid? group,Guid[] members,CancellationToken ct)
     {
