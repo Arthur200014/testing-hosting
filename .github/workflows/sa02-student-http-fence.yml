@@ -1,0 +1,27 @@
+name: SA-02 student HTTP session fence
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/IdentityAccess/HttpStudentSessionFence.cs'
+      - 'platform/src/Platform.Api/Homework/NativeHomeworkService.cs'
+      - 'platform/src/Platform.Api/Homework/HomeworkService.cs'
+      - 'platform/src/Platform.Api/TestAttempts/TestAttemptService.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.StudentHttpFence.cs'
+      - '.github/workflows/sa02-student-http-fence.yml'
+permissions:
+  contents: read
+jobs:
+  student-http-fence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Real isolated PostgreSQL student write and logout ordering
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~RestrictedStudentHttpWriteCannotCommitAfterBrowserLogout'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
