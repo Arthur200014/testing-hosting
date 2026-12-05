@@ -142,3 +142,7 @@ Immutable image metadata: source fingerprint from exact Docker build inputs, opt
 ## SA-03 — isolated release/forward retry (05.12.2026)
 
 The sequential release rehearsal uses real Docker images and a single disposable PostgreSQL volume. Only a fully successful exact-build HTTP gate changes the synthetic admission marker; partial failures are rejected, and forward retry preserves already acknowledged data. See the [release runbook](../docs/deployment/sa03-release-verification.md). This is not a production traffic switch or zero-downtime guarantee.
+
+## SA-03 — scoped canary contract rehearsal
+
+Test-only detached candidate, exact build identity, explicit selected workspace and operator approval, fresh database migration readiness, guarded interactive HTTP and SignalR contracts, old/new Chromium matrix. Disable by restart, retain journal and idempotent operations. No production global flag or workspace mode change. Production integration/activation is a separate approved step. See [runbook](../docs/deployment/sa03-release-verification.md).
