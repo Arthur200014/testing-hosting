@@ -66,7 +66,7 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock)
         if(principal is not null)
         {
             await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-            if(!(await authorization!.AuthorizeAsync(principal,null,"teacher")).Succeeded)return (403,null);
+            if(!await HttpWriteAuthorization.TeacherAsync(principal,db,authorization!,ct,clock))return (403,null);
         }
         var key = "file-workspace:" + workspace.ToString("N");
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);

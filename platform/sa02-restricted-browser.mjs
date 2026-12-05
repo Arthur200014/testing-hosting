@@ -106,6 +106,66 @@ try{
   const taskId=nativeRows[0].taskId;
   await page.screenshot({path:output+'/04-assigned-homework.png'});
   console.log('PASS: homework drawer creates native task and assigns exact individual class');
+  const assignmentId=nativeRows[0].id;
+  const pupilContext=await browser.newContext({locale:'ru-RU',viewport:{width:1280,height:900}});
+  await pupilContext.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    return url.origin===api||url.origin===site?route.continue():route.abort('blockedbyclient');
+  });
+  const pupilPage=await pupilContext.newPage();
+  const pupilErrors=[];pupilPage.on('pageerror',e=>pupilErrors.push(e.message));
+  await pupilPage.goto(site+'/platform/student.html');
+  await pupilPage.locator('#loginForm [name="workspace"]').fill(workspace);
+  assert.ok(pupils[0].inviteCode);
+  await pupilPage.locator('#loginForm [name="code"]').fill(pupils[0].inviteCode);
+  const pupilLogin=pupilPage.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions'&&r.request().method()==='POST');
+  await pupilPage.locator('#loginForm button[type="submit"]').click();
+  assert.equal((await pupilLogin).status(),200);
+  const classInvitation=await call('teacher/classes/'+assigned.id+'/invitation',owner.accessToken,{expectedRevision:assigned.revision});
+  const joinGroup=await call('teacher/groups',owner.accessToken,{requestId:randomUUID(),title:'SA02 pupil invitation group',memberIds:[pupils[1].membershipId]},201);
+  const groupInvitation=await call('teacher/groups/'+joinGroup.id+'/invitation',owner.accessToken,{expectedRevision:joinGroup.revision});
+  for(const [formId,invitation,route] of [
+    ['classInvitationForm',classInvitation,'classes'],
+    ['groupInvitationForm',groupInvitation,'groups']
+  ]){
+    const form=pupilPage.locator('#'+formId);
+    await form.locator('xpath=..').locator('summary').click();
+    await form.locator('[name="code"]').fill(invitation.code);
+    const accepted=pupilPage.waitForResponse(r=>r.url()===api+'/api/v1/student/'+route+'/invitations/accept'&&r.request().method()==='POST');
+    await form.locator('button[type="submit"]').click();
+    assert.equal((await accepted).status(),200);
+    await pupilPage.locator('#notice').getByText(route==='classes'?'Приглашение в класс подтверждено.':'Вы присоединились к группе.',{exact:true}).waitFor();
+  }
+  assert.equal((await call('teacher/classes',owner.accessToken)).find(x=>x.id===assigned.id).invitationStatus,'accepted');
+  assert.ok((await call('teacher/groups',owner.accessToken)).find(x=>x.id===joinGroup.id).members.some(x=>x.membershipId===pupils[0].membershipId&&x.isApproved));
+  console.log('PASS: real pupil accepts individual and group invitations with scoped roster update');
+  const work=pupilPage.locator('[data-work-card="'+assignmentId+'"]');
+  await work.locator('textarea[name="answer"]').fill('x = 1');
+  const submission=pupilPage.waitForResponse(r=>r.url()===api+'/api/v1/homework/native/submissions'&&r.request().method()==='POST');
+  await work.locator('button[type="submit"]').click();
+  assert.equal((await submission).status(),201);
+  await work.getByText('x = 1',{exact:true}).waitFor();
+  await page.locator('#refresh').click();
+  await page.locator('#refresh:not([disabled])').waitFor();
+  await page.getByRole('button',{name:'Открыть SA02 browser native task',exact:true}).click();
+  const grade=page.locator('[data-native-grade="'+assignmentId+'"]');
+  await grade.locator('[name="scorePercent"]').fill('80');
+  await grade.locator('[name="feedback"]').fill('Synthetic checked answer');
+  const grading=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher/homework/native/grades'&&r.request().method()==='POST');
+  await grade.locator('button[type="submit"]').click();
+  assert.equal((await grading).status(),201);
+  await grade.waitFor({state:'detached'});
+  const graded=(await call('teacher/homework/native/assignments',teacher.accessToken)).find(x=>x.id===assignmentId);
+  assert.equal(graded.scorePercent,80);
+  await pupilPage.locator('#refreshStudent').click();
+  await work.getByText('Комментарий преподавателя: Synthetic checked answer',{exact:true}).waitFor();
+  assert.ok((await work.innerText()).includes('80%'));
+  assert.deepEqual(pupilErrors,[]);
+  await pupilPage.screenshot({path:output+'/04b-pupil-graded.png'});
+  await pupilContext.close();
+  await page.locator('[data-hw-close]').first().click();
+  await page.locator('#hwDrawer').waitFor({state:'detached'});
+  console.log('PASS: real pupil submission and restricted teacher grading persist to pupil cabinet');
   await page.locator('.nav [data-view="lessons"]').click();
   await page.locator('[data-calendar-new]').click();
   assert.equal(await page.locator('[data-calendar-plan-kind="one-time"]').count(),0);
@@ -142,12 +202,23 @@ try{
   assert.deepEqual(await page.locator('[data-pupil-work-source] option').evaluateAll(nodes=>nodes.map(n=>n.value)),['native','imported']);
   assert.equal(await page.locator('[data-student-card-tab="feedback"],[data-edit-student],[data-archive]').count(),0);
   await page.locator('[data-student-card-tab="tasks"]').click();
-  await page.locator('[data-student-homework] [data-student-work]').first().waitFor();
-  assert.equal(await page.locator('[data-student-work]').count(),2);
+  // Tasks includes both pending and graded work; Results includes only graded.
+  // Wait for the new list, not the previously rendered result card.
+  const lessonAssignmentId=receipt.nativeAssignmentIds[0];
+  const allAssignmentIds=[assignmentId,lessonAssignmentId].sort();
+  await page.locator('[data-student-homework] [data-student-work="'+lessonAssignmentId+'"]').waitFor();
+  assert.deepEqual((await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork))).sort(),allAssignmentIds);
+  const filtered=page.waitForResponse(r=>r.url().includes('/homework?')&&r.url().includes('classId='+assigned.id)&&r.request().method()==='GET');
   await page.locator('[data-pupil-work-class]').selectOption('individual~'+assigned.id);
-  await page.locator('[data-student-homework] [data-student-work]').first().waitFor();
-  assert.equal(await page.locator('[data-student-work]').count(),2);
-  await page.locator('[data-student-work-open]').first().click();
+  assert.equal((await filtered).status(),200);
+  await page.locator('[data-student-homework] [data-student-work="'+lessonAssignmentId+'"]').waitFor();
+  assert.deepEqual((await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork))).sort(),allAssignmentIds);
+  await page.locator('[data-student-card-tab="results"]').click();
+  await page.locator('[data-student-work="'+lessonAssignmentId+'"]').waitFor({state:'detached'});
+  await page.locator('[data-student-work="'+assignmentId+'"]').waitFor();
+  assert.deepEqual(await page.locator('[data-student-work]').evaluateAll(nodes=>nodes.map(n=>n.dataset.studentWork)),[assignmentId]);
+  assert.ok((await page.locator('[data-student-work="'+assignmentId+'"]').innerText()).includes('80%'));
+  await page.locator('[data-student-work-open="'+assignmentId+'"]').click();
   await page.locator('[data-student-work-detail]').waitFor();
   assert.ok((await page.locator('[data-student-work-detail]').innerText()).includes('SA02 browser native task'));
   await page.locator('[data-pupil-work-source]').selectOption('imported');
@@ -293,7 +364,8 @@ try{
   await page.locator('.nav [data-view="invoices"]').waitFor({state:'visible'});
   await page.locator('.nav [data-view="invoices"]').click();
   await page.locator('[data-restricted-class-prices]').waitFor();
-  assert.equal(await page.locator('[data-price-row]').count(),3,'Workspace-wide price permission, independent of educational assignment');
+  assert.deepEqual((await page.locator('[data-price-row]').evaluateAll(nodes=>nodes.map(n=>n.dataset.priceRow))).sort(),
+    [assigned.id,hidden.id,group.id,joinGroup.id].sort(),'Workspace-wide price permission, independent of educational assignment');
   assert.equal(await page.locator('[data-class-price], [data-new-invoice]').count(),0);
   await page.getByRole('button',{name:'Открыть счёт: SA02 synthetic invoice'}).click();
   await page.locator('[data-invoice-detail]').waitFor();
@@ -341,6 +413,7 @@ try{
   await page.locator('.nav [data-view="overview"]').click();
   await page.getByText('SA02 Assigned class',{exact:true}).first().waitFor();
   await call('teacher/workspace-access/class-assignments/'+grant+'/revoke',owner.accessToken,{},204);
+  await call('teacher/homework/native/grades',teacher.accessToken,{requestId:randomUUID(),assignmentId,scorePercent:99,feedback:'Forbidden'},404);
   const revokedRows=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher/classes'&&r.request().method()==='GET');
   await page.locator('#refresh').click();
   assert.deepEqual(await (await revokedRows).json(),[]);

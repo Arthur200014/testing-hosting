@@ -206,6 +206,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         var (workspace, membership, student) = identity.Value;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(workspace, request.AssignmentId, ct);
+        if(!await HttpWriteAuthorization.StudentAsync(principal,db,workspace,clock,ct))return (401,null);
         var assignment = await Query(workspace).SingleOrDefaultAsync(x =>
             x.Id == request.AssignmentId && x.MembershipId == membership &&
             x.StudentId == student, ct);
@@ -243,12 +244,22 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         if(principal is not null)
         {
             await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-            if(!(await authorization!.AuthorizeAsync(principal,null,"teacher")).Succeeded)
+            if(!await HttpWriteAuthorization.TeacherAsync(principal,db,authorization!,ct,clock))
                 return (403,null);
         }
         await LockAsync(workspace, request.AssignmentId, ct);
-        if(principal is not null && !await new TeacherEducationalScope(principal,db).NativeHomework()
-            .AnyAsync(a=>a.Id==request.AssignmentId,ct)) return (404,null);
+        if(principal is not null)
+        {
+            var scope=new TeacherEducationalScope(principal,db);
+            var link=await scope.NativeHomework().Where(a=>a.Id==request.AssignmentId)
+                .Select(a=>new{a.IndividualClassId,a.GroupClassId,a.LessonId,a.MembershipId}).SingleOrDefaultAsync(ct);
+            if(link is null||link.IndividualClassId.HasValue==link.GroupClassId.HasValue||
+                !await TeacherOperationalMutations.AssignedClassLocked(principal,db,
+                    link.IndividualClassId.HasValue?"individual":"group",link.IndividualClassId??link.GroupClassId!.Value,ct)||
+                (link.LessonId is Guid lesson&&!await TeacherOperationalMutations.ExistingLesson(principal,db,lesson,ct))||
+                !await HttpWriteAuthorization.ParticipantsAsync(db,workspace,link.IndividualClassId,link.GroupClassId,[link.MembershipId],ct)||
+                !await scope.NativeHomework().AnyAsync(a=>a.Id==request.AssignmentId,ct))return (404,null);
+        }
         var assignment = await Query(workspace).SingleOrDefaultAsync(x => x.Id == request.AssignmentId, ct);
         if (assignment is null) return (404, null);
         if (assignment.SubmittedAt is null || assignment.SubmissionId is null)

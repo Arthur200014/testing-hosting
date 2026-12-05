@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.IdentityAccess;
 
 namespace TestingHosting.Platform.Homework;
 
@@ -62,6 +63,13 @@ public sealed class HomeworkService(PlatformDbContext dbContext, TimeProvider ti
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
             cancellationToken);
+        if(!await HttpWriteAuthorization.StudentAsync(principal,dbContext,identity.WorkspaceId,timeProvider,cancellationToken))
+            return new(HomeworkSubmissionWriteStatus.InvalidIdentity);
+        if(dbContext.IsRestrictedPilotWorkspace(identity.WorkspaceId))
+        {
+            identity=await ResolveIdentityAsync(principal,cancellationToken);
+            if(identity is null)return new(HomeworkSubmissionWriteStatus.InvalidIdentity);
+        }
         var existing = await dbContext.HomeworkSubmissions.AsNoTracking()
             .SingleOrDefaultAsync(
                 item => item.WorkspaceId == identity.WorkspaceId && item.EventId == canonical.EventId,
@@ -130,7 +138,10 @@ public sealed class HomeworkService(PlatformDbContext dbContext, TimeProvider ti
         }
         catch (DbUpdateException exception) when (IsEventIdUniqueViolation(exception))
         {
-            await transaction.RollbackAsync(cancellationToken);
+            // EF rolls the failed SaveChanges back to its savepoint. Keep
+            // the pilot session locks during idempotent replay authorization.
+            if(!dbContext.IsRestrictedPilotWorkspace(identity.WorkspaceId))
+                await transaction.RollbackAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
             var winner = await dbContext.HomeworkSubmissions.AsNoTracking()
                 .SingleOrDefaultAsync(

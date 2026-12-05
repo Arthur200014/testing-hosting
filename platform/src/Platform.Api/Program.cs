@@ -475,7 +475,7 @@ app.MapPost("/api/v1/student/groups/invitations/accept", async (
         TeacherGroupStatus.Conflict => Results.Problem(statusCode: 409, title: "Group full, archived or invitation unavailable."),
         _ => throw new InvalidOperationException("Unexpected group invitation accept result.")
     };
-}).RequireAuthorization("student");
+}).RequireAuthorization("student").AddEndpointFilter(HttpWriteAuthorization.GuardStudentMutation);
 // Representative and pupil invitation administration is intentionally owner-only in the restricted pilot.
 // A class educational grant does not authorize creation of new persistent identities.
 var representatives = app.MapGroup("/api/v1/teacher/class-representatives/{kind}/{classId:guid}").RequireAuthorization("teacher");
@@ -984,7 +984,7 @@ app.MapPost("/api/v1/student/classes/invitations/accept", async (
         ClassInviteStatus.Conflict => Results.Problem(statusCode: 409, title: "Invitation expired or unavailable."),
         _ => throw new InvalidOperationException("Unexpected invitation accept result.")
     };
-}).RequireAuthorization("student");
+}).RequireAuthorization("student").AddEndpointFilter(HttpWriteAuthorization.GuardStudentMutation);
 
 app.MapPost("/api/v1/teacher/students", async (
     TeacherCreateStudentRequest request, ClaimsPrincipal principal,
@@ -1329,6 +1329,7 @@ static IResult NativeWrite((int Status, object? Value) result) => result.Status 
     404 => Results.NotFound(),
     409 => Results.Problem(statusCode: 409, title: result.Value?.ToString()),
     401 => Results.Unauthorized(),
+    403 => Results.Forbid(),
     _ => throw new InvalidOperationException("Unknown native homework result.")
 };
 
