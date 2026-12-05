@@ -364,7 +364,8 @@ try{
   await page.locator('.nav [data-view="invoices"]').waitFor({state:'visible'});
   await page.locator('.nav [data-view="invoices"]').click();
   await page.locator('[data-restricted-class-prices]').waitFor();
-  assert.equal(await page.locator('[data-price-row]').count(),3,'Workspace-wide price permission, independent of educational assignment');
+  assert.deepEqual((await page.locator('[data-price-row]').evaluateAll(nodes=>nodes.map(n=>n.dataset.priceRow))).sort(),
+    [assigned.id,hidden.id,group.id,joinGroup.id].sort(),'Workspace-wide price permission, independent of educational assignment');
   assert.equal(await page.locator('[data-class-price], [data-new-invoice]').count(),0);
   await page.getByRole('button',{name:'Открыть счёт: SA02 synthetic invoice'}).click();
   await page.locator('[data-invoice-detail]').waitFor();
