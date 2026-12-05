@@ -135,7 +135,7 @@ try{
   await grade.locator('[name="feedback"]').fill('Synthetic checked answer');
   const grading=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher/homework/native/grades'&&r.request().method()==='POST');
   await grade.locator('button[type="submit"]').click();
-  assert.equal((await grading).status(),200);
+  assert.equal((await grading).status(),201);
   await grade.waitFor({state:'detached'});
   const graded=(await call('teacher/homework/native/assignments',teacher.accessToken)).find(x=>x.id===assignmentId);
   assert.equal(graded.scorePercent,80);
@@ -383,7 +383,7 @@ try{
   await page.locator('.nav [data-view="overview"]').click();
   await page.getByText('SA02 Assigned class',{exact:true}).first().waitFor();
   await call('teacher/workspace-access/class-assignments/'+grant+'/revoke',owner.accessToken,{},204);
-  await call('teacher/homework/native/grades',teacher.accessToken,{requestId:randomUUID(),assignmentId,scorePercent:99,teacherFeedback:'Forbidden'},404);
+  await call('teacher/homework/native/grades',teacher.accessToken,{requestId:randomUUID(),assignmentId,scorePercent:99,feedback:'Forbidden'},404);
   const revokedRows=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher/classes'&&r.request().method()==='GET');
   await page.locator('#refresh').click();
   assert.deepEqual(await (await revokedRows).json(),[]);
