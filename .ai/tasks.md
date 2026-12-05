@@ -119,6 +119,15 @@
 - **Next:** read #219 exact CI, fix actual findings without weakening assertions, integrate verified tests into #217; review custom session/representative/permit routes and hosted metadata, check latest main and remaining production policy/canary plan. Private Timeweb API/migration DB roles, actual backup restore, PITR/retention/RPO/RTO, staging migration timing remain BLOCKED (see rollout runbook). No production migrations or flag changes; do not start SA-03. Reuse unchanged CI evidence with exact SHAs, no unrelated load/full reruns.
 
 
+
+### SA-02 — runtime inventory PASS и custom credentials (05.12.2026)
+
+- [#219](https://github.com/Arthur200014/testing-hosting/pull/219) exact `156163434869be5d40a7d99f58264e7f5469aa47`: [47517737144](https://github.com/Arthur200014/testing-hosting/actions/runs/47517737144) SUCCESS, one actual PostgreSQL integration test PASS (all 34 intentionally denied, 13 owner-only operations, public inventory, anonymous and positive owner assertions). Fast-forwarded #217 to this same SHA; #219 merged into isolated branch only. Main delta from original integration base 0130cb1 as of b8cdbea is documentation only (.ai/tasks.md), no runtime drift.
+- Active child [#220](https://github.com/Arthur200014/testing-hosting/pull/220), `test/sa02-custom-credential-boundaries`, exact `daf18ffcb3683bb42f96b95f447eeac967b82aa5`. Test-only real teacher/student JWT, browser cookies, representative invitation/session, board permit cross-use negatives and positive controls; hosted-prefix auth, forbidden assets, Origin/Host and no old board routes. First [47518152233](https://github.com/Arthur200014/testing-hosting/actions/runs/47518152233) failed compilation (missing Students namespace), fixed without weakening assertions. [Retry 47518300720](https://github.com/Arthur200014/testing-hosting/actions/runs/47518300720) IN_PROGRESS when last checked. Do not mark PASS or integrate until exact CI evidence. Positive built asset rendering remains covered by earlier hosted browser evidence.
+- Additional source-review observation, not a confirmed browser exploit: cookie-only POST /api/v1/student-sessions/logout uses SameSite=Strict cookie but has no explicit Origin/Fetch Metadata guard. Same-site cross-origin logout deserves a targeted synthetic-cookie regression and explicit origin/CSRF policy compatible with actual reverse proxy and same-origin cabinet; do not broaden cookie scope or blindly trust forwarded headers. Review this before production acceptance.
+- Next: read #220 exact CI and fix actual failure if any, integrate verified child; complete cookie mutation audit and production authorization design/gates. Private Timeweb role/restore/PITR/retention/RPO/RTO/staging evidence still not available. No production deploy/migration or SA-03.
+
+
 ## План архитектурного развития SA (обязательный порядок и gates)
 
 | ID / приоритет | Что и как делать | Целевая приёмка / переход |
