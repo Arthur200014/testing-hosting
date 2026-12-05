@@ -351,13 +351,13 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       const interactiveGrant=await grant('group',group.id,identity.membershipId);
       const streamIds=[identity.workspaceId,session.id,'shared'];
       const operationId=randomUUID();
-      async function interactiveSnapshot(){
+      async function interactiveSnapshot(id=operationId){
         const q=await observer.query(`
           SELECT s.revision,s.bytes,s.archived_through,
             (SELECT count(*)::int FROM platform."InteractiveEventHistory" e
              WHERE e.workspace_id=s.workspace_id AND e.session_id=s.session_id AND e.stream=s.stream AND e.operation_id=$4) AS events
           FROM platform."InteractiveStreams" s
-          WHERE s.workspace_id=$1 AND s.session_id=$2 AND s.stream=$3`,[...streamIds,operationId]);
+          WHERE s.workspace_id=$1 AND s.session_id=$2 AND s.stream=$3`,[...streamIds,id]);
         assert.equal(q.rowCount,1);return q.rows[0];
       }
       const interactiveBefore=await interactiveSnapshot();
@@ -377,6 +377,111 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       assert.deepEqual(await interactiveSnapshot(),interactiveBefore,'Revoked interactive write must not become durable');
       await call('student/interactive-lessons/sessions/'+session.id,pupilToken);
       console.log('PASS: revoke before interactive append, no durable event or revision');
+      // Authorized write wins: observe a revoke genuinely blocked by the
+      // writer holding the shared grant lock, then let that writer commit.
+      const reverseInteractiveGrant=await grant('group',group.id,identity.membershipId);
+      const reverseInteractiveId=randomUUID(),reverseInteractiveBefore=await interactiveSnapshot(reverseInteractiveId);
+      await locker.query('BEGIN');
+      await locker.query('LOCK TABLE platform."InteractiveEvents" IN SHARE MODE');
+      const reverseInteractiveWrite=invokeHub('/hubs/interactives',[teacher,session.id],'Submit',{
+        protocolVersion:1,operationId:reverseInteractiveId,baseRevision:reverseInteractiveBefore.revision,stream:'shared',
+        kind:'page',target:'planimetry:page',value:'3'
+      });
+      const interactiveWriterPid=await blockedBy(lockerPid,'%INSERT INTO platform."InteractiveEvents"%');
+      const reverseInteractiveRevoke=track(revoke(reverseInteractiveGrant));
+      await blockedBy(interactiveWriterPid,'%UPDATE platform."TeacherClassAssignments"%');
+      await locker.query('COMMIT');
+      const reverseInteractiveResult=await unwrap(reverseInteractiveWrite);
+      await unwrap(reverseInteractiveRevoke);
+      assert.ok(reverseInteractiveResult.result?.revision===reverseInteractiveBefore.revision+1||
+        /ACCESS_DENIED/.test(reverseInteractiveResult.error??''));
+      const reverseInteractiveAfter=await interactiveSnapshot(reverseInteractiveId);
+      assert.equal(reverseInteractiveAfter.revision,reverseInteractiveBefore.revision+1);
+      assert.equal(reverseInteractiveAfter.events,1);
+      await call('teacher/interactive-lessons/sessions/'+session.id,teacher,undefined,404);
+      console.log('PASS: interactive append commits before waiting revoke, exactly one durable event');
+
+      const createPayload=(id,members)=>({requestId:id,materialId:'ege-task17-geometry-freehand-v2',
+        materialVersion:1,mode:'teacher-led',classKind:'group',classId:group.id,participantIds:members});
+      const createSnapshot=async id=>{
+        const q=await observer.query(`SELECT
+          (SELECT count(*)::int FROM platform."InteractiveSessions" WHERE workspace_id=$1 AND id=$2) AS sessions,
+          (SELECT count(*)::int FROM platform."InteractiveParticipants" WHERE workspace_id=$1 AND session_id=$2) AS participants`,[identity.workspaceId,id]);
+        return q.rows[0];
+      };
+      // The request has passed HTTP authorization and is blocked on INSERT.
+      // Revoke must commit first, then the whole attempted session rolls back.
+      const createGrant=await grant('group',group.id,identity.membershipId),createId=randomUUID();
+      await locker.query('BEGIN');
+      await locker.query('LOCK TABLE platform."InteractiveSessions" IN SHARE MODE');
+      const deniedCreate=track(call('teacher/interactive-lessons/sessions',teacher,createPayload(createId,[pupil.membershipId]),404));
+      await blockedBy(lockerPid,'%INSERT INTO platform."InteractiveSessions"%');
+      await revoke(createGrant);
+      await locker.query('COMMIT');
+      await unwrap(deniedCreate);
+      assert.deepEqual(await createSnapshot(createId),{sessions:0,participants:0});
+      console.log('PASS: revoke before interactive create, no session or participant row');
+
+      // Conversely the authorized create holds the grant through the roster
+      // insert; the owner revoke must wait, with no partially saved session.
+      const reverseCreateGrant=await grant('group',group.id,identity.membershipId),reverseCreateId=randomUUID();
+      await locker.query('BEGIN');
+      await locker.query('LOCK TABLE platform."InteractiveParticipants" IN SHARE MODE');
+      const reverseCreate=track(call('teacher/interactive-lessons/sessions',teacher,createPayload(reverseCreateId,[pupil.membershipId,other.membershipId])));
+      const createWriterPid=await blockedBy(lockerPid,'%INSERT INTO platform."InteractiveParticipants"%');
+      const reverseCreateRevoke=track(revoke(reverseCreateGrant));
+      await blockedBy(createWriterPid,'%UPDATE platform."TeacherClassAssignments"%');
+      await locker.query('COMMIT');
+      assert.equal((await unwrap(reverseCreate)).id,reverseCreateId);
+      await unwrap(reverseCreateRevoke);
+      assert.deepEqual(await createSnapshot(reverseCreateId),{sessions:1,participants:2});
+      await call('teacher/interactive-lessons/sessions/'+reverseCreateId,teacher,undefined,404);
+      await call('student/interactive-lessons/sessions/'+reverseCreateId,pupilToken);
+      console.log('PASS: interactive create commits complete roster before waiting revoke');
+
+      // Remove a selected pupil through the real owner class API while the
+      // creation is blocked. The new session must not retain stale roster.
+      const rosterGrant=await grant('group',group.id,identity.membershipId),rosterCreateId=randomUUID();
+      const originalGroup=(await call('teacher/groups',north.token)).find(x=>x.id===group.id);
+      assert.ok(originalGroup);
+      const groupUpdate=(g,members)=>({expectedRevision:g.revision,title:g.title,description:g.description,
+        coverStyle:g.coverStyle,capacity:g.capacity,autoApproveInvites:g.autoApproveInvites,
+        durationMinutes:g.durationMinutes,priceAmount:g.priceAmount,priceCurrency:g.priceCurrency,
+        priceBasis:g.priceBasis,allowLessonChat:g.allowLessonChat,allowPrivateMessages:g.allowPrivateMessages,memberIds:members});
+      await locker.query('BEGIN');
+      await locker.query('LOCK TABLE platform."InteractiveSessions" IN SHARE MODE');
+      const rosterCreate=track(call('teacher/interactive-lessons/sessions',teacher,createPayload(rosterCreateId,[other.membershipId]),404));
+      await blockedBy(lockerPid,'%INSERT INTO platform."InteractiveSessions"%');
+      const changedGroup=await call('teacher/groups/'+group.id,north.token,groupUpdate(originalGroup,[pupil.membershipId]),200,'PATCH');
+      await locker.query('COMMIT');
+      await unwrap(rosterCreate);
+      assert.deepEqual(await createSnapshot(rosterCreateId),{sessions:0,participants:0});
+      await call('teacher/groups/'+group.id,north.token,groupUpdate(changedGroup,[pupil.membershipId,other.membershipId]),200,'PATCH');
+      await revoke(rosterGrant);
+      console.log('PASS: interactive create revalidates exact roster after concurrent pupil removal');
+
+      // A separate genuine session isolates logout from the subsequent board
+      // scenarios. Class grant stays valid, only this session loses access.
+      const extraLogin=await call('teacher-sessions',null,{workspace:north.workspace,email:south.email,password});
+      const extraToken=extraLogin.accessToken;assert.ok(extraToken&&extraToken!==teacher);
+      assert.equal((await call('teacher/me',extraToken)).membershipId,identity.membershipId);
+      const interactiveSessionGrant=await grant('group',group.id,identity.membershipId);
+      const sessionOp=randomUUID(),sessionBefore=await interactiveSnapshot(sessionOp);
+      await locker.query('BEGIN');
+      await locker.query('SELECT revision FROM platform."InteractiveStreams" WHERE workspace_id=$1 AND session_id=$2 AND stream=$3 FOR UPDATE',streamIds);
+      const sessionWrite=invokeHub('/hubs/interactives',[extraToken,session.id],'Submit',{
+        protocolVersion:1,operationId:sessionOp,baseRevision:sessionBefore.revision,stream:'shared',
+        kind:'page',target:'planimetry:page',value:'4'
+      });
+      await blockedBy(lockerPid,'%InteractiveStreams%');
+      await call('teacher-sessions/logout',extraToken,{},204);
+      await locker.query('COMMIT');
+      assert.match((await unwrap(sessionWrite)).error??'',/ACCESS_DENIED/);
+      assert.deepEqual(await interactiveSnapshot(sessionOp),sessionBefore);
+      await call('teacher/interactive-lessons/sessions/'+session.id,teacher);
+      await revoke(interactiveSessionGrant);
+      console.log('PASS: interactive logout before append, unchanged durable event history');
+
       // Denied operations must leave every durable table unchanged.
       for(const scenario of ['append','file','checkpoint','session']){
         const raceGrant=await grant('individual',assigned,identity.membershipId);
