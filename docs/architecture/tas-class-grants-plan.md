@@ -2,6 +2,8 @@
 
 Статус: базовая матрица утверждена владельцем 04.12.2026, не включена в production. Детали минимальных полей, дополнительных операций и отдельного finance grant уточнять только при расширении сверх утверждённого доступа. Legacy workspace не переключать автоматически. Основа: [security baseline](tas-security-baseline-2026-12-04.md), [architecture](../../.ai/architecture.md), [ClassResourceAccess](../../platform/src/Platform.Api/IdentityAccess/ClassResourceAccess.cs), [WorkspaceAccessEndpoints](../../platform/src/Platform.Api/IdentityAccess/WorkspaceAccessEndpoints.cs). Снимок runtime-кода после PR #168: 4b4fc3c. Не считать создание отдельных ролей полным ограничением доступа, пока все пути чтения и записи не покрыты.
 
+**Актуализация 05.12.2026:** интегрированный #217 и cookie CSRF #221 уже в main, isolated coverage остаётся доказательством только synthetic policy. Следующий функциональный срез — постоянный workspace mode с совместимым legacy default, без автоматического переключения; shadow отдельно. Инфраструктурная production-приёмка остаётся отдельной от предрелизного merge по решению владельца. Текущий handoff — [tasks.md](../../.ai/tasks.md).
+
 ## Целевые разрешения
 
 | Действие | Владелец workspace | Преподаватель с назначением | Преподаватель без назначения |
