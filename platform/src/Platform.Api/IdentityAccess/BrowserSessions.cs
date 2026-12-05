@@ -19,6 +19,39 @@ public sealed class BrowserSessions(PlatformDbContext db, JwtOptions options, Ti
         HttpOnly = true, Secure = environment.IsProduction() || http.Request.IsHttps, SameSite = SameSiteMode.Strict,
         Path = "/api/v1/" + role + "-sessions", Expires = clock.GetUtcNow().AddDays(LifetimeDays)
     };
+    // Cookie-only mutations are not protected by bearer auth or CORS. SameSite=Strict
+    // still sends cookies from sibling origins of the same site. Require browser origin
+    // evidence and reject conflicting/malformed headers before revoking or clearing.
+    internal static bool IsSameOriginMutation(HttpContext http, IConfiguration configuration)
+    {
+        var request = http.Request;
+        var hasFetchSite = request.Headers.TryGetValue("Sec-Fetch-Site", out var fetchSite);
+        if (hasFetchSite && (fetchSite.Count != 1 ||
+            !string.Equals(fetchSite[0], "same-origin", StringComparison.Ordinal)))
+            return false;
+
+        if (!request.Headers.TryGetValue("Origin", out var origin))
+            return hasFetchSite;
+
+        if (origin.Count != 1 || !Uri.TryCreate(origin[0], UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo) ||
+            !string.Equals(origin[0], uri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!string.Equals(uri.Authority, request.Host.Value, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (string.Equals(uri.Scheme, request.Scheme, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Timeweb terminates TLS ahead of the app. Accept the external HTTPS origin
+        // only when explicitly configured and the actual Host matches exactly.
+        // Never derive this exception from client-controlled X-Forwarded-* headers.
+        return string.Equals(request.Scheme, "http", StringComparison.OrdinalIgnoreCase) &&
+            uri.Scheme == "https" &&
+            StartupConfiguration.GetAllowedOrigins(configuration).Contains(origin[0]!, StringComparer.OrdinalIgnoreCase);
+    }
+
     public void Clear(HttpContext http, string role) => http.Response.Cookies.Delete(Name(role), Cookie(role, http));
 
     private void Write(HttpContext http, string role, IEnumerable<Claim> claims)

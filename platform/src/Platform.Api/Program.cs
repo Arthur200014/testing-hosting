@@ -253,8 +253,10 @@ foreach (var role in new[] { "teacher", "student" })
         return Results.Ok(session);
     });
 }
-app.MapPost("/api/v1/student-sessions/logout", async (HttpContext http, BrowserSessions browserSessions, CancellationToken ct) =>
+app.MapPost("/api/v1/student-sessions/logout", async (HttpContext http, BrowserSessions browserSessions, IConfiguration configuration, CancellationToken ct) =>
 {
+    if (!BrowserSessions.IsSameOriginMutation(http, configuration))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
     await browserSessions.RevokeStudentAsync(http, ct);
     browserSessions.Clear(http, "student");
     return Results.NoContent();
