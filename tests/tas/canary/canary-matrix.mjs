@@ -26,9 +26,10 @@ async function denied(a){
  await call(teacherPath+'sessions',404,{token:a.token,data:assignment(a)});
 }
 const scoped={InteractiveLessons__Enabled:'true',InteractiveLessons__CanaryMode:'true'};
+let releaseEvidence;
 function approval(workspace,sha=ids.next.sha,source=ids.next.source){
  return {...scoped,InteractiveLessons__CanaryApproved:'true',InteractiveLessons__CanaryWorkspaceId:workspace,
- InteractiveLessons__CanaryExpectedCommit:sha,InteractiveLessons__CanaryExpectedSource:source};
+ InteractiveLessons__CanaryExpectedCommit:sha,InteractiveLessons__CanaryExpectedSource:source,InteractiveLessons__CanaryReleaseGateEvidence:JSON.stringify(releaseEvidence)};
 }
 let browser;
 async function main(){
@@ -55,12 +56,22 @@ async function main(){
  await start('next',{...scoped,InteractiveLessons__CanaryWorkspaceId:north.workspace});
  await denied(north);await denied(south);
  const gate=JSON.parse(run('python3',['platform/scripts/verify-release.py','--origin',origin,'--isolated-hosted-contract','--commit',ids.next.sha,'--source',ids.next.source]));
- assert.equal(gate.result,'PASS');
+ assert.equal(gate.result,'PASS');releaseEvidence=gate;
  await denied(north);event('no-auto-promotion-pass',{releaseGate:gate.result,stillDenied:true});
+ await start('next',{...approval(north.workspace),InteractiveLessons__CanaryReleaseGateEvidence:JSON.stringify({...gate,result:'FAIL'})});
+ await denied(north);event('failed-release-gate-denied');
+ await start('next',{...approval(north.workspace),InteractiveLessons__CanaryReleaseGateEvidence:JSON.stringify({...gate,checks:gate.checks.slice(0,-1)})});
+ await denied(north);event('incomplete-release-evidence-denied');
+ await start('next',{...approval(north.workspace),InteractiveLessons__CanaryReleaseGateEvidence:''});
+ await denied(north);event('missing-release-evidence-denied');
  await start('next',approval(north.workspace,ids.old.sha));
  await denied(north);event('wrong-build-approval-denied');
  await start('next',approval(north.workspace,ids.next.sha,ids.old.source));
  await denied(north);event('wrong-source-approval-denied');
+ await start('next',{InteractiveLessons__Enabled:'true'});
+ await practice(north,true);await practice(south,true);
+ await call(teacherPath+'catalog',200,{token:south.token});
+ event('legacy-global-flag-preserved');
  await start('next',approval(north.workspace));
  await practice(north,true);await call(teacherPath+'catalog',200,{token:north.token});await call(studentPath+'catalog',200,{token:north.student});
  await denied(south);await showDenied(browser,'next',south);await showDenied(browser,'old',south,'student');

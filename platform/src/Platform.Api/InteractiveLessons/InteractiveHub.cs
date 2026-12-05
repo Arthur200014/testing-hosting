@@ -15,7 +15,7 @@ namespace TestingHosting.Platform.InteractiveLessons;
 // authorization, also after reconnect/revocation. Bearer stays in the trusted
 // cabinet, never in URL/query, HTML modules or logs.
 internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuthorizationService authorization,
-    TimeProvider clock, InteractiveJournal journal) : Hub
+    TimeProvider clock, InteractiveJournal journal, InteractiveCanary canary) : Hub
 {
     private const string BindingKey="interactive-binding";
     private const string BudgetKey="interactive-budget";
@@ -58,6 +58,8 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
     {
         if (b.Expiry<=clock.GetUtcNow().UtcDateTime ||
             !(await authorization.AuthorizeAsync(b.Principal,null,b.Role)).Succeeded)
+            throw new HubException("ACCESS_DENIED");
+        if(!await canary.Allows(b.Workspace,db,Context.ConnectionAborted))
             throw new HubException("ACCESS_DENIED");
         var session=await journal.Get(b.Workspace,b.SessionId,Context.ConnectionAborted);
         if (session is null || !await ClassBoardAccess.CanAccessAsync(b.Principal,b.Role,session.ClassKind,session.ClassId,db,Context.ConnectionAborted) ||

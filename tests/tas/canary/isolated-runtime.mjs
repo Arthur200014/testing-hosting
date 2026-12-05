@@ -28,7 +28,7 @@ const common={
  BoardPrototype__SigningKey:key(32),BoardPrototype__SceneRootKey:key(32),
  BoardSignalR__Enabled:'true',BoardSignalR__HostedContractTest:'true'
 };
-const report={scope:'isolated candidate only',events:[],result:'FAIL'};
+const report={scope:'actual runtime candidate on disposable infrastructure',events:[],result:'FAIL'};
 const evidence=process.env.SA03_CANARY_EVIDENCE||join(temp,'evidence.json');
 function save(){mkdirSync(dirname(evidence),{recursive:true});writeFileSync(evidence,JSON.stringify(report,null,2)+'\n');}
 export function event(step,details={}){const row={step,...details};report.events.push(row);console.log(JSON.stringify(row));save();}
@@ -83,9 +83,7 @@ export async function prepare(){
  save();
  run('git',['worktree','add','--detach',paths.old,baseSha]);
  run('git',['worktree','add','--detach',paths.next,'HEAD']);
- run('python3',[join(here,'prepare-candidate.py'),paths.next]);
- run('git',['add','platform'],{cwd:paths.next});
- run('git',['-c','user.name=SA03 synthetic CI','-c','user.email=synthetic@example.invalid','commit','-m','Isolated canary and compatible interactive client candidate'],{cwd:paths.next});
+ // Build the exact checked-out PR commit, without synthetic source patches.
  build('old');build('next');assert.notEqual(ids.old.source,ids.next.source);
  d('network','create',network);d('volume','create',volume);
  containerRun(db,'postgres:17-alpine',{POSTGRES_DB:'platform_tests',POSTGRES_USER:'platform_tests',POSTGRES_PASSWORD:pgPassword},
