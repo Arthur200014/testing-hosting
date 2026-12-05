@@ -161,6 +161,18 @@ public sealed class HistoryImportTests
             Assert.Null(snapshots[0].ResetAt);
             Assert.Null(snapshots[0].LessonPrice);
         }
+        // Existing legacy success is preserved; old bulk writer cannot run in restricted mode.
+        await ImportScopeRace.RestrictFixtureAsync(Connect,"synthetic-school");
+        foreach(var apply in new[]{false,true})
+        {
+            var denied=await importer.ImportAsync(source.WorkbookPath,source.MapPath,"synthetic-school",apply);
+            Assert.False(denied.CanApply);
+            Assert.Contains(denied.Conflicts,x=>x.Reason=="restricted_mode");
+        }
+        await using(var db=Connect())
+        {
+            Assert.Equal(1,await db.Lessons.CountAsync()); Assert.Equal(2,await db.LessonParticipants.CountAsync()); Assert.Equal(2,await db.SubscriptionSnapshots.CountAsync());
+        }
     }
 
     private static PlatformDbContext Connect()

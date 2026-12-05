@@ -1,3 +1,4 @@
+using TestingHosting.Platform.IdentityAccess;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using TestingHosting.Platform.Persistence;
@@ -52,6 +53,20 @@ internal static class ImportScopeRace
                 UPDATE platform."Workspaces" SET "IsActive"=true WHERE "Slug"={slug}
                 """);
         }
+    }
+
+    internal static async Task RestrictFixtureAsync(Func<PlatformDbContext> connect,string slug)
+    {
+        await using var db=connect();
+        var workspace=await db.Workspaces.SingleAsync(w=>w.Slug==slug);
+        var actor=new TeacherUser{Id=Guid.NewGuid(),Email=Guid.NewGuid().ToString("N")+"@example.invalid",NormalizedEmail=Guid.NewGuid().ToString("N")+"@EXAMPLE.INVALID"};
+        var member=new WorkspaceMembership{Id=Guid.NewGuid(),WorkspaceId=workspace.Id,TeacherUser=actor,Role="owner"};
+        db.WorkspaceMemberships.Add(member);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_by,changed_at)
+            VALUES ({workspace.Id},'restricted',1,{member.Id},now())
+            """);
     }
 
     private static PostgresException? FindPostgres(Exception error) =>

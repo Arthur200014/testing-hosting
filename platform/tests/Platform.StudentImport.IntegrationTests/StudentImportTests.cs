@@ -87,6 +87,25 @@ public sealed class StudentImportTests
     }
 
     [Fact]
+    public async Task RestrictedWorkspaceRejectsStudentImportWithoutNewRows()
+    {
+        await ResetDatabaseAsync();
+        using var input=ImportInput.Create();
+        var runner=CreateRunner();
+        Assert.True((await runner.RunAsync(input.WorkbookPath,input.MapPath,"synthetic-school",apply:true)).CanApply);
+        await ImportScopeRace.RestrictFixtureAsync(CreateDbContext,"synthetic-school");
+        foreach(var apply in new[]{false,true})
+        {
+            var report=await runner.RunAsync(input.WorkbookPath,input.MapPath,"synthetic-school",apply);
+            Assert.False(report.CanApply);
+            Assert.Contains(report.Diagnostics,x=>x.Category=="restricted_mode");
+        }
+        await using var db=CreateDbContext();
+        Assert.Equal(1,await db.Students.CountAsync());
+        Assert.Equal(1,await db.StudentImportBatches.CountAsync());
+    }
+
+    [Fact]
     public async Task DeactivatedWorkspaceCannotReceiveImportedPupils()
     {
         await ResetDatabaseAsync();
