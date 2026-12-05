@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const pg=createRequire(new URL('./board-prototype/package.json',import.meta.url))('pg');
 import {chromium} from 'playwright';
 import {openSignalRCompatibilityFixture} from './board-prototype/postgres.mjs';
 import {editorSnapshot} from './board-prototype/browser-probes.mjs';
@@ -272,6 +274,78 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     assert.ok(sockets.every(x=>!x.includes('socket.io')));
     assert.deepEqual(errors,[]);
     console.log('PASS: owner representative invitation, exact pupil history, reload, independence from teacher class grant and explicit revoke');
+    // Boundary 7: use the real hub and a real PostgreSQL row lock. No sleep
+    // determines ordering: the observer verifies the writer is blocked by us.
+    const raceGrant=await grant('individual',assigned,identity.membershipId);
+    const permit=await boardCall(boardPath+'classes/individual/'+assigned+'/permit',teacher,{});
+    const messageId=randomUUID();
+    const connection=process.env.BOARD_TEST_DATABASE_URL;
+    const url=new URL(connection);
+    assert.equal(url.hostname,'127.0.0.1');assert.equal(url.port,'15439');
+    assert.equal(url.username,'platform_tests');assert.equal(url.pathname,'/platform_tests');
+    const locker=new pg.Client({connectionString:connection});
+    const observer=new pg.Client({connectionString:connection});
+    let submission;
+    try{
+      await locker.connect();await observer.connect();
+      await locker.query('BEGIN');
+      const ids=[permit.workspace,permit.board];
+      const locked=await locker.query('SELECT revision FROM tas_board_pilot.board_heads WHERE workspace=$1 AND board=$2 FOR UPDATE',ids);
+      assert.equal(locked.rowCount,1);
+      const before=locked.rows[0].revision;
+      const pid=(await locker.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      // Use Chromium's same-origin WebSocket with genuine permit, no mocked replies.
+      submission=t.p.evaluate(async ({permit,messageId})=>{
+        const socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/board-pilot/hubs/board');
+        const sep=String.fromCharCode(30);
+        return new Promise((resolve,reject)=>{
+          let phase=0,buffer='';
+          const timeout=setTimeout(()=>finish(null,new Error('Race hub deadline')),20000);
+          function finish(value,error){clearTimeout(timeout);socket.close();error?reject(error):resolve(value);}
+          const send=value=>socket.send(JSON.stringify(value)+sep);
+          socket.onopen=()=>send({protocol:'json',version:1});
+          socket.onerror=()=>finish(null,new Error('Race hub connection failed'));
+          socket.onclose=()=>finish(null,new Error('Race hub closed'));
+          socket.onmessage=event=>{
+            buffer+=event.data;
+            let index;
+            while((index=buffer.indexOf(sep))>=0){
+              const data=JSON.parse(buffer.slice(0,index));buffer=buffer.slice(index+1);
+              if(data.type===6)continue;
+              if(phase===0){
+                if(data.error)return finish(null,new Error(data.error));
+                phase=1;send({type:1,invocationId:'1',target:'Join',arguments:[permit.token]});
+              }else if(data.type===3&&data.invocationId==='1'){
+                if(data.error)return finish(null,new Error(data.error));
+                phase=2;send({type:1,invocationId:'2',target:'SubmitLegacy',arguments:[{messageId,ciphertext:btoa('synthetic disposable frame'),iv:btoa(String.fromCharCode(...new Uint8Array(12))),fileIds:[]}]});
+              }else if(data.type===3&&data.invocationId==='2')return finish(data);
+            }
+          };
+        });
+      },{permit,messageId}).then(value=>({value}),error=>({error}));
+      const deadline=Date.now()+10000;
+      while(true){
+        const blocked=await observer.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND query LIKE '%tas_board_pilot.board_heads%' AND $1::integer=ANY(pg_blocking_pids(pid))) AS blocked",[pid]);
+        if(blocked.rows[0].blocked)break;
+        assert.ok(Date.now()<deadline,'Writer never reached the held journal row');
+        await new Promise(r=>setTimeout(r,80));
+      }
+      // The write is already in flight but has not acquired its room lock.
+      // Revocation must commit before we release it.
+      await revoke(raceGrant);
+      await boardCall(boardPath+'classes/individual/'+assigned+'/permit',teacher,{},404);
+      await locker.query('COMMIT');
+      const result=await submission;if(result.error)throw result.error;
+      assert.match(result.value.error??'',/ACCESS_DENIED/);
+      const after=await observer.query('SELECT revision FROM tas_board_pilot.board_heads WHERE workspace=$1 AND board=$2',ids);
+      const frames=await observer.query('SELECT count(*)::int AS n FROM tas_board_pilot.board_frames WHERE workspace=$1 AND board=$2 AND message_id=$3',[...ids,messageId]);
+      const receipts=await observer.query('SELECT count(*)::int AS n FROM tas_board_pilot.board_receipts WHERE workspace=$1 AND board=$2 AND message_id=$3',[...ids,messageId]);
+      assert.deepEqual({revision:after.rows[0].revision,frames:frames.rows[0].n,receipts:receipts.rows[0].n},{revision:before,frames:0,receipts:0},'Revoked in-flight write must not become durable');
+      console.log('PASS: exact PostgreSQL lock ordering, revoke before in-flight append, no durable frame or receipt');
+    }finally{
+      await locker.end();if(submission)await submission;await observer.end();
+    }
+
   }catch(error){
     if(t)await t.p.screenshot({path:output+'/99-realtime-failed.png'}).catch(()=>{});
     throw error;
