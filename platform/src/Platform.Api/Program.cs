@@ -276,6 +276,8 @@ app.Use(async (context, next) =>
         context.Response.OnStarting(() =>
         {
             context.Response.Headers["X-TAS-Source"] = releaseIdentity.SourceId;
+            if (releaseIdentity.Commit is not null)
+                context.Response.Headers["X-TAS-Commit"] = releaseIdentity.Commit;
             return Task.CompletedTask;
         });
     await next(context);

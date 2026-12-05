@@ -5,6 +5,7 @@ on:
       - 'platform/Dockerfile'
       - 'platform/.dockerignore'
       - 'platform/scripts/release-source-id.sh'
+      - 'platform/scripts/release-runtime-smoke.sh'
       - 'platform/scripts/verify-release.py'
       - 'platform/scripts/test_verify_release.py'
       - 'platform/src/Platform.Api/Observability/ReleaseIdentity.cs'
@@ -49,3 +50,10 @@ jobs:
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the actual runtime image and hosted HTTP contract on disposable PostgreSQL
+        run: bash platform/scripts/release-runtime-smoke.sh

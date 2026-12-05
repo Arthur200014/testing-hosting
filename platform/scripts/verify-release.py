@@ -31,28 +31,30 @@ def fetch(origin, path):
                                  headers={"Cache-Control": "no-cache", "Pragma": "no-cache"})
     try:
         with opener.open(req, timeout=8) as response:
-            return response.status, response.headers.get("X-TAS-Source"), response.read(65536)
+            return response.status, response.headers.get("X-TAS-Source"), response.headers.get("X-TAS-Commit"), response.read(65536)
     except urllib.error.HTTPError as error:
         with error:
-            return error.code, error.headers.get("X-TAS-Source"), b""
+            return error.code, error.headers.get("X-TAS-Source"), error.headers.get("X-TAS-Commit"), b""
     except (OSError, ValueError):
-        return 0, None, b""
+        return 0, None, None, b""
 
-def verify(origin, expected_commit, expected_source):
+def verify(origin, expected_commit, expected_source, isolated=False):
+    if isolated and origin != "http://127.0.0.1:18081":
+        raise ValueError("Isolated marker is only allowed on the disposable loopback host")
     if not SHA.fullmatch(expected_commit) or not SOURCE.fullmatch(expected_source):
         raise ValueError("Expected full SHA and source fingerprint")
     rows = []
     versions = []
     for path in ("/health/version", *(x[0] for x in CHECKS), "/health/version"):
-        status, source, body = fetch(origin, path)
-        ok = source == expected_source
+        status, source, response_commit, body = fetch(origin, path)
+        ok = source == expected_source and (response_commit is None or response_commit == expected_commit)
         if path == "/health/version":
             try:
                 payload = json.loads(body)
                 commit = payload.get("commit")
                 ok = (ok and status == 200 and payload.get("schema") == 1
                       and payload.get("sourceId") == expected_source
-                      and (commit is None or commit == expected_commit)
+                      and (commit is None or commit == expected_commit) and response_commit == commit
                       and payload.get("status") == ("source-only" if commit is None else "commit-declared"))
                 versions.append(commit if ok else "invalid")
             except (ValueError, AttributeError):
@@ -60,7 +62,9 @@ def verify(origin, expected_commit, expected_source):
                 versions.append("invalid")
         else:
             _, required, marker = next(x for x in CHECKS if x[0] == path)
-            ok = ok and status == required and (marker is None or marker in body)
+            if isolated and marker is not None:
+                marker = marker.replace(b'content="signalr"', b'content="signalr-test"')
+            ok = ok and status == required and (marker is None or marker in body) and bool(versions) and response_commit == versions[0]
         rows.append({"path": path, "http": status, "sourceMatches": source == expected_source, "pass": ok})
     if not all(row["pass"] for row in rows) or len(versions) != 2 or versions[0] != versions[1]:
         result = "FAIL"
@@ -77,10 +81,11 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--origin", default=ORIGIN)
+    parser.add_argument("--isolated-hosted-contract", action="store_true")
     parser.add_argument("--attempts", type=int, default=1, choices=range(1, 13))
     args = parser.parse_args()
     for attempt in range(args.attempts):
-        report = verify(args.origin, args.commit, args.source)
+        report = verify(args.origin, args.commit, args.source, args.isolated_hosted_contract)
         print(json.dumps(report, indent=2), flush=True)
         if report["result"] == "PASS":
             return 0
