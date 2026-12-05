@@ -1,3 +1,4 @@
+using TestingHosting.Platform.IdentityAccess;
 using System.Data;
 using System.Globalization;
 using System.Text;
@@ -63,6 +64,11 @@ public sealed class MockHistoryImportService(Func<PlatformDbContext> dbFactory)
         if (workspace is null) conflicts.Add(new("database", 0, "workspace_not_found"));
         if (conflicts.Count > 0) return Report(false, 0, 0, 0, 0, 0, 0, 0, 0);
         var workspaceId = workspace!.Id;
+        if ((await WorkspaceAccessModeReader.ReadAsync(db,workspaceId,cancellationToken)).Mode == WorkspaceAccessMode.Restricted)
+        {
+            conflicts.Add(new("database",0,"restricted_mode"));
+            return Report(false,0,0,0,0,0,0,0,0);
+        }
         var members = (await db.WorkspaceStudentMemberships.AsNoTracking()
             .Where(x => x.WorkspaceId == workspaceId && x.ImportSource == StudentImportService.ImportSource)
             .ToListAsync(cancellationToken)).Where(x => x.ImportExternalId is not null)

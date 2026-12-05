@@ -1,3 +1,4 @@
+using TestingHosting.Platform.IdentityAccess;
 using System.Data;
 using System.Globalization;
 using System.Text;
@@ -56,6 +57,12 @@ public sealed class HistoryImportService(Func<PlatformDbContext> dbFactory)
 
         if (conflicts.Count != 0)
             return Blocked();
+
+        if ((await WorkspaceAccessModeReader.ReadAsync(db,workspace!.Id,cancellationToken)).Mode == WorkspaceAccessMode.Restricted)
+        {
+            conflicts.Add(new("database",0,"restricted_mode"));
+            return Blocked();
+        }
 
         var memberships = await db.WorkspaceStudentMemberships.AsNoTracking()
             .Include(x => x.Program)
