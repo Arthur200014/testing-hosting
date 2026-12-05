@@ -638,6 +638,7 @@
               state.finance = newFinanceState();
             } else if (!state.financeWrite) {
               ledger.creating=false;
+              if(state.finance.dialog==='income'){state.finance.dialog='';uiMotion.cancel($('financeDialog'));}
             }
             syncRestrictedFinanceNavigation();
             if (!state.financeRead && ['invoices','subscriptions','report'].includes(view)) {
@@ -2448,7 +2449,7 @@
         let error=false;for(let i=0;i<keys.length;i+=6){if(state.generation!==generation||state.viewLoadId!==loadId)return;const results=await Promise.allSettled(keys.slice(i,i+6).map(key=>loadKey(key,force)));if(results.some(x=>x.status==='rejected'))error=true;}
         if(state.generation!==generation||state.viewLoadId!==loadId)return;state.financeLoading=false;state.financeError=error;if(state.view==='report')render();
       }
-      function report(){return renderFinance(state.data,state.finance,{loading:state.financeLoading,error:state.financeError,pupil:state.finance.tab==='pupil'?pupilReport():'',pages:collectionPages});}
+      function report(){return renderFinance(state.data,state.finance,{loading:state.financeLoading,error:state.financeError,pupil:state.finance.tab==='pupil'?pupilReport():'',pages:collectionPages,restricted:state.restrictedPilot,canWrite:canWriteFinance()});}
       function closeFinanceDialog(){const selector=state.finance.returnTo||'[data-finance-graphs]';uiMotion.cancel($('financeDialog'));state.finance.dialog='';render();focusCabinetReturn(selector);}
       function pupilReport() {
         const students = state.data.students || [];
@@ -3185,9 +3186,9 @@
         const financePeriod=event.target.closest('[data-finance-period]');if(financePeriod){state.finance.period=financePeriod.dataset.financePeriod;render();focusCabinetReturn('[data-finance-period="'+state.finance.period+'"]');return;}
         const financeShift=event.target.closest('[data-finance-shift],[data-finance-week],[data-finance-year]');if(financeShift){const s=state.finance;if(financeShift.dataset.financeShift){s.date=shiftFinanceDate(s.date,s.period,Number(financeShift.dataset.financeShift));}else if(financeShift.dataset.financeWeek){s.weekDate=shiftFinanceDate(s.weekDate,'week',Number(financeShift.dataset.financeWeek));}else{s.chartYear=String(Math.max(1900,Math.min(2200,Number(s.chartYear)+Number(financeShift.dataset.financeYear))));}const attr=[...financeShift.attributes].find(a=>a.name.startsWith('data-finance-'));render();focusCabinetReturn('['+attr.name+'="'+attr.value+'"]');return;}
         if(event.target.closest('[data-finance-retry]')){await loadFinancePayments(true);return;}
-        if(event.target.closest('[data-finance-graphs],[data-finance-add-income]')){const income=Boolean(event.target.closest('[data-finance-add-income]'));state.finance.dialog=income?'income':'graphs';state.finance.returnTo=income?'[data-finance-add-income]':'[data-finance-graphs]';render();return;}
+        if(event.target.closest('[data-finance-graphs],[data-finance-add-income]')){const income=Boolean(event.target.closest('[data-finance-add-income]'));if(income&&!canWriteFinance())return;state.finance.dialog=income?'income':'graphs';state.finance.returnTo=income?'[data-finance-add-income]':'[data-finance-graphs]';render();return;}
         if(event.target.id==='financeBackdrop'||event.target.closest('[data-finance-close]')){closeFinanceDialog();return;}
-        const finPay=event.target.closest('[data-finance-pay],[data-finance-new-invoice]');if(finPay){state.finance.dialog='';ledger={...blankLedger(),selected:finPay.dataset.financePay||'',creating:finPay.hasAttribute('data-finance-new-invoice')};await setView('invoices');if(ledger.selected)$('invoicePaymentForm')?.querySelector('input')?.focus();else $('invoiceForm')?.querySelector('select')?.focus();return;}
+        const finPay=event.target.closest('[data-finance-pay],[data-finance-new-invoice]');if(finPay){if(!canWriteFinance())return;state.finance.dialog='';ledger={...blankLedger(),selected:finPay.dataset.financePay||'',creating:finPay.hasAttribute('data-finance-new-invoice')};await setView('invoices');if(ledger.selected)$('invoicePaymentForm')?.querySelector('input')?.focus();else $('invoiceForm')?.querySelector('select')?.focus();return;}
         const profileSection = event.target.closest('[data-profile-section]');
         if (profileSection) {
           for (const button of $('content').querySelectorAll('[data-profile-section]')) button.setAttribute('aria-pressed',String(button===profileSection));

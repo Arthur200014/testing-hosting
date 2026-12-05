@@ -356,6 +356,12 @@ try{
   console.log('PASS: restricted lesson recording create and edit in actual cabinet');
   await page.locator('.nav [data-view="overview"]').click();
   await page.getByText('SA02 Assigned class',{exact:true}).first().waitFor();
+  // Explicit workspace-wide finance scope includes a pupil outside the
+  // assigned educational scope. Do not mix that amount with scoped counts.
+  const hiddenInvoice=await call('teacher/tuition-invoices',owner.accessToken,{requestId:randomUUID(),
+    membershipId:pupils[1].membershipId,description:'SA02 finance-only pupil invoice',amount:1500},201);
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  await call('teacher/tuition-invoices/'+hiddenInvoice.id+'/payments',owner.accessToken,{requestId:randomUUID(),amount:450,receivedOn:today},201);
   const read=randomUUID();
   await call('teacher/workspace-access/finance-grants',owner.accessToken,{requestId:read,teacherMembershipId:identity.membershipId,permission:'finance.read'},201);
   await call('teacher/finance/class-prices',teacher.accessToken);
@@ -375,7 +381,25 @@ try{
   assert.equal(await page.locator('#subscriptionForm,[data-edit-sub]').count(),0);
   await page.screenshot({path:output+'/04-finance-read.png'});
   console.log('PASS: finance.read opens prices, invoices and subscriptions without write controls');
-  await page.locator('[data-class-section="invoices"]').click();
+  await page.locator('.nav [data-view="report"]').click();
+  await page.locator('[data-finance-scope]').waitFor();
+  await page.locator('[data-finance-period="all"]').click();
+  const ledgerRows=await call('teacher/tuition-invoices',teacher.accessToken);
+  assert.ok(ledgerRows.some(x=>x.id===hiddenInvoice.id&&x.paid===450));
+  const educationRows=await call('teacher/students',teacher.accessToken);
+  assert.ok(!educationRows.some(x=>x.membershipId===pupils[1].membershipId));
+  const total=ledgerRows.reduce((s,x)=>s+Math.round(x.paid*100),0)/100;
+  const expectedIncome=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(total)+' ₽';
+  await page.waitForFunction(value=>document.querySelector('[data-finance-income]')?.textContent===value,expectedIncome);
+  assert.equal(await page.locator('[data-finance-per-pupil]').innerText(),'—');
+  assert.equal(await page.locator('[data-finance-per-hour]').innerText(),'—');
+  await page.locator('[data-finance-tab="transactions"]').click();
+  assert.equal(await page.locator('[data-finance-add-income],[data-finance-new-invoice],[data-finance-pay]').count(),0);
+  await page.locator('[data-finance-tab="wallets"]').click();
+  assert.equal(await page.locator('[data-finance-new-invoice]').count(),0);
+  console.log('PASS: workspace finance total includes unassigned pupil payment, mixed-scope averages unavailable and report read-only');
+
+  await page.locator('.nav [data-view="invoices"]').click();
   await page.locator('[data-restricted-class-prices]').waitFor();
   const write=randomUUID();
   await call('teacher/workspace-access/finance-grants',owner.accessToken,{requestId:write,teacherMembershipId:identity.membershipId,permission:'finance.write'},201);
@@ -398,11 +422,25 @@ try{
   assert.equal(prices.find(x=>x.id===group.id).priceAmount,900);
   await page.screenshot({path:output+'/05-finance-write.png'});
   console.log('PASS: browser finance.write updates individual and group prices through dedicated endpoint');
+  await page.locator('.nav [data-view="report"]').click();
+  await page.locator('[data-finance-tab="transactions"]').click();
+  await page.locator('[data-finance-add-income]').click();
+  await page.locator('#financeDialog').waitFor();
+  assert.ok(await page.locator('#financeDialog [data-finance-pay]').count()>0);
+  await page.keyboard.press('Escape');
+  await page.locator('#financeDialog').waitFor({state:'detached'});
+  await page.locator('.nav [data-view="invoices"]').click();
+  await page.locator('[data-class-price]').first().waitFor();
+
   await call('teacher/workspace-access/finance-grants/'+write+'/revoke',owner.accessToken,{},204);
   await call('teacher/finance/class-prices/individual/'+assigned.id,teacher.accessToken,{expectedRevision:2,priceAmount:1500,priceCurrency:'RUB',priceBasis:'lesson'},403,'PATCH');
   await page.locator('#refresh').click();
   await page.locator('[data-class-price]').first().waitFor({state:'detached'});
   assert.equal(await page.locator('[data-new-invoice],#invoicePaymentForm,#invoiceCancelForm').count(),0);
+  await page.locator('.nav [data-view="report"]').click();
+  await page.locator('[data-finance-tab="transactions"]').click();
+  assert.equal(await page.locator('[data-finance-add-income],[data-finance-new-invoice],[data-finance-pay]').count(),0);
+  console.log('PASS: report finance.write revoke removes income and invoice creation controls');
   await call('teacher/workspace-access/finance-grants/'+read+'/revoke',owner.accessToken,{},204);
   await page.locator('#refresh').click();
   await page.locator('#content .reference-home').waitFor();

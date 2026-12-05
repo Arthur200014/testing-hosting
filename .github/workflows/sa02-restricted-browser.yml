@@ -7,6 +7,7 @@ on:
       - 'platform/teacher.html'
       - 'platform/teacher-data.mjs'
       - 'platform/teacher-home.mjs'
+      - 'platform/teacher-finance.mjs'
       - 'platform/src/Platform.Api/Program.cs'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs'
       - '.github/workflows/sa02-restricted-browser.yml'
