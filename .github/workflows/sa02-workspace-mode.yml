@@ -1,0 +1,25 @@
+name: SA-02 workspace access mode
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/IdentityAccess/WorkspaceAccessModeReader.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*WorkspaceAccessModes.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.WorkspaceAccessMode.cs'
+      - '.github/workflows/sa02-workspace-mode.yml'
+permissions:
+  contents: read
+jobs:
+  workspace-mode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Durable workspace mode and legacy migration compatibility
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~WorkspaceModeStorage|FullyQualifiedName~MigrationHealth|FullyQualifiedName~LegacyTeacherRevocationWorksBeforeAssignmentMigration'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
