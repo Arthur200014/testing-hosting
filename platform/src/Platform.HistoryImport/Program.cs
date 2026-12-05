@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 
 namespace TestingHosting.Platform.HistoryImport;
@@ -32,8 +33,10 @@ public static class HistoryImportProgram
         try
         {
             var config = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+            var connectionString=StartupConfiguration.GetConnectionString(config);
+            await using var admission=await WorkspaceMaintenanceAdmission.AcquireAsync(connectionString);
             var options = new DbContextOptionsBuilder<PlatformDbContext>()
-                .UseNpgsql(StartupConfiguration.GetConnectionString(config),
+                .UseNpgsql(connectionString,
                     pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "public")).Options;
             if (kind == "tests")
             {

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.HomeworkImport;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.StudentImport;
@@ -25,6 +26,7 @@ public static class HomeworkImportProgram
             var programMap = new ProgramMapParser().Parse(arguments.ProgramMapPath);
             var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
             var connectionString = StartupConfiguration.GetConnectionString(configuration);
+            await using var admission=await WorkspaceMaintenanceAdmission.AcquireAsync(connectionString);
             var options = new DbContextOptionsBuilder<PlatformDbContext>()
                 .UseNpgsql(connectionString, postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "public"))
                 .Options;

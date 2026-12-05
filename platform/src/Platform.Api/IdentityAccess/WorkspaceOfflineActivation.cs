@@ -40,7 +40,11 @@ public static class WorkspaceOfflineActivation
         WorkspaceActivationRequest request,CancellationToken ct=default)
     {
         if(!Valid(request))return new("invalid_manifest");
-        var targetBuilder=new NpgsqlConnectionStringBuilder(connectionString){Pooling=false,KeepAlive=5};
+        var tag="tas-offline-activation-"+Guid.NewGuid().ToString("N");
+        var targetBuilder=new NpgsqlConnectionStringBuilder(connectionString){Pooling=false,KeepAlive=5,ApplicationName=tag};
+        // Reject ambiguous multi-host/control routing. Also verify the actual
+        // target PID and unique tag in the control database before any DDL.
+        if(targetBuilder.Host?.Contains(',')==true)return new("invalid_database");
         if(targetBuilder.Database is null or "" or "postgres" or "template0" or "template1")
             return new("invalid_database");
         var name=targetBuilder.Database;
@@ -57,6 +61,16 @@ public static class WorkspaceOfflineActivation
         // A second connection is mandatory: PostgreSQL cannot disallow
         // connections to the database of the issuing ALTER DATABASE session.
         var pid=target.ProcessID;
+        await using(var verify=new NpgsqlCommand("""
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                WHERE datname=@name AND pid=@pid AND application_name=@tag)
+            """,control))
+        {
+            verify.Parameters.AddWithValue("name",name);
+            verify.Parameters.AddWithValue("pid",pid);
+            verify.Parameters.AddWithValue("tag",tag);
+            if(await verify.ExecuteScalarAsync(ct) is not true)return new("control_mismatch");
+        }
         async Task<bool> Quiescent()
         {
             await using var q=new NpgsqlCommand("""
@@ -80,6 +94,12 @@ public static class WorkspaceOfflineActivation
         try
         {
             await Gate(false,ct);sealedGate=true;
+            await using(var gateCheck=new NpgsqlCommand("SELECT NOT datallowconn FROM pg_database WHERE datname=@name",control))
+            {
+                gateCheck.Parameters.AddWithValue("name",name);
+                if(await gateCheck.ExecuteScalarAsync(ct) is not true)
+                    throw new InvalidOperationException("Database admission was not sealed.");
+            }
             if(!await Quiescent())return new("busy");
             await using var db=new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>()
                 .UseNpgsql(target).Options);

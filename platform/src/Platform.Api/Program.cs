@@ -192,6 +192,44 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 StartupConfiguration.Validate(app.Configuration);
 
+// Offline administration is deliberately not a network route. Credentials
+// and the explicit manifest are read on stdin, never args, logs or output.
+if (args.Contains("--activate-workspace-access", StringComparer.Ordinal))
+{
+    try
+    {
+        if(args.Length!=1)throw new InvalidOperationException();
+        using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        var input=await Console.In.ReadToEndAsync(timeout.Token);
+        if(input.Length>2_000_000)throw new InvalidOperationException();
+        var manifest=JsonSerializer.Deserialize<WorkspaceActivationRequest>(input,new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidOperationException();
+        var result=await WorkspaceOfflineActivation.ActivateAsync(
+            StartupConfiguration.GetConnectionString(app.Configuration),manifest,timeout.Token);
+        Console.WriteLine(JsonSerializer.Serialize(result,new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Environment.ExitCode=result.Status=="activated"?0:1;
+    }
+    catch(Exception)
+    {
+        Console.Error.WriteLine("Activation failed. Inspect database admission and receipt using the private maintenance connection before resuming.");
+        Environment.ExitCode=1;
+    }
+    return;
+}
+
+// Real processes (including migration/bootstrap commands) keep a shared
+// admission lease. TestServer defaults to no lease; the isolated activation
+// test explicitly opts into the real process guard.
+await using var admission = !app.Environment.IsEnvironment("IntegrationTests") ||
+    app.Configuration.GetValue<bool>("WorkspaceActivation:TestAdmission")
+    ? await WorkspaceMaintenanceAdmission.AcquireAsync(StartupConfiguration.GetConnectionString(app.Configuration))
+    : null;
+if(admission is not null)
+    admission.StateChange+=(_,change)=>{
+        if(change.CurrentState is System.Data.ConnectionState.Broken or System.Data.ConnectionState.Closed)
+            app.Lifetime.StopApplication();
+    };
+
 if (args.Contains("--migrate", StringComparer.Ordinal))
 {
     await using var scope = app.Services.CreateAsyncScope();
