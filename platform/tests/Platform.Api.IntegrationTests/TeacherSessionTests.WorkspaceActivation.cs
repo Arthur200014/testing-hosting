@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.IdentityAccess;
@@ -17,6 +18,83 @@ namespace TestingHosting.Platform.IntegrationTests;
 
 public sealed partial class TeacherSessionTests
 {
+    [Fact]
+    public async Task WorkspaceOfflineActivationRefusesConnectedLegacySignalRWriter()
+    {
+        await ResetAsync(factory);
+        var owner=await SeedAsync(factory,"activation-hub","activation-hub@example.invalid","owner");
+        var pupil=await SeedStudentAsync(factory,owner.WorkspaceId,"Activation realtime pupil",true);
+        Guid classId=Guid.NewGuid();
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var member=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupil);
+            db.TeacherClasses.Add(new TeacherClass{Id=classId,WorkspaceId=owner.WorkspaceId,
+                StudentMembershipId=pupil,StudentId=member.StudentId,Title="Synthetic realtime class",RequestId=Guid.NewGuid()});
+            await db.SaveChangesAsync();
+        }
+        var config=new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING")!){Pooling=false};
+        Assert.Equal("platform_tests",config.Database);Assert.Equal("platform_tests",config.Username);
+        Assert.Contains(config.Host,new[]{"test-db","localhost","127.0.0.1","::1"});
+        var cs=config.ConnectionString;
+        await using var host=SignalRHost().WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
+            new Dictionary<string,string?>{["WorkspaceActivation:TestAdmission"]="true"})));
+        using var client=host.CreateClient();
+        var login=await LoginAsync(client,"activation-hub","activation-hub@example.invalid",Password);
+        Assert.Equal(HttpStatusCode.OK,login.StatusCode);
+        var session=(await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!;
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",session.AccessToken);
+        var reply=await client.PostAsync("/api/v1/teacher/board-prototype/classes/individual/"+classId+"/permit",null);
+        Assert.Equal(HttpStatusCode.OK,reply.StatusCode);
+        var permit=await reply.Content.ReadFromJsonAsync<JsonElement>();
+        using var socket=await RtConnect(host);
+        Assert.True((await RtCall(socket,"Join",permit.GetProperty("token").GetString()!)).TryGetProperty("result",out _));
+        var seed=await RtCall(socket,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),ciphertext=new byte[32],iv=new byte[12]});
+        Assert.Equal(1,seed.GetProperty("result").GetProperty("revision").GetInt32());
+        var request=new WorkspaceActivationRequest(owner.WorkspaceId,owner.MembershipId,Password,0,
+            "ACTIVATE-RESTRICTED-OFFLINE",[],[],[],[]);
+        await using var blocker=new NpgsqlConnection(cs);await blocker.OpenAsync();
+        await using var observer=new NpgsqlConnection(cs);await observer.OpenAsync();
+        await using var tx=await blocker.BeginTransactionAsync();
+        var workspace=permit.GetProperty("workspace").GetString()!;
+        var room=permit.GetProperty("board").GetString()!;
+        await using(var q=new NpgsqlCommand("""
+            SELECT revision FROM tas_board_rt01_test.heads WHERE workspace=@w AND board=@b FOR UPDATE
+            """,blocker,tx))
+        {
+            q.Parameters.AddWithValue("w",workspace);q.Parameters.AddWithValue("b",room);
+            Assert.Equal(1,(int)(await q.ExecuteScalarAsync())!);
+        }
+        var operation=Guid.NewGuid();
+        var pending=RtCall(socket,"Submit",new{protocolVersion=1,operationId=operation,ciphertext=new byte[32],iv=new byte[12]});
+        bool waiting=false;
+        for(int i=0;i<120&&!pending.IsCompleted;i++)
+        {
+            await using var q=new NpgsqlCommand("""
+                SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE @pid=ANY(pg_blocking_pids(pid)))
+                """,observer);
+            q.Parameters.AddWithValue("pid",blocker.ProcessID);
+            waiting=await q.ExecuteScalarAsync() is true;if(waiting)break;await Task.Delay(50);
+        }
+        Assert.True(waiting,"Expected a live SignalR write blocked on its journal head.");
+        Assert.Equal("busy",(await WorkspaceOfflineActivation.ActivateAsync(cs,request)).Status);
+        await tx.CommitAsync();
+        var ack=await pending;Assert.Equal(2,ack.GetProperty("result").GetProperty("revision").GetInt32());
+        await using(var q=new NpgsqlCommand("""
+            SELECT count(*)::int FROM tas_board_rt01_test.frames WHERE workspace=@w AND board=@b AND operation=@operation
+            """,observer))
+        {
+            q.Parameters.AddWithValue("w",workspace);q.Parameters.AddWithValue("b",room);q.Parameters.AddWithValue("operation",operation);
+            Assert.Equal(1,(int)(await q.ExecuteScalarAsync())!);
+        }
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(new WorkspaceAccessModeState(WorkspaceAccessMode.Legacy,0),
+                await WorkspaceAccessModeReader.ReadAsync(db,owner.WorkspaceId,default));
+        }
+    }
+
     // A distinct, randomly named disposable database is mandatory: this test
     // exercises the REAL PostgreSQL database connection admission gate.
     [Fact]
