@@ -11,7 +11,7 @@ namespace TestingHosting.Platform.Boards;
 
 // RT-02 compatibility writer. Only the dedicated test fixture schema is used.
 // This is NOT a production writer or a bridge to the current Node relay.
-internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEnvironment environment)
+internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEnvironment environment, TimeProvider clock)
 {
     public sealed record Submission(string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
     public sealed record Ack(bool Ok, int Seq, string MessageId, long? CommittedAtUnixMs = null, double? ServerAckMs = null);
@@ -62,6 +62,87 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         if ((string?)await cmd.ExecuteScalarAsync(ct) != "signalr") throw new HubException("WRITER_FENCED");
     }
 
+    // First SA-02 slice: restricted teacher class boards in the isolated
+    // pilot only. Acquire exact authorization dependency rows after the room
+    // lock and hold them in THIS journal transaction until commit. A revoke
+    // either precedes authorization (no mutation) or waits for the commit.
+    // Shared locks allow independent rooms/writers to proceed concurrently.
+    // Other resource types and legacy/nonpilot credentials are deliberately
+    // unchanged and require their own fencing/acceptance slices.
+    private async Task RequireRestrictedClassWrite(NpgsqlConnection c, NpgsqlTransaction tx,
+        BoardPrototypeEndpoints.Permit permit, CancellationToken ct)
+    {
+        if (!environment.IsEnvironment("IntegrationTests") ||
+            permit.authRole != "teacher" || permit.workspaceRole != "teacher" ||
+            !Guid.TryParse(config["TeacherAssignments:RestrictedTestWorkspaceId"], out var target) ||
+            target == Guid.Empty || !Guid.TryParse(permit.workspace, out var workspace) || workspace != target ||
+            permit.classId is not Guid classId) return;
+
+        if (permit.role != "editor" || classId == Guid.Empty ||
+            permit.classKind is not ("individual" or "group") ||
+            !Guid.TryParse(permit.member, out var member) ||
+            !Guid.TryParse(permit.user, out var actor) ||
+            !Guid.TryParse(permit.session, out var session))
+            throw new HubException("ACCESS_DENIED");
+
+        NpgsqlCommand Scoped(string sql)
+        {
+            var cmd = new NpgsqlCommand(sql, c, tx);
+            cmd.Parameters.AddWithValue("workspace", workspace);
+            cmd.Parameters.AddWithValue("member", member);
+            cmd.Parameters.AddWithValue("actor", actor);
+            cmd.Parameters.AddWithValue("class", classId);
+            cmd.Parameters.AddWithValue("session", session);
+            return cmd;
+        }
+        async Task Require(string sql)
+        {
+            await using var cmd = Scoped(sql);
+            if (await cmd.ExecuteScalarAsync(ct) is null) throw new HubException("ACCESS_DENIED");
+        }
+
+        // Match membership revoke order: membership before assignment/session.
+        await Require("""
+            SELECT 1 FROM platform."WorkspaceMemberships" m
+            JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId"
+            JOIN platform."Workspaces" w ON w."Id"=m."WorkspaceId"
+            WHERE m."WorkspaceId"=@workspace AND m."Id"=@member AND t."Id"=@actor
+              AND m."Role"='teacher' AND m."IsActive" AND t."IsActive" AND w."IsActive"
+            FOR SHARE OF m,t,w
+            """);
+        await Require(permit.classKind == "individual" ? """
+            SELECT 1 FROM platform."TeacherClasses"
+            WHERE "WorkspaceId"=@workspace AND "Id"=@class AND NOT "IsArchived" FOR SHARE
+            """ : """
+            SELECT 1 FROM platform."TeacherGroupClasses"
+            WHERE "WorkspaceId"=@workspace AND "Id"=@class AND NOT "IsArchived" FOR SHARE
+            """);
+        await Require(permit.classKind == "individual" ? """
+            SELECT 1 FROM platform."TeacherClassAssignments"
+            WHERE workspace_id=@workspace AND teacher_membership_id=@member
+              AND individual_class_id=@class AND revoked_at IS NULL FOR SHARE
+            """ : """
+            SELECT 1 FROM platform."TeacherClassAssignments"
+            WHERE workspace_id=@workspace AND teacher_membership_id=@member
+              AND group_class_id=@class AND revoked_at IS NULL FOR SHARE
+            """);
+        await using var sessionLock = Scoped("""
+            SELECT s."ExpiresAt" FROM platform."TeacherSessions" s
+            WHERE s."Id"=@session AND s."MembershipId"=@member AND s."RevokedAt" IS NULL
+            FOR SHARE OF s
+            """);
+        var expiry = await sessionLock.ExecuteScalarAsync(ct);
+        var now = clock.GetUtcNow();
+        var active = expiry switch
+        {
+            DateTime utc => utc > now.UtcDateTime,
+            DateTimeOffset offset => offset > now,
+            _ => false
+        };
+        if (!active || permit.exp <= now.ToUnixTimeSeconds())
+            throw new HubException("ACCESS_DENIED");
+    }
+
     internal async Task<Ack> Append(BoardPrototypeEndpoints.Permit permit, Submission? request, CancellationToken ct)
     {
         if (request is null || !ValidId(request.MessageId) ||
@@ -89,6 +170,8 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
             head = row.GetInt32(0);
             bytes = row.GetInt64(1);
         }
+
+        await RequireRestrictedClassWrite(c, tx, permit, ct);
 
         int? prior = null;
         await using (var find = Command(c, tx, permit, """
@@ -185,6 +268,8 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         await using (var locked = Command(c, tx, permit, """
             SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
             """)) head = (int?)await locked.ExecuteScalarAsync(ct) ?? throw new HubException("MISSING_HEAD");
+
+        await RequireRestrictedClassWrite(c, tx, permit, ct);
 
         bool repeated = false;
         await using (var prior = Command(c, tx, permit, """
@@ -297,6 +382,8 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         await using (var locked = Command(c, tx, permit, """
             SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
             """)) await locked.ExecuteScalarAsync(ct);
+
+        await RequireRestrictedClassWrite(c, tx, permit, ct);
 
         FileMetadata? previous = null;
         await using (var find = Command(c, tx, permit, """
