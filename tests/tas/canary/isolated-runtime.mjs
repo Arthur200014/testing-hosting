@@ -33,7 +33,7 @@ const evidence=process.env.SA03_CANARY_EVIDENCE||join(temp,'evidence.json');
 function save(){mkdirSync(dirname(evidence),{recursive:true});writeFileSync(evidence,JSON.stringify(report,null,2)+'\n');}
 export function event(step,details={}){const row={step,...details};report.events.push(row);console.log(JSON.stringify(row));save();}
 export function finish(){report.result='PASS';save();}
-export function run(command,args,options={}){return execFileSync(command,args,{cwd:root,encoding:'utf8',timeout:600000,maxBuffer:8*1024*1024,...options}).trim();}
+export function run(command,args,options={}){return (execFileSync(command,args,{cwd:root,encoding:'utf8',timeout:600000,maxBuffer:8*1024*1024,...options})??'').trim();}
 function d(...args){return run('docker',args);}
 function cleanup(command,args){try{run(command,args,{stdio:['ignore','pipe','pipe']});}catch{}}
 export function sql(statement){return run('docker',['exec','-i',db,'psql','-XAtq','-v','ON_ERROR_STOP=1','-U','platform_tests','-d','platform_tests'],{input:statement});}
