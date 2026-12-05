@@ -1,0 +1,24 @@
+name: SA-02 import transaction scope
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.HistoryImport/**'
+      - 'platform/tests/Platform.StudentImport.IntegrationTests/**'
+      - '.github/workflows/sa02-import-write-scope.yml'
+permissions:
+  contents: read
+jobs:
+  import-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: History import authorization and transactional integrity on PostgreSQL
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/import/Platform.StudentImport.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~HistoryImportTests'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v

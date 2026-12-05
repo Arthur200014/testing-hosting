@@ -75,6 +75,31 @@ public sealed class HistoryImportTests
         await using (var db = Connect())
             Assert.Empty(await db.Lessons.ToListAsync());
 
+        await ImportScopeRace.RejectDeactivatedWorkspaceAsync(Connect, "synthetic-school",
+            () => importer.ImportAsync(source.WorkbookPath, source.MapPath, "synthetic-school", true), report => report.CanApply,
+            async db => { Assert.Empty(await db.Lessons.ToListAsync()); Assert.Empty(await db.LessonParticipants.ToListAsync()); Assert.Empty(await db.SubscriptionSnapshots.ToListAsync()); });
+
+        // A crafted spreadsheet may not claim the API-owned lesson namespace.
+        using (var book = new XLWorkbook(source.WorkbookPath))
+        {
+            book.Worksheet("Занятия").Cell(2, 1).Value = "api:" + Guid.NewGuid().ToString("N");
+            book.Save();
+        }
+        var reserved = await importer.ImportAsync(source.WorkbookPath, source.MapPath, "synthetic-school", true);
+        Assert.False(reserved.CanApply);
+        Assert.Contains(reserved.Conflicts, x => x.Reason == "native_lesson_conflict");
+        await using (var db = Connect())
+        {
+            Assert.Empty(await db.Lessons.ToListAsync());
+            Assert.Empty(await db.LessonParticipants.ToListAsync());
+            Assert.Empty(await db.SubscriptionSnapshots.ToListAsync());
+        }
+        using (var book = new XLWorkbook(source.WorkbookPath))
+        {
+            book.Worksheet("Занятия").Cell(2, 1).Value = "lesson-paired-1";
+            book.Save();
+        }
+
         var first = await importer.ImportAsync(source.WorkbookPath, source.MapPath, "synthetic-school", true);
         Assert.True(first.CanApply);
         Assert.Equal(1, first.LessonsCreated);
@@ -109,6 +134,7 @@ public sealed class HistoryImportTests
     {
         var connectionString = Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING")
             ?? throw new InvalidOperationException("TEST_DATABASE_CONNECTION_STRING is required.");
+        ImportScopeRace.RequireDisposable(connectionString);
         var options = new DbContextOptionsBuilder<PlatformDbContext>()
             .UseNpgsql(connectionString,
                 pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "public")).Options;
