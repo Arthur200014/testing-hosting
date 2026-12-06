@@ -1,0 +1,16 @@
+import {createRoot} from 'react-dom/client';
+import {flushSync} from 'react-dom';
+import {type ReactNode} from 'react';
+type Form=Readonly<{kind:'profile';displayName:string;email:string}|{kind:'reminders';lessonReminders:boolean;overdueInvoiceReminders:boolean}|{kind:'payment';recipient:string;bank:string;url:string}|{kind:'invite'}>;
+type Rows=Readonly<{kind:'members'|'invitations';empty:string;rows:readonly Readonly<{id:string;email:string;caption:string;action:string}>[]}>;
+function mount(el:HTMLElement,marker:string,node:ReactNode){const root=createRoot(el);try{flushSync(()=>root.render(node));el.setAttribute(marker,'1');}catch(e){root.unmount();throw e;}return()=>{root.unmount();el.removeAttribute(marker);};}
+function Cancel({id}:{id:string}){return <button className="secondary" type="button" data-cancel-account-form={id}>Отменить</button>;}
+function Fields({m}:{m:Form}){
+ if(m.kind==='profile')return <><label>Имя в кабинете<input name="displayName" defaultValue={m.displayName} maxLength={120} autoComplete="name" required/></label><p><strong>Email для входа</strong><br/><span>{m.email}</span></p><div className="row"><button className="primary" type="submit">Сохранить</button><Cancel id="teacherProfileForm"/></div></>;
+ if(m.kind==='reminders')return <><div className="check-list"><label><input type="checkbox" name="lessonReminders" defaultChecked={m.lessonReminders}/> Занятие начнётся в ближайший час</label><label><input type="checkbox" name="overdueInvoiceReminders" defaultChecked={m.overdueInvoiceReminders}/> Есть просроченные счета</label></div><div className="row"><button type="submit" className="primary">Сохранить напоминания</button><Cancel id="teacherRemindersForm"/></div></>;
+ if(m.kind==='payment')return <><label>Получатель<input name="recipient" maxLength={120} defaultValue={m.recipient} required/></label><label>Банк получателя<input name="bank" maxLength={120} defaultValue={m.bank} required/></label><label>Ссылка на оплату<input name="url" type="url" maxLength={500} defaultValue={m.url} required/></label><div className="row"><button className="primary" type="submit">Сохранить реквизиты</button><Cancel id="teacherPaymentDetailsForm"/></div>{m.url?<div className="row"><button className="secondary" type="button" data-copy-payment-details="">Скопировать сохранённые реквизиты</button><button className="secondary" type="button" data-clear-payment-details="">Очистить реквизиты</button></div>:null}</>;
+ return <><label>Почта преподавателя<input name="email" type="email" maxLength={320} required/></label><button type="submit" className="primary">Создать код</button></>;
+}
+function AccessRows({m}:{m:Rows}){return m.rows.length?<div className="list">{m.rows.map(x=><div className="item" key={x.id}><div><strong>{x.email}</strong><small>{x.caption}</small></div>{x.action?<button type="button" className="secondary" {...{[m.kind==='members'?'data-revoke-workspace-member':'data-revoke-teacher-invitation']:x.id}}>{x.action}</button>:null}</div>)}</div>:<div className="empty">{m.empty}</div>;}
+export const mountAccountForm=(el:HTMLElement,m:Form)=>mount(el,'data-sa06-account-form',<Fields m={m}/>);
+export const mountAccountRows=(el:HTMLElement,m:Rows)=>mount(el,'data-sa06-account-rows',<AccessRows m={m}/>);

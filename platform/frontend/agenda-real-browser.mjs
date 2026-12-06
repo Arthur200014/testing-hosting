@@ -32,6 +32,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     const page=await context.newPage(),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     const pupils=pupilChecks?.(page),results=resultsChecks?.(page),finance=financeChecks?.(page);
+    const account=process.env.TAS_SA06_ACCOUNT==='1'?(await import('./account-real-browser.mjs')).accountChecks({page,accounts,call,output}):null;
     const sections=process.env.TAS_SA06_CALENDAR_CLASSES==='1'?(await import('./calendar-classes-real-browser.mjs')).sectionChecks({page,accounts,call,output,today,lessons}):null;
     const bundleUrl=api+'/board-pilot/cabinet/sa06-agenda-bundle.mjs';
     const asset=await context.request.get(bundleUrl);
@@ -99,6 +100,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     if(library)await library.verifyNorth();
     if(results)await results.verifyNorth();
     if(finance)await finance.verifyNorth();
+    if(account)await account.verifyNorth();
     await page.locator('#logout').click();
     await page.locator('#loginScreen:not([hidden])').waitFor();
     assert.equal(await agenda.count(),0);
@@ -108,6 +110,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     if(library)await library.verifyLogout();
     if(results)await results.verifyLogout();
     if(finance)await finance.verifyLogout();
+    if(account)await account.verifyLogout();
     await page.reload();await page.locator('#loginScreen:not([hidden])').waitFor();
     await login('south');await check('south');
     if(pupils)await pupils.verifySouth();
@@ -116,6 +119,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     if(library)await library.verifySouth();
     if(results)await results.verifySouth();
     if(finance)await finance.verifySouth();
+    if(account)await account.verifySouth();
     assert.deepEqual(errors,[]);
     console.log('PASS SA06 real hosted agenda, session restore, keyboard navigation, persisted correction, mobile, logout and tenant switch');
   } finally {await browser.close();}

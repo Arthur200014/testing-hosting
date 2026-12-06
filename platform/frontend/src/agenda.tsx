@@ -67,3 +67,5 @@ export {mountBillingForm,mountReportHeader,mountReportIntro,mountReportMetrics,m
 export {mountBillingList,mountInvoicePayments} from './billing-lists';
 
 export {mountClassStats,mountArchiveCards} from './class-stats';
+
+export {mountAccountForm,mountAccountRows} from './account';
