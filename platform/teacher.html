@@ -447,7 +447,7 @@
     import { buildTeacherReport, collectTeacherHomework } from './teacher-report.mjs';
     import { renderTeacherHome } from './teacher-home.mjs';
     import { renderRoster, rosterRows } from './teacher-students.mjs';
-    import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey, pruneCalendarReads } from './teacher-data.mjs';
+    import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey, pruneCalendarReads, pruneLibraryCatalog } from './teacher-data.mjs';
     import { performTeacherMutation } from './teacher-mutation.mjs';
     import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays, calendarReadKeys, calendarReadRows, homeLessonReadKey } from './teacher-calendar.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
@@ -457,7 +457,7 @@
     import { renderClassMaterials } from './class-materials-ui.mjs';
     import { newFileUploadState, uploadProtectedFile, saveProtectedFile } from './material-file.mjs';
     import {recordingWriteAction, recordingSourceLink, renderLessonRecordings, resolveRecordingContext, beginLessonRecordings, leaveLessonRecordings} from './lesson-recordings.mjs';
-    import { newLibraryState, libraryEntries, libraryTargets, libraryAttachment, materialManagementAction, libraryFolderAction, renderLibrary, renderLibraryResults } from './teacher-library.mjs';
+    import { newLibraryState, libraryEntries, libraryTargets, libraryAttachment, materialManagementAction, libraryFolderAction, renderLibrary, renderLibraryResults, libraryCatalogKey, libraryCatalogData, resetLibraryCatalog, advanceLibraryCatalog } from './teacher-library.mjs';
     import { renderClassProgram, topicsForClass } from './class-program-ui.mjs';
     import { renderLessonTopics, lessonBelongsToClass, lessonTopicChange } from './lesson-topics-ui.mjs';
     import { renderLessonMaterials } from './lesson-materials-ui.mjs';
@@ -478,7 +478,7 @@
       const lessonInteractives=createInteractiveLibrary({origin:API,role:'teacher',getToken:()=>state.token,fresh:()=>browserSession.fresh(),getClasses:()=>lessonInteractiveTarget?[lessonInteractiveTarget]:[],lessonContext:true});
       const boardFilters = { search:'', classId:'' };
       const collectionPages={};
-      const resetCollections=(...keys)=>keys.forEach(key=>delete collectionPages[key]);
+      const resetCollections=(...keys)=>keys.forEach(key=>{delete collectionPages[key];if(key==='library'&&state.library)resetLibraryCatalog(state.library);});
       const workspaceFilters={classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30};
       if (lessonBoard.enabled) {
         const entry = document.querySelector('[data-coming="Доски"]');
@@ -506,7 +506,7 @@
       const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:');
       const activeCalendarKeys = () => calendarReadKeys(state.calendarDate,state.calendarMiniDate||state.calendarDate);
       const calendarRows = () => calendarReadRows(state,activeCalendarKeys());
-      const sectionNeeds = view => view==='home' ? [...needs.home.filter(k=>k!=='lessons'),homeLessonReadKey()] : view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
+      const sectionNeeds = view => view==='library' && libraryCatalogKey(state.library) ? [...needs.library.filter(k=>k!=='materials'),libraryCatalogKey(state.library)] : view==='home' ? [...needs.home.filter(k=>k!=='lessons'),homeLessonReadKey()] : view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
       const requiredKeys = view => {
         if (!state.restrictedPilot) return sectionNeeds(view);
         if(view==='results') return ['students'];
@@ -675,6 +675,7 @@
           classTasks ? ['programs','nativeTasks',contextHomeworkKey(teacherClasses().find(x=>x.id===state.selectedClass))] :
           view === 'overview' && state.classTab === 'statistics' ? ['assignments','nativeAssignments'] : [];
         pruneCalendarReads(state,view==='lessons'?activeCalendarKeys():view==='home'?[homeLessonReadKey()]:[]);
+        pruneLibraryCatalog(state,view==='library'?libraryCatalogKey(state.library):null);
         const loading = [...new Set([...requiredKeys(view), ...extra])].filter(key=>!state.restrictedPilot||state.financeRead||!financeKeys(key)).map(key => key==='practiceResults'?loadKey(key,force).catch(()=>{}):loadKey(key,force));
         if (!state.restrictedPilot && ['profile','lessons','invoices'].includes(view)) {
           // The calendar and ledger must stay usable during an API rollout.
@@ -2498,9 +2499,9 @@
       function library() {
         state.fileUpload ||= newFileUploadState();
         if(state.library.folderId && state.library.folderId!=='unfiled' && !(state.data.libraryFolders || []).some(f=>f.id===state.library.folderId)) {
-          state.library.folderId='';rememberLibraryFolder();
+          state.library.folderId='';resetLibraryCatalog(state.library);rememberLibraryFolder();void refresh();
         }
-        return renderLibrary(state.data,state.library,safe,state.fileUpload,collectionPages,interactiveLibrary.enabled);
+        return renderLibrary(libraryCatalogData(state.data,state.library),state.library,safe,state.fileUpload,collectionPages,interactiveLibrary.enabled);
       }
       function render() {
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
@@ -2701,9 +2702,17 @@
         for(const form of forms) {form.reset();delete form.dataset.dirty;}
         return true;
       }
-      function updateLibraryResults() {
+      async function updateLibraryResults() {
+        const key=libraryCatalogKey(state.library)||'materials';
+        if(!Object.hasOwn(state.data,key)) {
+          const search=$('librarySearch'), focused=document.activeElement===search, position=search?.selectionStart;
+          await refresh();
+          if(focused&&state.view==='library'){$('librarySearch')?.focus();if(position!=null)$('librarySearch')?.setSelectionRange(position,position);}
+          return;
+        }
+        pruneLibraryCatalog(state,libraryCatalogKey(state.library));
         const results=document.getElementById('libraryResults');
-        if(results) results.innerHTML=renderLibraryResults(state.data,state.library,safe,collectionPages);
+        if(results) results.innerHTML=renderLibraryResults(libraryCatalogData(state.data,state.library),state.library,safe,collectionPages);
         document.querySelectorAll('[data-library-type]').forEach(button=>{
           const active=button.dataset.libraryType===state.library.kind;
           button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
@@ -3311,7 +3320,7 @@
         if(section) {
           if(!canLeaveLibraryDraft()) return;
           if(state.fileUpload?.busy) {showNotice('Дождитесь завершения загрузки.',true);return;}
-          state.library=leaveLessonRecordings(state.library);state.library.section=section.dataset.librarySection;state.library.recordingEditor='';render();return;
+          state.library=leaveLessonRecordings(state.library);state.library.section=section.dataset.librarySection;state.library.recordingEditor='';await refresh();return;
         }
         const recordingClass=event.target.closest('[data-recording-class]');
         if(recordingClass) {if(state.library.recordingContext || !canLeaveLibraryDraft()) return;state.library.recordingClass=recordingClass.dataset.recordingClass;state.library.recordingEditor='';render();return;}
@@ -3322,7 +3331,7 @@
         if(folderNav) {
           if(!canLeaveLibraryDraft()) return;
           resetCollections('library');state.library.folderId=folderNav.dataset.libraryFolder;state.library.folderEditor='';state.library.selected='';state.library.manageOpen=false;
-          rememberLibraryFolder();render();return;
+          rememberLibraryFolder();await refresh();return;
         }
         if(event.target.closest('[data-library-folder-create], [data-library-folder-rename]')) {
           if(!canLeaveLibraryDraft()) return;
@@ -3354,7 +3363,7 @@
         if(libraryPreview || event.target.closest('[data-library-close]')) {
           if(!canLeaveLibraryDraft()) return;
           const previous=state.library.selected;
-          state.library.selected=libraryPreview?.dataset.libraryPreview || '';state.library.manageOpen=false;render();
+          state.library.selected=libraryPreview?.dataset.libraryPreview || '';state.library.manageOpen=false;await refresh();
           if(libraryPreview) document.querySelector('[data-library-close]')?.focus();
           else focusCabinetReturn('[data-library-preview="'+CSS.escape(previous)+'"]');
           return;
@@ -3656,6 +3665,15 @@
         }
         const editClass = event.target.closest('[data-edit-class]');
         if (editClass) { state.classEdit = editClass.dataset.editClass; render(); return; }
+        const catalogControl=event.target.closest('[data-library-cursor]');
+        if(catalogControl&&!catalogControl.disabled){
+          const key=libraryCatalogKey(state.library),result=state.data[key],direction=Number(catalogControl.dataset.libraryCursor);
+          if(result&&!Array.isArray(result)&&advanceLibraryCatalog(state.library,result,direction)){
+            await refresh();
+            (document.querySelector('[data-library-cursor="'+direction+'"]:not(:disabled)')||document.querySelector('[data-library-cursor]:not(:disabled)'))?.focus({preventScroll:true});
+          }
+          return;
+        }
         const pageControl=event.target.closest('[data-tas-page]');
         if(pageControl&&!pageControl.disabled){
           const key=pageControl.dataset.tasPage,direction=pageControl.dataset.direction;

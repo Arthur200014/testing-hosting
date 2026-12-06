@@ -52,6 +52,14 @@ public sealed class TeacherMaterialService(PlatformDbContext db, TimeProvider cl
     internal Task<List<TeacherMaterialView>> LibraryPageAsync(Guid workspaceId, MaterialReadPage page, CancellationToken ct) =>
         page.Apply(LibraryQuery(workspaceId)).Select(MaterialProjection).ToListAsync(ct);
 
+    internal async Task<MaterialCatalogResult> CatalogAsync(Guid workspaceId,MaterialReadPage page,MaterialCatalogFilter filter,CancellationToken ct)
+    {
+        var query=LibraryQuery(workspaceId);
+        var rows=await page.Apply(filter.ApplyOwner(query)).Select(MaterialProjection).ToListAsync(ct);
+        var totals=await MaterialCatalogFilter.TotalsAsync(query,ct);
+        return MaterialCatalogFilter.Result(page,rows,totals);
+    }
+
     private IQueryable<TeacherMaterial> LibraryQuery(Guid workspaceId) =>
         db.TeacherMaterials.AsNoTracking().Where(x => x.WorkspaceId == workspaceId && x.DeletedAt == null);
 

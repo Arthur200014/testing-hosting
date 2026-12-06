@@ -39,11 +39,20 @@ internal static class MaterialEndpoints
             ClaimsPrincipal principal, TeacherMaterialService materials, PlatformDbContext db, HttpRequest request, HttpResponse response, CancellationToken ct) =>
         {
             var restricted=await db.IsRestrictedTeacherAsync(principal,ct);
-            if(!request.Query.ContainsKey("pageSize")&&!request.Query.ContainsKey("cursor"))
+            if(!request.Query.ContainsKey("pageSize")&&!request.Query.ContainsKey("cursor")&&!request.Query.ContainsKey("catalog"))
                 return Results.Ok(restricted ? await TeacherScopedMaterialReads.Library(principal,db,ct)
                     : await materials.LibraryAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),ct));
             if(!MaterialReadPage.TryParse(request.Query["pageSize"],request.Query["cursor"],out var page))
                 return Results.ValidationProblem(new Dictionary<string,string[]> { ["page"]=["Use pageSize 1–100 and an optional cursor from a previous page."] });
+            if(request.Query.ContainsKey("catalog"))
+            {
+                if(request.Query["catalog"].Count!=1||request.Query["catalog"][0]!="true"||
+                    !MaterialCatalogFilter.TryParse(request.Query["folder"],request.Query["kind"],out var filter))
+                    return Results.ValidationProblem(new Dictionary<string,string[]> { ["catalog"]=["Invalid material catalog filter."] });
+                response.Headers.CacheControl="no-store";
+                return Results.Ok(restricted ? await TeacherScopedMaterialReads.Catalog(principal,db,page,filter,ct)
+                    : await materials.CatalogAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),page,filter,ct));
+            }
             var rows=restricted ? await TeacherScopedMaterialReads.Library(principal,db,ct,page)
                 : await materials.LibraryPageAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),page,ct);
             response.Headers.CacheControl="no-store";

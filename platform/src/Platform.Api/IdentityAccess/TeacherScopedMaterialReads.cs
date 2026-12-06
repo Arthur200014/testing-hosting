@@ -10,7 +10,7 @@ namespace TestingHosting.Platform.IdentityAccess;
 // Material sharing allows reading the asset, never reveals unrelated links.
 internal static class TeacherScopedMaterialReads
 {
-    internal static Task<List<TeacherMaterialView>> Library(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct,MaterialReadPage? page=null)
+    internal static Task<List<TeacherMaterialView>> Library(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct,MaterialReadPage? page=null,MaterialCatalogFilter? filter=null)
     {
         var folders=TeacherLibraryOwnership.Folders(p,db);
         var owned=TeacherLibraryOwnership.Materials(p,db);
@@ -19,6 +19,14 @@ internal static class TeacherScopedMaterialReads
             FROM platform."TeacherMaterialShares" WHERE revoked_at IS NULL
             """);
         var query=new TeacherEducationalScope(p,db).Materials();
+        if(filter is not null)
+        {
+            if(filter.Folder=="unfiled")
+                query=query.Where(m=>m.FolderId==null||!folders.Any(f=>f.WorkspaceId==m.WorkspaceId&&f.ResourceId==m.FolderId));
+            else if(Guid.TryParse(filter.Folder,out var id))
+                query=query.Where(m=>m.FolderId==id&&folders.Any(f=>f.WorkspaceId==m.WorkspaceId&&f.ResourceId==id));
+            query=filter.ApplyKind(query);
+        }
         var ordered=page is null?query.OrderByDescending(m=>m.CreatedAt).ThenBy(m=>m.Id):page.Apply(query);
         return ordered.Select(m=>new TeacherMaterialView(m.Id,m.Title,m.Url,m.CreatedAt,m.FileAssetId,
                 m.FileAsset==null?null:m.FileAsset.FileName,m.FileAsset==null?null:(long?)m.FileAsset.SizeBytes,
@@ -26,6 +34,16 @@ internal static class TeacherScopedMaterialReads
                 folders.Any(f=>f.WorkspaceId==m.WorkspaceId&&f.ResourceId==m.FolderId)?m.FolderId:null,
                 owned.Any(o=>o.WorkspaceId==m.WorkspaceId&&o.ResourceId==m.Id),
                 owned.Any(o=>o.WorkspaceId==m.WorkspaceId&&o.ResourceId==m.Id)||shared.Any(o=>o.WorkspaceId==m.WorkspaceId&&o.ResourceId==m.Id))).ToListAsync(ct);
+    }
+    internal static async Task<MaterialCatalogResult> Catalog(ClaimsPrincipal p,PlatformDbContext db,MaterialReadPage page,MaterialCatalogFilter filter,CancellationToken ct)
+    {
+        var rows=await Library(p,db,ct,page,filter);
+        var totals=await MaterialCatalogFilter.TotalsAsync(new TeacherEducationalScope(p,db).Materials(),ct);
+        var visible=(await Folders(p,db,ct)).Select(f=>f.Id).ToHashSet();
+        // Raw folder IDs never leave the server for a restricted teacher without folder ownership.
+        totals=totals.GroupBy(t=>new{FolderId=t.FolderId is Guid id&&visible.Contains(id)?t.FolderId:null,t.IsFile})
+            .Select(g=>new MaterialFolderTotal(g.Key.FolderId,g.Key.IsFile,g.Sum(t=>t.Count),g.Sum(t=>t.UsedBytes))).ToList();
+        return MaterialCatalogFilter.Result(page,rows,totals);
     }
     internal static Task<List<TeacherLibraryFolder>> Folders(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {

@@ -94,3 +94,16 @@ test('folders filter only materials, escape labels and map create, rename and mo
  assert.match(html,/&lt;img src=x&gt;/);assert.doesNotMatch(html,/<img/);
  assert.match(html,/id="libraryFolderForm"[^>]*data-revision="2"/);assert.match(html,/id="libraryMoveForm"[^>]*data-revision="4"/);
 });
+
+
+test('catalog cursor selection keeps mixed, search and management on complete legacy data',async()=>{
+ const {libraryCatalogKey,libraryCatalogData,advanceLibraryCatalog,resetLibraryCatalog,libraryUsedBytes,renderLibraryResults,renderLibraryFolders}=await import('./teacher-library.mjs');
+ const d=data(),s=newLibraryState();assert.equal(libraryCatalogKey(s),null);
+ s.kind='material';const key=libraryCatalogKey(s);assert.equal(key,'libraryCatalog::material:');
+ const row={...d.materials[0],fileId:null};const page={items:[row],nextCursor:'123.abcdef',totals:[{folderId:null,isFile:false,count:20,usedBytes:0},{folderId:null,isFile:true,count:1,usedBytes:1234}]};
+ const projected=libraryCatalogData({...d,[key]:page},s);assert.deepEqual(projected.materials,[row]);assert.equal(libraryUsedBytes(projected),1234);
+ const safe=x=>String(x??'');assert.match(renderLibraryResults(projected,s,safe),/Найдено: 20/);assert.match(renderLibraryFolders(projected,s,safe),/Без папки · 21/);
+ assert.ok(advanceLibraryCatalog(s,page,1));assert.match(libraryCatalogKey(s),/123\.abcdef$/);assert.ok(advanceLibraryCatalog(s,page,-1));assert.equal(libraryCatalogKey(s),key);
+ s.query='квадратное';assert.equal(libraryCatalogKey(s),null);s.query='';s.selected='material:same';assert.equal(libraryCatalogKey(s),null);s.selected='';resetLibraryCatalog(s);
+ assert.deepEqual(libraryCatalogData({...d,[key]:d.materials},s).materials,d.materials);
+});

@@ -1,0 +1,49 @@
+name: SA-05 library cursor catalog UI
+on:
+  pull_request:
+    paths:
+      - 'platform/teacher-library*.mjs'
+      - 'platform/teacher-data.mjs'
+      - 'platform/teacher.html'
+      - 'platform/native-homework-browser.mjs'
+      - 'platform/src/Platform.Api/Classes/MaterialCatalogFilter.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherMaterialService.cs'
+      - 'platform/src/Platform.Api/Classes/MaterialEndpoints.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherScopedMaterialReads.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.MaterialPerformance.cs'
+      - '.github/workflows/sa05-library-catalog.yml'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~MaterialCursorPagesPreserveFullTenantDataAndMeasurePayload|FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant'
+          '--logger:console;verbosity=detailed'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test platform/teacher-library.test.mjs platform/teacher-data.test.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Material catalog browser
+        env:
+          TAS_LIBRARY_CATALOG_ONLY: '1'
+        run: |
+          python3 -m http.server 8766 --bind 127.0.0.1 >/tmp/library-site.log 2>&1 &
+          for i in {1..20}; do curl -fs http://127.0.0.1:8766/platform/teacher.html >/dev/null && break; sleep 1; done
+          node platform/native-homework-browser.mjs
