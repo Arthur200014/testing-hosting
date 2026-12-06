@@ -71,7 +71,7 @@ builder.Services.AddScoped<StudentSessionService>();
 builder.Services.AddScoped<TeacherSessionService>();
 builder.Services.AddScoped<TeacherOwnerRegistration>();
 builder.Services.AddScoped<TeacherSignup>();
-builder.Services.AddScoped<TeacherStudentDirectory>();
+StudentEndpoints.Register(builder.Services);
 builder.Services.AddScoped<TeacherHistoryReader>();
 builder.Services.AddScoped<TeacherLessonService>();
 builder.Services.AddScoped<TeacherLessonCorrectionService>();
@@ -82,9 +82,6 @@ builder.Services.AddScoped<TeacherHomeworkCatalogService>();
 builder.Services.AddScoped<TeacherHomeworkAssignmentService>();
 builder.Services.AddSingleton(serviceProvider => new TeacherInviteCodeIssuer(
     StartupConfiguration.GetPepper(serviceProvider.GetRequiredService<IConfiguration>())));
-builder.Services.AddScoped<TeacherStudentCreator>();
-builder.Services.AddScoped<TeacherStudentArchiver>();
-builder.Services.AddScoped<TeacherStudentEditor>();
 builder.Services.AddScoped<TeacherResultsReader>();
 builder.Services.AddScoped<PupilHistoryReader>();
 builder.Services.AddScoped<PupilFeedbackService>();
@@ -384,13 +381,7 @@ TestingHosting.Platform.Billing.ClassPriceEndpoints.Map(app);
 
 ProgramDirectoryEndpoints.Map(app);
 
-app.MapGet("/api/v1/teacher/students", async (
-    ClaimsPrincipal principal, TeacherStudentDirectory directory, PlatformDbContext db, CancellationToken cancellationToken) =>
-{
-    var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
-    return Results.Ok(await db.IsRestrictedTeacherAsync(principal,cancellationToken) ? await TeacherOperationalReads.Pupils(principal,db,cancellationToken) : await directory.ListAsync(workspaceId, cancellationToken));
-}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
-
+StudentEndpoints.MapDirectory(app);
 
 GroupEndpoints.Map(app);
 
@@ -776,62 +767,7 @@ app.MapPost("/api/v1/teacher/class-materials", async (
 
 IndividualClassEndpoints.Map(app);
 
-app.MapPost("/api/v1/teacher/students", async (
-    TeacherCreateStudentRequest request, ClaimsPrincipal principal,
-    TeacherStudentCreator students, CancellationToken cancellationToken) =>
-{
-    var result = await students.CreateAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), request, cancellationToken);
-    return result.Status switch
-    {
-        TeacherCreateStudentStatus.Created => Results.Created(
-            $"/api/v1/teacher/students/{result.Response!.MembershipId}", result.Response),
-        TeacherCreateStudentStatus.Duplicate => Results.Ok(result.Response),
-        TeacherCreateStudentStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "The request ID is already associated with a different student."),
-        TeacherCreateStudentStatus.ProgramNotFound => Results.NotFound(),
-        TeacherCreateStudentStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        _ => throw new InvalidOperationException("Unknown teacher student create result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapGet("/api/v1/teacher/students/{membershipId:guid}", async (
-    Guid membershipId, ClaimsPrincipal principal, TeacherStudentDirectory directory, PlatformDbContext db,
-    CancellationToken cancellationToken) =>
-{
-    var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
-    var student = await db.IsRestrictedTeacherAsync(principal,cancellationToken) ? await TeacherOperationalReads.Pupil(principal,db,membershipId,cancellationToken) : await directory.GetAsync(workspaceId, membershipId, cancellationToken);
-    return student is null ? Results.NotFound() : Results.Ok(student);
-}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
-
-app.MapPost("/api/v1/teacher/students/{membershipId:guid}/edit", async (
-    Guid membershipId, TeacherEditStudentRequest request, ClaimsPrincipal principal,
-    TeacherStudentEditor students, CancellationToken cancellationToken) =>
-{
-    var result = await students.EditAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, request, cancellationToken);
-    return result.Status switch
-    {
-        TeacherEditStudentStatus.Updated or TeacherEditStudentStatus.Unchanged =>
-            Results.Ok(result.Response),
-        TeacherEditStudentStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "Student details changed since they were loaded, or the name is shared. Reload before editing."),
-        TeacherEditStudentStatus.NotFound => Results.NotFound(),
-        TeacherEditStudentStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        _ => throw new InvalidOperationException("Unknown teacher edit result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/teacher/students/{membershipId:guid}/archive", async (
-    Guid membershipId, ClaimsPrincipal principal, TeacherStudentArchiver students,
-    CancellationToken cancellationToken) =>
-{
-    var result = await students.ArchiveAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, cancellationToken);
-    return result.Status == TeacherArchiveStudentStatus.NotFound
-        ? Results.NotFound()
-        : Results.Ok(result.Response);
-}).RequireAuthorization("teacher");
+StudentEndpoints.MapLifecycle(app);
 
 app.MapGet("/api/v1/teacher/lessons", async (
     ClaimsPrincipal principal, TeacherHistoryReader history, PlatformDbContext db, CancellationToken cancellationToken) =>
