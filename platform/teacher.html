@@ -463,7 +463,7 @@
     import { renderLessonMaterials } from './lesson-materials-ui.mjs';
     import { boardApiPath, createLessonBoard } from './lesson-board-ui.mjs';
     import { createInteractiveLibrary, classChoices, lessonInteractiveClass } from './interactive-library.mjs';
-    import { newFinanceState, renderFinance, shiftFinanceDate, billingFormModel, renderBillingFields } from './teacher-finance.mjs';
+    import { newFinanceState, renderFinance, shiftFinanceDate, billingFormModel, renderBillingFields, invoiceListModel, subscriptionListModel, renderBillingList, invoicePaymentsModel, renderInvoicePayments } from './teacher-finance.mjs';
     import { renderResultJournal } from './teacher-result-journal.mjs';
     import { classBoardEntries, renderBoardCards } from './board-catalog-ui.mjs';
     (async () => {
@@ -481,7 +481,7 @@
       const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED||SA06_LIBRARY_ENABLED||SA06_RESULTS_ENABLED||SA06_FINANCE_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
-      let sa06FinanceModel=null,sa06ResultsModel=null,sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
+      let sa06BillingRowsDispose=null,sa06FinanceModel=null,sa06ResultsModel=null,sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
       function disposeSa06HomeworkDrawer(){
         const recipients=sa06RecipientsDispose,compose=sa06ComposeDispose;
         sa06RecipientsDispose=null;sa06ComposeDispose=null;
@@ -516,7 +516,7 @@
         try{sa06LibraryResultsDispose=sa06Bundle.mountLibraryResults(root,model);}catch{root.replaceWith(legacy);}
       }
       function disposeSa06Section(){
-        disposeSa06LibraryResults();sa06LibraryModel=null;sa06ResultsModel=null;sa06FinanceModel=null;
+        disposeSa06BillingRows();disposeSa06LibraryResults();sa06LibraryModel=null;sa06ResultsModel=null;sa06FinanceModel=null;
         disposeSa06HomeworkDrawer();
         for(const dispose of sa06DetailDisposers.splice(0))dispose();
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
@@ -2435,37 +2435,38 @@
         const page=collectionPage(rows,collectionPages,'classPrices',8);
         return `<section class="card stack" data-restricted-class-prices style="margin-top:16px"><h2>Стоимость занятий</h2><p class="muted small">${canWriteFinance()?'Изменение только стоимости, без доступа к составу класса.':'Только просмотр стоимости.'}</p>${list(page.items,'Нет классов.',renderRow)}${collectionPager(page)}</section>`;
       }
-      function invoiceRows() {
-        const query = ledger.query.trim().toLocaleLowerCase('ru-RU');
-        const today = moscowToday();
-        const rows = (state.data.invoices || []).filter(invoice =>
-          (!ledger.membership || invoice.membershipId === ledger.membership) &&
-          (!ledger.status || invoiceStatus(invoice, today) === ledger.status) &&
-          (!query || [invoice.studentName,invoice.description].some(value => value.toLocaleLowerCase('ru-RU').includes(query))));
-        const page=collectionPage(rows,collectionPages,'invoices',8);
-        return list(page.items, 'Счетов по выбранным условиям нет.', invoice => {
-          const status = invoiceStatus(invoice, today);
-          return `<div class="item"><div><strong>${safe(invoice.studentName)} · ${safe(invoice.description)}</strong>
-            <small>К оплате: ${safe(money(remaining(invoice)))} · ${invoiceStatuses[status]}${invoice.dueOn ? ' · до ' + safe(invoiceDay(invoice.dueOn)) : ''}</small></div>
-            <button type="button" class="secondary" data-open-invoice="${safe(invoice.id)}"
-              aria-label="Открыть счёт: ${safe(invoice.description)}">Открыть</button></div>`;
-        })+collectionPager(page);
+      function billingList(kind){
+        const model=kind==='invoices'?invoiceListModel(state.data.invoices,ledger,collectionPages,{today:moscowToday(),status:invoiceStatus,statuses:invoiceStatuses,money,remaining,invoiceDay}):subscriptionListModel(state.data,billingFilters,collectionPages,{money,date,canWrite:canWriteFinance()});
+        return model;
       }
+      function invoiceRows(){return renderBillingList(billingList('invoices'));}
+      function subscriptionRows(){return renderBillingList(billingList('subscriptions'));}
+      function updateBillingRows(kind){
+        const root=$(kind==='invoices'?'invoiceRows':'subscriptionRows');if(!root)return;
+        disposeSa06BillingRows();
+        const model=billingList(kind);root.innerHTML=renderBillingList(model);
+        mountSa06BillingRows(root,model);
+      }
+      function mountSa06BillingRows(root,model){
+        if(!root||!SA06_FINANCE_ENABLED||!sa06Bundle?.mountBillingList||!state.token||state.restrictedPilot)return;
+        const legacy=root.cloneNode(true);
+        try{sa06BillingRowsDispose=sa06Bundle.mountBillingList(root,model);}catch{root.replaceWith(legacy);}
+      }
+      function disposeSa06BillingRows(){const dispose=sa06BillingRowsDispose;sa06BillingRowsDispose=null;if(dispose)dispose();}
       function billingFields(kind,opts){const model=billingFormModel(kind,opts);if(SA06_FINANCE_ENABLED&&sa06Bundle&&!state.restrictedPilot&&canWriteFinance()){sa06FinanceModel||={};sa06FinanceModel[kind+'Form']=model;}return renderBillingFields(model);}
       function invoiceDetail(invoice) {
         const balance = remaining(invoice);
         const today = moscowToday();
         const status = invoiceStatus(invoice, today);
-        const payments = state.data[invoicePaymentsKey(invoice.id)];
+        const payments = invoicePaymentsModel(state.data[invoicePaymentsKey(invoice.id)],{money,invoiceDay});
+        if(SA06_FINANCE_ENABLED&&sa06Bundle&&!state.restrictedPilot){sa06FinanceModel||={};sa06FinanceModel.invoicePayments=payments;}
         return `<section class="card stack" data-invoice-detail>
           <div class="section-head"><h2>${safe(invoice.description)}</h2><button type="button" class="secondary" data-close-invoice>Закрыть счёт</button></div>
           <p>${safe(invoice.studentName)} · ${invoiceStatuses[status]}</p>
           <p>Сумма ${safe(money(invoice.amount))} · Получено ${safe(money(invoice.paid))}
             ${invoice.dueOn ? ' · Срок ' + safe(invoiceDay(invoice.dueOn)) : ''}</p>
           ${invoice.cancelledAt ? '' : `<p><strong>Остаток ${safe(money(balance))}</strong></p>`}
-          <h3>Поступления</h3>${payments ? list(payments, 'Поступлений пока нет.', payment =>
-            `<div class="item"><div><strong>${safe(money(payment.amount))}</strong>
-              <small>${safe(invoiceDay(payment.receivedOn))}${payment.note ? ' · ' + safe(payment.note) : ''}</small></div></div>`) : '<p class="tas-inline-wait" role="status"><i class="tas-load-orbit" aria-hidden="true"></i>Готовим историю оплат…</p>'}
+          <h3>Поступления</h3>${renderInvoicePayments(payments)}
           ${canWriteFinance() && !invoice.cancelledAt && balance > 0 ? `<h3>Записать полученную оплату</h3>
             <form id="invoicePaymentForm" class="stack" data-student-id="${safe(invoice.id)}">${billingFields('payment',{balance,today})}</form>` : ''}
           ${canWriteFinance() && !invoice.cancelledAt && invoice.paid === 0 ? `<form id="invoiceCancelForm" data-student-id="${safe(invoice.id)}">
@@ -2498,27 +2499,6 @@
           ${selected ? invoiceDetail(selected) : canWriteFinance()? `<section class="card stack" ${ledger.creating ? "" : "hidden"}><h2>Новый счёт</h2>
             <form id="invoiceForm" class="stack">${billingFields('invoice',{students,selected:ledger.membership})}</form></section>` : ''}
         </div>` + (state.restrictedPilot ? restrictedClassPrices() : '');
-      }
-      function subscriptionRows() {
-        const d = state.data;
-        const packages = new Map((d.subscriptions || []).map(item => [item.membershipId,item]));
-        const query = billingFilters.query.trim().toLocaleLowerCase('ru-RU');
-        const rows = (d.students || []).filter(student => {
-          if (query && ![student.studentName,student.programName].some(value =>
-              String(value || '').toLocaleLowerCase('ru-RU').includes(query))) return false;
-          const sub = packages.get(student.membershipId);
-          return billingFilters.status === '' || (billingFilters.status === 'set' ? !!sub : !sub);
-        }).map(student => {
-          const sub = packages.get(student.membershipId);
-          const details = sub ? `${sub.packageSize} занятий · ${sub.lessonPrice == null ? 'цена не задана' : safe(money(sub.lessonPrice)) + ' / урок'}` : 'Абонемент не настроен';
-          return `<div class="item"><div><strong>${safe(student.studentName)}</strong>
-            <small>${safe(student.programName)} · ${details}</small>
-            ${sub?.lessonPrice != null ? `<small>Стоимость пакета: ${safe(money(sub.lessonPrice * sub.packageSize))}</small>` : ''}
-            ${sub?.resetAt ? `<small>Начало пакета: ${safe(date(sub.resetAt))}</small>` : ''}</div>
-            ${canWriteFinance()?`<button class="secondary small-button" type="button" data-edit-sub="${safe(student.membershipId)}">${sub ? 'Изменить' : 'Настроить'}</button>`:''}</div>`;
-        });
-        const page=collectionPage(rows,collectionPages,'subscriptions',8);
-        return rows.length ? `<div class="list">${page.items.join('')}</div>${collectionPager(page)}` : '<div class="empty">Нет учеников по выбранным условиям.</div>';
       }
       function subscriptions() {
         const d = state.data;
@@ -2580,7 +2560,7 @@
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length||sa06LibraryResultsDispose)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button,[data-sa06-library-results] button,[data-sa06-library-folder-header] button,[data-sa06-library-folders] button,[data-sa06-library-management] button,[data-sa06-recording-results] button,[data-sa06-recording-classes] button,[data-sa06-results] button,[data-sa06-finance-heat] button,[data-sa06-finance-chart-panel] button,[data-sa06-finance-history] button,[data-sa06-finance-summary] button,[data-sa06-finance-toolbar] button,[data-sa06-finance-planned] button,[data-sa06-finance-wallet] button,[data-sa06-finance-actions] button');
+        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length||sa06LibraryResultsDispose||sa06BillingRowsDispose)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button,[data-sa06-library-results] button,[data-sa06-library-folder-header] button,[data-sa06-library-folders] button,[data-sa06-library-management] button,[data-sa06-recording-results] button,[data-sa06-recording-classes] button,[data-sa06-results] button,[data-sa06-finance-heat] button,[data-sa06-finance-chart-panel] button,[data-sa06-finance-history] button,[data-sa06-finance-summary] button,[data-sa06-finance-toolbar] button,[data-sa06-finance-planned] button,[data-sa06-finance-wallet] button,[data-sa06-finance-actions] button,[data-sa06-billing-rows] button');
         const resultFocus=(document.activeElement?.closest('[data-sa06-results] select,[data-sa06-report-header] select')||document.activeElement?.closest('[data-sa06-results] [data-tas-select-trigger],[data-sa06-report-header] [data-tas-select-trigger]')?.parentElement?.querySelector('select'))?.id;
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         // Capture the active drawer controls before unmounting its React roots.
@@ -2668,6 +2648,10 @@
               }
             }
           }
+          if(SA06_FINANCE_ENABLED&&['invoices','subscriptions'].includes(state.view)){
+            mountSa06BillingRows($(state.view==='invoices'?'invoiceRows':'subscriptionRows'),billingList(state.view));
+            if(sa06FinanceModel?.invoicePayments)mountSa06Detail(document.querySelector('[data-invoice-payments]'),sa06Bundle.mountInvoicePayments,sa06FinanceModel.invoicePayments);
+          }
           if(SA06_FINANCE_ENABLED&&['invoices','subscriptions'].includes(state.view)&&sa06FinanceModel){
             for(const [id,key] of [['invoiceForm','invoiceForm'],['invoicePaymentForm','paymentForm'],['subscriptionForm','subscriptionForm']])mountSa06Detail($(id),sa06Bundle.mountBillingForm,sa06FinanceModel[key]);
           }
@@ -2711,7 +2695,7 @@
           }
           if(resultFocus&&['results','report'].includes(state.view)){const generation=state.generation,view=state.view;queueMicrotask(()=>{if(generation===state.generation&&state.view===view&&document.activeElement===document.body)$(resultFocus)?.focus({preventScroll:true});});}
           if(sectionFocusKey?.length){
-            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button,#libraryResults button,[data-library-folders] > .section-head button,[data-library-folders] > nav button,[data-material-menu] button,[data-recording-results] button,[data-recording-library] aside button,.work-results button,.fin-history button,.fin-heat button,.fin-earnings button,.fin-toolbar button,.fin-summary button,.fin-transaction-summary button,.fin-planned button,.fin-actions button,.fin-wallet button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button,#libraryResults button,[data-library-folders] > .section-head button,[data-library-folders] > nav button,[data-material-menu] button,[data-recording-results] button,[data-recording-library] aside button,.work-results button,.fin-history button,.fin-heat button,.fin-earnings button,.fin-toolbar button,.fin-summary button,.fin-transaction-summary button,.fin-planned button,.fin-actions button,.fin-wallet button,#invoiceRows button,#subscriptionRows button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
         if(sa06Agenda&&state.token&&state.view==='home'){
@@ -3155,11 +3139,11 @@
         if(target.closest('#hwDrawer')){if(target.closest('[data-native-grade]')){target.form.dataset.dirty='1';state.hwDraft.dirty=true;state.hwDraft.grades||={};const g=state.hwDraft.grades[target.form.dataset.nativeGrade]||={};g[target.name]=target.value;}else updateHomeworkDraft(target);return;}
         if (target.matches('[data-sub-search]')) {
           resetCollections('subscriptions');billingFilters.query = target.value;
-          $('subscriptionRows').innerHTML = subscriptionRows();
+          updateBillingRows('subscriptions');
         }
         if (target.matches('[data-invoice-search]')) {
           resetCollections('invoices');ledger.query = target.value;
-          $('invoiceRows').innerHTML = invoiceRows();
+          updateBillingRows('invoices');
         }
         const form = target.closest('#teacherInviteForm, #teacherProfileForm, #teacherRemindersForm, #teacherPaymentDetailsForm, #subscriptionForm, #invoiceForm, #invoicePaymentForm');
         if (form) form.dataset.dirty = '1';
@@ -3168,12 +3152,12 @@
         if(event.target.closest('#hwDrawer')){if(!event.target.matches('[data-hw-search]'))updateHomeworkDraft(event.target);if(event.target.matches('select[data-hw-field]'))render();return;}
         if (event.target.matches('[data-invoice-filter]')) {
           resetCollections('invoices');ledger[event.target.dataset.invoiceFilter] = event.target.value;
-          $('invoiceRows').innerHTML = invoiceRows();
+          updateBillingRows('invoices');
           return;
         }
         if (!event.target.matches('[data-sub-status]')) return;
         resetCollections('subscriptions');billingFilters.status = event.target.value;
-        $('subscriptionRows').innerHTML = subscriptionRows();
+        updateBillingRows('subscriptions');
       });
 
       $('logout').addEventListener('click', async () => {
@@ -3412,7 +3396,7 @@
           $('content').querySelector('[data-invoice-search]').value = '';
           $('content').querySelector('[data-invoice-filter="status"]').value = 'overdue';
           $('content').querySelector('[data-invoice-filter="membership"]').value = '';
-          $('invoiceRows').innerHTML = invoiceRows();
+          updateBillingRows('invoices');
           $('content').querySelector('[data-invoice-filter="status"]').focus();
           return;
         }
@@ -3874,8 +3858,8 @@
           if(key==='boards')updateBoardCards();
           else if(['students','groups'].includes(key))studentRows();
           else if(key==='library')updateLibraryResults();
-          else if(key==='invoices')$('invoiceRows').innerHTML=invoiceRows();
-          else if(key==='subscriptions')$('subscriptionRows').innerHTML=subscriptionRows();
+          else if(key==='invoices')updateBillingRows('invoices');
+          else if(key==='subscriptions')updateBillingRows('subscriptions');
           else render();
           restorePagerFocus($('content'),key,direction);return;
         }

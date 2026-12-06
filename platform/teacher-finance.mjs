@@ -96,3 +96,28 @@ export function renderBillingFields(m){
  if(m.kind==='payment')return '<div class="form-row"><label>Сумма, ₽<input name="amount" type="number" min="0.01" max="'+safe(m.balance)+'" step="0.01" required></label><label>Дата поступления<input name="receivedOn" type="date" value="'+safe(m.today)+'" max="'+safe(m.today)+'" required></label></div><label>Примечание<input name="note" maxlength="200"></label><div class="row"><button type="submit" class="primary">Записать оплату</button><button type="button" class="secondary" data-cancel-account-form="invoicePaymentForm">Сбросить ввод</button></div>';
  return '<label><span>Ученик</span><select name="membershipId" required>'+options+'</select></label><div class="form-row"><label><span>Размер пакета</span><input name="packageSize" type="number" min="1" max="1000" value="8" required></label><label><span>Цена урока, ₽</span><input name="lessonPrice" type="number" min="0" step="0.01" placeholder="Неизвестно"></label></div><div class="form-row"><label><span>Начало пакета</span><input name="resetAt" type="datetime-local"></label><label><span>Базовое число занятий</span><input name="baseLessonCount" type="number" min="0" placeholder="Неизвестно"></label></div><div class="row"><button class="primary" type="submit">Сохранить</button><button class="secondary" type="button" data-cancel-account-form="subscriptionForm">Отменить</button></div>';
 }
+
+const billingText=v=>String(v??'');
+const pageModel=p=>({key:p.key,total:p.total,pages:p.pages,page:p.page,start:p.start,size:p.size});
+export function invoiceListModel(invoices,ledger,pages,{today,status,statuses,money,remaining,invoiceDay}){
+ const query=ledger.query.trim().toLocaleLowerCase('ru-RU');
+ const rows=(invoices||[]).filter(x=>(!ledger.membership||x.membershipId===ledger.membership)&&(!ledger.status||status(x,today)===ledger.status)&&(!query||[x.studentName,x.description].some(v=>billingText(v).toLocaleLowerCase('ru-RU').includes(query))));
+ const p=collectionPage(rows,pages,'invoices',8);
+ return {kind:'invoices',empty:'Счетов по выбранным условиям нет.',page:pageModel(p),rows:p.items.map(x=>({id:billingText(x.id),title:billingText(x.studentName)+' · '+billingText(x.description),details:['К оплате: '+money(remaining(x))+' · '+statuses[status(x,today)]+(x.dueOn?' · до '+invoiceDay(x.dueOn):'')],action:'Открыть',aria:'Открыть счёт: '+billingText(x.description)}))};
+}
+export function subscriptionListModel(data,filters,pages,{money,date,canWrite}){
+ const packages=new Map((data.subscriptions||[]).map(x=>[x.membershipId,x]));
+ const query=filters.query.trim().toLocaleLowerCase('ru-RU');
+ const rows=(data.students||[]).filter(x=>(!query||[x.studentName,x.programName].some(v=>billingText(v).toLocaleLowerCase('ru-RU').includes(query)))&&(!filters.status||(filters.status==='set'?packages.has(x.membershipId):!packages.has(x.membershipId))));
+ const p=collectionPage(rows,pages,'subscriptions',8);
+ return {kind:'subscriptions',empty:'Нет учеников по выбранным условиям.',page:pageModel(p),rows:p.items.map(x=>{const sub=packages.get(x.membershipId);const details=sub?sub.packageSize+' занятий · '+(sub.lessonPrice==null?'цена не задана':money(sub.lessonPrice)+' / урок'):'Абонемент не настроен';return {id:billingText(x.membershipId),title:billingText(x.studentName),details:[billingText(x.programName)+' · '+details,...(sub?.lessonPrice!=null?['Стоимость пакета: '+money(sub.lessonPrice*sub.packageSize)]:[]),...(sub?.resetAt?['Начало пакета: '+date(sub.resetAt)]:[])],action:canWrite?(sub?'Изменить':'Настроить'):'',aria:''};})};
+}
+export function renderBillingList(m){
+ return (m.rows.length?'<div class="list">'+m.rows.map(x=>'<div class="item"><div><strong>'+safe(x.title)+'</strong>'+x.details.map(d=>'<small>'+safe(d)+'</small>').join('')+'</div>'+(x.action?(m.kind==='invoices'?'<button type="button" class="secondary" data-open-invoice="'+safe(x.id)+'" aria-label="'+safe(x.aria)+'">':'<button class="secondary small-button" type="button" data-edit-sub="'+safe(x.id)+'">')+safe(x.action)+'</button>':'')+'</div>').join('')+'</div>':'<div class="empty">'+safe(m.empty)+'</div>')+collectionPager(m.page);
+}
+export function invoicePaymentsModel(payments,{money,invoiceDay}){
+ return {loading:!payments,rows:(payments||[]).map(x=>({amount:money(x.amount),caption:invoiceDay(x.receivedOn)+(x.note?' · '+billingText(x.note):'')}))};
+}
+export function renderInvoicePayments(m){
+ return m.loading?'<p class="tas-inline-wait" role="status" data-invoice-payments><i class="tas-load-orbit" aria-hidden="true"></i>Готовим историю оплат…</p>':m.rows.length?'<div class="list" data-invoice-payments>'+m.rows.map(x=>'<div class="item"><div><strong>'+safe(x.amount)+'</strong><small>'+safe(x.caption)+'</small></div></div>').join('')+'</div>':'<div class="empty" data-invoice-payments>Поступлений пока нет.</div>';
+}

@@ -1,0 +1,12 @@
+import {createRoot} from 'react-dom/client';
+import {flushSync} from 'react-dom';
+import {type ReactNode} from 'react';
+type Page=Readonly<{key:'invoices'|'subscriptions';total:number;pages:number;page:number;start:number;size:number}>;
+type BillingList=Readonly<{kind:'invoices'|'subscriptions';empty:string;page:Page;rows:readonly Readonly<{id:string;title:string;details:readonly string[];action:string;aria:string}>[]}>;
+type Payments=Readonly<{loading:boolean;rows:readonly Readonly<{amount:string;caption:string}>[]}>;
+function mount(el:HTMLElement,marker:string,node:ReactNode){const root=createRoot(el);try{flushSync(()=>root.render(node));el.setAttribute(marker,'1');}catch(e){root.unmount();throw e;}return()=>{root.unmount();el.removeAttribute(marker);};}
+function Pager({p}:{p:Page}){return p.pages>1?<nav className="tas-collection-pager" data-tas-pager={p.key} aria-label={'Страницы: '+(p.key==='invoices'?'Счета':'Абонементы')}><span role="status">{p.start+1}–{Math.min(p.start+p.size,p.total)} из {p.total}</span><div><button type="button" data-tas-page={p.key} data-page={p.page-1} data-direction="-1" aria-label="Предыдущая страница" disabled={p.page===1}>‹</button><strong>{p.page} / {p.pages}</strong><button type="button" data-tas-page={p.key} data-page={p.page+1} data-direction="1" aria-label="Следующая страница" disabled={p.page===p.pages}>›</button></div></nav>:null;}
+function Rows({m}:{m:BillingList}){return <>{m.rows.length?<div className="list">{m.rows.map(x=><div className="item" key={x.id}><div><strong>{x.title}</strong>{x.details.map((d,i)=><small key={i}>{d}</small>)}</div>{x.action?(m.kind==='invoices'?<button type="button" className="secondary" data-open-invoice={x.id} aria-label={x.aria}>{x.action}</button>:<button className="secondary small-button" type="button" data-edit-sub={x.id}>{x.action}</button>):null}</div>)}</div>:<div className="empty">{m.empty}</div>}<Pager p={m.page}/></>;}
+function PaymentRows({m}:{m:Payments}){return m.loading?<><i className="tas-load-orbit" aria-hidden="true"/>Готовим историю оплат…</>:m.rows.length?<>{m.rows.map((x,i)=><div className="item" key={i}><div><strong>{x.amount}</strong><small>{x.caption}</small></div></div>)}</>:'Поступлений пока нет.';}
+export const mountBillingList=(el:HTMLElement,m:BillingList)=>mount(el,'data-sa06-billing-rows',<Rows m={m}/>);
+export const mountInvoicePayments=(el:HTMLElement,m:Payments)=>mount(el,'data-sa06-invoice-payments',<PaymentRows m={m}/>);
