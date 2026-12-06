@@ -87,3 +87,26 @@ export function buildTeacherReport(data, membershipId, asOf = new Date()) {
     homeworkAveragePercent, tests, testAveragePercent, progressPercent, mocks
   };
 }
+
+const text=v=>String(v??'');
+const percent=v=>v==null?'—':text(v)+'%';
+export function teacherReportModel(data,membershipId,{date,deadline,restricted=false,asOf=new Date()}){
+ const students=data.students||[],student=students.find(x=>x.membershipId===membershipId);
+ if(!student)return null;
+ const r=buildTeacherReport(restricted?{...data,tests:[],liveTests:[],mocks:[]}:data,membershipId,asOf);
+ const item=(title,details,pill,warn=false,feedback='')=>({title:text(title),details:details.map(text),pill:text(pill),warn,feedback:text(feedback)});
+ const panel=(title,empty,items)=>({title,empty,items});
+ const metric=(label,value,note)=>({label,value:text(value),note});
+ return {membershipId:text(membershipId),students:students.map(s=>({id:text(s.membershipId),label:text(s.studentName)+' · '+text(s.programName)})),name:text(student.studentName),program:text(student.programName),hasLessons:Boolean(r.from),restricted,period:r.from?'Период: '+r.from+' — '+r.through+' · последние '+r.lessons.length+' '+(r.lessons.length===1?'занятие':'занятий'):'',
+ metrics:[metric('Посещение',r.presentCount+'/'+r.lessons.length,'пропущено: '+r.absentCount+'; неизвестные статусы не считаются посещением'),metric('ДЗ сданы',r.submittedCount+'/'+r.homework.length,'средний балл оценённых: '+percent(r.homeworkAveragePercent)),metric('Тесты',restricted?'—':r.tests.length,'среднее лучших попыток: '+percent(r.testAveragePercent)),metric('Итог 80% ДЗ / 20% тесты',percent(r.progressPercent),r.progressPercent==null?'Для расчёта нужны оценённые ДЗ и тесты':'Только по результатам с известным баллом')],
+ panels:[panel('Занятия','Нет занятий.',r.lessons.map(x=>item(date(x.lessonAt),[text(x.participation.topicComment||x.participation.taskNumbers||'Тема не указана')+' · '+text(x.participation.durationMinutes)+' мин'],x.participation.attendanceStatus==='Present'?'Был':x.participation.attendanceStatus==='Absent'?'Пропуск':x.participation.attendanceStatus,x.participation.attendanceStatus==='Absent'))),
+ panel('Домашние задания','В выбранном периоде ДЗ нет.',r.homework.map(x=>item(x.name||'Домашняя работа',[(x.source==='native'?'Встроенное ДЗ':'Из каталога')+' · назначено '+date(x.assignedAt)+' · до '+date(x.deadlineAt),...(x.source==='native'?[deadline(x).label]:[])],x.scorePercent==null?(x.isSubmitted?'Сдано · без балла':'Не сдано'):percent(x.scorePercent),!x.isSubmitted,x.source==='native'&&x.teacherFeedback?'Комментарий: '+x.teacherFeedback:''))),
+ panel('Лучшие попытки тестов',restricted?'Глобальные тесты недоступны.':'В выбранном периоде тестов нет.',r.tests.map(x=>item(x.topic||x.testId,[text(x.at)+' · задание '+text(x.taskNumber)],percent(x.percent)))),
+ panel('Пробники',restricted?'Глобальные пробники недоступны.':'В выбранном периоде пробников нет.',r.mocks.map(x=>item(x.variantName,[text(x.mockDate)+' · первичные '+text(x.primaryScore)+'/'+text(x.maxPrimaryScore)],percent(x.scorePercent))))]};
+}
+export function renderTeacherReport(m,safe){
+ if(!m)return '<div class="empty">Добавьте ученика, чтобы посмотреть отчёт.</div>';
+ const header='<div class="row spread" data-report-header style="margin-bottom:18px"><label id="reportStudentLabel" style="min-width:min(100%,350px)"><span>Ученик</span><select id="reportStudent">'+m.students.map(x=>'<option value="'+safe(x.id)+'" '+(x.id===m.membershipId?'selected':'')+'>'+safe(x.label)+'</option>').join('')+'</select></label><button id="printReport" class="secondary" type="button" '+(m.hasLessons?'':'disabled')+'>Печать / PDF</button></div>'+(m.restricted?'<p class="muted" data-restricted-pupil-report>Отчёт только по назначенным классам. Глобальные тесты и пробники недоступны; итог 80/20 не рассчитывается.</p>':'');
+ if(!m.hasLessons)return header+'<div class="card stack" data-report-intro><h2>'+safe(m.name)+'</h2><p class="muted">Занятий пока нет. Отчёт за последние восемь занятий появится после первой записи.</p></div>';
+ return header+'<div class="card stack" data-report-intro style="margin-bottom:18px"><div><p class="eyebrow">'+safe(m.program)+'</p><h2>'+safe(m.name)+'</h2></div><p class="muted">'+safe(m.period)+'</p></div><div class="grid four" data-report-metrics style="margin-bottom:18px">'+m.metrics.map(x=>'<div class="card"><span class="muted">'+safe(x.label)+'</span><div class="metric">'+safe(x.value)+'</div><div class="metric-note">'+safe(x.note)+'</div></div>').join('')+'</div><div class="grid two" data-report-panels>'+m.panels.map(p=>'<div class="card stack"><h2>'+safe(p.title)+'</h2>'+(p.items.length?'<div class="list">'+p.items.map(x=>'<div class="item"><div><strong>'+safe(x.title)+'</strong>'+x.details.map(s=>'<small>'+safe(s)+'</small>').join('')+(x.feedback?'<small style="white-space:pre-wrap">'+safe(x.feedback)+'</small>':'')+'</div><span class="pill'+(x.warn?' warn':'')+'">'+safe(x.pill)+'</span></div>').join('')+'</div>':'<div class="empty">'+safe(p.empty)+'</div>')+'</div>').join('')+'</div>';
+}

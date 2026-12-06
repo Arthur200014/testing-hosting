@@ -25,7 +25,7 @@ export async function prepareResults({accounts,call,output}){
    await root.locator('[data-direction="1"]').press('Enter');await root.getByRole('heading',{name:names.north+'10',exact:true}).waitFor();assert.equal(await rows.count(),1);
    await choose('workResultKind','mock');assert.equal(await rows.count(),0);await choose('workResultKind','test');assert.equal(await rows.count(),10);
    await page.reload();await root.getByRole('heading',{name:names.north+'0',exact:true}).waitFor();
-   await choose('resultStudent',north.students[0].membershipId);await root.locator('[data-report]').click();await page.locator('#reportStudent').waitFor();
+   await choose('resultStudent',north.students[0].membershipId);await root.locator('[data-report]').click();await page.locator('[data-sa06-report-header] #reportStudent').waitFor();await page.locator('[data-sa06-report-intro]').waitFor();await page.locator('[data-sa06-report-metrics]').waitFor();await page.locator('[data-sa06-report-panels]').waitFor();assert.equal(await page.locator('#reportStudent').inputValue(),north.students[0].membershipId);assert.ok(await page.locator('#printReport').isEnabled());
    await open();await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:output+'/sa06-results-mobile.png'});await page.setViewportSize({width:1348,height:926});
    const saved=await call('teacher/tests/attempts',north.token);assert.equal(saved.filter(x=>x.topic.startsWith(names.north)).length,11);assert.equal(saved.some(x=>x.topic.startsWith(names.south)),false);
   }
