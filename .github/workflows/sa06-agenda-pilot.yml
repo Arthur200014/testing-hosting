@@ -5,6 +5,9 @@ on:
       - 'platform/frontend/**'
       - 'platform/teacher.html'
       - 'platform/teacher-home.mjs'
+      - 'platform/teacher-homework.mjs'
+      - 'platform/teacher-homework-browser.mjs'
+      - 'platform/homework-deadline.mjs'
       - 'platform/teacher-students.mjs'
       - 'platform/student-card.mjs'
       - 'platform/teacher-students-browser.mjs'
@@ -62,6 +65,8 @@ jobs:
           node platform/frontend/calendar-time-grids-browser.mjs
           node platform/frontend/class-detail-browser.mjs
           node platform/frontend/class-content-browser.mjs
+          node platform/frontend/homework-queue-browser.mjs
+          TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=disabled node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_SA06_AGENDA=disabled node platform/native-homework-browser.mjs
           python3 - <<'PY'
@@ -87,14 +92,16 @@ jobs:
           from pathlib import Path
           p=Path('platform/teacher.html')
           s=p.read_text()
-          for name in ('CALENDAR','CLASSES'):
+          for name in ('CALENDAR','CLASSES','HOMEWORK'):
               old=f'const SA06_{name}_ENABLED = false;'
               assert s.count(old)==1
               s=s.replace(old,old.replace('false','true'))
           p.write_text(s)
           PY
           TAS_CALENDAR_ONLY=1 TAS_SA06_CALENDAR=enabled node platform/native-homework-browser.mjs
+          TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=enabled node platform/native-homework-browser.mjs
           rm platform/sa06-agenda-bundle.mjs
+          TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=fallback node platform/native-homework-browser.mjs
           TAS_CALENDAR_ONLY=1 TAS_SA06_CALENDAR=fallback node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=fallback node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_SA06_AGENDA=fallback node platform/native-homework-browser.mjs
@@ -128,7 +135,7 @@ jobs:
           old='const SA06_STUDENTS_ENABLED = false;'
           assert s.count(old)==1
           s=s.replace(old,'const SA06_STUDENTS_ENABLED = true;')
-          for name in ('CALENDAR','CLASSES'):
+          for name in ('CALENDAR','CLASSES','HOMEWORK'):
               old=f'const SA06_{name}_ENABLED = false;'
               assert s.count(old)==1
               s=s.replace(old,old.replace('false','true'))
@@ -146,6 +153,7 @@ jobs:
           TAS_SA06_REAL_ONLY: '1'
           TAS_SA06_PUPILS: '1'
           TAS_SA06_CALENDAR_CLASSES: '1'
+          TAS_SA06_HOMEWORK: '1'
         run: bash platform/scripts/calendar-real-browser.sh
       - uses: actions/upload-artifact@v4
         if: always()

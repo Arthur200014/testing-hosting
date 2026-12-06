@@ -37,3 +37,5 @@ Class detail follow-up: owner active class tabs, individual nearest-lesson card 
 Class detail schedule/lesson follow-up: rule rows, class lesson history, lesson hero and participant outcomes use shared projections. Editors and mutations remain under existing controller; no extra fetch or permission changes.
 
 Class content: material lists and class/lesson topic cards use typed views, existing safe link/file policy, no new requests or write paths. Forms and existing controllers remain legacy.
+
+Homework slice: current/checked queue and template cards reuse the existing status, batch, pagination and deadline projections. Dialog backgrounds, drafts, retry/grade writers and restricted mode remain legacy; one data/session owner, flag default off.
