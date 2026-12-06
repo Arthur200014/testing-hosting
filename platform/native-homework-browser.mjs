@@ -60,6 +60,8 @@ const financePayments=[];let financeReadFail=financeMode,financeWrites=0,finance
 if(financeMode){homeInvoices[0].paid=400;financePayments.push({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',amount:400,receivedOn:calendarDay(),note:'Начальная оплата'});}
 let correctedCount = 0;
 let submissionCount = 0, gradingCount = 0, failSubmissionRefresh = false;
+const calendarOld=process.env.TAS_CALENDAR_ONLY==='1'?{...structuredClone(lessons[0]),id:'55555555-5555-4555-8555-555555555555',lessonAt:'2020-01-01T10:00:00Z'}:null;
+if(calendarOld) lessons.push(calendarOld);
 const teacherReads = [];
 const teacherLessonReads = [];
 const readTotal = () => teacherReads.length;
@@ -256,8 +258,7 @@ try {
   } else if(process.env.TAS_CALENDAR_ONLY==='1') {
     // Mock API deliberately ignores query parameters (previous API version).
     // Keep a very old row available to the journal but not the visible calendar.
-    const old={...lessons[0],id:'55555555-5555-4555-8555-555555555555',lessonAt:'2020-01-01T10:00:00Z'};
-    lessons.push(old);
+    const old=calendarOld;
     const begin=teacherLessonReads.length;
     await teacher.locator('[data-view="lessons"]').click();
     await teacher.locator('[data-calendar-new]').waitFor();
@@ -277,11 +278,13 @@ try {
     assert.equal(await teacher.locator('.calendar-day [data-edit-lesson="'+old.id+'"]').count(),0);
     await teacher.locator('.calendar-history summary').click();
     await teacher.locator('.calendar-history [data-edit-lesson="'+lessons[0].id+'"]').waitFor();
+    await teacher.locator('.calendar-history [data-edit-lesson="'+old.id+'"]').waitFor();
     // Full history may already have been fetched by the home screen.
     const before=teacherLessonReads.length;
     await teacher.locator('.calendar-history [data-edit-lesson="'+lessons[0].id+'"]').click();
     await teacher.locator('#lessonCorrectionForm [name="durationMinutes"]').fill('75');
     await teacher.locator('#lessonCorrectionForm [name="attendanceStatus"]').selectOption('Absent');
+    await teacher.locator('#lessonCorrectionForm [name="topicComment"]').fill('Corrected lesson');
     await teacher.locator('#lessonCorrectionForm button[type="submit"]').click();
     await teacher.locator('.calendar-history').getByText('Test Student · Absent').waitFor();
     const after=teacherLessonReads.slice(before);
