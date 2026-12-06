@@ -100,3 +100,18 @@ test('period preview validates the range and excludes archived classes and prior
   const late={...rule,startMinute:23*60+30,durationMinutes:120};
   assert.equal(previewClassPeriod('2026-11-17','2026-11-17',item,[],[late]).length,0);
 });
+
+
+test('bounded calendar reads include all six weeks, overnight overlap and a distant reminder',async()=>{
+  const {calendarReadKeys,calendarReadBounds,boundedCalendarRows}=await import('./teacher-calendar.mjs');
+  const keys=calendarReadKeys('2026-11-18','2026-11-18','2026-11-18');
+  assert.equal(keys.length,1);
+  const b=calendarReadBounds(keys[0]);
+  assert.equal(new Date(b.from).toISOString(),'2026-10-24T21:00:00.000Z');
+  assert.equal(new Date(b.to).toISOString(),'2026-12-06T21:00:00.000Z');
+  const remote=calendarReadKeys('2026-11-18','2027-01-18','2027-03-01');assert.equal(remote.length,3);
+  assert.ok(remote.every(k=>calendarReadBounds(k).to-calendarReadBounds(k).from<=93*86400000));
+  const old=[{id:'old',lessonAt:'2026-10-01T00:00Z'},{id:'overnight',lessonAt:'2026-10-25T20:30Z',participants:[{durationMinutes:120}]},{id:'end',lessonAt:new Date(b.to).toISOString()}];
+  const rows=boundedCalendarRows(keys[0],old);assert.deepEqual(rows.map(x=>x.id),['overnight']);
+  assert.equal(calendarEntries('2026-10-26',rows,[],[]).length,1);
+});

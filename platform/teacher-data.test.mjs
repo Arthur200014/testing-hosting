@@ -297,3 +297,18 @@ test('cabinet keeps sign-in hidden through initialization and a retry', async ()
   await startCabinetSession({restore:async()=>null}, {loading,status,retry,login,enter:() => assert.fail()});
   assert.equal(login.hidden,false);
 });
+
+
+test('calendar-only cache bounds old API responses, never substitutes full history, invalidates all ranges and rejects late navigation results',async()=>{
+  const {calendarReadKeys}=await import('./teacher-calendar.mjs');
+  const {teacherResourcePath,pruneCalendarReads}=await import('./teacher-data.mjs');
+  const state=freshState();const [key]=calendarReadKeys('2026-11-18','2026-11-18','2026-11-18');
+  const [next]=calendarReadKeys('2027-02-18','2027-02-18','2027-02-18');
+  const rows=[{id:'old',lessonAt:'2020-01-01T00:00Z'},{id:'now',lessonAt:'2026-11-18T12:00Z'}];
+  assert.match(teacherResourcePath(key),/^lessons\?from=.+&to=.+$/);
+  await loadTeacherKey(state,key,async()=>rows,()=>{});assert.deepEqual(state.data[key],[rows[1]]);assert.equal(state.data.lessons,undefined);
+  await loadTeacherKey(state,'lessons',async()=>rows,()=>{});assert.deepEqual(state.data.lessons,rows);
+  let finish;const late=loadTeacherKey(state,key,()=>new Promise(r=>finish=r),()=>{},true);await Promise.resolve();
+  pruneCalendarReads(state,[next]);finish(rows);await late;assert.equal(state.data[key],undefined);assert.deepEqual(state.data.lessons,rows);
+  await loadTeacherKey(state,next,async()=>rows,()=>{});invalidateTeacherKeys(state,['lessons']);assert.equal(state.data[next],undefined);assert.equal(state.data.lessons,undefined);
+});
