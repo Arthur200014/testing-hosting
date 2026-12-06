@@ -451,7 +451,7 @@
     import { performTeacherMutation } from './teacher-mutation.mjs';
     import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays, calendarReadKeys, calendarReadRows, homeLessonReadKey } from './teacher-calendar.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
-    import { homeworkCards, renderHomeworkQueue, renderHomeworkDrawer, homeworkAudienceOptions, renderHomeworkRecipients, newHomeworkDraft, homeworkPrompt } from './teacher-homework.mjs';
+    import { homeworkCards, renderHomeworkQueue, renderHomeworkDrawer, homeworkAudienceOptions, renderHomeworkRecipients, homeworkRecipientModel, homeworkComposeModel, newHomeworkDraft, homeworkPrompt } from './teacher-homework.mjs';
     import { groupHomeworkKey, contextHomeworkKey } from './teacher-data.mjs';
     import { individualClassNativeHomework, taskMatchesClass, renderGroupHomework, renderContextHomework, homeworkAudience, updateGroupAssignmentChoices } from './class-native-homework.mjs';
     import { renderClassMaterials } from './class-materials-ui.mjs';
@@ -478,8 +478,30 @@
       const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
-      let sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
+      let sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
+      function disposeSa06HomeworkDrawer(){
+        const recipients=sa06RecipientsDispose,compose=sa06ComposeDispose;
+        sa06RecipientsDispose=null;sa06ComposeDispose=null;
+        if(recipients)recipients();if(compose)compose();
+      }
+      function updateSa06Recipients(){
+        const root=$('hwRecipients'),draft=state.hwDraft;
+        if(!root||!draft)return;
+        if(sa06RecipientsDispose){sa06RecipientsDispose();sa06RecipientsDispose=null;}
+        root.innerHTML=renderHomeworkRecipients(state.data,draft);
+        if(SA06_HOMEWORK_ENABLED&&sa06Bundle?.mountHomeworkRecipients&&!state.restrictedPilot){
+          const legacy=root.cloneNode(true);
+          try{sa06RecipientsDispose=sa06Bundle.mountHomeworkRecipients(root,homeworkRecipientModel(state.data,draft));}catch{root.replaceWith(legacy);}
+        }
+      }
+      function mountSa06HomeworkCompose(){
+        const root=$('hwComposeForm'),draft=state.hwDraft;
+        if(!root||!draft||!SA06_HOMEWORK_ENABLED||!sa06Bundle?.mountHomeworkCompose||state.restrictedPilot)return;
+        const legacy=root.cloneNode(true);
+        try{sa06ComposeDispose=sa06Bundle.mountHomeworkCompose(root,homeworkComposeModel(state.data,draft));}catch{root.replaceWith(legacy);}
+      }
       function disposeSa06Section(){
+        disposeSa06HomeworkDrawer();
         for(const dispose of sa06DetailDisposers.splice(0))dispose();
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
         sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;sa06DetailModel=null;sa06HomeworkModel=null;
@@ -2229,7 +2251,7 @@
       function openHomeworkDrawer(draft){state.hwDraft=draft;render();}
       function updateHomeworkDraft(target){
         const draft=state.hwDraft;if(!draft||draft.busy||draft.retryLocked)return;
-        if(target.matches('[data-hw-search]')){draft.query=target.value;$('hwRecipients').innerHTML=renderHomeworkRecipients(state.data,draft);return;}
+        if(target.matches('[data-hw-search]')){draft.query=target.value;updateSa06Recipients();return;}
         if(target.dataset.hwField){draft[target.dataset.hwField]=target.value;draft.dirty=true;}
         if(target.dataset.hwPrompt!==undefined){draft.tasks[Number(target.dataset.hwPrompt)].prompt=target.value;draft.dirty=true;}
         if(target.dataset.hwLink){const [i,j]=target.dataset.hwLink.split(':').map(Number);draft.tasks[i].links[j]=target.value;draft.dirty=true;}
@@ -2575,6 +2597,8 @@
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button');
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
+        // Capture the active drawer controls before unmounting its React roots.
+        const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
         if (cabinetPositionKey && !restoringCabinet) {
@@ -2596,7 +2620,7 @@
         }));
         const financeDateFocus=document.activeElement?.closest('#financeHistoryForm')?document.activeElement.name:'';
         const oldFinance=$('financeDialog');const financeFocus=oldFinance?dialogFields(oldFinance).indexOf(document.activeElement):-1;const financeHistory=document.getElementById('financeHistoryForm');if(financeHistory&&state.view==='report'){state.finance.from=financeHistory.elements.from.value;state.finance.to=financeHistory.elements.to.value;}if(oldFinance)uiMotion.cancel(oldFinance);
-        const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
+
         const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
         const rosterDetails=$('newStudentDialog')?.querySelector('.roster-training-details')?.open;
         const studentFocus= document.activeElement?.closest('#newStudentDialog') ? (document.activeElement.name||document.activeElement.getAttribute('aria-label')) : null;
@@ -2703,6 +2727,7 @@
           if(form.matches('[data-context-assign]')) updateGroupAssignmentChoices(form,state.data);
         }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
+        if(homeworkOpen&&SA06_HOMEWORK_ENABLED&&sa06Bundle&&!state.restrictedPilot){if(state.hwDraft.step==='audience')updateSa06Recipients();else if(state.hwDraft.step==='compose')mountSa06HomeworkCompose();}
         if(homeworkOpen){const node=$('hwDrawer');if(node){node.dataset.step=state.hwDraft.step;for(const form of node.querySelectorAll('[data-native-grade]')){const values=state.hwDraft.grades?.[form.dataset.nativeGrade];if(values)for(const [k,v] of Object.entries(values))if(form.elements[k])form.elements[k].value=v;}const same=hwStep===state.hwDraft.step;node.querySelector('.hw-drawer-scroll').scrollTop=same?hwScroll:0;const controls=dialogFields(node);const preferred=(same&&hwFocus>=0?controls[hwFocus]:null)||node.querySelector('#hwRecipientSearch,[data-hw-field="title"], [data-hw-close]:not(:disabled)')||controls[0];preferred?.focus({preventScroll:true});if(!oldHw)uiMotion.enter(node,'drawer');}}
         if(financeDateFocus&&!financeOpen&&state.view==='report')$('financeHistoryForm')?.elements[financeDateFocus]?.focus({preventScroll:true});
         if(financeOpen){const node=$('financeDialog');if(node){const controls=dialogFields(node);(controls[financeFocus]||controls[0])?.focus({preventScroll:true});if(!oldFinance)uiMotion.enter(node,'drawer');}}

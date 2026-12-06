@@ -14,13 +14,14 @@ export async function verifyHomeworkReference({teacher,student,base,memberId,ros
  const expected=process.env.TAS_SA06_HOMEWORK;
  const marker=async(name)=>{if(expected)assert.equal(await teacher.locator('[data-sa06-homework-'+name+'="1"]').count(),expected==='enabled'?1:0);};
  await marker('queue');
+ const composeMarker=async(name)=>{if(expected)assert.equal(await teacher.locator('[data-sa06-homework-'+name+'="1"]').count(),expected==='enabled'?1:0);};
  assert.equal(await teacher.locator('[data-hw-status]').count(),4);
  await shot('homework-reference-empty');
- await open.click();await dialog.waitFor();assert.equal(await teacher.locator('[data-sa06-homework-queue]').count(),0);await teacher.locator('#hwRecipientSearch').fill('нет совпадений');await teacher.getByText('Ничего не найдено.').waitFor();
+ await open.click();await dialog.waitFor();await composeMarker('recipients');assert.equal(await teacher.locator('[data-sa06-homework-queue]').count(),0);await teacher.locator('#hwRecipientSearch').fill('нет совпадений');await teacher.getByText('Ничего не найдено.').waitFor();await composeMarker('recipients');
  await teacher.locator('#hwRecipientSearch').fill('Борис');assert.equal(await teacher.locator('[data-hw-recipient]').count(),1);
  await shot('homework-reference-audience');
  await teacher.locator('[data-hw-recipient="'+memberId+'"]').click();
- await teacher.locator('#hwComposeForm').waitFor();
+ await teacher.locator('#hwComposeForm').waitFor();await composeMarker('compose');
  await teacher.locator('[data-hw-field="title"]').fill('Тест TAS — Линейное уравнение');
  await teacher.locator('[data-hw-prompt="0"]').fill('Решите уравнение');
  await teacher.locator('[data-hw-link="0:0"]').fill('https://example.org/task');
@@ -29,7 +30,7 @@ export async function verifyHomeworkReference({teacher,student,base,memberId,ros
  await teacher.locator('[data-hw-add-task]').click();await teacher.locator('[data-hw-prompt="1"]').fill('Проверьте корни');
  await shot('homework-reference-compose');
  await teacher.locator('#hwComposeForm button[type=submit]').click();
- await teacher.locator('#hwError').filter({hasText:'Не удалось подтвердить'}).waitFor();
+ await teacher.locator('#hwError').filter({hasText:'Не удалось подтвердить'}).waitFor();await composeMarker('compose');
  assert.deepEqual(counts(),{hwTaskWrites:1,hwAssignAttempts:1,hwAssignWrites:0,hwGradeWrites:0});
  assert.equal(await teacher.locator('[data-hw-field="title"]').inputValue(),'Тест TAS — Линейное уравнение');
  assert.equal(await teacher.locator('[data-hw-field="title"]').isDisabled(),true);

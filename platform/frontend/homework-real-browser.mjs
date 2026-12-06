@@ -7,8 +7,8 @@ export function homeworkChecks({page,accounts,call,output}){
  async function verifyNorth(){
   await page.locator('#teacherNav [data-view="homework"]').click();await queue.waitFor();
   const member=accounts.north.students[0],add=page.locator('[data-hw-add]');
-  await add.press('Enter');await drawer.waitFor();assert.equal(await queue.count(),0);
-  await page.locator('[data-hw-recipient="'+member.membershipId+'"]').click();
+  await add.press('Enter');await drawer.waitFor();await page.locator('[data-sa06-homework-recipients="1"]').waitFor();assert.equal(await queue.count(),0);
+  await page.locator('[data-hw-recipient="'+member.membershipId+'"]').click();await page.locator('[data-sa06-homework-compose="1"]').waitFor();
   await page.locator('[data-hw-field="title"]').fill(title);
   await page.locator('[data-hw-prompt="0"]').fill('Решите 2 + 2');
   await page.locator('[data-hw-link="0:0"]').fill('https://example.org/sa06-homework');
@@ -23,7 +23,7 @@ export function homeworkChecks({page,accounts,call,output}){
   await tab('catalog').click();await templates.waitFor();
   const task=(await call('teacher/homework/native/tasks',accounts.north.token)).find(t=>t.title===title);
   const template=templates.locator('[data-hw-use-template="'+task.id+'"]');await template.press('Enter');await drawer.waitFor();
-  assert.equal(await templates.count(),0);
+  assert.equal(await templates.count(),0);await page.locator('[data-sa06-homework-recipients="1"]').waitFor();
   await page.keyboard.press('Escape');await drawer.waitFor({state:'detached'});await template.waitFor();
   assert.equal(await template.evaluate(e=>document.activeElement===e),true);
   const learner=await call('student-sessions',null,{workspace:accounts.north.workspace,code:member.inviteCode});
@@ -99,7 +99,7 @@ export function homeworkChecks({page,accounts,call,output}){
   await page.locator('#teacherNav [data-view="homework"]').click();await tab('checked').click();await queue.getByText('SA06 контекст урока',{exact:true}).waitFor();
   console.log('PASS SA06 context homework individual/group/lesson scope, selected recipient, cancel, submission, grade, reload and mobile');
  }
- async function verifyLogout(){assert.equal(await queue.count(),0);assert.equal(await templates.count(),0);assert.equal(await page.locator('[data-sa06-context-assignments],[data-sa06-context-templates]').count(),0);}
+ async function verifyLogout(){assert.equal(await queue.count(),0);assert.equal(await templates.count(),0);assert.equal(await page.locator('[data-sa06-context-assignments],[data-sa06-context-templates],[data-sa06-homework-compose],[data-sa06-homework-recipients]').count(),0);}
  async function verifySouth(){await page.locator('#teacherNav [data-view="homework"]').click();await queue.waitFor();assert.equal(await queue.getByText(title,{exact:true}).count(),0);await tab('checked').click();assert.equal(await queue.getByText(title,{exact:true}).count(),0);await tab('catalog').click();await templates.waitFor();assert.equal(await templates.getByText(title,{exact:true}).count(),0);console.log('PASS SA06 homework real hosted assign, student submission, grade, template cancel/focus, reload, mobile and tenant isolation');}
  return {verifyNorth,verifySouth,verifyLogout};
 }
