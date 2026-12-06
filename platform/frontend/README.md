@@ -22,6 +22,6 @@ Threat boundaries: all read data are server authorized by the unchanged loader;
 React renders strings as text, uses no injected HTML and has no access to tokens,
 storage, fetch or mutation handlers. Unmount on rerender/logout. Existing
 session restore, deep links, mobile and focus remain acceptance requirements;
-a mocked browser does not prove live publication or real session restore.
+the dedicated real hosted browser job uses a disposable PostgreSQL/API and checks session restoration, correction persistence and cross-workspace logout. Neither CI job proves live publication.
 No new animation, font or CSS. Impeccable upstream launcher is not run locally
 if npm/network/checkout unavailable; use TAS visual parity assertions and CI.

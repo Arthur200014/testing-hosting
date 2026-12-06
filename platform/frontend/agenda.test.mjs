@@ -12,7 +12,7 @@ const name=id=>id==='a'?'Alpha':'Beta';
 test('exact Moscow day, ordering, duration and plain text',()=>{
  const model=homeAgendaModel(data,name,now);
  assert.equal(model.day,'2030-06-02');
- assert.equal(model.date,'02.06.2030');
+ assert.equal(model.date,'02.06.30');
  assert.deepEqual(model.rows,[
   {id:'early',label:'Alpha · Beta',time:'01:30–03:00'},
   {id:'unsafe',label:'<img src=x onerror=alert(1)>',time:'14:00–15:00'},

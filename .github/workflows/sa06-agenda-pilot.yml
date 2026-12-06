@@ -6,6 +6,8 @@ on:
       - 'platform/teacher.html'
       - 'platform/teacher-home.mjs'
       - 'platform/teacher-home-browser.mjs'
+      - 'platform/calendar-real-browser.mjs'
+      - 'platform/scripts/calendar-real-browser.sh'
       - 'platform/teacher-home.css'
       - 'platform/design-tokens.css'
       - 'platform/contracts/teacher-read.generated.ts'
@@ -60,3 +62,41 @@ jobs:
           path: |
             platform/frontend/package-lock.json
             /tmp/sa06-sbom.json
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build pilot and enable only in disposable checkout
+        run: |
+          npm ci --prefix platform/frontend --no-fund
+          npm run build --prefix platform/frontend
+          cp platform/frontend/dist/sa06-agenda.bundle.mjs platform/sa06-agenda.bundle.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('platform/teacher.html')
+          s=p.read_text()
+          old='const SA06_AGENDA_ENABLED = false;'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'const SA06_AGENDA_ENABLED = true;'))
+          PY
+      - name: Install Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Hosted session, real PostgreSQL, commit and reload
+        env:
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_SIGNALR_HOSTED_TEST_ONLY: '1'
+          TAS_SA06_REAL_ONLY: '1'
+        run: bash platform/scripts/calendar-real-browser.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sa06-real-browser
+          path: test-results/calendar-real/sa06-*.png
+          if-no-files-found: ignore
