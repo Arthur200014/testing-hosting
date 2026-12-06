@@ -7,6 +7,8 @@ on:
       - 'platform/teacher-home.mjs'
       - 'platform/teacher-library.mjs'
       - 'platform/teacher-result-journal.mjs'
+      - 'platform/teacher-finance.mjs'
+      - 'platform/teacher-finance-browser.mjs'
       - 'platform/teacher-result-journal.test.mjs'
       - 'platform/lesson-recordings.mjs'
       - 'platform/teacher-homework.mjs'
@@ -77,6 +79,7 @@ jobs:
           node platform/frontend/homework-forms-browser.mjs
           node platform/frontend/library-browser.mjs
           node platform/frontend/results-browser.mjs
+          node platform/frontend/finance-browser.mjs
           TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=disabled node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=disabled node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs
@@ -104,7 +107,7 @@ jobs:
           from pathlib import Path
           p=Path('platform/teacher.html')
           s=p.read_text()
-          for name in ('CALENDAR','CLASSES','HOMEWORK','LIBRARY','RESULTS'):
+          for name in ('CALENDAR','CLASSES','HOMEWORK','LIBRARY','RESULTS','FINANCE'):
               old=f'const SA06_{name}_ENABLED = false;'
               assert s.count(old)==1
               s=s.replace(old,old.replace('false','true'))
@@ -149,7 +152,7 @@ jobs:
           old='const SA06_STUDENTS_ENABLED = false;'
           assert s.count(old)==1
           s=s.replace(old,'const SA06_STUDENTS_ENABLED = true;')
-          for name in ('CALENDAR','CLASSES','HOMEWORK','LIBRARY','RESULTS'):
+          for name in ('CALENDAR','CLASSES','HOMEWORK','LIBRARY','RESULTS','FINANCE'):
               old=f'const SA06_{name}_ENABLED = false;'
               assert s.count(old)==1
               s=s.replace(old,old.replace('false','true'))
@@ -170,6 +173,7 @@ jobs:
           TAS_SA06_HOMEWORK: '1'
           TAS_SA06_LIBRARY: '1'
           TAS_SA06_RESULTS: '1'
+          TAS_SA06_FINANCE: '1'
         run: bash platform/scripts/calendar-real-browser.sh
       - uses: actions/upload-artifact@v4
         if: always()
