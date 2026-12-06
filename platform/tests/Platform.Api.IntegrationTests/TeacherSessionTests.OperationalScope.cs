@@ -550,6 +550,12 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(folder,total.GetProperty("folderId").GetGuid());
         Assert.Equal(1,total.GetProperty("count").GetInt32());
         Assert.Equal(14,total.GetProperty("usedBytes").GetInt64());
+        var mixedCatalog=await client.GetFromJsonAsync<JsonElement>(api+"materials?pageSize=100&catalog=true&mixed=true");
+        Assert.Equal(1,mixedCatalog.GetProperty("mixedVersion").GetInt32());
+        Assert.Equal((await Rows("homework/native/tasks")).Select(x=>x.GetProperty("id").GetGuid()).Order(),
+            mixedCatalog.GetProperty("tasks").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).Order());
+        Assert.DoesNotContain(mixedCatalog.GetProperty("tasks").EnumerateArray(),x=>x.GetProperty("id").GetGuid()==privateTask);
+        Assert.Equal(material,Assert.Single(mixedCatalog.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
         Assert.Empty((await client.GetFromJsonAsync<JsonElement>(api+"materials?pageSize=8&catalog=true&folder="+privateFolder)).GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"materials/"+privateMaterial+"/delete",
             new{requestId=Guid.NewGuid(),expectedRevision=1})).StatusCode);

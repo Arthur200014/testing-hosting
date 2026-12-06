@@ -151,13 +151,15 @@ export function renderLibraryFolders(data,state,safe) {
 }
 export function renderLibraryResults(data,filters,safe,pages={}) {
   const catalog=data.materialCatalog;
-  const entries=catalog?libraryEntries(data).filter(x=>x.kind==='material'):filterLibrary(data,filters);
+  const entries=catalog?.mixedVersion===1?catalog.order.map(key=>libraryEntries(data).find(x=>x.key===key)).filter(Boolean):
+    catalog?libraryEntries(data).filter(x=>x.kind==='material'):filterLibrary(data,filters);
   const total=catalogCount(data,t=>(!filters.folderId||(filters.folderId==='unfiled'?!t.folderId:t.folderId===filters.folderId))&&
-    (filters.kind==='all'||(filters.kind==='file'?t.isFile:!t.isFile)))??entries.length;
+    (filters.kind==='all'||(filters.kind==='file'?t.isFile:!t.isFile)));
+  const totalWithTasks=total===undefined?entries.length:total+(catalog?.mixedVersion===1?catalog.taskCount:0);
   const index=filters.catalogIndex||0;
   const page=catalog?{items:entries}:collectionPage(entries,pages,'library',8);
-  const catalogPager=catalog&&(index>0||catalog.nextCursor)?`<nav class="tas-collection-pager" data-tas-pager="library" aria-label="Страницы: Материалы"><span role="status">${total} материалов</span><div><button type="button" data-library-cursor="-1" aria-label="Предыдущая страница" ${index===0?'disabled':''}>‹</button><strong>${index+1}</strong><button type="button" data-library-cursor="1" aria-label="Следующая страница" ${catalog.nextCursor?'':'disabled'}>›</button></div></nav>`:'';
-  return `<p class="muted small" role="status">Найдено: ${total}</p>${entries.length?page.items.map(x=>`<article class="item work-library-row" data-library-entry="${safe(x.key)}"><span class="work-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${x.kind==='task'?'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4':x.fileId?'M5 3h9l5 5v13H5zM14 3v6h5':'M10 13l4-4M9 15l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0'}"/></svg></span><div style="min-width:0;overflow-wrap:anywhere"><strong>${safe(x.title)}</strong><small>${x.kind==='task'?'Шаблон задания':x.fileId?'Файл · '+fileSize(x.sizeBytes):'Материал по ссылке'} · ${safe(x.programIds.map(id=>(data.programs || []).find(p=>p.id===id)?.displayName || 'Программа').join(', ') || 'Без программы')}</small></div><button type="button" class="secondary small-button" data-library-preview="${safe(x.key)}">Просмотреть</button></article>`).join(''):'<div class="empty">Ничего не найдено. Измените поиск или фильтры.</div>'}${catalog?catalogPager:collectionPager(page)}`;
+  const catalogPager=catalog&&(index>0||catalog.nextCursor)?`<nav class="tas-collection-pager" data-tas-pager="library" aria-label="Страницы: Материалы"><span role="status">${totalWithTasks} материалов</span><div><button type="button" data-library-cursor="-1" aria-label="Предыдущая страница" ${index===0?'disabled':''}>‹</button><strong>${index+1}</strong><button type="button" data-library-cursor="1" aria-label="Следующая страница" ${catalog.nextCursor?'':'disabled'}>›</button></div></nav>`:'';
+  return `<p class="muted small" role="status">Найдено: ${totalWithTasks}</p>${entries.length?page.items.map(x=>`<article class="item work-library-row" data-library-entry="${safe(x.key)}"><span class="work-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${x.kind==='task'?'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4':x.fileId?'M5 3h9l5 5v13H5zM14 3v6h5':'M10 13l4-4M9 15l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0'}"/></svg></span><div style="min-width:0;overflow-wrap:anywhere"><strong>${safe(x.title)}</strong><small>${x.kind==='task'?'Шаблон задания':x.fileId?'Файл · '+fileSize(x.sizeBytes):'Материал по ссылке'} · ${safe(x.programIds.map(id=>(data.programs || []).find(p=>p.id===id)?.displayName || 'Программа').join(', ') || 'Без программы')}</small></div><button type="button" class="secondary small-button" data-library-preview="${safe(x.key)}">Просмотреть</button></article>`).join(''):'<div class="empty">Ничего не найдено. Измените поиск или фильтры.</div>'}${catalog?catalogPager:collectionPager(page)}`;
 }
 const webUrl = value => { try {const u=new URL(value);return ['http:','https:'].includes(u.protocol)?u.href:null;} catch{return null;} };
 export function renderLibrary(data,state,safe,upload=null,pages={},interactiveEnabled=false) {
@@ -170,7 +172,7 @@ export function renderLibrary(data,state,safe,upload=null,pages={},interactiveEn
   const url=entry?.kind==='material'?webUrl(entry.url):null;
   const count=entry ? (entry.kind==='task' ? (data.topicTaskLinks || []).filter(l=>l.taskId===entry.id).length :
     [...(data.classMaterialLinks || []),...(data.lessonMaterialLinks || []),...(data.topicMaterialLinks || [])].filter(l=>l.materialId===entry.id).length) : 0;
-  return `<section class="stack work-library" data-library><header class="work-heading"><div><h1>Библиотека <span class="work-count">${catalogCount(data)!==undefined?catalogCount(data)+(data.nativeTasks||[]).length:libraryEntries(data).length}</span></h1><p>Материалы для повторного использования на занятиях.</p></div><div class="work-heading-actions">${upload?'<button type="button" class="secondary" data-work-upload>Загрузить файл</button>':''}<button type="button" class="primary" data-library-create>Создать шаблон ＋</button></div></header>
+  return `<section class="stack work-library" data-library><header class="work-heading"><div><h1>Библиотека <span class="work-count">${catalogCount(data)!==undefined?catalogCount(data)+(data.materialCatalog?.taskCount??(data.nativeTasks||[]).length):libraryEntries(data).length}</span></h1><p>Материалы для повторного использования на занятиях.</p></div><div class="work-heading-actions">${upload?'<button type="button" class="secondary" data-work-upload>Загрузить файл</button>':''}<button type="button" class="primary" data-library-create>Создать шаблон ＋</button></div></header>
     <div class="class-tabs" role="group" aria-label="Раздел библиотеки"><button type="button" class="active" aria-pressed="true" data-library-section="materials">Материалы</button><button type="button" data-library-section="recordings">Записи занятий</button>${interactiveTab}</div>
     ${renderLibraryFolders(data,state,safe)}
     <div class="form-row work-filter-row"><label>Поиск<input id="librarySearch" type="search" value="${safe(state.query)}" placeholder="Название, условие или адрес ссылки"></label><label>Программа<select data-library-program><option value="">Все программы</option>${(data.programs || []).map(p=>`<option value="${safe(p.id)}" ${state.programId===p.id?'selected':''}>${safe(p.displayName)}</option>`).join('')}<option value="unlinked" ${state.programId==='unlinked'?'selected':''}>Без программы</option></select></label><label>Сортировка<select data-library-sort><option value="newest" ${state.sort==='newest'?'selected':''}>Сначала новые</option><option value="title" ${state.sort==='title'?'selected':''}>По названию</option></select></label></div>
@@ -193,11 +195,10 @@ export function renderLibrary(data,state,safe,upload=null,pages={},interactiveEn
 }
 
 // Cursor mode deliberately applies only where the server can preserve the old
-// selection semantics. The full mixed/search/program/title view remains authoritative.
+// selection semantics. Search/program/title and selected management retain full reads.
 export function libraryCatalogKey(state) {
   if(!state||state.section!=='materials'||state.selected||state.query?.trim()||state.programId||state.sort!=='newest'||state.kind==='task')return null;
-  if(!state.folderId&&!['file','material'].includes(state.kind))return null;
-  const folder=state.folderId||'',kind=state.kind||'all';
+  const folder=state.folderId||'',kind=!folder&&state.kind==='all'?'mixed':state.kind||'all';
   if(folder&&folder!=='unfiled'&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(folder))return null;
   const index=state.catalogIndex||0,cursor=state.catalogCursors?.[index]||'';
   return 'libraryCatalog:'+folder+':'+kind+':'+cursor;
@@ -207,7 +208,8 @@ export function libraryCatalogData(data,state) {
   if(!result)return data;
   // Older API ignores the added query and returns its legacy complete array.
   if(Array.isArray(result))return {...data,materials:result};
-  return {...data,materials:result.items,materialCatalog:result};
+  if(result.legacyMixed)return {...data,materials:result.materials,nativeTasks:result.tasks};
+  return {...data,materials:result.items,...(result.mixedVersion===1?{nativeTasks:result.tasks}:{}),materialCatalog:result};
 }
 export function resetLibraryCatalog(state) {state.catalogIndex=0;state.catalogCursors=[''];}
 export function advanceLibraryCatalog(state,result,direction) {

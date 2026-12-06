@@ -24,8 +24,12 @@ internal sealed record MaterialReadPage(int Size, DateTimeOffset? AfterAt, Guid?
 
     internal IQueryable<TeacherMaterial> Apply(IQueryable<TeacherMaterial> rows)
     {
-        if(AfterAt is { } at && AfterId is { } id)
-            rows=rows.Where(x=>x.CreatedAt<at || (x.CreatedAt==at && x.Id.CompareTo(id)>0));
+        if(AfterAt is { } at)
+        {
+            if(AfterId is { } id)
+                rows=rows.Where(x=>x.CreatedAt<at || (x.CreatedAt==at && x.Id.CompareTo(id)>0));
+            else rows=rows.Where(x=>x.CreatedAt<at);
+        }
         return rows.OrderByDescending(x=>x.CreatedAt).ThenBy(x=>x.Id).Take(Size+1);
     }
 

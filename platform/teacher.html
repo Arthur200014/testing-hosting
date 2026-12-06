@@ -506,7 +506,7 @@
       const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:');
       const activeCalendarKeys = () => calendarReadKeys(state.calendarDate,state.calendarMiniDate||state.calendarDate);
       const calendarRows = () => calendarReadRows(state,activeCalendarKeys());
-      const sectionNeeds = view => view==='library' && libraryCatalogKey(state.library) ? [...needs.library.filter(k=>k!=='materials'),libraryCatalogKey(state.library)] : view==='home' ? [...needs.home.filter(k=>k!=='lessons'),homeLessonReadKey()] : view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
+      const sectionNeeds = view => view==='library' && libraryCatalogKey(state.library) ? [...needs.library.filter(k=>k!=='materials'&&!(k==='nativeTasks'&&libraryCatalogKey(state.library).startsWith('libraryCatalog::mixed:'))),libraryCatalogKey(state.library)] : view==='home' ? [...needs.home.filter(k=>k!=='lessons'),homeLessonReadKey()] : view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
       const requiredKeys = view => {
         if (!state.restrictedPilot) return sectionNeeds(view);
         if(view==='results') return ['students'];
@@ -2498,7 +2498,7 @@
       }
       function library() {
         state.fileUpload ||= newFileUploadState();
-        if(state.library.folderId && state.library.folderId!=='unfiled' && !(state.data.libraryFolders || []).some(f=>f.id===state.library.folderId)) {
+        if(state.library.folderId && state.library.folderId!=='unfiled' && Array.isArray(state.data.libraryFolders) && !state.data.libraryFolders.some(f=>f.id===state.library.folderId)) {
           state.library.folderId='';resetLibraryCatalog(state.library);rememberLibraryFolder();void refresh();
         }
         return renderLibrary(libraryCatalogData(state.data,state.library),state.library,safe,state.fileUpload,collectionPages,interactiveLibrary.enabled);
@@ -2704,7 +2704,7 @@
       }
       async function updateLibraryResults() {
         const key=libraryCatalogKey(state.library)||'materials';
-        if(!Object.hasOwn(state.data,key)) {
+        if(!Object.hasOwn(state.data,key)||(!libraryCatalogKey(state.library)&&!Array.isArray(state.data.nativeTasks))) {
           const search=$('librarySearch'), focused=document.activeElement===search, position=search?.selectionStart;
           await refresh();
           if(focused&&state.view==='library'){$('librarySearch')?.focus();if(position!=null)$('librarySearch')?.setSelectionRange(position,position);}

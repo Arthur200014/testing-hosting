@@ -312,3 +312,11 @@ test('calendar-only cache bounds old API responses, never substitutes full histo
   pruneCalendarReads(state,[next]);finish(rows);await late;assert.equal(state.data[key],undefined);assert.deepEqual(state.data.lessons,rows);
   await loadTeacherKey(state,next,async()=>rows,()=>{});invalidateTeacherKeys(state,['lessons']);assert.equal(state.data[next],undefined);assert.equal(state.data.lessons,undefined);
 });
+
+
+test('mixed catalog falls back only to complete legacy sources, not material-only pages',async()=>{
+ const state=freshState(),key='libraryCatalog::mixed:',calls=[];
+ const request=async path=>{calls.push(path);return path.includes('mixed=true')?{items:[{id:'partial'}],totals:[],nextCursor:null}:path==='materials'?[{id:'full'}]:[{id:'task'}];};
+ await loadTeacherKey(state,key,request,()=>{});assert.deepEqual(state.data[key],{legacyMixed:true,materials:[{id:'full'}],tasks:[{id:'task'}]});assert.equal(state.data.materials,undefined);assert.equal(calls.length,3);
+ invalidateTeacherKeys(state,['nativeTasks']);assert.equal(state.data[key],undefined);
+});

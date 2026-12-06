@@ -98,7 +98,7 @@ test('folders filter only materials, escape labels and map create, rename and mo
 
 test('catalog cursor selection keeps mixed, search and management on complete legacy data',async()=>{
  const {libraryCatalogKey,libraryCatalogData,advanceLibraryCatalog,resetLibraryCatalog,libraryUsedBytes,renderLibraryResults,renderLibraryFolders}=await import('./teacher-library.mjs');
- const d=data(),s=newLibraryState();assert.equal(libraryCatalogKey(s),null);
+ const d=data(),s=newLibraryState();assert.equal(libraryCatalogKey(s),'libraryCatalog::mixed:');
  s.kind='material';const key=libraryCatalogKey(s);assert.equal(key,'libraryCatalog::material:');
  const row={...d.materials[0],fileId:null};const page={items:[row],nextCursor:'123.abcdef',totals:[{folderId:null,isFile:false,count:20,usedBytes:0},{folderId:null,isFile:true,count:1,usedBytes:1234}]};
  const projected=libraryCatalogData({...d,[key]:page},s);assert.deepEqual(projected.materials,[row]);assert.equal(libraryUsedBytes(projected),1234);
@@ -106,4 +106,13 @@ test('catalog cursor selection keeps mixed, search and management on complete le
  assert.ok(advanceLibraryCatalog(s,page,1));assert.match(libraryCatalogKey(s),/123\.abcdef$/);assert.ok(advanceLibraryCatalog(s,page,-1));assert.equal(libraryCatalogKey(s),key);
  s.query='квадратное';assert.equal(libraryCatalogKey(s),null);s.query='';s.selected='material:same';assert.equal(libraryCatalogKey(s),null);s.selected='';resetLibraryCatalog(s);
  assert.deepEqual(libraryCatalogData({...d,[key]:d.materials},s).materials,d.materials);
+});
+
+
+test('mixed page keeps server order, total task count and legacy full fallback',async()=>{
+ const {libraryCatalogKey,libraryCatalogData,renderLibraryResults}=await import('./teacher-library.mjs');
+ const d=data(),s=newLibraryState(),key=libraryCatalogKey(s),task=d.nativeTasks[0],material=d.materials[0];
+ const result={mixedVersion:1,items:[material],tasks:[task],order:['task:'+task.id,'material:'+material.id],nextCursor:'cursor',totals:[{folderId:null,isFile:false,count:20,usedBytes:0}],taskCount:10};
+ const html=renderLibraryResults(libraryCatalogData({...d,[key]:result},s),s,String);assert.match(html,/Найдено: 30/);assert.ok(html.indexOf('data-library-entry="task:same"')<html.indexOf('data-library-entry="material:same"'));
+ const old=libraryCatalogData({...d,[key]:{legacyMixed:true,materials:d.materials,tasks:d.nativeTasks}},s);assert.equal(old.materialCatalog,undefined);assert.equal(libraryEntries(old).length,3);
 });
