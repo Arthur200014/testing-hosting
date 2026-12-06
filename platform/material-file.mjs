@@ -7,7 +7,9 @@ export function materialActionModel(item) {
   return null;
 }
 export function materialAction(item,safe) {
-  const action=materialActionModel(item);
+  return renderMaterialActionModel(materialActionModel(item),safe);
+}
+export function renderMaterialActionModel(action,safe){
   if(!action)return '';
   return action.kind==='file'?`<button type="button" class="secondary small-button" data-file-download="${safe(action.id)}" data-file-name="${safe(action.name)}">Скачать файл</button>`:`<a class="link" href="${safe(action.url)}" target="_blank" rel="noopener noreferrer">Открыть</a>`;
 }

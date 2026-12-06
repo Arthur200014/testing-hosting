@@ -1,3 +1,5 @@
+import {materialActionModel,renderMaterialActionModel,fileSize} from './material-file.mjs';
+import {studentRecordingRowsModel,renderStudentRecordingRows} from './lesson-recordings.mjs';
 const text=v=>String(v??'');
 export function studentWorksModel(items,{date,deadline,now=Date.now(),historyOpen=true}){
  const pending=items.filter(x=>!x.submittedAt).sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt)),submitted=items.filter(x=>x.submittedAt).sort((a,b)=>Date.parse(b.submittedAt)-Date.parse(a.submittedAt));
@@ -15,4 +17,17 @@ export function representativeLessonsModel(lessons,date){
 }
 export function renderRepresentativeLessons(m,safe){
  return '<h3>Последние занятия</h3>'+(m.rows.length?m.rows.map(x=>'<article class="card"><strong>'+safe(x.title)+'</strong> · '+safe(x.date)+'<p>'+safe(x.attendance)+'</p></article>').join(''):'<p>Занятий пока нет.</p>');
+}
+
+export function studentAssetsModel(kind,rows,{date}){
+ if(kind==='files')return {kind,rows:rows.map(x=>({id:text(x.fileId||x.id),title:text(x.title),caption:text(x.fileName)+' · '+fileSize(x.sizeBytes),action:materialActionModel(x)}))};
+ if(kind==='recordings')return {kind,rows:studentRecordingRowsModel(rows)};
+ if(kind==='announcements')return {kind,rows:rows.map(x=>({id:text(x.id),title:text(x.title),caption:text(x.classTitle)+' · '+date(x.publishedAt),body:text(x.body)}))};
+ return {kind:'boards',rows:rows.map(x=>({id:text(x.kind)+'/'+text(x.id),title:text(x.title)}))};
+}
+export function renderStudentAssets(m,safe){
+ if(m.kind==='recordings')return renderStudentRecordingRows(m.rows,safe);
+ if(m.kind==='files')return m.rows.length?m.rows.map(x=>'<div class="card"><strong>'+safe(x.title)+'</strong><p>'+safe(x.caption)+'</p>'+renderMaterialActionModel(x.action,safe)+'</div>').join(''):'<p class="muted">Доступных файлов пока нет.</p>';
+ if(m.kind==='announcements')return m.rows.length?m.rows.map(x=>'<article class="card"><h3>'+safe(x.title)+'</h3><small>'+safe(x.caption)+'</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+safe(x.body)+'</p></article>').join(''):'<p>Объявлений пока нет.</p>';
+ return m.rows.length?m.rows.map(x=>'<p><strong>'+safe(x.title)+'</strong> <button type="button" data-open-class-board="'+safe(x.id)+'">Перейти на доску</button></p>').join(''):'<p class="muted">Доски ваших классов появятся здесь.</p>';
 }
