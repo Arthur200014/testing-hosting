@@ -1,0 +1,972 @@
+// Generated from teacher-read.openapi.json by generate-client.mjs. Do not edit.
+
+export interface ProgramLookup {
+  id: string;
+  code: string;
+  displayName: string;
+}
+
+export interface TeacherStudentView {
+  membershipId: string;
+  studentId: string;
+  studentName: string;
+  programId: string;
+  programCode: string;
+  programName: string;
+  importExternalId: string | null;
+  grade: string | null;
+  groupId: string | null;
+  targetScore: string | null;
+  targetGrade: string | null;
+  initialScore: string | null;
+  initialPrimaryScore: string | null;
+  initialGrade: string | null;
+  parentName: string | null;
+  notes: string | null;
+}
+
+export interface TeacherClassView {
+  id: string;
+  title: string;
+  description: string;
+  kind: string;
+  studentMembershipId: string;
+  studentName: string;
+  programId: string;
+  programName: string;
+  isArchived: boolean;
+  createdAt: string;
+  durationMinutes: number | null;
+  priceAmount: number | null;
+  priceCurrency: string | null;
+  priceBasis: string | null;
+  allowLessonChat: boolean;
+  allowPrivateMessages: boolean;
+  revision: number;
+  coverStyle: string;
+  invitationStatus: string | null;
+  invitationExpiresAt: string | null;
+  invitationAcceptedAt: string | null;
+}
+
+export interface TeacherGroupClassView {
+  id: string;
+  title: string;
+  description: string;
+  kind: string;
+  isArchived: boolean;
+  revision: number;
+  createdAt: string;
+  coverStyle: string;
+  capacity: number;
+  autoApproveInvites: boolean;
+  durationMinutes: number | null;
+  priceAmount: number | null;
+  priceCurrency: string | null;
+  priceBasis: string | null;
+  allowLessonChat: boolean;
+  allowPrivateMessages: boolean;
+  invitationStatus: string | null;
+  invitationExpiresAt: string | null;
+  members: Array<TeacherGroupMemberView>;
+}
+
+export interface TeacherGroupMemberView {
+  membershipId: string;
+  studentName: string;
+  programName: string;
+  isApproved: boolean;
+}
+
+export interface TeacherLessonView {
+  id: string;
+  legacyLessonId: string;
+  lessonAt: string;
+  participants: Array<TeacherLessonParticipantView>;
+  revision: string;
+  individualClassId: string | null;
+  groupClassId: string | null;
+  title: string | null;
+  description: string | null;
+  completedAt: string | null;
+  createdAt: string | null;
+}
+
+export interface TeacherLessonParticipantView {
+  membershipId: string;
+  studentId: string;
+  programId: string;
+  durationMinutes: number;
+  taskNumbers: string | null;
+  topicComment: string | null;
+  attendanceStatus: string;
+  reaction: string | null;
+  feedback: string | null;
+}
+
+export interface TeacherScheduleRuleView {
+  id: string;
+  classId: string;
+  classKind: string;
+  daysMask: number;
+  startMinute: number;
+  durationMinutes: number;
+  timeZoneId: string;
+  isActive: boolean;
+  revision: number;
+}
+
+export interface TeacherSubscriptionView {
+  membershipId: string;
+  studentId: string;
+  programId: string;
+  packageSize: number;
+  resetAt: string | null;
+  updatedAt: string;
+  lessonPrice: number | null;
+  baseLessonCount: number | null;
+}
+
+export class TasApiError extends Error {
+  constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
+}
+export class TasContractError extends Error {
+  constructor() { super("Incompatible TAS API response"); this.name = "TasContractError"; }
+}
+type Schema = { type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
+const schemas: Readonly<Record<string, Schema>> = {
+  "ProgramLookup": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "code": {
+        "type": "string"
+      },
+      "displayName": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "code",
+      "displayName"
+    ]
+  },
+  "TeacherStudentView": {
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentName": {
+        "type": "string"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programCode": {
+        "type": "string"
+      },
+      "programName": {
+        "type": "string"
+      },
+      "importExternalId": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "grade": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "groupId": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "targetScore": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "targetGrade": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "initialScore": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "initialPrimaryScore": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "initialGrade": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "parentName": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "notes": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "membershipId",
+      "studentId",
+      "studentName",
+      "programId",
+      "programCode",
+      "programName",
+      "importExternalId",
+      "grade",
+      "groupId",
+      "targetScore",
+      "targetGrade",
+      "initialScore",
+      "initialPrimaryScore",
+      "initialGrade",
+      "parentName",
+      "notes"
+    ]
+  },
+  "TeacherClassView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "studentMembershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentName": {
+        "type": "string"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programName": {
+        "type": "string"
+      },
+      "isArchived": {
+        "type": "boolean"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceAmount": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceCurrency": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceBasis": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "allowLessonChat": {
+        "type": "boolean"
+      },
+      "allowPrivateMessages": {
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "coverStyle": {
+        "type": "string"
+      },
+      "invitationStatus": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "invitationExpiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "invitationAcceptedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "description",
+      "kind",
+      "studentMembershipId",
+      "studentName",
+      "programId",
+      "programName",
+      "isArchived",
+      "createdAt",
+      "durationMinutes",
+      "priceAmount",
+      "priceCurrency",
+      "priceBasis",
+      "allowLessonChat",
+      "allowPrivateMessages",
+      "revision",
+      "coverStyle",
+      "invitationStatus",
+      "invitationExpiresAt",
+      "invitationAcceptedAt"
+    ]
+  },
+  "TeacherGroupClassView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "isArchived": {
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "coverStyle": {
+        "type": "string"
+      },
+      "capacity": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "autoApproveInvites": {
+        "type": "boolean"
+      },
+      "durationMinutes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceAmount": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceCurrency": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceBasis": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "allowLessonChat": {
+        "type": "boolean"
+      },
+      "allowPrivateMessages": {
+        "type": "boolean"
+      },
+      "invitationStatus": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "invitationExpiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "members": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherGroupMemberView"
+        }
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "description",
+      "kind",
+      "isArchived",
+      "revision",
+      "createdAt",
+      "coverStyle",
+      "capacity",
+      "autoApproveInvites",
+      "durationMinutes",
+      "priceAmount",
+      "priceCurrency",
+      "priceBasis",
+      "allowLessonChat",
+      "allowPrivateMessages",
+      "invitationStatus",
+      "invitationExpiresAt",
+      "members"
+    ]
+  },
+  "TeacherGroupMemberView": {
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentName": {
+        "type": "string"
+      },
+      "programName": {
+        "type": "string"
+      },
+      "isApproved": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "membershipId",
+      "studentName",
+      "programName",
+      "isApproved"
+    ]
+  },
+  "TeacherLessonView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "legacyLessonId": {
+        "type": "string"
+      },
+      "lessonAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "participants": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherLessonParticipantView"
+        }
+      },
+      "revision": {
+        "type": "string"
+      },
+      "individualClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "groupClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "description": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "completedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "legacyLessonId",
+      "lessonAt",
+      "participants",
+      "revision",
+      "individualClassId",
+      "groupClassId",
+      "title",
+      "description",
+      "completedAt",
+      "createdAt"
+    ]
+  },
+  "TeacherLessonParticipantView": {
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "taskNumbers": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "topicComment": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "attendanceStatus": {
+        "type": "string"
+      },
+      "reaction": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "feedback": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "membershipId",
+      "studentId",
+      "programId",
+      "durationMinutes",
+      "taskNumbers",
+      "topicComment",
+      "attendanceStatus",
+      "reaction",
+      "feedback"
+    ]
+  },
+  "TeacherScheduleRuleView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classKind": {
+        "type": "string"
+      },
+      "daysMask": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "startMinute": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "timeZoneId": {
+        "type": "string"
+      },
+      "isActive": {
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "id",
+      "classId",
+      "classKind",
+      "daysMask",
+      "startMinute",
+      "durationMinutes",
+      "timeZoneId",
+      "isActive",
+      "revision"
+    ]
+  },
+  "TeacherSubscriptionView": {
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "packageSize": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "resetAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "lessonPrice": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "baseLessonCount": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "membershipId",
+      "studentId",
+      "programId",
+      "packageSize",
+      "resetAt",
+      "updatedAt",
+      "lessonPrice",
+      "baseLessonCount"
+    ]
+  }
+};
+function matches(value: unknown, schema: Schema): boolean {
+  if (schema.$ref) { const target = schemas[schema.$ref.split("/").pop() ?? ""]; return !!target && matches(value, target); }
+  if (schema.anyOf) return schema.anyOf.some(s => matches(value, s));
+  switch (schema.type) {
+    case "null": return value === null;
+    case "string": return typeof value === "string" && (schema.format !== "uuid" || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) && (schema.format !== "date-time" || (value.includes("T") && Number.isFinite(Date.parse(value))));
+    case "boolean": return typeof value === "boolean";
+    case "integer": return typeof value === "number" && Number.isInteger(value) && (schema.format !== "int32" || (value >= -2147483648 && value <= 2147483647));
+    case "number": return typeof value === "number" && Number.isFinite(value);
+    case "array": return Array.isArray(value) && !!schema.items && value.every(v => matches(v, schema.items!));
+    case "object": {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+      const row = value as Record<string, unknown>;
+      return (schema.required ?? []).every(k => Object.hasOwn(row,k)) &&
+        Object.entries(schema.properties ?? {}).every(([k,s]) => !Object.hasOwn(row,k) || matches(row[k],s));
+    }
+    default: return false;
+  }
+}
+export interface TasReadClientOptions {
+  /** Trusted configured origin, not user-provided or returned by an API. */
+  origin: string;
+  getToken: () => string | null;
+  fetch?: typeof globalThis.fetch;
+}
+export class TasReadClient {
+  private readonly origin: string;
+  private readonly fetcher: typeof globalThis.fetch;
+  constructor(private readonly options: TasReadClientOptions) {
+    const url = new URL(options.origin);
+    if ((url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost","127.0.0.1","[::1]"].includes(url.hostname))) ||
+      url.username || url.password || url.pathname !== "/" || url.search || url.hash) throw new Error("Invalid TAS API origin");
+    this.origin = url.origin;
+    this.fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
+  }
+  private async read<T>(path: string, schema: Schema, signal?: AbortSignal): Promise<T> {
+    const token = this.options.getToken();
+    if (!token) throw new TasApiError(401);
+    const response = await this.fetcher(new URL(path,this.origin), { method: "GET", headers: { Authorization: "Bearer " + token, Accept: "application/json" }, cache: "no-store", credentials: "omit", redirect: "error", signal });
+    if (!response.ok) throw new TasApiError(response.status);
+    let value: unknown;
+    try { value = await response.json(); } catch { throw new TasContractError(); }
+    if (!matches(value,schema)) throw new TasContractError();
+    return value as T;
+  }
+  listPrograms(signal?: AbortSignal): Promise<Array<ProgramLookup>> {
+    return this.read<Array<ProgramLookup>>("/api/v1/teacher/programs", {"type":"array","items":{"$ref":"#/components/schemas/ProgramLookup"}}, signal);
+  }
+  listStudents(signal?: AbortSignal): Promise<Array<TeacherStudentView>> {
+    return this.read<Array<TeacherStudentView>>("/api/v1/teacher/students", {"type":"array","items":{"$ref":"#/components/schemas/TeacherStudentView"}}, signal);
+  }
+  getStudent(membershipId: string, signal?: AbortSignal): Promise<TeacherStudentView> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    return this.read<TeacherStudentView>(`/api/v1/teacher/students/${encodeURIComponent(membershipId)}`, {"$ref":"#/components/schemas/TeacherStudentView"}, signal);
+  }
+  listClasses(signal?: AbortSignal): Promise<Array<TeacherClassView>> {
+    return this.read<Array<TeacherClassView>>("/api/v1/teacher/classes", {"type":"array","items":{"$ref":"#/components/schemas/TeacherClassView"}}, signal);
+  }
+  listGroups(signal?: AbortSignal): Promise<Array<TeacherGroupClassView>> {
+    return this.read<Array<TeacherGroupClassView>>("/api/v1/teacher/groups", {"type":"array","items":{"$ref":"#/components/schemas/TeacherGroupClassView"}}, signal);
+  }
+  listScheduleRules(signal?: AbortSignal): Promise<Array<TeacherScheduleRuleView>> {
+    return this.read<Array<TeacherScheduleRuleView>>("/api/v1/teacher/schedule-rules", {"type":"array","items":{"$ref":"#/components/schemas/TeacherScheduleRuleView"}}, signal);
+  }
+  listLessons(signal?: AbortSignal): Promise<Array<TeacherLessonView>> {
+    return this.read<Array<TeacherLessonView>>("/api/v1/teacher/lessons", {"type":"array","items":{"$ref":"#/components/schemas/TeacherLessonView"}}, signal);
+  }
+  listSubscriptions(signal?: AbortSignal): Promise<Array<TeacherSubscriptionView>> {
+    return this.read<Array<TeacherSubscriptionView>>("/api/v1/teacher/subscriptions", {"type":"array","items":{"$ref":"#/components/schemas/TeacherSubscriptionView"}}, signal);
+  }
+}

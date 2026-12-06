@@ -17,4 +17,7 @@
     <ProjectReference Include="../../src/Platform.Api/Platform.Api.csproj" />
     <ProjectReference Include="../../src/Platform.HomeworkImport/Platform.HomeworkImport.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="Contracts/teacher-read.openapi.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

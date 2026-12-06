@@ -1,0 +1,153 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Lessons;
+using TestingHosting.Platform.Students;
+using TestingHosting.Platform.Subscriptions;
+
+namespace TestingHosting.Platform.IntegrationTests;
+
+public sealed partial class TeacherSessionTests
+{
+    private static JsonDocument ReadTeacherContract() => JsonDocument.Parse(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Contracts", "teacher-read.openapi.json")));
+
+    private static void AssertContractValue(JsonElement value, JsonElement schema, JsonElement definitions)
+    {
+        if (schema.TryGetProperty("$ref", out var reference))
+        {
+            AssertContractValue(value, definitions.GetProperty(reference.GetString()!.Split('/').Last()), definitions);
+            return;
+        }
+        if (schema.TryGetProperty("anyOf", out var alternatives))
+        {
+            var choices = alternatives.EnumerateArray().ToArray();
+            Assert.Equal(2, choices.Length);
+            if (value.ValueKind == JsonValueKind.Null) Assert.Equal("null", choices[1].GetProperty("type").GetString());
+            else AssertContractValue(value, choices[0], definitions);
+            return;
+        }
+        switch (schema.GetProperty("type").GetString())
+        {
+            case "object":
+                Assert.Equal(JsonValueKind.Object, value.ValueKind);
+                var props = schema.GetProperty("properties");
+                Assert.Equal(props.EnumerateObject().Select(x => x.Name).Order(),
+                    value.EnumerateObject().Select(x => x.Name).Order());
+                foreach (var prop in props.EnumerateObject()) AssertContractValue(value.GetProperty(prop.Name), prop.Value, definitions);
+                break;
+            case "array":
+                Assert.Equal(JsonValueKind.Array, value.ValueKind);
+                foreach (var row in value.EnumerateArray()) AssertContractValue(row, schema.GetProperty("items"), definitions);
+                break;
+            case "string":
+                Assert.Equal(JsonValueKind.String, value.ValueKind);
+                if (schema.TryGetProperty("format", out var format))
+                {
+                    if (format.GetString() == "uuid") Assert.True(value.TryGetGuid(out _));
+                    if (format.GetString() == "date-time") Assert.True(value.TryGetDateTimeOffset(out _));
+                }
+                break;
+            case "integer": Assert.True(value.TryGetInt32(out _)); break;
+            case "number": Assert.Equal(JsonValueKind.Number, value.ValueKind); break;
+            case "boolean": Assert.True(value.ValueKind is JsonValueKind.True or JsonValueKind.False); break;
+            default: throw new InvalidOperationException("Unsupported schema");
+        }
+    }
+
+    [Fact]
+    public async Task TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses()
+    {
+        await ResetAsync(factory);
+        var north = await SeedAsync(factory,"contract-north","contract-north@example.invalid","owner");
+        var south = await SeedAsync(factory,"contract-south","contract-south@example.invalid","owner");
+        var pupil = await SeedStudentAsync(factory,north.WorkspaceId,"Contract pupil",true);
+        var foreign = await SeedStudentAsync(factory,south.WorkspaceId,"Foreign pupil",true);
+        await SeedHistoryAsync(factory,north.WorkspaceId,new[]{pupil});
+        using var doc = ReadTeacherContract();
+        var paths = doc.RootElement.GetProperty("paths");
+        var definitions = doc.RootElement.GetProperty("components").GetProperty("schemas");
+        Type[] dtos = [typeof(ProgramLookup),typeof(TeacherStudentView),typeof(TeacherClassView),
+            typeof(TeacherGroupClassView),typeof(TeacherGroupMemberView),typeof(TeacherLessonView),
+            typeof(TeacherLessonParticipantView),typeof(TeacherScheduleRuleView),typeof(TeacherSubscriptionView)];
+        Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
+        var nullability = new NullabilityInfoContext();
+        foreach(var dto in dtos)
+        {
+            var schema=definitions.GetProperty(dto.Name);
+            var props=schema.GetProperty("properties");
+            var properties=dto.GetProperties();
+            Assert.Equal(properties.Select(x=>JsonNamingPolicy.CamelCase.ConvertName(x.Name)).Order(),props.EnumerateObject().Select(x=>x.Name).Order());
+            Assert.Equal(props.EnumerateObject().Select(x=>x.Name).Order(),schema.GetProperty("required").EnumerateArray().Select(x=>x.GetString()!).Order());
+            foreach(var prop in properties)
+            {
+                var field=props.GetProperty(JsonNamingPolicy.CamelCase.ConvertName(prop.Name));
+                var nullable=nullability.Create(prop).ReadState==NullabilityState.Nullable || Nullable.GetUnderlyingType(prop.PropertyType)!=null;
+                Assert.Equal(nullable,field.TryGetProperty("anyOf",out var alternatives));
+                if(nullable){Assert.Equal("null",alternatives[1].GetProperty("type").GetString());field=alternatives[0];}
+                AssertContractType(Nullable.GetUnderlyingType(prop.PropertyType)??prop.PropertyType,field);
+            }
+        }
+        using var client=factory.CreateClient();
+        var endpoints=factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToArray();
+        foreach(var path in paths.EnumerateObject())
+        {
+            var endpoint=Assert.Single(endpoints.Where(e=>
+                ("/"+e.RoutePattern.RawText!.Trim('/')).Replace(":guid","")==path.Name &&
+                e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET")==true));
+            Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy=="teacher");
+            using var unauthorized=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
+            Assert.Equal(HttpStatusCode.Unauthorized,unauthorized.StatusCode);
+        }
+        using var login=await LoginAsync(client,"contract-north","contract-north@example.invalid",Password);
+        login.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken);
+        const string api="/api/v1/teacher/";
+        using var created=await client.PostAsJsonAsync(api+"classes",new{requestId=Guid.NewGuid(),studentMembershipId=pupil,title="Contract class"});
+        created.EnsureSuccessStatusCode();
+        var cls=(await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var group=await client.PostAsJsonAsync(api+"groups",new{requestId=Guid.NewGuid(),title="Contract group",memberIds=new[]{pupil}});
+        group.EnsureSuccessStatusCode();
+        using var rule=await client.PostAsJsonAsync(api+"schedule-rules",new{requestId=Guid.NewGuid(),classId=cls,classKind="individual",daysMask=1,startMinute=600,durationMinutes=60,timeZoneId="Europe/Moscow"});
+        rule.EnsureSuccessStatusCode();
+        foreach(var path in paths.EnumerateObject())
+        {
+            using var response=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if(body.RootElement.ValueKind==JsonValueKind.Array)Assert.Single(body.RootElement.EnumerateArray());
+            var schema=path.Value.GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            AssertContractValue(body.RootElement,schema,definitions);
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"students/"+foreign)).StatusCode);
+        using var logout=await client.PostAsync("/api/v1/teacher-sessions/logout",null);
+        logout.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"programs")).StatusCode);
+    }
+
+    private static void AssertContractType(Type type,JsonElement schema)
+    {
+        if(type.IsGenericType && type.GetGenericTypeDefinition()==typeof(List<>))
+        {
+            Assert.Equal("array",schema.GetProperty("type").GetString());
+            AssertContractType(type.GetGenericArguments()[0],schema.GetProperty("items"));return;
+        }
+        if(type==typeof(Guid)||type==typeof(DateTimeOffset)||type==typeof(string))
+        {
+            Assert.Equal("string",schema.GetProperty("type").GetString());
+            if(type!=typeof(string))Assert.Equal(type==typeof(Guid)?"uuid":"date-time",schema.GetProperty("format").GetString());
+        }
+        else if(type==typeof(int))Assert.Equal("integer",schema.GetProperty("type").GetString());
+        else if(type==typeof(decimal))Assert.Equal("number",schema.GetProperty("type").GetString());
+        else if(type==typeof(bool))Assert.Equal("boolean",schema.GetProperty("type").GetString());
+        else Assert.Equal("#/components/schemas/"+type.Name,schema.GetProperty("$ref").GetString());
+    }
+}
