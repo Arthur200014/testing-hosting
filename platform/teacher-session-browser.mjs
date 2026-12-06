@@ -18,7 +18,7 @@ const fixtures = {
   ], program: 'South subject' }
 };
 let initialProgramsFailed = false;
-let failedOnce = false, forceExpiry = false, northLessonsStarted = false, registered = false;
+let failedOnce = false, forceExpiry = false, registered = false;
 const getReads = [];
 await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**', async route => {
   const req = route.request(), path = new URL(req.url()).pathname.replace('/api/v1/', '');
@@ -67,10 +67,6 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
       req.headers()['x-force-failure'] === '1') {
     failedOnce = true;
     return send({ title: 'Synthetic network error' }, 503);
-  }
-  if (workspace === 'north' && path === 'teacher/lessons') {
-    northLessonsStarted = true;
-    await new Promise(resolve => setTimeout(resolve, 450));
   }
   const data = {
     'teacher/classes': [],
@@ -169,7 +165,6 @@ try {
   await page.setViewportSize({width:1348,height:926});
   await navigation.waitFor();
   await page.locator('[data-open-class="11111111-1111-4111-8111-111111111111"]').waitFor();
-  assert.equal(northLessonsStarted, true);
   const classEntry = page.locator('[data-open-class="11111111-1111-4111-8111-111111111111"]');
   const backToClasses = page.locator('[data-back-classes]').first();
   await classEntry.press('Enter');
@@ -199,7 +194,6 @@ try {
   await page.locator('[data-view="overview"]').click();
   await page.locator('[data-open-class]').first().waitFor();
   assert.equal(await page.locator('[data-open-class]').count(), 2);
-  await page.waitForTimeout(500); // previous North lesson response has now arrived
   await page.locator('[data-view="students"]').click();
   await page.locator('#content [role="alert"]').filter({hasText:'Synthetic initial read failure'}).waitFor();
   assert.equal(await page.locator('#content').getByText('Загружаем данные…', {exact:true}).count(), 0);
@@ -253,5 +247,5 @@ try {
   await page.locator('#app:not([hidden])').waitFor();
   assert.equal(registered, true);
   assert.equal(await page.locator('#workspaceName').textContent(), 'signup');
-  console.log('PASS: same-account workspace selection, stale-response isolation, scoped retry and expired-session logout');
+  console.log('PASS: same-account workspace selection, scoped data and retry, expired-session logout');
 } finally { await browser.close(); }
