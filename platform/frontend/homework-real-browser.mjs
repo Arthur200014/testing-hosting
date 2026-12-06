@@ -40,8 +40,66 @@ export function homeworkChecks({page,accounts,call,output}){
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await queue.screenshot({path:output+'/sa06-homework-checked.png'});
   await page.setViewportSize({width:1348,height:926});
   assert.equal((await call('teacher/homework/native/assignments',accounts.south.token)).some(x=>x.id===assignment.id),false);
+  // Reuse the same teacher and student sessions; do not bypass rate limits.
+  const contextRows=page.locator('[data-sa06-context-assignments="1"]'),contextTasks=page.locator('[data-sa06-context-templates="1"]');
+  const overview=page.locator('#teacherNav [data-view="overview"]'),tabs=page.locator('.class-detail-tabs');
+  await overview.click();await page.locator('[data-open-class="'+accounts.north.item.id+'"]').click();
+  await tabs.locator('[data-class-detail-tab="homework"]').click();await contextRows.waitFor();
+  const personal=contextRows.locator('[data-group-assignment="'+assignment.id+'"]');await personal.waitFor();
+  await personal.locator('summary').click();await personal.getByText('Комментарий: SA06 проверено',{exact:true}).waitFor();
+  const group=(await call('teacher/groups',accounts.north.token)).find(g=>g.title==='Тестовая пара');assert.ok(group);
+  const groupPath='teacher/groups/'+group.id+'/homework';
+  await page.locator('[data-back-classes]').click();await page.locator('[data-open-class="'+group.id+'"]').click();
+  await tabs.locator('[data-class-detail-tab="homework"]').click();await contextRows.waitFor();assert.equal(await contextRows.locator('[data-group-assignment="'+assignment.id+'"]').count(),0);
+  const groupForm=page.locator('#groupNativeAssignForm');
+  await groupForm.locator('[name="taskId"]').selectOption(task.id);
+  await groupForm.locator('[name="groupMember"][value="'+member.membershipId+'"]').check();
+  await groupForm.locator('[data-class-task-cancel]').click();assert.equal(await groupForm.locator('[name="taskId"]').inputValue(),'');
+  assert.equal((await call(groupPath,accounts.north.token)).length,0);
+  await groupForm.locator('[name="taskId"]').selectOption(task.id);
+  await groupForm.locator('[name="deadlineHours"]').selectOption('72');
+  await groupForm.locator('[name="groupMember"][value="'+member.membershipId+'"]').check();
+  await groupForm.locator('button[type="submit"]').click();await contextRows.locator('[data-group-assignment]').waitFor();
+  const groupAssignments=await call(groupPath,accounts.north.token);assert.equal(groupAssignments.length,1);
+  const grouped=groupAssignments[0];assert.equal(grouped.membershipId,member.membershipId);
+  assert.equal(Date.parse(grouped.deadlineAt)-Date.parse(grouped.assignedAt),72*3600000);
+  await call(groupPath,accounts.south.token,undefined,404);
+  const paired=(await call('teacher/lessons',accounts.north.token)).find(l=>l.groupClassId===group.id);assert.ok(paired);
+  await tabs.locator('[data-class-detail-tab="schedule"]').click();await page.locator('[data-open-class-lesson="'+paired.id+'"]').click();
+  await contextRows.waitFor();assert.equal(await contextRows.locator('[data-group-assignment]').count(),0);
+  const lessonTask=page.locator('#lessonNativeTaskForm');
+  await lessonTask.locator('[name="title"]').fill('SA06 контекст урока');await lessonTask.locator('[name="prompt"]').fill('Решите 3 + 3');
+  await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});
+  assert.equal(await lessonTask.locator('[name="title"]').inputValue(),'SA06 контекст урока');
+  await lessonTask.locator('button[type="submit"]').click();
+  const lessonForm=page.locator('#lessonNativeAssignForm');
+  await lessonForm.locator('[name="taskId"] option').filter({hasText:'SA06 контекст урока'}).waitFor({state:'attached'});
+  const lessonTaskId=(await call('teacher/homework/native/tasks',accounts.north.token)).find(t=>t.title==='SA06 контекст урока').id;
+  await lessonForm.locator('[name="taskId"]').selectOption(lessonTaskId);
+  await lessonForm.locator('[name="groupMember"][value="'+member.membershipId+'"]').check();
+  await lessonForm.locator('button[type="submit"]').click();await contextRows.locator('[data-group-assignment]').waitFor();
+  const lessonPath='teacher/lessons/'+paired.id+'/homework',lessonRows=await call(lessonPath,accounts.north.token);
+  assert.equal(lessonRows.length,1);const lessonAssignment=lessonRows[0];assert.equal(lessonAssignment.lessonId,paired.id);assert.equal(lessonAssignment.groupClassId,group.id);assert.equal(lessonAssignment.membershipId,member.membershipId);
+  await call(lessonPath,accounts.south.token,undefined,404);
+  await call('homework/native/submissions',learner.accessToken,{submissionId:randomUUID(),assignmentId:lessonAssignment.id,answer:'6'},201);
+  await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});
+  await page.locator('[data-group-homework-filter]').selectOption('submitted');
+  const answer=contextRows.locator('[data-group-assignment="'+lessonAssignment.id+'"]');await answer.locator('summary').click();
+  await answer.getByText('6',{exact:true}).waitFor();
+  const gradeForm=answer.locator('[data-native-grade]');await gradeForm.locator('[name="scorePercent"]').fill('50');
+  await gradeForm.locator('button[type="reset"]').click();assert.equal(await gradeForm.locator('[name="scorePercent"]').inputValue(),'');
+  assert.equal((await call(lessonPath,accounts.north.token))[0].scorePercent,null);
+  await gradeForm.locator('[name="scorePercent"]').fill('92');await gradeForm.locator('[name="feedback"]').fill('SA06 оценка урока');
+  await gradeForm.locator('button[type="submit"]').click();await answer.locator('p.small').filter({hasText:'Оценка: 92%'}).waitFor();
+  const result=(await call(lessonPath,accounts.north.token))[0];assert.equal(result.scorePercent,92);assert.equal(result.teacherFeedback,'SA06 оценка урока');
+  assert.equal((await call(groupPath,accounts.north.token)).find(x=>x.id===grouped.id).scorePercent,null);
+  await page.reload();await contextRows.waitFor();await answer.waitFor();await answer.locator('summary').click();
+  await answer.getByText('Комментарий: SA06 оценка урока',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await contextRows.screenshot({path:output+'/sa06-context-homework.png'});await page.setViewportSize({width:1348,height:926});
+  await page.locator('#teacherNav [data-view="homework"]').click();await tab('checked').click();await queue.getByText('SA06 контекст урока',{exact:true}).waitFor();
+  console.log('PASS SA06 context homework individual/group/lesson scope, selected recipient, cancel, submission, grade, reload and mobile');
  }
- async function verifyLogout(){assert.equal(await queue.count(),0);assert.equal(await templates.count(),0);}
+ async function verifyLogout(){assert.equal(await queue.count(),0);assert.equal(await templates.count(),0);assert.equal(await page.locator('[data-sa06-context-assignments],[data-sa06-context-templates]').count(),0);}
  async function verifySouth(){await page.locator('#teacherNav [data-view="homework"]').click();await queue.waitFor();assert.equal(await queue.getByText(title,{exact:true}).count(),0);await tab('checked').click();assert.equal(await queue.getByText(title,{exact:true}).count(),0);await tab('catalog').click();await templates.waitFor();assert.equal(await templates.getByText(title,{exact:true}).count(),0);console.log('PASS SA06 homework real hosted assign, student submission, grade, template cancel/focus, reload, mobile and tenant isolation');}
  return {verifyNorth,verifySouth,verifyLogout};
 }
