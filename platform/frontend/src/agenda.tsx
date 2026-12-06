@@ -73,3 +73,5 @@ export {mountAccountForm,mountAccountRows} from './account';
 export {mountStudentWorks,mountRepresentativeLessons} from './student-cabinet';
 
 export {mountStudentAssets} from './student-assets';
+
+export {createTeacherQueryReads} from './teacher-query-reads';

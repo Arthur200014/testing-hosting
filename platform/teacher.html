@@ -480,7 +480,8 @@
       const SA06_RESULTS_ENABLED = false;
       const SA06_FINANCE_ENABLED = false;
       const SA06_ACCOUNT_ENABLED = false;
-      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED||SA06_LIBRARY_ENABLED||SA06_RESULTS_ENABLED||SA06_FINANCE_ENABLED||SA06_ACCOUNT_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
+      const SA06_QUERY_READS_ENABLED = false;
+      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED||SA06_LIBRARY_ENABLED||SA06_RESULTS_ENABLED||SA06_FINANCE_ENABLED||SA06_ACCOUNT_ENABLED||SA06_QUERY_READS_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
       let sa06AccountModel=null,sa06StatsModel=null,sa06ArchiveModel=null,sa06BillingRowsDispose=null,sa06FinanceModel=null,sa06ResultsModel=null,sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
@@ -559,6 +560,7 @@
       const API = 'https://arthur200014-testing-hosting-8c4e.twc1.net';
       const browserSession = createBrowserSession(API, 'teacher');
       const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: calendarDay().slice(0,7), classStatsType: 'all', classStatsSort:'attention',classStatsMobile:'summary',classStatsAttention:false,classStatsPage:1,classStatsMemberPage:1,classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', calendarHistoryOpen:false, periodPreview: null };
+      if(SA06_QUERY_READS_ENABLED&&sa06Bundle?.createTeacherQueryReads)state.queryReads=sa06Bundle.createTeacherQueryReads();
       const lessonBoard = createLessonBoard(API, () => state.token);
       const interactiveLibrary=createInteractiveLibrary({origin:API,role:'teacher',getToken:()=>state.token,fresh:()=>browserSession.fresh(),getClasses:()=>classChoices(state.data)});
       let lessonInteractiveKey='',lessonInteractiveTarget=null;
@@ -631,6 +633,7 @@
         state.restrictedPilot = false; state.financeRead = false; state.financeWrite = false;
         syncRestrictedFinanceNavigation();
         browserSession.stop();
+        invalidateTeacherData(state);
         Object.assign(billingFilters, {query:'',status:''});
         ledger = blankLedger();
         teacherInvitation = null;
@@ -647,7 +650,7 @@
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
         state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
-        state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = calendarDay().slice(0,7); state.classStatsType='all';state.classStatsSort='attention';state.classStatsMobile='summary';state.classStatsAttention=false;resetClassStatsPage(); state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.classDraftStudent=null;state.classCreatedInvite=null;state.classCreationBusy=false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.calendarHistoryOpen=false; state.periodPreview=null;
+        state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.pending = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = calendarDay().slice(0,7); state.classStatsType='all';state.classStatsSort='attention';state.classStatsMobile='summary';state.classStatsAttention=false;resetClassStatsPage(); state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.classDraftStudent=null;state.classCreatedInvite=null;state.classCreationBusy=false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.calendarHistoryOpen=false; state.periodPreview=null;
         document.body.classList.remove('calendar-plan-open','roster-drawer-open','hw-drawer-open','finance-dialog-open');
         $('app').classList.remove('home-rail-collapsed');
         $('collapseRail').setAttribute('aria-expanded','true'); $('collapseRail').setAttribute('aria-label','Свернуть меню'); $('collapseRail').textContent='«';
