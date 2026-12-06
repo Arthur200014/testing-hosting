@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Persistence;
 
@@ -22,9 +23,20 @@ internal static class TuitionLedgerEndpoints
 
     internal static void MapRoutes(RouteGroupBuilder group)
     {
-        group.MapGet("", async (ClaimsPrincipal principal, PlatformDbContext db, CancellationToken ct) =>
-            Results.Ok(await Invoices(db, Workspace(principal)).OrderByDescending(x => x.CreatedAt)
-                .ThenByDescending(x => x.Id).ToListAsync(ct)));
+        group.MapGet("", async (ClaimsPrincipal principal, PlatformDbContext db,HttpRequest request,HttpResponse response,CancellationToken ct) =>
+        {
+            if(request.Query.ContainsKey("summary"))
+            {
+                if(request.Query["summary"].Count!=1||request.Query["summary"][0]!="dashboard"||
+                    request.Query["day"].Count!=1||!DateOnly.TryParseExact(request.Query["day"][0],"yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,DateTimeStyles.None,out var day))
+                    return Invalid("summary","Invalid dashboard day.");
+                response.Headers.CacheControl="no-store";
+                return Results.Ok(await DashboardDebtsAsync(db,Workspace(principal),day,ct));
+            }
+            return Results.Ok(await Invoices(db,Workspace(principal)).OrderByDescending(x=>x.CreatedAt)
+                .ThenByDescending(x=>x.Id).ToListAsync(ct));
+        });
         group.MapPost("", CreateAsync);
         group.MapGet("/{id:guid}/payments", ListPaymentsAsync);
         group.MapPost("/{id:guid}/payments", RecordAsync);
@@ -49,6 +61,37 @@ internal static class TuitionLedgerEndpoints
             ) p ON true
             WHERE i."WorkspaceId"={workspace}
             """);
+
+    // Same ledger scope, paid totals and overdue predicate as the legacy
+    // invoice list. The existing group filter gates this read under the
+    // finance grant/revoke transaction; never derive finance from class access.
+    internal sealed record DashboardDebt(Guid MembershipId,string Name,decimal Amount);
+    internal sealed record DashboardDebts(DateOnly Day,long Total,DashboardDebt[] Items);
+    private sealed record DebtRow(Guid MembershipId,string Name,decimal Amount,long Total);
+    private static async Task<DashboardDebts> DashboardDebtsAsync(PlatformDbContext db,Guid workspace,DateOnly day,CancellationToken ct)
+    {
+        var rows=await db.Database.SqlQuery<DebtRow>($"""
+            WITH overdue AS (
+                SELECT i."Id",i."MembershipId",s."DisplayName" AS "Name",i."CreatedAt",
+                    i."Amount"-COALESCE(p."Total",0) AS "Amount"
+                FROM platform."TuitionInvoices" i
+                JOIN platform."WorkspaceStudentMemberships" m ON m."Id"=i."MembershipId" AND m."WorkspaceId"=i."WorkspaceId"
+                JOIN platform."Students" s ON s."Id"=m."StudentId"
+                LEFT JOIN LATERAL (
+                    SELECT SUM("Amount") AS "Total" FROM platform."TuitionPayments" WHERE "InvoiceId"=i."Id"
+                ) p ON true
+                WHERE i."WorkspaceId"={workspace} AND i."CancelledAt" IS NULL AND i."DueOn"<{day}
+                    AND i."Amount">COALESCE(p."Total",0)
+            ), grouped AS (
+                SELECT DISTINCT ON ("MembershipId") "MembershipId","Name",
+                    SUM("Amount") OVER (PARTITION BY "MembershipId") AS "Amount","CreatedAt","Id"
+                FROM overdue ORDER BY "MembershipId","CreatedAt" DESC,"Id" DESC
+            )
+            SELECT "MembershipId","Name","Amount",COUNT(*) OVER() AS "Total"
+            FROM grouped ORDER BY "CreatedAt" DESC,"Id" DESC LIMIT 3
+            """).ToListAsync(ct);
+        return new(day,rows.FirstOrDefault()?.Total??0,rows.Select(x=>new DashboardDebt(x.MembershipId,x.Name,x.Amount)).ToArray());
+    }
 
     private sealed record InvoiceRequest(Guid Id);
     private static async Task<IResult> CreateAsync(CreateInvoice input, ClaimsPrincipal principal, PlatformDbContext db, CancellationToken ct)

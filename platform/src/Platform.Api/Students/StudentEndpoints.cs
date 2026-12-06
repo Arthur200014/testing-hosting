@@ -17,10 +17,19 @@ internal static class StudentEndpoints
     internal static void MapDirectory(WebApplication app)
     {
         app.MapGet("/api/v1/teacher/students", async (
-            ClaimsPrincipal principal, TeacherStudentDirectory directory, PlatformDbContext db, CancellationToken cancellationToken) =>
+            ClaimsPrincipal principal, TeacherStudentDirectory directory, PlatformDbContext db,HttpRequest request,HttpResponse response,CancellationToken cancellationToken) =>
         {
             var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
-            return Results.Ok(await db.IsRestrictedTeacherAsync(principal,cancellationToken) ? await TeacherOperationalReads.Pupils(principal,db,cancellationToken) : await directory.ListAsync(workspaceId, cancellationToken));
+            var restricted=await db.IsRestrictedTeacherAsync(principal,cancellationToken);
+            if(request.Query.ContainsKey("summary"))
+            {
+                if(request.Query["summary"].Count!=1||request.Query["summary"][0]!="dashboard")
+                    return Results.ValidationProblem(new Dictionary<string,string[]> { ["summary"]=["Invalid summary."] });
+                response.Headers.CacheControl="no-store";
+                return Results.Ok(restricted?await TeacherOperationalReads.DashboardPupils(principal,db,cancellationToken)
+                    :await directory.DashboardNamesAsync(workspaceId,cancellationToken));
+            }
+            return Results.Ok(restricted?await TeacherOperationalReads.Pupils(principal,db,cancellationToken):await directory.ListAsync(workspaceId,cancellationToken));
         }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
     }
 

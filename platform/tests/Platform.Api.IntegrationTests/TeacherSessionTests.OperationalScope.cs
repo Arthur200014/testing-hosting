@@ -478,6 +478,9 @@ public sealed partial class TeacherSessionTests
         var groups=await Rows("groups");Assert.Single(groups);Assert.Single(groups[0].GetProperty("members").EnumerateArray());
         Assert.Equal(JsonValueKind.Null,groups[0].GetProperty("priceAmount").ValueKind);
         Assert.Single(await Rows("students"));Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"students/"+otherPupil)).StatusCode);
+        var compact=Assert.Single(await Rows("students?summary=dashboard"));
+        Assert.Equal(pupil,compact.GetProperty("membershipId").GetGuid());
+        Assert.Equal(new[]{"membershipId","studentName"},compact.EnumerateObject().Select(x=>x.Name).Order());
         Assert.Empty(await Rows("lessons"));Assert.Single(await Rows("homework/native/tasks"));
         Assert.Equal(HttpStatusCode.NotFound,(await CreateTask(privateTaskRequest,programId)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await CreateTask(Guid.NewGuid(),privateProgram)).StatusCode);
@@ -835,6 +838,7 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync(grants+"/"+groupGrant+"/revoke",null)).StatusCode);
         Use(teacher);
         Assert.Empty(await Rows("programs"));
+        Assert.Empty(await Rows("students?summary=dashboard"));
         Assert.Equal(ownedTask,Assert.Single(await Rows("homework/native/tasks")).GetProperty("id").GetGuid());
         Assert.Equal(material,Assert.Single(await Rows("materials")).GetProperty("id").GetGuid());
         var delete=new{requestId=Guid.NewGuid(),expectedRevision=3};

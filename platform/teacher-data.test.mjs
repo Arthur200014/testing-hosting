@@ -320,3 +320,19 @@ test('mixed catalog falls back only to complete legacy sources, not material-onl
  await loadTeacherKey(state,key,request,()=>{});assert.deepEqual(state.data[key],{legacyMixed:true,materials:[{id:'full'}],tasks:[{id:'task'}]});assert.equal(state.data.materials,undefined);assert.equal(calls.length,3);
  invalidateTeacherKeys(state,['nativeTasks']);assert.equal(state.data[key],undefined);
 });
+
+
+test('dashboard compact caches normalize legacy arrays and invalidate on writes without replacing full resources',async()=>{
+ const state=freshState(),key='homeDebts:2030-06-02';
+ const fullStudents=[{membershipId:'one',studentName:'A',notes:'private full row'}];
+ const invoices=[{membershipId:'one',studentName:'A',amount:100,paid:20,dueOn:'2030-06-01'},{membershipId:'one',studentName:'A',amount:50,paid:0,dueOn:'2030-06-01'},{membershipId:'two',studentName:'B',amount:100,paid:0,dueOn:'2030-06-02'},{membershipId:'three',studentName:'C',amount:100,paid:0,dueOn:'2030-05-01',cancelledAt:'2030-05-02'}];
+ await loadTeacherKey(state,'homeStudents',async()=>fullStudents,()=>{});
+ await loadTeacherKey(state,key,async()=>invoices,()=>{});
+ assert.deepEqual(state.data.homeStudents,[{membershipId:'one',studentName:'A'}]);
+ assert.deepEqual(state.data[key],{day:'2030-06-02',total:1,items:[{membershipId:'one',name:'A',amount:130}]});
+ assert.equal(state.data.students,undefined);assert.equal(state.data.invoices,undefined);
+ invalidateTeacherKeys(state,['students']);assert.equal(state.data.homeStudents,undefined);assert.equal(state.data[key],undefined);
+ await loadTeacherKey(state,key,async()=>({day:'2030-06-02',total:0,items:[]}),()=>{});
+ invalidateTeacherKeys(state,['invoices']);assert.equal(state.data[key],undefined);
+ await assert.rejects(loadTeacherKey(state,key,async()=>({day:'2030-06-03',total:0,items:[]}),()=>{}));
+});

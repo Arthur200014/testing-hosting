@@ -67,6 +67,7 @@ const catalogFixtures=Array.from({length:19},(_,i)=>({id:'c0000000-0000-4000-800
 const catalogRequests=[];
 const mixedFixtures=Array.from({length:3},(_,i)=>({id:'d0000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),programId,title:'Шаблон '+(i+1),prompt:'Синтетическое задание',createdAt:new Date(Date.UTC(2026,0,i+5)).toISOString()}));
 const teacherReads = [];
+const homeSummaryReads=[];
 const teacherLessonReads = [];
 const readTotal = () => teacherReads.length;
 const setTextArea = (locator, value) => locator.evaluate((input, next) => {
@@ -202,6 +203,14 @@ async function mockApi(page) {
     if (request.method() === 'GET') {
       if (path.startsWith('teacher/')) teacherReads.push(path);
       if (path==='teacher/lessons') teacherLessonReads.push(new URL(request.url()));
+      const summaryUrl=new URL(request.url());
+      if(['teacher/students','teacher/tuition-invoices'].includes(path)&&summaryUrl.searchParams.has('summary')){
+        homeSummaryReads.push(summaryUrl);
+        if(process.env.TAS_HOME_ONLY==='1'&&process.env.TAS_HOME_LEGACY!=='1'){
+          if(path==='teacher/students')return send(students.map(({membershipId,studentName})=>({membershipId,studentName})));
+          return send({day:summaryUrl.searchParams.get('day'),total:1,items:[{membershipId:memberId,name:students[0].studentName,amount:1000}]});
+        }
+      }
       if(catalogMode&&path==='teacher/materials'){
         const u=new URL(request.url());catalogRequests.push(u);
         const rows=[...catalogFixtures].reverse();
@@ -348,6 +357,9 @@ try {
     assert.equal(teacherLessonReads.length,1);
     assert.equal(teacherLessonReads[0].searchParams.get('from'),new Date(from).toISOString());
     assert.equal(teacherLessonReads[0].searchParams.get('to'),new Date(to).toISOString());
+    assert.equal(homeSummaryReads.length,2);
+    assert.ok(homeSummaryReads.every(u=>u.searchParams.get('summary')==='dashboard'));
+    assert.equal(homeSummaryReads.find(u=>u.pathname.endsWith('tuition-invoices')).searchParams.get('day'),calendarDay());
     await verifyTeacherHome({teacher});
   } else if(process.env.TAS_MOBILE_ONLY==='1') {
     await verifyMobile({teacher,student,browser,base});
