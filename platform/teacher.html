@@ -436,6 +436,7 @@
 
   <script type="module">
     import {collectionPage,collectionPager,restorePagerFocus} from "./tas-collection.mjs";
+    import {accountFormModel,renderAccountFields,accountRowsModel,renderAccountRows} from './teacher-account-view.mjs';
     import {buildClassStats,renderClassStats,archiveCardModel,renderArchiveCard} from "./teacher-class-stats.mjs";
     import {showTasLoading,setTasBusy} from "./tas-experience.mjs";
     import {installTasSelects} from "./tas-select.mjs";
@@ -478,10 +479,11 @@
       const SA06_LIBRARY_ENABLED = false;
       const SA06_RESULTS_ENABLED = false;
       const SA06_FINANCE_ENABLED = false;
-      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED||SA06_LIBRARY_ENABLED||SA06_RESULTS_ENABLED||SA06_FINANCE_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
+      const SA06_ACCOUNT_ENABLED = false;
+      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED||SA06_LIBRARY_ENABLED||SA06_RESULTS_ENABLED||SA06_FINANCE_ENABLED||SA06_ACCOUNT_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
-      let sa06StatsModel=null,sa06ArchiveModel=null,sa06BillingRowsDispose=null,sa06FinanceModel=null,sa06ResultsModel=null,sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
+      let sa06AccountModel=null,sa06StatsModel=null,sa06ArchiveModel=null,sa06BillingRowsDispose=null,sa06FinanceModel=null,sa06ResultsModel=null,sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
       function disposeSa06HomeworkDrawer(){
         const recipients=sa06RecipientsDispose,compose=sa06ComposeDispose;
         sa06RecipientsDispose=null;sa06ComposeDispose=null;
@@ -520,7 +522,7 @@
         disposeSa06HomeworkDrawer();
         for(const dispose of sa06DetailDisposers.splice(0))dispose();
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
-        sa06StatsModel=null;sa06ArchiveModel=null;sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;sa06DetailModel=null;sa06HomeworkModel=null;
+        sa06AccountModel=null;sa06StatsModel=null;sa06ArchiveModel=null;sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;sa06DetailModel=null;sa06HomeworkModel=null;
       }
       function captureSa06Detail(key){
         return sa06DetailModel?model=>{sa06DetailModel[key]=model;}:null;
@@ -2302,30 +2304,18 @@
         }catch(error){if(!alive())return;draft.busy=false;draft.retryLocked=Boolean(error.retrySameRequest||draft.createdTaskId);draft.error=error.retrySameRequest?'Не удалось подтвердить отправку. Повторите с прежними данными — дубликат не создастся.':error.message;render();$('hwError')?.scrollIntoView({block:'nearest'});}
       }
       const teacherRoleLabel = role => ({owner:'Владелец пространства',teacher:'Преподаватель'})[role] || role;
+      function accountFields(kind,data){const m=accountFormModel(kind,data);if(SA06_ACCOUNT_ENABLED&&sa06Bundle&&!state.restrictedPilot){sa06AccountModel||={};sa06AccountModel[kind]=m;}return renderAccountFields(m,safe);}
+      function accountRows(kind,rows){const m=accountRowsModel(kind,rows,{roleLabel:teacherRoleLabel,date});if(SA06_ACCOUNT_ENABLED&&sa06Bundle&&!state.restrictedPilot&&state.data.profile?.role==='owner'){sa06AccountModel||={};sa06AccountModel[kind]=m;}return '<div data-account-rows="'+kind+'" style="display:contents">'+renderAccountRows(m,safe)+'</div>';}
       function profileSettings() {
         const settings = state.data.profileSettings;
         const unavailable = '<p class="muted">Настройки пока недоступны. Попробуйте обновить страницу.</p>';
         return `<section id="profileReminders" class="card stack" tabindex="-1"><h2>Уведомления</h2>
           <p class="muted">Напоминания показываются в календаре и в разделе «Оплата». Почта, мессенджеры и уведомления браузера пока недоступны.</p>
-          ${settings ? `<form id="teacherRemindersForm" class="stack">
-            <div class="check-list">
-              <label><input type="checkbox" name="lessonReminders" ${settings.lessonReminders ? 'checked' : ''}> Занятие начнётся в ближайший час</label>
-              <label><input type="checkbox" name="overdueInvoiceReminders" ${settings.overdueInvoiceReminders ? 'checked' : ''}> Есть просроченные счета</label>
-            </div>
-            <div class="row"><button type="submit" class="primary">Сохранить напоминания</button>
-              <button class="secondary" type="button" data-cancel-account-form="teacherRemindersForm">Отменить</button></div>
-          </form>` : unavailable}
+          ${settings ? `<form id="teacherRemindersForm" class="stack">${accountFields('reminders',settings)}</form>` : unavailable}
         </section>
         <section id="profilePaymentDetails" class="card stack" tabindex="-1"><h2>Реквизиты для оплаты</h2>
           <p class="muted">Укажите ссылку на оплату, выданную банком. Сохранённые реквизиты можно скопировать и передать плательщику вручную.</p>
-          ${settings ? `<form id="teacherPaymentDetailsForm" class="stack">
-            <label>Получатель<input name="recipient" maxlength="120" value="${safe(settings.paymentRecipient)}" required></label>
-            <label>Банк получателя<input name="bank" maxlength="120" value="${safe(settings.paymentBank)}" required></label>
-            <label>Ссылка на оплату<input name="url" type="url" maxlength="500" value="${safe(settings.paymentUrl)}" required></label>
-            <div class="row"><button class="primary" type="submit">Сохранить реквизиты</button>
-              <button class="secondary" type="button" data-cancel-account-form="teacherPaymentDetailsForm">Отменить</button></div>
-            ${settings.paymentUrl ? '<div class="row"><button class="secondary" type="button" data-copy-payment-details>Скопировать сохранённые реквизиты</button><button class="secondary" type="button" data-clear-payment-details>Очистить реквизиты</button></div>' : ''}
-          </form>` : unavailable}
+          ${settings ? `<form id="teacherPaymentDetailsForm" class="stack">${accountFields('payment',settings)}</form>` : unavailable}
         </section>`;
       }
       function profile() {
@@ -2336,12 +2326,7 @@
             ${account.role === 'owner' ? '<button type="button" class="secondary small-button" data-class-section="workspaceAccess">Доступ команды</button>' : ''}
           </nav><div class="grid two">
           <div class="stack"><section id="profilePersonal" class="card stack" tabindex="-1"><h2>Личные данные</h2>
-            <form id="teacherProfileForm" class="stack">
-              <label>Имя в кабинете<input name="displayName" value="${safe(account.displayName || '')}" maxlength="120" autocomplete="name" required></label>
-              <p><strong>Email для входа</strong><br><span>${safe(account.email)}</span></p>
-              <div class="row"><button class="primary" type="submit">Сохранить</button>
-                <button class="secondary" type="button" data-cancel-account-form="teacherProfileForm">Отменить</button></div>
-            </form>
+            <form id="teacherProfileForm" class="stack">${accountFields('profile',account)}</form>
           </section>
           ${profileSettings()}
           <section id="profilePassword" class="card stack" tabindex="-1"><h2>Смена пароля</h2>
@@ -2377,22 +2362,14 @@
         return `<div class="row" style="margin-bottom:16px"><button type="button" class="secondary" data-class-section="profile">Вернуться в профиль</button></div>
           <div class="grid two"><section class="card stack"><h2>Преподаватели</h2>
             <p class="muted small">Преподаватель работает с учениками, занятиями и оплатой в этом пространстве. Доступом управляет владелец.</p>
-            ${list(access.members,'Участников пока нет.', member => `<div class="item"><div><strong>${safe(member.email)}</strong>
-              <small>${safe(teacherRoleLabel(member.role))} · ${member.isActive ? 'Доступ открыт' : 'Доступ закрыт'}</small></div>
-              ${member.isActive && member.role === 'teacher' ? `<button type="button" class="secondary" data-revoke-workspace-member="${safe(member.id)}">Закрыть доступ</button>` : ''}
-            </div>`)}
+            ${accountRows('members',access.members)}
           </section><div class="stack">
           <section class="card stack"><h2>Пригласить преподавателя</h2>
-            <form id="teacherInviteForm" class="stack">
-              <label>Почта преподавателя<input name="email" type="email" maxlength="320" required></label>
-              <button type="submit" class="primary">Создать код</button>
-            </form>
+            <form id="teacherInviteForm" class="stack">${accountFields('invite')}</form>
           </section>
           ${codeCard}
           <section class="card stack"><h2>Ожидают принятия</h2>
-            ${list(access.invitations, 'Действующих приглашений нет.', invitation => `<div class="item"><div><strong>${safe(invitation.email)}</strong>
-              <small>До ${safe(date(invitation.expiresAt))}</small></div>
-              <button type="button" class="secondary" data-revoke-teacher-invitation="${safe(invitation.id)}">Отменить приглашение</button></div>`)}
+            ${accountRows('invitations',access.invitations)}
           </section></div></div>`;
       }
       function billingTabs(active) {
@@ -2568,6 +2545,7 @@
         const contextFocus=document.activeElement?.closest('[data-context-task],[data-context-assign]')&&{form:document.activeElement.form?.id,classId:document.activeElement.form?.dataset.classId,lessonId:document.activeElement.form?.dataset.lessonId,name:document.activeElement.name,value:document.activeElement.type==='checkbox'?document.activeElement.value:null};
         const financeDateFocus=document.activeElement?.closest('#financeHistoryForm')?document.activeElement.name:'';
         const oldFinance=$('financeDialog');const financeFocus=oldFinance?dialogFields(oldFinance).indexOf(document.activeElement):-1;const financeHistory=document.getElementById('financeHistoryForm');if(financeHistory&&state.view==='report'){state.finance.from=financeHistory.elements.from.value;state.finance.to=financeHistory.elements.to.value;}if(oldFinance)uiMotion.cancel(oldFinance);
+        const accountActive=document.activeElement?.closest('[data-sa06-account-form]')&&document.activeElement.form&&document.activeElement.name?{id:document.activeElement.form.id,name:document.activeElement.name}:null;
         const billingActive=document.activeElement?.closest('[data-sa06-billing-form] [data-tas-select-trigger]')?.parentElement?.querySelector('select')||document.activeElement;
         const billingField=billingActive?.closest('[data-sa06-billing-form]')&&billingActive.form&&billingActive.name?{id:billingActive.form.id,studentId:billingActive.form.dataset.studentId,name:billingActive.name}:null;
         const libraryField=document.activeElement?.closest('[data-sa06-library-folder-form],[data-sa06-library-attach-form],[data-sa06-library-assign-form],[data-sa06-library-upload-form],[data-sa06-recording-form],[data-sa06-library-management]')&&document.activeElement?.form&&document.activeElement.name&&document.activeElement.type!=='file'?{id:document.activeElement.form.id,item:document.activeElement.form.dataset.libraryItem,name:document.activeElement.name}:null;
@@ -2620,6 +2598,10 @@
         const homeStudentName=id=>homeData.students?.find(x=>x.membershipId===id)?.studentName||'Ученик';
         $('content').innerHTML = ({ home:()=>renderTeacherHome(homeData,homeStudentName,homeNow,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
         if(sa06Bundle&&state.token&&!state.restrictedPilot){
+          if(SA06_ACCOUNT_ENABLED&&['profile','workspaceAccess'].includes(state.view)&&sa06AccountModel){
+            for(const [id,key] of [['teacherProfileForm','profile'],['teacherRemindersForm','reminders'],['teacherPaymentDetailsForm','payment'],['teacherInviteForm','invite']])mountSa06Detail($(id),sa06Bundle.mountAccountForm,sa06AccountModel[key]);
+            for(const key of ['members','invitations'])mountSa06Detail(document.querySelector('[data-account-rows="'+key+'"]'),sa06Bundle.mountAccountRows,sa06AccountModel[key]);
+          }
           if(SA06_CLASSES_ENABLED&&state.view==='overview'){
             mountSa06Section(document.querySelector('.work-class-grid'),sa06Bundle.mountClasses,sa06ClassModel);
             mountSa06Detail(document.querySelector('[data-archive-cards]'),sa06Bundle.mountArchiveCards,sa06ArchiveModel);
@@ -2731,6 +2713,7 @@
           if(draft.revision!==undefined) form.dataset.revision=draft.revision;
           if(form.matches('[data-context-assign]')) updateGroupAssignmentChoices(form,state.data);
         }
+        if(accountActive&&['profile','workspaceAccess'].includes(state.view)){const input=$(accountActive.id)?.elements.namedItem(accountActive.name);if(input instanceof HTMLElement&&!input.disabled)input.focus({preventScroll:true});}
         if(billingField&&['invoices','subscriptions'].includes(state.view)){const form=$(billingField.id);if(form&&form.dataset.studentId===billingField.studentId){const input=form.elements.namedItem(billingField.name);if(input instanceof HTMLElement&&!input.disabled)input.focus({preventScroll:true});}}
         if(libraryField&&state.view==='library'){const form=$(libraryField.id);if(form&&form.dataset.libraryItem===libraryField.item){const input=form.elements.namedItem(libraryField.name);if(input instanceof HTMLElement&&!input.disabled)input.focus({preventScroll:true});}}
         if(contextFocus?.form&&contextFocus.name){
