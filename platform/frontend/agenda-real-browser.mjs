@@ -45,7 +45,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
       assert.match(await agenda.innerText(),new RegExp('12:00–'+duration));
     }
     await login('north');await check('north');
-    const restore=page.waitForResponse(r=>r.url().includes('/api/v1/teacher-sessions/')&&r.request().method()==='POST');
+    const restore=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher-sessions/current'&&r.request().method()==='GET');
     await page.reload();await check('north');
     assert.equal((await restore).status(),200);
     await agenda.getByRole('button',{name:'Открыть занятие: '+title.north}).focus();
