@@ -101,6 +101,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     if(results)await results.verifyNorth();
     if(finance)await finance.verifyNorth();
     if(account)await account.verifyNorth();
+    if(process.env.TAS_SA06_STUDENT_CABINET==='1')await (await import('./student-cabinet-real-browser.mjs')).verifyStudentCabinets({context,accounts,call,api,output,errors});
     await page.locator('#logout').click();
     await page.locator('#loginScreen:not([hidden])').waitFor();
     assert.equal(await agenda.count(),0);

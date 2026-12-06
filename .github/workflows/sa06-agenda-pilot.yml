@@ -9,6 +9,8 @@ on:
       - 'platform/teacher-result-journal.mjs'
       - 'platform/teacher-finance.mjs'
       - 'platform/teacher-account-view.mjs'
+      - 'platform/student.html'
+      - 'platform/student-cabinet-view.mjs'
       - 'platform/teacher-finance-browser.mjs'
       - 'platform/teacher-result-journal.test.mjs'
       - 'platform/teacher-report.mjs'
@@ -89,6 +91,7 @@ jobs:
           node platform/frontend/billing-lists-browser.mjs
           node platform/frontend/class-stats-browser.mjs
           node platform/frontend/account-browser.mjs
+          node platform/frontend/student-cabinet-browser.mjs
           TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=disabled node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=disabled node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs
@@ -167,6 +170,11 @@ jobs:
               assert s.count(old)==1
               s=s.replace(old,old.replace('false','true'))
           p.write_text(s)
+          p=Path('platform/student.html')
+          s=p.read_text()
+          old='const SA06_STUDENT_CABINET_ENABLED = false;'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,old.replace('false','true')))
           PY
       - name: Install Chromium
         run: |
@@ -185,6 +193,7 @@ jobs:
           TAS_SA06_RESULTS: '1'
           TAS_SA06_FINANCE: '1'
           TAS_SA06_ACCOUNT: '1'
+          TAS_SA06_STUDENT_CABINET: '1'
         run: bash platform/scripts/calendar-real-browser.sh
       - uses: actions/upload-artifact@v4
         if: always()

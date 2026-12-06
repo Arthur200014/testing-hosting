@@ -69,3 +69,5 @@ export {mountBillingList,mountInvoicePayments} from './billing-lists';
 export {mountClassStats,mountArchiveCards} from './class-stats';
 
 export {mountAccountForm,mountAccountRows} from './account';
+
+export {mountStudentWorks,mountRepresentativeLessons} from './student-cabinet';
