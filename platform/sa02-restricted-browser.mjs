@@ -174,11 +174,16 @@ try{
   assert.ok(calendarReads.length>0);assert.ok(calendarReads.every(u=>u.searchParams.has('from')&&u.searchParams.has('to')));
   const previousRange=calendarReads[0].searchParams.get('from');
   await page.locator('[data-calendar-mode="month"]').click();
+  await page.locator('[data-calendar-mode="month"][aria-pressed="true"]').waitFor();
+  const rangeResponse=page.waitForResponse(r=>{const u=new URL(r.url());return u.origin===api&&u.pathname==='/api/v1/teacher/lessons'&&u.searchParams.has('from')&&u.searchParams.get('from')!==previousRange;});
   await page.locator('[data-calendar-shift="1"]').click();
-  await page.locator('[data-calendar-new]').waitFor();
+  assert.equal((await rangeResponse).status(),200);
+  await page.locator('#notice').waitFor({state:'hidden'});
   assert.ok(calendarReads.some(u=>u.searchParams.get('from')!==previousRange));
   await page.locator('[data-calendar-today]').click();
+  await page.locator('#notice').waitFor({state:'hidden'});
   await page.locator('[data-calendar-mode="day"]').click();
+  await page.locator('[data-calendar-mode="day"][aria-pressed="true"]').waitFor();
   await page.locator('[data-calendar-new]').click();
   assert.equal(await page.locator('[data-calendar-plan-kind="one-time"]').count(),0);
   assert.equal(await page.locator('#calendarPlanClass option').count(),2);

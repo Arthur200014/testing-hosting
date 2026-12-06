@@ -7,6 +7,7 @@ on:
       - 'platform/teacher.html'
       - 'platform/teacher-calendar.test.mjs'
       - 'platform/teacher-data.test.mjs'
+      - 'platform/native-homework-browser.mjs'
       - '.github/workflows/sa05-calendar-client.yml'
 permissions:
   contents: read
@@ -30,3 +31,21 @@ jobs:
           for i,m in enumerate(modules): pathlib.Path(f'/tmp/tas-calendar-{i}.mjs').write_text(m)
           PY
           for module in /tmp/tas-calendar-*.mjs; do node --check "$module"; done
+  owner-legacy-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Old API compatibility and lazy journal (synthetic mock, not real API acceptance)
+        env:
+          TAS_CALENDAR_ONLY: '1'
+        run: |
+          python3 -m http.server 8766 --bind 127.0.0.1 >/tmp/calendar-site.log 2>&1 &
+          for i in {1..20}; do curl -fs http://127.0.0.1:8766/platform/teacher.html >/dev/null && break; sleep 1; done
+          node platform/native-homework-browser.mjs

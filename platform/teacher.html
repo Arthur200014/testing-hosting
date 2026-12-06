@@ -2064,10 +2064,11 @@
       }
       function calendarMini(ready){
         const day=state.calendarMiniDate||state.calendarDate,today=calendarDay(),month=day.slice(0,7),week=calendarWeekDays(state.calendarDate);
+        const rows=calendarRows();
         const d=state.data;
         return `<section class="calendar-mini" aria-label="Быстрый выбор даты"><div class="calendar-mini-head"><button type="button" data-calendar-mini-shift="-1" aria-label="Предыдущий месяц мини-календаря">‹</button><strong>${safe(calendarMonthName(day))}</strong><button type="button" data-calendar-mini-shift="1" aria-label="Следующий месяц мини-календаря">›</button></div><div class="calendar-mini-grid">
           ${calendarShortDays.map(s=>`<span class="calendar-mini-weekday">${s}</span>`).join('')}
-          ${referenceMonthDays(day).map(date=>{const count=ready?calendarEntries(date,calendarRows(),d.scheduleRules,teacherClasses()).length:0;return `<button type="button" data-calendar-mini-day="${date}" class="${date.slice(0,7)!==month?'is-other-month':''} ${week.includes(date)&&state.calendarMode==='week'?'is-current-week':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}" aria-label="Выбрать ${safe(calendarDayName(date))}" aria-pressed="${date===state.calendarDate}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span>${count?`<b class="calendar-count">${count}</b>`:''}</button>`}).join('')}</div></section>`;
+          ${referenceMonthDays(day).map(date=>{const count=ready?calendarEntries(date,rows,d.scheduleRules,teacherClasses()).length:0;return `<button type="button" data-calendar-mini-day="${date}" class="${date.slice(0,7)!==month?'is-other-month':''} ${week.includes(date)&&state.calendarMode==='week'?'is-current-week':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}" aria-label="Выбрать ${safe(calendarDayName(date))}" aria-pressed="${date===state.calendarDate}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span>${count?`<b class="calendar-count">${count}</b>`:''}</button>`}).join('')}</div></section>`;
       }
       function calendarSide(ready,dayEntries){
         const day=state.calendarDate;
