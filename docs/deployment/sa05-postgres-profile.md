@@ -34,3 +34,8 @@ short-circuit. Both representative plans are logged on the same fixture;
 compare the new exact CI before declaring the regression resolved.
 
 Accepted #241 exact 574b9cf (run 47609781400): full/week/day p95 19.5349/5.2446/5.1383 ms, bytes 427571/6238/892; same-fixture representative participants plan 12.67→0.103 ms, 4327→27 buffers. No production index proposed. Final dashboard profile added as `SA05_DASHBOARD` (sequential sum of two HTTP calls, not browser page latency).
+
+
+## Dashboard acceptance (#242)
+
+- #242 exact `627082ef4dd5a8ca7871c88d491027385867973c`, merged `23962fda9d1022c0fb416d4c3750a734bb3821cf`: all 15 PR workflows SUCCESS; [dashboard summary 47613815921](https://github.com/Arthur200014/testing-hosting/actions/runs/47613815921), [profile 145969273128](https://github.com/Arthur200014/testing-hosting/actions/runs/47613815921/job/145969273128) 12 tests PASS; 24 active pupils/250 invoices, 23093+69311 → 2175+337 bytes, first sequential sum 94.4179→28.295ms, p95 9.277→7.5242ms (20 alternating samples). [Real Chromium navigation/motion 47613815954](https://github.com/Arthur200014/testing-hosting/actions/runs/47613815954) both jobs SUCCESS. Old/new API, scope/revoke and data parity accepted. SA-05 code/targeted synthetic acceptance DONE; actual hosted performance/staging EF EXPLAIN, pool/locks and independent deployment verification remain NOT_RUN/UNVERIFIED launch gates. No index/Redis/schema changes.
