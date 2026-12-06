@@ -1,0 +1,51 @@
+name: SA-05 dashboard agenda and material cursor
+on:
+  pull_request:
+    paths:
+      - 'platform/teacher.html'
+      - 'platform/teacher-calendar.mjs'
+      - 'platform/teacher-calendar.test.mjs'
+      - 'platform/teacher-home*.mjs'
+      - 'platform/native-homework-browser.mjs'
+      - 'platform/src/Platform.Api/Classes/TeacherMaterialService.cs'
+      - 'platform/src/Platform.Api/Classes/MaterialEndpoints.cs'
+      - 'platform/src/Platform.Api/Classes/MaterialReadPage.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherScopedMaterialReads.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.MaterialPerformance.cs'
+      - '.github/workflows/sa05-dashboard-materials.yml'
+permissions:
+  contents: read
+jobs:
+  material-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Material cursor, tenant scope, deletion and payload profile
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~MaterialCursorPagesPreserveFullTenantDataAndMeasurePayload|FullyQualifiedName~LibraryFoldersAreWorkspaceScopedAndMovesPreserveBytesAndAccess|FullyQualifiedName~MaterialManagementKeepsBytesRevokesLinksPreventsReplayAndRecoversQuota|FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant'
+          '--logger:console;verbosity=detailed'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
+  dashboard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test platform/teacher-calendar.test.mjs platform/teacher-data.test.mjs
+      - run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Dashboard agenda, old API compatibility, and existing actions
+        env:
+          TAS_HOME_ONLY: '1'
+        run: |
+          python3 -m http.server 8766 --bind 127.0.0.1 >/tmp/home-site.log 2>&1 &
+          for i in {1..20}; do curl -fs http://127.0.0.1:8766/platform/teacher.html >/dev/null && break; sleep 1; done
+          node platform/native-homework-browser.mjs

@@ -47,10 +47,16 @@ public sealed record TeacherClassMaterialResult(
 public sealed class TeacherMaterialService(PlatformDbContext db, TimeProvider clock)
 {
     public Task<List<TeacherMaterialView>> LibraryAsync(Guid workspaceId, CancellationToken ct) =>
-        db.TeacherMaterials.AsNoTracking().Where(x => x.WorkspaceId == workspaceId && x.DeletedAt == null)
-            .OrderByDescending(x => x.CreatedAt)
-            .Select(x => new TeacherMaterialView(x.Id, x.Title, x.Url, x.CreatedAt, x.FileAssetId, x.FileAsset == null ? null : x.FileAsset.FileName, x.FileAsset == null ? null : (long?)x.FileAsset.SizeBytes, x.FileAsset == null ? null : x.FileAsset.ContentType, x.Revision, x.FolderId))
-            .ToListAsync(ct);
+        LibraryQuery(workspaceId).OrderByDescending(x => x.CreatedAt).Select(MaterialProjection).ToListAsync(ct);
+
+    internal Task<List<TeacherMaterialView>> LibraryPageAsync(Guid workspaceId, MaterialReadPage page, CancellationToken ct) =>
+        page.Apply(LibraryQuery(workspaceId)).Select(MaterialProjection).ToListAsync(ct);
+
+    private IQueryable<TeacherMaterial> LibraryQuery(Guid workspaceId) =>
+        db.TeacherMaterials.AsNoTracking().Where(x => x.WorkspaceId == workspaceId && x.DeletedAt == null);
+
+    private static readonly System.Linq.Expressions.Expression<Func<TeacherMaterial,TeacherMaterialView>> MaterialProjection =
+        x => new TeacherMaterialView(x.Id, x.Title, x.Url, x.CreatedAt, x.FileAssetId, x.FileAsset == null ? null : x.FileAsset.FileName, x.FileAsset == null ? null : (long?)x.FileAsset.SizeBytes, x.FileAsset == null ? null : x.FileAsset.ContentType, x.Revision, x.FolderId);
 
     private IQueryable<TeacherClassMaterialView> Linked(Guid workspaceId) =>
         from link in db.TeacherClassMaterialLinks.AsNoTracking()

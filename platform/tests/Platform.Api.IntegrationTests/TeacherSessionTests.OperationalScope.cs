@@ -541,6 +541,9 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"materials/"+material+"/move",
             new{requestId=Guid.NewGuid(),expectedRevision=2,folderId=folder})).StatusCode);
         Assert.Equal(folder,Assert.Single(await Rows("materials")).GetProperty("folderId").GetGuid());
+        var ownedPage=await client.GetFromJsonAsync<JsonElement>(api+"materials?pageSize=1");
+        Assert.Equal(material,Assert.Single(ownedPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(JsonValueKind.Null,ownedPage.GetProperty("nextCursor").ValueKind);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"materials/"+privateMaterial+"/delete",
             new{requestId=Guid.NewGuid(),expectedRevision=1})).StatusCode);
         Task<HttpResponseMessage> ClassAttach(Guid req,Guid cls,Guid mat)=>client.PostAsJsonAsync(api+"class-materials",
@@ -826,7 +829,9 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"materials/"+material+"/delete",delete)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"files/"+ownFile+"/content")).StatusCode);
         Assert.Empty(await Rows("materials"));
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>(api+"materials?pageSize=1")).GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsync("/api/v1/teacher-sessions/logout",null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"materials?pageSize=1")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"me")).StatusCode);
         Use(owner);
         Assert.Equal(2,(await Rows("programs")).Length);
