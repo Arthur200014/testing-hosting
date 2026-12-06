@@ -624,6 +624,7 @@ public sealed partial class TeacherSessionTests
         var lessonId=(await own.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lessonId").GetGuid();
         Assert.Equal(HttpStatusCode.OK,(await Save(ownRequest,first)).StatusCode);
         var lessons=await Rows("lessons");Assert.Equal(2,lessons.Length);
+        Assert.Equal(lessons.Select(x=>x.GetRawText()),(await Rows("lessons?from=2030-01-01T00:00:00Z&to=2030-01-04T00:00:00Z")).Select(x=>x.GetRawText()));
         Assert.Contains(lessons,x=>x.GetProperty("id").GetGuid()==plannedLesson);
         var revision=lessons.Single(x=>x.GetProperty("id").GetGuid()==lessonId).GetProperty("revision").GetString();
         Task<HttpResponseMessage> AttachLesson(Guid req,Guid l,Guid mat)=>client.PostAsJsonAsync(api+"lesson-materials",
@@ -746,7 +747,7 @@ public sealed partial class TeacherSessionTests
         Use(teacher);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(Ann(first))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsync(Ann(first)+"/"+announcement+"/withdraw",null)).StatusCode);
-        Assert.Empty(await Rows("lessons"));Assert.Empty(await Rows("homework/native/assignments"));
+        Assert.Empty(await Rows("lessons"));Assert.Empty(await Rows("lessons?from=2030-01-01T00:00:00Z&to=2030-01-04T00:00:00Z"));Assert.Empty(await Rows("homework/native/assignments"));
         Assert.Empty(await Rows("schedule-rules"));
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"schedule-rules",Rule(ruleRequest,first))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await client.PatchAsJsonAsync(api+"schedule-rules/"+ruleId,RuleEdit(3))).StatusCode);
