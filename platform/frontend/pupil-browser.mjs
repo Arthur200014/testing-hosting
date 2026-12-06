@@ -9,7 +9,7 @@ try{
   const {studentProfileModel,renderStudentCard}=await import('/platform/student-card.mjs');
   const {mountRoster,mountProfile}=await import('/platform/sa06-agenda-bundle.mjs');
   const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const signature=el=>Array.from(el.children).map(n=>[n.tagName,Array.from(n.attributes).map(a=>[a.name,a.value]).sort((a,b)=>a[0].localeCompare(b[0])),Array.from(n.childNodes).filter(x=>x.nodeType===3).map(x=>x.textContent.trim()).filter(Boolean).join(' '),signature(n)]);
+  const signature=el=>Array.from(el.children).map(n=>[n.tagName,Array.from(n.attributes).map(a=>[a.name,a.value]).sort((a,b)=>a[0].localeCompare(b[0])),Array.from(n.childNodes).filter(x=>x.nodeType===3).map(x=>x.textContent).join('').replace(/\s+/g,' ').trim(),signature(n)]);
   const students=Array.from({length:8},(_,i)=>({membershipId:'member-'+i,studentId:'student-'+i,studentName:i===0?'<img src=x onerror=alert(1)>':'Ученик '+i,programName:'Математика',grade:'11',notes:'<script>test</script>'}));
   const data={students,classes:[{id:'class-0',studentMembershipId:students[0].membershipId,invitationStatus:'pending'}],groups:[],lessons:[],invoices:[{membershipId:students[0].membershipId,amount:1500,paid:500}],subscriptions:[{membershipId:students[0].membershipId,packageSize:8}]};
   const result=[];
