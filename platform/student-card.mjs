@@ -75,7 +75,7 @@ export function renderStudentHomework(data,card,safe,gradeControls=()=> '') {
     ${!selected && feed.total>feed.pageSize?`<nav class="row" aria-label="Страницы работ"><button type="button" class="secondary small-button" data-student-work-page="${feed.page-1}" ${feed.page===0?'disabled':''}>Назад</button><span>${feed.page+1} / ${Math.ceil(feed.total/feed.pageSize)}</span><button type="button" class="secondary small-button" data-student-work-page="${feed.page+1}" ${(feed.page+1)*feed.pageSize>=feed.total?'disabled':''}>Далее</button></nav>`:''}</section>`;
 }
 export function studentProfileModel(student) {
-  return {program:student.programName,details:[['Класс',student.grade],['Группа в профиле',student.groupId],['Цель',student.targetScore],['Целевая оценка',student.targetGrade],['Начальный балл',student.initialScore],['Начальный первичный балл',student.initialPrimaryScore],['Начальная оценка',student.initialGrade],['Родитель',student.parentName],['Заметки',student.notes]].map(([label,value])=>({label,value:value||'Не указано'}))};
+  return {program:String(student.programName??''),details:[['Класс',student.grade],['Группа в профиле',student.groupId],['Цель',student.targetScore],['Целевая оценка',student.targetGrade],['Начальный балл',student.initialScore],['Начальный первичный балл',student.initialPrimaryScore],['Начальная оценка',student.initialGrade],['Родитель',student.parentName],['Заметки',student.notes]].map(([label,value])=>({label,value:value||'Не указано'}))};
 }
 export function renderStudentCard(data,card,safe,editHtml='',gradeControls=()=> '') {
   const student=(data.students || []).find(s=>s.membershipId===card.membershipId);

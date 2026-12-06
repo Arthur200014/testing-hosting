@@ -20,7 +20,7 @@ export function rosterRows(data,query='',archived=false,pages={}){
  const studentPage=collectionPage(archived?archivedClasses:students,pages,'students',6),groupPage=collectionPage(groups,pages,'groups',6);
  const studentCards=archived?[]:studentPage.items.map(s=>{
   const sub=subMap.get(s.membershipId),individual=(data.classes||[]).find(c=>c.studentMembershipId===s.membershipId&&!c.isArchived);
-  return {id:s.membershipId,name:s.studentName,initial:String(s.studentName||'?').trim().split(/\s+/).slice(0,1).map(w=>w[0]).join('').toUpperCase(),program:s.programName||'Карточка ученика',inviteClassId:individual&&individual.invitationStatus!=='accepted'?individual.id:null,balance:money(invoiceBalance(s.membershipId)),subscription:sub?String(sub.packageSize)+' занятий':'Абонемента нет'};
+  return {id:s.membershipId,name:String(s.studentName??''),initial:String(s.studentName||'?').trim().split(/\s+/).slice(0,1).map(w=>w[0]).join('').toUpperCase(),program:s.programName||'Карточка ученика',inviteClassId:individual&&individual.invitationStatus!=='accepted'?individual.id:null,balance:money(invoiceBalance(s.membershipId)),subscription:sub?String(sub.packageSize)+' занятий':'Абонемента нет'};
  });
  const cards=studentCards.map(s=>{
   const id=safe(s.id),name=safe(s.name);

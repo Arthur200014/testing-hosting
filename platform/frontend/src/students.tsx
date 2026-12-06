@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
+import type {ReactNode} from 'react';
 import type {TeacherStudentView,TeacherClassView} from '../../contracts/teacher-read.generated';
 
 type Card=Readonly<{id:TeacherStudentView['membershipId'];name:string;initial:string;program:string;inviteClassId:TeacherClassView['id']|null;balance:string;subscription:string}>;
@@ -24,7 +25,7 @@ function Roster({model}:{model:RosterModel}){
 function Profile({model}:{model:ProfileModel}){
  return <><h3>Профиль · {model.program}</h3><dl className="student-card-details">{model.details.map(d=><div key={d.label}><dt>{d.label}</dt><dd>{d.value}</dd></div>)}</dl></>;
 }
-function mount(rootElement:HTMLElement,marker:string,node:React.ReactNode):()=>void{
+function mount(rootElement:HTMLElement,marker:string,node:ReactNode):()=>void{
  const root=createRoot(rootElement);
  try{flushSync(()=>root.render(node));rootElement.setAttribute(marker,'1');}
  catch(error){root.unmount();throw error;}

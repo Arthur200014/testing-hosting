@@ -55,6 +55,10 @@ assert.equal(beforeLessons.length,3);
 if(process.env.TAS_SA06_REAL_ONLY==='1') {
   const {runAgendaReal}=await import('./frontend/agenda-real-browser.mjs');
   await runAgendaReal({api,accounts,call,password,output});
+  if(process.env.TAS_SA06_PUPILS==='1'){
+    const {runPupilReal}=await import('./frontend/pupil-real-browser.mjs');
+    await runPupilReal({api,accounts,call,password,output});
+  }
   process.exit(0);
 }
 if(process.env.TAS_RESTRICTED_REALTIME_ONLY==='1') {

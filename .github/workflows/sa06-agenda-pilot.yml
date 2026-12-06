@@ -5,6 +5,11 @@ on:
       - 'platform/frontend/**'
       - 'platform/teacher.html'
       - 'platform/teacher-home.mjs'
+      - 'platform/teacher-students.mjs'
+      - 'platform/student-card.mjs'
+      - 'platform/teacher-students-browser.mjs'
+      - 'platform/teacher-students.css'
+      - 'platform/tas-collection.mjs'
       - 'platform/teacher-home-browser.mjs'
       - 'platform/calendar-real-browser.mjs'
       - 'platform/scripts/calendar-real-browser.sh'
@@ -42,6 +47,8 @@ jobs:
           python3 -m http.server 8766 --bind 127.0.0.1 >/tmp/sa06-site.log 2>&1 &
           for i in {1..20}; do curl -fs http://127.0.0.1:8766/platform/teacher.html >/dev/null && break; sleep 1; done
           node platform/frontend/agenda-browser.mjs
+          node platform/frontend/pupil-browser.mjs
+          TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_SA06_AGENDA=disabled node platform/native-homework-browser.mjs
           python3 - <<'PY'
           from pathlib import Path
@@ -53,7 +60,17 @@ jobs:
           PY
           TAS_HOME_ONLY=1 TAS_HOME_LEGACY=0 TAS_SA06_AGENDA=enabled node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_HOME_LEGACY=1 TAS_SA06_AGENDA=enabled node platform/native-homework-browser.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('platform/teacher.html')
+          s=p.read_text()
+          old='const SA06_STUDENTS_ENABLED = false;'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'const SA06_STUDENTS_ENABLED = true;'))
+          PY
+          TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=enabled node platform/native-homework-browser.mjs
           rm platform/sa06-agenda-bundle.mjs
+          TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=fallback node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_SA06_AGENDA=fallback node platform/native-homework-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
@@ -81,7 +98,10 @@ jobs:
           s=p.read_text()
           old='const SA06_AGENDA_ENABLED = false;'
           assert s.count(old)==1
-          p.write_text(s.replace(old,'const SA06_AGENDA_ENABLED = true;'))
+          s=s.replace(old,'const SA06_AGENDA_ENABLED = true;')
+          old='const SA06_STUDENTS_ENABLED = false;'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'const SA06_STUDENTS_ENABLED = true;'))
           PY
       - name: Install Chromium
         run: |
@@ -93,6 +113,7 @@ jobs:
           TAS_SIGNALR_RT02_TEST_ONLY: '1'
           TAS_SIGNALR_HOSTED_TEST_ONLY: '1'
           TAS_SA06_REAL_ONLY: '1'
+          TAS_SA06_PUPILS: '1'
         run: bash platform/scripts/calendar-real-browser.sh
       - uses: actions/upload-artifact@v4
         if: always()
