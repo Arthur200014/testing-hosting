@@ -4,6 +4,16 @@
 
 ## Согласованные решения
 
+## 07.12.2026 — SA-08 video audit
+
+- На main `40e375b620e3f7bfa9689de705bfa1510d7a5af0` завершён кодовый и публично-документный аудит Call Lab: PeerJS 1:1, ручной Telemost GitHub Actions workflow и неиспользуемый Node proxy — три независимых эксперимента, не интегрированный TAS VideoConferencing. Нет C# Video module, CallSession/CallParticipant, LiveKit package/config/deployment.
+- Telemost workflow создаёт `waiting_room_level: PUBLIC` и записывает `join_url` в публичный GitHub Actions Summary; не использовать для приватных уроков. `server.js` использует общий ADMIN_PIN/CORS/IP limit, но не имеет TAS workspace/role/session authorization. PeerJS использует публичную сигнализацию и STUN без TURN, без TAS auth/revoke.
+- Telemost public REST reference подтверждает create/read/update, waiting room, cohosts, optional live_stream/recording; per-participant scoped grants, participant removal и delete/end в просмотренной reference не найдены. Обзор API требует доменный аккаунт Яндекс 360 для бизнеса; страница create упоминает личный Яндекс ID для обычной публичной встречи. Предыдущий ответ поддержки владельцу подтверждает business-domain requirement. Уточнить доступ на целевом аккаунте до разработки adapter.
+- LiveKit docs подтверждают JWT room/participant grants, RoomService participant/room lifecycle и webhooks. Для безопасности: явные deny grants, opaque IDs, short TTL, отдельный Cloud/self-hosted revoke design, room generation fencing и отключённый auto-create для контролируемых комнат. .NET SDK существует как community package, не считать его официальным и не добавлять без due diligence.
+- Провайдер не выбран: Telemost и LiveKit остаются кандидатами с разными capabilities. Следующий шаг — provider-neutral C# contracts + test-only FakeVideoProvider и изолированные tests. Реальные credentials/API calls, LiveKit staging/SFU/TURN, Telemost integration, cost и deployment требуют отдельного решения владельца.
+- Полный audit: [SA-08 Call Lab/provider capability audit](../docs/architecture/sa08-video-provider-audit-2026-12-07.md). Ни Timeweb, ни рабочая БД, ни flags, ни HTML homework не менялись.
+
+
 - #264 exact `18036970810ccbdd4784ba69ce16b36591798972`, merged `9990fbcdf61198f1e0cb49c90a995f77d09abbea`, [CI 47695889010](https://github.com/Arthur200014/testing-hosting/actions/runs/47695889010) both jobs PASS and ten workflows SUCCESS. Account forms/team access accepted. Default off; isolated profile/settings and invitation create/revoke, no code in list model.
 - #263 exact `de72f5e75c83adbf3f92672ea687c2f2b11aea05`, merged `fc28fc2f0f2f68d98c17b26c83d7cf1946c823ae`, [CI 47692403107](https://github.com/Arthur200014/testing-hosting/actions/runs/47692403107) both jobs PASS and nine workflows SUCCESS. Class statistics and archive accepted. Default off; isolated real restore with lesson history, statistics mobile and scope verified.
 - #262 exact `09ef0835f5c70fd710c230af5d13aac921196ab1`, merged `70fd09e1c23effd63e1a93b91ce1cfa6d19b4784`: [CI 47689640863](https://github.com/Arthur200014/testing-hosting/actions/runs/47689640863) both jobs PASS, nine workflows SUCCESS. Invoice/subscription lists and payment history accepted; synthetic payment navigation waits for actual new balance and completed save. Default off; no live publication.
