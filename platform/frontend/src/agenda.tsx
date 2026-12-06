@@ -54,4 +54,4 @@ export {mountHomeworkRecipients,mountHomeworkCompose} from './homework-compose';
 export {mountContextTaskForm,mountContextAssignForm} from './context-homework';
 export {mountHomeworkDetail} from './homework-detail';
 
-export {mountLibraryResults,mountLibraryFolderHeader,mountLibraryFolders,mountLibraryManagement,mountRecordingResults,mountRecordingClasses} from './library';
+export {mountLibraryResults,mountLibraryFolderHeader,mountLibraryFolders,mountLibraryManagement,mountRecordingResults,mountRecordingClasses,mountLibraryFolderForm,mountLibraryAttachForm,mountLibraryAssignForm,mountFileUploadForm,mountRecordingForm} from './library';

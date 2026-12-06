@@ -5,7 +5,7 @@ try{
  const page=await browser.newPage();await page.goto('http://127.0.0.1:8766/platform/');
  const result=await page.evaluate(async()=>{
   const {libraryResultsModel,renderLibraryFolders,renderLibraryResults,renderMaterialManagement}=await import('/platform/teacher-library.mjs');
-  const {mountLibraryResults,mountLibraryFolders,mountLibraryFolderHeader,mountLibraryManagement,mountRecordingResults,mountRecordingClasses}=await import('/platform/sa06-agenda-bundle.mjs');
+  const {mountLibraryResults,mountLibraryFolders,mountLibraryFolderHeader,mountLibraryManagement,mountRecordingResults,mountRecordingClasses,mountLibraryFolderForm,mountLibraryAttachForm,mountLibraryAssignForm,mountFileUploadForm,mountRecordingForm}=await import('/platform/sa06-agenda-bundle.mjs');
   const hostile='<img src=x onerror=alert(1)>',data={materials:Array.from({length:9},(_,i)=>({id:'m'+i,title:hostile,url:'https://example.org/'+i,createdAt:'2026-01-01',folderId:null})),nativeTasks:[{id:'t',title:'Шаблон',programId:'p',createdAt:'2026-01-02'}],programs:[{id:'p',displayName:'ЕГЭ'}],libraryFolders:[{id:'f',title:hostile}]};
   const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const state={kind:'all',folderId:'',sort:'newest'},root=document.createElement('section'),legacy=document.createElement('section');document.body.append(root);
@@ -30,8 +30,17 @@ try{
   let recordings;legacy.innerHTML=renderRecordingLibrary(rd,{},safe,false,(_,m)=>recordings=m);
   const rr=mountRecordingResults(root,recordings);const recordingParity=sig(root)===sig(legacy.querySelector('[data-recording-results]')),noSource=!root.innerHTML.includes('example.org/private')&&root.querySelectorAll('img,script,a').length===0;rr();
   const rc=mountRecordingClasses(root,recordings);const classParity=sig(root)===sig(legacy.querySelector('aside'));rc();
-  return {parity,secondParity,first,count,unsafe,active,rename,clicks,managementOk,restrictedOk,linkedOk,submits,recordingParity,classParity,noSource,cleared:!root.childElementCount};
+  const makeForm=()=>{const f=document.createElement('form');document.body.append(f);return f;};
+  const form=makeForm(),folderStop=mountLibraryFolderForm(form,{title:hostile,rename:true});
+  const folderFormOk=form.elements.title.value===hostile&&form.elements.title.required&&form.elements.title.maxLength===100;folderStop();
+  const attachStop=mountLibraryAttachForm(form,{task:false,targets:[],destinations:[]});const emptyAttach=form.querySelector('button[type=submit]').disabled;attachStop();
+  const assignStop=mountLibraryAssignForm(form,{task:true,targets:[],destinations:[{key:'lesson:c',label:hostile}]});const assignOk=form.elements.target.required&&form.elements.target.options[1].textContent===hostile&&!form.querySelector('button[type=submit]').disabled;assignStop();
+  const fileStop=mountFileUploadForm(form,{selected:hostile,title:hostile,busy:false,error:hostile});const uploadOk=form.elements.file.type==='file'&&form.elements.title.value===hostile&&form.querySelector('[role=alert]').textContent===hostile&&!form.querySelector('button[type=submit]').disabled&&form.querySelectorAll('img,script').length===0;fileStop();
+  const busyStop=mountFileUploadForm(form,{selected:hostile,title:hostile,busy:true,error:''});const busyOk=form.elements.file.disabled&&form.querySelector('button[type=submit]').disabled&&form.querySelector('[data-file-upload-cancel]').disabled;busyStop();
+  const recordStop=mountRecordingForm(form,{editing:true,lessonId:'c',locked:true,options:[{id:'c',label:hostile}],title:hostile,sourceUrl:'https://example.org/record',until:'2027-01-01T10:00',available:false});
+  const recordFormOk=form.elements.lessonId.disabled&&form.elements.lessonId.value==='c'&&form.elements.title.value===hostile&&form.elements.sourceUrl.type==='url'&&form.elements.accessUntil.value==='2027-01-01T10:00'&&!form.elements.isAvailable.checked&&form.querySelectorAll('img,script').length===0;recordStop();form.remove();
+  return {parity,secondParity,first,count,unsafe,active,rename,clicks,managementOk,restrictedOk,linkedOk,submits,recordingParity,classParity,noSource,folderFormOk,emptyAttach,assignOk,uploadOk,busyOk,recordFormOk,cleared:!root.childElementCount};
  });
- assert.deepEqual(result,{parity:true,secondParity:true,first:8,count:2,unsafe:0,active:'<img src=x onerror=alert(1)> · 0',rename:true,clicks:2,managementOk:true,restrictedOk:true,linkedOk:true,submits:1,recordingParity:true,classParity:true,noSource:true,cleared:true});
+ assert.deepEqual(result,{parity:true,secondParity:true,first:8,count:2,unsafe:0,active:'<img src=x onerror=alert(1)> · 0',rename:true,clicks:2,managementOk:true,restrictedOk:true,linkedOk:true,submits:1,recordingParity:true,classParity:true,noSource:true,folderFormOk:true,emptyAttach:true,assignOk:true,uploadOk:true,busyOk:true,recordFormOk:true,cleared:true});
  console.log('PASS library local pagination, DOM parity, escaped text, folder state and delegated actions');
 }finally{await browser.close();}
