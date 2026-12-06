@@ -622,7 +622,6 @@
         else if(changed) uiMotion.feedback(element);
       }
       function logout(message = '') {
-        const libraryField=document.activeElement?.closest('[data-sa06-library-folder-form],[data-sa06-library-attach-form],[data-sa06-library-assign-form],[data-sa06-library-upload-form],[data-sa06-recording-form],[data-sa06-library-management]')&&document.activeElement?.form&&document.activeElement.name&&document.activeElement.type!=='file'?{id:document.activeElement.form.id,item:document.activeElement.form.dataset.libraryItem,name:document.activeElement.name}:null;
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         cabinetPositionKey = "";
         state.restrictedPilot = false; state.financeRead = false; state.financeWrite = false;
@@ -2623,6 +2622,7 @@
           }))
         }));
         const contextFocus=document.activeElement?.closest('[data-context-task],[data-context-assign]')&&{form:document.activeElement.form?.id,classId:document.activeElement.form?.dataset.classId,lessonId:document.activeElement.form?.dataset.lessonId,name:document.activeElement.name,value:document.activeElement.type==='checkbox'?document.activeElement.value:null};
+        const libraryField=document.activeElement?.closest('[data-sa06-library-folder-form],[data-sa06-library-attach-form],[data-sa06-library-assign-form],[data-sa06-library-upload-form],[data-sa06-recording-form],[data-sa06-library-management]')&&document.activeElement?.form&&document.activeElement.name&&document.activeElement.type!=='file'?{id:document.activeElement.form.id,item:document.activeElement.form.dataset.libraryItem,name:document.activeElement.name}:null;
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
         if (cabinetPositionKey && !restoringCabinet) {
