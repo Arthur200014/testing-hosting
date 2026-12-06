@@ -146,3 +146,11 @@ The sequential release rehearsal uses real Docker images and a single disposable
 ## SA-03 — scoped canary contract rehearsal
 
 Test-only detached candidate, exact build identity, explicit selected workspace and operator approval, fresh database migration readiness, guarded interactive HTTP and SignalR contracts, old/new Chromium matrix. Disable by restart, retain journal and idempotent operations. No production global flag or workspace mode change. Production integration/activation is a separate approved step. See [runbook](../docs/deployment/sa03-release-verification.md).
+
+
+## SA-07 — interactive protocol and material-version boundary (06.12.2026)
+
+- PR #268 (`5bac0a4e`) moves material-specific write policy out of `InteractiveHub` into `InteractiveMaterialValidatorRegistry`, keyed by the exact `(materialId, materialVersion)` pair for the three currently launch-ready materials. Unknown pairs deny writes. Generic wire validation remains in `InteractiveProtocol`; authentication, session revalidation, role/stream resolution, durable journal transactions, idempotency receipts, per-stream quotas, checkpoint/replay and archive remain in their existing owners.
+- Wire `ProtocolVersion=1` is checked on submissions and Join. Each session is created for exactly one `material_id/material_version`; Join returns this pair and the client includes it in reconnect identity. Events are foreign-key scoped to that session, so their material schema is session-versioned; do not add a per-event version column unless a future requirement permits mixed material schemas within one session.
+- Existing streams are server-resolved and role-bound; private learner state is not broadcast. Snapshot/replay and archive remain bounded; retry reuses the same operation ID/base revision/value and PostgreSQL receipt. No new transport, writer, schema, migration or live flag was introduced.
+- Next SA-07 operation is a synthetic PostgreSQL/client profile of idle polling across one and multiple subscribed streams. Current SDK defaults to `autoPoll=true`, `pollMs=300`; quantify replay invocation rate, SQL round trips and latency before deciding whether push revision hints are justified. Any push prototype must keep durable replay as the source of truth, tolerate lost hints/reconnect, and re-check current access on every read/write.
