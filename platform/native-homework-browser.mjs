@@ -208,7 +208,7 @@ async function mockApi(page) {
         homeSummaryReads.push(summaryUrl);
         if(process.env.TAS_HOME_ONLY==='1'&&process.env.TAS_HOME_LEGACY!=='1'){
           if(path==='teacher/students')return send(students.map(({membershipId,studentName})=>({membershipId,studentName})));
-          return send({day:summaryUrl.searchParams.get('day'),total:1,items:[{membershipId:memberId,name:students[0].studentName,amount:1000}]});
+          return send({day:summaryUrl.searchParams.get('day'),total:1,items:[{membershipId:memberId,name:homeInvoices[0].studentName,amount:1000}]});
         }
       }
       if(catalogMode&&path==='teacher/materials'){

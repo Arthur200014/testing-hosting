@@ -43,7 +43,7 @@ public sealed partial class TeacherSessionTests
                 if(i==2||i==3)
                     await db.Database.ExecuteSqlInterpolatedAsync($"""
                         INSERT INTO platform."TuitionPayments" ("Id","InvoiceId","RequestId","Amount","ReceivedOn","RecordedBy")
-                        VALUES ({Guid.NewGuid()},{id},{Guid.NewGuid()},{i==2?100.25m:25.10m},{new DateOnly(2030,6,1)},{north.TeacherId})
+                        VALUES ({Guid.NewGuid()},{id},{Guid.NewGuid()},{(i==2?100.25m:25.10m)},{new DateOnly(2030,6,1)},{north.TeacherId})
                         """);
             }
             await db.Database.ExecuteSqlInterpolatedAsync($"""
