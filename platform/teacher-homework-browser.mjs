@@ -50,7 +50,7 @@ export async function verifyHomeworkReference({teacher,student,base,memberId,ros
  await student.locator('#assignments .prompt a[href="https://example.org/task"]').first().waitFor();
  const first=assignments[0];first.submittedAt=new Date().toISOString();first.answer='Решение ученика';await teacher.locator('#refresh').click();
  const card=teacher.locator('[data-hw-card="native:'+first.id+'"]');await card.waitFor();await card.locator('[data-hw-open]').last().click();
- await teacher.locator('#hwDrawer').getByText('Решение ученика').waitFor();
+ await teacher.locator('#hwDrawer').getByText('Решение ученика').waitFor();await composeMarker('detail');
  await teacher.locator('#hwDrawer [name=scorePercent]').fill('85');await teacher.locator('#hwDrawer [name=feedback]').fill('Хорошо');
  await teacher.locator('#hwDrawer [data-native-grade] button[type=submit]').click();await teacher.locator('#hwDrawer').getByText('85%',{exact:true}).waitFor();
  await close();await teacher.locator('.homework-tabs [data-homework-panel="checked"]').click();await teacher.locator('[data-hw-status="graded"] [data-hw-card]').waitFor();await marker('queue');assert.equal(counts().hwGradeWrites,1);

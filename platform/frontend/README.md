@@ -43,3 +43,5 @@ Homework slice: current/checked queue and template cards reuse the existing stat
 Context homework follow-up: scoped class/group/lesson assignment and template lists, including native grade markup and existing delegated submit/filter handlers. Creation/assignment forms remain legacy, bounded scoped reads and permissions unchanged. Context islands require both class and homework flags.
 
 Homework drawer: typed recipient results and compose form children; cabinet draft, delegated native input/change/submit, retry IDs, busy locks, focus, scroll and grade details stay owned by the original controller. Capture drawer focus before unmount; fallback when bundle missing. No change to external HTML tasks.
+
+Homework follow-up: context create/assign form children and homework detail body migrate behind the existing flags; native form validation, scoped recipient checking, delegated actions, draft restore and grading stay cabinet-owned. Draft snapshots precede unmount. External HTML work unchanged.

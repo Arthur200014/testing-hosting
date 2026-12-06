@@ -29,7 +29,7 @@ export function homeworkChecks({page,accounts,call,output}){
   const learner=await call('student-sessions',null,{workspace:accounts.north.workspace,code:member.inviteCode});
   await call('homework/native/submissions',learner.accessToken,{submissionId:randomUUID(),assignmentId:assignment.id,answer:'4'},201);
   await tab('queue').click();await page.locator('#refresh').click();await queue.locator('[data-hw-status="done"] [data-hw-card="native:'+assignment.id+'"]').waitFor();
-  await card.locator('[data-hw-open]').last().press('Enter');await drawer.getByText('4',{exact:true}).waitFor();
+  await card.locator('[data-hw-open]').last().press('Enter');await drawer.getByText('4',{exact:true}).waitFor();await page.locator('[data-sa06-homework-detail="1"]').waitFor();
   await drawer.locator('[name="scorePercent"]').fill('85');await drawer.locator('[name="feedback"]').fill('SA06 проверено');
   const grade=page.waitForResponse(r=>r.url().endsWith('/homework/native/grades')&&r.request().method()==='POST');
   await drawer.locator('[data-native-grade] button[type="submit"]').click();assert.ok((await grade).ok());await drawer.getByText('85%',{exact:true}).waitFor();
@@ -51,7 +51,7 @@ export function homeworkChecks({page,accounts,call,output}){
   const groupPath='teacher/groups/'+group.id+'/homework';
   await page.locator('[data-back-classes]').click();await page.locator('[data-open-class="'+group.id+'"]').click();
   await tabs.locator('[data-class-detail-tab="homework"]').click();await contextRows.waitFor();assert.equal(await contextRows.locator('[data-group-assignment="'+assignment.id+'"]').count(),0);
-  const groupForm=page.locator('#groupNativeAssignForm');
+  const groupForm=page.locator('#groupNativeAssignForm');assert.equal(await groupForm.getAttribute('data-sa06-context-assign-form'),'1');
   await groupForm.locator('[name="taskId"]').selectOption(task.id);
   await groupForm.locator('[name="groupMember"][value="'+member.membershipId+'"]').check();
   await groupForm.locator('[data-class-task-cancel]').click();assert.equal(await groupForm.locator('[name="taskId"]').inputValue(),'');
@@ -67,12 +67,13 @@ export function homeworkChecks({page,accounts,call,output}){
   const paired=(await call('teacher/lessons',accounts.north.token)).find(l=>l.groupClassId===group.id);assert.ok(paired);
   await tabs.locator('[data-class-detail-tab="schedule"]').click();await page.locator('[data-open-class-lesson="'+paired.id+'"]').click();
   await contextRows.waitFor();assert.equal(await contextRows.locator('[data-group-assignment]').count(),0);
-  const lessonTask=page.locator('#lessonNativeTaskForm');
+  const lessonTask=page.locator('#lessonNativeTaskForm');assert.equal(await lessonTask.getAttribute('data-sa06-context-task-form'),'1');
   await lessonTask.locator('[name="title"]').fill('SA06 контекст урока');await lessonTask.locator('[name="prompt"]').fill('Решите 3 + 3');
+  // Click refresh (moves focus to toolbar), then verify the saved draft; test field focus separately using keyboard activation.
   await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});
-  assert.equal(await lessonTask.locator('[name="title"]').inputValue(),'SA06 контекст урока');
+  assert.equal(await lessonTask.locator('[name="title"]').inputValue(),'SA06 контекст урока');assert.equal(await lessonTask.locator('[name="prompt"]').inputValue(),'Решите 3 + 3');
   await lessonTask.locator('button[type="submit"]').click();
-  const lessonForm=page.locator('#lessonNativeAssignForm');
+  const lessonForm=page.locator('#lessonNativeAssignForm');assert.equal(await lessonForm.getAttribute('data-sa06-context-assign-form'),'1');
   await lessonForm.locator('[name="taskId"] option').filter({hasText:'SA06 контекст урока'}).waitFor({state:'attached'});
   const lessonTaskId=(await call('teacher/homework/native/tasks',accounts.north.token)).find(t=>t.title==='SA06 контекст урока').id;
   await lessonForm.locator('[name="taskId"]').selectOption(lessonTaskId);
@@ -99,7 +100,7 @@ export function homeworkChecks({page,accounts,call,output}){
   await page.locator('#teacherNav [data-view="homework"]').click();await tab('checked').click();await queue.getByText('SA06 контекст урока',{exact:true}).waitFor();
   console.log('PASS SA06 context homework individual/group/lesson scope, selected recipient, cancel, submission, grade, reload and mobile');
  }
- async function verifyLogout(){assert.equal(await queue.count(),0);assert.equal(await templates.count(),0);assert.equal(await page.locator('[data-sa06-context-assignments],[data-sa06-context-templates],[data-sa06-homework-compose],[data-sa06-homework-recipients]').count(),0);}
+ async function verifyLogout(){assert.equal(await queue.count(),0);assert.equal(await templates.count(),0);assert.equal(await page.locator('[data-sa06-context-assignments],[data-sa06-context-templates],[data-sa06-homework-compose],[data-sa06-homework-recipients],[data-sa06-homework-detail],[data-sa06-context-task-form],[data-sa06-context-assign-form]').count(),0);}
  async function verifySouth(){await page.locator('#teacherNav [data-view="homework"]').click();await queue.waitFor();assert.equal(await queue.getByText(title,{exact:true}).count(),0);await tab('checked').click();assert.equal(await queue.getByText(title,{exact:true}).count(),0);await tab('catalog').click();await templates.waitFor();assert.equal(await templates.getByText(title,{exact:true}).count(),0);console.log('PASS SA06 homework real hosted assign, student submission, grade, template cancel/focus, reload, mobile and tenant isolation');}
  return {verifyNorth,verifySouth,verifyLogout};
 }

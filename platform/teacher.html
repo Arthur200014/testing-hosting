@@ -451,7 +451,7 @@
     import { performTeacherMutation } from './teacher-mutation.mjs';
     import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays, calendarReadKeys, calendarReadRows, homeLessonReadKey } from './teacher-calendar.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
-    import { homeworkCards, renderHomeworkQueue, renderHomeworkDrawer, homeworkAudienceOptions, renderHomeworkRecipients, homeworkRecipientModel, homeworkComposeModel, newHomeworkDraft, homeworkPrompt } from './teacher-homework.mjs';
+    import { homeworkCards, renderHomeworkQueue, renderHomeworkDrawer, homeworkAudienceOptions, renderHomeworkRecipients, homeworkRecipientModel, homeworkComposeModel, homeworkDetailModel, newHomeworkDraft, homeworkPrompt } from './teacher-homework.mjs';
     import { groupHomeworkKey, contextHomeworkKey } from './teacher-data.mjs';
     import { individualClassNativeHomework, taskMatchesClass, renderGroupHomework, renderContextHomework, homeworkAudience, updateGroupAssignmentChoices } from './class-native-homework.mjs';
     import { renderClassMaterials } from './class-materials-ui.mjs';
@@ -499,6 +499,12 @@
         if(!root||!draft||!SA06_HOMEWORK_ENABLED||!sa06Bundle?.mountHomeworkCompose||state.restrictedPilot)return;
         const legacy=root.cloneNode(true);
         try{sa06ComposeDispose=sa06Bundle.mountHomeworkCompose(root,homeworkComposeModel(state.data,draft));}catch{root.replaceWith(legacy);}
+      }
+      function mountSa06HomeworkDetail(){
+        const root=$('hwDrawer')?.querySelector('.hw-drawer-scroll'),draft=state.hwDraft;
+        if(!root||!draft||!SA06_HOMEWORK_ENABLED||!sa06Bundle?.mountHomeworkDetail||state.restrictedPilot)return;
+        const legacy=root.cloneNode(true);
+        try{sa06ComposeDispose=sa06Bundle.mountHomeworkDetail(root,homeworkDetailModel(state.data,draft));}catch{root.replaceWith(legacy);}
       }
       function disposeSa06Section(){
         disposeSa06HomeworkDrawer();
@@ -2599,6 +2605,14 @@
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         // Capture the active drawer controls before unmounting its React roots.
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
+        // Related reads may finish while the teacher is already typing in a lesson form.
+        const drafts=[...document.querySelectorAll(' #nativeTaskForm[data-dirty="1"], #nativeAssignForm[data-dirty="1"], #homeworkForm[data-dirty="1"], #catalogForm[data-dirty="1"], #studentForm[data-dirty="1"], #teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
+          id:form.id, classId:form.dataset.classId, lessonId:form.dataset.lessonId, libraryItem:form.dataset.libraryItem, studentId:form.dataset.studentId, revision:form.dataset.revision,
+          fields:[...form.querySelectorAll('input[name],textarea[name],select[name]')].map(input=>({
+            name:input.name,type:input.type,value:input.value,checked:input.checked
+          }))
+        }));
+        const contextFocus=document.activeElement?.closest('[data-context-task],[data-context-assign]')&&{form:document.activeElement.form?.id,classId:document.activeElement.form?.dataset.classId,lessonId:document.activeElement.form?.dataset.lessonId,name:document.activeElement.name,value:document.activeElement.type==='checkbox'?document.activeElement.value:null};
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
         if (cabinetPositionKey && !restoringCabinet) {
@@ -2611,13 +2625,6 @@
           $('workspaceName').textContent = state.data.profile.displayName || state.data.profile.workspace;
           $('teacherRoleLabel').textContent = teacherRoleLabel(state.data.profile.role);
         }
-        // Related reads may finish while the teacher is already typing in a lesson form.
-        const drafts=[...document.querySelectorAll(' #nativeTaskForm[data-dirty="1"], #nativeAssignForm[data-dirty="1"], #homeworkForm[data-dirty="1"], #catalogForm[data-dirty="1"], #studentForm[data-dirty="1"], #teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
-          id:form.id, classId:form.dataset.classId, lessonId:form.dataset.lessonId, libraryItem:form.dataset.libraryItem, studentId:form.dataset.studentId, revision:form.dataset.revision,
-          fields:[...form.querySelectorAll('input[name],textarea[name],select[name]')].map(input=>({
-            name:input.name,type:input.type,value:input.value,checked:input.checked
-          }))
-        }));
         const financeDateFocus=document.activeElement?.closest('#financeHistoryForm')?document.activeElement.name:'';
         const oldFinance=$('financeDialog');const financeFocus=oldFinance?dialogFields(oldFinance).indexOf(document.activeElement):-1;const financeHistory=document.getElementById('financeHistoryForm');if(financeHistory&&state.view==='report'){state.finance.from=financeHistory.elements.from.value;state.finance.to=financeHistory.elements.to.value;}if(oldFinance)uiMotion.cancel(oldFinance);
 
@@ -2672,6 +2679,8 @@
               if(SA06_HOMEWORK_ENABLED&&sa06DetailModel.contextHomework){
                 mountSa06Detail(document.querySelector('[data-sa06-context-assignments-root]'),sa06Bundle.mountContextAssignments,sa06DetailModel.contextHomework.assignments);
                 mountSa06Detail(document.querySelector('[data-sa06-context-templates-root]'),sa06Bundle.mountContextTemplates,sa06DetailModel.contextHomework.tasks);
+                mountSa06Detail(document.querySelector('[data-context-task]'),sa06Bundle.mountContextTaskForm,sa06DetailModel.contextHomework.forms);
+                mountSa06Detail(document.querySelector('[data-context-assign]'),sa06Bundle.mountContextAssignForm,sa06DetailModel.contextHomework.forms);
               }
             }
           }
@@ -2726,8 +2735,12 @@
           if(draft.revision!==undefined) form.dataset.revision=draft.revision;
           if(form.matches('[data-context-assign]')) updateGroupAssignmentChoices(form,state.data);
         }
+        if(contextFocus?.form&&contextFocus.name){
+          const form=$(contextFocus.form);
+          if(form?.dataset.classId===contextFocus.classId&&form?.dataset.lessonId===contextFocus.lessonId)[...form.querySelectorAll('input,textarea,select')].find(x=>x.name===contextFocus.name&&(contextFocus.value===null||x.value===contextFocus.value))?.focus({preventScroll:true});
+        }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
-        if(homeworkOpen&&SA06_HOMEWORK_ENABLED&&sa06Bundle&&!state.restrictedPilot){if(state.hwDraft.step==='audience')updateSa06Recipients();else if(state.hwDraft.step==='compose')mountSa06HomeworkCompose();}
+        if(homeworkOpen&&SA06_HOMEWORK_ENABLED&&sa06Bundle&&!state.restrictedPilot){if(state.hwDraft.step==='audience')updateSa06Recipients();else if(state.hwDraft.step==='compose')mountSa06HomeworkCompose();else if(state.hwDraft.step==='detail')mountSa06HomeworkDetail();}
         if(homeworkOpen){const node=$('hwDrawer');if(node){node.dataset.step=state.hwDraft.step;for(const form of node.querySelectorAll('[data-native-grade]')){const values=state.hwDraft.grades?.[form.dataset.nativeGrade];if(values)for(const [k,v] of Object.entries(values))if(form.elements[k])form.elements[k].value=v;}const same=hwStep===state.hwDraft.step;node.querySelector('.hw-drawer-scroll').scrollTop=same?hwScroll:0;const controls=dialogFields(node);const preferred=(same&&hwFocus>=0?controls[hwFocus]:null)||node.querySelector('#hwRecipientSearch,[data-hw-field="title"], [data-hw-close]:not(:disabled)')||controls[0];preferred?.focus({preventScroll:true});if(!oldHw)uiMotion.enter(node,'drawer');}}
         if(financeDateFocus&&!financeOpen&&state.view==='report')$('financeHistoryForm')?.elements[financeDateFocus]?.focus({preventScroll:true});
         if(financeOpen){const node=$('financeDialog');if(node){const controls=dialogFields(node);(controls[financeFocus]||controls[0])?.focus({preventScroll:true});if(!oldFinance)uiMotion.enter(node,'drawer');}}

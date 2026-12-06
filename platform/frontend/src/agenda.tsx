@@ -50,3 +50,6 @@ export {mountHomeworkQueue,mountHomeworkTemplates} from './homework';
 export {mountContextAssignments,mountContextTemplates} from './context-homework';
 
 export {mountHomeworkRecipients,mountHomeworkCompose} from './homework-compose';
+
+export {mountContextTaskForm,mountContextAssignForm} from './context-homework';
+export {mountHomeworkDetail} from './homework-detail';

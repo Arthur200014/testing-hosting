@@ -4,6 +4,8 @@
 
 ## Согласованные решения
 
+- #253 exact `e51026607733438f260f2f45ae08ae13ffef3658`, merged `8e64f31d77135f967347d0c293f6218363d97f51`: nine workflows SUCCESS, [CI 47653166056](https://github.com/Arthur200014/testing-hosting/actions/runs/47653166056) both jobs PASS. Recipient search and compose, idempotent retry, real assignment/submission/grade accepted. Default-off; no live activation.
+
 - #252 exact `9e3ec111358d48b85d682208a11c1f94fa340325`, merged `c4238bbfe0add876305fa9ad00eedd1a5e1e680f`: nine workflows SUCCESS, [CI 47650470285](https://github.com/Arthur200014/testing-hosting/actions/runs/47650470285) both jobs PASS. Individual/group/lesson homework, selected recipient, cancel, submission, grade, reload/mobile and scoped isolation accepted. Default-off; no live activation.
 
 - #251 exact `454e68b54af23ee8f67f670cafd0c6c1f9023608`, merged `65de4e0babdd3c0dd159942a2a39ddab596cb365`: nine workflows SUCCESS, [CI 47649020092](https://github.com/Arthur200014/testing-hosting/actions/runs/47649020092) both jobs PASS. Homework queue/current/checked/templates accepted, real assignment, submission, grade, cancel/reload/mobile/tenant isolation. Test-only text normalization and teacherFeedback contract fix. Default-off; no live activation.
