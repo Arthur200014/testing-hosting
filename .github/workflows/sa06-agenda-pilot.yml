@@ -6,6 +6,7 @@ on:
       - 'platform/teacher.html'
       - 'platform/teacher-home.mjs'
       - 'platform/teacher-library.mjs'
+      - 'platform/lesson-recordings.mjs'
       - 'platform/teacher-homework.mjs'
       - 'platform/class-native-homework.mjs'
       - 'platform/teacher-homework-browser.mjs'

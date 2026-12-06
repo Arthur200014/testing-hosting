@@ -47,3 +47,5 @@ Homework drawer: typed recipient results and compose form children; cabinet draf
 Homework follow-up: context create/assign form children and homework detail body migrate behind the existing flags; native form validation, scoped recipient checking, delegated actions, draft restore and grading stay cabinet-owned. Draft snapshots precede unmount. External HTML work unchanged.
 
 Library catalog slice: typed material/file/task result rows, cursor/local pager, folder navigation and header. Existing folder editor, management, upload/download, recordings and interactive library controllers unchanged. Single cabinet cache; no new API calls. Search-only updates dispose the catalog root before replacing it. Default off.
+
+Library follow-up: typed material management forms and recording rows/class filters. The cabinet owns native draft, revision, request and source-link handling; recording editor, upload and other legacy forms stay native. No new dependencies, network requests or live flags. No new movement.
