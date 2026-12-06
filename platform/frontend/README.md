@@ -26,7 +26,7 @@ the dedicated real hosted browser job uses a disposable PostgreSQL/API and check
 No new animation, font or CSS. Impeccable upstream launcher is not run locally
 if npm/network/checkout unavailable; use TAS visual parity assertions and CI.
 
-Second slice: active roster cards and profile tab only, separate default-off flag; restricted cabinet, archived roster, groups, forms and other tabs retain legacy behavior. Both renderers use shared card/page/profile projections. One existing session and writer; TanStack Query is deferred until the scoped loader migration, not a second cache over the existing one. No live activation.
+Second slice: active roster cards and profile tab only, separate default-off flag; restricted cabinet, archived roster, groups, forms and other tabs retain legacy behavior. Both renderers use shared card/page/profile projections. One existing session and writer. TanStack Query core owns freshness/deduplication only for the explicit dashboard student/debt summaries and bounded calendar reads; the existing scoped loader remains the sole fetch, authorization, normalization and mutation path. No React hooks, token ownership, persistence, background retries or focus/reconnect refetch. The query flag remains default off; all other resources retain the legacy cache. No live activation.
 
 Third slice: active class cards and month grid, separate default-off flags. Existing bounded calendar reads, day/week grids, archive/statistics, class detail, lesson forms and writers remain unchanged. No new dependencies or activation. Keep shared projection, verify actual UI and persisted navigation.
 

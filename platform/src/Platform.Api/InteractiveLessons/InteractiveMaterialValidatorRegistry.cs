@@ -1,0 +1,122 @@
+using Microsoft.AspNetCore.SignalR;
+using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
+
+namespace TestingHosting.Platform.InteractiveLessons;
+
+// Material-specific write policy belongs to a versioned registry, not the
+// transport hub. A new material/version must be registered before it can
+// accept writes; generic wire validation remains in InteractiveProtocol.
+internal static class InteractiveMaterialValidatorRegistry
+{
+    internal readonly record struct WritePolicy(int AttemptSlot, bool FormulaState);
+
+    private sealed record Context(
+        Session Session,
+        string Role,
+        Guid Member,
+        string Stream,
+        Submission Request,
+        Guid Workspace,
+        InteractiveJournal Journal,
+        CancellationToken CancellationToken);
+
+    private delegate Task<WritePolicy> Validator(Context context);
+
+    private static readonly IReadOnlyDictionary<(string MaterialId, int Version), Validator> Validators =
+        new Dictionary<(string MaterialId, int Version), Validator>
+        {
+            [("ege-task17-geometry-freehand-v2", 1)] = ValidateGeometry,
+            [("ege-task14-stereo-mini-v1", 1)] = ValidateStereo,
+            [("ege-task17-planimetry-kitchen-v1", 1)] = ValidateKitchen
+        };
+
+    internal static Task<WritePolicy> ValidateAsync(
+        Session session,
+        string role,
+        Guid member,
+        string stream,
+        Submission request,
+        Guid workspace,
+        InteractiveJournal journal,
+        CancellationToken cancellationToken)
+    {
+        if (!Validators.TryGetValue((session.MaterialId, session.MaterialVersion), out var validator))
+            throw new HubException("INVALID_EVENT");
+
+        return validator(new Context(session, role, member, stream, request, workspace, journal, cancellationToken));
+    }
+
+    private static Task<WritePolicy> ValidateGeometry(Context context)
+    {
+        ValidatePrivateSharedWrites(context);
+        ValidatePublicGameShape(context);
+        return ValidateAttemptAsync(context, attemptsAllowed: true, formulaState: false);
+    }
+
+    private static Task<WritePolicy> ValidateStereo(Context context)
+    {
+        ValidatePrivateSharedWrites(context);
+        ValidatePublicGameShape(context);
+        return ValidateAttemptAsync(context, attemptsAllowed: false, formulaState: false);
+    }
+
+    private static Task<WritePolicy> ValidateKitchen(Context context)
+    {
+        ValidatePrivateSharedWrites(context);
+        ValidatePublicGameShape(context);
+        var target = context.Request.Target;
+        var formulaState = target is "planimetry:game" or "planimetry:game-public";
+        if (formulaState && (context.Request.Kind != "object" ||
+            (target == "planimetry:game"
+                ? context.Role != "student" || context.Session.Mode != "personal" ||
+                    context.Stream != "student/" + context.Member.ToString("N")
+                : context.Role != "teacher" || context.Session.Mode == "personal" || context.Stream != "shared")))
+            throw new HubException("INVALID_EVENT");
+
+        return ValidateAttemptAsync(context, attemptsAllowed: true, formulaState: formulaState);
+    }
+
+    private static void ValidatePrivateSharedWrites(Context context)
+    {
+        var request = context.Request;
+        if (context.Role == "student" && context.Stream == "shared" && request.Kind == "object" &&
+            (request.Target.StartsWith("stereo:work:", StringComparison.Ordinal) ||
+             request.Target == "stereo:method" ||
+             request.Target.StartsWith("planimetry:quiz:", StringComparison.Ordinal) ||
+             request.Target.StartsWith("planimetry:selfcheck:", StringComparison.Ordinal) ||
+             request.Target == "planimetry:game" ||
+             request.Target == "planimetry:game-public" ||
+             request.Target.StartsWith("planimetry:attempt:", StringComparison.Ordinal)))
+            throw new HubException("ACCESS_DENIED");
+    }
+
+    private static void ValidatePublicGameShape(Context context)
+    {
+        var request = context.Request;
+        if (context.Stream == "shared" && request.Target == "planimetry:game-public" &&
+            (context.Role != "teacher" || request.Kind != "object" ||
+             !request.Value.TryGetProperty("selected", out var selected) || selected.ValueKind != System.Text.Json.JsonValueKind.Null ||
+             new[] { "attempted", "first", "mistakes" }.Any(key =>
+                 !request.Value.TryGetProperty(key, out var array) ||
+                 array.ValueKind != System.Text.Json.JsonValueKind.Array || array.GetArrayLength() != 0)))
+            throw new HubException("INVALID_EVENT");
+    }
+
+    private static async Task<WritePolicy> ValidateAttemptAsync(Context context, bool attemptsAllowed, bool formulaState)
+    {
+        if (!context.Request.Target.StartsWith("planimetry:attempt:", StringComparison.Ordinal))
+            return new WritePolicy(0, formulaState);
+
+        if (!attemptsAllowed || context.Role != "student" || context.Session.Mode == "personal" ||
+            context.Stream != "student/" + context.Member.ToString("N") || context.Request.Kind != "object")
+            throw new HubException("INVALID_EVENT");
+
+        var roster = await context.Journal.ParticipantRoster(
+            context.Workspace, context.Session.Id, context.CancellationToken);
+        var slot = Array.IndexOf(roster, context.Member) + 1;
+        if (slot is < 1 or > 2)
+            throw new HubException("ACCESS_DENIED");
+
+        return new WritePolicy(slot, formulaState);
+    }
+}
