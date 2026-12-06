@@ -128,7 +128,10 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   assert.deepEqual(await call('teacher/class-topics',accounts.south.token),[]);
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await lessonTopics.screenshot({path:output+'/sa06-lesson-program.png'});
   await page.setViewportSize({width:1348,height:926});
-  await page.locator('[data-back-class-lessons]').click();await classLessons.waitFor();
+  await page.locator('[data-back-class-lessons]').click();
+  await program.locator('[data-class-topic="'+topic.id+'"] [data-open-class-lesson="'+paired.id+'"]').waitFor();
+  assert.equal(await tabs.locator('[data-class-detail-tab="program"]').evaluate(e=>e.classList.contains('active')),true);
+  assert.equal(await lessonTopics.count(),0);
   await page.locator('[data-back-classes]').click();await cards.waitFor();
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await cards.screenshot({path:output+'/sa06-class-cards.png'});
   await page.setViewportSize({width:1348,height:926});
