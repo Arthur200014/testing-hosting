@@ -68,8 +68,14 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     await page.locator('#teacherNav [data-view="home"]').click();
     await check('north','13:15');
     await page.reload();await check('north','13:15');
-    const persisted=(await call('teacher/lessons',accounts.north.token)).find(x=>x.id===lessons.north.id);
+    // The creation receipt is TeacherLessonWriteResponse.lessonId; list rows have id.
+    assert.match(lessons.north.lessonId,/^[0-9a-f-]{36}$/i);
+    const persisted=(await call('teacher/lessons',accounts.north.token)).find(x=>x.id===lessons.north.lessonId);
+    assert.ok(persisted,'The same created lesson must survive correction and reload');
     assert.equal(persisted.participants[0].durationMinutes,75);
+    const other=await call('teacher/lessons',accounts.south.token);
+    assert.equal(other.some(x=>x.id===lessons.north.lessonId),false);
+    assert.equal(other.find(x=>x.id===lessons.south.lessonId)?.participants[0].durationMinutes,60);
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await agenda.screenshot({path:output+'/sa06-agenda-mobile.png'});
