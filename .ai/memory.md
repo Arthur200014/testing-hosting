@@ -4,6 +4,16 @@
 
 ## Согласованные решения
 
+## 07.12.2026 — SA-06 workspace selector and Timeweb boundary
+
+- PR #273 merged to main as 7a01194fa53781792a0d68f5549561462878bdd4. Same synthetic teacher identity selects North, logs out, selects South; targeted Chromium step PASS on main run 47718297278. The UI shows South-only data and retry emits exactly one additional request in selected workspace. Existing teacher-data.test.mjs late-response fencing tests passed in the same workflow.
+- Backend multi-workspace login integration test PublicSignupCreatesIsolatedOwnerAndLoginOffersOnlyAuthorizedWorkspaces PASS in main integration run 47718297477; integration suite, isolated API startup/migrations/health/auth smoke and gate PASS. Disposable Docker/PostgreSQL only.
+- SA-07 PR #268 is in main (5bac0a4e); five checks passed. SA-08 audit PR #272 merged (dacca597); no provider selected; next step is provider-neutral C# contracts + test-only FakeVideoProvider.
+- Timeweb is configured for native auto-deploy from main (per rules). Dockerfile copies root *.mjs into runtime and release identity. The modified platform/teacher-session-browser.mjs was in that glob. After PR #273, read-only SA-03 run 47718297280 observed source fingerprint 6859… matching main (previous fingerprint c3aa…), but commit SHA was absent (SOURCE_MATCH_COMMIT_UNVERIFIED). This is consistent with a native auto-deploy of the test JS asset; the exact cause was not independently confirmed. No Timeweb deploy API write or rollback was performed. Do not merge more build-context changes to main until owner confirms auto-deploy handling.
+- PR #274 added an explicit [timeweb-deploy-approved] commit-message gate to the API fallback workflow. Its run 47718841489 was skipped; read-only health run 47718841457 passed. This does not disable native Timeweb auto-deploy.
+- Safety branch safety/sa06-browser-test-out-of-runtime moves the browser harness under platform/tests/ and adds browser-only CI scope so test-only edits do not enter runtime assets or trigger unrelated backend integration. Leave its PR open until owner approves any resulting Timeweb publication.
+- No working DB, feature flags or existing HTML homework were changed.
+
 ## 07.12.2026 — SA-08 video audit
 
 - На main `40e375b620e3f7bfa9689de705bfa1510d7a5af0` завершён кодовый и публично-документный аудит Call Lab: PeerJS 1:1, ручной Telemost GitHub Actions workflow и неиспользуемый Node proxy — три независимых эксперимента, не интегрированный TAS VideoConferencing. Нет C# Video module, CallSession/CallParticipant, LiveKit package/config/deployment.
