@@ -95,6 +95,40 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await participants.screenshot({path:output+'/sa06-lesson-participants.png'});
   await page.setViewportSize({width:1348,height:926});
   await page.locator('[data-back-class-lessons]').click();await classLessons.waitFor();
+  await tabs.locator('[data-class-detail-tab="materials"]').click();
+  const materials=page.locator('[data-sa06-materials="1"]'),program=page.locator('[data-sa06-program="1"]'),lessonTopics=page.locator('[data-sa06-lesson-topics="1"]');
+  await materials.waitFor();const linkForm=page.locator('#classMaterialLinkForm');await linkForm.locator('[name="title"]').fill('SA06 материал');
+  await linkForm.locator('[name="url"]').fill('https://example.org/sa06-material');
+  await linkForm.locator('button[type="submit"]').click();await materials.locator('a[href="https://example.org/sa06-material"]').waitFor();
+  assert.equal(await materials.locator('a').getAttribute('rel'),'noopener noreferrer');
+  const material=(await call('teacher/materials',accounts.north.token)).find(m=>m.title==='SA06 материал');assert.ok(material);
+  await tabs.locator('[data-class-detail-tab="program"]').click();await program.waitFor();
+  const topicForm=page.locator('#classTopicForm');await topicForm.locator('[name="title"]').fill('SA06 тема');
+  await topicForm.locator('[name="plan"]').fill('SA06 план');
+  await topicForm.locator('button[type="submit"]').click();await program.getByRole('heading',{name:'SA06 тема'}).waitFor();
+  const topic=(await call('teacher/class-topics',accounts.north.token)).find(t=>t.title==='SA06 тема');assert.ok(topic);
+  await page.locator('#topicMaterialAttachForm [name="topicId"]').selectOption(topic.id);
+  await page.locator('#topicMaterialAttachForm [name="materialId"]').selectOption(material.id);
+  await page.locator('#topicMaterialAttachForm button[type="submit"]').click();
+  const card=program.locator('[data-class-topic="'+topic.id+'"]');await card.locator('a[href="https://example.org/sa06-material"]').waitFor();
+  await card.locator('[data-complete-topic]').press('Enter');await card.getByText('Пройдена',{exact:true}).waitFor();
+  assert.ok((await call('teacher/class-topics',accounts.north.token)).find(t=>t.id===topic.id).completedAt);
+  await page.locator('#topicLessonAttachForm [name="topicId"]').selectOption(topic.id);
+  await page.locator('#topicLessonAttachForm [name="lessonId"]').selectOption(paired.id);
+  await page.locator('#topicLessonAttachForm button[type="submit"]').click();
+  const linked=card.locator('[data-open-class-lesson="'+paired.id+'"]');await linked.waitFor();
+  await linked.click();await lessonTopics.locator('[data-lesson-topic="'+topic.id+'"] a[href="https://example.org/sa06-material"]').waitFor();
+  await page.locator('#lessonMaterialAttachForm [name="materialId"]').selectOption(material.id);
+  await page.locator('#lessonMaterialAttachForm button[type="submit"]').click();await materials.locator('a[href="https://example.org/sa06-material"]').waitFor();
+  const restoreContent=page.waitForResponse(r=>r.url().endsWith('/api/v1/teacher-sessions/current')&&r.request().method()==='GET');await page.reload();assert.equal((await restoreContent).status(),200);
+  await lessonTopics.getByRole('heading',{name:'SA06 тема'}).waitFor();await materials.locator('a[href="https://example.org/sa06-material"]').waitFor();
+  assert.equal((await call('teacher/lesson-materials',accounts.north.token)).filter(l=>l.lessonId===paired.id&&l.materialId===material.id).length,1);
+  assert.deepEqual((await call('teacher/lesson-topics',accounts.north.token)).find(t=>t.lessonId===paired.id).topicIds,[topic.id]);
+  assert.deepEqual(await call('teacher/materials',accounts.south.token),[]);
+  assert.deepEqual(await call('teacher/class-topics',accounts.south.token),[]);
+  await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await lessonTopics.screenshot({path:output+'/sa06-lesson-program.png'});
+  await page.setViewportSize({width:1348,height:926});
+  await page.locator('[data-back-class-lessons]').click();await classLessons.waitFor();
   await page.locator('[data-back-classes]').click();await cards.waitFor();
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await cards.screenshot({path:output+'/sa06-class-cards.png'});
   await page.setViewportSize({width:1348,height:926});
@@ -135,7 +169,7 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   assert.equal((await call('teacher/lessons',accounts.north.token)).find(x=>x.id===lessons.north.lessonId).participants[0].durationMinutes,90);
   assert.equal((await call('teacher/lessons',accounts.south.token)).find(x=>x.id===lessons.south.lessonId).participants[0].durationMinutes,60);
  }
- async function verifySouth(){await classes('south');await month('south');await page.locator('[data-calendar-mode="week"]').click();const week=page.locator('[data-sa06-week="1"]');await week.locator('[data-edit-lesson="'+lessons.south.lessonId+'"]').waitFor();assert.equal(await week.locator('[data-edit-lesson="'+lessons.north.lessonId+'"]').count(),0);console.log('PASS SA06 class schedule edit, lesson participant outcome, class group edit and calendar hosted reload/focus/mobile/cancel/tenant isolation');}
- async function verifyLogout(){assert.equal(await grid.count(),0);assert.equal(await cards.count(),0);assert.equal(await page.locator('[data-sa06-day],[data-sa06-week],[data-sa06-detail-tabs],[data-sa06-group-roster],[data-sa06-nearest],[data-sa06-rules],[data-sa06-class-lessons],[data-sa06-lesson-hero],[data-sa06-lesson-participants]').count(),0);}
+ async function verifySouth(){await classes('south');await month('south');await page.locator('[data-calendar-mode="week"]').click();const week=page.locator('[data-sa06-week="1"]');await week.locator('[data-edit-lesson="'+lessons.south.lessonId+'"]').waitFor();assert.equal(await week.locator('[data-edit-lesson="'+lessons.north.lessonId+'"]').count(),0);console.log('PASS SA06 class/lesson material and topic persistence, schedule edit, participant outcome and calendar hosted reload/focus/mobile/cancel/tenant isolation');}
+ async function verifyLogout(){assert.equal(await grid.count(),0);assert.equal(await cards.count(),0);assert.equal(await page.locator('[data-sa06-day],[data-sa06-week],[data-sa06-detail-tabs],[data-sa06-group-roster],[data-sa06-nearest],[data-sa06-rules],[data-sa06-class-lessons],[data-sa06-lesson-hero],[data-sa06-lesson-participants],[data-sa06-materials],[data-sa06-program],[data-sa06-lesson-topics]').count(),0);}
  return {verifyNorth,verifySouth,verifyLogout};
 }
