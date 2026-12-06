@@ -35,7 +35,7 @@ export function homeworkChecks({page,accounts,call,output}){
   await drawer.locator('[data-native-grade] button[type="submit"]').click();assert.ok((await grade).ok());await drawer.getByText('85%',{exact:true}).waitFor();
   await page.keyboard.press('Escape');await drawer.waitFor({state:'detached'});
   await tab('checked').click();await queue.locator('[data-hw-status="graded"] [data-hw-card="native:'+assignment.id+'"]').waitFor();
-  const actual=(await call('teacher/homework/native/assignments',accounts.north.token)).find(x=>x.id===assignment.id);assert.equal(actual.scorePercent,85);assert.equal(actual.feedback,'SA06 проверено');
+  const actual=(await call('teacher/homework/native/assignments',accounts.north.token)).find(x=>x.id===assignment.id);assert.equal(actual.scorePercent,85);assert.equal(actual.teacherFeedback,'SA06 проверено');
   await page.reload();await queue.waitFor();await tab('checked').click();await card.waitFor();
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await queue.screenshot({path:output+'/sa06-homework-checked.png'});
   await page.setViewportSize({width:1348,height:926});
