@@ -33,9 +33,14 @@ public sealed class TeacherHistoryReader(PlatformDbContext db)
 
         var participantQuery = db.LessonParticipants.AsNoTracking()
             .Where(x => x.WorkspaceId == workspaceId && (!membershipId.HasValue || x.MembershipId == membershipId));
-        // Filter participant rows in SQL, not after loading the workspace history.
+        // A bounded read already has the exact lesson IDs. Avoid re-running
+        // the date query once per participant (nested loop on some plans).
         if (from.HasValue || to.HasValue)
-            participantQuery = participantQuery.Where(x => lessonQuery.Any(l => l.WorkspaceId == x.WorkspaceId && l.Id == x.LessonId));
+        {
+            if (lessons.Count == 0) return [];
+            var lessonIds = lessons.Select(l => l.Id).ToArray();
+            participantQuery = participantQuery.Where(x => lessonIds.Contains(x.LessonId));
+        }
         var participants = await participantQuery
             .OrderBy(x => x.Id)
             .Select(x => new

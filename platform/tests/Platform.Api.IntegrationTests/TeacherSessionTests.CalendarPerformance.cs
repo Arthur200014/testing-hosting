@@ -114,9 +114,13 @@ public sealed partial class TeacherSessionTests
         await Sa05PostgresProfile.ExplainAsync(store,"calendar-week",
             """SELECT "Id","LessonAt" FROM platform."Lessons" WHERE "WorkspaceId"=@workspace AND "LessonAt">=@from AND "LessonAt"<@to ORDER BY "LessonAt" DESC,"Id" """,
             ("workspace",north.WorkspaceId),("from",anchor),("to",anchor.AddDays(7)));
-        await Sa05PostgresProfile.ExplainAsync(store,"calendar-participants",
+        await Sa05PostgresProfile.ExplainAsync(store,"calendar-participants-prior-exists",
             """SELECT p."Id" FROM platform."LessonParticipants" p WHERE p."WorkspaceId"=@workspace AND EXISTS(SELECT 1 FROM platform."Lessons" l WHERE l."WorkspaceId"=p."WorkspaceId" AND l."Id"=p."LessonId" AND l."LessonAt">=@from AND l."LessonAt"<@to) ORDER BY p."Id" """,
             ("workspace",north.WorkspaceId),("from",anchor),("to",anchor.AddDays(7)));
+        var selectedIds=bounded.Rows.Select(x=>x.GetProperty("id").GetGuid()).ToArray();
+        await Sa05PostgresProfile.ExplainAsync(store,"calendar-participants-selected-ids",
+            """SELECT p."Id" FROM platform."LessonParticipants" p WHERE p."WorkspaceId"=@workspace AND p."LessonId"=ANY(@lessonIds) ORDER BY p."Id" """,
+            ("workspace",north.WorkspaceId),("lessonIds",selectedIds));
         await Sa05PostgresProfile.PoolAndLocksAsync();
         using var logout=await client.PostAsync("/api/v1/teacher-sessions/logout",null);
         logout.EnsureSuccessStatusCode();

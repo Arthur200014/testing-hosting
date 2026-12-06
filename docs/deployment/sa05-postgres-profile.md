@@ -23,3 +23,12 @@ proposal requires representative staging data, real EF query plans and
 before/after evidence; do not infer necessity from a tiny synthetic fixture.
 Before real launch, collect actual workload pool/locks and read latency on
 approved staging; CI does not certify Timeweb performance.
+
+## Identified calendar bottleneck
+The initial repeated synthetic profile (run 47609481181) reproduced the
+warm p95 regression. The representative correlated participant EXISTS
+plan used 480 nested-loop lookups and 4,322 shared-hit blocks. The owner
+bounded query now uses the already selected lesson IDs as a PostgreSQL
+array predicate, preserving the workspace/membership scope. Empty ranges
+short-circuit. Both representative plans are logged on the same fixture;
+compare the new exact CI before declaring the regression resolved.
