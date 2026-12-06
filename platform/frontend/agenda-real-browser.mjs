@@ -17,12 +17,17 @@ export async function runAgendaReal({api,accounts,call,password,output}){
   for(const [side,a] of Object.entries(accounts)){
     lessons[side]=await call('teacher/lessons',a.token,{requestId:randomUUID(),title:title[side],lessonAt,individualClassId:a.item.id,participants:[{membershipId:a.students[0].membershipId,durationMinutes:60,attendanceStatus:'Unknown'}]},201);
   }
+  // Reuse the two already-required browser logins across both feature slices.
+  // Never weaken or bypass the actual authentication rate limit.
+  const preparePupils=process.env.TAS_SA06_PUPILS==='1'?(await import('./pupil-real-browser.mjs')).preparePupilReal:null;
+  const pupilChecks=preparePupils?await preparePupils({api,accounts,call,output}):null;
   const browser=await chromium.launch({headless:true});
   try {
     const context=await browser.newContext({viewport:{width:1348,height:926},locale:'ru-RU',timezoneId:'America/Los_Angeles'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===api?route.continue():route.abort());
     const page=await context.newPage(),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
+    const pupils=pupilChecks?.(page);
     const bundleUrl=api+'/board-pilot/cabinet/sa06-agenda-bundle.mjs';
     const asset=await context.request.get(bundleUrl);
     assert.equal(asset.status(),200,'Hosted asset must pass the existing strict filename whitelist');
@@ -39,6 +44,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
         await page.locator('#loginForm button[type="submit"]').click();return pending;
       };
       let response=await submit();
+      assert.equal(response.status(),200,'Teacher session login must succeed without rate limiting');
       if((await response.json()).workspaces){await page.locator('#workspaceChoice select').selectOption(a.workspace);response=await submit();}
       assert.equal(response.status(),200);
       await page.locator('#app:not([hidden])').waitFor();
@@ -80,11 +86,14 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await agenda.screenshot({path:output+'/sa06-agenda-mobile.png'});
     await page.setViewportSize({width:1348,height:926});
+    if(pupils)await pupils.verifyNorth();
     await page.locator('#logout').click();
     await page.locator('#loginScreen:not([hidden])').waitFor();
     assert.equal(await agenda.count(),0);
+    if(pupils)await pupils.verifyLogout();
     await page.reload();await page.locator('#loginScreen:not([hidden])').waitFor();
     await login('south');await check('south');
+    if(pupils)await pupils.verifySouth();
     assert.deepEqual(errors,[]);
     console.log('PASS SA06 real hosted agenda, session restore, keyboard navigation, persisted correction, mobile, logout and tenant switch');
   } finally {await browser.close();}

@@ -7,6 +7,8 @@ export async function verifyRoster({teacher}){
  const go=async(view,selector)=>{await teacher.locator('#teacherNav [data-view="'+view+'"]').click();await teacher.locator(selector).first().waitFor();await teacher.locator('#notice').waitFor({state:'hidden'});};
  await teacher.setViewportSize({width:1712,height:863});
  await go('students','.reference-roster');
+ if(process.env.TAS_SA06_PUPILS==='enabled') assert.equal(await teacher.locator('#studentRows[data-sa06-roster="1"]').count(),1);
+ if(['disabled','fallback'].includes(process.env.TAS_SA06_PUPILS)) assert.equal(await teacher.locator('[data-sa06-roster]').count(),0);
  await teacher.evaluate(()=>document.fonts.ready);
  await teacher.locator('.roster-promo img').evaluate(img=>img.decode());
  await teacher.locator('.roster-tools').evaluate(el=>window.scrollTo(0,el.getBoundingClientRect().top+window.scrollY));
@@ -25,6 +27,7 @@ export async function verifyRoster({teacher}){
  await teacher.locator('#studentSearch').fill('');
  await teacher.locator('[data-roster-filter="archive"]').click();
  assert.match(await teacher.locator('#rosterGroupRows').innerText(),/Архивная группа/);
+ assert.equal(await teacher.locator('[data-sa06-roster]').count(),0,'archive stays legacy');
  await teacher.locator('[data-roster-filter="active"]').click();
  await teacher.locator('[data-roster-jump]').click();
  assert.equal(await teacher.evaluate(()=>document.activeElement.id),'rosterGroups');
@@ -87,6 +90,11 @@ export async function verifyRoster({teacher}){
  await go('students','.reference-roster');
  await teacher.locator('[data-open-student]').first().click();
  await teacher.locator('[data-student-card]').waitFor();
+ await teacher.locator('[data-student-card-tab="profile"]').click();
+ await teacher.locator('[data-sa06-profile-root]').waitFor();
+ assert.equal(await teacher.locator('[data-sa06-profile]').count(),process.env.TAS_SA06_PUPILS==='enabled'?1:0);
+ await teacher.locator('[data-student-card-tab="attendance"]').click();
+ assert.equal(await teacher.locator('[data-sa06-profile]').count(),0);
  await teacher.locator('[data-student-card-close]').click();
  for(const width of [1440,768,390,320]){
    await teacher.setViewportSize({width,height:width===320?568:844});

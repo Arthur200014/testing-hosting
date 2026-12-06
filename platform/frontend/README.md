@@ -25,3 +25,5 @@ session restore, deep links, mobile and focus remain acceptance requirements;
 the dedicated real hosted browser job uses a disposable PostgreSQL/API and checks session restoration, correction persistence and cross-workspace logout. Neither CI job proves live publication.
 No new animation, font or CSS. Impeccable upstream launcher is not run locally
 if npm/network/checkout unavailable; use TAS visual parity assertions and CI.
+
+Second slice: active roster cards and profile tab only, separate default-off flag; restricted cabinet, archived roster, groups, forms and other tabs retain legacy behavior. Both renderers use shared card/page/profile projections. One existing session and writer; TanStack Query is deferred until the scoped loader migration, not a second cache over the existing one. No live activation.
