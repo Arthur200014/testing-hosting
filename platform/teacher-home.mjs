@@ -11,17 +11,23 @@ const action=(text,target,kind='solid',attr='')=>`<button type="button" class="h
 const bullets=items=>`<ul class="home-bullets">${items.map(x=>'<li>'+homeIcon('spark')+'<span>'+x+'</span></li>').join('')}</ul>`;
 const title=(name,icon,badge,tone='pink')=>`<div class="home-card-head"><span class="home-icon">${homeIcon(icon)}</span><h2>${name}</h2><span class="home-status home-status-${tone}">${badge}</span></div>`;
 const numberLabel=n=>n+' '+(n%100>=11&&n%100<=14?'учеников':n%10===1?'ученик':n%10>=2&&n%10<=4?'ученика':'учеников');
-export function renderTeacherHome(data,studentName,now=new Date(),financeRead=true) {
-  const today=calendarDay(now), date=today.slice(8)+'.'+today.slice(5,7)+'.'+today.slice(2,4);
-  const students=data.students||[];
-  const lessons=(data.lessons||[]).filter(l=>calendarDay(l.lessonAt)===today).sort((a,b)=>Date.parse(a.lessonAt)-Date.parse(b.lessonAt));
-  const summary=data.dashboardDebts?.day===today?data.dashboardDebts:summarizeHomeDebts(data.invoices||[],today);
-  const debts=summary.items.map(d=>({...d,name:d.name||studentName(d.membershipId)}));
+// One read-only projection for both renderers; no additional API request.
+export function homeAgendaModel(data,studentName,now=new Date()) {
+  const day=calendarDay(now), date=day.slice(8)+'.'+day.slice(5,7)+'.'+day.slice(2,4);
+  const lessons=(data.lessons||[]).filter(l=>calendarDay(l.lessonAt)===day).sort((a,b)=>Date.parse(a.lessonAt)-Date.parse(b.lessonAt));
   const rows=lessons.map(l=>{
     const end=Date.parse(l.lessonAt)+Math.max(1,...(l.participants||[]).map(p=>Number(p.durationMinutes)||60))*60000;
     const label=l.title||(l.participants||[]).map(p=>studentName(p.membershipId)).join(' · ')||'Занятие';
-    return `<div class="home-event">${homeIcon('calendar')}<div><strong>Занятие: ${safe(label)}</strong><small>${calendarTime(l.lessonAt)}–${calendarTime(end)}</small></div><button type="button" class="home-circle" data-home-action="lesson" data-home-lesson="${safe(l.id)}" aria-label="Открыть занятие: ${safe(label)}">${homeIcon('arrow')}</button></div>`;
-  }).join('');
+    return {id:l.id,label,time:calendarTime(l.lessonAt)+'–'+calendarTime(end)};
+  });
+  return {day,date,rows};
+}
+export function renderTeacherHome(data,studentName,now=new Date(),financeRead=true) {
+  const {day:today,date,rows:agenda}=homeAgendaModel(data,studentName,now);
+  const students=data.students||[];
+  const summary=data.dashboardDebts?.day===today?data.dashboardDebts:summarizeHomeDebts(data.invoices||[],today);
+  const debts=summary.items.map(d=>({...d,name:d.name||studentName(d.membershipId)}));
+  const rows=agenda.map(l=>`<div class="home-event">${homeIcon('calendar')}<div><strong>Занятие: ${safe(l.label)}</strong><small>${safe(l.time)}</small></div><button type="button" class="home-circle" data-home-action="lesson" data-home-lesson="${safe(l.id)}" aria-label="Открыть занятие: ${safe(l.label)}">${homeIcon('arrow')}</button></div>`).join('');
   return `<div class="reference-home">
     <h1 class="home-page-title">Ваш путь в TAS</h1>
     <div class="home-journey">

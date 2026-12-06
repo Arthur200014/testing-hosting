@@ -1,0 +1,27 @@
+# SA-06 frontend read-only pilot
+
+The production cabinet still uses its existing renderer. The first React island
+renders the already-authorized dashboard daily agenda only. Existing CSS tokens,
+calendar projection, session/permission handling, bounded reads, delegated
+buttons and public route stay in the legacy cabinet; no duplicate fetch or writer.
+The generated SA-04 TypeScript contract supplies the lesson ID type. The current
+dashboard summary/range endpoints are not yet part of that generated client;
+do not replace the scoped/compatibility-aware loader with unbounded generated
+reads or create a second token owner. Expand those contracts when needed.
+
+Run `npm ci && npm run typecheck && npm run build` here after committing the
+initial CI-generated lock. Vite uses a relative base and outputs
+`dist/sa06-agenda.bundle.mjs`. The current runtime does not publish this bundle.
+Only isolated CI copies it into the temporary cabinet root and flips the literal
+default-off flag. Missing bundle or mount failure retains the original renderer.
+No URL parameter, local storage flag, production configuration or workspace
+admission change. Do not remove legacy or activate live before acceptance and
+explicit admission.
+
+Threat boundaries: all read data are server authorized by the unchanged loader;
+React renders strings as text, uses no injected HTML and has no access to tokens,
+storage, fetch or mutation handlers. Unmount on rerender/logout. Existing
+session restore, deep links, mobile and focus remain acceptance requirements;
+a mocked browser does not prove live publication or real session restore.
+No new animation, font or CSS. Impeccable upstream launcher is not run locally
+if npm/network/checkout unavailable; use TAS visual parity assertions and CI.

@@ -8,6 +8,20 @@ export async function verifyTeacherHome({teacher}) {
  const waitHome=async()=>{await home.waitFor();await teacher.locator('#notice').waitFor({state:'hidden'});};
  const go=async(view,selector)=>{await teacher.locator('#teacherNav [data-view="'+view+'"]').click();await teacher.locator(selector).first().waitFor();await teacher.locator('#notice').waitFor({state:'hidden'});};
  await waitHome();
+ const pilot=process.env.TAS_SA06_AGENDA;
+ if(pilot){
+   const column=teacher.locator('.home-agenda > .home-agenda-column').first();
+   assert.equal(await column.getAttribute('data-sa06-agenda'),pilot==='enabled'?'1':null);
+   if(pilot==='enabled'){
+     const lesson=column.locator('[data-home-action="lesson"]').first();
+     await lesson.focus();
+     assert.equal(await lesson.evaluate(el=>document.activeElement===el),true);
+     await teacher.keyboard.press('Enter');
+     await teacher.locator('#lessonCorrectionForm').waitFor();
+     await go('home','.reference-home');
+     assert.equal(await column.getAttribute('data-sa06-agenda'),'1');
+   }
+ }
  await teacher.setViewportSize({width:1712,height:863});
  await teacher.evaluate(()=>document.fonts.ready);
  await teacher.locator('.reference-home img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));

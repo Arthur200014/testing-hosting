@@ -1,0 +1,71 @@
+name: SA-06 read-only React agenda pilot
+on:
+  pull_request:
+    paths:
+      - 'platform/frontend/**'
+      - 'platform/teacher.html'
+      - 'platform/teacher-home.mjs'
+      - 'platform/teacher-home-browser.mjs'
+      - 'platform/teacher-home.css'
+      - 'platform/design-tokens.css'
+      - 'platform/contracts/teacher-read.generated.ts'
+      - '.github/workflows/sa06-agenda-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare initial dependency lock (review and commit before merge)
+        working-directory: platform/frontend
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            echo SA06_LOCK_BEGIN
+            cat package-lock.json
+            echo SA06_LOCK_END
+          fi
+      - name: Dependency audit, strict typecheck and relative build
+        working-directory: platform/frontend
+        run: |
+          npm ci --no-fund
+          npm audit --audit-level=high
+          npm sbom --sbom-format cyclonedx > /tmp/sa06-sbom.json
+          npm run typecheck
+          npm run build
+          node --test agenda.test.mjs
+      - name: Install existing Chromium test tooling
+        run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Default-off and enabled pilot, old/new API and fallback
+        run: |
+          cp platform/frontend/dist/sa06-agenda.bundle.mjs platform/sa06-agenda.bundle.mjs
+          python3 -m http.server 8766 --bind 127.0.0.1 >/tmp/sa06-site.log 2>&1 &
+          for i in {1..20}; do curl -fs http://127.0.0.1:8766/platform/teacher.html >/dev/null && break; sleep 1; done
+          node platform/frontend/agenda-browser.mjs
+          TAS_HOME_ONLY=1 TAS_SA06_AGENDA=disabled node platform/native-homework-browser.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('platform/teacher.html')
+          s=p.read_text()
+          old='const SA06_AGENDA_ENABLED = false;'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'const SA06_AGENDA_ENABLED = true;'))
+          PY
+          TAS_HOME_ONLY=1 TAS_HOME_LEGACY=0 TAS_SA06_AGENDA=enabled node platform/native-homework-browser.mjs
+          TAS_HOME_ONLY=1 TAS_HOME_LEGACY=1 TAS_SA06_AGENDA=enabled node platform/native-homework-browser.mjs
+          rm platform/sa06-agenda.bundle.mjs
+          TAS_HOME_ONLY=1 TAS_SA06_AGENDA=fallback node platform/native-homework-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sa06-build-evidence
+          path: |
+            platform/frontend/package-lock.json
+            /tmp/sa06-sbom.json
