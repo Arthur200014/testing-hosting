@@ -12,7 +12,7 @@
 2. Создание встречи Telemost — ручной GitHub Actions workflow, который получает OAuth-токен из Secret и создаёт встречу через REST API.
 3. `call-lab/server.js` — альтернативный экспериментальный Node.js proxy для создания встреч; README прямо говорит, что в GitHub-only варианте он не используется.
 
-В `Platform.Api` нет модуля VideoConferencing, сущностей CallSession/CallParticipant, API endpoints, provider adapters, LiveKit SDK/deployment configuration или provider secrets. Вызовов реального API и создания встреч при этом аудите не выполнялось.
+В `Platform.Api` нет модуля VideoConferencing, сущностей CallSession/CallParticipant, API endpoints, provider adapters, LiveKit SDK/deployment configuration или committed provider credentials. Вызовов реального API и создания встреч при этом аудите не выполнялось.
 
 **Ни Telemost, ни LiveKit не утверждается как выбранный основной или резервный провайдер.** Ранее записанное в архитектуре «Telemost основной / LiveKit резервный» было предварительной гипотезой; после проверки возможностей эту иерархию нужно считать снятой до отдельного решения.
 
@@ -109,8 +109,8 @@
 1. Не помещать реальные имена, email и другие PII в room name или participant identity; использовать opaque IDs.
 2. Не полагаться на defaults: документация указывает, что пропущенные `canPublish`, `canSubscribe` и `canPublishData` разрешения могут быть выданы по умолчанию. Запрещённые возможности нужно выставлять явно в `false`; источники публикации ограничивать через `canPublishSources`.
 3. Participant token должен иметь только `roomJoin` и нужные media grants. `roomCreate`, `roomAdmin`, `roomRecord` и прочие административные права не выдавать ученику или обычному преподавателю.
-4. Удаление участника и отзыв токена отличаются между LiveKit Cloud и self-hosted: Cloud поддерживает token revocation, но окно отзыва ограничено; self-hosted удаление участника само по себе не инвалидирует ранее выданный token. Короткий TTL нужен, но сам по себе он не отключает уже подключённого участника.
-5. Для self-hosted нужно отдельно проверить auto-create: если join несуществующей комнаты автоматически создаёт её, старый токен может повторно открыть удалённую комнату. Требуется контролируемое создание комнаты, уникальный room ID на generation и закрытие старой generation.
+4. Удаление участника и отзыв токена отличаются между LiveKit Cloud и self-hosted: Cloud поддерживает token revocation, но окно отзыва ограничено; self-hosted удаление участника само по себе не инвалидирует ранее выданный token. LiveKit автоматически обновляет токены уже подключённых клиентов; expiry не отключает активное соединение. Короткий TTL сам по себе не является механизмом немедленного отключения.
+5. Для self-hosted нужно отключить auto-create: по умолчанию join несуществующей комнаты создаёт её, поэтому старый токен может повторно открыть удалённую комнату. Нужны контролируемое создание комнаты, уникальный room ID на generation и закрытие старой generation. После RemoveParticipant не выдавать участнику новый токен, пока его доступ не восстановлен отдельной авторизацией. Требуется контролируемое создание комнаты, уникальный room ID на generation и закрытие старой generation.
 6. Webhook signature validation, защита от replay, idempotency и повторная проверка текущего workspace/participant нужны на стороне TAS; событие провайдера не должно самостоятельно выдавать права.
 
 В официальном перечне LiveKit server SDK .NET не указан. Существуют community NuGet/GitHub проекты для .NET Server API и RTC; это не равно официальной поддержке LiveKit. Ничего из этого в репозиторий не добавлялось.
@@ -153,3 +153,29 @@
 - Не менялись Timeweb, рабочая БД, feature flags, существующие HTML-домашки и публикация GitHub Pages.
 - Не выполнялись сетевые/TURN, media quality, recording, cost или нагрузочные проверки.
 - Этот документ — аудит кода и публичных контрактов, а не доказательство production readiness.
+
+
+## 6. Источники и границы проверки
+
+### Код репозитория
+
+- `call-lab/README.md`, `call-lab/index.html`, `call-lab/server.js`
+- `.github/workflows/telemost-create.yml`
+- `platform/src/Platform.Api/Program.cs` и дерево `platform/src/Platform.Api` на проверенном SHA
+- `.ai/architecture.md`, `.ai/rules.md`, `.ai/tasks.md`
+
+### Публичная документация провайдеров
+
+- [Яндекс Телемост — обзор API и требования к аккаунту](https://yandex.ru/dev/yandex-360/telemost/ru/)
+- [Яндекс Телемост — создание видеовстречи](https://yandex.ru/dev/yandex-360/telemost/ru/conferences/conference-create)
+- [Яндекс Телемост — просмотр параметров встречи](https://yandex.ru/dev/yandex-360/telemost/ru/conferences/conference-read)
+- [Яндекс Телемост — изменение параметров встречи](https://yandex.ru/dev/yandex-360/telemost/ru/conferences/conference-update)
+- [LiveKit — access tokens and grants](https://docs.livekit.io/frontends/reference/tokens-grants/)
+- [LiveKit — RoomService API](https://docs.livekit.io/reference/other/roomservice-api/)
+- [LiveKit — room management and automatic room creation](https://docs.livekit.io/intro/basics/rooms-participants-tracks/rooms/)
+- [LiveKit — webhooks](https://docs.livekit.io/reference/api/projects/webhooks/)
+- [LiveKit — official SDK reference](https://docs.livekit.io/reference/)
+- [Community LiveKit .NET SDK repository](https://github.com/pabloFuente/livekit-server-sdk-dotnet)
+- [Community LiveKit .NET server package](https://www.nuget.org/packages/Livekit.Server.Sdk.Dotnet/)
+
+Проверялись публичные документы и исходники, а не работающие учётные записи, приватные тарифы, реальные встречи, сетевой маршрут или media quality. Документация провайдера может измениться; перед adapter implementation нужно повторно сверить конкретные endpoints, account entitlement и revocation semantics.
