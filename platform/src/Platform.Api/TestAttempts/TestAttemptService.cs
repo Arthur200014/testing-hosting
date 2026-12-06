@@ -1,3 +1,4 @@
+using System.Data;
 using System.Globalization;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,20 @@ public sealed class TestAttemptService(PlatformDbContext dbContext, TimeProvider
             return new(TestAttemptWriteStatus.InvalidIdentity);
         }
 
+        var validation = ValidateAndCanonicalize(request, timeProvider.GetUtcNow());
+        if (validation.Errors.Count > 0)
+        {
+            return new(TestAttemptWriteStatus.InvalidRequest, Errors: validation.Errors);
+        }
+
+        var canonical = validation.Attempt!;
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted, cancellationToken);
+        if(!await HttpStudentSessionFence.AuthorizeAsync(principal,dbContext,timeProvider,cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new(TestAttemptWriteStatus.InvalidIdentity);
+        }
         var identity = await dbContext.WorkspaceStudentMemberships
             .AsNoTracking()
             .Where(membership =>
@@ -45,23 +60,17 @@ public sealed class TestAttemptService(PlatformDbContext dbContext, TimeProvider
                 membership.StudentId,
                 membership.ProgramId))
             .SingleOrDefaultAsync(cancellationToken);
-
         if (identity is null)
         {
+            await transaction.RollbackAsync(cancellationToken);
             return new(TestAttemptWriteStatus.InvalidIdentity);
         }
-
-        var validation = ValidateAndCanonicalize(request, timeProvider.GetUtcNow());
-        if (validation.Errors.Count > 0)
-        {
-            return new(TestAttemptWriteStatus.InvalidRequest, Errors: validation.Errors);
-        }
-
-        var canonical = validation.Attempt!;
         var existing = await FindByEventIdAsync(identity.WorkspaceId, canonical.EventId, cancellationToken);
         if (existing is not null)
         {
-            return await BuildReplayResultAsync(existing, identity, canonical, cancellationToken);
+            var replay = await BuildReplayResultAsync(existing, identity, canonical, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return replay;
         }
 
         var attempt = new TestAttempt
@@ -91,9 +100,13 @@ public sealed class TestAttemptService(PlatformDbContext dbContext, TimeProvider
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
+            var response = await BuildResponseAsync(attempt, duplicate: false, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new(TestAttemptWriteStatus.Created, response);
         }
         catch (DbUpdateException exception) when (IsEventIdUniqueViolation(exception))
         {
+            await transaction.RollbackAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
             var winner = await FindByEventIdAsync(identity.WorkspaceId, canonical.EventId, cancellationToken);
             if (winner is null)
@@ -104,8 +117,7 @@ public sealed class TestAttemptService(PlatformDbContext dbContext, TimeProvider
             return await BuildReplayResultAsync(winner, identity, canonical, cancellationToken);
         }
 
-        var response = await BuildResponseAsync(attempt, duplicate: false, cancellationToken);
-        return new(TestAttemptWriteStatus.Created, response);
+        throw new InvalidOperationException("Unreachable test-attempt write path.");
     }
 
     private async Task<TestAttemptWriteResult> BuildReplayResultAsync(

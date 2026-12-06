@@ -51,9 +51,6 @@ public sealed class HomeworkService(PlatformDbContext dbContext, TimeProvider ti
         HomeworkSubmissionRequest request,
         CancellationToken cancellationToken)
     {
-        var identity = await ResolveIdentityAsync(principal, cancellationToken);
-        if (identity is null) return new(HomeworkSubmissionWriteStatus.InvalidIdentity);
-
         var validation = Validate(request, timeProvider.GetUtcNow());
         if (validation.Errors.Count > 0)
             return new(HomeworkSubmissionWriteStatus.InvalidRequest, Errors: validation.Errors);
@@ -62,6 +59,17 @@ public sealed class HomeworkService(PlatformDbContext dbContext, TimeProvider ti
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
             cancellationToken);
+        if(!await HttpStudentSessionFence.AuthorizeAsync(principal,dbContext,timeProvider,cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new(HomeworkSubmissionWriteStatus.InvalidIdentity);
+        }
+        var identity = await ResolveIdentityAsync(principal, cancellationToken);
+        if (identity is null)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new(HomeworkSubmissionWriteStatus.InvalidIdentity);
+        }
         var existing = await dbContext.HomeworkSubmissions.AsNoTracking()
             .SingleOrDefaultAsync(
                 item => item.WorkspaceId == identity.WorkspaceId && item.EventId == canonical.EventId,

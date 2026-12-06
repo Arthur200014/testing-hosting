@@ -201,10 +201,19 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         var answer = request.Answer?.Trim() ?? "";
         if (request.AssignmentId == Guid.Empty || request.SubmissionId == Guid.Empty || answer.Length is < 1 or > 10000)
             return (400, "Answer must contain 1–10000 characters.");
-        var identity = await StudentAsync(principal, ct);
-        if (identity is null) return (401, null);
-        var (workspace, membership, student) = identity.Value;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if(!await HttpStudentSessionFence.AuthorizeAsync(principal,db,clock,ct))
+        {
+            await tx.RollbackAsync(ct);
+            return (401,null);
+        }
+        var identity = await StudentAsync(principal, ct);
+        if (identity is null)
+        {
+            await tx.RollbackAsync(ct);
+            return (401,null);
+        }
+        var (workspace, membership, student) = identity.Value;
         await LockAsync(workspace, request.AssignmentId, ct);
         var assignment = await Query(workspace).SingleOrDefaultAsync(x =>
             x.Id == request.AssignmentId && x.MembershipId == membership &&
