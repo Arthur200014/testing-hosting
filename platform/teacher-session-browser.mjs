@@ -203,6 +203,10 @@ try {
   await page.locator('[data-view="students"]').click();
   await page.locator('#content [role="alert"]').filter({hasText:'Synthetic initial read failure'}).waitFor();
   assert.equal(await page.locator('#content').getByText('Загружаем данные…', {exact:true}).count(), 0);
+  const southStudentReadsBeforeRetry = getReads.filter(
+    x => x.workspace === 'south' && x.path === 'teacher/students'
+  ).length;
+  assert.ok(southStudentReadsBeforeRetry >= 1, 'South workspace student read completed');
   await page.getByRole('button', {name:'Повторить загрузку', exact:true}).click();
   await page.locator('#studentRows').getByText('South learner A').waitFor({ state: 'attached' });
   const text = await page.locator('#studentRows').textContent();
@@ -213,10 +217,6 @@ try {
   ).length;
   assert.equal(southStudentReadsAfterRetry, southStudentReadsBeforeRetry + 1,
     'Retry must issue exactly one additional read in the selected workspace');
-  const southStudentReadsBeforeRetry = getReads.filter(
-    x => x.workspace === 'south' && x.path === 'teacher/students'
-  ).length;
-  assert.ok(southStudentReadsBeforeRetry >= 1, 'South workspace student read completed');
 
   // Emulate a failed GET refresh and confirm the last successful rows stay visible.
   await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/teacher/students',
