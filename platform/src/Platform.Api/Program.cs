@@ -90,7 +90,7 @@ builder.Services.AddScoped<PupilHistoryReader>();
 builder.Services.AddScoped<PupilFeedbackService>();
 builder.Services.AddScoped<ClassAnnouncementService>();
 builder.Services.AddScoped<ClassRepresentativeService>();
-builder.Services.AddScoped<TeacherClassService>();
+IndividualClassEndpoints.Register(builder.Services);
 builder.Services.AddScoped<TeacherMaterialService>();
 builder.Services.AddScoped<TeacherFileService>();
 builder.Services.AddScoped<TeacherMaterialManagement>();
@@ -99,11 +99,10 @@ builder.Services.AddScoped<TeacherClassTopicService>();
 builder.Services.AddScoped<TeacherLessonMaterialService>();
 builder.Services.AddScoped<LessonRecordingService>();
 builder.Services.AddScoped<TeacherLessonTopicService>();
-builder.Services.AddScoped<TeacherGroupService>();
+GroupEndpoints.Register(builder.Services);
 builder.Services.AddScoped<TeacherScheduleRuleService>();
 builder.Services.AddScoped<TeacherPeriodPreviewService>();
 builder.Services.AddScoped<TeacherPeriodPlanService>();
-builder.Services.AddScoped<TeacherClassInvitationService>();
 builder.Services.AddSingleton<IPasswordHasher<TeacherUser>, PasswordHasher<TeacherUser>>();
 builder.Services.AddSingleton<TeacherTokenIssuer>();
 builder.Services.AddScoped<BrowserSessions>();
@@ -393,142 +392,8 @@ app.MapGet("/api/v1/teacher/students", async (
 }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
 
-app.MapGet("/api/v1/teacher/groups", async (
-    ClaimsPrincipal principal, TeacherGroupService groups, PlatformDbContext db, CancellationToken ct) =>
-    Results.Ok(await db.IsRestrictedTeacherAsync(principal,ct) ? await TeacherOperationalReads.Groups(principal,db,ct) : await groups.ListAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
-    .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+GroupEndpoints.Map(app);
 
-app.MapPost("/api/v1/teacher/groups", async (
-    TeacherCreateGroupRequest request, ClaimsPrincipal principal, TeacherGroupService groups, CancellationToken ct) =>
-{
-    var outcome = await groups.CreateAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct);
-    return outcome.Status switch
-    {
-        TeacherGroupStatus.Created => Results.Created($"/api/v1/teacher/groups/{outcome.Response!.Id}", outcome.Response),
-        TeacherGroupStatus.Unchanged => Results.Ok(outcome.Response),
-        TeacherGroupStatus.NotFound => Results.NotFound(),
-        TeacherGroupStatus.Conflict => Results.Problem(statusCode: 409, title: "Request ID already used for another group."),
-        TeacherGroupStatus.InvalidRequest => Results.ValidationProblem(outcome.Errors!),
-        _ => throw new InvalidOperationException("Unexpected group create result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPatch("/api/v1/teacher/groups/{groupId:guid}", async (
-    Guid groupId, TeacherUpdateGroupRequest request, ClaimsPrincipal principal,
-    TeacherGroupService groups, CancellationToken ct) =>
-{
-    var result = await groups.UpdateAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, request, ct);
-    return result.Status switch
-    {
-        TeacherGroupStatus.Updated or TeacherGroupStatus.Unchanged => Results.Ok(result.Response),
-        TeacherGroupStatus.NotFound => Results.NotFound(),
-        TeacherGroupStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        TeacherGroupStatus.Conflict => Results.Problem(statusCode: 409, title: "Group changed or archived."),
-        _ => throw new InvalidOperationException("Unexpected group update result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/teacher/groups/{groupId:guid}/archive", async (
-    Guid groupId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherGroupService groups, CancellationToken ct) =>
-{
-    var result = await groups.ArchiveAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, request, true, ct);
-    return result.Status switch
-    {
-        TeacherGroupStatus.Updated or TeacherGroupStatus.Unchanged => Results.Ok(result.Response),
-        TeacherGroupStatus.NotFound => Results.NotFound(),
-        TeacherGroupStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        TeacherGroupStatus.Conflict => Results.Problem(statusCode: 409, title: "Group changed."),
-        _ => throw new InvalidOperationException("Unexpected group archive result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/teacher/groups/{groupId:guid}/restore", async (
-    Guid groupId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherGroupService groups, CancellationToken ct) =>
-{
-    var result = await groups.ArchiveAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, request, false, ct);
-    return result.Status switch
-    {
-        TeacherGroupStatus.Updated or TeacherGroupStatus.Unchanged => Results.Ok(result.Response),
-        TeacherGroupStatus.NotFound => Results.NotFound(),
-        TeacherGroupStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        TeacherGroupStatus.Conflict => Results.Problem(statusCode: 409, title: "Group changed."),
-        _ => throw new InvalidOperationException("Unexpected group restore result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/teacher/groups/{groupId:guid}/invitation", async (
-    Guid groupId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherGroupService groups, CancellationToken ct) =>
-{
-    var result = await groups.InviteAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, request, false, ct);
-    return result.Status switch
-    {
-        TeacherGroupStatus.Updated => Results.Ok(result.Response),
-        TeacherGroupStatus.NotFound => Results.NotFound(),
-        TeacherGroupStatus.InvalidRequest => Results.ValidationProblem(new Dictionary<string,string[]> {
-            ["expectedRevision"] = ["Positive revision required."] }),
-        TeacherGroupStatus.Conflict => Results.Problem(statusCode: 409, title: "Group changed or archived."),
-        _ => throw new InvalidOperationException("Unexpected group invite result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/teacher/groups/{groupId:guid}/invitation/revoke", async (
-    Guid groupId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherGroupService groups, CancellationToken ct) =>
-{
-    var result = await groups.InviteAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, request, true, ct);
-    return result.Status switch
-    {
-        TeacherGroupStatus.Updated => Results.Ok(result.Response),
-        TeacherGroupStatus.NotFound => Results.NotFound(),
-        TeacherGroupStatus.InvalidRequest => Results.ValidationProblem(new Dictionary<string,string[]> {
-            ["expectedRevision"] = ["Positive revision required."] }),
-        TeacherGroupStatus.Conflict => Results.Problem(statusCode: 409, title: "Group changed or invitation unavailable."),
-        _ => throw new InvalidOperationException("Unexpected group invite revoke result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/teacher/groups/{groupId:guid}/members/{membershipId:guid}/approve", async (
-    Guid groupId, Guid membershipId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherGroupService groups, CancellationToken ct) =>
-{
-    var result = await groups.ApproveAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, membershipId, request, ct);
-    return result.Status switch
-    {
-        TeacherGroupStatus.Updated or TeacherGroupStatus.Unchanged => Results.Ok(result.Response),
-        TeacherGroupStatus.NotFound => Results.NotFound(),
-        TeacherGroupStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        TeacherGroupStatus.Conflict => Results.Problem(statusCode: 409, title: "Group changed or archived."),
-        _ => throw new InvalidOperationException("Unexpected group approval result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/student/groups/invitations/accept", async (
-    AcceptClassInvitationRequest request, ClaimsPrincipal principal,
-    TeacherGroupService groups, CancellationToken ct) =>
-{
-    var result = await groups.JoinAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!),
-        Guid.Parse(principal.FindFirstValue("membership_id")!),
-        Guid.Parse(principal.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)!),
-        request.Code, ct);
-    return result.Status switch
-    {
-        TeacherGroupStatus.Updated or TeacherGroupStatus.Unchanged => Results.Ok(result.Response),
-        TeacherGroupStatus.NotFound => Results.NotFound(),
-        TeacherGroupStatus.InvalidRequest => Results.ValidationProblem(new Dictionary<string,string[]> {
-            ["code"] = ["Code must contain 64 hexadecimal characters."] }),
-        TeacherGroupStatus.Conflict => Results.Problem(statusCode: 409, title: "Group full, archived or invitation unavailable."),
-        _ => throw new InvalidOperationException("Unexpected group invitation accept result.")
-    };
-}).RequireAuthorization("student").AddEndpointFilter(HttpWriteAuthorization.GuardStudentMutation);
 // Representative and pupil invitation administration is intentionally owner-only in the restricted pilot.
 // A class educational grant does not authorize creation of new persistent identities.
 var representatives = app.MapGroup("/api/v1/teacher/class-representatives/{kind}/{classId:guid}").RequireAuthorization("teacher");
@@ -909,135 +774,7 @@ app.MapPost("/api/v1/teacher/class-materials", async (
         await TeacherMaterialMutationScope.ClassAttach(principal,db,request,ct) ? await Execute() : Results.NotFound(),ct);
 }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
-app.MapGet("/api/v1/teacher/classes", async (
-    ClaimsPrincipal principal, TeacherClassService classes, PlatformDbContext db, CancellationToken cancellationToken) =>
-{
-    var workspaceId = Guid.Parse(principal.FindFirstValue("workspace_id")!);
-    return Results.Ok(await db.IsRestrictedTeacherAsync(principal,cancellationToken) ? await TeacherOperationalReads.Classes(principal,db,cancellationToken) : await classes.ListAsync(workspaceId, cancellationToken));
-}).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
-
-app.MapPost("/api/v1/teacher/classes", async (
-    TeacherCreateClassRequest request, ClaimsPrincipal principal,
-    TeacherClassService classes, CancellationToken cancellationToken) =>
-{
-    var result = await classes.CreateAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), request, cancellationToken);
-    return result.Status switch
-    {
-        TeacherCreateClassStatus.Created => Results.Created(
-            $"/api/v1/teacher/classes/{result.Response!.Id}", result.Response),
-        TeacherCreateClassStatus.Duplicate => Results.Ok(result.Response),
-        TeacherCreateClassStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "The request ID is already associated with a different class."),
-        TeacherCreateClassStatus.MembershipNotFound => Results.NotFound(),
-        TeacherCreateClassStatus.InvalidRequest => Results.ValidationProblem(result.Errors!),
-        _ => throw new InvalidOperationException("Unknown teacher class create result.")
-    };
-}).RequireAuthorization("teacher");
-
-
-app.MapPatch("/api/v1/teacher/classes/{classId:guid}", async (
-    Guid classId, TeacherUpdateClassRequest request, ClaimsPrincipal principal,
-    TeacherClassService classes, CancellationToken cancellationToken) =>
-{
-    var outcome = await classes.UpdateAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), classId, request, cancellationToken);
-    return outcome.Status switch
-    {
-        TeacherClassMutationStatus.Updated or TeacherClassMutationStatus.Unchanged => Results.Ok(outcome.Response),
-        TeacherClassMutationStatus.NotFound => Results.NotFound(),
-        TeacherClassMutationStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "Class changed or is archived. Refresh and retry."),
-        TeacherClassMutationStatus.InvalidRequest => Results.ValidationProblem(outcome.Errors!),
-        _ => throw new InvalidOperationException("Unexpected class edit result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/teacher/classes/{classId:guid}/archive", async (
-    Guid classId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherClassService classes, CancellationToken cancellationToken) =>
-{
-    var outcome = await classes.SetArchivedAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), classId, request, true, cancellationToken);
-    return outcome.Status switch
-    {
-        TeacherClassMutationStatus.Updated or TeacherClassMutationStatus.Unchanged => Results.Ok(outcome.Response),
-        TeacherClassMutationStatus.NotFound => Results.NotFound(),
-        TeacherClassMutationStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "Class changed. Refresh and retry."),
-        TeacherClassMutationStatus.InvalidRequest => Results.ValidationProblem(outcome.Errors!),
-        _ => throw new InvalidOperationException("Unexpected class archive result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/teacher/classes/{classId:guid}/restore", async (
-    Guid classId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherClassService classes, CancellationToken cancellationToken) =>
-{
-    var outcome = await classes.SetArchivedAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), classId, request, false, cancellationToken);
-    return outcome.Status switch
-    {
-        TeacherClassMutationStatus.Updated or TeacherClassMutationStatus.Unchanged => Results.Ok(outcome.Response),
-        TeacherClassMutationStatus.NotFound => Results.NotFound(),
-        TeacherClassMutationStatus.Conflict => Results.Problem(statusCode: 409,
-            title: "Class changed. Refresh and retry."),
-        TeacherClassMutationStatus.InvalidRequest => Results.ValidationProblem(outcome.Errors!),
-        _ => throw new InvalidOperationException("Unexpected class restore result.")
-    };
-}).RequireAuthorization("teacher");
-
-
-app.MapPost("/api/v1/teacher/classes/{classId:guid}/invitation", async (
-    Guid classId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherClassInvitationService invitations, CancellationToken ct) =>
-{
-    var result = await invitations.IssueAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), classId, request.ExpectedRevision, ct);
-    return result.Status switch
-    {
-        ClassInviteStatus.Created => Results.Ok(result.Response),
-        ClassInviteStatus.NotFound => Results.NotFound(),
-        ClassInviteStatus.Conflict => Results.Problem(statusCode: 409, title: "Class changed or archived."),
-        ClassInviteStatus.Invalid => Results.ValidationProblem(new Dictionary<string, string[]> { ["expectedRevision"] = ["Invalid revision."] }),
-        _ => throw new InvalidOperationException("Unexpected invitation issue result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/teacher/classes/{classId:guid}/invitation/revoke", async (
-    Guid classId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-    TeacherClassInvitationService invitations, CancellationToken ct) =>
-{
-    var result = await invitations.RevokeAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!), classId, request.ExpectedRevision, ct);
-    return result.Status switch
-    {
-        ClassInviteStatus.Updated => Results.Ok(result.Response),
-        ClassInviteStatus.NotFound => Results.NotFound(),
-        ClassInviteStatus.Conflict => Results.Problem(statusCode: 409, title: "Class changed or invitation unavailable."),
-        ClassInviteStatus.Invalid => Results.ValidationProblem(new Dictionary<string, string[]> { ["expectedRevision"] = ["Invalid revision."] }),
-        _ => throw new InvalidOperationException("Unexpected invitation revoke result.")
-    };
-}).RequireAuthorization("teacher");
-
-app.MapPost("/api/v1/student/classes/invitations/accept", async (
-    AcceptClassInvitationRequest request, ClaimsPrincipal principal,
-    TeacherClassInvitationService invitations, CancellationToken ct) =>
-{
-    var result = await invitations.AcceptAsync(
-        Guid.Parse(principal.FindFirstValue("workspace_id")!),
-        Guid.Parse(principal.FindFirstValue("membership_id")!),
-        Guid.Parse(principal.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)!),
-        request.Code, ct);
-    return result.Status switch
-    {
-        ClassInviteStatus.Updated => Results.Ok(result.Response),
-        ClassInviteStatus.NotFound => Results.NotFound(),
-        ClassInviteStatus.Invalid => Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["Code must contain 64 hexadecimal characters."] }),
-        ClassInviteStatus.Conflict => Results.Problem(statusCode: 409, title: "Invitation expired or unavailable."),
-        _ => throw new InvalidOperationException("Unexpected invitation accept result.")
-    };
-}).RequireAuthorization("student").AddEndpointFilter(HttpWriteAuthorization.GuardStudentMutation);
+IndividualClassEndpoints.Map(app);
 
 app.MapPost("/api/v1/teacher/students", async (
     TeacherCreateStudentRequest request, ClaimsPrincipal principal,
