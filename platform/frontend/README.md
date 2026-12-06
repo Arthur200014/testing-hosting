@@ -31,3 +31,5 @@ Second slice: active roster cards and profile tab only, separate default-off fla
 Third slice: active class cards and month grid, separate default-off flags. Existing bounded calendar reads, day/week grids, archive/statistics, class detail, lesson forms and writers remain unchanged. No new dependencies or activation. Keep shared projection, verify actual UI and persisted navigation.
 
 Calendar follow-up: day/week grids reuse the existing event and lane projections. The legacy clock owns transient time-line decorations; there are no new timers or writers. Dialog background, restricted mode and missing bundle retain the original renderer.
+
+Class detail follow-up: owner active class tabs, individual nearest-lesson card and group roster share existing data and delegated actions. Class banner, remaining tab bodies, forms, lesson detail, board, archive and restricted surfaces remain legacy. No change to routes or writers.

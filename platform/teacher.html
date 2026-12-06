@@ -477,10 +477,16 @@
       const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
-      let sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null;
+      let sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null;
       function disposeSa06Section(){
+        for(const dispose of sa06DetailDisposers.splice(0))dispose();
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
-        sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;
+        sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;sa06DetailModel=null;
+      }
+      function mountSa06Detail(root,mount,model){
+        if(!root||!mount||!model)return;
+        const legacy=root.cloneNode(true);
+        try{sa06DetailDisposers.push(mount(root,model));}catch{root.replaceWith(legacy);}
       }
       function mountSa06Section(root,mount,model){
         if(!root||!mount||!model)return;
@@ -979,22 +985,28 @@
         </section>`;
       }
 
+      function renderClassDetailTabs(tab,group){
+        const model=classDetailTabs.map(([id,label])=>({id,label,active:id===tab,current:group?null:id===tab?'page':'false'}));
+        if(SA06_CLASSES_ENABLED&&!state.restrictedPilot&&sa06DetailModel)sa06DetailModel.tabs=model;
+        return model.map(t=>`<button type="button" class="${t.active?'active':''}" data-class-detail-tab="${t.id}" ${t.current===null?'':`aria-current="${t.current}"`}>${t.label}</button>`).join('');
+      }
       function groupClassDetail(item) {
         const tab = classDetailTabs.some(x => x[0] === state.classDetailTab) ? state.classDetailTab : 'summary';
         const members = item.members || [];
+        if(SA06_CLASSES_ENABLED&&!state.restrictedPilot&&!item.isArchived)sa06DetailModel={};
         const linkedLessons = (state.data.lessons || []).filter(l => l.groupClassId === item.id)
           .sort((a,b)=>new Date(a.lessonAt)-new Date(b.lessonAt));
         const nextLesson = linkedLessons.find(l => new Date(l.lessonAt) >= new Date());
+        const rosterModel={count:members.length,capacity:item.capacity,groupId:item.id,editable:!state.restrictedPilot&&!item.isArchived,members:members.map(member=>({id:member.membershipId,initial:initials(member.studentName),color:avatarColor(member.membershipId),name:member.studentName,program:member.programName,approved:Boolean(member.isApproved)}))};
+        if(sa06DetailModel&&['summary','information'].includes(tab))sa06DetailModel.roster=rosterModel;
         const roster = `<section class="class-subsection group-roster">
-          <div class="section-head"><h3>Участники</h3><span class="muted">${members.length} из ${item.capacity}</span></div>
-          ${members.length ? members.map(member => `<div class="group-roster-member">
-            <span class="group-roster-avatar" style="--avatar:${avatarColor(member.membershipId)}">${safe(initials(member.studentName))}</span>
-            <span><button type="button" class="class-text-link" data-open-student="${safe(member.membershipId)}">${safe(member.studentName)}</button><small>${safe(member.programName)}</small></span>
-            <span class="group-roster-status">${member.isApproved ? 'Допущен' : 'Ожидает подтверждения'}</span>
-            ${!state.restrictedPilot && !member.isApproved && !item.isArchived ?
-              `<button class="secondary small-button" type="button" data-approve-group="${safe(member.membershipId)}" data-group-id="${safe(item.id)}">Подтвердить</button>` : ''}
-          </div>`).join('') : '<p class="muted">В группе пока нет учеников.</p>'}
-          ${!state.restrictedPilot && !item.isArchived ? `<button type="button" class="secondary" data-edit-group="${safe(item.id)}">Изменить состав</button>` : ''}
+          <div class="section-head"><h3>Участники</h3><span class="muted">${rosterModel.count} из ${rosterModel.capacity}</span></div>
+          ${rosterModel.members.length?rosterModel.members.map(member=>`<div class="group-roster-member">
+            <span class="group-roster-avatar" style="--avatar:${member.color}">${safe(member.initial)}</span>
+            <span><button type="button" class="class-text-link" data-open-student="${safe(member.id)}">${safe(member.name)}</button><small>${safe(member.program)}</small></span>
+            <span class="group-roster-status">${member.approved?'Допущен':'Ожидает подтверждения'}</span>
+            ${rosterModel.editable&&!member.approved?`<button class="secondary small-button" type="button" data-approve-group="${safe(member.id)}" data-group-id="${safe(item.id)}">Подтвердить</button>`:''}</div>`).join(''):'<p class="muted">В группе пока нет учеников.</p>'}
+          ${rosterModel.editable?`<button type="button" class="secondary" data-edit-group="${safe(item.id)}">Изменить состав</button>`:''}
         </section>`;
         const metadata = `<div class="class-info-grid">
           <div class="class-info-panel"><h3>Об обучении</h3>
@@ -1056,9 +1068,7 @@
               </div>
             </details>`}
           </div>
-          <nav class="class-detail-tabs" aria-label="Разделы класса">
-            ${classDetailTabs.map(([id,label]) => `<button type="button" class="${tab===id?'active':''}" data-class-detail-tab="${id}">${label}</button>`).join('')}
-          </nav>
+          <nav class="class-detail-tabs" aria-label="Разделы класса">${renderClassDetailTabs(tab,true)}</nav>
           ${item.isArchived ? '<p class="class-archived-state">Группа в архиве; ученики и история сохранены.</p>' : ''}
           ${body}
         </div>`;
@@ -1365,6 +1375,7 @@
           if (lesson) return classLessonDetail(item,lesson);
         }
         if (item.kind === 'group') return groupClassDetail(item);
+        if(SA06_CLASSES_ENABLED&&!state.restrictedPilot&&!item.isArchived)sa06DetailModel={};
         const lessons = (state.data.lessons || []).filter(x =>
           x.individualClassId === item.id ||
           (!x.individualClassId && !x.groupClassId &&
@@ -1384,13 +1395,14 @@
             <p><span class="muted">Стоимость (условие):</span> ${item.priceAmount != null ? safe(Number(item.priceAmount).toLocaleString('ru-RU', { maximumFractionDigits: 2 })) + ' ' + safe(item.priceCurrency) + ' / ' + (item.priceBasis === 'month' ? 'месяц' : 'занятие') : 'не задана'}</p>
           </div>
         </div>`;
+        const nearest={id:item.id,title:upcoming?'Запланированное занятие':'Занятие не запланировано',detail:upcoming?date(upcoming.lessonAt):'Для создания занятия откройте календарь',action:upcoming?'Календарь':'Запланировать'};
+        if(sa06DetailModel&&tab==='summary')sa06DetailModel.nearest=nearest;
         const tabs = {
           summary: `<section class="class-summary">
             <p class="class-caption">Ближайшее занятие</p>
             <div class="class-nearest"><span class="class-nearest-icon">▣</span>
-              <div><strong>${upcoming ? 'Запланированное занятие' : 'Занятие не запланировано'}</strong>
-                <small>${upcoming ? safe(date(upcoming.lessonAt)) : 'Для создания занятия откройте календарь'}</small></div>
-              <button type="button" class="primary" data-schedule-class="${safe(item.id)}">${upcoming ? 'Календарь' : 'Запланировать'}</button>
+              <div><strong>${safe(nearest.title)}</strong><small>${safe(nearest.detail)}</small></div>
+              <button type="button" class="primary" data-schedule-class="${safe(nearest.id)}">${nearest.action}</button>
             </div>
             <div class="class-schedule-slots">${scheduleSummary(item)}
               <button type="button" class="class-gear" data-class-detail-tab="schedule" aria-label="Настроить расписание">⚙</button></div>
@@ -1433,9 +1445,7 @@
                     <button type="button" data-archive-class="${safe(item.id)}">В архив</button>`}
               </div></details>` : ''}
           </div>
-          <nav class="class-detail-tabs" aria-label="Разделы класса">
-            ${classDetailTabs.map(([id,label]) => `<button type="button" data-class-detail-tab="${id}" class="${id === tab ? 'active' : ''}" aria-current="${id === tab ? 'page' : 'false'}">${label}</button>`).join('')}
-          </nav>
+          <nav class="class-detail-tabs" aria-label="Разделы класса">${renderClassDetailTabs(tab,false)}</nav>
           ${item.isArchived ? '<p class="class-archived-state">Класс в архиве. Доступ к истории и сохранённым настройкам остаётся.</p>' : ''}
           ${tabs[tab]}
           <footer class="class-detail-footer">
@@ -2558,8 +2568,8 @@
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        const sectionFocus=sa06SectionDispose&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button');
-        const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label'||a.name==='class').map(a=>[a.name,a.value]):null;
+        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button');
+        const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
         if (cabinetPositionKey && !restoringCabinet) {
@@ -2617,14 +2627,21 @@
         const homeStudentName=id=>homeData.students?.find(x=>x.membershipId===id)?.studentName||'Ученик';
         $('content').innerHTML = ({ home:()=>renderTeacherHome(homeData,homeStudentName,homeNow,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
         if(sa06Bundle&&state.token&&!state.restrictedPilot){
-          if(SA06_CLASSES_ENABLED&&state.view==='overview')mountSa06Section(document.querySelector('.work-class-grid'),sa06Bundle.mountClasses,sa06ClassModel);
+          if(SA06_CLASSES_ENABLED&&state.view==='overview'){
+            mountSa06Section(document.querySelector('.work-class-grid'),sa06Bundle.mountClasses,sa06ClassModel);
+            if(sa06DetailModel){
+              mountSa06Detail(document.querySelector('.class-detail-tabs'),sa06Bundle.mountDetailTabs,sa06DetailModel.tabs);
+              mountSa06Detail(document.querySelector('.group-roster'),sa06Bundle.mountGroupRoster,sa06DetailModel.roster);
+              mountSa06Detail(document.querySelector('.class-summary .class-nearest'),sa06Bundle.mountNearest,sa06DetailModel.nearest);
+            }
+          }
           if(SA06_CALENDAR_ENABLED&&state.view==='lessons'&&!state.lessonPlan){
             if(sa06MonthModel)mountSa06Section(document.querySelector('.calendar-month-scroll'),sa06Bundle.mountMonth,sa06MonthModel);
             else if(sa06WeekModel)mountSa06Section(document.querySelector('.calendar-week-scroll'),sa06Bundle.mountWeek,sa06WeekModel);
             else if(sa06DayModel)mountSa06Section(document.querySelector('.calendar-hours'),sa06Bundle.mountDay,sa06DayModel);
           }
           if(sectionFocusKey?.length){
-            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
         if(sa06Agenda&&state.token&&state.view==='home'){
