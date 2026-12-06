@@ -4,6 +4,8 @@
 
 ## Согласованные решения
 
+- #251 exact `454e68b54af23ee8f67f670cafd0c6c1f9023608`, merged `65de4e0babdd3c0dd159942a2a39ddab596cb365`: nine workflows SUCCESS, [CI 47649020092](https://github.com/Arthur200014/testing-hosting/actions/runs/47649020092) both jobs PASS. Homework queue/current/checked/templates accepted, real assignment, submission, grade, cancel/reload/mobile/tenant isolation. Test-only text normalization and teacherFeedback contract fix. Default-off; no live activation.
+
 - #250 exact `33240b973f67994b32a0a7ffd94c01a62ac8f10d`, merged `5ee83dbcce4f1d5e2716a8a155fd26bf5017d184`: nine workflows SUCCESS, [CI 47644815768](https://github.com/Arthur200014/testing-hosting/actions/runs/47644815768) both jobs PASS; real material creation, topic completion, lesson links, reload and tenant isolation. Test-only return-to-program correction. Default-off; no live activation. Homework next.
 
 - #249 exact `928642bd2cbde9dc18ceded25c1cdc66ee0195e9`, merged `1ad7e326216b8ea8036ae9052f1b6c2782d0ccbe`: nine workflows SUCCESS, [CI 47636786604](https://github.com/Arthur200014/testing-hosting/actions/runs/47636786604) both jobs PASS. Schedule rule patch, cancel draft, participant outcome persisted, other member untouched, reload/mobile/isolation. Default off; live activation not established.

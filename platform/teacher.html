@@ -487,6 +487,9 @@
       function captureSa06Detail(key){
         return sa06DetailModel?model=>{sa06DetailModel[key]=model;}:null;
       }
+      function captureSa06ContextHomework(){
+        return SA06_HOMEWORK_ENABLED&&sa06DetailModel?model=>{sa06DetailModel.contextHomework=model;}:null;
+      }
       function mountSa06Detail(root,mount,model){
         if(!root||!mount||!model)return;
         const legacy=root.cloneNode(true);
@@ -1040,7 +1043,7 @@
             ? renderClassMaterials(item, state.data, safe, list, captureSa06Detail('materials'))
           : tab === 'program'
             ? renderClassProgram(item, state.data, safe, list, state.topicFilter, captureSa06Detail('program'))
-          : tab === 'homework' ? renderGroupHomework(item,state.data,safe,date,list,nativeGradeControls)
+          : tab === 'homework' ? renderGroupHomework(item,state.data,safe,date,list,nativeGradeControls,captureSa06ContextHomework())
           : tab === 'schedule'
             ? `<section class="class-subsection">${classScheduleRules(item)}<h3>Занятия группы</h3>
                 <div class="class-tabs"><button type="button" data-class-lessons-filter="all">Все занятия</button><button type="button" data-class-lessons-filter="completed">Завершённые</button></div>
@@ -1340,7 +1343,7 @@
             <section class="card stack"><h2>Темы и комментарии</h2>${list(participants.filter(p=>p.topicComment),'Темы пока не указаны.',p=>`<div><strong>${safe(studentName(p.membershipId))}</strong><p>${safe(p.topicComment)}</p></div>`)}</section>
             ${renderLessonTopics(lesson, item, state.data, safe, list, captureSa06Detail('lessonTopics'))}
             <div id="lessonMaterialSection">${renderLessonMaterials(lesson, state.data, item.isArchived, safe, list, captureSa06Detail('materials'))}</div>
-            <div id="lessonHomeworkSection">${renderContextHomework(item,state.data,safe,date,list,nativeGradeControls,lesson)}</div>
+            <div id="lessonHomeworkSection">${renderContextHomework(item,state.data,safe,date,list,nativeGradeControls,lesson,captureSa06ContextHomework())}</div>
           </div><aside class="lesson-detail-side">
             <section class="card stack" data-sa06-lesson-participants-root><div class="section-head"><h2>Участники</h2></div>
               ${participantModel.rows.map(p=>`<div class="item" data-lesson-participant="${safe(p.id)}"><div><button type="button" class="class-text-link" data-open-student="${safe(p.id)}">${safe(p.name)}</button><small>${safe(p.detail)}</small>
@@ -1368,7 +1371,7 @@
       // Reuse the existing native homework API. A template belongs to a program;
       // only an assignment belongs to this one student's membership.
       function classNativeTasksTab(item) {
-        return renderContextHomework(item,state.data,safe,date,list,nativeGradeControls);
+        return renderContextHomework(item,state.data,safe,date,list,nativeGradeControls,null,state.classDetailTab==='homework'?captureSa06ContextHomework():null);
       }
       function classDetail(item) {
         if (state.selectedLesson) {
@@ -2642,6 +2645,10 @@
               mountSa06Detail(document.querySelector('[data-sa06-material-rows]'),sa06Bundle.mountMaterialRows,sa06DetailModel.materials);
               mountSa06Detail(document.querySelector('[data-sa06-program-rows]'),sa06Bundle.mountProgramRows,sa06DetailModel.program);
               mountSa06Detail(document.querySelector('[data-sa06-lesson-topic-rows]'),sa06Bundle.mountLessonTopics,sa06DetailModel.lessonTopics);
+              if(SA06_HOMEWORK_ENABLED&&sa06DetailModel.contextHomework){
+                mountSa06Detail(document.querySelector('[data-sa06-context-assignments-root]'),sa06Bundle.mountContextAssignments,sa06DetailModel.contextHomework.assignments);
+                mountSa06Detail(document.querySelector('[data-sa06-context-templates-root]'),sa06Bundle.mountContextTemplates,sa06DetailModel.contextHomework.tasks);
+              }
             }
           }
           if(SA06_HOMEWORK_ENABLED&&state.view==='homework'&&sa06HomeworkModel&&!state.hwDraft){
