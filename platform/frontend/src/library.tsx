@@ -24,3 +24,28 @@ function mount(el:HTMLElement,marker:string,node:ReactNode):()=>void{
 export const mountLibraryResults=(el:HTMLElement,m:Results)=>mount(el,'data-sa06-library-results',<ResultsView m={m}/>);
 export const mountLibraryFolderHeader=(el:HTMLElement,m:Folders)=>mount(el,'data-sa06-library-folder-header',<FolderHeader m={m}/>);
 export const mountLibraryFolders=(el:HTMLElement,m:Folders)=>mount(el,'data-sa06-library-folders',<FolderNav m={m}/>);
+
+type Management=Readonly<{key:string;id:string;title:string;revision:number;folderId:string;file:boolean;manage:boolean;folders:readonly Readonly<{id:string;title:string}>[];links:readonly Readonly<{key:string;label:string}>[]}>;
+function ManagementView({m}:{m:Management}){
+ return <>{m.manage?<><form id="libraryRenameForm" className="stack" data-library-item={m.key} data-revision={m.revision}>
+ <label>Название в библиотеке<input name="title" maxLength={250} required defaultValue={m.title}/></label>
+ <p className="muted small">Меняется название в библиотеке, классах и кабинете ученика. Имя и содержимое файла сохраняются.</p>
+ <div className="row"><button type="submit" className="primary">Сохранить название</button><button type="button" className="secondary" data-library-management-cancel="">Отмена</button></div>
+ </form><form id="libraryMoveForm" className="stack" data-library-item={m.key} data-revision={m.revision}>
+ <label>Папка<select name="folderId" defaultValue={m.folderId}><option value="">Без папки</option>{m.folders.map(f=><option key={f.id} value={f.id}>{f.title}</option>)}</select></label>
+ <div className="row"><button type="submit" className="secondary">Переместить</button><button type="button" className="secondary" data-library-management-cancel="">Отмена</button></div>
+ <p className="muted small">Перемещение сохраняет привязки и доступ учеников.</p></form></>:<p className="muted small">Материал другого преподавателя: изменять и удалять его нельзя.</p>}
+ <h3>Где используется · {m.links.length}</h3>{m.links.length?m.links.map(l=><div key={l.key} className="item" data-material-binding={l.key}><span>{l.label}</span><button type="button" className="secondary small-button" data-library-unlink={l.key} data-material-id={m.id}>Отвязать</button></div>):<p className="muted small">Привязок нет.</p>}
+ <p className="muted small">После отвязки доступ через выбранный класс, тему или занятие прекращается. Общий материал остаётся в библиотеке.</p>
+ {m.manage?<><form id="libraryDeleteForm" data-library-item={m.key} data-revision={m.revision}><button type="submit" className="secondary" disabled={m.links.length>0}>{m.file?'Удалить неиспользуемый файл':'Удалить ссылку из библиотеки'}</button></form>{m.links.length?<p className="muted small">Удаление доступно после снятия всех привязок.</p>:null}</>:null}</>;
+}
+type Recordings=Readonly<{total:number;disabled:boolean;context:boolean;groups:readonly Readonly<{id:string;title:string;rows:readonly Readonly<{id:string;title:string;caption:string;access:string}>[]}>[];classes:readonly Readonly<{id:string;label:string;active:boolean}>[]}>;
+function RecordingResults({m}:{m:Recordings}){
+ return <><h3>Записи · {m.total}</h3>{m.total?m.groups.map(c=><section className="stack" key={c.id}><h3>{c.title} · {c.rows.length}</h3>{c.rows.map(r=><article key={r.id} className="item" data-recording-row={r.id}><div style={{minWidth:0,overflowWrap:'anywhere'}}><strong>{r.title}</strong><small>{r.caption}</small><small>{r.access}</small><div data-recording-source=""/></div><div className="row"><button type="button" className="secondary small-button" data-recording-open={r.id}>Получить ссылку</button><button type="button" className="secondary small-button" data-recording-edit={r.id} disabled={m.disabled}>Изменить</button></div></article>)}</section>):<p className="muted">Записей не найдено. Добавьте ссылку на запись конкретного занятия.</p>}</>;
+}
+function RecordingClasses({m}:{m:Recordings}){
+ return <><h3>Классы</h3>{m.classes.map(c=><button key={c.id} type="button" className="secondary" style={c.id?{whiteSpace:'normal',overflowWrap:'anywhere'}:undefined} data-recording-class={c.id} disabled={m.context} aria-pressed={c.active}>{c.label}</button>)}<p className="muted small">Учитываются ссылки на записи. Размер видео у внешнего источника неизвестен.</p></>;
+}
+export const mountLibraryManagement=(el:HTMLElement,m:Management)=>mount(el,'data-sa06-library-management',<ManagementView m={m}/>);
+export const mountRecordingResults=(el:HTMLElement,m:Recordings)=>mount(el,'data-sa06-recording-results',<RecordingResults m={m}/>);
+export const mountRecordingClasses=(el:HTMLElement,m:Recordings)=>mount(el,'data-sa06-recording-classes',<RecordingClasses m={m}/>);

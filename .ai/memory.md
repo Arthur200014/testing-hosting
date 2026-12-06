@@ -4,6 +4,7 @@
 
 ## Согласованные решения
 
+- #255 exact `07e1f140305c43b02554e2ac6e7cad6bff6619ed`, merged `221f642d42150483d902346b62c9b45ea2071694`: [CI 47661981994](https://github.com/Arthur200014/testing-hosting/actions/runs/47661981994) both jobs PASS, all nine workflows SUCCESS. Library catalog/folders, semantic DOM parity, native delegated actions and real upload/download/move/tenant denial accepted. Default off, no live publication.
 - #254 exact `8a57278a55855c78d9c180104237cb068fc13e32`, merged `5f81bf9c2939c5650770bf8646c5c836e5908ca9`: nine workflows SUCCESS, [CI 47656145707](https://github.com/Arthur200014/testing-hosting/actions/runs/47656145707) both jobs PASS. Context create/assign forms and homework grading detail accepted, draft restore before unmount, real scope/submission/grade/mobile. Default-off; no live activation.
 
 - #253 exact `e51026607733438f260f2f45ae08ae13ffef3658`, merged `8e64f31d77135f967347d0c293f6218363d97f51`: nine workflows SUCCESS, [CI 47653166056](https://github.com/Arthur200014/testing-hosting/actions/runs/47653166056) both jobs PASS. Recipient search and compose, idempotent retry, real assignment/submission/grade accepted. Default-off; no live activation.
