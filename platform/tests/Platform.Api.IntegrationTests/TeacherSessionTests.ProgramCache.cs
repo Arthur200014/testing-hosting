@@ -90,6 +90,9 @@ public sealed partial class TeacherSessionTests
             response.EnsureSuccessStatusCode();
             Assert.Equal(expectedStatus, Assert.Single(response.Headers.GetValues("X-TAS-Cache")));
             Assert.True(response.Headers.CacheControl?.NoStore ?? false);
+            using var contract = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var row = Assert.Single(contract.RootElement.EnumerateArray());
+            Assert.Equal(new[] { "code", "displayName", "id" }, row.EnumerateObject().Select(x => x.Name).Order());
             return Assert.Single((await response.Content.ReadFromJsonAsync<ProgramLookup[]>())!);
         }
 
