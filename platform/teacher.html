@@ -447,7 +447,7 @@
     import { buildTeacherReport, collectTeacherHomework } from './teacher-report.mjs';
     import { renderTeacherHome } from './teacher-home.mjs';
     import { renderRoster, rosterRows } from './teacher-students.mjs';
-    import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey, pruneCalendarReads, pruneLibraryCatalog } from './teacher-data.mjs';
+    import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey, pruneCalendarReads, pruneLibraryCatalog, homeDebtKey, pruneHomeDebts } from './teacher-data.mjs';
     import { performTeacherMutation } from './teacher-mutation.mjs';
     import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays, calendarReadKeys, calendarReadRows, homeLessonReadKey } from './teacher-calendar.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
@@ -503,10 +503,10 @@
         year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
       const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Аналитика и финансы', 'Занятия, поступления и отчёты учеников'] };
       const needs = teacherNeeds;
-      const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:');
+      const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:') || key.startsWith('homeDebts:');
       const activeCalendarKeys = () => calendarReadKeys(state.calendarDate,state.calendarMiniDate||state.calendarDate);
       const calendarRows = () => calendarReadRows(state,activeCalendarKeys());
-      const sectionNeeds = view => view==='library' && libraryCatalogKey(state.library) ? [...needs.library.filter(k=>k!=='materials'&&!(k==='nativeTasks'&&libraryCatalogKey(state.library).startsWith('libraryCatalog::mixed:'))),libraryCatalogKey(state.library)] : view==='home' ? [...needs.home.filter(k=>k!=='lessons'),homeLessonReadKey()] : view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
+      const sectionNeeds = view => view==='library' && libraryCatalogKey(state.library) ? [...needs.library.filter(k=>k!=='materials'&&!(k==='nativeTasks'&&libraryCatalogKey(state.library).startsWith('libraryCatalog::mixed:'))),libraryCatalogKey(state.library)] : view==='home' ? ['homeStudents',homeLessonReadKey(),homeDebtKey(calendarDay())] : view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
       const requiredKeys = view => {
         if (!state.restrictedPilot) return sectionNeeds(view);
         if(view==='results') return ['students'];
@@ -676,6 +676,7 @@
           view === 'overview' && state.classTab === 'statistics' ? ['assignments','nativeAssignments'] : [];
         pruneCalendarReads(state,view==='lessons'?activeCalendarKeys():view==='home'?[homeLessonReadKey()]:[]);
         pruneLibraryCatalog(state,view==='library'?libraryCatalogKey(state.library):null);
+        pruneHomeDebts(state,view==='home'?homeDebtKey(calendarDay()):null);
         const loading = [...new Set([...requiredKeys(view), ...extra])].filter(key=>!state.restrictedPilot||state.financeRead||!financeKeys(key)).map(key => key==='practiceResults'?loadKey(key,force).catch(()=>{}):loadKey(key,force));
         if (!state.restrictedPilot && ['profile','lessons','invoices'].includes(view)) {
           // The calendar and ledger must stay usable during an API rollout.
@@ -2556,7 +2557,7 @@
             return;
           }
         }
-        $('content').innerHTML = ({ home:()=>renderTeacherHome({...state.data,lessons:state.data[homeLessonReadKey()]},studentName,undefined,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        $('content').innerHTML = ({ home:()=>renderTeacherHome({students:state.data.homeStudents,lessons:state.data[homeLessonReadKey()],dashboardDebts:state.data[homeDebtKey(calendarDay())]},id=>state.data.homeStudents?.find(x=>x.membershipId===id)?.studentName||'Ученик',undefined,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
         if(state.view==='library'&&state.library.section==='interactives')interactiveLibrary.mount(document.querySelector('[data-interactive-library]'));
         const lessonRoot=document.querySelector('[data-lesson-interactive]');
         const lessonItem=lessonRoot&&teacherClasses().find(x=>x.id===state.selectedClass);

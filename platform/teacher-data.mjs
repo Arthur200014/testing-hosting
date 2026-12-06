@@ -19,6 +19,9 @@ export function contextHomeworkKey(item, lesson = null) {
 }
 export function teacherResourcePath(key) {
   if (Object.hasOwn(teacherPaths, key)) return teacherPaths[key];
+  if(key==='homeStudents')return 'students?summary=dashboard';
+  const debtDay=/^homeDebts:(\d{4}-\d{2}-\d{2})$/.exec(key);
+  if(debtDay)return 'tuition-invoices?'+new URLSearchParams({summary:'dashboard',day:debtDay[1]});
   if(key.startsWith('calendarLessons:')) {
     const {from,to}=calendarReadBounds(key);
     return 'lessons?'+new URLSearchParams({from:new Date(from).toISOString(),to:new Date(to).toISOString()});
@@ -99,6 +102,10 @@ export function invalidateTeacherData(state) {
 // Per-key versions also reject older in-flight responses from before the write.
 export function invalidateTeacherKeys(state, keys) {
   const targets=new Set(keys);
+  if(keys.some(key=>['students','classes','groups'].includes(key)))targets.add('homeStudents');
+  if(keys.some(key=>['invoices','students'].includes(key)))
+    for(const key of [...Object.keys(state.data),...Object.keys(state.inflight),...Object.keys(state.loadErrors||{})])
+      if(key.startsWith('homeDebts:'))targets.add(key);
   if(keys.some(key=>['lessons','students','classes','groups'].includes(key)))
     for(const key of [...Object.keys(state.data),...Object.keys(state.inflight)])
       if(key.startsWith('calendarLessons:')) targets.add(key);
@@ -152,6 +159,19 @@ export function loadTeacherKey(state, key, request, onUpdate, force = false, now
       new Set(value.order).size!==value.order.length||
       !value.order.every(k=>[...value.items.map(m=>'material:'+m.id),...value.tasks.map(t=>'task:'+t.id)].includes(k))))
       throw new Error('Несовместимый ответ смешанной библиотеки');
+    if(key==='homeStudents'){
+      if(!Array.isArray(value)||value.some(x=>typeof x.membershipId!=='string'||typeof x.studentName!=='string'))
+        throw new Error('Несовместимый список учеников');
+      value=value.map(({membershipId,studentName})=>({membershipId,studentName}));
+    }
+    if(key.startsWith('homeDebts:')){
+      const day=key.slice('homeDebts:'.length);
+      if(Array.isArray(value))value=summarizeHomeDebts(value,day);
+      if(!value||value.day!==day||!Number.isSafeInteger(value.total)||value.total<0||
+        !Array.isArray(value.items)||value.items.length!==Math.min(value.total,3)||
+        value.items.some(x=>typeof x.membershipId!=='string'||typeof x.name!=='string'||!Number.isFinite(x.amount)||x.amount<=0))
+        throw new Error('Несовместимая финансовая сводка');
+    }
     state.data[key] = key.startsWith('calendarLessons:') ? boundedCalendarRows(key,value) : value;
     state.loadedAt[key] = now();
     onUpdate(key);
@@ -181,5 +201,24 @@ export function pruneCalendarReads(state,keep) {
 export function pruneLibraryCatalog(state,keep) {
   const keys=[...new Set([...Object.keys(state.data),...Object.keys(state.inflight),...Object.keys(state.loadErrors||{})])]
     .filter(k=>k.startsWith('libraryCatalog:')&&k!==keep);
+  invalidateTeacherKeys(state,keys);
+}
+
+// Normalize old API arrays into a small dashboard-only cache. The full
+// directory and ledger remain independent; never use summaries for editing.
+export const homeDebtKey=day=>'homeDebts:'+day;
+export function summarizeHomeDebts(invoices,day) {
+  const debtMap=new Map();
+  for(const i of invoices){
+    if(i.cancelledAt||!i.dueOn||i.dueOn>=day||!(Number(i.amount)>Number(i.paid)))continue;
+    const old=debtMap.get(i.membershipId)||{membershipId:i.membershipId,name:i.studentName||'',amount:0};
+    old.amount+=(Math.round(i.amount*100)-Math.round(i.paid*100))/100;
+    debtMap.set(i.membershipId,old);
+  }
+  return {day,total:debtMap.size,items:[...debtMap.values()].slice(0,3)};
+}
+export function pruneHomeDebts(state,keep) {
+  const keys=[...new Set([...Object.keys(state.data),...Object.keys(state.inflight),...Object.keys(state.loadErrors||{})])]
+    .filter(k=>k.startsWith('homeDebts:')&&k!==keep);
   invalidateTeacherKeys(state,keys);
 }

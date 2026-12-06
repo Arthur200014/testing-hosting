@@ -32,3 +32,5 @@ bounded query now uses the already selected lesson IDs as a PostgreSQL
 array predicate, preserving the workspace/membership scope. Empty ranges
 short-circuit. Both representative plans are logged on the same fixture;
 compare the new exact CI before declaring the regression resolved.
+
+Accepted #241 exact 574b9cf (run 47609781400): full/week/day p95 19.5349/5.2446/5.1383 ms, bytes 427571/6238/892; same-fixture representative participants plan 12.67→0.103 ms, 4327→27 buffers. No production index proposed. Final dashboard profile added as `SA05_DASHBOARD` (sequential sum of two HTTP calls, not browser page latency).

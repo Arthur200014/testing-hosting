@@ -40,6 +40,8 @@ internal static class TeacherOperationalReads
             x.InitialScore,x.InitialPrimaryScore,x.InitialGrade,null,null));
     internal static Task<List<TeacherStudentView>> Pupils(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
         PupilRows(new TeacherEducationalScope(p,db).Pupils().OrderBy(x=>x.Student.DisplayName).ThenBy(x=>x.Id)).ToListAsync(ct);
+    internal static Task<List<DashboardStudentName>> DashboardPupils(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
+        TeacherStudentDirectory.DashboardNamesAsync(new TeacherEducationalScope(p,db).Pupils(),ct);
     internal static Task<TeacherStudentView?> Pupil(ClaimsPrincipal p,PlatformDbContext db,Guid id,CancellationToken ct)=>
         PupilRows(new TeacherEducationalScope(p,db).Pupils().Where(x=>x.Id==id)).SingleOrDefaultAsync(ct);
     internal static async Task<List<TeacherLessonView>> Lessons(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct,
