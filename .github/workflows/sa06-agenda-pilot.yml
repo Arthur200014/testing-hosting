@@ -55,6 +55,7 @@ jobs:
           node platform/frontend/pupil-browser.mjs
           node platform/frontend/calendar-classes-browser.mjs
           node platform/frontend/calendar-time-grids-browser.mjs
+          node platform/frontend/class-detail-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_SA06_AGENDA=disabled node platform/native-homework-browser.mjs
           python3 - <<'PY'
