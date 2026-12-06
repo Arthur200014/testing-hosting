@@ -1146,6 +1146,8 @@ try {
   await page.locator('#libraryFolderForm button[type="submit"]').click();
   await page.locator('[data-library-folders] h2').filter({hasText:'Материалы к урокам'}).waitFor();
   const folder=(await call('teacher/library-folders',north.token))[0];
+  await page.locator('#libraryResults').getByText('Найдено: 0',{exact:true}).waitFor();
+  await page.locator('#notice').waitFor({state:'hidden'});
   assert.equal(await page.locator('[data-library-entry]').count(),0,'new folder is empty');
   await page.locator('[data-library-folder-rename]').click();
   await page.locator('#libraryFolderForm [name="title"]').fill('Отменённое название');
@@ -1176,6 +1178,11 @@ try {
   await page.locator('#libraryMoveForm button[type="submit"]').click();
   await page.waitForFunction(rev=>Number(document.querySelector('#libraryMoveForm')?.dataset.revision)===rev,linkMaterial.revision+1);
   await page.locator('[data-library-folder="'+folder.id+'"]').click();
+  // Cursor pages are asynchronous. Verify both exact persisted IDs, then
+  // assert that no extra row is present (no arbitrary sleep).
+  await page.locator('[data-library-entry="material:'+folderFile.id+'"]').waitFor();
+  await page.locator('[data-library-entry="material:'+linkMaterial.id+'"]').waitFor();
+  await page.locator('#notice').waitFor({state:'hidden'});
   assert.equal(await page.locator('[data-library-entry]').count(),2,'folder contains moved file and link');
   assert.equal(await page.locator('[data-library-used-bytes]').getAttribute('data-library-used-bytes'),'1','move does not copy bytes');
   assert.deepEqual(await call('teacher/class-materials',north.token),linksBeforeMove,'move preserves attachment grants');
@@ -1184,6 +1191,9 @@ try {
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'folder controls fit mobile');
   await page.setViewportSize({width:1348,height:926});
   await page.reload();await login(north);await page.locator('.nav [data-view="library"]').click();await page.locator('[data-library]').waitFor();
+  await page.locator('[data-library-entry="material:'+folderFile.id+'"]').waitFor();
+  await page.locator('[data-library-entry="material:'+linkMaterial.id+'"]').waitFor();
+  await page.locator('#notice').waitFor({state:'hidden'});
   assert.equal(await page.locator('[data-library-folder="'+folder.id+'"]').getAttribute('aria-pressed'),'true','folder selection survives login/reload for the same teacher');
   assert.equal(await page.locator('[data-library-entry]').count(),2);
   await page.locator('[data-library-preview="material:'+folderFile.id+'"]').click();await page.locator('[data-material-menu] summary').click();

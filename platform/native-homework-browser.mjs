@@ -65,6 +65,7 @@ if(calendarOld) lessons.push(calendarOld);
 const catalogMode=process.env.TAS_LIBRARY_CATALOG_ONLY==='1';
 const catalogFixtures=Array.from({length:19},(_,i)=>({id:'c0000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),title:'Материал '+String(i+1).padStart(2,'0'),url:'https://example.invalid/'+i,createdAt:new Date(Date.UTC(2026,0,i+1)).toISOString(),revision:1,folderId:null,canManage:true,canReuse:true}));
 const catalogRequests=[];
+const mixedFixtures=Array.from({length:3},(_,i)=>({id:'d0000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),programId,title:'Шаблон '+(i+1),prompt:'Синтетическое задание',createdAt:new Date(Date.UTC(2026,0,i+5)).toISOString()}));
 const teacherReads = [];
 const teacherLessonReads = [];
 const readTotal = () => teacherReads.length;
@@ -205,9 +206,17 @@ async function mockApi(page) {
         const u=new URL(request.url());catalogRequests.push(u);
         const rows=[...catalogFixtures].reverse();
         if(!u.searchParams.has('catalog'))return send(rows);
+        if(u.searchParams.has('mixed')){
+          const combined=[...rows.map(m=>({kind:'material',row:m})),...mixedFixtures.map(t=>({kind:'task',row:t}))]
+            .sort((a,b)=>Date.parse(b.row.createdAt)-Date.parse(a.row.createdAt)||(a.kind+':'+a.row.id).localeCompare(b.kind+':'+b.row.id));
+          const start=Number(u.searchParams.get('cursor')||0),page=combined.slice(start,start+8);
+          return send({mixedVersion:1,items:page.filter(x=>x.kind==='material').map(x=>x.row),tasks:page.filter(x=>x.kind==='task').map(x=>x.row),
+            order:page.map(x=>x.kind+':'+x.row.id),nextCursor:start+8<combined.length?String(start+8):null,totals:[{folderId:null,isFile:false,count:rows.length,usedBytes:0}],taskCount:mixedFixtures.length});
+        }
         const start=Number(u.searchParams.get('cursor')||0),items=rows.slice(start,start+8);
         return send({items,nextCursor:start+8<rows.length?String(start+8):null,totals:[{folderId:null,isFile:false,count:rows.length,usedBytes:0}]});
       }
+      if(catalogMode&&path==='teacher/homework/native/tasks')return send(mixedFixtures);
       const reads = {
         'teacher/classes': navMode?[{id:navClassId,title:'ЕГЭ · Индивидуальное обучение',studentMembershipId:memberId,studentName:students[0].studentName,programId,programName:students[0].programName,isArchived:false,revision:1,coverStyle:'lavender'},...statsClasses]:[],
         'teacher/groups': rosterGroups,
@@ -267,6 +276,12 @@ try {
     await verifyHomeworkReference({teacher,student,base,memberId,rosterGroups,assignments,tasks,counts:()=>({hwTaskWrites,hwAssignAttempts,hwAssignWrites,hwGradeWrites}),auditRendered});
   } else if(catalogMode) {
     await teacher.locator('[data-view="library"]').click();
+    await teacher.locator('[data-library-cursor="1"]').waitFor();
+    assert.match(await teacher.locator('#libraryResults').innerText(),/Найдено: 22/);
+    assert.ok(catalogRequests.every(u=>u.searchParams.has('mixed')));
+    await teacher.locator('[data-library-cursor="1"]').click();
+    await teacher.locator('[data-library-cursor="-1"]:not(:disabled)').waitFor();
+    assert.equal(await teacher.locator('[data-library-entry]').count(),8);
     await teacher.locator('[data-library-folder="unfiled"]').waitFor();
     await teacher.locator('[data-library-folder="unfiled"]').click();
     await teacher.locator('[data-library-cursor="1"]').waitFor();

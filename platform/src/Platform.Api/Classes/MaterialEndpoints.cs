@@ -39,9 +39,20 @@ internal static class MaterialEndpoints
             ClaimsPrincipal principal, TeacherMaterialService materials, PlatformDbContext db, HttpRequest request, HttpResponse response, CancellationToken ct) =>
         {
             var restricted=await db.IsRestrictedTeacherAsync(principal,ct);
-            if(!request.Query.ContainsKey("pageSize")&&!request.Query.ContainsKey("cursor")&&!request.Query.ContainsKey("catalog"))
+            if(!request.Query.ContainsKey("pageSize")&&!request.Query.ContainsKey("cursor")&&!request.Query.ContainsKey("catalog")&&!request.Query.ContainsKey("mixed"))
                 return Results.Ok(restricted ? await TeacherScopedMaterialReads.Library(principal,db,ct)
                     : await materials.LibraryAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),ct));
+            if(request.Query.ContainsKey("mixed"))
+            {
+                if(request.Query["mixed"].Count!=1||request.Query["mixed"][0]!="true"||
+                    request.Query["catalog"].Count!=1||request.Query["catalog"][0]!="true"||
+                    !MaterialCatalogFilter.TryParse(request.Query["folder"],request.Query["kind"],out var mixedFilter)||
+                    mixedFilter.Folder!=""||mixedFilter.Kind!="all"||
+                    !MixedLibraryRead.TryParse(request.Query["pageSize"],request.Query["cursor"],out var mixed))
+                    return Results.ValidationProblem(new Dictionary<string,string[]> { ["catalog"]=["Invalid mixed catalog cursor or filter."] });
+                response.Headers.CacheControl="no-store";
+                return Results.Ok(await mixed.ReadAsync(principal,db,materials,restricted,ct));
+            }
             if(!MaterialReadPage.TryParse(request.Query["pageSize"],request.Query["cursor"],out var page))
                 return Results.ValidationProblem(new Dictionary<string,string[]> { ["page"]=["Use pageSize 1–100 and an optional cursor from a previous page."] });
             if(request.Query.ContainsKey("catalog"))

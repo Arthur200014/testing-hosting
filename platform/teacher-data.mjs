@@ -23,8 +23,8 @@ export function teacherResourcePath(key) {
     const {from,to}=calendarReadBounds(key);
     return 'lessons?'+new URLSearchParams({from:new Date(from).toISOString(),to:new Date(to).toISOString()});
   }
-  const catalog=/^libraryCatalog:([^:]*):(all|file|material):([^:]*)$/.exec(key);
-  if(catalog){const query=new URLSearchParams({pageSize:'8',catalog:'true',folder:catalog[1],kind:catalog[2]});if(catalog[3])query.set('cursor',catalog[3]);return 'materials?'+query;}
+  const catalog=/^libraryCatalog:([^:]*):(all|file|material|mixed):([^:]*)$/.exec(key);
+  if(catalog){const mixed=catalog[2]==='mixed';const query=new URLSearchParams({pageSize:'8',catalog:'true',folder:catalog[1],kind:mixed?'all':catalog[2]});if(mixed)query.set('mixed','true');if(catalog[3])query.set('cursor',catalog[3]);return 'materials?'+query;}
   const payment = /^invoicePayments:([0-9a-f-]{36})$/i.exec(key);
   if (payment) return 'tuition-invoices/' + payment[1] + '/payments';
   const feedback=/^pupilFeedback:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(key);
@@ -102,7 +102,7 @@ export function invalidateTeacherKeys(state, keys) {
   if(keys.some(key=>['lessons','students','classes','groups'].includes(key)))
     for(const key of [...Object.keys(state.data),...Object.keys(state.inflight)])
       if(key.startsWith('calendarLessons:')) targets.add(key);
-  if(keys.some(key=>['materials','libraryFolders','classMaterialLinks','lessonMaterialLinks','topicMaterialLinks','classes','groups','students','lessons'].includes(key))) {
+  if(keys.some(key=>['materials','nativeTasks','libraryFolders','classMaterialLinks','lessonMaterialLinks','topicMaterialLinks','topicTaskLinks','classes','groups','students','lessons'].includes(key))) {
     for(const key of [...Object.keys(state.data),...Object.keys(state.inflight),...Object.keys(state.loadErrors||{})])
       if(key.startsWith('libraryCatalog:')) targets.add(key);
     if(state.library){state.library.catalogIndex=0;state.library.catalogCursors=[''];}
@@ -129,13 +129,29 @@ export function loadTeacherKey(state, key, request, onUpdate, force = false, now
   delete state.loadErrors[key];
   const generation = state.generation;
   const keyVersion = state.keyVersions?.[key] || 0;
-  const promise = Promise.resolve().then(() => request(teacherResourcePath(key))).then(value => {
+  const mixed=key.startsWith('libraryCatalog::mixed:');
+  const promise = Promise.resolve().then(() => request(teacherResourcePath(key))).then(async value => {
+    // Older servers can return a complete array or a material-only page.
+    // Neither is a mixed page. Fetch the complete legacy sources, never
+    // show an incomplete material-only page as the full mixed catalog.
+    if(mixed&&value?.mixedVersion!==1) {
+      if(generation!==state.generation||keyVersion!==(state.keyVersions?.[key]||0))return;
+      const [materials,tasks]=await Promise.all([Array.isArray(value)?Promise.resolve(value):request('materials'),request('homework/native/tasks')]);
+      if(!Array.isArray(materials)||!Array.isArray(tasks))throw new Error('Несовместимый ответ библиотеки');
+      value={legacyMixed:true,materials,tasks};
+    }
     if (generation !== state.generation || keyVersion !== (state.keyVersions?.[key] || 0)) return;
-    if(key.startsWith('libraryCatalog:')&&!Array.isArray(value)&&
+    if(key.startsWith('libraryCatalog:')&&!Array.isArray(value)&&!value?.legacyMixed&&
       (!value||!Array.isArray(value.items)||!Array.isArray(value.totals)||
        !(value.nextCursor===null||typeof value.nextCursor==='string')||
        value.items.length>8||value.totals.some(t=>!Number.isInteger(t.count)||t.count<0||!Number.isFinite(t.usedBytes)||t.usedBytes<0)))
       throw new Error('Несовместимый ответ библиотеки');
+    if(mixed&&!value?.legacyMixed&&(!Array.isArray(value.tasks)||!Array.isArray(value.order)||
+      !Number.isInteger(value.taskCount)||value.taskCount<0||value.items.length+value.tasks.length>8||
+      value.order.length!==value.items.length+value.tasks.length||
+      new Set(value.order).size!==value.order.length||
+      !value.order.every(k=>[...value.items.map(m=>'material:'+m.id),...value.tasks.map(t=>'task:'+t.id)].includes(k))))
+      throw new Error('Несовместимый ответ смешанной библиотеки');
     state.data[key] = key.startsWith('calendarLessons:') ? boundedCalendarRows(key,value) : value;
     state.loadedAt[key] = now();
     onUpdate(key);

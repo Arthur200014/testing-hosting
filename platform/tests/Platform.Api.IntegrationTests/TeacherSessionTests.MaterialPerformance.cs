@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Homework;
 using TestingHosting.Platform.Persistence;
 
 namespace TestingHosting.Platform.IntegrationTests;
@@ -19,6 +20,8 @@ public sealed partial class TeacherSessionTests
         await ResetAsync(factory);
         var north=await SeedAsync(factory,"pages-north","pages-north@example.invalid","owner");
         var south=await SeedAsync(factory,"pages-south","pages-south@example.invalid","owner");
+        var pupil=await SeedStudentAsync(factory,north.WorkspaceId,"Mixed pupil",true);
+        var foreignPupil=await SeedStudentAsync(factory,south.WorkspaceId,"Foreign pupil",true);
         var instant=new DateTimeOffset(2030,1,1,0,0,0,TimeSpan.Zero);
         const int count=250, size=24;
         await using(var seed=factory.Services.CreateAsyncScope())
@@ -28,6 +31,11 @@ public sealed partial class TeacherSessionTests
                 db.TeacherMaterials.Add(new TeacherMaterial { Id=Guid.NewGuid(),WorkspaceId=i<count+1?north.WorkspaceId:south.WorkspaceId,
                     Title="Synthetic material "+i,Url="https://example.invalid/"+i,
                     CreatedAt=instant.AddMinutes(i/8),DeletedAt=i==count?instant:null });
+            var members=await db.WorkspaceStudentMemberships.Where(m=>m.Id==pupil||m.Id==foreignPupil).ToArrayAsync();
+            foreach(var member in members)
+                for(int i=0;i<(member.Id==pupil?19:3);i++)
+                    db.NativeHomeworkTasks.Add(new NativeHomeworkTask{Id=Guid.NewGuid(),WorkspaceId=member.WorkspaceId,ProgramId=member.ProgramId,
+                        RequestId=Guid.NewGuid(),Title="Synthetic task "+i,Prompt="Synthetic prompt",CreatedAt=instant.AddMinutes(i)});
             await db.SaveChangesAsync();
         }
         using var client=factory.CreateClient();
@@ -74,6 +82,34 @@ public sealed partial class TeacherSessionTests
         }
         Assert.Equal(11,pages);
         Assert.Equal(expected,received);
+        var taskRows=await client.GetFromJsonAsync<JsonElement>("/api/v1/teacher/homework/native/tasks");
+        var mixedExpected=full.Body.EnumerateArray().Select(x=>(At:x.GetProperty("createdAt").GetDateTimeOffset(),Kind:"material:",Id:x.GetProperty("id").GetGuid()))
+            .Concat(taskRows.EnumerateArray().Select(x=>(At:x.GetProperty("createdAt").GetDateTimeOffset(),Kind:"task:",Id:x.GetProperty("id").GetGuid())))
+            .OrderByDescending(x=>x.At).ThenBy(x=>x.Kind,StringComparer.Ordinal).ThenBy(x=>x.Id).Select(x=>x.Kind+x.Id).ToArray();
+        Assert.Equal(269,mixedExpected.Length);
+        const string mixedQuery="?pageSize=8&catalog=true&mixed=true";
+        var mixedFirst=await Read(mixedQuery);var mixedPage=mixedFirst;
+        var mixedReceived=new List<string>();var mixedCursors=new HashSet<string>();
+        while(true)
+        {
+            var body=mixedPage.Body;
+            Assert.Equal(1,body.GetProperty("mixedVersion").GetInt32());
+            Assert.Equal(19,body.GetProperty("taskCount").GetInt32());
+            var order=body.GetProperty("order").EnumerateArray().Select(x=>x.GetString()!).ToArray();
+            Assert.InRange(order.Length,1,8);
+            Assert.Equal(order.Order(),body.GetProperty("items").EnumerateArray().Select(x=>"material:"+x.GetProperty("id").GetGuid())
+                .Concat(body.GetProperty("tasks").EnumerateArray().Select(x=>"task:"+x.GetProperty("id").GetGuid())).Order());
+            mixedReceived.AddRange(order);
+            var cursor=body.GetProperty("nextCursor").GetString();
+            if(cursor is null)break;
+            Assert.True(mixedCursors.Add(cursor));Assert.True(mixedCursors.Count<35);
+            mixedPage=await Read(mixedQuery+"&cursor="+Uri.EscapeDataString(cursor));
+        }
+        Assert.Equal(mixedExpected,mixedReceived);
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+mixedQuery+"&cursor=invalid")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+mixedQuery+"&kind=file")).StatusCode);
+        Console.WriteLine("SA05_MIXED "+JsonSerializer.Serialize(new{rows=mixedExpected.Length,pages=mixedCursors.Count+1,
+            firstPageBytes=mixedFirst.Bytes,legacyMaterialBytes=full.Bytes,legacyTaskBytes=System.Text.Encoding.UTF8.GetByteCount(taskRows.GetRawText())}));
         foreach(var bad in new[]{"?pageSize=0","?pageSize=101","?pageSize=1&pageSize=2","?cursor=abc","?pageSize=3&cursor=abc","?pageSize=3&cursor="})
             Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+bad)).StatusCode);
         var a=new List<double>();var b=new List<double>();
@@ -93,5 +129,16 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(8,foreign.GetProperty("items").GetArrayLength());
         Assert.Equal(JsonValueKind.Null,foreign.GetProperty("nextCursor").ValueKind);
         Assert.DoesNotContain(foreign.GetProperty("items").EnumerateArray(),x=>expected.Contains(x.GetRawText()));
+        await using var verify=factory.Services.CreateAsyncScope();
+        var store=verify.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        await Sa05PostgresProfile.ExplainAsync(store,"materials-full",
+            """SELECT "Id","CreatedAt" FROM platform."TeacherMaterials" WHERE "WorkspaceId"=@workspace AND "DeletedAt" IS NULL ORDER BY "CreatedAt" DESC,"Id" """,
+            ("workspace",north.WorkspaceId));
+        await Sa05PostgresProfile.ExplainAsync(store,"materials-page",
+            """SELECT "Id","CreatedAt" FROM platform."TeacherMaterials" WHERE "WorkspaceId"=@workspace AND "DeletedAt" IS NULL ORDER BY "CreatedAt" DESC,"Id" LIMIT 9""",
+            ("workspace",north.WorkspaceId));
+        await Sa05PostgresProfile.ExplainAsync(store,"native-tasks-page",
+            """SELECT "Id","CreatedAt" FROM platform."NativeHomeworkTasks" WHERE "WorkspaceId"=@workspace ORDER BY "CreatedAt" DESC,"Id" LIMIT 9""",
+            ("workspace",north.WorkspaceId));
     }
 }

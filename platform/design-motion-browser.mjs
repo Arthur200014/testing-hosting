@@ -114,6 +114,9 @@ export async function verifyDesignMotion({teacher, student, browser, base}) {
   await teacher.locator('[data-calendar-mini-shift="1"]').click();
   assert.equal(await teacher.locator('#calendarDate').inputValue(),'2026-12-09');
   await teacher.locator('[data-calendar-mini-day="2027-01-13"]').click();
+  // Month crossing now fetches a different range; the exact target week must
+  // be visible before the assertion, not the transient loading projection.
+  await teacher.locator('.calendar-week-grid [data-calendar-open-day="2027-01-11"]').waitFor();
   assert.equal(await teacher.locator('.calendar-week-grid [data-calendar-open-day="2027-01-11"]').count(),1);
   const slot=teacher.locator('[data-calendar-slot="2027-01-13"][data-slot-minute="630"]');
   await slot.click();await teacher.locator(drawer).waitFor();
