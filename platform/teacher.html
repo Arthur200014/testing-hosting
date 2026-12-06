@@ -2036,8 +2036,7 @@
         return `<button type="button" class="calendar-time-slot" data-calendar-slot="${day}" data-slot-minute="${minute}" aria-label="Добавить занятие ${safe(calendarDayName(day))}, ${clock}" title="${clock}"><span>${clock} ＋</span></button>`;
       }
       function calendarWeekEvent(entry){
-        const title=entry.kind==='lesson'?entry.lesson.title||'Занятие':entry.item.title;
-        const time=calendarTime(entry.start)+' – '+calendarTime(entry.end);
+        const {title,weekTime:time}=calendarEventModel(entry);
         const attrs=entry.kind==='lesson'?`data-edit-lesson="${safe(entry.id)}"`:`data-plan-rule="${safe(entry.id)}" data-slot-start="${entry.start}"`;
         const desc=entry.kind==='lesson'?'Сохранённое занятие':'Регулярный слот';
         return `<article class="calendar-event calendar-week-event calendar-${entry.kind==='lesson'?'lesson':'rule'}" data-calendar-${entry.kind}="${safe(entry.id)}" style="--slot-top:${entry.offset}%;--slot-hours:${entry.hours};--lane:${entry.lane};--lanes:${entry.lanes}"><button type="button" ${attrs} title="${safe(desc+' · '+title+' · '+time)}" aria-label="${safe(desc+' · '+title+' · '+time)}"><strong>${safe(title)}</strong><small>${safe(time)}</small></button></article>`;
@@ -2554,6 +2553,7 @@
         return renderLibrary(libraryCatalogData(state.data,state.library),state.library,safe,state.fileUpload,collectionPages,interactiveLibrary.enabled);
       }
       function render() {
+        const oldWeekScroll=document.querySelector('.calendar-week-scroll');const calendarScroll=oldWeekScroll?{top:oldWeekScroll.scrollTop,left:oldWeekScroll.scrollLeft}:null;
         const agendaFocus=sa06Dispose&&document.activeElement?.closest('[data-sa06-agenda] [data-home-action]');
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
@@ -2582,7 +2582,6 @@
         const financeDateFocus=document.activeElement?.closest('#financeHistoryForm')?document.activeElement.name:'';
         const oldFinance=$('financeDialog');const financeFocus=oldFinance?dialogFields(oldFinance).indexOf(document.activeElement):-1;const financeHistory=document.getElementById('financeHistoryForm');if(financeHistory&&state.view==='report'){state.finance.from=financeHistory.elements.from.value;state.finance.to=financeHistory.elements.to.value;}if(oldFinance)uiMotion.cancel(oldFinance);
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
-        const oldWeekScroll=document.querySelector('.calendar-week-scroll');const calendarScroll=oldWeekScroll?{top:oldWeekScroll.scrollTop,left:oldWeekScroll.scrollLeft}:null;
         const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
         const rosterDetails=$('newStudentDialog')?.querySelector('.roster-training-details')?.open;
         const studentFocus= document.activeElement?.closest('#newStudentDialog') ? (document.activeElement.name||document.activeElement.getAttribute('aria-label')) : null;

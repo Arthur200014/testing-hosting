@@ -341,6 +341,8 @@ try {
     const date=calendarDay(lessons[0].lessonAt);
     await teacher.locator('#calendarDate').fill(date);await teacher.locator('#calendarDate').dispatchEvent('change');
     await teacher.locator('.calendar-day [data-edit-lesson="'+lessons[0].id+'"]').waitFor();
+    if(process.env.TAS_SA06_CALENDAR==='enabled')assert.equal(await teacher.locator('[data-sa06-day="1"]').count(),1);
+    if(process.env.TAS_SA06_CALENDAR==='fallback')assert.equal(await teacher.locator('[data-sa06-day],[data-sa06-month],[data-sa06-week]').count(),0);
     assert.equal(await teacher.locator('.calendar-day [data-edit-lesson="'+old.id+'"]').count(),0);
     await teacher.locator('.calendar-history summary').click();
     await teacher.locator('.calendar-history [data-edit-lesson="'+lessons[0].id+'"]').waitFor();
