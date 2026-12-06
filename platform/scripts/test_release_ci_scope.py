@@ -6,6 +6,19 @@ m=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 class ReleaseScopeTests(unittest.TestCase):
+    def test_browser_only_workspace_harness(self):
+        self.assertEqual("none",m.classify(["platform/teacher-session-browser.mjs"]))
+        self.assertEqual("none",m.classify([
+            "platform/teacher-session-browser.mjs",
+            "platform/tests/teacher-session-browser.mjs",
+            "platform/scripts/release-ci-scope.py",
+            "platform/scripts/test_release_ci_scope.py",
+            ".github/workflows/native-homework-browser.yml",
+        ]))
+        self.assertEqual("full",m.classify([
+            "platform/tests/teacher-session-browser.mjs",
+            "platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs",
+        ]))
     def test_docs_only(self):
         self.assertEqual("none",m.classify([".ai/tasks.md","docs/deployment/x.md"]))
     def test_release_paths(self):
