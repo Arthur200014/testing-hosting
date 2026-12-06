@@ -111,7 +111,7 @@ jobs:
         run: node --test platform/pupil-feedback.test.mjs platform/pupil-history.test.mjs platform/student-card.test.mjs platform/lesson-recordings.test.mjs platform/teacher-report.test.mjs platform/teacher-data.test.mjs platform/teacher-library.test.mjs platform/material-file.test.mjs platform/homework-deadline.test.mjs platform/teacher-calendar.test.mjs platform/class-native-homework.test.mjs platform/class-materials-ui.test.mjs platform/lesson-materials-ui.test.mjs platform/lesson-topics-ui.test.mjs platform/class-program-ui.test.mjs
       - name: Verify teacher and student UI against synthetic API
         run: node platform/native-homework-browser.mjs
-      - name: Verify workspace switch, stale network responses and offline retry
+      - name: Verify same-account workspace selector and scoped offline retry
         run: node platform/teacher-session-browser.mjs
       - name: Capture Meleto UI-01 and UI-02 form at reference viewport
         env:
