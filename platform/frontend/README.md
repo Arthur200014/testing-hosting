@@ -53,3 +53,5 @@ Library follow-up: typed material management forms and recording rows/class filt
 Library forms follow-up: typed native form children for folder, attach/assignment navigation, protected upload and recording editor. Existing form elements, dataset revision/context, native validation, File object and request ID remain cabinet-owned. React receives only display metadata, not File, session, or writer. Dirty snapshots are restored after mounting. No animation or live flag changes.
 
 Results journal: shared projection for existing history, filters, metrics, topic/month summaries and finite pager, separate default-off flag. Restricted results stay legacy, no new reads or writes; report navigation and 80/20 rules unchanged. Existing styles and no additional motion.
+
+Finance first slice: shared history, receipt chart and schedule heatmap models, typed islands behind separate default-off finance flag. Existing date draft and native form handlers, payment writer, modal and scoped loader remain authoritative. Restricted roles retain legacy UI. Analytics summary, wallet, billing and reports remain separate pending work.
