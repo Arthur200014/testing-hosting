@@ -96,7 +96,7 @@
       <section class="card" id="studentMaterials" tabindex="-1"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section><div class="card student-account-actions" id="studentAccount" tabindex="-1"><button id="refreshStudent" class="secondary" type="button">Обновить данные</button><button id="logout" class="secondary" type="button">Выйти</button></div></section>
   </main>
   <script type="module">
-    import {studentWorksModel,renderStudentWorks,representativeLessonsModel,renderRepresentativeLessons} from './student-cabinet-view.mjs';
+    import {studentWorksModel,renderStudentWorks,representativeLessonsModel,renderRepresentativeLessons,studentAssetsModel,renderStudentAssets} from './student-cabinet-view.mjs';
     import {collectionPage,collectionPager,restorePagerFocus} from "./tas-collection.mjs";
     import {showTasLoading,setTasBusy} from "./tas-experience.mjs";
     import {installTasSelects} from "./tas-select.mjs";
@@ -104,12 +104,15 @@
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
     import { boardApiPath, boardIdFromLink, createLessonBoard } from './lesson-board-ui.mjs';
     import { createInteractiveLibrary } from './interactive-library.mjs';
-    import { materialAction, saveProtectedFile, fileSize } from './material-file.mjs';
+    import { saveProtectedFile } from './material-file.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
-    import {renderStudentRecordings,recordingSourceLink} from './lesson-recordings.mjs';
+    import {recordingSourceLink} from './lesson-recordings.mjs';
     const SA06_STUDENT_CABINET_ENABLED = false;
     const sa06StudentBundle=SA06_STUDENT_CABINET_ENABLED?await import('./sa06-agenda-bundle.mjs').catch(()=>null):null;
     let worksDispose=null,representativeDispose=null;
+    const assetDisposers=new Map();
+    function disposeAsset(id){const stop=assetDisposers.get(id);assetDisposers.delete(id);if(stop)stop();}
+    function showAssetRows(id,kind,rows){const root=$(id),m=studentAssetsModel(kind,rows,{date});disposeAsset(id);root.innerHTML=renderStudentAssets(m,safe);const stop=mountCabinetView(root,sa06StudentBundle?.mountStudentAssets,m);if(stop)assetDisposers.set(id,stop);}
     function disposeWorks(){const stop=worksDispose;worksDispose=null;if(stop)stop();}
     function disposeRepresentative(){const stop=representativeDispose;representativeDispose=null;if(stop)stop();}
     function mountCabinetView(root,mount,model){if(!mount)return null;const legacy=root.innerHTML;try{return mount(root,model);}catch{root.innerHTML=legacy;return null;}}
@@ -156,22 +159,20 @@
       const expected=sessionVersion;
       try {
         const files=await api('files');if(sessionVersion!==expected) return;
-        $('studentFiles').innerHTML=files.length?files.map(x=>`<div class="card"><strong>${safe(x.title)}</strong><p>${safe(x.fileName)} · ${safe(fileSize(x.sizeBytes))}</p>${materialAction(x,safe)}</div>`).join(''):'<p class="muted">Доступных файлов пока нет.</p>';
-      } catch {if(sessionVersion===expected) $('studentFiles').textContent='Не удалось загрузить список файлов.';}
+        showAssetRows('studentFiles','files',files);
+      } catch {if(sessionVersion===expected){disposeAsset('studentFiles');$('studentFiles').textContent='Не удалось загрузить список файлов.';}}
     }
     async function loadAnnouncements() {
       const expected = sessionVersion;
       const list = $('studentAnnouncementRows');
+      disposeAsset('studentAnnouncementRows');
       list.innerHTML = '<span class="tas-inline-wait" role="status"><i class="tas-load-orbit" aria-hidden="true"></i>Открываем объявления…</span>';
       try {
         const rows = await api('class-announcements');
         if (sessionVersion !== expected) return;
-        list.innerHTML = rows.length ? rows.map(row => `<article class="card">
-          <h3>${safe(row.title)}</h3><small>${safe(row.classTitle)} · ${safe(date(row.publishedAt))}</small>
-          <p style="white-space:pre-wrap;overflow-wrap:anywhere">${safe(row.body)}</p></article>`).join('')
-          : '<p>Объявлений пока нет.</p>';
+        showAssetRows('studentAnnouncementRows','announcements',rows);
       } catch {
-        if (sessionVersion === expected) list.textContent = 'Не удалось загрузить объявления. Обновите данные.';
+        if (sessionVersion === expected){disposeAsset('studentAnnouncementRows');list.textContent = 'Не удалось загрузить объявления. Обновите данные.';}
       }
     }
     $('studentAnnouncements').addEventListener('toggle', event => {
@@ -179,8 +180,8 @@
     });
     async function loadRecordings() {
       const expected=sessionVersion;
-      try {const rows=await api('recordings');if(sessionVersion===expected) $('studentRecordings').innerHTML=renderStudentRecordings(rows,safe);}
-      catch {if(sessionVersion===expected) $('studentRecordings').textContent='Не удалось загрузить записи.';}
+      try {const rows=await api('recordings');if(sessionVersion===expected)showAssetRows('studentRecordings','recordings',rows);}
+      catch {if(sessionVersion===expected){disposeAsset('studentRecordings');$('studentRecordings').textContent='Не удалось загрузить записи.';}}
     }
     async function openSharedLink() {
       const id = pendingBoardId;
@@ -211,15 +212,13 @@
         if (sessionVersion !== expected || version !== boardLoadVersion) return;
         classBoards.clear();
         for (const item of classes) classBoards.set(item.kind + '/' + item.id, item);
-        $('studentBoardList').innerHTML = classes.length ? classes.map(item =>
-          `<p><strong>${safe(item.title)}</strong> <button type="button" data-open-class-board="${safe(item.kind + '/' + item.id)}">Перейти на доску</button></p>`).join('')
-          : '<p class="muted">Доски ваших классов появятся здесь.</p>';
+        showAssetRows('studentBoardList','boards',classes);
         sharedBoards.restoreClass();
         if(interactiveLibrary.enabled){$('studentInteractives').hidden=false;interactiveLibrary.mount($('studentInteractives'));await interactiveLibrary.openLink(location.hash);}
       } catch {
         if (sessionVersion !== expected || version !== boardLoadVersion) return;
         classBoards.clear();
-        $('studentBoardList').textContent = 'Не удалось загрузить доски классов.';
+        disposeAsset('studentBoardList');$('studentBoardList').textContent = 'Не удалось загрузить доски классов.';
       }
       if (sessionVersion === expected && version === boardLoadVersion) await openSharedLink();
     }
@@ -398,7 +397,7 @@
       pendingBoardId = sharedBoards.enabled ? boardIdFromLink(location.hash) : null;
       $('boardLoginHint').hidden = !pendingBoardId;
       boardLinkMessage('');
-      disposeWorks();pending.clear();for(const key of Object.keys(studentPages))delete studentPages[key];
+      disposeWorks();for(const id of [...assetDisposers.keys()])disposeAsset(id);pending.clear();for(const key of Object.keys(studentPages))delete studentPages[key];
       for (const id of ['studentBoardList','assignments','studentFiles','studentRecordings']) $(id).replaceChildren();
       $('studentAnnouncements').open = false;
       $('studentAnnouncementRows').replaceChildren();

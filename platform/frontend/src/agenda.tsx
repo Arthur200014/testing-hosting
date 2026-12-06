@@ -71,3 +71,5 @@ export {mountClassStats,mountArchiveCards} from './class-stats';
 export {mountAccountForm,mountAccountRows} from './account';
 
 export {mountStudentWorks,mountRepresentativeLessons} from './student-cabinet';
+
+export {mountStudentAssets} from './student-assets';
