@@ -12,7 +12,7 @@
 2. Создание встречи Telemost — ручной GitHub Actions workflow, который получает OAuth-токен из Secret и создаёт встречу через REST API.
 3. `call-lab/server.js` — альтернативный экспериментальный Node.js proxy для создания встреч; README прямо говорит, что в GitHub-only варианте он не используется.
 
-В `Platform.Api` нет модуля VideoConferencing, сущностей CallSession/CallParticipant, API endpoints, provider adapters, LiveKit SDK/deployment configuration или committed provider credentials. Вызовов реального API и создания встреч при этом аудите не выполнялось.
+В `Platform.Api` нет модуля VideoConferencing, сущностей CallSession/CallParticipant, API endpoints, provider adapters или LiveKit SDK/deployment configuration. В проверенных Call Lab/Platform.Api файлах provider credentials не обнаружены; существующий Telemost workflow только ссылается на GitHub Secret `TELEMOST_TOKEN`, значение которого не читалось. Вызовов реального API и создания встреч при этом аудите не выполнялось.
 
 **Ни Telemost, ни LiveKit не утверждается как выбранный основной или резервный провайдер.** Ранее записанное в архитектуре «Telemost основной / LiveKit резервный» было предварительной гипотезой; после проверки возможностей эту иерархию нужно считать снятой до отдельного решения.
 
