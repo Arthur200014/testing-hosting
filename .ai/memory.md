@@ -4,6 +4,8 @@
 
 ## Согласованные решения
 
+- #246 exact `5c0b71533dc3802560f3fb5aa204696b9a776726`, merged `0d31fbd8943220f65240ca6c88144ab58e8dd5d6`: nine workflows SUCCESS, [CI 47629034381](https://github.com/Arthur200014/testing-hosting/actions/runs/47629034381) both jobs PASS; real class/month search/navigation/focus/mobile/correction/tenant isolation. Default-off, no live publication/activation. Remaining day/week and class detail work not yet accepted.
+
 - #245 exact `6fc78ba7654b9380c0465b40f3b24c4d67acb607`, merged `56f7f400e1510557b8363262f7af43341785a311`: all nine workflows SUCCESS, [CI 47626269015](https://github.com/Arthur200014/testing-hosting/actions/runs/47626269015) both jobs PASS, real hosted Chromium PostgreSQL paging/focus/draft/one write/reload/mobile/tenant switch. Rate limit unchanged; reuse existing two browser sessions. Active roster and read-only profile only; other tabs, groups/archive/restricted and all writes legacy. Flags default off; live activation/publication not established.
 
 - #244 exact `e618bd6aebcf18963c8958e4cb1e6f25745659d3`, merged `0019457b52d5ab55075b8bf14e6cc7717ac27591`: all ten PR workflows SUCCESS; [CI 47621274041](https://github.com/Arthur200014/testing-hosting/actions/runs/47621274041) both jobs PASS. Vite/React/strict TS, audited locked deps, agenda parity old/new, hosted Chromium/API/PostgreSQL session restore/keyboard/correction persisted after reload/mobile/logout/tenant switch. Filename conforms to unchanged hosted whitelist. Production flag off, no bundle published/activated; live publication unverified. Next pupils; keep existing writer and scoped cache until typed migration.
