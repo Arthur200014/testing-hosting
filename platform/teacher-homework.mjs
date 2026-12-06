@@ -64,9 +64,20 @@ export function newHomeworkDraft(){return {id:crypto.randomUUID(),step:'audience
 export function homeworkPrompt(draft){
  return draft.tasks.map((t,i)=>{const prompt=t.prompt.trim(),links=t.links.map(s=>s.trim()).filter(Boolean);if(links.some(s=>{try{const u=new URL(s);return u.protocol!=='https:'&&u.protocol!=='http:';}catch{return true;}}))throw Error('Укажите корректные ссылки HTTP или HTTPS.');return (draft.tasks.length>1?'Задание '+(i+1)+'\n':'')+prompt+(links.length?'\n\nСсылки:\n'+links.join('\n'):'');}).join('\n\n').trim();
 }
+export function homeworkRecipientModel(d,draft){
+ const q=draft.query.trim().toLocaleLowerCase('ru');
+ return homeworkAudienceOptions(d,draft.kind).filter(x=>x.label.toLocaleLowerCase('ru').includes(q)).map(x=>({id:x.id,label:String(x.label??''),initial:String(x.label||'?').trim().slice(0,1).toUpperCase(),disabled:Boolean(x.disabled),detail:draft.kind==='group'?x.memberIds.length+' учеников'+(x.reason?' · '+x.reason:''):null}));
+}
 export function renderHomeworkRecipients(d,draft){
- const q=draft.query.trim().toLocaleLowerCase('ru'),rows=homeworkAudienceOptions(d,draft.kind).filter(x=>x.label.toLocaleLowerCase('ru').includes(q));
- return rows.map(x=>'<button type="button" class="hw-recipient" data-hw-recipient="'+safe(x.id)+'" '+(x.disabled?'disabled':'')+'>'+avatar(x.label)+'<span>'+safe(x.label)+(draft.kind==='group'?'<small>'+x.memberIds.length+' учеников'+(x.reason?' · '+safe(x.reason):'')+'</small>':'')+'</span></button>').join('')||'<p class="hw-empty">Ничего не найдено.</p>';
+ const rows=homeworkRecipientModel(d,draft);
+ return rows.map(x=>'<button type="button" class="hw-recipient" data-hw-recipient="'+safe(x.id)+'" '+(x.disabled?'disabled':'')+'>'+avatar(x.label)+'<span>'+safe(x.label)+(x.detail!==null?'<small>'+safe(x.detail)+'</small>':'')+'</span></button>').join('')||'<p class="hw-empty">Ничего не найдено.</p>';
+}
+export function homeworkComposeModel(d,draft){
+ const recipient=homeworkAudienceOptions(d,draft.kind).find(x=>x.id===draft.recipientId);
+ const external=draft.mode==='catalog',field=external?'catalogItemId':'taskId';
+ const options=(external?(d.catalog||[]).filter(x=>x.isActive&&x.programId===recipient?.programId):(d.nativeTasks||[]).filter(x=>x.programId===recipient?.programId)).map(x=>({id:x.id,title:String(x.title||x.name||''),prompt:String(x.prompt||'')}));
+ const busy=Boolean(draft.busy||draft.gradeBusy),locked=Boolean(draft.createdTaskId||draft.retryLocked);
+ return {busy,locked,error:String(draft.error||''),mode:draft.mode,restricted:Boolean(draft.restricted),kind:draft.kind,title:String(draft.title||''),tasks:draft.tasks.map(t=>({prompt:String(t.prompt||''),links:t.links.map(x=>String(x||''))})),deadlineHours:Number(draft.deadlineHours),field,selected:String(draft[field]||''),options,recipient:recipient?{label:String(recipient.label??''),disabled:Boolean(recipient.disabled)}:null};
 }
 export function renderHomeworkDrawer(d,draft,gradeControls){
  if(!draft)return '';

@@ -41,3 +41,5 @@ Class content: material lists and class/lesson topic cards use typed views, exis
 Homework slice: current/checked queue and template cards reuse the existing status, batch, pagination and deadline projections. Dialog backgrounds, drafts, retry/grade writers and restricted mode remain legacy; one data/session owner, flag default off.
 
 Context homework follow-up: scoped class/group/lesson assignment and template lists, including native grade markup and existing delegated submit/filter handlers. Creation/assignment forms remain legacy, bounded scoped reads and permissions unchanged. Context islands require both class and homework flags.
+
+Homework drawer: typed recipient results and compose form children; cabinet draft, delegated native input/change/submit, retry IDs, busy locks, focus, scroll and grade details stay owned by the original controller. Capture drawer focus before unmount; fallback when bundle missing. No change to external HTML tasks.
