@@ -443,7 +443,7 @@
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
     import {pupilFeedbackKey, feedbackEditor, feedbackSave} from './pupil-feedback.mjs';
     import {pupilAllowedSources} from './pupil-history.mjs';
-    import {studentProfileKeys, studentProfileSnapshot, studentMemberships, studentClassRelations, studentLessonRows, studentLessonTarget, resolveStudentOrigin, beginStudentCard, studentEditAction, studentHomeworkKey, renderStudentCard} from './student-card.mjs';
+    import {studentProfileKeys, studentProfileSnapshot, studentMemberships, studentClassRelations, studentLessonRows, studentLessonTarget, resolveStudentOrigin, beginStudentCard, studentEditAction, studentHomeworkKey, renderStudentCard, studentProfileModel} from './student-card.mjs';
     import { buildTeacherReport, collectTeacherHomework } from './teacher-report.mjs';
     import { renderTeacherHome, homeAgendaModel } from './teacher-home.mjs';
     import { renderRoster, rosterRows } from './teacher-students.mjs';
@@ -471,7 +471,19 @@
       installTasSelects();
       // Default-off; only a disposable CI checkout enables this pilot.
       const SA06_AGENDA_ENABLED = false;
-      const sa06Agenda = SA06_AGENDA_ENABLED ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
+      const SA06_STUDENTS_ENABLED = false;
+      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
+      const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
+      const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
+      let sa06StudentDispose=null;
+      function disposeSa06Students(){
+        const dispose=sa06StudentDispose;sa06StudentDispose=null;if(dispose)dispose();
+      }
+      function mountSa06Student(root,mount,model){
+        const legacy=root.cloneNode(true);
+        try {sa06StudentDispose=mount(root,model);}
+        catch {root.replaceWith(legacy);}
+      }
       let sa06Dispose = null;
       function disposeSa06Agenda() {
         const dispose = sa06Dispose;
@@ -548,7 +560,7 @@
         else if(changed) uiMotion.feedback(element);
       }
       function logout(message = '') {
-        disposeSa06Agenda();
+        disposeSa06Agenda();disposeSa06Students();
         cabinetPositionKey = "";
         state.restrictedPilot = false; state.financeRead = false; state.financeWrite = false;
         syncRestrictedFinanceNavigation();
@@ -1785,8 +1797,13 @@
       }
       function studentRows(query=state.studentSearch||'') {
         if(!$('studentRows')) return;
+        disposeSa06Students();
         const rows=rosterRows(state.data,query,state.rosterArchived,collectionPages);
         $('studentRows').innerHTML=rows.students;
+        if(sa06Students&&state.token&&!state.rosterArchived&&!state.restrictedPilot){
+          const {page,pages,start,size,total}=rows.studentPage;
+          mountSa06Student($('studentRows'),sa06Students.mountRoster,{cards:rows.studentCards,page:{page,pages,start,size,total}});
+        }
         $('rosterGroupRows').innerHTML=rows.groups;
         $('rosterStudentCount').textContent=rows.studentCount;
         $('rosterGroupCount').textContent=rows.groupCount;
@@ -2517,7 +2534,9 @@
       function render() {
         const agendaFocus=sa06Dispose&&document.activeElement?.closest('[data-sa06-agenda] [data-home-action]');
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
-        disposeSa06Agenda();
+        const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
+        const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
+        disposeSa06Agenda();disposeSa06Students();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
         if (cabinetPositionKey && !restoringCabinet) {
           const {view, calendarMode, calendarDate, classTab, selectedClass, selectedLesson, classDetailTab} = state;
@@ -2616,7 +2635,17 @@
         if(homeworkOpen){const node=$('hwDrawer');if(node){node.dataset.step=state.hwDraft.step;for(const form of node.querySelectorAll('[data-native-grade]')){const values=state.hwDraft.grades?.[form.dataset.nativeGrade];if(values)for(const [k,v] of Object.entries(values))if(form.elements[k])form.elements[k].value=v;}const same=hwStep===state.hwDraft.step;node.querySelector('.hw-drawer-scroll').scrollTop=same?hwScroll:0;const controls=dialogFields(node);const preferred=(same&&hwFocus>=0?controls[hwFocus]:null)||node.querySelector('#hwRecipientSearch,[data-hw-field="title"], [data-hw-close]:not(:disabled)')||controls[0];preferred?.focus({preventScroll:true});if(!oldHw)uiMotion.enter(node,'drawer');}}
         if(financeDateFocus&&!financeOpen&&state.view==='report')$('financeHistoryForm')?.elements[financeDateFocus]?.focus({preventScroll:true});
         if(financeOpen){const node=$('financeDialog');if(node){const controls=dialogFields(node);(controls[financeFocus]||controls[0])?.focus({preventScroll:true});if(!oldFinance)uiMotion.enter(node,'drawer');}}
-        if (state.view === 'students') studentRows();
+        if (state.view === 'students') {
+          studentRows();
+          if(sa06Students&&state.token&&state.studentCard&&!state.restrictedPilot){
+            const root=document.querySelector('[data-sa06-profile-root]');
+            const member=(state.data.students||[]).find(s=>s.membershipId===state.studentCard.membershipId);
+            if(root&&member)mountSa06Student(root,sa06Students.mountProfile,studentProfileModel(member));
+          }
+          if(rosterFocusKey?.length){
+            [...document.querySelectorAll('#studentRows button:not(:disabled)')].find(el=>rosterFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+          }
+        }
         if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
         if (choosing) document.querySelector('#content > .classes-layout')?.setAttribute('inert', '');
         const dialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');

@@ -18,14 +18,17 @@ export function rosterRows(data,query='',archived=false,pages={}){
  const invoiceBalance=id=>(data.invoices||[]).filter(i=>i.membershipId===id&&!i.cancelledAt).reduce((sum,i)=>sum+Math.max(0,Math.round(Number(i.amount)*100)-Math.round(Number(i.paid)*100)),0)/100;
  const subMap=new Map((data.subscriptions||[]).map(s=>[s.membershipId,s]));
  const studentPage=collectionPage(archived?archivedClasses:students,pages,'students',6),groupPage=collectionPage(groups,pages,'groups',6);
- const cards=archived?[]:studentPage.items.map(s=>{
-  const id=safe(s.membershipId),name=safe(s.studentName),sub=subMap.get(s.membershipId),individual=(data.classes||[]).find(c=>c.studentMembershipId===s.membershipId&&!c.isArchived);
-  const invite=individual&&individual.invitationStatus!=='accepted';
+ const studentCards=archived?[]:studentPage.items.map(s=>{
+  const sub=subMap.get(s.membershipId),individual=(data.classes||[]).find(c=>c.studentMembershipId===s.membershipId&&!c.isArchived);
+  return {id:s.membershipId,name:s.studentName,initial:String(s.studentName||'?').trim().split(/\s+/).slice(0,1).map(w=>w[0]).join('').toUpperCase(),program:s.programName||'Карточка ученика',inviteClassId:individual&&individual.invitationStatus!=='accepted'?individual.id:null,balance:money(invoiceBalance(s.membershipId)),subscription:sub?String(sub.packageSize)+' занятий':'Абонемента нет'};
+ });
+ const cards=studentCards.map(s=>{
+  const id=safe(s.id),name=safe(s.name);
   return `<article class="roster-student item" data-roster-student="${id}">
-   <div class="roster-person"><span class="roster-avatar">${initials(s.studentName)}</span><div><button class="roster-name" type="button" data-open-student="${id}">${name}</button>
-   ${invite?button('Пригласить в TAS','data-roster-class="'+safe(individual.id)+'" data-roster-tab="information"','link'):button(safe(s.programName||'Карточка ученика'),'data-roster-open="'+id+'"','link')}</div></div>
-   <div class="roster-meters"><button type="button" class="roster-meter" data-roster-invoice="${id}" aria-label="Счета: ${name}"><strong>${money(invoiceBalance(s.membershipId))}</strong>${homeIcon('plus')}</button>
-    <button type="button" class="roster-meter" data-roster-sub="${id}" aria-label="Абонемент: ${name}"><span>${sub?safe(sub.packageSize)+' занятий':'Абонемента нет'}</span>${homeIcon('plus')}</button></div>
+   <div class="roster-person"><span class="roster-avatar">${safe(s.initial)}</span><div><button class="roster-name" type="button" data-open-student="${id}">${name}</button>
+   ${s.inviteClassId?button('Пригласить в TAS','data-roster-class="'+safe(s.inviteClassId)+'" data-roster-tab="information"','link'):button(safe(s.program),'data-roster-open="'+id+'"','link')}</div></div>
+   <div class="roster-meters"><button type="button" class="roster-meter" data-roster-invoice="${id}" aria-label="Счета: ${name}"><strong>${safe(s.balance)}</strong>${homeIcon('plus')}</button>
+    <button type="button" class="roster-meter" data-roster-sub="${id}" aria-label="Абонемент: ${name}"><span>${safe(s.subscription)}</span>${homeIcon('plus')}</button></div>
    <div class="roster-card-actions">${round(icons.bell,'disabled aria-label="Напоминания пока недоступны" title="Напоминания пока недоступны"')}${button('ДЗ','data-roster-homework="'+id+'" aria-label="Домашние задания: '+name+'"')}${round(homeIcon('arrow'),'data-roster-open="'+id+'" aria-label="Открыть карточку: '+name+'"')}</div>
    <div class="roster-extra"><button type="button" data-edit-student="${id}">Изменить</button><button type="button" data-report="${id}">Отчёт</button></div>
   </article>`;
@@ -36,7 +39,7 @@ export function rosterRows(data,query='',archived=false,pages={}){
    const debt=members.some(m=>invoiceBalance(m.membershipId)>0);
    return `<article class="roster-group"><div class="roster-group-person"><span class="roster-group-avatars">${members.slice(0,2).map(m=>'<span class="roster-avatar">'+initials(m.studentName)+'</span>').join('')||'<span class="roster-avatar">Г</span>'}</span><div><button class="roster-name" type="button" data-roster-class="${id}">${name}</button><small>${members.length} участников</small></div></div><div class="roster-group-meta"><span>Ближайшее занятие: ${upcoming?safe(calendarDay(upcoming.lessonAt).split('-').reverse().join('.')+' '+calendarTime(upcoming.lessonAt)):'—'}</span>${debt?'<strong>Есть неоплаченные счета</strong>':''}</div><div class="roster-group-actions">${button('ДЗ','data-roster-class="'+id+'" data-roster-tab="homework"')}${round(icons.edit,'data-roster-class="'+id+'" data-roster-edit aria-label="Изменить группу: '+name+'"')}${round(icons.file,'data-roster-class="'+id+'" data-roster-tab="information" aria-label="Информация о группе: '+name+'"')}${round(icons.chevron,'data-roster-class="'+id+'" aria-label="Открыть группу: '+name+'"')}</div></article>`;
  });
- return {studentCount:archived?archivedClasses.length:students.length,groupCount:groups.length,students:(archived?'<p class="roster-archive-note">Архив учеников пока не доступен через API. Ниже архивные индивидуальные обучения.</p>'+studentPage.items.map(c=>`<article class="roster-group"><button class="roster-name" type="button" data-roster-class="${safe(c.id)}">${safe(c.title||c.studentName)}</button></article>`).join(''):cards.join('')||'<p class="roster-empty">Ученики не найдены.</p>')+collectionPager(studentPage),groups:(groupRows.join('')||'<p class="roster-empty">Групп нет.</p>')+collectionPager(groupPage)};
+ return {studentCards,studentPage,studentCount:archived?archivedClasses.length:students.length,groupCount:groups.length,students:(archived?'<p class="roster-archive-note">Архив учеников пока не доступен через API. Ниже архивные индивидуальные обучения.</p>'+studentPage.items.map(c=>`<article class="roster-group"><button class="roster-name" type="button" data-roster-class="${safe(c.id)}">${safe(c.title||c.studentName)}</button></article>`).join(''):cards.join('')||'<p class="roster-empty">Ученики не найдены.</p>')+collectionPager(studentPage),groups:(groupRows.join('')||'<p class="roster-empty">Групп нет.</p>')+collectionPager(groupPage)};
 }
 export function renderRoster(state,programOptions,editForm){
  const archive=Boolean(state.rosterArchived),open=Boolean(state.newStudentOpen||state.inviteCode);

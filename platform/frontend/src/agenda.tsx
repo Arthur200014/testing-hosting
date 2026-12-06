@@ -34,3 +34,5 @@ export function mountAgenda(column: HTMLElement, model: AgendaModel): () => void
   }
   return () => { root.unmount(); delete column.dataset.sa06Agenda; };
 }
+
+export {mountRoster,mountProfile} from './students';
