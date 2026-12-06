@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -140,6 +141,35 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(secondSlot,(await Join(fresh,b,shared)).GetProperty("participantSlot").GetInt32());
         var replay=(await RtCall(fresh,"Replay","shared",0)).GetProperty("result");
         Assert.Equal(2,replay.GetProperty("head").GetInt32());Assert.Equal(2,replay.GetProperty("events").GetArrayLength());
+        // Synthetic idle-poll profile: one and three authorized streams at the
+        // SDK's default 300 ms cadence. Measure real PostgreSQL-backed Replay
+        // round trips; do not assert machine-specific latency thresholds.
+        async Task<(int Count,double P50Ms,double P95Ms,double CallsPerSecond)> Profile(string[] streams)
+        {
+            const int cycles=8;
+            var samples=new List<double>();
+            var elapsed=Stopwatch.StartNew();
+            for(var cycle=0;cycle<cycles;cycle++)
+            {
+                foreach(var stream in streams)
+                {
+                    var call=Stopwatch.StartNew();
+                    var page=await RtCall(t,"Replay",stream,0);
+                    call.Stop();
+                    Assert.True(page.GetProperty("result").GetProperty("head").GetInt32()>=0);
+                    samples.Add(call.Elapsed.TotalMilliseconds);
+                }
+                if(cycle+1<cycles)await Task.Delay(300);
+            }
+            elapsed.Stop();
+            var ordered=samples.Order().ToArray();
+            double Percentile(double p)=>ordered[Math.Clamp((int)Math.Ceiling(p*ordered.Length)-1,0,ordered.Length-1)];
+            return(samples.Count,Percentile(.50),Percentile(.95),streams.Length*(cycles-1)/elapsed.Elapsed.TotalSeconds);
+        }
+        var oneStreamProfile=await Profile(new[]{"shared"});
+        var threeStreamProfile=await Profile(new[]{"shared","student/"+first.ToString("N"),"student/"+second.ToString("N")});
+        Assert.Equal(8,oneStreamProfile.Count);Assert.Equal(24,threeStreamProfile.Count);
+        Console.WriteLine($"INTERACTIVE_IDLE_POLL_PROFILE intervalMs=300 oneStream calls={oneStreamProfile.Count} callsPerSecond={oneStreamProfile.CallsPerSecond:F2} p50Ms={oneStreamProfile.P50Ms:F2} p95Ms={oneStreamProfile.P95Ms:F2}; threeStreams calls={threeStreamProfile.Count} callsPerSecond={threeStreamProfile.CallsPerSecond:F2} p50Ms={threeStreamProfile.P50Ms:F2} p95Ms={threeStreamProfile.P95Ms:F2}");
         var kitchenRound=Guid.NewGuid();
         var presentation=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",
             target="planimetry:game-public",value=new{roundId=kitchenRound,nonce=1,cardId=0,turn=firstSlot,open=true,
