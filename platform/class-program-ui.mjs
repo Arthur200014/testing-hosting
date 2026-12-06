@@ -1,4 +1,4 @@
-import { materialAction } from './material-file.mjs';
+import { materialAction, materialRowModel } from './material-file.mjs';
 import { lessonBelongsToClass, lessonCaption } from './lesson-topics-ui.mjs';
 export function topicsForClass(item, data) {
   return (data.classTopics || []).filter(x => item.kind === 'group'
@@ -6,7 +6,7 @@ export function topicsForClass(item, data) {
     .sort((a,b) => a.sortOrder - b.sortOrder ||
       String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
 }
-export function renderClassProgram(item, data, safe, list, filter = 'all') {
+export function renderClassProgram(item, data, safe, list, filter = 'all', capture = null) {
   if (item.persistent === false)
     return '<section class="class-subsection"><h3>Программа</h3><p class="muted">Программа для этого обучения пока недоступна.</p></section>';
   if (!Array.isArray(data.classTopics) || !Array.isArray(data.topicMaterialLinks) ||
@@ -18,11 +18,13 @@ export function renderClassProgram(item, data, safe, list, filter = 'all') {
   const completed=topics.filter(x=>x.completedAt).length;
   const visible=filter==='completed' ? topics.filter(x=>x.completedAt) :
     filter==='without-task' ? topics.filter(x=>!data.topicTaskLinks.some(l=>l.topicId===x.id)) : topics;
+  const models=[];
   const cards=visible.map(x=>{
     const i=topics.findIndex(t=>t.id===x.id);
     const links=data.topicMaterialLinks.filter(l=>l.topicId===x.id);
     const tasks=data.topicTaskLinks.filter(l=>l.topicId===x.id);
     const linkedLessons=lessons.filter(l=>data.lessonTopicSets.some(set=>set.lessonId===l.id && set.topicIds.includes(x.id)));
+    models.push({id:x.id,index:i+1,title:String(x.title??''),plan:String(x.plan??''),completed:Boolean(x.completedAt),revision:Number(x.completionRevision||0),first:i===0,last:i===topics.length-1,writable,lessons:linkedLessons.map(l=>({id:l.id,title:lessonCaption(l)})),tasks:tasks.map(t=>({title:String(t.title??''),prompt:String(t.prompt??'')})),materials:links.map(materialRowModel)});
     return `<article class="card stack" data-class-topic="${safe(x.id)}">
       <div class="section-head"><div><small class="muted">Тема ${i+1}</small><h3>${safe(x.title)}</h3><span class="pill">${x.completedAt?'Пройдена':'В работе'}</span></div>
         ${writable?`<div class="row">
@@ -39,6 +41,8 @@ export function renderClassProgram(item, data, safe, list, filter = 'all') {
         `<div class="item"><strong>${safe(l.title)}</strong>${materialAction(l,safe)}</div>`)}
     </article>`;
   });
+  const empty=filter==='completed'?'Пройденных тем пока нет.':filter==='without-task'?'Все темы содержат задания.':'Темы ещё не добавлены.';
+  if(capture)capture({rows:models,empty});
   return `<section class="class-subsection stack" data-class-program="${safe(item.id)}">
     <div class="section-head"><h3>Программа класса</h3><span class="pill">Пройдено ${completed} из ${topics.length}</span></div>
     <button type="button" class="secondary" data-class-detail-tab="homework">Шаблоны и назначения ДЗ</button>
@@ -55,7 +59,7 @@ export function renderClassProgram(item, data, safe, list, filter = 'all') {
         <div class="row"><button type="submit" class="primary">Добавить тему</button>
           <button type="button" class="secondary" data-topic-form-cancel>Отмена</button></div>
       </form></div>`:'<p class="muted small">Архивный класс: программа доступна только для чтения.</p>'}
-    ${cards.length?cards.join(''):`<p class="muted">${filter==='completed'?'Пройденных тем пока нет.':filter==='without-task'?'Все темы содержат задания.':'Темы ещё не добавлены.'}</p>`}
+    <div class="stack" data-sa06-program-rows>${cards.length?cards.join(''):`<p class="muted">${empty}</p>`}</div>
     ${writable && topics.length?`<div class="card stack"><form id="topicLessonAttachForm" class="stack" data-class-id="${safe(item.id)}">
       <h3>Добавить тему к занятию</h3>
       <label><span>Тема</span><select name="topicId" required><option value="">Выберите тему</option>${topics.map(t=>`<option value="${safe(t.id)}">${safe(t.title)}</option>`).join('')}</select></label>

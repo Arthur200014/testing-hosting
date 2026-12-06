@@ -1,12 +1,17 @@
 export const MAX_FILE_BYTES=5*1024*1024;
 export const newFileUploadState=()=>({file:null,title:'',requestId:null,busy:false,error:''});
 export const fileSize=bytes=>bytes>=1024*1024?(bytes/1024/1024).toFixed(1)+' МБ':Math.ceil(bytes/1024)+' КБ';
-export function materialAction(item,safe) {
-  if(item.fileId) return `<button type="button" class="secondary small-button" data-file-download="${safe(item.fileId)}" data-file-name="${safe(item.fileName || 'файл')}">Скачать файл</button>`;
-  try { const u=new URL(item.url);if(!['http:','https:'].includes(u.protocol)) return ''; }
-  catch { return ''; }
-  return `<a class="link" href="${safe(item.url)}" target="_blank" rel="noopener noreferrer">Открыть</a>`;
+export function materialActionModel(item) {
+  if(item.fileId)return {kind:'file',id:String(item.fileId),name:String(item.fileName||'файл')};
+  try {const u=new URL(item.url);if(['http:','https:'].includes(u.protocol))return {kind:'link',url:String(item.url)};}catch{}
+  return null;
 }
+export function materialAction(item,safe) {
+  const action=materialActionModel(item);
+  if(!action)return '';
+  return action.kind==='file'?`<button type="button" class="secondary small-button" data-file-download="${safe(action.id)}" data-file-name="${safe(action.name)}">Скачать файл</button>`:`<a class="link" href="${safe(action.url)}" target="_blank" rel="noopener noreferrer">Открыть</a>`;
+}
+export function materialRowModel(item){return {title:String(item.title??''),url:String(item.url??''),action:materialActionModel(item)};}
 export function renderFileUpload(state,safe) {
   return `<details class="card stack" data-file-upload-panel ${state.file || state.error || state.busy?'open':''}><summary>Загрузить файл</summary><form id="fileUploadForm" class="stack" style="margin-top:16px">
     <p class="muted small">PDF, PNG, JPEG или TXT (UTF-8). До 5 МБ на файл, до 100 МБ файлов в пространстве.</p>

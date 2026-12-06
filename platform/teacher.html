@@ -483,6 +483,9 @@
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
         sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;sa06DetailModel=null;
       }
+      function captureSa06Detail(key){
+        return sa06DetailModel?model=>{sa06DetailModel[key]=model;}:null;
+      }
       function mountSa06Detail(root,mount,model){
         if(!root||!mount||!model)return;
         const legacy=root.cloneNode(true);
@@ -1033,9 +1036,9 @@
           : tab === 'information'
             ? `<section class="class-subsection">${metadata}${roster}${groupInvitePanel(item)}${representativesShortcut(item)}</section>`
           : tab === 'materials'
-            ? renderClassMaterials(item, state.data, safe, list)
+            ? renderClassMaterials(item, state.data, safe, list, captureSa06Detail('materials'))
           : tab === 'program'
-            ? renderClassProgram(item, state.data, safe, list, state.topicFilter)
+            ? renderClassProgram(item, state.data, safe, list, state.topicFilter, captureSa06Detail('program'))
           : tab === 'homework' ? renderGroupHomework(item,state.data,safe,date,list,nativeGradeControls)
           : tab === 'schedule'
             ? `<section class="class-subsection">${classScheduleRules(item)}<h3>Занятия группы</h3>
@@ -1334,8 +1337,8 @@
             ${kitchen?'<section class="card stack" id="lessonInteractiveSection" data-lesson-interactive></section>':''}
             ${renderLessonRecordings(lesson,item,state.data,safe)}
             <section class="card stack"><h2>Темы и комментарии</h2>${list(participants.filter(p=>p.topicComment),'Темы пока не указаны.',p=>`<div><strong>${safe(studentName(p.membershipId))}</strong><p>${safe(p.topicComment)}</p></div>`)}</section>
-            ${renderLessonTopics(lesson, item, state.data, safe, list)}
-            <div id="lessonMaterialSection">${renderLessonMaterials(lesson, state.data, item.isArchived, safe, list)}</div>
+            ${renderLessonTopics(lesson, item, state.data, safe, list, captureSa06Detail('lessonTopics'))}
+            <div id="lessonMaterialSection">${renderLessonMaterials(lesson, state.data, item.isArchived, safe, list, captureSa06Detail('materials'))}</div>
             <div id="lessonHomeworkSection">${renderContextHomework(item,state.data,safe,date,list,nativeGradeControls,lesson)}</div>
           </div><aside class="lesson-detail-side">
             <section class="card stack" data-sa06-lesson-participants-root><div class="section-head"><h2>Участники</h2></div>
@@ -1410,8 +1413,8 @@
             <div class="class-tabs"><button type="button" data-class-lessons-filter="all">Все занятия</button><button type="button" data-class-lessons-filter="completed">Завершённые</button></div>
             ${classLessonList(item,lessons)}
             <button class="primary" type="button" data-schedule-class="${safe(item.id)}">＋ Добавить занятие</button></section>`,
-          materials: renderClassMaterials(item, state.data, safe, list),
-          program: renderClassProgram(item, state.data, safe, list, state.topicFilter),
+          materials: renderClassMaterials(item, state.data, safe, list, captureSa06Detail('materials')),
+          program: renderClassProgram(item, state.data, safe, list, state.topicFilter, captureSa06Detail('program')),
           homework: classNativeTasksTab(item),
           payment: `<section class="class-subsection class-feature-note"><h3>Оплата</h3>
             <p>${item.priceAmount == null ? 'Стоимость не задана.' : 'Условие: ' + safe(item.priceAmount) + ' ' + safe(item.priceCurrency) + (item.priceBasis === 'month' ? ' в месяц' : ' за занятие')}</p>
@@ -2563,7 +2566,7 @@
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button');
+        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button');
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
@@ -2632,6 +2635,9 @@
               mountSa06Detail(document.querySelector('[data-sa06-class-lessons-root]'),sa06Bundle.mountClassLessons,sa06DetailModel.lessons);
               mountSa06Detail(document.querySelector('.lesson-detail-hero'),sa06Bundle.mountLessonHero,sa06DetailModel.hero);
               mountSa06Detail(document.querySelector('[data-sa06-lesson-participants-root]'),sa06Bundle.mountLessonParticipants,sa06DetailModel.participants);
+              mountSa06Detail(document.querySelector('[data-sa06-material-rows]'),sa06Bundle.mountMaterialRows,sa06DetailModel.materials);
+              mountSa06Detail(document.querySelector('[data-sa06-program-rows]'),sa06Bundle.mountProgramRows,sa06DetailModel.program);
+              mountSa06Detail(document.querySelector('[data-sa06-lesson-topic-rows]'),sa06Bundle.mountLessonTopics,sa06DetailModel.lessonTopics);
             }
           }
           if(SA06_CALENDAR_ENABLED&&state.view==='lessons'&&!state.lessonPlan){
@@ -2640,7 +2646,7 @@
             else if(sa06DayModel)mountSa06Section(document.querySelector('.calendar-hours'),sa06Bundle.mountDay,sa06DayModel);
           }
           if(sectionFocusKey?.length){
-            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
         if(sa06Agenda&&state.token&&state.view==='home'){
