@@ -29,15 +29,28 @@ export function homeworkCards(d,now=Date.now()){
   return {...card,status,submitted,label:rows.length>1&&group?group.title:name(d,card.membershipId)};
  });
 }
-function cardMarkup(card,d){
- const id=safe(card.key),first=card.rows[0],late=nativeHomeworkDeadlineStatus(first).label;
- return '<article class="hw-card item" data-hw-card="'+id+'"><header><div class="hw-identity">'+(card.rows.length>1?'<span class="hw-avatar-stack">'+card.rows.slice(0,2).map(x=>avatar(name(d,x.membershipId))).join('')+'</span>':avatar(card.label))+'<div><strong title="'+safe(card.label)+'">'+safe(card.label)+'</strong>'+(card.rows.length>1?'<small>Сдано '+card.submitted+' / '+card.rows.length+'</small>':'')+'</div></div><button class="hw-icon hw-card-menu" type="button" data-hw-open="'+id+'" aria-label="Подробнее о задании">'+icons.dots+'</button></header><p class="hw-card-title">'+safe(card.title)+'</p><footer><div><strong>'+(card.status==='graded'?'Результат':'Дедлайн')+'</strong><small>'+(card.status==='graded'&&first.scorePercent!=null?safe(first.scorePercent)+'%':safe(fmt(first.deadlineAt)))+'</small><small class="hw-status">'+safe(late)+'</small></div><button class="hw-icon" type="button" data-hw-open="'+id+'" aria-label="Открыть '+safe(card.title)+'">'+icons.arrow+'</button></footer></article>';
+function homeworkCardModel(card,d,now){
+ const first=card.rows[0],group=card.rows.length>1;
+ return {key:card.key,label:String(card.label??''),title:String(card.title??''),avatars:(group?card.rows.slice(0,2).map(x=>name(d,x.membershipId)):[card.label]).map(s=>String(s||'?').trim().slice(0,1).toUpperCase()),group,submitted:card.submitted,total:card.rows.length,caption:card.status==='graded'?'Результат':'Дедлайн',value:card.status==='graded'&&first.scorePercent!=null?String(first.scorePercent)+'%':fmt(first.deadlineAt),late:nativeHomeworkDeadlineStatus(first,now).label};
 }
-export function renderHomeworkQueue(d,panel='queue',pages={}){
- const cards=homeworkCards(d),checked=cards.filter(x=>x.status==='graded'),current=cards.filter(x=>x.status!=='graded');
- const groups=panel==='checked'?[['graded','Проверенные']]:statuses,active=panel==='checked'?checked:current;
- const summary=groups.map(([id,label])=>'<span data-status="'+id+'">'+label+' <strong>'+active.filter(c=>c.status===id).length+'</strong></span>').join('');
- return '<section class="hw-queue" data-homework-queue aria-label="Домашние задания"><div class="hw-status-summary" aria-label="Сводка статусов">'+summary+'</div>'+(!active.length?'<div class="hw-queue-empty"><span class="hw-empty-icon" aria-hidden="true">✓</span><h2>'+(panel==='checked'?'Пока нет проверенных работ':'Все задания на виду')+'</h2><p>'+(panel==='checked'?'Проверенные ответы появятся здесь после оценки.':'Нет текущих заданий. Нажмите «Добавить ДЗ», чтобы назначить первое.')+'</p></div>':'')+groups.map(([id,label])=>{const rows=active.filter(c=>c.status===id),page=collectionPage(rows,pages,'hw-'+id,6);return '<section class="hw-status-section" data-hw-status="'+id+'" '+(!rows.length?'hidden':'')+'><h2>'+label+' '+count(rows.length)+'</h2>'+(rows.length?'<div class="hw-grid">'+page.items.map(c=>cardMarkup(c,d)).join('')+'</div>'+collectionPager(page):'')+'</section>';}).join('')+'</section>';
+function cardMarkup(c){
+ const id=safe(c.key),initials=c.avatars.map(a=>'<span class="hw-avatar" aria-hidden="true">'+safe(a)+'</span>').join('');
+ return '<article class="hw-card item" data-hw-card="'+id+'"><header><div class="hw-identity">'+(c.group?'<span class="hw-avatar-stack">'+initials+'</span>':initials)+'<div><strong title="'+safe(c.label)+'">'+safe(c.label)+'</strong>'+(c.group?'<small>Сдано '+c.submitted+' / '+c.total+'</small>':'')+'</div></div><button class="hw-icon hw-card-menu" type="button" data-hw-open="'+id+'" aria-label="Подробнее о задании">'+icons.dots+'</button></header><p class="hw-card-title">'+safe(c.title)+'</p><footer><div><strong>'+c.caption+'</strong><small>'+safe(c.value)+'</small><small class="hw-status">'+safe(c.late)+'</small></div><button class="hw-icon" type="button" data-hw-open="'+id+'" aria-label="Открыть '+safe(c.title)+'">'+icons.arrow+'</button></footer></article>';
+}
+export function homeworkQueueModel(d,panel='queue',pages={},now=Date.now()){
+ const cards=homeworkCards(d,now),active=cards.filter(x=>panel==='checked'?x.status==='graded':x.status!=='graded');
+ const groups=(panel==='checked'?[['graded','Проверенные']]:statuses).map(([id,label])=>{
+  const rows=active.filter(c=>c.status===id),page=collectionPage(rows,pages,'hw-'+id,6);
+  const {key,total,pages:pageCount,page:pageNumber,start,size}=page;
+  return {id,label,total:rows.length,cards:page.items.map(c=>homeworkCardModel(c,d,now)),page:{key,total,pages:pageCount,page:pageNumber,start,size}};
+ });
+ return {groups,empty:!active.length,emptyTitle:panel==='checked'?'Пока нет проверенных работ':'Все задания на виду',emptyDetail:panel==='checked'?'Проверенные ответы появятся здесь после оценки.':'Нет текущих заданий. Нажмите «Добавить ДЗ», чтобы назначить первое.'};
+}
+export function renderHomeworkQueue(d,panel='queue',pages={},capture=null){
+ const model=homeworkQueueModel(d,panel,pages);
+ if(capture)capture(model);
+ const summary=model.groups.map(g=>'<span data-status="'+g.id+'">'+g.label+' <strong>'+g.total+'</strong></span>').join('');
+ return '<section class="hw-queue" data-homework-queue aria-label="Домашние задания"><div class="hw-status-summary" aria-label="Сводка статусов">'+summary+'</div>'+(model.empty?'<div class="hw-queue-empty"><span class="hw-empty-icon" aria-hidden="true">✓</span><h2>'+model.emptyTitle+'</h2><p>'+model.emptyDetail+'</p></div>':'')+model.groups.map(g=>'<section class="hw-status-section" data-hw-status="'+g.id+'" '+(!g.total?'hidden':'')+'><h2>'+g.label+' '+count(g.total)+'</h2>'+(g.total?'<div class="hw-grid">'+g.cards.map(cardMarkup).join('')+'</div>'+collectionPager(g.page):'')+'</section>').join('')+'</section>';
 }
 export function homeworkAudienceOptions(d,kind){
  if(kind==='individual')return (d.classes||[]).filter(c=>!c.isArchived).map(c=>{

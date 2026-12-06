@@ -11,9 +11,12 @@ export async function verifyHomeworkReference({teacher,student,base,memberId,ros
  await teacher.locator('#teacherNav [data-view="homework"]').click();
  await teacher.locator('[data-retry-section]').waitFor();await teacher.locator('[data-retry-section]').click();
  await teacher.locator('[data-homework-queue]').waitFor();
+ const expected=process.env.TAS_SA06_HOMEWORK;
+ const marker=async(name)=>{if(expected)assert.equal(await teacher.locator('[data-sa06-homework-'+name+'="1"]').count(),expected==='enabled'?1:0);};
+ await marker('queue');
  assert.equal(await teacher.locator('[data-hw-status]').count(),4);
  await shot('homework-reference-empty');
- await open.click();await dialog.waitFor();await teacher.locator('#hwRecipientSearch').fill('нет совпадений');await teacher.getByText('Ничего не найдено.').waitFor();
+ await open.click();await dialog.waitFor();assert.equal(await teacher.locator('[data-sa06-homework-queue]').count(),0);await teacher.locator('#hwRecipientSearch').fill('нет совпадений');await teacher.getByText('Ничего не найдено.').waitFor();
  await teacher.locator('#hwRecipientSearch').fill('Борис');assert.equal(await teacher.locator('[data-hw-recipient]').count(),1);
  await shot('homework-reference-audience');
  await teacher.locator('[data-hw-recipient="'+memberId+'"]').click();
@@ -32,10 +35,10 @@ export async function verifyHomeworkReference({teacher,student,base,memberId,ros
  assert.equal(await teacher.locator('[data-hw-field="title"]').isDisabled(),true);
  await shot('homework-reference-retry');
  await teacher.locator('#hwComposeForm button[type=submit]').click();await dialog.waitFor({state:'detached'});
- await teacher.locator('[data-hw-status="sent"] [data-hw-card]').waitFor();
+ await teacher.locator('[data-hw-status="sent"] [data-hw-card]').waitFor();await marker('queue');
  assert.deepEqual(counts(),{hwTaskWrites:1,hwAssignAttempts:2,hwAssignWrites:1,hwGradeWrites:0});
  assert.equal(await teacher.locator('[data-hw-status="sent"] [data-hw-card]').count(),1);
- await teacher.locator('.homework-tabs [data-homework-panel="catalog"]').click();await teacher.locator('[data-hw-use-template="'+tasks[0].id+'"]').click();await teacher.locator('[data-hw-kind="group"]').click();await teacher.locator('[data-hw-recipient="'+rosterGroups[0].id+'"]').click();
+ await teacher.locator('.homework-tabs [data-homework-panel="catalog"]').click();await marker('templates');await teacher.locator('[data-hw-use-template="'+tasks[0].id+'"]').click();await teacher.locator('[data-hw-kind="group"]').click();await teacher.locator('[data-hw-recipient="'+rosterGroups[0].id+'"]').click();
  assert.equal(await teacher.locator('[data-hw-field="taskId"]').inputValue(),tasks[0].id);
  await teacher.locator('#hwComposeForm button[type=submit]').click();await dialog.waitFor({state:'detached'});
  await teacher.locator('[data-hw-status="sent"] [data-hw-card]').nth(1).waitFor();
@@ -49,7 +52,7 @@ export async function verifyHomeworkReference({teacher,student,base,memberId,ros
  await teacher.locator('#hwDrawer').getByText('Решение ученика').waitFor();
  await teacher.locator('#hwDrawer [name=scorePercent]').fill('85');await teacher.locator('#hwDrawer [name=feedback]').fill('Хорошо');
  await teacher.locator('#hwDrawer [data-native-grade] button[type=submit]').click();await teacher.locator('#hwDrawer').getByText('85%',{exact:true}).waitFor();
- await close();await teacher.locator('.homework-tabs [data-homework-panel="checked"]').click();await teacher.locator('[data-hw-status="graded"] [data-hw-card]').waitFor();assert.equal(counts().hwGradeWrites,1);
+ await close();await teacher.locator('.homework-tabs [data-homework-panel="checked"]').click();await teacher.locator('[data-hw-status="graded"] [data-hw-card]').waitFor();await marker('queue');assert.equal(counts().hwGradeWrites,1);
  await teacher.locator('.homework-tabs [data-homework-panel="queue"]').click();
  // Focus, interruptibility, contrast and layout.
  await auditRendered(teacher,'homework-current-1714','teacher.html');

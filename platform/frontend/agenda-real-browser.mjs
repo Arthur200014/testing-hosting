@@ -55,6 +55,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
       assert.equal(await agenda.getByRole('button',{name:'Открыть занятие: '+title[side==='north'?'south':'north']}).count(),0);
       assert.match(await agenda.innerText(),new RegExp('12:00–'+duration));
     }
+    const homework=process.env.TAS_SA06_HOMEWORK==='1'?(await import('./homework-real-browser.mjs')).homeworkChecks({page,accounts,call,output}):null;
     await login('north');
     try { await check('north'); } catch(error) {
       console.log('SA06 initial state',JSON.stringify({agendaCount:await agenda.count(),legacyCount:await page.locator('.home-agenda-column').count(),errors}));
@@ -89,15 +90,18 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     await page.setViewportSize({width:1348,height:926});
     if(pupils)await pupils.verifyNorth();
     if(sections)await sections.verifyNorth();
+    if(homework)await homework.verifyNorth();
     await page.locator('#logout').click();
     await page.locator('#loginScreen:not([hidden])').waitFor();
     assert.equal(await agenda.count(),0);
     if(pupils)await pupils.verifyLogout();
     if(sections)await sections.verifyLogout();
+    if(homework)await homework.verifyLogout();
     await page.reload();await page.locator('#loginScreen:not([hidden])').waitFor();
     await login('south');await check('south');
     if(pupils)await pupils.verifySouth();
     if(sections)await sections.verifySouth();
+    if(homework)await homework.verifySouth();
     assert.deepEqual(errors,[]);
     console.log('PASS SA06 real hosted agenda, session restore, keyboard navigation, persisted correction, mobile, logout and tenant switch');
   } finally {await browser.close();}

@@ -474,14 +474,15 @@
       const SA06_STUDENTS_ENABLED = false;
       const SA06_CALENDAR_ENABLED = false;
       const SA06_CLASSES_ENABLED = false;
-      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
+      const SA06_HOMEWORK_ENABLED = false;
+      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
-      let sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null;
+      let sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
       function disposeSa06Section(){
         for(const dispose of sa06DetailDisposers.splice(0))dispose();
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
-        sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;sa06DetailModel=null;
+        sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;sa06DetailModel=null;sa06HomeworkModel=null;
       }
       function captureSa06Detail(key){
         return sa06DetailModel?model=>{sa06DetailModel[key]=model;}:null;
@@ -2181,9 +2182,12 @@
         const tabs=[['queue','Текущие'],['checked','Проверенные'],['catalog','Шаблоны']];
         const legacyPanel=panel==='catalog'?'catalog':panel==='history'?'history':panel==='create'?'create':'';
         const templatePage=collectionPage(d.nativeTasks||[],collectionPages,'templates',6);
-        const templates=`<section class="hw-templates" ${panel==='catalog'?'':'hidden'}><h2>Шаблоны заданий</h2><div class="hw-grid">${templatePage.items.map(t=>`<article class="hw-card item"><header><strong>${safe(t.title)}</strong></header><p class="hw-card-title">${safe(String(t.prompt||'').slice(0,160))}</p><button class="hw-button hw-outline" type="button" data-hw-use-template="${safe(t.id)}">Назначить</button></article>`).join('')||'<p class="hw-empty">Шаблонов пока нет.</p>'}</div>${collectionPager(templatePage)}</section>`;
+        const templateCards=templatePage.items.map(t=>({id:t.id,title:String(t.title??''),prompt:String(t.prompt||'').slice(0,160)}));
+        if(SA06_HOMEWORK_ENABLED&&!state.restrictedPilot&&!state.hwDraft&&['queue','checked','catalog'].includes(panel))sa06HomeworkModel={};
+        if(sa06HomeworkModel&&panel==='catalog'){const {key,total,pages,page,start,size}=templatePage;sa06HomeworkModel.templates={cards:templateCards,page:{key,total,pages,page,start,size}};}
+        const templates=`<section class="hw-templates" ${panel==='catalog'?'':'hidden'}><h2>Шаблоны заданий</h2><div class="hw-grid">${templateCards.map(t=>`<article class="hw-card item"><header><strong>${safe(t.title)}</strong></header><p class="hw-card-title">${safe(t.prompt)}</p><button class="hw-button hw-outline" type="button" data-hw-use-template="${safe(t.id)}">Назначить</button></article>`).join('')||'<p class="hw-empty">Шаблонов пока нет.</p>'}</div>${collectionPager(templatePage)}</section>`;
         return `<div class="reference-homework" ${state.hwDraft?'inert aria-hidden="true"':''}><header class="hw-toolbar"><h1>Домашние задания <span class="hw-count">${panel==='checked'?cards.length-current:panel==='catalog'?(d.nativeTasks||[]).length:current}</span></h1><nav class="homework-tabs" aria-label="Разделы заданий">${tabs.map(([id,label])=>`<button type="button" data-homework-panel="${id}" aria-pressed="${panel===id}">${label}</button>`).join('')}</nav><button type="button" class="hw-button hw-solid" data-hw-add>Добавить ДЗ</button></header>
-          <div data-homework-section="queue" ${['queue','checked'].includes(panel)?'':'hidden'}>${renderHomeworkQueue(d,panel,collectionPages)}</div>${templates}
+          <div data-homework-section="queue" ${['queue','checked'].includes(panel)?'':'hidden'}>${renderHomeworkQueue(d,panel,collectionPages,sa06HomeworkModel&&panel!=='catalog'?model=>{sa06HomeworkModel.queue=model;}:null)}</div>${templates}
           <details class="hw-aux" ${state.restrictedPilot?'hidden':legacyPanel?'open':''}><summary>Дополнительные действия и история</summary><div class="row"><button type="button" class="secondary" data-homework-panel="create">Создать шаблон / назначить</button><button type="button" class="secondary" data-homework-panel="catalog">Внешний каталог</button><button type="button" class="secondary" data-homework-panel="history">История сдач</button></div>
           <section class="homework-panel grid two" data-homework-section="create" ${panel === 'create' ? '' : 'hidden'} aria-label="Создание и назначение заданий">
 <div class="card stack"><h2>Создать ДЗ на платформе</h2><form id="nativeTaskForm" class="stack">
@@ -2566,7 +2570,7 @@
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button');
+        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button');
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
@@ -2640,13 +2644,17 @@
               mountSa06Detail(document.querySelector('[data-sa06-lesson-topic-rows]'),sa06Bundle.mountLessonTopics,sa06DetailModel.lessonTopics);
             }
           }
+          if(SA06_HOMEWORK_ENABLED&&state.view==='homework'&&sa06HomeworkModel&&!state.hwDraft){
+            mountSa06Detail(document.querySelector('[data-homework-queue]'),sa06Bundle.mountHomeworkQueue,sa06HomeworkModel.queue);
+            mountSa06Detail(document.querySelector('.hw-templates'),sa06Bundle.mountHomeworkTemplates,sa06HomeworkModel.templates);
+          }
           if(SA06_CALENDAR_ENABLED&&state.view==='lessons'&&!state.lessonPlan){
             if(sa06MonthModel)mountSa06Section(document.querySelector('.calendar-month-scroll'),sa06Bundle.mountMonth,sa06MonthModel);
             else if(sa06WeekModel)mountSa06Section(document.querySelector('.calendar-week-scroll'),sa06Bundle.mountWeek,sa06WeekModel);
             else if(sa06DayModel)mountSa06Section(document.querySelector('.calendar-hours'),sa06Bundle.mountDay,sa06DayModel);
           }
           if(sectionFocusKey?.length){
-            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
         if(sa06Agenda&&state.token&&state.view==='home'){

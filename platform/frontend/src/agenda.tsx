@@ -44,3 +44,5 @@ export {mountDay,mountWeek} from './calendar-time-grids';
 export {mountDetailTabs,mountGroupRoster,mountNearest,mountRules,mountClassLessons,mountLessonHero,mountLessonParticipants} from './class-detail';
 
 export {mountMaterialRows,mountProgramRows,mountLessonTopics} from './class-content';
+
+export {mountHomeworkQueue,mountHomeworkTemplates} from './homework';
