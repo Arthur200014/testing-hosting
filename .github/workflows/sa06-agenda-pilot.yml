@@ -116,6 +116,7 @@ jobs:
           TAS_CALENDAR_ONLY=1 TAS_SA06_CALENDAR=enabled node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=enabled node platform/native-homework-browser.mjs
           TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=enabled node platform/native-homework-browser.mjs
+          TAS_FINANCE_ONLY=1 node platform/native-homework-browser.mjs
           rm platform/sa06-agenda-bundle.mjs
           TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=fallback node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=fallback node platform/native-homework-browser.mjs
