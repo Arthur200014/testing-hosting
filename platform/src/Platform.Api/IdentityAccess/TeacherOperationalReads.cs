@@ -42,10 +42,16 @@ internal static class TeacherOperationalReads
         PupilRows(new TeacherEducationalScope(p,db).Pupils().OrderBy(x=>x.Student.DisplayName).ThenBy(x=>x.Id)).ToListAsync(ct);
     internal static Task<TeacherStudentView?> Pupil(ClaimsPrincipal p,PlatformDbContext db,Guid id,CancellationToken ct)=>
         PupilRows(new TeacherEducationalScope(p,db).Pupils().Where(x=>x.Id==id)).SingleOrDefaultAsync(ct);
-    internal static async Task<List<TeacherLessonView>> Lessons(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
-        (await new TeacherEducationalScope(p,db).Lessons().Include(l=>l.Participants)
-            .AsSingleQuery().OrderByDescending(l=>l.LessonAt).ThenBy(l=>l.Id).ToListAsync(ct))
+    internal static async Task<List<TeacherLessonView>> Lessons(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct,
+        DateTimeOffset? from = null, DateTimeOffset? to = null)
+    {
+        var query = new TeacherEducationalScope(p,db).Lessons();
+        if (from.HasValue) query = query.Where(l=>l.LessonAt >= from.Value);
+        if (to.HasValue) query = query.Where(l=>l.LessonAt < to.Value);
+        return (await query.Include(l=>l.Participants).AsSingleQuery()
+            .OrderByDescending(l=>l.LessonAt).ThenBy(l=>l.Id).ToListAsync(ct))
             .Select(TeacherLessonRevision.FromEntity).ToList();
+    }
     internal static Task<List<TeacherScheduleRuleView>> Rules(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
         new TeacherEducationalScope(p,db).Rules().OrderBy(r=>r.IndividualClassId).ThenBy(r=>r.GroupClassId).ThenBy(r=>r.StartMinute)
             .Select(r=>new TeacherScheduleRuleView(r.Id,r.IndividualClassId??r.GroupClassId!.Value,

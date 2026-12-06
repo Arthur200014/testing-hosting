@@ -35,10 +35,23 @@ internal static class LessonEndpoints
     internal static void Map(WebApplication app)
     {
         app.MapGet("/api/v1/teacher/lessons", async (
-            ClaimsPrincipal principal, TeacherHistoryReader history, PlatformDbContext db, CancellationToken cancellationToken) =>
-            Results.Ok(await db.IsRestrictedTeacherAsync(principal,cancellationToken) ? await TeacherOperationalReads.Lessons(principal,db,cancellationToken) : await history.ListLessonsAsync(
-                Guid.Parse(principal.FindFirstValue("workspace_id")!), cancellationToken)))
-            .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+            ClaimsPrincipal principal, TeacherHistoryReader history, PlatformDbContext db, HttpRequest request,
+            CancellationToken cancellationToken) =>
+        {
+            // Existing callers without a range keep the exact history contract.
+            DateTimeOffset? from = null, to = null;
+            if (request.Query.ContainsKey("from") || request.Query.ContainsKey("to"))
+            {
+                if (!LessonReadRange.TryParse(request.Query["from"], request.Query["to"], out var start, out var end))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> {
+                        ["range"] = ["Supply one ISO-8601 timestamp with an explicit UTC offset for each of from/to; from < to, maximum 93 days."] });
+                from = start; to = end;
+            }
+            return Results.Ok(await db.IsRestrictedTeacherAsync(principal,cancellationToken)
+                ? await TeacherOperationalReads.Lessons(principal,db,cancellationToken,from,to)
+                : await history.ListLessonsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),
+                    cancellationToken,from:from,to:to));
+        }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
         app.MapPost("/api/v1/teacher/lessons/{lessonId:guid}/participants/{membershipId:guid}/result", async (
             Guid lessonId, Guid membershipId, TeacherLessonFeedbackRequest request, ClaimsPrincipal principal,

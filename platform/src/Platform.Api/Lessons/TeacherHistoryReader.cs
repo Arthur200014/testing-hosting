@@ -18,17 +18,25 @@ public sealed record TeacherLessonView(
 public sealed class TeacherHistoryReader(PlatformDbContext db)
 {
     public async Task<List<TeacherLessonView>> ListLessonsAsync(
-        Guid workspaceId, CancellationToken cancellationToken, Guid? membershipId = null)
+        Guid workspaceId, CancellationToken cancellationToken, Guid? membershipId = null,
+        DateTimeOffset? from = null, DateTimeOffset? to = null)
     {
-        var lessons = await db.Lessons.AsNoTracking()
-            .Where(x => x.WorkspaceId == workspaceId && (!membershipId.HasValue || db.LessonParticipants.Any(p => p.WorkspaceId == workspaceId && p.LessonId == x.Id && p.MembershipId == membershipId)))
+        var lessonQuery = db.Lessons.AsNoTracking()
+            .Where(x => x.WorkspaceId == workspaceId && (!membershipId.HasValue || db.LessonParticipants.Any(p => p.WorkspaceId == workspaceId && p.LessonId == x.Id && p.MembershipId == membershipId)));
+        if (from.HasValue) lessonQuery = lessonQuery.Where(x => x.LessonAt >= from.Value);
+        if (to.HasValue) lessonQuery = lessonQuery.Where(x => x.LessonAt < to.Value);
+        var lessons = await lessonQuery
             .OrderByDescending(x => x.LessonAt).ThenBy(x => x.Id)
             .Select(x => new { x.Id, x.LegacyLessonId, x.LessonAt,
                 x.IndividualClassId, x.GroupClassId, x.Title, x.Description, x.CompletedAt, x.CreatedAt })
             .ToListAsync(cancellationToken);
 
-        var participants = await db.LessonParticipants.AsNoTracking()
-            .Where(x => x.WorkspaceId == workspaceId && (!membershipId.HasValue || x.MembershipId == membershipId))
+        var participantQuery = db.LessonParticipants.AsNoTracking()
+            .Where(x => x.WorkspaceId == workspaceId && (!membershipId.HasValue || x.MembershipId == membershipId));
+        // Filter participant rows in SQL, not after loading the workspace history.
+        if (from.HasValue || to.HasValue)
+            participantQuery = participantQuery.Where(x => lessonQuery.Any(l => l.WorkspaceId == x.WorkspaceId && l.Id == x.LessonId));
+        var participants = await participantQuery
             .OrderBy(x => x.Id)
             .Select(x => new
             {
