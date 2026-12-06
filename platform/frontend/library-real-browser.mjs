@@ -14,7 +14,10 @@ export function libraryChecks({page,api,accounts,call,output}){
   await folders.locator('[data-library-folder=""]').click();await results.waitFor();
   await page.locator('[data-work-upload]').click();await page.locator('#fileUploadForm [name="file"]').setInputFiles({name:'sa06-notes.txt',mimeType:'text/plain',buffer:bytes});await page.locator('#fileUploadForm [name="title"]').fill(fileTitle);await page.locator('#fileUploadForm button[type="submit"]').click();await detail.locator('[data-file-download]').waitFor();
   const item=(await call('teacher/materials',north.token)).find(m=>m.title===fileTitle);assert.ok(item?.fileId);assert.equal(item.sizeBytes,bytes.length);
-  const downloadPath='files/'+item.fileId+'/content';assert.equal((await fetch(api+'/api/v1/'+downloadPath,{headers:{Authorization:'Bearer '+south.token}})).status,404);
+  const downloadPath='teacher/files/'+item.fileId+'/content';
+  const foreign=await fetch(api+'/api/v1/'+downloadPath,{headers:{Authorization:'Bearer '+south.token}});assert.equal(foreign.status,404);
+  const wrongRole=await fetch(api+'/api/v1/files/'+item.fileId+'/content',{headers:{Authorization:'Bearer '+south.token}});assert.equal(wrongRole.status,403);
+  const own=await fetch(api+'/api/v1/'+downloadPath,{headers:{Authorization:'Bearer '+north.token}});assert.equal(own.status,200);assert.deepEqual(Buffer.from(await own.arrayBuffer()),bytes);
   const [download]=await Promise.all([page.waitForEvent('download'),detail.locator('[data-file-download]').click()]);await download.saveAs(output+'/sa06-library-notes.txt');assert.deepEqual(await readFile(output+'/sa06-library-notes.txt'),bytes);
   await detail.locator('[data-material-menu] summary').click();await page.locator('#libraryMoveForm [name="folderId"]').selectOption(folder.id);await page.locator('#libraryMoveForm button[type="submit"]').click();
   await page.waitForFunction(rev=>Number(document.querySelector('#libraryMoveForm')?.dataset.revision)===rev,item.revision+1);

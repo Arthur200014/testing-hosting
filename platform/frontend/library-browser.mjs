@@ -10,15 +10,15 @@ try{
   const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const state={kind:'all',folderId:'',sort:'newest'},root=document.createElement('section'),legacy=document.createElement('section');document.body.append(root);
   legacy.innerHTML=renderLibraryResults(data,state,safe,{});
-  const sig=el=>{const copy=el.cloneNode(true);copy.normalize();const shape=n=>[n.tagName,[...n.attributes].map(a=>[a.name,a.value]).sort(),[...n.childNodes].filter(v=>v.nodeType===1||v.nodeType===3&&v.textContent.trim()).map(v=>v.nodeType===1?shape(v):v.textContent.trim())];return JSON.stringify([...copy.children].map(shape));};
+  const sig=el=>{const copy=el.cloneNode(true);copy.normalize();const shape=n=>[n.tagName,[...n.attributes].map(a=>[a.name,a.name==='style'?JSON.stringify([...n.style].sort().map(k=>[k,n.style.getPropertyValue(k),n.style.getPropertyPriority(k)])):a.value]).sort(),[...n.childNodes].filter(v=>v.nodeType===1||v.nodeType===3&&v.textContent.trim()).map(v=>v.nodeType===1?shape(v):v.textContent.trim())];return JSON.stringify([...copy.children].map(shape));};
   let clicks=0;root.addEventListener('click',e=>{if(e.target.closest('[data-library-preview],[data-library-folder]'))clicks++;});
-  const stop=mountLibraryResults(root,libraryResultsModel(data,state,{}));const parity=sig(root)===sig(legacy),first=root.querySelectorAll('[data-library-entry]').length,unsafe=root.querySelectorAll('img,script').length;root.querySelector('[data-library-preview]').click();stop();
-  const second=mountLibraryResults(root,libraryResultsModel(data,state,{library:2}));const count=root.querySelectorAll('[data-library-entry]').length;second();
+  const stop=mountLibraryResults(root,libraryResultsModel(data,state,{}));const parity=sig(root)===sig(legacy);if(!parity)console.error('Library DOM mismatch',sig(root),sig(legacy));const first=root.querySelectorAll('[data-library-entry]').length,unsafe=root.querySelectorAll('img,script').length;root.querySelector('[data-library-preview]').click();stop();
+  const second=mountLibraryResults(root,libraryResultsModel(data,state,{library:2}));legacy.innerHTML=renderLibraryResults(data,state,safe,{library:2});const secondParity=sig(root)===sig(legacy);const count=root.querySelectorAll('[data-library-entry]').length;second();
   let folders;renderLibraryFolders(data,{...state,folderId:'f'},safe,m=>folders=m);
   const nav=mountLibraryFolders(root,folders);root.querySelector('[data-library-folder="f"]').click();const active=root.querySelector('[aria-pressed=true]').textContent;nav();
   const header=mountLibraryFolderHeader(root,folders);const rename=!!root.querySelector('[data-library-folder-rename]');header();
-  return {parity,first,count,unsafe,active,rename,clicks,cleared:!root.childElementCount};
+  return {parity,secondParity,first,count,unsafe,active,rename,clicks,cleared:!root.childElementCount};
  });
- assert.deepEqual(result,{parity:true,first:8,count:2,unsafe:0,active:'<img src=x onerror=alert(1)> · 0',rename:true,clicks:2,cleared:true});
+ assert.deepEqual(result,{parity:true,secondParity:true,first:8,count:2,unsafe:0,active:'<img src=x onerror=alert(1)> · 0',rename:true,clicks:2,cleared:true});
  console.log('PASS library local pagination, DOM parity, escaped text, folder state and delegated actions');
 }finally{await browser.close();}
