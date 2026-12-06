@@ -138,31 +138,42 @@ export function libraryFolderAction(folder,values={}) {
   if(!Number.isInteger(expectedRevision) || expectedRevision<1) throw new Error('Обновите папку перед изменением.');
   return {path:'library-folders/'+encodeURIComponent(folder.id)+'/rename',body:{expectedRevision,title},keys:['libraryFolders']};
 }
-export function renderLibraryFolders(data,state,safe) {
+export function renderLibraryFolders(data,state,safe,capture=null) {
   const folders=data.libraryFolders || [], current=folders.find(f=>f.id===state.folderId);
   const editor=state.folderEditor==='create'?null:folders.find(f=>f.id===state.folderEditor);
   const count=id=>catalogCount(data,t=>id==='unfiled'?!t.folderId:t.folderId===id) ??
     (data.materials || []).filter(m=>id==='unfiled'?!m.folderId:m.folderId===id).length;
+  const model={title:String(current?.title||(state.folderId==='unfiled'?'Без папки':'Вся библиотека')),rename:Boolean(current),folders:[{id:'',label:'Вся библиотека',active:!state.folderId,custom:false},{id:'unfiled',label:'Без папки · '+count('unfiled'),active:state.folderId==='unfiled',custom:false},...folders.map(f=>({id:f.id,label:String(f.title)+' · '+count(f.id),active:state.folderId===f.id,custom:true}))]};
+  if(capture)capture(model);
   return `<section class="work-folder-panel stack" data-library-folders>
-    <div class="section-head"><h2>${safe(current?.title || (state.folderId==='unfiled'?'Без папки':'Вся библиотека'))}</h2><div class="row"><button type="button" class="secondary small-button" data-library-folder-create>Создать папку</button>${current?'<button type="button" class="secondary small-button" data-library-folder-rename>Переименовать папку</button>':''}</div></div>
-    <nav class="row" aria-label="Папки библиотеки" style="flex-wrap:wrap"><button type="button" class="secondary small-button" data-library-folder="" aria-pressed="${!state.folderId}">Вся библиотека</button><button type="button" class="secondary small-button" data-library-folder="unfiled" aria-pressed="${state.folderId==='unfiled'}">Без папки · ${count('unfiled')}</button>${folders.map(f=>`<button type="button" class="secondary small-button" style="max-width:100%;white-space:normal;overflow-wrap:anywhere" data-library-folder="${safe(f.id)}" aria-pressed="${state.folderId===f.id}">${safe(f.title)} · ${count(f.id)}</button>`).join('')}</nav>
+    <div class="section-head"><h2>${safe(model.title)}</h2><div class="row"><button type="button" class="secondary small-button" data-library-folder-create>Создать папку</button>${model.rename?'<button type="button" class="secondary small-button" data-library-folder-rename>Переименовать папку</button>':''}</div></div>
+    <nav class="row" aria-label="Папки библиотеки" style="flex-wrap:wrap">${model.folders.map(f=>`<button type="button" class="secondary small-button" ${f.custom?'style="max-width:100%;white-space:normal;overflow-wrap:anywhere"':''} data-library-folder="${safe(f.id)}" aria-pressed="${f.active}">${safe(f.label)}</button>`).join('')}</nav>
     ${state.folderEditor==='create' || editor?`<form id="libraryFolderForm" class="stack" data-library-item="folder:${safe(editor?.id || 'new')}" data-folder-id="${safe(editor?.id || '')}" data-revision="${editor?.revision || 0}"><label>${editor?'Название папки':'Новая папка'}<input name="title" maxlength="100" required value="${safe(editor?.title || '')}"></label><div class="row"><button type="submit" class="primary">Сохранить папку</button><button type="button" class="secondary" data-library-folder-cancel>Отмена</button></div></form>`:''}
   </section>`;
 }
-export function renderLibraryResults(data,filters,safe,pages={}) {
+export function libraryResultsModel(data,filters,pages={}) {
   const catalog=data.materialCatalog;
-  const entries=catalog?.mixedVersion===1?catalog.order.map(key=>libraryEntries(data).find(x=>x.key===key)).filter(Boolean):
-    catalog?libraryEntries(data).filter(x=>x.kind==='material'):filterLibrary(data,filters);
+  const byKey=catalog?new Map(libraryEntries(data).map(x=>[x.key,x])):null;
+  const entries=catalog?.mixedVersion===1?catalog.order.map(key=>byKey.get(key)).filter(Boolean):
+    catalog?[...byKey.values()].filter(x=>x.kind==='material'):filterLibrary(data,filters);
   const total=catalogCount(data,t=>(!filters.folderId||(filters.folderId==='unfiled'?!t.folderId:t.folderId===filters.folderId))&&
     (filters.kind==='all'||(filters.kind==='file'?t.isFile:!t.isFile)));
   const totalWithTasks=total===undefined?entries.length:total+(catalog?.mixedVersion===1?catalog.taskCount:0);
   const index=filters.catalogIndex||0;
   const page=catalog?{items:entries}:collectionPage(entries,pages,'library',8);
-  const catalogPager=catalog&&(index>0||catalog.nextCursor)?`<nav class="tas-collection-pager" data-tas-pager="library" aria-label="Страницы: Материалы"><span role="status">${totalWithTasks} материалов</span><div><button type="button" data-library-cursor="-1" aria-label="Предыдущая страница" ${index===0?'disabled':''}>‹</button><strong>${index+1}</strong><button type="button" data-library-cursor="1" aria-label="Следующая страница" ${catalog.nextCursor?'':'disabled'}>›</button></div></nav>`:'';
-  return `<p class="muted small" role="status">Найдено: ${totalWithTasks}</p>${entries.length?page.items.map(x=>`<article class="item work-library-row" data-library-entry="${safe(x.key)}"><span class="work-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${x.kind==='task'?'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4':x.fileId?'M5 3h9l5 5v13H5zM14 3v6h5':'M10 13l4-4M9 15l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0'}"/></svg></span><div style="min-width:0;overflow-wrap:anywhere"><strong>${safe(x.title)}</strong><small>${x.kind==='task'?'Шаблон задания':x.fileId?'Файл · '+fileSize(x.sizeBytes):'Материал по ссылке'} · ${safe(x.programIds.map(id=>(data.programs || []).find(p=>p.id===id)?.displayName || 'Программа').join(', ') || 'Без программы')}</small></div><button type="button" class="secondary small-button" data-library-preview="${safe(x.key)}">Просмотреть</button></article>`).join(''):'<div class="empty">Ничего не найдено. Измените поиск или фильтры.</div>'}${catalog?catalogPager:collectionPager(page)}`;
+  const rows=page.items.map(x=>({key:x.key,title:String(x.title??''),kind:x.kind==='task'?'task':x.fileId?'file':'link',caption:(x.kind==='task'?'Шаблон задания':x.fileId?'Файл · '+fileSize(x.sizeBytes):'Материал по ссылке')+' · '+(x.programIds.map(id=>(data.programs||[]).find(p=>p.id===id)?.displayName||'Программа').join(', ')||'Без программы')}));
+  return {total:totalWithTasks,rows,cursor:catalog&&(index>0||catalog.nextCursor)?{index,next:Boolean(catalog.nextCursor)}:null,page:catalog?null:((({key,total,pages,page,start,size})=>({key,total,pages,page,start,size}))(page))};
+}
+const libraryPaths={task:'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4',file:'M5 3h9l5 5v13H5zM14 3v6h5',link:'M10 13l4-4M9 15l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0'};
+export function renderLibraryResults(data,filters,safe,pages={},capture=null) {
+  const model=libraryResultsModel(data,filters,pages);
+  if(capture)capture(model);
+  const cursor=model.cursor;
+  const pager=cursor?`<nav class="tas-collection-pager" data-tas-pager="library" aria-label="Страницы: Материалы"><span role="status">${model.total} материалов</span><div><button type="button" data-library-cursor="-1" aria-label="Предыдущая страница" ${cursor.index===0?'disabled':''}>‹</button><strong>${cursor.index+1}</strong><button type="button" data-library-cursor="1" aria-label="Следующая страница" ${cursor.next?'':'disabled'}>›</button></div></nav>`:model.page?collectionPager(model.page):'';
+  return `<p class="muted small" role="status">Найдено: ${model.total}</p>${model.rows.length?model.rows.map(x=>`<article class="item work-library-row" data-library-entry="${safe(x.key)}"><span class="work-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${libraryPaths[x.kind]}"/></svg></span><div style="min-width:0;overflow-wrap:anywhere"><strong>${safe(x.title)}</strong><small>${safe(x.caption)}</small></div><button type="button" class="secondary small-button" data-library-preview="${safe(x.key)}">Просмотреть</button></article>`).join(''):'<div class="empty">Ничего не найдено. Измените поиск или фильтры.</div>'}${pager}`;
 }
 const webUrl = value => { try {const u=new URL(value);return ['http:','https:'].includes(u.protocol)?u.href:null;} catch{return null;} };
-export function renderLibrary(data,state,safe,upload=null,pages={},interactiveEnabled=false) {
+export function renderLibrary(data,state,safe,upload=null,pages={},interactiveEnabled=false,capture=null) {
   const interactiveTab=interactiveEnabled?'<button type="button" data-library-section="interactives">Интерактивы</button>':'';
   if(interactiveEnabled&&state.section==='interactives')return '<section class="stack work-library" data-library><header class="work-heading"><div><h1>Библиотека</h1><p>Учебные материалы и занятия.</p></div></header><div class="class-tabs" role="group" aria-label="Раздел библиотеки"><button type="button" data-library-section="materials">Материалы</button><button type="button" data-library-section="recordings">Записи занятий</button><button type="button" class="active" aria-pressed="true" data-library-section="interactives">Интерактивы</button></div><section class="card stack" data-interactive-library></section></section>';
   if(state.section==='recordings') return renderRecordingLibrary(data,state,safe,interactiveEnabled);
@@ -174,11 +185,11 @@ export function renderLibrary(data,state,safe,upload=null,pages={},interactiveEn
     [...(data.classMaterialLinks || []),...(data.lessonMaterialLinks || []),...(data.topicMaterialLinks || [])].filter(l=>l.materialId===entry.id).length) : 0;
   return `<section class="stack work-library" data-library><header class="work-heading"><div><h1>Библиотека <span class="work-count">${catalogCount(data)!==undefined?catalogCount(data)+(data.materialCatalog?.taskCount??(data.nativeTasks||[]).length):libraryEntries(data).length}</span></h1><p>Материалы для повторного использования на занятиях.</p></div><div class="work-heading-actions">${upload?'<button type="button" class="secondary" data-work-upload>Загрузить файл</button>':''}<button type="button" class="primary" data-library-create>Создать шаблон ＋</button></div></header>
     <div class="class-tabs" role="group" aria-label="Раздел библиотеки"><button type="button" class="active" aria-pressed="true" data-library-section="materials">Материалы</button><button type="button" data-library-section="recordings">Записи занятий</button>${interactiveTab}</div>
-    ${renderLibraryFolders(data,state,safe)}
+    ${renderLibraryFolders(data,state,safe,capture?m=>capture('folders',m):null)}
     <div class="form-row work-filter-row"><label>Поиск<input id="librarySearch" type="search" value="${safe(state.query)}" placeholder="Название, условие или адрес ссылки"></label><label>Программа<select data-library-program><option value="">Все программы</option>${(data.programs || []).map(p=>`<option value="${safe(p.id)}" ${state.programId===p.id?'selected':''}>${safe(p.displayName)}</option>`).join('')}<option value="unlinked" ${state.programId==='unlinked'?'selected':''}>Без программы</option></select></label><label>Сортировка<select data-library-sort><option value="newest" ${state.sort==='newest'?'selected':''}>Сначала новые</option><option value="title" ${state.sort==='title'?'selected':''}>По названию</option></select></label></div>
     <div class="class-tabs" role="group" aria-label="Тип содержимого">${[['all','Всё'],['task','Шаблоны'],['file','Файлы'],['material','Ссылки']].map(([id,label])=>`<button type="button" class="${state.kind===id?'active':''}" aria-pressed="${state.kind===id}" data-library-type="${id}">${label}</button>`).join('')}</div>
 
-    <div class="library-layout"><section class="stack work-library-list" id="libraryResults">${renderLibraryResults(data,state,safe,pages)}</section>
+    <div class="library-layout"><section class="stack work-library-list" id="libraryResults">${renderLibraryResults(data,state,safe,pages,capture?m=>capture('results',m):null)}</section>
       <section class="card stack work-library-detail" aria-label="Предпросмотр" data-library-detail ${entry?'':'data-work-detail-empty'} style="min-width:0;overflow-wrap:anywhere">${entry?`
         <div class="section-head"><h2>${safe(entry.title)}</h2><button type="button" class="secondary small-button" data-library-close>Закрыть</button></div>
         <span class="pill">${entry.kind==='task'?'Шаблон задания':entry.fileId?'Файл':'Ссылка'} · Привязок: ${count}</span>

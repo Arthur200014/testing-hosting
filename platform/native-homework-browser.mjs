@@ -286,6 +286,7 @@ try {
   } else if(catalogMode) {
     await teacher.locator('[data-view="library"]').click();
     await teacher.locator('[data-library-cursor="1"]').waitFor();
+    const libraryMarker=async()=>{if(process.env.TAS_SA06_LIBRARY)for(const m of ['results','folder-header','folders'])assert.equal(await teacher.locator('[data-sa06-library-'+m+'="1"]').count(),process.env.TAS_SA06_LIBRARY==='enabled'?1:0);};await libraryMarker();
     assert.match(await teacher.locator('#libraryResults').innerText(),/Найдено: 22/);
     assert.ok(catalogRequests.every(u=>u.searchParams.has('mixed')));
     await teacher.locator('[data-library-cursor="1"]').click();
@@ -309,9 +310,10 @@ try {
     assert.deepEqual(await teacher.locator('[data-library-entry]').evaluateAll(nodes=>nodes.map(n=>n.dataset.libraryEntry)),second);
     await teacher.locator('#librarySearch').fill('Материал 01');
     await teacher.locator('[data-library-entry]').waitFor();
-    assert.equal(await teacher.locator('[data-library-entry]').count(),1);
+    assert.equal(await teacher.locator('[data-library-entry]').count(),1);await libraryMarker();
+    assert.equal(await teacher.locator('#librarySearch').evaluate(e=>e===document.activeElement),true);
     await teacher.locator('[data-library-preview]').click();
-    await teacher.locator('#libraryRenameForm').waitFor({state:'attached'});
+    await teacher.locator('#libraryRenameForm').waitFor({state:'attached'});await libraryMarker();
     assert.ok(catalogRequests.some(u=>u.searchParams.get('cursor')==='8'));
     assert.ok(catalogRequests.some(u=>!u.search));
     console.log('PASS: material cursor UI, exact counts, previous/next, complete search and preview fallback');
