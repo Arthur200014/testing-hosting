@@ -41,16 +41,19 @@ export function homeworkAudience(item, data, lesson = null) {
   const participants = lesson && new Set((lesson.participants || []).map(p=>p.membershipId));
   return (data.students || []).filter(m=>ids.has(m.membershipId) && m.isActive!==false && (!participants || participants.has(m.membershipId)));
 }
-export function renderGroupHomework(item, data, safe, date, list, gradeControls = () => '') {
-  return renderContextHomework({...item,kind:'group'}, data, safe, date, list, gradeControls);
+export function renderGroupHomework(item, data, safe, date, list, gradeControls = () => '', capture = null) {
+  return renderContextHomework({...item,kind:'group'}, data, safe, date, list, gradeControls,null,capture);
 }
-export function renderContextHomework(item, data, safe, date, list, gradeControls = () => '', lesson = null) {
+export function renderContextHomework(item, data, safe, date, list, gradeControls = () => '', lesson = null, capture = null) {
   const key=contextHomeworkKey(item,lesson);
   if(!Array.isArray(data.nativeTasks) || !Array.isArray(data[key]))
     return '<section class="class-subsection"><h3>Задания</h3><p role="status">Загружаем задания…</p><button type="button" class="secondary" data-retry-overview>Повторить загрузку</button></section>';
   const members=homeworkAudience(item,data,lesson), programIds=[...new Set(members.map(m=>m.programId))];
   const tasks=(data.nativeTasks || []).filter(t=>programIds.includes(t.programId));
   const assignments=item.persistent===false ? data[key].filter(x=>x.membershipId===item.studentMembershipId && !x.groupClassId) : data[key];
+  const taskRows=tasks.map(t=>({id:t.id,title:String(t.title??''),prompt:String(t.prompt??'')}));
+  const assignmentRows=assignments.map(x=>({id:x.id,status:groupHomeworkStatus(x),title:String(x.title??''),caption:((data.students||[]).find(s=>s.membershipId===x.membershipId)?.studentName||'Ученик')+' · До '+date(x.deadlineAt),lesson:Boolean(x.lessonId),summary:nativeHomeworkDeadlineStatus(x).label+' · '+(x.scorePercent!=null?'Оценка: '+x.scorePercent+'%':x.submittedAt?'Нужна проверка':'Без ответа'),prompt:String(x.prompt??''),answer:String(x.answer||'Ответ пока не отправлен.'),submitted:x.submittedAt?'Сдано '+date(x.submittedAt):null,graded:x.scorePercent!=null,feedback:String(x.teacherFeedback??''),archived:Boolean(item.isArchived)}));
+  if(capture)capture({assignments:assignmentRows,tasks:taskRows});
   const prefix=lesson?'lesson':item.kind==='group'?'group':'class';
   const attrs=`data-class-id="${safe(item.id)}" data-group-id="${item.kind==='group'?safe(item.id):''}" ${lesson?`data-lesson-id="${safe(lesson.id)}"`:''}`;
   const title=lesson?'Домашнее задание занятия':item.kind==='group'?'Задания группы':'Задания ученика';
@@ -78,11 +81,11 @@ export function renderContextHomework(item, data, safe, date, list, gradeControl
     ${!lesson && item.kind!=='group'?'<p class="muted small">Включая прежние личные назначения ученику без привязки к классу. Групповые назначения показаны в группе.</p>':''}
     <label>Показать<select data-group-homework-filter><option value="all">Все</option><option value="awaiting">Ожидают сдачи</option><option value="overdue">Просрочены</option><option value="submitted">Нужна проверка</option><option value="graded">Проверены</option></select></label>
     <p class="muted small">Сдано: ${assignments.filter(x=>x.submittedAt).length} · Проверено: ${assignments.filter(x=>x.scorePercent!=null).length}</p>
-    ${list(assignments,'Назначений пока нет.',x=>`<div class="item" data-group-assignment="${safe(x.id)}" data-homework-status="${groupHomeworkStatus(x)}"><div style="min-width:0;width:100%;overflow-wrap:anywhere"><strong>${safe(x.title)}</strong><small>${safe((data.students || []).find(s=>s.membershipId===x.membershipId)?.studentName || 'Ученик')} · До ${safe(date(x.deadlineAt))}</small>
-      ${x.lessonId?'<small>Назначено из занятия</small>':''}<p class="small">${safe(nativeHomeworkDeadlineStatus(x).label)} · ${x.scorePercent!=null ? 'Оценка: '+safe(x.scorePercent)+'%' : x.submittedAt ? 'Нужна проверка' : 'Без ответа'}</p>
-      <details data-group-answer><summary>Открыть работу</summary><div class="stack" style="margin-top:12px"><strong>Условие</strong><p style="white-space:pre-wrap">${safe(x.prompt)}</p><strong>Ответ ученика</strong><p style="white-space:pre-wrap">${safe(x.answer || 'Ответ пока не отправлен.')}</p>${x.submittedAt?`<small>Сдано ${safe(date(x.submittedAt))}</small>`:''}${item.isArchived ? (x.teacherFeedback?`<p>${safe(x.teacherFeedback)}</p>`:'') : gradeControls(x)}</div></details>
-    </div></div>`)}
+    <div data-sa06-context-assignments-root>${list(assignmentRows,'Назначений пока нет.',x=>`<div class="item" data-group-assignment="${safe(x.id)}" data-homework-status="${x.status}"><div style="min-width:0;width:100%;overflow-wrap:anywhere"><strong>${safe(x.title)}</strong><small>${safe(x.caption)}</small>
+      ${x.lesson?'<small>Назначено из занятия</small>':''}<p class="small">${safe(x.summary)}</p>
+      <details data-group-answer><summary>Открыть работу</summary><div class="stack" style="margin-top:12px"><strong>Условие</strong><p style="white-space:pre-wrap">${safe(x.prompt)}</p><strong>Ответ ученика</strong><p style="white-space:pre-wrap">${safe(x.answer)}</p>${x.submitted?`<small>${safe(x.submitted)}</small>`:''}${item.isArchived?(x.feedback?`<p>${safe(x.feedback)}</p>`:''):gradeControls(assignments.find(a=>a.id===x.id))}</div></details>
+    </div></div>`)}</div>
     <p data-group-homework-empty hidden role="status">Нет заданий с выбранным статусом.</p>
-    <details><summary>Шаблоны программы · ${tasks.length}</summary>${list(tasks,'Шаблонов пока нет.',t=>`<div class="item"><div><strong>${safe(t.title)}</strong><p style="white-space:pre-wrap">${safe(t.prompt)}</p></div></div>`)}</details>
+    <details><summary>Шаблоны программы · ${tasks.length}</summary><div data-sa06-context-templates-root>${list(taskRows,'Шаблонов пока нет.',t=>`<div class="item"><div><strong>${safe(t.title)}</strong><p style="white-space:pre-wrap">${safe(t.prompt)}</p></div></div>`)}</div></details>
   </section>`;
 }

@@ -46,3 +46,5 @@ export {mountDetailTabs,mountGroupRoster,mountNearest,mountRules,mountClassLesso
 export {mountMaterialRows,mountProgramRows,mountLessonTopics} from './class-content';
 
 export {mountHomeworkQueue,mountHomeworkTemplates} from './homework';
+
+export {mountContextAssignments,mountContextTemplates} from './context-homework';
