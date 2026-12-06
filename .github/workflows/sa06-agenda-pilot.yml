@@ -22,6 +22,8 @@ on:
       - 'platform/teacher-students-browser.mjs'
       - 'platform/teacher-students.css'
       - 'platform/teacher-calendar.mjs'
+      - 'platform/teacher-class-stats.mjs'
+      - 'platform/teacher-class-stats.test.mjs'
       - 'platform/class-materials-ui.mjs'
       - 'platform/class-program-ui.mjs'
       - 'platform/lesson-materials-ui.mjs'
@@ -59,7 +61,7 @@ jobs:
           npm run build
           node --test agenda.test.mjs
           node --test ../student-card.test.mjs
-          node --test ../teacher-result-journal.test.mjs ../teacher-report.test.mjs
+          node --test ../teacher-result-journal.test.mjs ../teacher-report.test.mjs ../teacher-class-stats.test.mjs
       - name: Install existing Chromium test tooling
         run: |
           npm install --no-save --no-package-lock playwright@1.55.0
@@ -84,6 +86,7 @@ jobs:
           node platform/frontend/finance-browser.mjs
           node platform/frontend/billing-report-browser.mjs
           node platform/frontend/billing-lists-browser.mjs
+          node platform/frontend/class-stats-browser.mjs
           TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=disabled node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=disabled node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs
