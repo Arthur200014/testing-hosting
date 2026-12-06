@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {chromium} from 'playwright';
 
-export async function runPupilReal({api,accounts,call,password,output}){
+export async function preparePupilReal({api,accounts,call,output}){
  assert.equal(api,'http://127.0.0.1:18081');
  assert.equal(process.env.POSTGRES_DB,'platform_tests');
  assert.equal(process.env.TAS_SA06_PUPILS,'1');
@@ -12,26 +11,16 @@ export async function runPupilReal({api,accounts,call,password,output}){
  const [program]=await call('teacher/programs',north.token);
  for(let i=0;i<6;i++)await call('teacher/students',north.token,{requestId:randomUUID(),programId:program.id,studentName:'SA06 additional '+i},201);
  const foreignBefore=(await call('teacher/students',south.token)).find(x=>x.membershipId===foreign);
- const browser=await chromium.launch();
- try{
-  const context=await browser.newContext({viewport:{width:1348,height:926},locale:'ru-RU',timezoneId:'America/Los_Angeles'});
-  await context.route('**/*',route=>new URL(route.request().url()).origin===api?route.continue():route.abort());
-  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const url=api+'/board-pilot/cabinet/teacher.html';
+ return function pupilChecks(page){
   const roster=page.locator('#studentRows[data-sa06-roster="1"]'),profile=page.locator('[data-sa06-profile="1"]');
-  async function login(a){
-   await page.goto(url);await page.locator('#loginForm [name="email"]').fill(a.email);await page.locator('#loginForm [name="password"]').fill(password);
-   const submit=async()=>{const p=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher-sessions'&&r.request().method()==='POST');await page.locator('#loginForm button[type="submit"]').click();return p;};
-   let response=await submit();if((await response.json()).workspaces){await page.locator('#workspaceChoice select').selectOption(a.workspace);response=await submit();}
-   assert.equal(response.status(),200);await page.locator('#app:not([hidden])').waitFor();
-  }
   async function list(){await page.locator('#teacherNav [data-view="students"]').click();await roster.waitFor();}
   async function open(id,search){
    await page.locator('#studentSearch').fill(search);
    const button=roster.locator('[data-open-student="'+id+'"]');await button.focus();await page.keyboard.press('Enter');
    await page.locator('[data-student-card="'+id+'"]').waitFor();await page.locator('[data-student-card-tab="profile"]').click();await profile.waitFor();
   }
-  await login(north);await list();
+  async function verifyNorth(){
+  await list();
   assert.equal(await roster.locator('.roster-student').count(),6);
   await roster.locator('[data-direction="1"]').click();assert.equal(await roster.locator('.roster-student').count(),2);
   assert.equal(await page.evaluate(()=>document.activeElement?.dataset.direction),'-1');
@@ -51,9 +40,14 @@ export async function runPupilReal({api,accounts,call,password,output}){
   await profile.getByText('SA06 verified profile',{exact:true}).waitFor();
   assert.equal((await call('teacher/students',north.token)).find(x=>x.membershipId===id).notes,'SA06 verified profile');
   assert.deepEqual((await call('teacher/students',south.token)).find(x=>x.membershipId===foreign),foreignBefore);
-  await page.locator('#logout').click();await page.locator('#loginScreen:not([hidden])').waitFor();assert.equal(await profile.count(),0);assert.equal(await roster.count(),0);
-  await login(south);await list();assert.equal(await roster.locator('[data-open-student="'+id+'"]').count(),0);await open(foreign,'south ученик 1');assert.equal(await profile.getByText('SA06 verified profile',{exact:true}).count(),0);
-  assert.deepEqual(errors,[]);
-  console.log('PASS SA06 pupils real hosted paging/focus, draft/commit/reload, one write, mobile and workspace isolation');
- }finally{await browser.close();}
+  }
+  async function verifyLogout(){
+    assert.equal(await profile.count(),0);assert.equal(await roster.count(),0);
+  }
+  async function verifySouth(){
+    await list();assert.equal(await roster.locator('[data-open-student="'+id+'"]').count(),0);await open(foreign,'south ученик 1');assert.equal(await profile.getByText('SA06 verified profile',{exact:true}).count(),0);
+    console.log('PASS SA06 pupils real hosted paging/focus, draft/commit/reload, one write, mobile and workspace isolation');
+  }
+  return {verifyNorth,verifyLogout,verifySouth};
+ };
 }
