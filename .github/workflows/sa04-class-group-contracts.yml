@@ -1,0 +1,27 @@
+name: SA-04 class and group contracts
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/Classes/IndividualClassEndpoints.cs'
+      - 'platform/src/Platform.Api/Classes/GroupEndpoints.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherClassService.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherGroupService.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherClassInvitationService.cs'
+      - '.github/workflows/sa04-class-group-contracts.yml'
+permissions:
+  contents: read
+jobs:
+  class-group-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Individual and group lifecycle, invitation, scope and student fence
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~IndividualClassesPersistAndAreTenantScopedAndIdempotent|FullyQualifiedName~IndividualClassEditArchiveRestorePreservesStudentAndBlocksStaleRevisions|FullyQualifiedName~GroupClassesPersistIndependentEnrollmentAndEnforceCapacityAndWorkspace|FullyQualifiedName~ClassCoverAndOneTimeInvitesRequireRightWorkspaceAndStudent|FullyQualifiedName~ClassResourceAccessPreservesLegacyTeacherRightsAndDeniesInvalidScopes|FullyQualifiedName~RestrictedStudentHttpWriteCannotCommitAfterBrowserLogout'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
