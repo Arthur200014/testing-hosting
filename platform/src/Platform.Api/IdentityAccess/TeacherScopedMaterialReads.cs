@@ -10,7 +10,7 @@ namespace TestingHosting.Platform.IdentityAccess;
 // Material sharing allows reading the asset, never reveals unrelated links.
 internal static class TeacherScopedMaterialReads
 {
-    internal static Task<List<TeacherMaterialView>> Library(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    internal static Task<List<TeacherMaterialView>> Library(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct,MaterialReadPage? page=null)
     {
         var folders=TeacherLibraryOwnership.Folders(p,db);
         var owned=TeacherLibraryOwnership.Materials(p,db);
@@ -18,8 +18,9 @@ internal static class TeacherScopedMaterialReads
             SELECT workspace_id AS "WorkspaceId",material_id AS "ResourceId"
             FROM platform."TeacherMaterialShares" WHERE revoked_at IS NULL
             """);
-        return new TeacherEducationalScope(p,db).Materials().OrderByDescending(m=>m.CreatedAt).ThenBy(m=>m.Id)
-            .Select(m=>new TeacherMaterialView(m.Id,m.Title,m.Url,m.CreatedAt,m.FileAssetId,
+        var query=new TeacherEducationalScope(p,db).Materials();
+        var ordered=page is null?query.OrderByDescending(m=>m.CreatedAt).ThenBy(m=>m.Id):page.Apply(query);
+        return ordered.Select(m=>new TeacherMaterialView(m.Id,m.Title,m.Url,m.CreatedAt,m.FileAssetId,
                 m.FileAsset==null?null:m.FileAsset.FileName,m.FileAsset==null?null:(long?)m.FileAsset.SizeBytes,
                 m.FileAsset==null?null:m.FileAsset.ContentType,m.Revision,
                 folders.Any(f=>f.WorkspaceId==m.WorkspaceId&&f.ResourceId==m.FolderId)?m.FolderId:null,

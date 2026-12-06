@@ -449,7 +449,7 @@
     import { renderRoster, rosterRows } from './teacher-students.mjs';
     import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey, pruneCalendarReads } from './teacher-data.mjs';
     import { performTeacherMutation } from './teacher-mutation.mjs';
-    import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays, calendarReadKeys, calendarReadRows } from './teacher-calendar.mjs';
+    import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays, calendarReadKeys, calendarReadRows, homeLessonReadKey } from './teacher-calendar.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
     import { homeworkCards, renderHomeworkQueue, renderHomeworkDrawer, homeworkAudienceOptions, renderHomeworkRecipients, newHomeworkDraft, homeworkPrompt } from './teacher-homework.mjs';
     import { groupHomeworkKey, contextHomeworkKey } from './teacher-data.mjs';
@@ -506,7 +506,7 @@
       const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:');
       const activeCalendarKeys = () => calendarReadKeys(state.calendarDate,state.calendarMiniDate||state.calendarDate);
       const calendarRows = () => calendarReadRows(state,activeCalendarKeys());
-      const sectionNeeds = view => view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
+      const sectionNeeds = view => view==='home' ? [...needs.home.filter(k=>k!=='lessons'),homeLessonReadKey()] : view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
       const requiredKeys = view => {
         if (!state.restrictedPilot) return sectionNeeds(view);
         if(view==='results') return ['students'];
@@ -674,7 +674,7 @@
           selectedMaterialClass ? ['materials','classMaterialLinks'] :
           classTasks ? ['programs','nativeTasks',contextHomeworkKey(teacherClasses().find(x=>x.id===state.selectedClass))] :
           view === 'overview' && state.classTab === 'statistics' ? ['assignments','nativeAssignments'] : [];
-        pruneCalendarReads(state,view==='lessons'?activeCalendarKeys():[]);
+        pruneCalendarReads(state,view==='lessons'?activeCalendarKeys():view==='home'?[homeLessonReadKey()]:[]);
         const loading = [...new Set([...requiredKeys(view), ...extra])].filter(key=>!state.restrictedPilot||state.financeRead||!financeKeys(key)).map(key => key==='practiceResults'?loadKey(key,force).catch(()=>{}):loadKey(key,force));
         if (!state.restrictedPilot && ['profile','lessons','invoices'].includes(view)) {
           // The calendar and ledger must stay usable during an API rollout.
@@ -2555,7 +2555,7 @@
             return;
           }
         }
-        $('content').innerHTML = ({ home:()=>renderTeacherHome(state.data,studentName,undefined,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        $('content').innerHTML = ({ home:()=>renderTeacherHome({...state.data,lessons:state.data[homeLessonReadKey()]},studentName,undefined,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
         if(state.view==='library'&&state.library.section==='interactives')interactiveLibrary.mount(document.querySelector('[data-interactive-library]'));
         const lessonRoot=document.querySelector('[data-lesson-interactive]');
         const lessonItem=lessonRoot&&teacherClasses().find(x=>x.id===state.selectedClass);

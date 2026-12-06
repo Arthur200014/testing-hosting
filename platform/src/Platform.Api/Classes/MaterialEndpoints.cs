@@ -36,10 +36,19 @@ internal static class MaterialEndpoints
     internal static void MapAttachments(WebApplication app)
     {
         app.MapGet("/api/v1/teacher/materials", async (
-            ClaimsPrincipal principal, TeacherMaterialService materials, PlatformDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.IsRestrictedTeacherAsync(principal,ct) ? await TeacherScopedMaterialReads.Library(principal,db,ct)
-                : await materials.LibraryAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct))
-        ).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+            ClaimsPrincipal principal, TeacherMaterialService materials, PlatformDbContext db, HttpRequest request, HttpResponse response, CancellationToken ct) =>
+        {
+            var restricted=await db.IsRestrictedTeacherAsync(principal,ct);
+            if(!request.Query.ContainsKey("pageSize")&&!request.Query.ContainsKey("cursor"))
+                return Results.Ok(restricted ? await TeacherScopedMaterialReads.Library(principal,db,ct)
+                    : await materials.LibraryAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),ct));
+            if(!MaterialReadPage.TryParse(request.Query["pageSize"],request.Query["cursor"],out var page))
+                return Results.ValidationProblem(new Dictionary<string,string[]> { ["page"]=["Use pageSize 1–100 and an optional cursor from a previous page."] });
+            var rows=restricted ? await TeacherScopedMaterialReads.Library(principal,db,ct,page)
+                : await materials.LibraryPageAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),page,ct);
+            response.Headers.CacheControl="no-store";
+            return Results.Ok(page.Result(rows));
+        }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
 
         app.MapGet("/api/v1/teacher/lesson-materials", async (
             ClaimsPrincipal principal, TeacherLessonMaterialService materials, PlatformDbContext db, CancellationToken ct) =>

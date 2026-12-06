@@ -7,7 +7,7 @@ import { verifyRoster } from './teacher-students-browser.mjs';
 import { verifyHomeworkReference } from './teacher-homework-browser.mjs';
 import { verifyFinanceReference } from './teacher-finance-browser.mjs';
 import { verifyUnifiedNavigation } from './teacher-navigation-browser.mjs';
-import { calendarDay, calendarReadKeys } from './teacher-calendar.mjs';
+import { calendarDay, calendarReadKeys, homeLessonReadKey, calendarReadBounds } from './teacher-calendar.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -293,6 +293,10 @@ try {
     assert.equal(correctedCount,1);
     console.log('PASS: bounded calendar, old API compatibility, full journal and write invalidation');
   } else if(process.env.TAS_HOME_ONLY==='1') {
+    const {from,to}=calendarReadBounds(homeLessonReadKey());
+    assert.equal(teacherLessonReads.length,1);
+    assert.equal(teacherLessonReads[0].searchParams.get('from'),new Date(from).toISOString());
+    assert.equal(teacherLessonReads[0].searchParams.get('to'),new Date(to).toISOString());
     await verifyTeacherHome({teacher});
   } else if(process.env.TAS_MOBILE_ONLY==='1') {
     await verifyMobile({teacher,student,browser,base});

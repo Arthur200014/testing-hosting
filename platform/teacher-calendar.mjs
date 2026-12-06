@@ -162,3 +162,10 @@ export function calendarReadRows(state,keys) {
   for(const key of keys) for(const row of state.data[key]||[]) rows.set(row.id,row);
   return [...rows.values()].sort((a,b)=>Date.parse(b.lessonAt)-Date.parse(a.lessonAt)||a.id.localeCompare(b.id));
 }
+
+// Dashboard agenda contains only lessons starting on the current Moscow day.
+export function homeLessonReadKey(today=calendarDay()) {
+  const end=shiftCalendarDay(today,1);
+  if(!end) throw new Error('Invalid dashboard date');
+  return 'calendarLessons:'+today+':'+end;
+}

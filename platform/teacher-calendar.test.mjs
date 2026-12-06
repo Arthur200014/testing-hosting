@@ -115,3 +115,12 @@ test('bounded calendar reads include all six weeks, overnight overlap and a dist
   const rows=boundedCalendarRows(keys[0],old);assert.deepEqual(rows.map(x=>x.id),['overnight']);
   assert.equal(calendarEntries('2026-10-26',rows,[],[]).length,1);
 });
+
+
+test('dashboard uses exactly one Moscow day, including leap day and old API fallback',async()=>{
+ const {homeLessonReadKey,calendarReadBounds,boundedCalendarRows}=await import('./teacher-calendar.mjs');
+ const key=homeLessonReadKey('2028-02-29');const {from,to}=calendarReadBounds(key);
+ assert.equal(new Date(from).toISOString(),'2028-02-28T21:00:00.000Z');
+ assert.equal(new Date(to).toISOString(),'2028-02-29T21:00:00.000Z');
+ assert.deepEqual(boundedCalendarRows(key,[{id:'before',lessonAt:new Date(from-1).toISOString()},{id:'first',lessonAt:new Date(from).toISOString()},{id:'end',lessonAt:new Date(to).toISOString()}]).map(x=>x.id),['first']);
+});
