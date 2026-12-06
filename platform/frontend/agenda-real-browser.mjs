@@ -21,13 +21,15 @@ export async function runAgendaReal({api,accounts,call,password,output}){
   // Never weaken or bypass the actual authentication rate limit.
   const preparePupils=process.env.TAS_SA06_PUPILS==='1'?(await import('./pupil-real-browser.mjs')).preparePupilReal:null;
   const pupilChecks=preparePupils?await preparePupils({api,accounts,call,output}):null;
+  const prepareResults=process.env.TAS_SA06_RESULTS==='1'?(await import('./results-real-browser.mjs')).prepareResults:null;
+  const resultsChecks=prepareResults?await prepareResults({accounts,call,output}):null;
   const browser=await chromium.launch({headless:true});
   try {
     const context=await browser.newContext({viewport:{width:1348,height:926},locale:'ru-RU',timezoneId:'America/Los_Angeles'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===api?route.continue():route.abort());
     const page=await context.newPage(),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
-    const pupils=pupilChecks?.(page);
+    const pupils=pupilChecks?.(page),results=resultsChecks?.(page);
     const sections=process.env.TAS_SA06_CALENDAR_CLASSES==='1'?(await import('./calendar-classes-real-browser.mjs')).sectionChecks({page,accounts,call,output,today,lessons}):null;
     const bundleUrl=api+'/board-pilot/cabinet/sa06-agenda-bundle.mjs';
     const asset=await context.request.get(bundleUrl);
@@ -93,6 +95,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     if(sections)await sections.verifyNorth();
     if(homework)await homework.verifyNorth();
     if(library)await library.verifyNorth();
+    if(results)await results.verifyNorth();
     await page.locator('#logout').click();
     await page.locator('#loginScreen:not([hidden])').waitFor();
     assert.equal(await agenda.count(),0);
@@ -100,12 +103,14 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     if(sections)await sections.verifyLogout();
     if(homework)await homework.verifyLogout();
     if(library)await library.verifyLogout();
+    if(results)await results.verifyLogout();
     await page.reload();await page.locator('#loginScreen:not([hidden])').waitFor();
     await login('south');await check('south');
     if(pupils)await pupils.verifySouth();
     if(sections)await sections.verifySouth();
     if(homework)await homework.verifySouth();
     if(library)await library.verifySouth();
+    if(results)await results.verifySouth();
     assert.deepEqual(errors,[]);
     console.log('PASS SA06 real hosted agenda, session restore, keyboard navigation, persisted correction, mobile, logout and tenant switch');
   } finally {await browser.close();}

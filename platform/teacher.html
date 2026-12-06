@@ -476,10 +476,11 @@
       const SA06_CLASSES_ENABLED = false;
       const SA06_HOMEWORK_ENABLED = false;
       const SA06_LIBRARY_ENABLED = false;
-      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED||SA06_LIBRARY_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
+      const SA06_RESULTS_ENABLED = false;
+      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED||SA06_LIBRARY_ENABLED||SA06_RESULTS_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
-      let sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
+      let sa06ResultsModel=null,sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
       function disposeSa06HomeworkDrawer(){
         const recipients=sa06RecipientsDispose,compose=sa06ComposeDispose;
         sa06RecipientsDispose=null;sa06ComposeDispose=null;
@@ -514,7 +515,7 @@
         try{sa06LibraryResultsDispose=sa06Bundle.mountLibraryResults(root,model);}catch{root.replaceWith(legacy);}
       }
       function disposeSa06Section(){
-        disposeSa06LibraryResults();sa06LibraryModel=null;
+        disposeSa06LibraryResults();sa06LibraryModel=null;sa06ResultsModel=null;
         disposeSa06HomeworkDrawer();
         for(const dispose of sa06DetailDisposers.splice(0))dispose();
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
@@ -2550,7 +2551,7 @@
           const pupils=collectionPage(state.data.students||[],collectionPages,'restrictedResults',8);
           return `<section class="work-results stack" data-restricted-results><header class="work-heading"><div><h1>Результаты</h1><p>История работ учеников назначенных классов. Общий журнал тестов и пробников недоступен без подтверждённой связи с классом.</p></div></header>${list(pupils.items,'Нет доступных учеников.',p=>`<article class="item"><div><strong>${safe(p.studentName)}</strong><small>${safe(p.programName)}</small></div><button class="secondary" type="button" data-open-pupil-results="${safe(p.membershipId)}">Открыть результаты</button></article>`)}${collectionPager(pupils)}</section>`;
         }
-        return renderResultJournal(state.data,{student:state.resultStudent,kind:workspaceFilters.resultKind,limit:workspaceFilters.resultLimit},safe,collectionPages);
+        return renderResultJournal(state.data,{student:state.resultStudent,kind:workspaceFilters.resultKind,limit:workspaceFilters.resultLimit},safe,collectionPages,SA06_RESULTS_ENABLED&&sa06Bundle?m=>{sa06ResultsModel=m;}:null);
       }
       async function loadFinancePayments(force=false){
         const generation=state.generation,loadId=state.viewLoadId;const keys=(state.data.invoices||[]).filter(x=>Number(x.paid)>0).map(x=>invoicePaymentsKey(x.id));state.financeLoading=keys.length>0;state.financeError=false;if(state.view==='report')render();
@@ -2610,7 +2611,8 @@
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length||sa06LibraryResultsDispose)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button,[data-sa06-library-results] button,[data-sa06-library-folder-header] button,[data-sa06-library-folders] button,[data-sa06-library-management] button,[data-sa06-recording-results] button,[data-sa06-recording-classes] button');
+        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length||sa06LibraryResultsDispose)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button,[data-sa06-library-results] button,[data-sa06-library-folder-header] button,[data-sa06-library-folders] button,[data-sa06-library-management] button,[data-sa06-recording-results] button,[data-sa06-recording-classes] button,[data-sa06-results] button');
+        const resultFocus=document.activeElement?.closest('[data-sa06-results] select')?.id;
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         // Capture the active drawer controls before unmounting its React roots.
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
@@ -2694,6 +2696,7 @@
               }
             }
           }
+          if(SA06_RESULTS_ENABLED&&state.view==='results')mountSa06Section(document.querySelector('.work-results'),sa06Bundle.mountResults,sa06ResultsModel);
           if(SA06_LIBRARY_ENABLED&&state.view==='library'&&sa06LibraryModel){
             mountSa06LibraryResults($('libraryResults'),sa06LibraryModel.results);
             mountSa06Detail(document.querySelector('[data-library-folders] > .section-head'),sa06Bundle.mountLibraryFolderHeader,sa06LibraryModel.folders);
@@ -2716,8 +2719,9 @@
             else if(sa06WeekModel)mountSa06Section(document.querySelector('.calendar-week-scroll'),sa06Bundle.mountWeek,sa06WeekModel);
             else if(sa06DayModel)mountSa06Section(document.querySelector('.calendar-hours'),sa06Bundle.mountDay,sa06DayModel);
           }
+          if(resultFocus&&state.view==='results')$(resultFocus)?.focus({preventScroll:true});
           if(sectionFocusKey?.length){
-            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button,#libraryResults button,[data-library-folders] > .section-head button,[data-library-folders] > nav button,[data-material-menu] button,[data-recording-results] button,[data-recording-library] aside button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button,#libraryResults button,[data-library-folders] > .section-head button,[data-library-folders] > nav button,[data-material-menu] button,[data-recording-results] button,[data-recording-library] aside button,.work-results button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
         if(sa06Agenda&&state.token&&state.view==='home'){

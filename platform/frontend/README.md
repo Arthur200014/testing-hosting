@@ -51,3 +51,5 @@ Library catalog slice: typed material/file/task result rows, cursor/local pager,
 Library follow-up: typed material management forms and recording rows/class filters. The cabinet owns native draft, revision, request and source-link handling; recording editor, upload and other legacy forms stay native. No new dependencies, network requests or live flags. No new movement.
 
 Library forms follow-up: typed native form children for folder, attach/assignment navigation, protected upload and recording editor. Existing form elements, dataset revision/context, native validation, File object and request ID remain cabinet-owned. React receives only display metadata, not File, session, or writer. Dirty snapshots are restored after mounting. No animation or live flag changes.
+
+Results journal: shared projection for existing history, filters, metrics, topic/month summaries and finite pager, separate default-off flag. Restricted results stay legacy, no new reads or writes; report navigation and 80/20 rules unchanged. Existing styles and no additional motion.
