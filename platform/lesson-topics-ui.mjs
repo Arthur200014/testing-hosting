@@ -1,4 +1,4 @@
-import { materialAction } from './material-file.mjs';
+import { materialAction, materialRowModel } from './material-file.mjs';
 export function lessonBelongsToClass(lesson, item) {
   return item.kind === 'group'
     ? lesson.groupClassId === item.id && !lesson.individualClassId
@@ -18,7 +18,7 @@ export function lessonTopicChange(data, lessonId, topicId, add) {
   if (add) ids.add(topicId); else ids.delete(topicId);
   return { lessonId, expectedRevision: set.revision, topicIds: [...ids].sort() };
 }
-export function renderLessonTopics(lesson, item, data, safe, list) {
+export function renderLessonTopics(lesson, item, data, safe, list, capture = null) {
   if (!lessonBelongsToClass(lesson, item))
     return '<section class="card"><h2>Программа занятия</h2><p class="muted">Связь с программой доступна для занятий, сохранённых в классе.</p></section>';
   if (!['lessonTopicSets','classTopics','topicMaterialLinks','topicTaskLinks'].every(k => Array.isArray(data[k])))
@@ -29,6 +29,7 @@ export function renderLessonTopics(lesson, item, data, safe, list) {
     ? x.groupClassId === item.id : x.individualClassId === item.id)
     .sort((a,b) => a.sortOrder-b.sortOrder || String(a.id).localeCompare(String(b.id)));
   const selected = topics.filter(x => set.topicIds.includes(x.id));
+  if(capture)capture({rows:selected.map(x=>({id:x.id,title:String(x.title??''),plan:String(x.plan??''),completed:Boolean(x.completedAt),materials:data.topicMaterialLinks.filter(l=>l.topicId===x.id).map(materialRowModel),tasks:data.topicTaskLinks.filter(l=>l.topicId===x.id).map(t=>({title:String(t.title??''),prompt:String(t.prompt??'')}))}))});
   return `<section class="card stack" data-lesson-program="${safe(lesson.id)}">
     <div class="section-head"><h2>Программа занятия</h2><span class="pill">Тем: ${selected.length}</span></div>
     ${item.isArchived ? '<p class="muted small">Класс в архиве. Программа доступна только для чтения.</p>' : `
@@ -39,14 +40,14 @@ export function renderLessonTopics(lesson, item, data, safe, list) {
         <p class="muted small">Можно выбрать до 50 тем. Снятие всех отметок убирает связи с этим занятием.</p>
         <div class="row"><button type="submit" class="primary">Сохранить темы</button><button type="button" class="secondary" data-lesson-topics-cancel>Отмена</button></div>
       </form>`}
-    ${list(selected,'Темы к занятию пока не добавлены.',topic=>`<article class="card stack" data-lesson-topic="${safe(topic.id)}">
+    <div data-sa06-lesson-topic-rows>${list(selected,'Темы к занятию пока не добавлены.',topic=>`<article class="card stack" data-lesson-topic="${safe(topic.id)}">
       <div class="section-head"><h3>${safe(topic.title)}</h3><span class="pill">${topic.completedAt?'Пройдена':'В работе'}</span></div>
       ${topic.plan?`<p>${safe(topic.plan)}</p>`:''}
       <strong>Материалы темы</strong>
       ${list(data.topicMaterialLinks.filter(l=>l.topicId===topic.id),'Материалов темы пока нет.',l=>`<div class="item"><strong>${safe(l.title)}</strong>${materialAction(l,safe)}</div>`)}
       <strong>Задания темы</strong>
       ${list(data.topicTaskLinks.filter(l=>l.topicId===topic.id),'Заданий темы пока нет.',l=>`<div class="item"><div><strong>${safe(l.title)}</strong><p style="white-space:pre-wrap">${safe(l.prompt)}</p><small class="muted">Шаблон задания · назначается ученикам отдельно</small></div></div>`)}
-    </article>`)}
+    </article>`)}</div>
     <p class="muted small">План, материалы и задания берутся из темы. Её прохождение отмечается отдельно в программе класса.</p>
   </section>`;
 }

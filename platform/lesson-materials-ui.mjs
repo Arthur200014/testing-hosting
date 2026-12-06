@@ -1,4 +1,4 @@
-import { materialAction } from './material-file.mjs';
+import { materialAction, materialRowModel } from './material-file.mjs';
 export function lessonMaterialEntries(data, lessonId) {
   const links = (data.lessonMaterialLinks || []).filter(x => x.lessonId === lessonId);
   const used = new Set(links.map(x => x.materialId));
@@ -6,10 +6,11 @@ export function lessonMaterialEntries(data, lessonId) {
   return { links, available };
 }
 
-export function renderLessonMaterials(lesson, data, archived, safe, list) {
+export function renderLessonMaterials(lesson, data, archived, safe, list, capture = null) {
   if (!Array.isArray(data.materials) || !Array.isArray(data.lessonMaterialLinks))
     return '<section class="card stack" data-lesson-materials><h2>Материалы</h2><p role="status">Загружаем материалы занятия…</p><button type="button" class="secondary" data-retry-overview>Повторить загрузку</button></section>';
   const { links, available } = lessonMaterialEntries(data, lesson.id);
+  if(capture)capture({rows:links.map(materialRowModel),empty:'Материалов к этому занятию пока нет.'});
   return `<section class="card stack" data-lesson-materials="${safe(lesson.id)}">
     <div class="section-head"><h2>Материалы</h2><span class="pill">${links.length}</span></div>
     ${archived ? '<p class="muted small">Класс архивирован. Новые материалы нельзя добавить.</p>' : `
@@ -22,8 +23,8 @@ export function renderLessonMaterials(lesson, data, archived, safe, list) {
           <button type="button" class="secondary" data-lesson-material-cancel>Отмена</button></div>
         ${available.length ? '' : '<p class="muted small">Для добавления новой ссылки откройте вкладку «Материалы» класса.</p>'}
       </form>`}
-    ${list(links, 'Материалов к этому занятию пока нет.', x => `
+    <div data-sa06-material-rows>${list(links, 'Материалов к этому занятию пока нет.', x => `
       <div class="item"><div><strong>${safe(x.title)}</strong><small>${safe(x.url)}</small></div>
-        ${materialAction(x,safe)}</div>`)}
+        ${materialAction(x,safe)}</div>`)}</div>
   </section>`;
 }

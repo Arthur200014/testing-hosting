@@ -1,4 +1,4 @@
-import { materialAction } from './material-file.mjs';
+import { materialAction, materialRowModel } from './material-file.mjs';
 export function classMaterialEntries(data, item) {
   const links = (data.classMaterialLinks || []).filter(x => item.kind === 'group'
     ? x.groupClassId === item.id : x.individualClassId === item.id);
@@ -8,12 +8,13 @@ export function classMaterialEntries(data, item) {
 }
 
 // Render from protected teacher-only workspace data; URL validity is enforced by API.
-export function renderClassMaterials(item, data, safe, list) {
+export function renderClassMaterials(item, data, safe, list, capture = null) {
   if (!item.persistent)
     return '<section class="class-subsection"><h3>Материалы</h3><p class="muted">Сначала создайте постоянный класс, чтобы привязывать к нему материалы.</p></section>';
   if (!Array.isArray(data.materials) || !Array.isArray(data.classMaterialLinks))
     return '<section class="class-subsection"><h3>Материалы</h3><p role="status">Загружаем материалы и библиотеку…</p><button type="button" class="secondary" data-retry-overview>Повторить</button></section>';
   const { links, available } = classMaterialEntries(data, item);
+  if(capture)capture({rows:links.map(materialRowModel),empty:'В этом классе пока нет материалов.'});
   return `<section class="class-subsection stack" data-class-materials="${safe(item.id)}">
     <div class="section-head"><div><h3>Материалы класса</h3>
       <p class="muted small">Ссылки сохраняются в библиотеке преподавателя для повторного использования.</p></div>
@@ -41,9 +42,9 @@ export function renderClassMaterials(item, data, safe, list) {
     </div>`}
     <section class="card stack">
       <div class="section-head"><h3>Прикреплённые ссылки</h3><span class="muted small">${links.length}</span></div>
-      ${list(links, 'В этом классе пока нет материалов.', x => `
+      <div data-sa06-material-rows>${list(links, 'В этом классе пока нет материалов.', x => `
         <div class="item"><div><strong>${safe(x.title)}</strong><small>${safe(x.url)}</small></div>
-          ${materialAction(x,safe)}</div>`)}
+          ${materialAction(x,safe)}</div>`)}</div>
     </section>
   </section>`;
 }

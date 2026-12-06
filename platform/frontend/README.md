@@ -35,3 +35,5 @@ Calendar follow-up: day/week grids reuse the existing event and lane projections
 Class detail follow-up: owner active class tabs, individual nearest-lesson card and group roster share existing data and delegated actions. Class banner, remaining tab bodies, forms, lesson detail, board, archive and restricted surfaces remain legacy. No change to routes or writers.
 
 Class detail schedule/lesson follow-up: rule rows, class lesson history, lesson hero and participant outcomes use shared projections. Editors and mutations remain under existing controller; no extra fetch or permission changes.
+
+Class content: material lists and class/lesson topic cards use typed views, existing safe link/file policy, no new requests or write paths. Forms and existing controllers remain legacy.

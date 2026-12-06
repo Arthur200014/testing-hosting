@@ -4,6 +4,8 @@
 
 ## Согласованные решения
 
+- #249 exact `928642bd2cbde9dc18ceded25c1cdc66ee0195e9`, merged `1ad7e326216b8ea8036ae9052f1b6c2782d0ccbe`: nine workflows SUCCESS, [CI 47636786604](https://github.com/Arthur200014/testing-hosting/actions/runs/47636786604) both jobs PASS. Schedule rule patch, cancel draft, participant outcome persisted, other member untouched, reload/mobile/isolation. Default off; live activation not established.
+
 - #248 exact `fb0350d958e7b56e6a9aecc2970e3f47387a3eab`, merged `2e6798d7595a3db411351ef386f60db3ca3f5334`: nine workflows SUCCESS, [CI 47634111161](https://github.com/Arthur200014/testing-hosting/actions/runs/47634111161) both jobs PASS. Active owner class detail tabs, group roster and nearest lesson, real group edit with member parity, reload, focus, mobile and workspace isolation. Remaining detail bodies still legacy. Flags default off; no live activation.
 
 - #247 exact `412b6bc91f95a76a3e8c72ab390e166fd3922e87`, merged `7119ef7813bd3db2aa27c8be3085e5fbdbf53e1d`: nine workflows SUCCESS, [CI 47631584447](https://github.com/Arthur200014/testing-hosting/actions/runs/47631584447) both jobs PASS. All calendar modes, overlap/overnight, keyboard free slot cancel no write, focus, mobile, correction persisted and tenant isolation. Default-off, live activation/publication not established. Class detail remains next.
