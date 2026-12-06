@@ -34,8 +34,14 @@ export async function verifyFinanceReference({teacher,invoice,counts,auditRender
  const fields=modal.locator('button:not(:disabled)');await fields.first().focus();await teacher.keyboard.press('Shift+Tab');assert.equal(await fields.last().evaluate(x=>x===document.activeElement),true);
  await modal.locator('[data-finance-pay="'+invoice.id+'"]').click();
  const payment=teacher.locator('#invoicePaymentForm');await payment.waitFor();
+  // Wait for the ledger's navigation/read lifecycle to finish before entering a payment.
+  // Otherwise its final render can replace the active form and clear the mutation notice.
+  await teacher.locator('#refresh:not(:disabled)').waitFor();await teacher.locator('#notice').waitFor({state:'hidden'});
+  await payment.locator('button[type=submit]:not(:disabled)').waitFor();
  await payment.locator('[name=amount]').fill('200');await payment.locator('[name=receivedOn]').fill(today);await payment.locator('[name=note]').fill('Тест оплаты');
- await payment.locator('button[type=submit]').click();await teacher.locator('#notice').filter({hasText:'Не удалось подтвердить'}).waitFor();assert.equal(counts().financeWrites,0);
+ const rejected=teacher.waitForResponse(r=>r.url().endsWith('/tuition-invoices/'+invoice.id+'/payments')&&r.request().method()==='POST');
+  await payment.locator('button[type=submit]').click();assert.equal((await rejected).status(),503);await teacher.locator('#notice').filter({hasText:'Не удалось подтвердить'}).waitFor();assert.deepEqual(counts(),{financeWrites:0,financeWriteAttempts:1});
+  await payment.getByRole('button',{name:'Повторить сохранение'}).waitFor();
  await payment.locator('button[type=submit]').click();
   // The initial outstanding balance is already 600 ₽; wait for the committed receipt and new balance, not an ambiguous substring.
   await teacher.locator('[data-invoice-detail]').getByText('Остаток 400 ₽',{exact:true}).waitFor();await teacher.locator('[data-invoice-detail]').getByText(/Тест оплаты/).waitFor();

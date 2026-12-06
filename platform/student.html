@@ -96,6 +96,7 @@
       <section class="card" id="studentMaterials" tabindex="-1"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section><div class="card student-account-actions" id="studentAccount" tabindex="-1"><button id="refreshStudent" class="secondary" type="button">Обновить данные</button><button id="logout" class="secondary" type="button">Выйти</button></div></section>
   </main>
   <script type="module">
+    import {studentWorksModel,renderStudentWorks,representativeLessonsModel,renderRepresentativeLessons} from './student-cabinet-view.mjs';
     import {collectionPage,collectionPager,restorePagerFocus} from "./tas-collection.mjs";
     import {showTasLoading,setTasBusy} from "./tas-experience.mjs";
     import {installTasSelects} from "./tas-select.mjs";
@@ -106,6 +107,12 @@
     import { materialAction, saveProtectedFile, fileSize } from './material-file.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
     import {renderStudentRecordings,recordingSourceLink} from './lesson-recordings.mjs';
+    const SA06_STUDENT_CABINET_ENABLED = false;
+    const sa06StudentBundle=SA06_STUDENT_CABINET_ENABLED?await import('./sa06-agenda-bundle.mjs').catch(()=>null):null;
+    let worksDispose=null,representativeDispose=null;
+    function disposeWorks(){const stop=worksDispose;worksDispose=null;if(stop)stop();}
+    function disposeRepresentative(){const stop=representativeDispose;representativeDispose=null;if(stop)stop();}
+    function mountCabinetView(root,mount,model){if(!mount)return null;const legacy=root.innerHTML;try{return mount(root,model);}catch{root.innerHTML=legacy;return null;}}
     const uiMotion=createUiMotion();
     installTasSelects();
       const API = 'https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/';
@@ -268,19 +275,17 @@
       if (sessionVersion !== expected) return false;
       const drafts = new Map([...$('assignments').querySelectorAll('[data-assignment]')]
         .map(form => [form.dataset.assignment, form.elements.answer.value]));
-      const pendingWorks = items.filter(x=>!x.submittedAt).sort((a,b)=>Date.parse(a.deadlineAt)-Date.parse(b.deadlineAt));
-      const submittedWorks = items.filter(x=>x.submittedAt).sort((a,b)=>Date.parse(b.submittedAt)-Date.parse(a.submittedAt));
-      const nearest = pendingWorks.find(x=>Date.parse(x.deadlineAt)>=Date.now());
-      const overdue=pendingWorks.filter(x=>Date.parse(x.deadlineAt)<Date.now());const graded=submittedWorks.filter(x=>x.gradedAt||x.scorePercent!=null);const priority=overdue[0]||nearest;
-      const renderWorks = works => works.map(x => `<article class="card" id="student-work-${safe(x.id)}" data-work-card="${safe(x.id)}" tabindex="-1"><h2>${safe(x.title)}</h2>
-        <p class="muted">Срок: ${safe(date(x.deadlineAt))} · <strong>${safe(nativeHomeworkDeadlineStatus(x).label)}</strong></p><p class="prompt">${String(x.prompt||'').split(/(https?:\/\/[^\s<>]+)/gi).map((part,i)=>i%2?`<a href="${safe(part)}" target="_blank" rel="noopener noreferrer">${safe(part)}</a>`:safe(part)).join('')}</p>
-        ${x.submittedAt ? `<p class="muted">Сдано ${safe(date(x.submittedAt))} · ${x.scorePercent == null ? 'без оценки' : safe(x.scorePercent) + '%'}</p><p class="answer">${safe(x.answer)}</p>${x.teacherFeedback ? `<p class="answer">Комментарий преподавателя: ${safe(x.teacherFeedback)}</p>` : ''}${x.gradedAt ? `<p class="muted">Проверено: ${safe(date(x.gradedAt))}</p>` : ''}` :
-          `<form data-assignment="${safe(x.id)}"><label>Ваш ответ<textarea name="answer" maxlength="10000" required></textarea></label><button type="submit">Отправить ответ</button></form>`}</article> `).join('');
-      $('assignments').innerHTML = `<section class="student-work-summary" aria-label="Сводка заданий"><header><h2>Мои задания</h2><p>Ваши работы и ближайшие сроки</p></header><div class="student-work-metrics"><div><span>К сдаче</span><strong>${pendingWorks.length}</strong></div><div><span>Просрочено</span><strong>${overdue.length}</strong></div><div><span>Проверено</span><strong>${graded.length}</strong></div></div>${priority?`<a class="student-work-next" href="#student-work-${safe(priority.id)}"><span><small>${overdue.length?'Требует внимания':'Следующее задание'}</small><strong>${safe(priority.title)}</strong></span><span>Открыть ↗</span></a>`:'<p class="student-work-clear">Нет заданий к сдаче.</p>'}</section><section data-student-collection="student-pending" aria-label="Текущие задания"><h2>Текущие задания · ${pendingWorks.length}</h2>${nearest ? `<p class="student-deadline">Ближайший срок: <strong>${safe(date(nearest.deadlineAt))}</strong> · ${safe(nearest.title)}</p>` : ''}${pendingWorks.length?renderWorks(pendingWorks):'<p class="card muted">Нет заданий для сдачи.</p>'}</section><details class="student-work-history" id="submittedWorks" data-student-collection="student-submitted" ${$('submittedWorks')?.open !== false?'open':''}><summary>Сданные и проверенные задания · ${submittedWorks.length}</summary>${submittedWorks.length?renderWorks(submittedWorks):'<p class="muted">Сданных работ пока нет.</p>'}</details>`;
+      const active=document.activeElement,activeForm=active?.closest('[data-assignment]'),focusId=activeForm&&active.name==='answer'?activeForm.dataset.assignment:null;
+      const selection=focusId?[active.selectionStart,active.selectionEnd]:null;
+      const model=studentWorksModel(items,{date,deadline:nativeHomeworkDeadlineStatus,historyOpen:$('submittedWorks')?.open!==false});
+      disposeWorks();
+      area.innerHTML=renderStudentWorks(model,safe);
+      worksDispose=mountCabinetView(area,sa06StudentBundle?.mountStudentWorks,model);
       for (const form of $('assignments').querySelectorAll('[data-assignment]')) {
         if (drafts.has(form.dataset.assignment)) form.elements.answer.value = drafts.get(form.dataset.assignment);
       }
       applyStudentPages();
+      if(focusId&&document.activeElement===document.body){const input=area.querySelector('[data-assignment="'+CSS.escape(focusId)+'"] [name="answer"]');if(input&&input.getClientRects().length){input.focus({preventScroll:true});if(selection)input.setSelectionRange(...selection);}}
       await Promise.all([loadFiles(),loadRecordings(), ...($('studentAnnouncements').open ? [loadAnnouncements()] : [])]);
       if (sessionVersion !== expected) return false;
       return true;
@@ -393,7 +398,7 @@
       pendingBoardId = sharedBoards.enabled ? boardIdFromLink(location.hash) : null;
       $('boardLoginHint').hidden = !pendingBoardId;
       boardLinkMessage('');
-      pending.clear();for(const key of Object.keys(studentPages))delete studentPages[key];
+      disposeWorks();pending.clear();for(const key of Object.keys(studentPages))delete studentPages[key];
       for (const id of ['studentBoardList','assignments','studentFiles','studentRecordings']) $(id).replaceChildren();
       $('studentAnnouncements').open = false;
       $('studentAnnouncementRows').replaceChildren();
@@ -441,7 +446,7 @@
         cabinet.hidden = true;
         $('representativePupil').textContent = '';
         $('representativeClass').textContent = '';
-        $('representativeLessons').replaceChildren();
+        disposeRepresentative();$('representativeLessons').replaceChildren();
         form.hidden = false;
         status.textContent = message;
       }
@@ -457,12 +462,10 @@
           if (readingKey !== sessionKey) return;
           $('representativePupil').textContent = result.studentName;
           $('representativeClass').textContent = result.classTitle;
-          const labels = {Unknown:'Не отмечено', Present:'Присутствовал', Absent:'Пропустил', Canceled:'Отменено', Rescheduled:'Перенесено'};
-          $('representativeLessons').innerHTML = '<h3>Последние занятия</h3>' +
-            (result.lessons.length ? result.lessons.map(lesson => `<article class="card">
-              <strong>${safe(lesson.title || 'Занятие')}</strong> · ${safe(date(lesson.lessonAt))}
-              <p>${safe(labels[lesson.attendance] || 'Не отмечено')}</p></article>`).join('')
-              : '<p>Занятий пока нет.</p>');
+          const model=representativeLessonsModel(result.lessons,date);
+          disposeRepresentative();
+          $('representativeLessons').innerHTML=renderRepresentativeLessons(model,safe);
+          representativeDispose=mountCabinetView($('representativeLessons'),sa06StudentBundle?.mountRepresentativeLessons,model);
           form.hidden = true;
           cabinet.hidden = false;
           status.textContent = '';
