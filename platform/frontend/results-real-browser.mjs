@@ -14,7 +14,7 @@ export async function prepareResults({accounts,call,output}){
   const root=page.locator('[data-sa06-results="1"]'),rows=root.locator('.work-journal-row');
   async function open(){await page.locator('#teacherNav [data-view="results"]').click();await root.waitFor();}
   async function choose(id,value){
-   const select=root.locator('#'+id),trigger=root.locator('.tas-select-wrap').filter({has:select}).getByRole('combobox');
+   const select=root.locator('#'+id),trigger=root.locator('.tas-select-wrap:has(#'+id+') [data-tas-select-trigger]');
    const index=await select.evaluate((s,v)=>[...s.options].findIndex(o=>o.value===v),value);assert.ok(index>=0);
    await trigger.click();await page.locator('[role=listbox] [data-index="'+index+'"]').click();
    await page.waitForFunction(({id,value})=>{const s=document.getElementById(id);return s?.value===value&&s.parentElement.querySelector('[data-tas-select-trigger]')===document.activeElement;},{id,value});
