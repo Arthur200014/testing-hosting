@@ -7,6 +7,13 @@ import argparse
 import os
 import subprocess
 
+BROWSER_ONLY_FILES = {
+    "platform/teacher-session-browser.mjs",
+    "platform/tests/teacher-session-browser.mjs",
+    "platform/scripts/release-ci-scope.py",
+    "platform/scripts/test_release_ci_scope.py",
+    ".github/workflows/native-homework-browser.yml",
+}
 RELEASE_FILES = {
     "platform/Dockerfile",
     "platform/.dockerignore",
@@ -30,6 +37,10 @@ VERSION = "app.MapGet(\"/health/version\", (HttpContext http) =>\n{\n    http.Re
 def classify(paths, before_program=None, after_program=None):
     changed = {p for p in paths if not (p.startswith(".ai/") or p.startswith("docs/") or p == "AGENTS.md")}
     if not changed:
+        return "none"
+    # Browser test harness and its own CI/scope wiring are covered by the
+    # native Chromium workflow; they do not need the unrelated API/PostgreSQL suite.
+    if changed <= BROWSER_ONLY_FILES:
         return "none"
     if PROGRAM in changed:
         if before_program is None or after_program is None:
