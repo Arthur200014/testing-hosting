@@ -1,6 +1,8 @@
 name: TAS Timeweb auto-deploy (API fallback)
 
 # Inert until TIMEWEB_DEPLOY_MODE=api in GitHub repository variables.
+# A tested main commit must also carry [timeweb-deploy-approved] after explicit owner approval.
+# Ordinary merges and successful CI must never deploy by themselves.
 # Prefer Timeweb's native GitHub auto-deploy whenever possible.
 on:
   workflow_run:
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && vars.TIMEWEB_DEPLOY_MODE == 'api' }}
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && vars.TIMEWEB_DEPLOY_MODE == 'api' && contains(github.event.workflow_run.head_commit.message, '[timeweb-deploy-approved]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
