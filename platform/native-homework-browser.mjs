@@ -327,6 +327,12 @@ try {
     assert.ok(initial.length>0&&initial.every(u=>u.searchParams.has('from')&&u.searchParams.has('to')));
     const firstRange=initial[0].searchParams.get('from');
     await teacher.locator('[data-calendar-mode="month"]').click();
+    if(process.env.TAS_SA06_CALENDAR==='enabled'){
+      const grid=teacher.locator('[data-sa06-month="1"]');
+      await grid.waitFor();
+      assert.equal(await grid.locator('[data-calendar-month-day]').count(),42);
+      assert.equal(await grid.locator('[aria-current="date"]').count(),1);
+    }
     const moved=teacher.waitForResponse(r=>{const u=new URL(r.url());return u.pathname==='/api/v1/teacher/lessons'&&u.searchParams.has('from')&&u.searchParams.get('from')!==firstRange;});
     await teacher.locator('[data-calendar-shift="1"]').click();await moved;
     await teacher.locator('#notice').waitFor({state:'hidden'});
