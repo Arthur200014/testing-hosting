@@ -54,17 +54,18 @@ export function renderContextHomework(item, data, safe, date, list, gradeControl
   const assignmentsById=new Map(assignments.map(x=>[x.id,x]));
   const taskRows=tasks.map(t=>({id:t.id,title:String(t.title??''),prompt:String(t.prompt??'')}));
   const assignmentRows=assignments.map(x=>({id:x.id,status:groupHomeworkStatus(x),title:String(x.title??''),caption:((data.students||[]).find(s=>s.membershipId===x.membershipId)?.studentName||'Ученик')+' · До '+date(x.deadlineAt),lesson:Boolean(x.lessonId),summary:nativeHomeworkDeadlineStatus(x).label+' · '+(x.scorePercent!=null?'Оценка: '+x.scorePercent+'%':x.submittedAt?'Нужна проверка':'Без ответа'),prompt:String(x.prompt??''),answer:String(x.answer||'Ответ пока не отправлен.'),submitted:x.submittedAt?'Сдано '+date(x.submittedAt):null,graded:x.scorePercent!=null,feedback:String(x.teacherFeedback??''),archived:Boolean(item.isArchived)}));
-  if(capture)capture({assignments:assignmentRows,tasks:taskRows});
   const prefix=lesson?'lesson':item.kind==='group'?'group':'class';
   const attrs=`data-class-id="${safe(item.id)}" data-group-id="${item.kind==='group'?safe(item.id):''}" ${lesson?`data-lesson-id="${safe(lesson.id)}"`:''}`;
   const title=lesson?'Домашнее задание занятия':item.kind==='group'?'Задания группы':'Задания ученика';
   const topicIds=new Set((data.lessonTopicSets || []).find(x=>x.lessonId===lesson?.id)?.topicIds || []);
   const recommended=new Set((data.topicTaskLinks || []).filter(x=>topicIds.has(x.topicId)).map(x=>x.taskId));
-  const taskOptions=tasks.map(t=>`<option value="${safe(t.id)}">${recommended.has(t.id)?'Из темы занятия · ':''}${safe(t.title)}</option>`).join('');
+  const forms={group:item.kind==='group',lesson:Boolean(lesson),members:members.map(m=>({id:m.membershipId,program:m.programId,name:String(m.studentName??'')})),programs:programIds.map(id=>({id,label:String((data.programs||[]).find(p=>p.id===id)?.displayName||members.find(m=>m.programId===id)?.programName||'Программа ученика')})),tasks:tasks.map(t=>({id:t.id,label:(recommended.has(t.id)?'Из темы занятия · ':'')+String(t.title??'')}))};
+  const taskOptions=forms.tasks.map(t=>`<option value="${safe(t.id)}">${safe(t.label)}</option>`).join('');
+  if(capture)capture({assignments:assignmentRows,tasks:taskRows,forms:item.isArchived?null:forms});
   return `<section class="class-subsection stack" data-group-homework="${safe(lesson?.id || item.id)}" data-context-homework><h3>${title}</h3>
     ${item.isArchived?'<p class="muted">Класс в архиве: новые назначения недоступны.</p>':`<div class="grid two">
       <form id="${prefix}NativeTaskForm" class="card stack" ${attrs} data-context-task><h3>Новый шаблон</h3>
-        <label>Программа<select name="programId" required>${programIds.map(id=>`<option value="${safe(id)}">${safe((data.programs || []).find(p=>p.id===id)?.displayName || members.find(m=>m.programId===id)?.programName || 'Программа ученика')}</option>`).join('')}</select></label>
+        <label>Программа<select name="programId" required>${forms.programs.map(p=>`<option value="${safe(p.id)}">${safe(p.label)}</option>`).join('')}</select></label>
         <label>Название<input name="title" maxlength="200" required placeholder="Название задания"></label>
         <label>Условие<textarea name="prompt" maxlength="10000" required placeholder="Текст задания"></textarea></label>
         <p class="muted small">Шаблон сохраняется в программе без автоматического назначения и доступен другим классам этой программы.</p>
@@ -74,7 +75,7 @@ export function renderContextHomework(item, data, safe, date, list, gradeControl
         <label>Шаблон<select name="taskId" required><option value="">Выберите шаблон</option>${taskOptions}</select></label>
         <label>Срок<select name="deadlineHours"><option value="24">24 часа</option><option value="48">48 часов</option><option value="72">72 часа</option></select></label>
         <strong>Кому назначить</strong>
-        ${members.map(m=>`<label class="class-rule-active" style="flex-direction:row;justify-content:flex-start"><input type="checkbox" name="groupMember" value="${safe(m.membershipId)}" data-program="${safe(m.programId)}" style="padding:0;min-height:16px;margin:0" disabled><span>${safe(m.studentName)}</span></label>`).join('')}
+        ${forms.members.map(m=>`<label class="class-rule-active" style="flex-direction:row;justify-content:flex-start"><input type="checkbox" name="groupMember" value="${safe(m.id)}" data-program="${safe(m.program)}" style="padding:0;min-height:16px;margin:0" disabled><span>${safe(m.name)}</span></label>`).join('')}
         <p class="muted small">Выберите шаблон и получателей с той же программой.${lesson?' Назначение будет связано с этим занятием.':''}</p>
         <div class="row"><button type="submit" class="primary" disabled>${item.kind==='group'?'Назначить выбранным':'Назначить ученику'}</button><button type="button" class="secondary" data-class-task-cancel>Отмена</button></div>
       </form></div>`}

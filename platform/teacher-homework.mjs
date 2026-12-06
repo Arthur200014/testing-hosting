@@ -79,6 +79,10 @@ export function homeworkComposeModel(d,draft){
  const busy=Boolean(draft.busy||draft.gradeBusy),locked=Boolean(draft.createdTaskId||draft.retryLocked);
  return {busy,locked,error:String(draft.error||''),mode:draft.mode,restricted:Boolean(draft.restricted),kind:draft.kind,title:String(draft.title||''),tasks:draft.tasks.map(t=>({prompt:String(t.prompt||''),links:t.links.map(x=>String(x||''))})),deadlineHours:Number(draft.deadlineHours),field,selected:String(draft[field]||''),options,recipient:recipient?{label:String(recipient.label??''),disabled:Boolean(recipient.disabled)}:null};
 }
+export function homeworkDetailModel(d,draft){
+ const card=homeworkCards(d).find(c=>c.key===draft.detailKey);
+ return {error:String(draft.error||''),card:card?{title:String(card.title??''),rows:card.rows.map(x=>{const label=name(d,x.membershipId);return {id:x.id,key:x.key,label:String(label),initial:String(label||'?').trim().slice(0,1).toUpperCase(),deadline:'Дедлайн: '+fmt(x.deadlineAt)+' · '+nativeHomeworkDeadlineStatus(x).label,prompt:String(x.prompt||''),answer:String(x.answer||''),native:x.source==='native',submitted:x.submittedAt?String(x.submittedAt):null,graded:x.scorePercent!=null,feedback:String(x.teacherFeedback||''),score:x.scorePercent!=null?String(x.scorePercent)+'%':null,archived:false};})}:null};
+}
 export function renderHomeworkDrawer(d,draft,gradeControls){
  if(!draft)return '';
  let title='Для кого задание?',body='';
