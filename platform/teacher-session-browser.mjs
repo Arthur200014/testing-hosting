@@ -36,8 +36,15 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
     return send({ created: true }, 201);
   }
   if (path === 'teacher-sessions' && req.method() === 'POST') {
-    assert.equal(body.workspace, undefined);
-    const workspace = body.email.split('@')[0];
+    // Match the real API: after password verification, a multi-workspace
+    // account receives choices first and a scoped session only after selection.
+    if (body.email === 'multi@example.invalid' && body.workspace === undefined) {
+      return send({ workspaces: [
+        { slug: 'north', role: 'owner' },
+        { slug: 'south', role: 'teacher' }
+      ] });
+    }
+    const workspace = body.workspace || body.email.split('@')[0];
     assert.ok(Object.hasOwn(fixtures, workspace));
     if (workspace === 'signup') assert.equal(registered, true);
     if (body.password === 'incorrect') return send({ title: 'Invalid synthetic login' }, 401);
@@ -83,12 +90,23 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
   return send(data[path]);
 });
 
-async function login(workspace) {
-  await page.locator('#loginForm [name="email"]').fill(workspace + '@example.invalid');
+async function loginWorkspace(workspace) {
+  await page.locator('#loginForm [name="email"]').fill('multi@example.invalid');
   await page.locator('#loginForm [name="password"]').fill('synthetic-password');
+  await page.locator('#loginForm button[type="submit"]').click();
+  const choice = page.locator('#workspaceChoice');
+  await choice.waitFor({ state: 'visible' });
+  const select = page.locator('#loginForm [name="workspace"]');
+  assert.equal(await select.isEnabled(), true);
+  assert.deepEqual(
+    await select.locator('option').evaluateAll(options => options.map(option => option.value)),
+    ['north', 'south']
+  );
+  await select.selectOption(workspace);
   await page.locator('#loginForm button[type="submit"]').click();
   await page.locator('#app:not([hidden])').waitFor();
   assert.equal(await page.locator('#workspaceName').textContent(), workspace);
+  assert.equal(await choice.isVisible(), false);
 }
 try {
   await page.goto(base + '/platform/');
@@ -129,7 +147,7 @@ try {
   await loginForm.getByRole('button', {name:'Войти', exact:true}).click();
   await page.locator('#loginError').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'loginError');
-  await login('north');
+  await loginWorkspace('north');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'teacherMain');
   const menu = page.locator('#teacherNavToggle');
   const navigation = page.locator('#teacherNav');
@@ -177,7 +195,7 @@ try {
   await page.locator('#logout').click();
   await page.locator('#loginScreen:not([hidden])').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.name), 'email');
-  await login('south');
+  await loginWorkspace('south');
   await page.locator('[data-view="overview"]').click();
   await page.locator('[data-open-class]').first().waitFor();
   assert.equal(await page.locator('[data-open-class]').count(), 2);
@@ -190,7 +208,15 @@ try {
   const text = await page.locator('#studentRows').textContent();
   assert.match(text, /South learner A/);
   assert.doesNotMatch(text, /North learner/);
-  assert.equal(getReads.filter(x => x.workspace === 'south' && x.path === 'teacher/students').length, 2);
+  const southStudentReadsAfterRetry = getReads.filter(
+    x => x.workspace === 'south' && x.path === 'teacher/students'
+  ).length;
+  assert.equal(southStudentReadsAfterRetry, southStudentReadsBeforeRetry + 1,
+    'Retry must issue exactly one additional read in the selected workspace');
+  const southStudentReadsBeforeRetry = getReads.filter(
+    x => x.workspace === 'south' && x.path === 'teacher/students'
+  ).length;
+  assert.ok(southStudentReadsBeforeRetry >= 1, 'South workspace student read completed');
 
   // Emulate a failed GET refresh and confirm the last successful rows stay visible.
   await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/teacher/students',
@@ -227,5 +253,5 @@ try {
   await page.locator('#app:not([hidden])').waitFor();
   assert.equal(registered, true);
   assert.equal(await page.locator('#workspaceName').textContent(), 'signup');
-  console.log('PASS: signup, isolated workspaces, stale-response rejection, offline refresh/retry and expired session logout');
+  console.log('PASS: same-account workspace selection, stale-response isolation, scoped retry and expired-session logout');
 } finally { await browser.close(); }
