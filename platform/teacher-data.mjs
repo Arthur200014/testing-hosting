@@ -91,6 +91,7 @@ export function invalidateTeacherData(state) {
   state.fileUpload = null;
   state.library = {query:'',kind:'all',programId:'',sort:'newest',selected:'',manageOpen:false,folderId:'',folderEditor:'',section:'materials',recordingEditor:'',recordingQuery:'',recordingClass:''};
   state.generation++;
+  state.queryReads?.clear();
   state.data = {};
   state.loadedAt = {};
   state.loadErrors = {};
@@ -118,6 +119,7 @@ export function invalidateTeacherKeys(state, keys) {
     teacherResourcePath(key);
     state.keyVersions ||= {};
     state.keyVersions[key] = (state.keyVersions[key] || 0) + 1;
+    state.queryReads?.remove(state.generation,key);
     delete state.data[key];
     delete state.loadedAt[key];
     delete state.loadErrors?.[key];
@@ -127,17 +129,24 @@ export function invalidateTeacherKeys(state, keys) {
 
 export function loadTeacherKey(state, key, request, onUpdate, force = false, now = Date.now) {
   if (state.inflight[key]) return state.inflight[key];
-  if (!force && state.loadedAt[key] != null && now() - state.loadedAt[key] < 30000)
+  const generation = state.generation;
+  const keyVersion = state.keyVersions?.[key] || 0;
+  const current=()=>generation===state.generation&&keyVersion===(state.keyVersions?.[key]||0);
+  // One read path: pilot uses QueryClient freshness, legacy keys retain the existing cache.
+  // state.data/loadedAt remain the view projection, not an independent freshness decision for pilot keys.
+  const query=!state.restrictedPilot&&state.queryReads?.supports(key)?state.queryReads:null;
+  if (!force && (query?query.fresh(generation,key,keyVersion,state.data[key]):state.loadedAt[key] != null && now() - state.loadedAt[key] < 30000))
     return Promise.resolve();
   // Keep the previous successful value visible while a stale/forced read refreshes.
   // Session changes and successful mutations still clear all cached data via
   // invalidateTeacherData, preventing cross-session or post-write stale data.
   state.loadErrors ||= {};
   delete state.loadErrors[key];
-  const generation = state.generation;
-  const keyVersion = state.keyVersions?.[key] || 0;
   const mixed=key.startsWith('libraryCatalog::mixed:');
-  const promise = Promise.resolve().then(() => request(teacherResourcePath(key))).then(async value => {
+  const read = () => Promise.resolve().then(() => {
+    if(query&&!current())throw new Error('Discarded teacher read');
+    return request(teacherResourcePath(key));
+  }).then(async value => {
     // Older servers can return a complete array or a material-only page.
     // Neither is a mixed page. Fetch the complete legacy sources, never
     // show an incomplete material-only page as the full mixed catalog.
@@ -172,11 +181,18 @@ export function loadTeacherKey(state, key, request, onUpdate, force = false, now
         value.items.some(x=>typeof x.membershipId!=='string'||typeof x.name!=='string'||!Number.isFinite(x.amount)||x.amount<=0))
         throw new Error('Несовместимая финансовая сводка');
     }
-    state.data[key] = key.startsWith('calendarLessons:') ? boundedCalendarRows(key,value) : value;
-    state.loadedAt[key] = now();
+    return key.startsWith('calendarLessons:') ? boundedCalendarRows(key,value) : value;
+  });
+  const result = query ? query.read(generation,key,keyVersion,read,force) : read();
+  const promise = result.then(value=>{
+    if(!current())return;
+    state.data[key] = value;
+    state.loadedAt[key] = query ? query.updatedAt(generation,key,keyVersion) : now();
     onUpdate(key);
   }).catch(error => {
-    if (generation === state.generation && keyVersion === (state.keyVersions?.[key] || 0)) {
+    // Removed queries can reject immediately on cancellation; old views must not surface those errors.
+    if(query&&!current())return;
+    if (current()) {
       if (state.restrictedPilot && [403,404].includes(error.status)) {
         delete state.data[key];
         delete state.loadedAt[key];

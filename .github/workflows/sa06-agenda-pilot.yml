@@ -5,6 +5,8 @@ on:
       - 'platform/frontend/**'
       - 'platform/teacher.html'
       - 'platform/teacher-home.mjs'
+      - 'platform/teacher-data.mjs'
+      - 'platform/teacher-data.test.mjs'
       - 'platform/teacher-library.mjs'
       - 'platform/teacher-result-journal.mjs'
       - 'platform/teacher-finance.mjs'
@@ -63,6 +65,7 @@ jobs:
           npm run typecheck
           npm run build
           node --test agenda.test.mjs
+          node --test ../teacher-data.test.mjs
           node --test ../student-card.test.mjs
           node --test ../teacher-result-journal.test.mjs ../teacher-report.test.mjs ../teacher-class-stats.test.mjs
       - name: Install existing Chromium test tooling
@@ -93,6 +96,7 @@ jobs:
           node platform/frontend/account-browser.mjs
           node platform/frontend/student-cabinet-browser.mjs
           node platform/frontend/student-assets-browser.mjs
+          node platform/frontend/teacher-query-browser.mjs
           TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=disabled node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=disabled node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs
@@ -103,7 +107,10 @@ jobs:
           s=p.read_text()
           old='const SA06_AGENDA_ENABLED = false;'
           assert s.count(old)==1
-          p.write_text(s.replace(old,'const SA06_AGENDA_ENABLED = true;'))
+          s=s.replace(old,'const SA06_AGENDA_ENABLED = true;')
+          old='const SA06_QUERY_READS_ENABLED = false;'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,old.replace('false','true')))
           PY
           TAS_HOME_ONLY=1 TAS_HOME_LEGACY=0 TAS_SA06_AGENDA=enabled node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_HOME_LEGACY=1 TAS_SA06_AGENDA=enabled node platform/native-homework-browser.mjs
@@ -166,7 +173,7 @@ jobs:
           old='const SA06_STUDENTS_ENABLED = false;'
           assert s.count(old)==1
           s=s.replace(old,'const SA06_STUDENTS_ENABLED = true;')
-          for name in ('CALENDAR','CLASSES','HOMEWORK','LIBRARY','RESULTS','FINANCE','ACCOUNT'):
+          for name in ('CALENDAR','CLASSES','HOMEWORK','LIBRARY','RESULTS','FINANCE','ACCOUNT','QUERY_READS'):
               old=f'const SA06_{name}_ENABLED = false;'
               assert s.count(old)==1
               s=s.replace(old,old.replace('false','true'))
