@@ -45,3 +45,5 @@ Context homework follow-up: scoped class/group/lesson assignment and template li
 Homework drawer: typed recipient results and compose form children; cabinet draft, delegated native input/change/submit, retry IDs, busy locks, focus, scroll and grade details stay owned by the original controller. Capture drawer focus before unmount; fallback when bundle missing. No change to external HTML tasks.
 
 Homework follow-up: context create/assign form children and homework detail body migrate behind the existing flags; native form validation, scoped recipient checking, delegated actions, draft restore and grading stay cabinet-owned. Draft snapshots precede unmount. External HTML work unchanged.
+
+Library catalog slice: typed material/file/task result rows, cursor/local pager, folder navigation and header. Existing folder editor, management, upload/download, recordings and interactive library controllers unchanged. Single cabinet cache; no new API calls. Search-only updates dispose the catalog root before replacing it. Default off.

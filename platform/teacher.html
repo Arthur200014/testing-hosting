@@ -475,10 +475,11 @@
       const SA06_CALENDAR_ENABLED = false;
       const SA06_CLASSES_ENABLED = false;
       const SA06_HOMEWORK_ENABLED = false;
-      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
+      const SA06_LIBRARY_ENABLED = false;
+      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED||SA06_LIBRARY_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
-      let sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
+      let sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
       function disposeSa06HomeworkDrawer(){
         const recipients=sa06RecipientsDispose,compose=sa06ComposeDispose;
         sa06RecipientsDispose=null;sa06ComposeDispose=null;
@@ -506,7 +507,14 @@
         const legacy=root.cloneNode(true);
         try{sa06ComposeDispose=sa06Bundle.mountHomeworkDetail(root,homeworkDetailModel(state.data,draft));}catch{root.replaceWith(legacy);}
       }
+      function disposeSa06LibraryResults(){const dispose=sa06LibraryResultsDispose;sa06LibraryResultsDispose=null;if(dispose)dispose();}
+      function mountSa06LibraryResults(root,model){
+        if(!root||!model||!SA06_LIBRARY_ENABLED||!sa06Bundle?.mountLibraryResults||state.restrictedPilot)return;
+        const legacy=root.cloneNode(true);
+        try{sa06LibraryResultsDispose=sa06Bundle.mountLibraryResults(root,model);}catch{root.replaceWith(legacy);}
+      }
       function disposeSa06Section(){
+        disposeSa06LibraryResults();sa06LibraryModel=null;
         disposeSa06HomeworkDrawer();
         for(const dispose of sa06DetailDisposers.splice(0))dispose();
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
@@ -2593,7 +2601,8 @@
         if(state.library.folderId && state.library.folderId!=='unfiled' && Array.isArray(state.data.libraryFolders) && !state.data.libraryFolders.some(f=>f.id===state.library.folderId)) {
           state.library.folderId='';resetLibraryCatalog(state.library);rememberLibraryFolder();void refresh();
         }
-        return renderLibrary(libraryCatalogData(state.data,state.library),state.library,safe,state.fileUpload,collectionPages,interactiveLibrary.enabled);
+        if(SA06_LIBRARY_ENABLED&&!state.restrictedPilot&&state.library.section==='materials')sa06LibraryModel={};
+        return renderLibrary(libraryCatalogData(state.data,state.library),state.library,safe,state.fileUpload,collectionPages,interactiveLibrary.enabled,sa06LibraryModel?(key,model)=>{sa06LibraryModel[key]=model;}:null);
       }
       function render() {
         const oldWeekScroll=document.querySelector('.calendar-week-scroll');const calendarScroll=oldWeekScroll?{top:oldWeekScroll.scrollTop,left:oldWeekScroll.scrollLeft}:null;
@@ -2601,7 +2610,7 @@
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button');
+        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length||sa06LibraryResultsDispose)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button,[data-sa06-library-results] button,[data-sa06-library-folder-header] button,[data-sa06-library-folders] button');
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         // Capture the active drawer controls before unmounting its React roots.
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
@@ -2684,6 +2693,11 @@
               }
             }
           }
+          if(SA06_LIBRARY_ENABLED&&state.view==='library'&&sa06LibraryModel){
+            mountSa06LibraryResults($('libraryResults'),sa06LibraryModel.results);
+            mountSa06Detail(document.querySelector('[data-library-folders] > .section-head'),sa06Bundle.mountLibraryFolderHeader,sa06LibraryModel.folders);
+            mountSa06Detail(document.querySelector('[data-library-folders] > nav'),sa06Bundle.mountLibraryFolders,sa06LibraryModel.folders);
+          }
           if(SA06_HOMEWORK_ENABLED&&state.view==='homework'&&sa06HomeworkModel&&!state.hwDraft){
             mountSa06Detail(document.querySelector('[data-homework-queue]'),sa06Bundle.mountHomeworkQueue,sa06HomeworkModel.queue);
             mountSa06Detail(document.querySelector('.hw-templates'),sa06Bundle.mountHomeworkTemplates,sa06HomeworkModel.templates);
@@ -2694,7 +2708,7 @@
             else if(sa06DayModel)mountSa06Section(document.querySelector('.calendar-hours'),sa06Bundle.mountDay,sa06DayModel);
           }
           if(sectionFocusKey?.length){
-            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button,#libraryResults button,[data-library-folders] > .section-head button,[data-library-folders] > nav button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
         if(sa06Agenda&&state.token&&state.view==='home'){
@@ -2881,7 +2895,12 @@
         }
         pruneLibraryCatalog(state,libraryCatalogKey(state.library));
         const results=document.getElementById('libraryResults');
-        if(results) results.innerHTML=renderLibraryResults(libraryCatalogData(state.data,state.library),state.library,safe,collectionPages);
+        if(results){
+          disposeSa06LibraryResults();
+          let model;
+          results.innerHTML=renderLibraryResults(libraryCatalogData(state.data,state.library),state.library,safe,collectionPages,m=>{model=m;});
+          mountSa06LibraryResults(results,model);
+        }
         document.querySelectorAll('[data-library-type]').forEach(button=>{
           const active=button.dataset.libraryType===state.library.kind;
           button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));

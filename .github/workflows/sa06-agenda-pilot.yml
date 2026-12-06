@@ -5,6 +5,7 @@ on:
       - 'platform/frontend/**'
       - 'platform/teacher.html'
       - 'platform/teacher-home.mjs'
+      - 'platform/teacher-library.mjs'
       - 'platform/teacher-homework.mjs'
       - 'platform/class-native-homework.mjs'
       - 'platform/teacher-homework-browser.mjs'
@@ -70,6 +71,8 @@ jobs:
           node platform/frontend/context-homework-browser.mjs
           node platform/frontend/homework-compose-browser.mjs
           node platform/frontend/homework-forms-browser.mjs
+          node platform/frontend/library-browser.mjs
+          TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=disabled node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=disabled node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_SA06_AGENDA=disabled node platform/native-homework-browser.mjs
@@ -96,7 +99,7 @@ jobs:
           from pathlib import Path
           p=Path('platform/teacher.html')
           s=p.read_text()
-          for name in ('CALENDAR','CLASSES','HOMEWORK'):
+          for name in ('CALENDAR','CLASSES','HOMEWORK','LIBRARY'):
               old=f'const SA06_{name}_ENABLED = false;'
               assert s.count(old)==1
               s=s.replace(old,old.replace('false','true'))
@@ -104,7 +107,9 @@ jobs:
           PY
           TAS_CALENDAR_ONLY=1 TAS_SA06_CALENDAR=enabled node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=enabled node platform/native-homework-browser.mjs
+          TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=enabled node platform/native-homework-browser.mjs
           rm platform/sa06-agenda-bundle.mjs
+          TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=fallback node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=fallback node platform/native-homework-browser.mjs
           TAS_CALENDAR_ONLY=1 TAS_SA06_CALENDAR=fallback node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=fallback node platform/native-homework-browser.mjs
@@ -139,7 +144,7 @@ jobs:
           old='const SA06_STUDENTS_ENABLED = false;'
           assert s.count(old)==1
           s=s.replace(old,'const SA06_STUDENTS_ENABLED = true;')
-          for name in ('CALENDAR','CLASSES','HOMEWORK'):
+          for name in ('CALENDAR','CLASSES','HOMEWORK','LIBRARY'):
               old=f'const SA06_{name}_ENABLED = false;'
               assert s.count(old)==1
               s=s.replace(old,old.replace('false','true'))
@@ -158,6 +163,7 @@ jobs:
           TAS_SA06_PUPILS: '1'
           TAS_SA06_CALENDAR_CLASSES: '1'
           TAS_SA06_HOMEWORK: '1'
+          TAS_SA06_LIBRARY: '1'
         run: bash platform/scripts/calendar-real-browser.sh
       - uses: actions/upload-artifact@v4
         if: always()

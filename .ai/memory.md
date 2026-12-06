@@ -4,6 +4,8 @@
 
 ## Согласованные решения
 
+- #254 exact `8a57278a55855c78d9c180104237cb068fc13e32`, merged `5f81bf9c2939c5650770bf8646c5c836e5908ca9`: nine workflows SUCCESS, [CI 47656145707](https://github.com/Arthur200014/testing-hosting/actions/runs/47656145707) both jobs PASS. Context create/assign forms and homework grading detail accepted, draft restore before unmount, real scope/submission/grade/mobile. Default-off; no live activation.
+
 - #253 exact `e51026607733438f260f2f45ae08ae13ffef3658`, merged `8e64f31d77135f967347d0c293f6218363d97f51`: nine workflows SUCCESS, [CI 47653166056](https://github.com/Arthur200014/testing-hosting/actions/runs/47653166056) both jobs PASS. Recipient search and compose, idempotent retry, real assignment/submission/grade accepted. Default-off; no live activation.
 
 - #252 exact `9e3ec111358d48b85d682208a11c1f94fa340325`, merged `c4238bbfe0add876305fa9ad00eedd1a5e1e680f`: nine workflows SUCCESS, [CI 47650470285](https://github.com/Arthur200014/testing-hosting/actions/runs/47650470285) both jobs PASS. Individual/group/lesson homework, selected recipient, cancel, submission, grade, reload/mobile and scoped isolation accepted. Default-off; no live activation.
