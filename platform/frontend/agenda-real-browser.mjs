@@ -23,6 +23,10 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     await context.route('**/*',route=>new URL(route.request().url()).origin===api?route.continue():route.abort());
     const page=await context.newPage(),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
+    const bundleUrl=api+'/board-pilot/cabinet/sa06-agenda-bundle.mjs';
+    const asset=await context.request.get(bundleUrl);
+    assert.equal(asset.status(),200,'Hosted asset must pass the existing strict filename whitelist');
+    assert.match(asset.headers()['content-type'],/javascript/);
     const agenda=page.locator('[data-sa06-agenda="1"]');
     const url=api+'/board-pilot/cabinet/teacher.html';
     async function login(side){
@@ -44,7 +48,12 @@ export async function runAgendaReal({api,accounts,call,password,output}){
       assert.equal(await agenda.getByRole('button',{name:'Открыть занятие: '+title[side==='north'?'south':'north']}).count(),0);
       assert.match(await agenda.innerText(),new RegExp('12:00–'+duration));
     }
-    await login('north');await check('north');
+    await login('north');
+    try { await check('north'); } catch(error) {
+      console.log('SA06 initial state',JSON.stringify({agendaCount:await agenda.count(),legacyCount:await page.locator('.home-agenda-column').count(),errors}));
+      await page.screenshot({path:output+'/sa06-initial-failed.png'});
+      throw error;
+    }
     const restore=page.waitForResponse(r=>r.url()===api+'/api/v1/teacher-sessions/current'&&r.request().method()==='GET');
     await page.reload();await check('north');
     assert.equal((await restore).status(),200);

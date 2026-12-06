@@ -38,7 +38,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Default-off and enabled pilot, old/new API and fallback
         run: |
-          cp platform/frontend/dist/sa06-agenda.bundle.mjs platform/sa06-agenda.bundle.mjs
+          cp platform/frontend/dist/sa06-agenda-bundle.mjs platform/sa06-agenda-bundle.mjs
           python3 -m http.server 8766 --bind 127.0.0.1 >/tmp/sa06-site.log 2>&1 &
           for i in {1..20}; do curl -fs http://127.0.0.1:8766/platform/teacher.html >/dev/null && break; sleep 1; done
           node platform/frontend/agenda-browser.mjs
@@ -53,7 +53,7 @@ jobs:
           PY
           TAS_HOME_ONLY=1 TAS_HOME_LEGACY=0 TAS_SA06_AGENDA=enabled node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_HOME_LEGACY=1 TAS_SA06_AGENDA=enabled node platform/native-homework-browser.mjs
-          rm platform/sa06-agenda.bundle.mjs
+          rm platform/sa06-agenda-bundle.mjs
           TAS_HOME_ONLY=1 TAS_SA06_AGENDA=fallback node platform/native-homework-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
@@ -74,7 +74,7 @@ jobs:
         run: |
           npm ci --prefix platform/frontend --no-fund
           npm run build --prefix platform/frontend
-          cp platform/frontend/dist/sa06-agenda.bundle.mjs platform/sa06-agenda.bundle.mjs
+          cp platform/frontend/dist/sa06-agenda-bundle.mjs platform/sa06-agenda-bundle.mjs
           python3 - <<'PY'
           from pathlib import Path
           p=Path('platform/teacher.html')

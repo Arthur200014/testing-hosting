@@ -6,7 +6,7 @@ try {
  await page.goto('http://127.0.0.1:8766/platform/');
  const result=await page.evaluate(async()=>{
   const {homeAgendaModel,renderTeacherHome}=await import('/platform/teacher-home.mjs');
-  const {mountAgenda}=await import('/platform/sa06-agenda.bundle.mjs');
+  const {mountAgenda}=await import('/platform/sa06-agenda-bundle.mjs');
   const now=new Date('2030-06-02T10:00:00Z');
   const name=()=>'<script>unsafe</script>';
   const scenarios=[{lessons:[]},{lessons:[{id:'one',lessonAt:'2030-06-02T09:00:00Z',participants:[{membershipId:'x',durationMinutes:45}]}]}];

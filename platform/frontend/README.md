@@ -11,7 +11,7 @@ reads or create a second token owner. Expand those contracts when needed.
 
 Run `npm ci && npm run typecheck && npm run build` here using the
 committed lock file. Vite uses a relative base and outputs
-`dist/sa06-agenda.bundle.mjs`. The current runtime does not publish this bundle.
+`dist/sa06-agenda-bundle.mjs`. The current runtime does not publish this bundle.
 Only isolated CI copies it into the temporary cabinet root and flips the literal
 default-off flag. Missing bundle or mount failure retains the original renderer.
 No URL parameter, local storage flag, production configuration or workspace
