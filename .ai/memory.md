@@ -4,6 +4,8 @@
 
 ## Согласованные решения
 
+- #247 exact `412b6bc91f95a76a3e8c72ab390e166fd3922e87`, merged `7119ef7813bd3db2aa27c8be3085e5fbdbf53e1d`: nine workflows SUCCESS, [CI 47631584447](https://github.com/Arthur200014/testing-hosting/actions/runs/47631584447) both jobs PASS. All calendar modes, overlap/overnight, keyboard free slot cancel no write, focus, mobile, correction persisted and tenant isolation. Default-off, live activation/publication not established. Class detail remains next.
+
 - #246 exact `5c0b71533dc3802560f3fb5aa204696b9a776726`, merged `0d31fbd8943220f65240ca6c88144ab58e8dd5d6`: nine workflows SUCCESS, [CI 47629034381](https://github.com/Arthur200014/testing-hosting/actions/runs/47629034381) both jobs PASS; real class/month search/navigation/focus/mobile/correction/tenant isolation. Default-off, no live publication/activation. Remaining day/week and class detail work not yet accepted.
 
 - #245 exact `6fc78ba7654b9380c0465b40f3b24c4d67acb607`, merged `56f7f400e1510557b8363262f7af43341785a311`: all nine workflows SUCCESS, [CI 47626269015](https://github.com/Arthur200014/testing-hosting/actions/runs/47626269015) both jobs PASS, real hosted Chromium PostgreSQL paging/focus/draft/one write/reload/mobile/tenant switch. Rate limit unchanged; reuse existing two browser sessions. Active roster and read-only profile only; other tabs, groups/archive/restricted and all writes legacy. Flags default off; live activation/publication not established.

@@ -40,3 +40,5 @@ export {mountRoster,mountProfile} from './students';
 export {mountClasses,mountMonth} from './calendar-classes';
 
 export {mountDay,mountWeek} from './calendar-time-grids';
+
+export {mountDetailTabs,mountGroupRoster,mountNearest} from './class-detail';
