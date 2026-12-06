@@ -31,6 +31,19 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   await schedule.press('Enter');await page.locator('.class-rule-section').waitFor();
   assert.equal(await schedule.getAttribute('aria-current'),'page');assert.equal(await schedule.evaluate(e=>document.activeElement===e),true);
   assert.equal(await nearest.count(),0);
+  const rules=page.locator('[data-sa06-rules="1"]'),classLessons=page.locator('[data-sa06-class-lessons="1"]');
+  const rule=accounts.north.rule.id;
+  await rules.locator('[data-edit-schedule-rule="'+rule+'"]').press('Enter');
+  const ruleForm=page.locator('#classScheduleRuleForm');await ruleForm.waitFor();
+  await ruleForm.locator('[name="durationMinutes"]').fill('65');
+  await Promise.all([page.waitForEvent('dialog').then(d=>d.dismiss()),tabs.locator('[data-class-detail-tab="summary"]').click()]);
+  assert.equal(await ruleForm.locator('[name="durationMinutes"]').inputValue(),'65');
+  const patchRule=page.waitForResponse(r=>r.url().endsWith('/schedule-rules/'+rule)&&r.request().method()==='PATCH');
+  await ruleForm.locator('button[type="submit"]').click();assert.equal((await patchRule).status(),200);
+  await rules.getByText('65 мин · Europe/Moscow · Действует',{exact:true}).waitFor();
+  assert.equal((await call('teacher/schedule-rules',accounts.north.token)).find(x=>x.id===rule).durationMinutes,65);
+  assert.equal((await call('teacher/schedule-rules',accounts.south.token)).find(x=>x.id===accounts.south.rule.id).durationMinutes,60);
+  await classLessons.locator('[data-open-class-lesson="'+lessons.north.lessonId+'"]').waitFor();
   const restoreClass=page.waitForResponse(r=>r.url().endsWith('/api/v1/teacher-sessions/current')&&r.request().method()==='GET');
   await page.reload();assert.equal((await restoreClass).status(),200);await tabs.locator('[data-class-detail-tab="schedule"].active').waitFor();
   await tabs.locator('[data-class-detail-tab="summary"]').click();await nearest.waitFor();
@@ -58,6 +71,30 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   await page.setViewportSize({width:1348,height:926});
   await roster.locator('[data-open-student="'+accounts.north.students[0].membershipId+'"]').click();await page.locator('[data-student-card]').waitFor();assert.equal(await roster.count(),0);
   await page.locator('[data-student-card-return]').click();await roster.waitFor();
+  await tabs.locator('[data-class-detail-tab="schedule"]').click();
+  const paired=(await call('teacher/lessons',accounts.north.token)).find(l=>l.groupClassId===group.id);assert.ok(paired);
+  await classLessons.locator('[data-open-class-lesson="'+paired.id+'"]').press('Enter');
+  const participants=page.locator('[data-sa06-lesson-participants="1"]'),hero=page.locator('[data-sa06-lesson-hero="1"]');
+  await participants.waitFor();await hero.waitFor();assert.equal(await participants.locator('[data-lesson-participant]').count(),2);
+  const member=accounts.north.students[0].membershipId;
+  const result=participants.locator('[data-open-lesson-result="'+member+'"]');
+  await result.press('Enter');const resultForm=page.locator('#lessonResultForm');await resultForm.waitFor();
+  await resultForm.locator('[name="feedback"]').fill('Отменённый черновик');
+  await page.locator('[aria-label="Закрыть результаты"]').click();
+  assert.deepEqual((await call('teacher/lessons',accounts.north.token)).find(l=>l.id===paired.id),paired);
+  await result.click();await resultForm.locator('[name="reaction"]').selectOption('positive');
+  await resultForm.locator('[name="feedback"]').fill('SA06 participant feedback');
+  const saveResult=page.waitForResponse(r=>r.url().endsWith('/participants/'+member+'/result')&&r.request().method()==='POST');
+  await resultForm.locator('button[type="submit"]').click();assert.equal((await saveResult).status(),200);
+  await participants.getByText('SA06 participant feedback',{exact:true}).waitFor();
+  const actual=(await call('teacher/lessons',accounts.north.token)).find(l=>l.id===paired.id);
+  assert.equal(actual.participants.find(p=>p.membershipId===member).reaction,'positive');
+  assert.deepEqual(actual.participants.find(p=>p.membershipId!==member),paired.participants.find(p=>p.membershipId!==member));
+  const reloadLesson=page.waitForResponse(r=>r.url().endsWith('/api/v1/teacher-sessions/current')&&r.request().method()==='GET');
+  await page.reload();assert.equal((await reloadLesson).status(),200);await participants.getByText('SA06 participant feedback',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await participants.screenshot({path:output+'/sa06-lesson-participants.png'});
+  await page.setViewportSize({width:1348,height:926});
+  await page.locator('[data-back-class-lessons]').click();await classLessons.waitFor();
   await page.locator('[data-back-classes]').click();await cards.waitFor();
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await cards.screenshot({path:output+'/sa06-class-cards.png'});
   await page.setViewportSize({width:1348,height:926});
@@ -98,7 +135,7 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   assert.equal((await call('teacher/lessons',accounts.north.token)).find(x=>x.id===lessons.north.lessonId).participants[0].durationMinutes,90);
   assert.equal((await call('teacher/lessons',accounts.south.token)).find(x=>x.id===lessons.south.lessonId).participants[0].durationMinutes,60);
  }
- async function verifySouth(){await classes('south');await month('south');await page.locator('[data-calendar-mode="week"]').click();const week=page.locator('[data-sa06-week="1"]');await week.locator('[data-edit-lesson="'+lessons.south.lessonId+'"]').waitFor();assert.equal(await week.locator('[data-edit-lesson="'+lessons.north.lessonId+'"]').count(),0);console.log('PASS SA06 class detail tabs/group edit/reload and day/week/month hosted navigation/focus/mobile/cancel/correction/tenant isolation');}
- async function verifyLogout(){assert.equal(await grid.count(),0);assert.equal(await cards.count(),0);assert.equal(await page.locator('[data-sa06-day],[data-sa06-week],[data-sa06-detail-tabs],[data-sa06-group-roster],[data-sa06-nearest]').count(),0);}
+ async function verifySouth(){await classes('south');await month('south');await page.locator('[data-calendar-mode="week"]').click();const week=page.locator('[data-sa06-week="1"]');await week.locator('[data-edit-lesson="'+lessons.south.lessonId+'"]').waitFor();assert.equal(await week.locator('[data-edit-lesson="'+lessons.north.lessonId+'"]').count(),0);console.log('PASS SA06 class schedule edit, lesson participant outcome, class group edit and calendar hosted reload/focus/mobile/cancel/tenant isolation');}
+ async function verifyLogout(){assert.equal(await grid.count(),0);assert.equal(await cards.count(),0);assert.equal(await page.locator('[data-sa06-day],[data-sa06-week],[data-sa06-detail-tabs],[data-sa06-group-roster],[data-sa06-nearest],[data-sa06-rules],[data-sa06-class-lessons],[data-sa06-lesson-hero],[data-sa06-lesson-participants]').count(),0);}
  return {verifyNorth,verifySouth,verifyLogout};
 }
