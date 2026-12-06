@@ -33,3 +33,5 @@ Third slice: active class cards and month grid, separate default-off flags. Exis
 Calendar follow-up: day/week grids reuse the existing event and lane projections. The legacy clock owns transient time-line decorations; there are no new timers or writers. Dialog background, restricted mode and missing bundle retain the original renderer.
 
 Class detail follow-up: owner active class tabs, individual nearest-lesson card and group roster share existing data and delegated actions. Class banner, remaining tab bodies, forms, lesson detail, board, archive and restricted surfaces remain legacy. No change to routes or writers.
+
+Class detail schedule/lesson follow-up: rule rows, class lesson history, lesson hero and participant outcomes use shared projections. Editors and mutations remain under existing controller; no extra fetch or permission changes.

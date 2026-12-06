@@ -948,17 +948,14 @@
         const zones = ['Europe/Moscow','Europe/Berlin','UTC','Asia/Yekaterinburg','Asia/Novosibirsk',
           'Asia/Omsk','Asia/Krasnoyarsk','Asia/Irkutsk','Asia/Vladivostok'];
         const zone = edit?.timeZoneId || 'Europe/Moscow';
+        const ruleModel={writable,rows:rows.map(x=>({id:x.id,active:Boolean(x.isActive),title:ruleDayNames(x.daysMask)+' · '+scheduleTime(x.startMinute)+'–'+scheduleTime(x.startMinute+x.durationMinutes),detail:x.durationMinutes+' мин · '+x.timeZoneId+' · '+(x.isActive?'Действует':'Отключено')}))};
+        if(sa06DetailModel&&state.classDetailTab==='schedule')sa06DetailModel.rules=ruleModel;
         return `<section class="class-rule-section">
           <div class="section-head"><div><h3>Регулярное расписание</h3>
             <p class="muted small">Правила повторения не создают уроки и не отмечают посещаемость.</p></div>
             ${writable&&!draft?`<button type="button" class="primary" data-new-schedule-rule="${safe(item.id)}">＋ Добавить слот</button>`:''}
           </div>
-          ${rows.length ? `<div class="class-rule-list">${rows.map(x=>`<div class="class-rule-row ${x.isActive?'':'is-disabled'}">
-            <div><strong>${safe(ruleDayNames(x.daysMask))} · ${safe(scheduleTime(x.startMinute))}–${safe(scheduleTime(x.startMinute+x.durationMinutes))}</strong>
-              <small>${safe(x.durationMinutes)} мин · ${safe(x.timeZoneId)} · ${x.isActive?'Действует':'Отключено'}</small></div>
-            ${writable?`<button type="button" class="secondary small-button" data-edit-schedule-rule="${safe(x.id)}">Изменить</button>
-              ${x.isActive?`<button type="button" class="secondary small-button" data-disable-schedule-rule="${safe(x.id)}">Отключить</button>`:''}`:''}
-          </div>`).join('')}</div>` : '<div class="empty">У класса нет повторяющихся слотов.</div>'}
+          ${ruleModel.rows.length?`<div class="class-rule-list" data-sa06-rule-root>${ruleModel.rows.map(x=>`<div class="class-rule-row ${x.active?'':'is-disabled'}"><div><strong>${safe(x.title)}</strong><small>${safe(x.detail)}</small></div>${writable?`<button type="button" class="secondary small-button" data-edit-schedule-rule="${safe(x.id)}">Изменить</button>${x.active?`<button type="button" class="secondary small-button" data-disable-schedule-rule="${safe(x.id)}">Отключить</button>`:''}`:''}</div>`).join('')}</div>`:'<div class="empty" data-sa06-rule-root>У класса нет повторяющихся слотов.</div>'}
           ${draft&&writable?`<form id="classScheduleRuleForm" class="class-rule-form" data-class-id="${safe(item.id)}"
             data-class-kind="${safe(item.kind)}" data-rule-id="${safe(edit?.id||'')}">
             <h4>${edit?'Изменить слот':'Новый слот'}</h4>
@@ -985,6 +982,12 @@
         </section>`;
       }
 
+      function classLessonList(item,lessons){
+        const group=item.kind==='group',filtered=lessons.filter(x=>state.lessonFilter!=='completed'||x.completedAt);
+        const model={empty:group?'Занятий пока нет.':'Занятий по этому классу пока нет.',rows:(group?filtered:filtered.slice(0,15)).map(x=>({id:x.id,title:(x.title||'Занятие')+' · '+date(x.lessonAt),detail:group?(x.participants||[]).length+' учеников · '+(x.description||'Без описания'):x.participants?.find(p=>p.membershipId===item.studentMembershipId)?.topicComment||'Тема не указана',status:x.completedAt?'Завершено':new Date(x.lessonAt)>new Date()?'Запланировано':group?'Дата прошла':'Прошло'}))};
+        if(sa06DetailModel&&state.classDetailTab==='schedule')sa06DetailModel.lessons=model;
+        return model.rows.length?`<div class="list" data-sa06-class-lessons-root>${model.rows.map(x=>`<div class="item"><div><strong>${safe(x.title)}</strong><small>${safe(x.detail)}</small></div><span class="pill">${x.status}</span><button type="button" class="secondary" data-open-class-lesson="${safe(x.id)}">Открыть занятие</button></div>`).join('')}</div>`:`<div class="empty" data-sa06-class-lessons-root>${model.empty}</div>`;
+      }
       function renderClassDetailTabs(tab,group){
         const model=classDetailTabs.map(([id,label])=>({id,label,active:id===tab,current:group?null:id===tab?'page':'false'}));
         if(SA06_CLASSES_ENABLED&&!state.restrictedPilot&&sa06DetailModel)sa06DetailModel.tabs=model;
@@ -1037,12 +1040,7 @@
           : tab === 'schedule'
             ? `<section class="class-subsection">${classScheduleRules(item)}<h3>Занятия группы</h3>
                 <div class="class-tabs"><button type="button" data-class-lessons-filter="all">Все занятия</button><button type="button" data-class-lessons-filter="completed">Завершённые</button></div>
-                ${list(linkedLessons.filter(x=>state.lessonFilter!=='completed'||x.completedAt), 'Занятий пока нет.', x => `<div class="item">
-                  <div><strong>${safe(x.title || 'Занятие')} · ${safe(date(x.lessonAt))}</strong>
-                    <small>${safe((x.participants || []).length)} учеников · ${safe(x.description || 'Без описания')}</small></div>
-                  <span class="pill">${x.completedAt?'Завершено':new Date(x.lessonAt) > new Date() ? 'Запланировано' : 'Дата прошла'}</span>
-                  <button type="button" class="secondary" data-open-class-lesson="${safe(x.id)}">Открыть занятие</button>
-                </div>`)}
+                ${classLessonList(item,linkedLessons)}
                 ${item.isArchived ? '' : `<button type="button" class="primary" data-schedule-class="${safe(item.id)}">＋ Добавить занятие</button>`}
                 <p class="muted small">Правила повторения показаны выше; здесь — только отдельно созданные занятия группы.</p>
               </section>`
@@ -1325,12 +1323,14 @@
         const kitchen=lessonInteractives.enabled&&lessonInteractiveClass(state.data,item,lesson);
         const labels={Present:'Присутствовал',Absent:'Отсутствовал',Unknown:'Не отмечено'};
         const duration=Math.max(...participants.map(p=>p.durationMinutes),0);
+        const hero={date:date(lesson.lessonAt)+' · '+duration+' мин',title:lesson.title||'Занятие',status:lesson.completedAt?'Завершено · '+date(lesson.completedAt):new Date(lesson.lessonAt)>new Date()?'Запланировано':'Дата прошла · ещё не завершено'};
+        const participantModel={lessonId:lesson.id,completed:Boolean(lesson.completedAt),rows:participants.map(p=>({id:p.membershipId,name:studentName(p.membershipId),detail:(labels[p.attendanceStatus]||p.attendanceStatus)+' · '+p.durationMinutes+' мин',reaction:p.reaction?({positive:'😊',neutral:'😐',negative:'🙁'}[p.reaction]||p.reaction):null,feedback:p.feedback||null}))};
+        if(SA06_CLASSES_ENABLED&&!state.restrictedPilot&&!item.isArchived)sa06DetailModel={hero,participants:participantModel};
         return `<section class="class-lesson-detail">
           <nav class="lesson-planner-breadcrumb" aria-label="Путь к занятию"><button type="button" data-back-classes>Классы</button><span>›</span>
             <button type="button" data-back-class-lessons>${safe(item.title)}</button><span>›</span><span>${safe(lesson.title || 'Занятие')}</span></nav>
           <nav class="row lesson-quick-nav" aria-label="Работа с занятием"><button class="primary" type="button" data-edit-lesson="${safe(lesson.id)}">Посещаемость и завершение</button>${lessonBoard.enabled&&item.persistent&&!item.isArchived?`<button type="button" class="secondary" data-open-class-board="${safe(item.id)}" data-class-kind="${safe(item.kind)}">Доска</button>`:''}${kitchen?'<a class="secondary" href="#lessonInteractiveSection">Кухня формул</a>':''}<a class="secondary" href="#lessonMaterialSection">Материалы</a><a class="secondary" href="#lessonHomeworkSection">ДЗ</a></nav><div class="lesson-detail-grid"><div class="stack">
-            <header class="lesson-detail-hero"><p>${safe(date(lesson.lessonAt))} · ${duration} мин</p><h1>${safe(lesson.title || 'Занятие')}</h1>
-              <div class="lesson-detail-status">${lesson.completedAt?'Завершено · '+safe(date(lesson.completedAt)):new Date(lesson.lessonAt)>new Date()?'Запланировано':'Дата прошла · ещё не завершено'}</div></header>
+            <header class="lesson-detail-hero"><p>${safe(hero.date)}</p><h1>${safe(hero.title)}</h1><div class="lesson-detail-status">${safe(hero.status)}</div></header>
             ${kitchen?'<section class="card stack" id="lessonInteractiveSection" data-lesson-interactive></section>':''}
             ${renderLessonRecordings(lesson,item,state.data,safe)}
             <section class="card stack"><h2>Темы и комментарии</h2>${list(participants.filter(p=>p.topicComment),'Темы пока не указаны.',p=>`<div><strong>${safe(studentName(p.membershipId))}</strong><p>${safe(p.topicComment)}</p></div>`)}</section>
@@ -1338,11 +1338,10 @@
             <div id="lessonMaterialSection">${renderLessonMaterials(lesson, state.data, item.isArchived, safe, list)}</div>
             <div id="lessonHomeworkSection">${renderContextHomework(item,state.data,safe,date,list,nativeGradeControls,lesson)}</div>
           </div><aside class="lesson-detail-side">
-            <section class="card stack"><div class="section-head"><h2>Участники</h2></div>
-              ${participants.map(p=>`<div class="item" data-lesson-participant="${safe(p.membershipId)}"><div><button type="button" class="class-text-link" data-open-student="${safe(p.membershipId)}">${safe(studentName(p.membershipId))}</button><small>${safe(labels[p.attendanceStatus] || p.attendanceStatus)} · ${p.durationMinutes} мин</small>
-                ${p.reaction?`<p data-student-reaction>${safe({positive:'😊',neutral:'😐',negative:'🙁'}[p.reaction] || p.reaction)}</p>`:''}${p.feedback?`<p data-student-feedback>${safe(p.feedback)}</p>`:''}</div>
-                <button type="button" class="class-text-link" data-open-lesson-result="${safe(p.membershipId)}" data-lesson-id="${safe(lesson.id)}">Изменить результат</button></div>`).join('')}
-              ${!lesson.completedAt?'<p class="small muted">Для завершения занятия откройте результаты и подтвердите завершение при сохранении.</p>':''}
+            <section class="card stack" data-sa06-lesson-participants-root><div class="section-head"><h2>Участники</h2></div>
+              ${participantModel.rows.map(p=>`<div class="item" data-lesson-participant="${safe(p.id)}"><div><button type="button" class="class-text-link" data-open-student="${safe(p.id)}">${safe(p.name)}</button><small>${safe(p.detail)}</small>
+                ${p.reaction?`<p data-student-reaction>${safe(p.reaction)}</p>`:''}${p.feedback?`<p data-student-feedback>${safe(p.feedback)}</p>`:''}</div><button type="button" class="class-text-link" data-open-lesson-result="${safe(p.id)}" data-lesson-id="${safe(lesson.id)}">Изменить результат</button></div>`).join('')}
+              ${!participantModel.completed?'<p class="small muted">Для завершения занятия откройте результаты и подтвердите завершение при сохранении.</p>':''}
             </section>${state.editLesson?.id===lesson.id?lessonCorrectionForm():''}
             <section class="card stack lesson-history"><h2>История занятия</h2>
               ${lesson.createdAt?`<div class="lesson-history-event"><strong>Занятие создано</strong><small>${safe(date(lesson.createdAt))}</small></div>`:''}
@@ -1409,11 +1408,7 @@
           </section>`,
           schedule: `<section class="class-subsection">${classScheduleRules(item)}<h3>Занятия класса</h3>
             <div class="class-tabs"><button type="button" data-class-lessons-filter="all">Все занятия</button><button type="button" data-class-lessons-filter="completed">Завершённые</button></div>
-            ${list(lessons.filter(x=>state.lessonFilter!=='completed'||x.completedAt).slice(0, 15), 'Занятий по этому классу пока нет.', x => `<div class="item">
-                <div><strong>${safe(x.title || 'Занятие')} · ${safe(date(x.lessonAt))}</strong><small>${safe(x.participants?.find(p => p.membershipId === item.studentMembershipId)?.topicComment || 'Тема не указана')}</small></div>
-                <span class="pill">${x.completedAt?'Завершено':new Date(x.lessonAt) > new Date() ? 'Запланировано' : 'Прошло'}</span>
-                <button type="button" class="secondary" data-open-class-lesson="${safe(x.id)}">Открыть занятие</button>
-              </div>`)}
+            ${classLessonList(item,lessons)}
             <button class="primary" type="button" data-schedule-class="${safe(item.id)}">＋ Добавить занятие</button></section>`,
           materials: renderClassMaterials(item, state.data, safe, list),
           program: renderClassProgram(item, state.data, safe, list, state.topicFilter),
@@ -2568,7 +2563,7 @@
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button');
+        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button');
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
@@ -2633,6 +2628,10 @@
               mountSa06Detail(document.querySelector('.class-detail-tabs'),sa06Bundle.mountDetailTabs,sa06DetailModel.tabs);
               mountSa06Detail(document.querySelector('.group-roster'),sa06Bundle.mountGroupRoster,sa06DetailModel.roster);
               mountSa06Detail(document.querySelector('.class-summary .class-nearest'),sa06Bundle.mountNearest,sa06DetailModel.nearest);
+              mountSa06Detail(document.querySelector('[data-sa06-rule-root]'),sa06Bundle.mountRules,sa06DetailModel.rules);
+              mountSa06Detail(document.querySelector('[data-sa06-class-lessons-root]'),sa06Bundle.mountClassLessons,sa06DetailModel.lessons);
+              mountSa06Detail(document.querySelector('.lesson-detail-hero'),sa06Bundle.mountLessonHero,sa06DetailModel.hero);
+              mountSa06Detail(document.querySelector('[data-sa06-lesson-participants-root]'),sa06Bundle.mountLessonParticipants,sa06DetailModel.participants);
             }
           }
           if(SA06_CALENDAR_ENABLED&&state.view==='lessons'&&!state.lessonPlan){
@@ -2641,7 +2640,7 @@
             else if(sa06DayModel)mountSa06Section(document.querySelector('.calendar-hours'),sa06Bundle.mountDay,sa06DayModel);
           }
           if(sectionFocusKey?.length){
-            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
         if(sa06Agenda&&state.token&&state.view==='home'){

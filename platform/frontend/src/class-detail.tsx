@@ -27,3 +27,25 @@ function mount(el:HTMLElement,marker:string,node:ReactNode):()=>void{
 export const mountDetailTabs=(el:HTMLElement,model:readonly Tab[])=>mount(el,'data-sa06-detail-tabs',<Tabs model={model}/>);
 export const mountGroupRoster=(el:HTMLElement,model:Roster)=>mount(el,'data-sa06-group-roster',<GroupRoster model={model}/>);
 export const mountNearest=(el:HTMLElement,model:Nearest)=>mount(el,'data-sa06-nearest',<NearestLesson model={model}/>);
+
+type Rule=Readonly<{id:string;active:boolean;title:string;detail:string}>;
+type Rules=Readonly<{writable:boolean;rows:readonly Rule[]}>;
+type LessonRows=Readonly<{empty:string;rows:readonly Readonly<{id:string;title:string;detail:string;status:string}>[]}>;
+type Hero=Readonly<{date:string;title:string;status:string}>;
+type Participants=Readonly<{lessonId:string;completed:boolean;rows:readonly Readonly<{id:string;name:string;detail:string;reaction:string|null;feedback:string|null}>[]}>;
+function RulesList({model:m}:{model:Rules}){
+ return <>{m.rows.length?m.rows.map(x=><div key={x.id} className={'class-rule-row '+(x.active?'':'is-disabled')}><div><strong>{x.title}</strong><small>{x.detail}</small></div>{m.writable?<><button type="button" className="secondary small-button" data-edit-schedule-rule={x.id}>Изменить</button>{x.active?<button type="button" className="secondary small-button" data-disable-schedule-rule={x.id}>Отключить</button>:null}</>:null}</div>):'У класса нет повторяющихся слотов.'}</>;
+}
+function ClassLessons({model:m}:{model:LessonRows}){
+ return <>{m.rows.length?m.rows.map(x=><div key={x.id} className="item"><div><strong>{x.title}</strong><small>{x.detail}</small></div><span className="pill">{x.status}</span><button type="button" className="secondary" data-open-class-lesson={x.id}>Открыть занятие</button></div>):m.empty}</>;
+}
+function LessonHero({model:m}:{model:Hero}){
+ return <><p>{m.date}</p><h1>{m.title}</h1><div className="lesson-detail-status">{m.status}</div></>;
+}
+function LessonParticipants({model:m}:{model:Participants}){
+ return <><div className="section-head"><h2>Участники</h2></div>{m.rows.map(p=><div key={p.id} className="item" data-lesson-participant={p.id}><div><button type="button" className="class-text-link" data-open-student={p.id}>{p.name}</button><small>{p.detail}</small>{p.reaction?<p data-student-reaction="">{p.reaction}</p>:null}{p.feedback?<p data-student-feedback="">{p.feedback}</p>:null}</div><button type="button" className="class-text-link" data-open-lesson-result={p.id} data-lesson-id={m.lessonId}>Изменить результат</button></div>)}{!m.completed?<p className="small muted">Для завершения занятия откройте результаты и подтвердите завершение при сохранении.</p>:null}</>;
+}
+export const mountRules=(el:HTMLElement,model:Rules)=>mount(el,'data-sa06-rules',<RulesList model={model}/>);
+export const mountClassLessons=(el:HTMLElement,model:LessonRows)=>mount(el,'data-sa06-class-lessons',<ClassLessons model={model}/>);
+export const mountLessonHero=(el:HTMLElement,model:Hero)=>mount(el,'data-sa06-lesson-hero',<LessonHero model={model}/>);
+export const mountLessonParticipants=(el:HTMLElement,model:Participants)=>mount(el,'data-sa06-lesson-participants',<LessonParticipants model={model}/>);
