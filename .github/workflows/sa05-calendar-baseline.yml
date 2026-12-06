@@ -7,6 +7,7 @@ on:
       - 'platform/src/Platform.Api/Lessons/LessonReadRange.cs'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherOperationalReads.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.CalendarPerformance.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Sa05PostgresProfile.cs'
       - '.github/workflows/sa05-calendar-baseline.yml'
 permissions:
   contents: read

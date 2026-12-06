@@ -68,6 +68,11 @@ public sealed partial class TeacherSessionTests
         }
         var full=await Read("");
         var bounded=await Read(range);
+        const string dayRange="?from=2030-06-02T00:00:00%2B03:00&to=2030-06-03T00:00:00%2B03:00";
+        var day=await Read(dayRange);
+        Assert.Equal(bounded.Rows.Where(x=>x.GetProperty("lessonAt").GetDateTimeOffset()<anchor.AddDays(1)).Select(x=>x.GetRawText()),
+            day.Rows.Select(x=>x.GetRawText()));
+        Assert.Single(day.Rows);
         Assert.Equal(days,full.Rows.Length);
         Assert.Equal(7,bounded.Rows.Length);
         Assert.Equal(full.Rows.Where(x=>x.GetProperty("lessonAt").GetDateTimeOffset()>=anchor &&
@@ -83,11 +88,12 @@ public sealed partial class TeacherSessionTests
             "?from=2030-01-01T00:00:00Z&to=2031-01-01T00:00:00Z",
             "?from=2030-06-01T00:00:00Z&from=2030-06-02T00:00:00Z&to=2030-06-03T00:00:00Z"})
             Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+bad)).StatusCode);
-        var legacyTimes=new List<double>(); var rangeTimes=new List<double>();
+        var legacyTimes=new List<double>(); var rangeTimes=new List<double>(); var dayTimes=new List<double>();
         for(int i=0;i<20;i++)
         {
             if(i%2==0){legacyTimes.Add((await Read("")).Ms);rangeTimes.Add((await Read(range)).Ms);}
             else{rangeTimes.Add((await Read(range)).Ms);legacyTimes.Add((await Read("")).Ms);}
+            dayTimes.Add((await Read(dayRange)).Ms);
         }
         static double P95(List<double> values)=>values.Order().ElementAt((int)Math.Ceiling(values.Count*.95)-1);
         // No absolute latency threshold on shared CI runners; report measured values.
@@ -95,11 +101,23 @@ public sealed partial class TeacherSessionTests
             fixture="480 workspace lessons, 8 foreign lessons; 7-day window; TestServer + real PostgreSQL",
             legacy=new{rows=full.Rows.Length,bytes=full.Bytes,firstMs=full.Ms,p95Ms=P95(legacyTimes),commands=full.Commands},
             bounded=new{rows=bounded.Rows.Length,bytes=bounded.Bytes,firstMs=bounded.Ms,p95Ms=P95(rangeTimes),commands=bounded.Commands},
+            dashboardDay=new{rows=day.Rows.Length,bytes=day.Bytes,firstMs=day.Ms,p95Ms=P95(dayTimes),commands=day.Commands},
             samples=20}));
         await using var verify=host.Services.CreateAsyncScope();
         var store=verify.ServiceProvider.GetRequiredService<PlatformDbContext>();
         Assert.Equal(days,await store.Lessons.CountAsync(l=>l.WorkspaceId==north.WorkspaceId));
         Assert.Equal(8,await store.Lessons.CountAsync(l=>l.WorkspaceId==south.WorkspaceId));
+        // Representative parameterized SQL for the actual owner read shape.
+        await Sa05PostgresProfile.ExplainAsync(store,"calendar-full",
+            """SELECT "Id","LessonAt" FROM platform."Lessons" WHERE "WorkspaceId"=@workspace ORDER BY "LessonAt" DESC,"Id" """,
+            ("workspace",north.WorkspaceId));
+        await Sa05PostgresProfile.ExplainAsync(store,"calendar-week",
+            """SELECT "Id","LessonAt" FROM platform."Lessons" WHERE "WorkspaceId"=@workspace AND "LessonAt">=@from AND "LessonAt"<@to ORDER BY "LessonAt" DESC,"Id" """,
+            ("workspace",north.WorkspaceId),("from",anchor),("to",anchor.AddDays(7)));
+        await Sa05PostgresProfile.ExplainAsync(store,"calendar-participants",
+            """SELECT p."Id" FROM platform."LessonParticipants" p WHERE p."WorkspaceId"=@workspace AND EXISTS(SELECT 1 FROM platform."Lessons" l WHERE l."WorkspaceId"=p."WorkspaceId" AND l."Id"=p."LessonId" AND l."LessonAt">=@from AND l."LessonAt"<@to) ORDER BY p."Id" """,
+            ("workspace",north.WorkspaceId),("from",anchor),("to",anchor.AddDays(7)));
+        await Sa05PostgresProfile.PoolAndLocksAsync();
         using var logout=await client.PostAsync("/api/v1/teacher-sessions/logout",null);
         logout.EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(path+range)).StatusCode);

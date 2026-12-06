@@ -129,5 +129,16 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(8,foreign.GetProperty("items").GetArrayLength());
         Assert.Equal(JsonValueKind.Null,foreign.GetProperty("nextCursor").ValueKind);
         Assert.DoesNotContain(foreign.GetProperty("items").EnumerateArray(),x=>expected.Contains(x.GetRawText()));
+        await using var verify=factory.Services.CreateAsyncScope();
+        var store=verify.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        await Sa05PostgresProfile.ExplainAsync(store,"materials-full",
+            """SELECT "Id","CreatedAt" FROM platform."TeacherMaterials" WHERE "WorkspaceId"=@workspace AND "DeletedAt" IS NULL ORDER BY "CreatedAt" DESC,"Id" """,
+            ("workspace",north.WorkspaceId));
+        await Sa05PostgresProfile.ExplainAsync(store,"materials-page",
+            """SELECT "Id","CreatedAt" FROM platform."TeacherMaterials" WHERE "WorkspaceId"=@workspace AND "DeletedAt" IS NULL ORDER BY "CreatedAt" DESC,"Id" LIMIT 9""",
+            ("workspace",north.WorkspaceId));
+        await Sa05PostgresProfile.ExplainAsync(store,"native-tasks-page",
+            """SELECT "Id","CreatedAt" FROM platform."NativeHomeworkTasks" WHERE "WorkspaceId"=@workspace ORDER BY "CreatedAt" DESC,"Id" LIMIT 9""",
+            ("workspace",north.WorkspaceId));
     }
 }
