@@ -28,6 +28,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     const page=await context.newPage(),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     const pupils=pupilChecks?.(page);
+    const sections=process.env.TAS_SA06_CALENDAR_CLASSES==='1'?(await import('./calendar-classes-real-browser.mjs')).sectionChecks({page,accounts,call,output,today,lessons}):null;
     const bundleUrl=api+'/board-pilot/cabinet/sa06-agenda-bundle.mjs';
     const asset=await context.request.get(bundleUrl);
     assert.equal(asset.status(),200,'Hosted asset must pass the existing strict filename whitelist');
@@ -87,13 +88,16 @@ export async function runAgendaReal({api,accounts,call,password,output}){
     await agenda.screenshot({path:output+'/sa06-agenda-mobile.png'});
     await page.setViewportSize({width:1348,height:926});
     if(pupils)await pupils.verifyNorth();
+    if(sections)await sections.verifyNorth();
     await page.locator('#logout').click();
     await page.locator('#loginScreen:not([hidden])').waitFor();
     assert.equal(await agenda.count(),0);
     if(pupils)await pupils.verifyLogout();
+    if(sections)await sections.verifyLogout();
     await page.reload();await page.locator('#loginScreen:not([hidden])').waitFor();
     await login('south');await check('south');
     if(pupils)await pupils.verifySouth();
+    if(sections)await sections.verifySouth();
     assert.deepEqual(errors,[]);
     console.log('PASS SA06 real hosted agenda, session restore, keyboard navigation, persisted correction, mobile, logout and tenant switch');
   } finally {await browser.close();}

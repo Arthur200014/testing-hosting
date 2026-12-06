@@ -36,3 +36,5 @@ export function mountAgenda(column: HTMLElement, model: AgendaModel): () => void
 }
 
 export {mountRoster,mountProfile} from './students';
+
+export {mountClasses,mountMonth} from './calendar-classes';

@@ -472,9 +472,22 @@
       // Default-off; only a disposable CI checkout enables this pilot.
       const SA06_AGENDA_ENABLED = false;
       const SA06_STUDENTS_ENABLED = false;
-      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
+      const SA06_CALENDAR_ENABLED = false;
+      const SA06_CLASSES_ENABLED = false;
+      const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
+      let sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null;
+      function disposeSa06Section(){
+        const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
+        sa06ClassModel=null;sa06MonthModel=null;
+      }
+      function mountSa06Section(root,mount,model){
+        if(!root||!mount||!model)return;
+        const legacy=root.cloneNode(true);
+        try{sa06SectionDispose=mount(root,model);}
+        catch{root.replaceWith(legacy);}
+      }
       let sa06StudentDispose=null;
       function disposeSa06Students(){
         const dispose=sa06StudentDispose;sa06StudentDispose=null;if(dispose)dispose();
@@ -560,7 +573,7 @@
         else if(changed) uiMotion.feedback(element);
       }
       function logout(message = '') {
-        disposeSa06Agenda();disposeSa06Students();
+        disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         cabinetPositionKey = "";
         state.restrictedPilot = false; state.financeRead = false; state.financeWrite = false;
         syncRestrictedFinanceNavigation();
@@ -1708,14 +1721,16 @@
             <button type="button" class="secondary small-button" data-restore-class="${safe(item.id)}" aria-label="Восстановить: ${safe(item.title)}">Восстановить</button></div>
         </article>`;
       }
+      function workClassModel(item) {
+        const [lessonDay, lessonTime]=lessonLabel(item.nextLesson?.lessonAt),group=item.kind==='group';
+        return {id:String(item.id),group,title:String(item.title??''),initial:String(initials(item.title||item.student.studentName)),student:String(item.student.studentName??'')+(group?'':' · '+String(item.student.programName||'')),label:group?'Групповое':item.persistent?'Индивидуальное':'Без оформленного класса',next:item.nextLesson?lessonDay+' · '+lessonTime:'Не запланировано',scheduled:Boolean(item.nextLesson),board:Boolean(lessonBoard.enabled&&item.persistent)};
+      }
       function workClassCard(item) {
-        const [lessonDay, lessonTime] = lessonLabel(item.nextLesson?.lessonAt);
-        const group=item.kind==='group';
-        const label=group?'Групповое':item.persistent?'Индивидуальное':'Без оформленного класса';
+        const c=workClassModel(item);
         return `<article class="class-card work-class-card">
-          <div class="work-class-identity"><span class="work-avatar ${group?'lavender':'neutral'}">${safe(initials(item.title||item.student.studentName))}</span><div><h2>${safe(item.title)}</h2><p>${safe(item.student.studentName)}${group?'':' · '+safe(item.student.programName||'')}</p><span class="work-tag">${label}</span></div></div>
-          <div class="work-class-next"><div><small>Следующее занятие · МСК</small><strong>${item.nextLesson?safe(lessonDay+' · '+lessonTime):'Не запланировано'}</strong></div><button class="secondary" type="button" data-schedule-class="${safe(item.id)}" aria-label="Запланировать занятие: ${safe(item.title)}">${item.nextLesson?'К расписанию':'Запланировать'}</button></div>
-          <footer class="work-class-actions">${lessonBoard.enabled&&item.persistent?`<button class="secondary" type="button" data-open-class-board="${safe(item.id)}" data-class-kind="${group?'group':'individual'}" aria-label="Доска: ${safe(item.title)}">Доска</button>`:''}<button class="class-open primary" type="button" data-open-class="${safe(item.id)}" aria-label="Открыть: ${safe(item.title)}">Открыть класс <span aria-hidden="true">↗</span></button></footer>
+          <div class="work-class-identity"><span class="work-avatar ${c.group?'lavender':'neutral'}">${safe(c.initial)}</span><div><h2>${safe(c.title)}</h2><p>${safe(c.student)}</p><span class="work-tag">${c.label}</span></div></div>
+          <div class="work-class-next"><div><small>Следующее занятие · МСК</small><strong>${safe(c.next)}</strong></div><button class="secondary" type="button" data-schedule-class="${safe(c.id)}" aria-label="Запланировать занятие: ${safe(c.title)}">${c.scheduled?'К расписанию':'Запланировать'}</button></div>
+          <footer class="work-class-actions">${c.board?`<button class="secondary" type="button" data-open-class-board="${safe(c.id)}" data-class-kind="${c.group?'group':'individual'}" aria-label="Доска: ${safe(c.title)}">Доска</button>`:''}<button class="class-open primary" type="button" data-open-class="${safe(c.id)}" aria-label="Открыть: ${safe(c.title)}">Открыть класс <span aria-hidden="true">↗</span></button></footer>
         </article>`;
       }
       function overview() {
@@ -1749,6 +1764,7 @@
         const todayLessons = d.lessons.filter(x => dayKey(x.lessonAt) === today)
           .sort((a, b) => new Date(a.lessonAt) - new Date(b.lessonAt));
         const completed = todayLessons.filter(x => new Date(x.lessonAt) < new Date()).length;
+        if(SA06_CLASSES_ENABLED&&state.classTab==='classes'&&visible.length&&!state.restrictedPilot)sa06ClassModel=classPage.items.map(workClassModel);
         const cards = state.classTab === 'classes'
           ? (visible.length ? `<div class="class-list work-class-grid">${classPage.items.map(workClassCard).join('')}</div>${collectionPager(classPage)}` : `<div class="empty work-empty"><h2>${classes.length?'Классы не найдены':'Начните обучение'}</h2><p>${classes.length?'Измените поиск или фильтр.':'Создайте индивидуальный или групповой класс, чтобы планировать уроки.'}</p>${classes.length?'<button type="button" class="secondary" data-work-class-reset>Сбросить фильтры</button>':''}</div>`)
           : state.classTab === 'statistics'
@@ -2076,16 +2092,18 @@
       setInterval(updateCalendarClock, 60000);
       function calendarMonthGrid(days) {
         const today=calendarDay(), selectedMonth=state.calendarDate.slice(0,7);
+        const model=days.map(({date,entries})=>({date,day:Number(date.slice(8)),label:calendarDayName(date),classes:`${date.slice(0,7)!==selectedMonth?'is-other-month':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}`,today:date===today,selected:date===state.calendarDate,count:entries.length,previews:entries.slice(0,2).map(entry=>({id:String(entry.id),kind:entry.kind,time:calendarTime(entry.visibleStart),title:String(entry.kind==='lesson'?entry.lesson.title||'Занятие':entry.item.title)}))}));
+        if(SA06_CALENDAR_ENABLED&&!state.restrictedPilot)sa06MonthModel={days:model,weekdays:calendarShortDays};
         const preview=(entry,date)=>`<button type="button" class="calendar-month-event ${entry.kind==='lesson'?'is-saved':'is-rule'}" data-calendar-open-day="${date}"
-          title="${safe(entry.kind==='lesson'?'Сохранённое занятие':'Регулярный слот')} · ${safe(entry.kind==='lesson'?entry.lesson.title || 'Занятие':entry.item.title)}">
-          <strong>${safe(calendarTime(entry.visibleStart))}</strong> ${safe(entry.kind==='lesson'?entry.lesson.title || 'Занятие':entry.item.title)}</button>`;
+          title="${entry.kind==='lesson'?'Сохранённое занятие':'Регулярный слот'} · ${safe(entry.title)}">
+          <strong>${safe(entry.time)}</strong> ${safe(entry.title)}</button>`;
         return `<div class="calendar-month-scroll" tabindex="0" role="region" aria-label="Календарь на месяц">
           <table class="calendar-month-grid"><caption>Сохранённые занятия и регулярные слоты</caption>
             <thead><tr>${calendarShortDays.map(day=>`<th scope="col">${day}</th>`).join('')}</tr></thead>
-            <tbody>${Array.from({length:days.length/7},(_,week)=>`<tr>${days.slice(week*7,week*7+7).map(({date,entries})=>`<td data-calendar-month-day="${date}" class="${date.slice(0,7)!==selectedMonth?'is-other-month':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}">
-              <div class="calendar-month-cell"><button type="button" class="calendar-month-pick" data-calendar-select-day="${date}" aria-label="Выбрать ${safe(calendarDayName(date))}" aria-pressed="${date===state.calendarDate}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span>${entries.length?`<b class="calendar-count">${entries.length}</b>`:''}</button>
-              <div class="calendar-month-previews">${entries.slice(0,2).map(entry=>preview(entry,date)).join('')}
-                ${entries.length>2?`<button type="button" class="calendar-more" data-calendar-more data-calendar-open-day="${date}">ещё ${entries.length-2}</button>`:''}</div>
+            <tbody>${Array.from({length:model.length/7},(_,week)=>`<tr>${model.slice(week*7,week*7+7).map(d=>`<td data-calendar-month-day="${d.date}" class="${d.classes}">
+              <div class="calendar-month-cell"><button type="button" class="calendar-month-pick" data-calendar-select-day="${d.date}" aria-label="Выбрать ${safe(d.label)}" aria-pressed="${d.selected}" ${d.today?'aria-current="date"':''}><span>${d.day}</span>${d.count?`<b class="calendar-count">${d.count}</b>`:''}</button>
+              <div class="calendar-month-previews">${d.previews.map(entry=>preview(entry,d.date)).join('')}
+                ${d.count>2?`<button type="button" class="calendar-more" data-calendar-more data-calendar-open-day="${d.date}">ещё ${d.count-2}</button>`:''}</div>
               </div></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
       }
       function calendarHint(){
@@ -2536,7 +2554,9 @@
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        disposeSa06Agenda();disposeSa06Students();
+        const sectionFocus=sa06SectionDispose&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button');
+        const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label'||a.name==='class').map(a=>[a.name,a.value]):null;
+        disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
         if (cabinetPositionKey && !restoringCabinet) {
           const {view, calendarMode, calendarDate, classTab, selectedClass, selectedLesson, classDetailTab} = state;
@@ -2593,6 +2613,13 @@
         const homeData={students:state.data.homeStudents,lessons:state.data[homeLessonReadKey(homeDay)],dashboardDebts:state.data[homeDebtKey(homeDay)]};
         const homeStudentName=id=>homeData.students?.find(x=>x.membershipId===id)?.studentName||'Ученик';
         $('content').innerHTML = ({ home:()=>renderTeacherHome(homeData,homeStudentName,homeNow,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        if(sa06Bundle&&state.token&&!state.restrictedPilot){
+          if(SA06_CLASSES_ENABLED&&state.view==='overview')mountSa06Section(document.querySelector('.work-class-grid'),sa06Bundle.mountClasses,sa06ClassModel);
+          if(SA06_CALENDAR_ENABLED&&state.view==='lessons'&&!state.lessonPlan)mountSa06Section(document.querySelector('.calendar-month-scroll'),sa06Bundle.mountMonth,sa06MonthModel);
+          if(sectionFocusKey?.length){
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+          }
+        }
         if(sa06Agenda&&state.token&&state.view==='home'){
           const column=document.querySelector('.home-agenda > .home-agenda-column');
           if(column){
