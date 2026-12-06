@@ -39,7 +39,7 @@ on:
       - 'platform/meleto-fidelity.css'
       - 'platform/student.html'
       - 'platform/native-homework-browser.mjs'
-      - 'platform/teacher-session-browser.mjs'
+      - 'platform/tests/teacher-session-browser.mjs'
       - 'platform/meleto-ui-browser.mjs'
       - 'platform/calendar-real-browser.mjs'
       - 'platform/scripts/calendar-real-browser.sh'
@@ -112,7 +112,7 @@ jobs:
       - name: Verify teacher and student UI against synthetic API
         run: node platform/native-homework-browser.mjs
       - name: Verify same-account workspace selector and scoped offline retry
-        run: node platform/teacher-session-browser.mjs
+        run: node platform/tests/teacher-session-browser.mjs
       - name: Capture Meleto UI-01 and UI-02 form at reference viewport
         env:
           TAS_SCREENSHOT_DIR: ${{ runner.temp }}/meleto-ui02
