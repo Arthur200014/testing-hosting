@@ -147,12 +147,12 @@ export function renderLibraryFolders(data,state,safe,capture=null) {
   const editor=state.folderEditor==='create'?null:folders.find(f=>f.id===state.folderEditor);
   const count=id=>catalogCount(data,t=>id==='unfiled'?!t.folderId:t.folderId===id) ??
     (data.materials || []).filter(m=>id==='unfiled'?!m.folderId:m.folderId===id).length;
-  const model={title:String(current?.title||(state.folderId==='unfiled'?'Без папки':'Вся библиотека')),rename:Boolean(current),folders:[{id:'',label:'Вся библиотека',active:!state.folderId,custom:false},{id:'unfiled',label:'Без папки · '+count('unfiled'),active:state.folderId==='unfiled',custom:false},...folders.map(f=>({id:f.id,label:String(f.title)+' · '+count(f.id),active:state.folderId===f.id,custom:true}))]};
+  const model={title:String(current?.title||(state.folderId==='unfiled'?'Без папки':'Вся библиотека')),rename:Boolean(current),editor:state.folderEditor==='create'||editor?{title:String(editor?.title||''),rename:Boolean(editor)}:null,folders:[{id:'',label:'Вся библиотека',active:!state.folderId,custom:false},{id:'unfiled',label:'Без папки · '+count('unfiled'),active:state.folderId==='unfiled',custom:false},...folders.map(f=>({id:f.id,label:String(f.title)+' · '+count(f.id),active:state.folderId===f.id,custom:true}))]};
   if(capture)capture(model);
   return `<section class="work-folder-panel stack" data-library-folders>
     <div class="section-head"><h2>${safe(model.title)}</h2><div class="row"><button type="button" class="secondary small-button" data-library-folder-create>Создать папку</button>${model.rename?'<button type="button" class="secondary small-button" data-library-folder-rename>Переименовать папку</button>':''}</div></div>
     <nav class="row" aria-label="Папки библиотеки" style="flex-wrap:wrap">${model.folders.map(f=>`<button type="button" class="secondary small-button" ${f.custom?'style="max-width:100%;white-space:normal;overflow-wrap:anywhere"':''} data-library-folder="${safe(f.id)}" aria-pressed="${f.active}">${safe(f.label)}</button>`).join('')}</nav>
-    ${state.folderEditor==='create' || editor?`<form id="libraryFolderForm" class="stack" data-library-item="folder:${safe(editor?.id || 'new')}" data-folder-id="${safe(editor?.id || '')}" data-revision="${editor?.revision || 0}"><label>${editor?'Название папки':'Новая папка'}<input name="title" maxlength="100" required value="${safe(editor?.title || '')}"></label><div class="row"><button type="submit" class="primary">Сохранить папку</button><button type="button" class="secondary" data-library-folder-cancel>Отмена</button></div></form>`:''}
+    ${state.folderEditor==='create' || editor?`<form id="libraryFolderForm" class="stack" data-library-item="folder:${safe(editor?.id || 'new')}" data-folder-id="${safe(editor?.id || '')}" data-revision="${editor?.revision || 0}"><label>${model.editor.rename?'Название папки':'Новая папка'}<input name="title" maxlength="100" required value="${safe(model.editor.title)}"></label><div class="row"><button type="submit" class="primary">Сохранить папку</button><button type="button" class="secondary" data-library-folder-cancel>Отмена</button></div></form>`:''}
   </section>`;
 }
 export function libraryResultsModel(data,filters,pages={}) {
@@ -184,6 +184,7 @@ export function renderLibrary(data,state,safe,upload=null,pages={},interactiveEn
   const entry=libraryEntries(data).find(x=>x.key===state.selected);
   const options=targets=>'<option value="">Выберите место</option>'+targets.map(t=>`<option value="${safe(t.key)}">${safe(t.label)}</option>`).join('');
   const targets=entry?libraryTargets(entry,data):[], destinations=entry?.kind==='task'?libraryTargets(entry,data,true):[];
+  if(capture&&entry)capture('attachments',{task:entry.kind==='task',targets:targets.map(t=>({key:String(t.key),label:String(t.label)})),destinations:destinations.map(t=>({key:String(t.key),label:String(t.label)}))});
   const url=entry?.kind==='material'?webUrl(entry.url):null;
   const count=entry ? (entry.kind==='task' ? (data.topicTaskLinks || []).filter(l=>l.taskId===entry.id).length :
     [...(data.classMaterialLinks || []),...(data.lessonMaterialLinks || []),...(data.topicMaterialLinks || [])].filter(l=>l.materialId===entry.id).length) : 0;
@@ -204,7 +205,7 @@ export function renderLibrary(data,state,safe,upload=null,pages={},interactiveEn
       `:'<h2>Предпросмотр</h2><p class="muted">Выберите материал в списке, чтобы посмотреть его и прикрепить к классу.</p>'}</section>
     </div>    <section class="stack library-tools" aria-label="Файлы и папки">
     <div class="stack" data-library-used-bytes="${libraryUsedBytes(data)}"><span class="muted small">Файлы: ${safe(fileSize(libraryUsedBytes(data)))} из 100 МБ</span><progress max="104857600" value="${libraryUsedBytes(data)}" aria-label="Занято места файлами" style="width:100%"></progress></div>
-    ${upload?renderFileUpload(upload,safe):''}
+    ${upload?renderFileUpload(upload,safe,capture?m=>capture('upload',m):null):''}
     <p class="muted small">Программа ссылки определяется по классам, темам и занятиям, где она используется. Новые ссылки добавляются на вкладке «Материалы» класса.</p>
 </section></section>`;
 }

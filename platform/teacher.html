@@ -2622,6 +2622,7 @@
           }))
         }));
         const contextFocus=document.activeElement?.closest('[data-context-task],[data-context-assign]')&&{form:document.activeElement.form?.id,classId:document.activeElement.form?.dataset.classId,lessonId:document.activeElement.form?.dataset.lessonId,name:document.activeElement.name,value:document.activeElement.type==='checkbox'?document.activeElement.value:null};
+        const libraryField=document.activeElement?.closest('[data-sa06-library-folder-form],[data-sa06-library-attach-form],[data-sa06-library-assign-form],[data-sa06-library-upload-form],[data-sa06-recording-form],[data-sa06-library-management]')&&document.activeElement?.form&&document.activeElement.name&&document.activeElement.type!=='file'?{id:document.activeElement.form.id,item:document.activeElement.form.dataset.libraryItem,name:document.activeElement.name}:null;
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
         if (cabinetPositionKey && !restoringCabinet) {
@@ -2700,6 +2701,11 @@
             mountSa06Detail(document.querySelector('[data-material-menu] > .stack'),sa06Bundle.mountLibraryManagement,sa06LibraryModel.management);
             mountSa06Detail(document.querySelector('[data-recording-results]'),sa06Bundle.mountRecordingResults,sa06LibraryModel.recordings);
             mountSa06Detail(document.querySelector('[data-recording-library] .library-layout > aside'),sa06Bundle.mountRecordingClasses,sa06LibraryModel.recordings);
+            mountSa06Detail($('libraryFolderForm'),sa06Bundle.mountLibraryFolderForm,sa06LibraryModel.folders?.editor);
+            mountSa06Detail($('libraryAttachForm'),sa06Bundle.mountLibraryAttachForm,sa06LibraryModel.attachments);
+            mountSa06Detail($('libraryAssignJumpForm'),sa06Bundle.mountLibraryAssignForm,sa06LibraryModel.attachments);
+            mountSa06Detail($('fileUploadForm'),sa06Bundle.mountFileUploadForm,sa06LibraryModel.upload);
+            mountSa06Detail($('recordingForm'),sa06Bundle.mountRecordingForm,sa06LibraryModel.recordingForm);
           }
           if(SA06_HOMEWORK_ENABLED&&state.view==='homework'&&sa06HomeworkModel&&!state.hwDraft){
             mountSa06Detail(document.querySelector('[data-homework-queue]'),sa06Bundle.mountHomeworkQueue,sa06HomeworkModel.queue);
@@ -2752,6 +2758,7 @@
           if(draft.revision!==undefined) form.dataset.revision=draft.revision;
           if(form.matches('[data-context-assign]')) updateGroupAssignmentChoices(form,state.data);
         }
+        if(libraryField&&state.view==='library'){const form=$(libraryField.id);if(form&&form.dataset.libraryItem===libraryField.item){const input=form.elements.namedItem(libraryField.name);if(input instanceof HTMLElement&&!input.disabled)input.focus({preventScroll:true});}}
         if(contextFocus?.form&&contextFocus.name){
           const form=$(contextFocus.form);
           if(form?.dataset.classId===contextFocus.classId&&form?.dataset.lessonId===contextFocus.lessonId)[...form.querySelectorAll('input,textarea,select')].find(x=>x.name===contextFocus.name&&(contextFocus.value===null||x.value===contextFocus.value))?.focus({preventScroll:true});

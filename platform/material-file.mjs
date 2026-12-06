@@ -12,13 +12,15 @@ export function materialAction(item,safe) {
   return action.kind==='file'?`<button type="button" class="secondary small-button" data-file-download="${safe(action.id)}" data-file-name="${safe(action.name)}">Скачать файл</button>`:`<a class="link" href="${safe(action.url)}" target="_blank" rel="noopener noreferrer">Открыть</a>`;
 }
 export function materialRowModel(item){return {title:String(item.title??''),url:String(item.url??''),action:materialActionModel(item)};}
-export function renderFileUpload(state,safe) {
+export function renderFileUpload(state,safe,capture=null) {
+  const model={selected:state.file?String(state.file.name)+' · '+fileSize(state.file.size):null,title:String(state.title??''),busy:Boolean(state.busy),error:String(state.error||'')};
+  if(capture)capture(model);
   return `<details class="card stack" data-file-upload-panel ${state.file || state.error || state.busy?'open':''}><summary>Загрузить файл</summary><form id="fileUploadForm" class="stack" style="margin-top:16px">
     <p class="muted small">PDF, PNG, JPEG или TXT (UTF-8). До 5 МБ на файл, до 100 МБ файлов в пространстве.</p>
     <label>Файл<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.txt" ${state.busy?'disabled':''}></label>
-    ${state.file?`<p data-selected-upload>${safe(state.file.name)} · ${safe(fileSize(state.file.size))}</p>`:''}
-    <label>Название<input name="title" maxlength="250" required value="${safe(state.title)}" ${state.busy?'disabled':''}></label>
-    ${state.error?`<p role="alert">${safe(state.error)}</p>`:''}
+    ${model.selected!==null?`<p data-selected-upload>${safe(model.selected)}</p>`:''}
+    <label>Название<input name="title" maxlength="250" required value="${safe(model.title)}" ${state.busy?'disabled':''}></label>
+    ${model.error?`<p role="alert">${safe(model.error)}</p>`:''}
     <div class="row"><button type="submit" class="primary" ${state.busy || !state.file?'disabled':''}>${state.busy?'Загружаем…':'Загрузить в библиотеку'}</button><button type="button" class="secondary" data-file-upload-cancel ${state.busy?'disabled':''}>Отмена</button></div>
     <p class="muted small">После загрузки прикрепите файл к классу, теме или занятию. Доступ ученика появится после привязки.</p>
   </form></details>`;
