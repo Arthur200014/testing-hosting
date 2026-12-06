@@ -13,13 +13,19 @@ export async function prepareResults({accounts,call,output}){
  return page=>{
   const root=page.locator('[data-sa06-results="1"]'),rows=root.locator('.work-journal-row');
   async function open(){await page.locator('#teacherNav [data-view="results"]').click();await root.waitFor();}
+  async function choose(id,value){
+   const select=root.locator('#'+id),trigger=root.locator('.tas-select-wrap').filter({has:select}).getByRole('combobox');
+   const index=await select.evaluate((s,v)=>[...s.options].findIndex(o=>o.value===v),value);assert.ok(index>=0);
+   await trigger.click();await page.locator('[role=listbox] [data-index="'+index+'"]').click();
+   await page.waitForFunction(({id,value})=>{const s=document.getElementById(id);return s?.value===value&&s.parentElement.querySelector('[data-tas-select-trigger]')===document.activeElement;},{id,value});
+  }
   async function verifyNorth(){
-   await open();await root.getByRole('heading',{name:names.north+'0',exact:true}).waitFor();await root.locator('#resultStudent').selectOption(north.students[0].membershipId);await root.locator('#workResultKind').selectOption('test');assert.equal(await root.locator('#workResultKind').evaluate(e=>e===document.activeElement),true);
+   await open();await root.getByRole('heading',{name:names.north+'0',exact:true}).waitFor();await choose('resultStudent',north.students[0].membershipId);await choose('workResultKind','test');
    assert.equal(await rows.count(),10);assert.equal(await root.locator('.work-score').first().textContent(),'80%');assert.equal(await root.getByRole('heading',{name:names.south+'0',exact:true}).count(),0);
    await root.locator('[data-direction="1"]').press('Enter');await root.getByRole('heading',{name:names.north+'10',exact:true}).waitFor();assert.equal(await rows.count(),1);
-   await root.locator('#workResultKind').selectOption('mock');assert.equal(await rows.count(),0);await root.locator('#workResultKind').selectOption('test');assert.equal(await rows.count(),10);
+   await choose('workResultKind','mock');assert.equal(await rows.count(),0);await choose('workResultKind','test');assert.equal(await rows.count(),10);
    await page.reload();await root.getByRole('heading',{name:names.north+'0',exact:true}).waitFor();
-   await root.locator('#resultStudent').selectOption(north.students[0].membershipId);await root.locator('[data-report]').click();await page.locator('#reportStudent').waitFor();
+   await choose('resultStudent',north.students[0].membershipId);await root.locator('[data-report]').click();await page.locator('#reportStudent').waitFor();
    await open();await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:output+'/sa06-results-mobile.png'});await page.setViewportSize({width:1348,height:926});
    const saved=await call('teacher/tests/attempts',north.token);assert.equal(saved.filter(x=>x.topic.startsWith(names.north)).length,11);assert.equal(saved.some(x=>x.topic.startsWith(names.south)),false);
   }

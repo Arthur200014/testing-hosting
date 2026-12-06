@@ -2612,7 +2612,7 @@
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length||sa06LibraryResultsDispose)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button,[data-sa06-library-results] button,[data-sa06-library-folder-header] button,[data-sa06-library-folders] button,[data-sa06-library-management] button,[data-sa06-recording-results] button,[data-sa06-recording-classes] button,[data-sa06-results] button');
-        const resultFocus=document.activeElement?.closest('[data-sa06-results] select')?.id;
+        const resultFocus=(document.activeElement?.closest('[data-sa06-results] select')||document.activeElement?.closest('[data-sa06-results] [data-tas-select-trigger]')?.parentElement?.querySelector('select'))?.id;
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         // Capture the active drawer controls before unmounting its React roots.
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
@@ -2719,7 +2719,7 @@
             else if(sa06WeekModel)mountSa06Section(document.querySelector('.calendar-week-scroll'),sa06Bundle.mountWeek,sa06WeekModel);
             else if(sa06DayModel)mountSa06Section(document.querySelector('.calendar-hours'),sa06Bundle.mountDay,sa06DayModel);
           }
-          if(resultFocus&&state.view==='results')$(resultFocus)?.focus({preventScroll:true});
+          if(resultFocus&&state.view==='results'){const generation=state.generation;queueMicrotask(()=>{if(generation===state.generation&&state.view==='results'&&document.activeElement===document.body)$(resultFocus)?.focus({preventScroll:true});});}
           if(sectionFocusKey?.length){
             [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button,#libraryResults button,[data-library-folders] > .section-head button,[data-library-folders] > nav button,[data-material-menu] button,[data-recording-results] button,[data-recording-library] aside button,.work-results button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
