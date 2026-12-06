@@ -62,6 +62,9 @@ let correctedCount = 0;
 let submissionCount = 0, gradingCount = 0, failSubmissionRefresh = false;
 const calendarOld=process.env.TAS_CALENDAR_ONLY==='1'?{...structuredClone(lessons[0]),id:'55555555-5555-4555-8555-555555555555',lessonAt:'2020-01-01T10:00:00Z'}:null;
 if(calendarOld) lessons.push(calendarOld);
+const catalogMode=process.env.TAS_LIBRARY_CATALOG_ONLY==='1';
+const catalogFixtures=Array.from({length:19},(_,i)=>({id:'c0000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),title:'Материал '+String(i+1).padStart(2,'0'),url:'https://example.invalid/'+i,createdAt:new Date(Date.UTC(2026,0,i+1)).toISOString(),revision:1,folderId:null,canManage:true,canReuse:true}));
+const catalogRequests=[];
 const teacherReads = [];
 const teacherLessonReads = [];
 const readTotal = () => teacherReads.length;
@@ -198,6 +201,13 @@ async function mockApi(page) {
     if (request.method() === 'GET') {
       if (path.startsWith('teacher/')) teacherReads.push(path);
       if (path==='teacher/lessons') teacherLessonReads.push(new URL(request.url()));
+      if(catalogMode&&path==='teacher/materials'){
+        const u=new URL(request.url());catalogRequests.push(u);
+        const rows=[...catalogFixtures].reverse();
+        if(!u.searchParams.has('catalog'))return send(rows);
+        const start=Number(u.searchParams.get('cursor')||0),items=rows.slice(start,start+8);
+        return send({items,nextCursor:start+8<rows.length?String(start+8):null,totals:[{folderId:null,isFile:false,count:rows.length,usedBytes:0}]});
+      }
       const reads = {
         'teacher/classes': navMode?[{id:navClassId,title:'ЕГЭ · Индивидуальное обучение',studentMembershipId:memberId,studentName:students[0].studentName,programId,programName:students[0].programName,isArchived:false,revision:1,coverStyle:'lavender'},...statsClasses]:[],
         'teacher/groups': rosterGroups,
@@ -255,6 +265,32 @@ try {
     await verifyFinanceReference({teacher,invoice:homeInvoices[0],counts:()=>({financeWrites,financeWriteAttempts}),auditRendered});
   } else if(hwMode){
     await verifyHomeworkReference({teacher,student,base,memberId,rosterGroups,assignments,tasks,counts:()=>({hwTaskWrites,hwAssignAttempts,hwAssignWrites,hwGradeWrites}),auditRendered});
+  } else if(catalogMode) {
+    await teacher.locator('[data-view="library"]').click();
+    await teacher.locator('[data-library-folder="unfiled"]').waitFor();
+    await teacher.locator('[data-library-folder="unfiled"]').click();
+    await teacher.locator('[data-library-cursor="1"]').waitFor();
+    assert.equal(await teacher.locator('[data-library-entry]').count(),8);
+    assert.match(await teacher.locator('#libraryResults').innerText(),/Найдено: 19/);
+    const first=await teacher.locator('[data-library-entry]').evaluateAll(nodes=>nodes.map(n=>n.dataset.libraryEntry));
+    await teacher.locator('[data-library-cursor="1"]').click();
+    await teacher.locator('[data-library-cursor="-1"]:not(:disabled)').waitFor();
+    const second=await teacher.locator('[data-library-entry]').evaluateAll(nodes=>nodes.map(n=>n.dataset.libraryEntry));
+    assert.equal(second.length,8);assert.ok(second.every(id=>!first.includes(id)));
+    await teacher.locator('[data-library-cursor="1"]').click();
+    await teacher.locator('[data-library-cursor="1"]:disabled').waitFor();
+    assert.equal(await teacher.locator('[data-library-entry]').count(),3);
+    await teacher.locator('[data-library-cursor="-1"]').click();
+    await teacher.locator('[data-library-cursor="1"]:not(:disabled)').waitFor();
+    assert.deepEqual(await teacher.locator('[data-library-entry]').evaluateAll(nodes=>nodes.map(n=>n.dataset.libraryEntry)),second);
+    await teacher.locator('#librarySearch').fill('Материал 01');
+    await teacher.locator('[data-library-entry]').waitFor();
+    assert.equal(await teacher.locator('[data-library-entry]').count(),1);
+    await teacher.locator('[data-library-preview]').click();
+    await teacher.locator('#libraryRenameForm').waitFor({state:'attached'});
+    assert.ok(catalogRequests.some(u=>u.searchParams.get('cursor')==='8'));
+    assert.ok(catalogRequests.some(u=>!u.search));
+    console.log('PASS: material cursor UI, exact counts, previous/next, complete search and preview fallback');
   } else if(process.env.TAS_CALENDAR_ONLY==='1') {
     // Mock API deliberately ignores query parameters (previous API version).
     // Keep a very old row available to the journal but not the visible calendar.

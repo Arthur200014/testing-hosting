@@ -544,6 +544,13 @@ public sealed partial class TeacherSessionTests
         var ownedPage=await client.GetFromJsonAsync<JsonElement>(api+"materials?pageSize=1");
         Assert.Equal(material,Assert.Single(ownedPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
         Assert.Equal(JsonValueKind.Null,ownedPage.GetProperty("nextCursor").ValueKind);
+        var catalog=await client.GetFromJsonAsync<JsonElement>(api+"materials?pageSize=8&catalog=true&kind=file&folder="+folder);
+        Assert.Equal(material,Assert.Single(catalog.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var total=Assert.Single(catalog.GetProperty("totals").EnumerateArray());
+        Assert.Equal(folder,total.GetProperty("folderId").GetGuid());
+        Assert.Equal(1,total.GetProperty("count").GetInt32());
+        Assert.Equal(14,total.GetProperty("usedBytes").GetInt64());
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>(api+"materials?pageSize=8&catalog=true&folder="+privateFolder)).GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(api+"materials/"+privateMaterial+"/delete",
             new{requestId=Guid.NewGuid(),expectedRevision=1})).StatusCode);
         Task<HttpResponseMessage> ClassAttach(Guid req,Guid cls,Guid mat)=>client.PostAsJsonAsync(api+"class-materials",

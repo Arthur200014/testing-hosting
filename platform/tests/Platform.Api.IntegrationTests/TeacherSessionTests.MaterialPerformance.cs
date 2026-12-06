@@ -47,6 +47,15 @@ public sealed partial class TeacherSessionTests
         }
         var full=await Read("");
         var first=await Read("?pageSize="+size);
+        var catalog=(await Read("?pageSize=8&catalog=true&folder=unfiled&kind=material")).Body;
+        Assert.Equal(8,catalog.GetProperty("items").GetArrayLength());
+        var totals=Assert.Single(catalog.GetProperty("totals").EnumerateArray());
+        Assert.Equal(count,totals.GetProperty("count").GetInt32());
+        Assert.Equal(JsonValueKind.Null,totals.GetProperty("folderId").ValueKind);
+        Assert.Equal(0,totals.GetProperty("usedBytes").GetInt64());
+        Assert.Empty((await Read("?pageSize=8&catalog=true&kind=file")).Body.GetProperty("items").EnumerateArray());
+        Assert.Empty((await Read("?pageSize=8&catalog=true&folder="+Guid.NewGuid())).Body.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(path+"?pageSize=8&catalog=true&kind=bad")).StatusCode);
         var expected=full.Body.EnumerateArray().OrderByDescending(x=>x.GetProperty("createdAt").GetDateTimeOffset()).ThenBy(x=>x.GetProperty("id").GetGuid()).Select(x=>x.GetRawText()).ToArray();
         Assert.Equal(count,expected.Length);
         Assert.Equal(size,first.Body.GetProperty("items").GetArrayLength());
