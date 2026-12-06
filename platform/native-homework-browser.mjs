@@ -7,7 +7,7 @@ import { verifyRoster } from './teacher-students-browser.mjs';
 import { verifyHomeworkReference } from './teacher-homework-browser.mjs';
 import { verifyFinanceReference } from './teacher-finance-browser.mjs';
 import { verifyUnifiedNavigation } from './teacher-navigation-browser.mjs';
-import { calendarDay } from './teacher-calendar.mjs';
+import { calendarDay, calendarReadKeys } from './teacher-calendar.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -60,7 +60,10 @@ const financePayments=[];let financeReadFail=financeMode,financeWrites=0,finance
 if(financeMode){homeInvoices[0].paid=400;financePayments.push({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',amount:400,receivedOn:calendarDay(),note:'Начальная оплата'});}
 let correctedCount = 0;
 let submissionCount = 0, gradingCount = 0, failSubmissionRefresh = false;
+const calendarOld=process.env.TAS_CALENDAR_ONLY==='1'?{...structuredClone(lessons[0]),id:'55555555-5555-4555-8555-555555555555',lessonAt:'2020-01-01T10:00:00Z'}:null;
+if(calendarOld) lessons.push(calendarOld);
 const teacherReads = [];
+const teacherLessonReads = [];
 const readTotal = () => teacherReads.length;
 const setTextArea = (locator, value) => locator.evaluate((input, next) => {
   input.value = next;
@@ -194,6 +197,7 @@ async function mockApi(page) {
     }
     if (request.method() === 'GET') {
       if (path.startsWith('teacher/')) teacherReads.push(path);
+      if (path==='teacher/lessons') teacherLessonReads.push(new URL(request.url()));
       const reads = {
         'teacher/classes': navMode?[{id:navClassId,title:'ЕГЭ · Индивидуальное обучение',studentMembershipId:memberId,studentName:students[0].studentName,programId,programName:students[0].programName,isArchived:false,revision:1,coverStyle:'lavender'},...statsClasses]:[],
         'teacher/groups': rosterGroups,
@@ -251,6 +255,43 @@ try {
     await verifyFinanceReference({teacher,invoice:homeInvoices[0],counts:()=>({financeWrites,financeWriteAttempts}),auditRendered});
   } else if(hwMode){
     await verifyHomeworkReference({teacher,student,base,memberId,rosterGroups,assignments,tasks,counts:()=>({hwTaskWrites,hwAssignAttempts,hwAssignWrites,hwGradeWrites}),auditRendered});
+  } else if(process.env.TAS_CALENDAR_ONLY==='1') {
+    // Mock API deliberately ignores query parameters (previous API version).
+    // Keep a very old row available to the journal but not the visible calendar.
+    const old=calendarOld;
+    const begin=teacherLessonReads.length;
+    await teacher.locator('[data-view="lessons"]').click();
+    await teacher.locator('[data-calendar-new]').waitFor();
+    await teacher.locator('#notice').waitFor({state:'hidden'});
+    const initial=teacherLessonReads.slice(begin);
+    assert.ok(initial.length>0&&initial.every(u=>u.searchParams.has('from')&&u.searchParams.has('to')));
+    const firstRange=initial[0].searchParams.get('from');
+    await teacher.locator('[data-calendar-mode="month"]').click();
+    const moved=teacher.waitForResponse(r=>{const u=new URL(r.url());return u.pathname==='/api/v1/teacher/lessons'&&u.searchParams.has('from')&&u.searchParams.get('from')!==firstRange;});
+    await teacher.locator('[data-calendar-shift="1"]').click();await moved;
+    await teacher.locator('#notice').waitFor({state:'hidden'});
+    await teacher.locator('[data-calendar-today]').click();await teacher.locator('#notice').waitFor({state:'hidden'});
+    await teacher.locator('[data-calendar-mode="day"]').click();await teacher.locator('#notice').waitFor({state:'hidden'});
+    const date=calendarDay(lessons[0].lessonAt);
+    await teacher.locator('#calendarDate').fill(date);await teacher.locator('#calendarDate').dispatchEvent('change');
+    await teacher.locator('.calendar-day [data-edit-lesson="'+lessons[0].id+'"]').waitFor();
+    assert.equal(await teacher.locator('.calendar-day [data-edit-lesson="'+old.id+'"]').count(),0);
+    await teacher.locator('.calendar-history summary').click();
+    await teacher.locator('.calendar-history [data-edit-lesson="'+lessons[0].id+'"]').waitFor();
+    await teacher.locator('.calendar-history [data-edit-lesson="'+old.id+'"]').waitFor();
+    // Full history may already have been fetched by the home screen.
+    const before=teacherLessonReads.length;
+    await teacher.locator('.calendar-history [data-edit-lesson="'+lessons[0].id+'"]').click();
+    await teacher.locator('#lessonCorrectionForm [name="durationMinutes"]').fill('75');
+    await teacher.locator('#lessonCorrectionForm [name="attendanceStatus"]').selectOption('Absent');
+    await teacher.locator('#lessonCorrectionForm [name="topicComment"]').fill('Corrected lesson');
+    await teacher.locator('#lessonCorrectionForm button[type="submit"]').click();
+    await teacher.locator('.calendar-history').getByText('Test Student · Absent').waitFor();
+    const after=teacherLessonReads.slice(before);
+    assert.equal(after.filter(u=>!u.search).length,1);
+    assert.equal(after.filter(u=>u.searchParams.has('from')&&u.searchParams.has('to')).length,calendarReadKeys(date).length);
+    assert.equal(correctedCount,1);
+    console.log('PASS: bounded calendar, old API compatibility, full journal and write invalidation');
   } else if(process.env.TAS_HOME_ONLY==='1') {
     await verifyTeacherHome({teacher});
   } else if(process.env.TAS_MOBILE_ONLY==='1') {
@@ -276,11 +317,15 @@ try {
   await teacher.locator('#lessonCorrectionForm [data-correct-participant] input[name="durationMinutes"]').fill('75');
   await teacher.locator('#lessonCorrectionForm [data-correct-participant] select[name="attendanceStatus"]').selectOption('Absent');
   await setTextArea(teacher.locator('#lessonCorrectionForm [data-correct-participant] textarea[name="topicComment"]'), 'Corrected lesson');
-  const readsBeforeCorrection = readTotal();
+  const readsBeforeCorrection = readTotal(), lessonReadsBeforeCorrection=teacherLessonReads.length;
   await teacher.locator('#lessonCorrectionForm button[type="submit"]').click();
   await teacher.locator('#content').getByText('Renamed Student · Absent').waitFor({ state: 'attached' });
   assert.equal(correctedCount, 1);
-  assert.deepEqual(teacherReads.slice(readsBeforeCorrection), ['teacher/lessons']);
+  const expectedCalendarReads=calendarReadKeys(calendarDay()).length;
+  assert.deepEqual(teacherReads.slice(readsBeforeCorrection),Array(expectedCalendarReads+1).fill('teacher/lessons'));
+  const correctionReads=teacherLessonReads.slice(lessonReadsBeforeCorrection);
+  assert.equal(correctionReads.filter(u=>!u.search).length,1);
+  assert.equal(correctionReads.filter(u=>u.searchParams.has('from')&&u.searchParams.has('to')).length,expectedCalendarReads);
   await teacher.locator('[data-view="report"]').click();
   await teacher.locator('[data-finance-tab="pupil"]').click();
   await teacher.locator('#content').getByText('Corrected lesson').waitFor({ state: 'attached' });

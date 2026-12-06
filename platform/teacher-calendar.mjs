@@ -128,3 +128,37 @@ export function calendarWeekLayout(day,entries,zone=calendarZone){
   }
   return rows.map(row=>({...row,lanes:Math.max(1,laneEnds.length)}));
 }
+
+// A calendar month includes the visible six-week grid plus one preceding day
+// for a saved lesson that overlaps midnight (maximum persisted duration 1440m).
+export function calendarMonthReadKey(day) {
+  const dates=referenceMonthDays(day);
+  if(!dates.length) throw new Error('Invalid calendar date');
+  return 'calendarLessons:'+shiftCalendarDay(dates[0],-1)+':'+shiftCalendarDay(dates.at(-1),1);
+}
+export function calendarReadBounds(key) {
+  const match=/^calendarLessons:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(key);
+  if(!match || !shiftCalendarDay(match[1],0) || !shiftCalendarDay(match[2],0)) throw new Error('Invalid calendar range');
+  const from=localSlotInstant(match[1],0,calendarZone), to=localSlotInstant(match[2],0,calendarZone);
+  if(from===null || to===null || to<=from || to-from>93*86400000) throw new Error('Invalid calendar range');
+  return {from,to};
+}
+export function calendarReadKeys(day,miniDay=day,today=calendarDay()) {
+  const keys=[...new Set([calendarMonthReadKey(day),calendarMonthReadKey(miniDay||day)])];
+  const now=localSlotInstant(today,0,calendarZone), tomorrow=localSlotInstant(shiftCalendarDay(today,2),0,calendarZone);
+  if(!keys.some(key=>{const b=calendarReadBounds(key);return b.from<=now && b.to>=tomorrow;}))
+    keys.push('calendarLessons:'+today+':'+shiftCalendarDay(today,2));
+  return keys;
+}
+export function boundedCalendarRows(key,rows) {
+  if(!Array.isArray(rows)) throw new Error('Invalid calendar response');
+  const {from,to}=calendarReadBounds(key);
+  // Old API versions ignore from/to. Keep only the requested rows locally;
+  // never turn a bounded cache into a replacement for full history.
+  return rows.filter(row=>{const at=Date.parse(row.lessonAt);return Number.isFinite(at)&&at>=from&&at<to;});
+}
+export function calendarReadRows(state,keys) {
+  const rows=new Map();
+  for(const key of keys) for(const row of state.data[key]||[]) rows.set(row.id,row);
+  return [...rows.values()].sort((a,b)=>Date.parse(b.lessonAt)-Date.parse(a.lessonAt)||a.id.localeCompare(b.id));
+}

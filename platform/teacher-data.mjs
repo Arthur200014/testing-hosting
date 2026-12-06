@@ -1,3 +1,4 @@
+import { calendarReadBounds, boundedCalendarRows } from './teacher-calendar.mjs';
 export const teacherPaths = {
   profile: 'profile', profileSettings: 'profile/settings', workspaceAccess: 'workspace-access', invoices: 'tuition-invoices', classPrices: 'finance/class-prices',
   classes: 'classes', groups: 'groups', scheduleRules: 'schedule-rules', programs: 'programs', students: 'students', lessons: 'lessons',
@@ -18,6 +19,10 @@ export function contextHomeworkKey(item, lesson = null) {
 }
 export function teacherResourcePath(key) {
   if (Object.hasOwn(teacherPaths, key)) return teacherPaths[key];
+  if(key.startsWith('calendarLessons:')) {
+    const {from,to}=calendarReadBounds(key);
+    return 'lessons?'+new URLSearchParams({from:new Date(from).toISOString(),to:new Date(to).toISOString()});
+  }
   const payment = /^invoicePayments:([0-9a-f-]{36})$/i.exec(key);
   if (payment) return 'tuition-invoices/' + payment[1] + '/payments';
   const feedback=/^pupilFeedback:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(key);
@@ -91,7 +96,11 @@ export function invalidateTeacherData(state) {
 // After a confirmed write, refetch only resources modified by that write.
 // Per-key versions also reject older in-flight responses from before the write.
 export function invalidateTeacherKeys(state, keys) {
-  for (const key of keys) {
+  const targets=new Set(keys);
+  if(keys.some(key=>['lessons','students','classes','groups'].includes(key)))
+    for(const key of [...Object.keys(state.data),...Object.keys(state.inflight)])
+      if(key.startsWith('calendarLessons:')) targets.add(key);
+  for (const key of targets) {
     teacherResourcePath(key);
     state.keyVersions ||= {};
     state.keyVersions[key] = (state.keyVersions[key] || 0) + 1;
@@ -115,7 +124,7 @@ export function loadTeacherKey(state, key, request, onUpdate, force = false, now
   const keyVersion = state.keyVersions?.[key] || 0;
   const promise = Promise.resolve().then(() => request(teacherResourcePath(key))).then(value => {
     if (generation !== state.generation || keyVersion !== (state.keyVersions?.[key] || 0)) return;
-    state.data[key] = value;
+    state.data[key] = key.startsWith('calendarLessons:') ? boundedCalendarRows(key,value) : value;
     state.loadedAt[key] = now();
     onUpdate(key);
   }).catch(error => {
@@ -131,4 +140,12 @@ export function loadTeacherKey(state, key, request, onUpdate, force = false, now
   }).finally(() => { if (state.inflight[key] === promise) delete state.inflight[key]; });
   state.inflight[key] = promise;
   return promise;
+}
+
+// Keep only the active range keys, including in-flight reads. Version fencing
+// prevents a late response from restoring a discarded range after navigation.
+export function pruneCalendarReads(state,keep) {
+  const old=[...new Set([...Object.keys(state.data),...Object.keys(state.inflight),...Object.keys(state.loadErrors||{})])]
+    .filter(key=>key.startsWith('calendarLessons:')&&!keep.includes(key));
+  invalidateTeacherKeys(state,old);
 }

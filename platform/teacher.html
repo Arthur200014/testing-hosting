@@ -447,9 +447,9 @@
     import { buildTeacherReport, collectTeacherHomework } from './teacher-report.mjs';
     import { renderTeacherHome } from './teacher-home.mjs';
     import { renderRoster, rosterRows } from './teacher-students.mjs';
-    import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey } from './teacher-data.mjs';
+    import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey, pruneCalendarReads } from './teacher-data.mjs';
     import { performTeacherMutation } from './teacher-mutation.mjs';
-    import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays } from './teacher-calendar.mjs';
+    import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, calendarEntries, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays, calendarReadKeys, calendarReadRows } from './teacher-calendar.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
     import { homeworkCards, renderHomeworkQueue, renderHomeworkDrawer, homeworkAudienceOptions, renderHomeworkRecipients, newHomeworkDraft, homeworkPrompt } from './teacher-homework.mjs';
     import { groupHomeworkKey, contextHomeworkKey } from './teacher-data.mjs';
@@ -471,7 +471,7 @@
       installTasSelects();
       const API = 'https://arthur200014-testing-hosting-8c4e.twc1.net';
       const browserSession = createBrowserSession(API, 'teacher');
-      const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: calendarDay().slice(0,7), classStatsType: 'all', classStatsSort:'attention',classStatsMobile:'summary',classStatsAttention:false,classStatsPage:1,classStatsMemberPage:1,classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', periodPreview: null };
+      const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: calendarDay().slice(0,7), classStatsType: 'all', classStatsSort:'attention',classStatsMobile:'summary',classStatsAttention:false,classStatsPage:1,classStatsMemberPage:1,classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', calendarHistoryOpen:false, periodPreview: null };
       const lessonBoard = createLessonBoard(API, () => state.token);
       const interactiveLibrary=createInteractiveLibrary({origin:API,role:'teacher',getToken:()=>state.token,fresh:()=>browserSession.fresh(),getClasses:()=>classChoices(state.data)});
       let lessonInteractiveKey='',lessonInteractiveTarget=null;
@@ -504,11 +504,14 @@
       const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Аналитика и финансы', 'Занятия, поступления и отчёты учеников'] };
       const needs = teacherNeeds;
       const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:');
+      const activeCalendarKeys = () => calendarReadKeys(state.calendarDate,state.calendarMiniDate||state.calendarDate);
+      const calendarRows = () => calendarReadRows(state,activeCalendarKeys());
+      const sectionNeeds = view => view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
       const requiredKeys = view => {
-        if (!state.restrictedPilot) return needs[view];
+        if (!state.restrictedPilot) return sectionNeeds(view);
         if(view==='results') return ['students'];
         if(view==='report') return ['students','lessons','groups','assignments','nativeAssignments',...(state.financeRead?['invoices']:[])];
-        const keys=needs[view].filter(key=>key!=='catalog'&&(state.financeRead||!financeKeys(key)));
+        const keys=sectionNeeds(view).filter(key=>key!=='catalog'&&(state.financeRead||!financeKeys(key)));
         if(view==='homework') keys.push('classes');
         if(view==='lessons') keys.push('nativeTasks');
         if(view==='invoices'&&state.financeRead) keys.push('classPrices','classes','groups');
@@ -556,7 +559,7 @@
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
         state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
-        state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = calendarDay().slice(0,7); state.classStatsType='all';state.classStatsSort='attention';state.classStatsMobile='summary';state.classStatsAttention=false;resetClassStatsPage(); state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.classDraftStudent=null;state.classCreatedInvite=null;state.classCreationBusy=false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.periodPreview=null;
+        state.generation++; state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.data = {}; state.loadedAt = {}; state.inflight = {}; state.pending = {}; state.keyVersions = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = calendarDay().slice(0,7); state.classStatsType='all';state.classStatsSort='attention';state.classStatsMobile='summary';state.classStatsAttention=false;resetClassStatsPage(); state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.classDraftStudent=null;state.classCreatedInvite=null;state.classCreationBusy=false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.calendarHistoryOpen=false; state.periodPreview=null;
         document.body.classList.remove('calendar-plan-open','roster-drawer-open','hw-drawer-open','finance-dialog-open');
         $('app').classList.remove('home-rail-collapsed');
         $('collapseRail').setAttribute('aria-expanded','true'); $('collapseRail').setAttribute('aria-label','Свернуть меню'); $('collapseRail').textContent='«';
@@ -671,6 +674,7 @@
           selectedMaterialClass ? ['materials','classMaterialLinks'] :
           classTasks ? ['programs','nativeTasks',contextHomeworkKey(teacherClasses().find(x=>x.id===state.selectedClass))] :
           view === 'overview' && state.classTab === 'statistics' ? ['assignments','nativeAssignments'] : [];
+        pruneCalendarReads(state,view==='lessons'?activeCalendarKeys():[]);
         const loading = [...new Set([...requiredKeys(view), ...extra])].filter(key=>!state.restrictedPilot||state.financeRead||!financeKeys(key)).map(key => key==='practiceResults'?loadKey(key,force).catch(()=>{}):loadKey(key,force));
         if (!state.restrictedPilot && ['profile','lessons','invoices'].includes(view)) {
           // The calendar and ledger must stay usable during an API rollout.
@@ -2007,7 +2011,7 @@
         const reminder = $('calendarLessonReminder');
         if (reminder) {
           const now = Date.now();
-          const upcoming = (state.data.lessons || []).filter(lesson => {
+          const upcoming = calendarRows().filter(lesson => {
             const start = new Date(lesson.lessonAt).getTime();
             return !lesson.completedAt && start >= now && start <= now + 60 * 60 * 1000;
           }).sort((a,b) => new Date(a.lessonAt) - new Date(b.lessonAt))[0];
@@ -2060,10 +2064,11 @@
       }
       function calendarMini(ready){
         const day=state.calendarMiniDate||state.calendarDate,today=calendarDay(),month=day.slice(0,7),week=calendarWeekDays(state.calendarDate);
+        const rows=calendarRows();
         const d=state.data;
         return `<section class="calendar-mini" aria-label="Быстрый выбор даты"><div class="calendar-mini-head"><button type="button" data-calendar-mini-shift="-1" aria-label="Предыдущий месяц мини-календаря">‹</button><strong>${safe(calendarMonthName(day))}</strong><button type="button" data-calendar-mini-shift="1" aria-label="Следующий месяц мини-календаря">›</button></div><div class="calendar-mini-grid">
           ${calendarShortDays.map(s=>`<span class="calendar-mini-weekday">${s}</span>`).join('')}
-          ${referenceMonthDays(day).map(date=>{const count=ready?calendarEntries(date,d.lessons,d.scheduleRules,teacherClasses()).length:0;return `<button type="button" data-calendar-mini-day="${date}" class="${date.slice(0,7)!==month?'is-other-month':''} ${week.includes(date)&&state.calendarMode==='week'?'is-current-week':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}" aria-label="Выбрать ${safe(calendarDayName(date))}" aria-pressed="${date===state.calendarDate}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span>${count?`<b class="calendar-count">${count}</b>`:''}</button>`}).join('')}</div></section>`;
+          ${referenceMonthDays(day).map(date=>{const count=ready?calendarEntries(date,rows,d.scheduleRules,teacherClasses()).length:0;return `<button type="button" data-calendar-mini-day="${date}" class="${date.slice(0,7)!==month?'is-other-month':''} ${week.includes(date)&&state.calendarMode==='week'?'is-current-week':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}" aria-label="Выбрать ${safe(calendarDayName(date))}" aria-pressed="${date===state.calendarDate}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span>${count?`<b class="calendar-count">${count}</b>`:''}</button>`}).join('')}</div></section>`;
       }
       function calendarSide(ready,dayEntries){
         const day=state.calendarDate;
@@ -2074,8 +2079,9 @@
       }
       function calendarView() {
         const d=state.data,day=state.calendarDate,weekMode=state.calendarMode==='week',monthMode=state.calendarMode==='month';
-        const ready=['lessons','scheduleRules','classes','groups'].every(key=>Array.isArray(d[key]));
-        const getEntries=date=>ready?calendarEntries(date,d.lessons,d.scheduleRules,teacherClasses()):[];
+        const ready=[...activeCalendarKeys(),'scheduleRules','classes','groups'].every(key=>Array.isArray(d[key]));
+        const rows=calendarRows();
+        const getEntries=date=>ready?calendarEntries(date,rows,d.scheduleRules,teacherClasses()):[];
         const dates=monthMode?referenceMonthDays(day):weekMode?calendarWeekDays(day):[day];
         const days=dates.map(date=>({date,entries:getEntries(date)})),entries=days.flatMap(d=>d.entries);
         const title=monthMode?calendarMonthName(day):weekMode?(days[0].date.slice(0,7)===days[6].date.slice(0,7)?Number(days[0].date.slice(8))+' - '+Number(days[6].date.slice(8))+' '+new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',month:'short',year:'numeric'}).format(new Date(days[6].date+'T12:00Z')).replace(/\.?\sг\.$/,''):calendarDayName(days[0].date)+' — '+calendarDayName(days[6].date)):calendarDayName(day);
@@ -2097,7 +2103,7 @@
         const d = state.data;
         const reminder = d.profileSettings?.lessonReminders
           ? '<p id="calendarLessonReminder" class="banner" role="status" hidden></p>' : '';
-        return reminder + calendarView() + (state.restrictedPilot?'':`<details class="calendar-history"><summary>Журнал и посещаемость</summary><div class="grid two"><div class="card stack"><div class="section-head"><h2>Провести занятие</h2></div><form id="lessonForm" class="stack">
+        return reminder + calendarView() + (state.restrictedPilot?'':`<details class="calendar-history" ${state.calendarHistoryOpen?'open':''}><summary>Журнал и посещаемость</summary><div class="grid two"><div class="card stack"><div class="section-head"><h2>Провести занятие</h2></div><form id="lessonForm" class="stack">
           <label><span>Дата и время</span><input name="lessonAt" type="datetime-local" value="${nowLocal()}" required></label>
           <div class="form-row"><label><span>Длительность, минут</span><input name="durationMinutes" type="number" min="1" max="1440" value="60" required></label><label><span>Номера заданий</span><input name="taskNumbers" placeholder="например, 6, 13"></label></div>
           <label><span>Тема и комментарий</span><textarea name="topicComment" maxlength="4096"></textarea></label>
@@ -2974,7 +2980,9 @@
         catch (error) { showNotice('Не удалось завершить сессию. Повторите выход.', true); return; }
         logout();
       });
-      $('content').addEventListener('toggle',event=>{if(event.target.matches('[data-material-menu]') && event.target.isConnected) state.library.manageOpen=event.target.open;},true);
+      $('content').addEventListener('toggle',event=>{if(event.target.matches('[data-material-menu]') && event.target.isConnected) state.library.manageOpen=event.target.open;
+        if(event.target.matches('.calendar-history') && event.target.isConnected && state.view==='lessons' && state.calendarHistoryOpen!==event.target.open){state.calendarHistoryOpen=event.target.open;if(state.calendarHistoryOpen) void refresh();}
+      },true);
       $('content').addEventListener('input', event => {
         if(event.target.closest('#fileUploadForm') && event.target.name==='title') {state.fileUpload.title=event.target.value;state.fileUpload.requestId=null;return;}
         if(event.target.id==='librarySearch') {resetCollections('library');state.library.query=event.target.value;updateLibraryResults();return;}
@@ -3016,7 +3024,7 @@
         }
         if (event.target.id === 'calendarDate') {
           if (shiftCalendarDay(event.target.value, 0)) {state.calendarDate = event.target.value;state.calendarMiniDate='';}
-          render(); return;
+          void refresh(); return;
         }
         if (event.target.matches('[data-group-homework-filter]')) {
           const section=event.target.closest('[data-group-homework]');
@@ -3781,28 +3789,28 @@
         }
         if (event.target.matches('[data-calendar-plan-backdrop]')) { cancelLessonPlan(); return; }
         const calendarMode = event.target.closest('[data-calendar-mode]');
-        if (calendarMode) { state.calendarMode = calendarMode.dataset.calendarMode;state.calendarSide='';state.calendarMiniDate='';render(); return; }
+        if (calendarMode) { state.calendarMode = calendarMode.dataset.calendarMode;state.calendarSide='';state.calendarMiniDate='';await refresh(); return; }
         const side=event.target.closest('[data-calendar-side]');
         if(side){const kind=side.dataset.calendarSide;state.calendarSide=kind==='default'||state.calendarSide===kind?'':kind;render();return;}
         if(event.target.closest('[data-calendar-hide-hint]')){state.calendarHintHidden=true;render();return;}
         const miniShift=event.target.closest('[data-calendar-mini-shift]');
-        if(miniShift){state.calendarMiniDate=shiftCalendarMonth(state.calendarMiniDate||state.calendarDate,Number(miniShift.dataset.calendarMiniShift));render();return;}
+        if(miniShift){state.calendarMiniDate=shiftCalendarMonth(state.calendarMiniDate||state.calendarDate,Number(miniShift.dataset.calendarMiniShift));await refresh();return;}
         const picked=event.target.closest('[data-calendar-mini-day],[data-calendar-select-day]');
-        if(picked){state.calendarDate=picked.dataset.calendarMiniDay||picked.dataset.calendarSelectDay;state.calendarMiniDate='';render();document.querySelector('[data-calendar-mini-day="'+state.calendarDate+'"],[data-calendar-select-day="'+state.calendarDate+'"]')?.focus({preventScroll:true});return;}
+        if(picked){state.calendarDate=picked.dataset.calendarMiniDay||picked.dataset.calendarSelectDay;state.calendarMiniDate='';await refresh();document.querySelector('[data-calendar-mini-day="'+state.calendarDate+'"],[data-calendar-select-day="'+state.calendarDate+'"]')?.focus({preventScroll:true});return;}
         const slot=event.target.closest('[data-calendar-slot]');
-        if(slot){const day=slot.dataset.calendarSlot,minute=Number(slot.dataset.slotMinute),at=localSlotInstant(day,minute,calendarZone);if(at===null)return;state.calendarDate=day;state.calendarMiniDate='';state.lessonPlan={kind:'one-time',fromCalendar:true,createKind:'one-time',returnTo:'[data-calendar-slot="'+day+'"][data-slot-minute="'+minute+'"]',startAt:at,timeZone:calendarZone};render();return;}
+        if(slot){const day=slot.dataset.calendarSlot,minute=Number(slot.dataset.slotMinute),at=localSlotInstant(day,minute,calendarZone);if(at===null)return;state.calendarDate=day;state.calendarMiniDate='';state.lessonPlan={kind:'one-time',fromCalendar:true,createKind:'one-time',returnTo:'[data-calendar-slot="'+day+'"][data-slot-minute="'+minute+'"]',startAt:at,timeZone:calendarZone};await refresh();return;}
         const openCalendarDay = event.target.closest('[data-calendar-open-day]');
-        if (openCalendarDay) { state.calendarDate = openCalendarDay.dataset.calendarOpenDay; state.calendarMode = 'day';state.calendarMiniDate='';state.calendarSide=''; render(); return; }
+        if (openCalendarDay) { state.calendarDate = openCalendarDay.dataset.calendarOpenDay; state.calendarMode = 'day';state.calendarMiniDate='';state.calendarSide=''; await refresh(); return; }
         const addCalendarDay = event.target.closest('[data-calendar-add-day]');
         if (addCalendarDay) {
           state.calendarDate = addCalendarDay.dataset.calendarAddDay;state.calendarMiniDate='';
           state.lessonPlan = {kind:'one-time',fromCalendar:true,createKind:'one-time',returnTo:`[data-calendar-add-day="${CSS.escape(state.calendarDate)}"]`,startAt:localSlotInstant(state.calendarDate,9*60,calendarZone),timeZone:calendarZone};
-          render(); return;
+          await refresh(); return;
         }
         const calendarShift = event.target.closest('[data-calendar-shift]');
         if (calendarShift || event.target.closest('[data-calendar-today]')) {
           state.calendarDate = calendarShift ? (state.calendarMode==='month'?shiftCalendarMonth(state.calendarDate,Number(calendarShift.dataset.calendarShift)):shiftCalendarDay(state.calendarDate,Number(calendarShift.dataset.calendarShift)*(state.calendarMode==='week'?7:1))) : calendarDay();
-          state.calendarMiniDate='';render(); return;
+          state.calendarMiniDate='';await refresh(); return;
         }
         const ruleSlot = event.target.closest('[data-plan-rule]');
         if (ruleSlot) {
@@ -3923,7 +3931,7 @@
         }
         const editLesson = event.target.closest('[data-edit-lesson]');
         if (editLesson) {
-          const selected = state.data.lessons?.find(x => x.id === editLesson.dataset.editLesson);
+          const selected = (state.view==='lessons'?calendarRows():[]).find(x=>x.id===editLesson.dataset.editLesson) || state.data.lessons?.find(x => x.id === editLesson.dataset.editLesson);
           if (!selected) return;
           state.editLesson = { ...selected, participants: selected.participants.map(x => ({ ...x })) };
           render();
