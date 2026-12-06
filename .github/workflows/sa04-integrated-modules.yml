@@ -1,0 +1,47 @@
+name: SA-04 integrated module and relational model contracts
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/src/Platform.Api/Persistence/PlatformDbContext.cs'
+      - 'platform/src/Platform.Api/Persistence/Configurations/**'
+      - 'platform/src/Platform.Api/**/*Endpoints.cs'
+      - 'platform/src/Platform.Api/Configuration/EndpointResults.cs'
+      - 'tests/tas/sa04/generate-model-parity.py'
+      - '.github/workflows/sa04-integrated-modules.yml'
+permissions:
+  contents: read
+jobs:
+  module-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: identity
+            filter: 'FullyQualifiedName~StudentSessionTests|FullyQualifiedName~TeacherSignsInToOwnWorkspaceAndLogoutRevokesToken|FullyQualifiedName~PublicSignupCreatesIsolatedOwnerAndLoginOffersOnlyAuthorizedWorkspaces|FullyQualifiedName~FirstOwnerRegistrationClaimsImportedWorkspaceOnlyOnce|FullyQualifiedName~InvalidCredentialsOrInactiveIdentityHaveSameGenericUnauthorizedResponse|FullyQualifiedName~TeacherCannotAccessStudentPolicyAndStudentClaimsCannotAccessTeacher'
+          - scope: education
+            filter: 'FullyQualifiedName~PeriodPreviewUsesPersistedRulesAndLinkedStartsWithoutMutations|FullyQualifiedName~RecurringRulesPersistWithoutLessonsAndEnforceTenantConflictsAndRevision|FullyQualifiedName~ScheduledLessonLinksOneClassAndRespectsMembersTenantAndIdempotency|FullyQualifiedName~LessonAndHomeworkCommitTogetherOrRollBackAndReplayAsOneOperation|FullyQualifiedName~TeacherCorrectsPairedLessonWithoutChangingLinkedHomeworkOrSubscriptions|FullyQualifiedName~TeacherCreatesOnePairedLessonAndReplayCannotChangeAttendanceOrCrossWorkspace|FullyQualifiedName~LessonTopicSetsReplaceAtomicallyAndEnforceClassOwnership|FullyQualifiedName~TopicTaskTemplatesPersistReuseAndRejectForeignOrArchivedWrites|FullyQualifiedName~MaterialsPersistReuseInGroupAndRejectForeignTenants|FullyQualifiedName~LibraryFoldersAreWorkspaceScopedAndMovesPreserveBytesAndAccess|FullyQualifiedName~MaterialManagementKeepsBytesRevokesLinksPreventsReplayAndRecoversQuota|FullyQualifiedName~FileAttachmentsPersistBytesReuseMaterialsAndEnforceCurrentStudentAccess|FullyQualifiedName~RecordingLinksRecheckParticipantsExpiryAndWorkspaceOnEverySourceRead'
+          - scope: results-finance
+            filter: 'FullyQualifiedName~PupilFeedbackPersistsCompleteSnapshotRejectsStaleWritesAndIsolatesPupils|FullyQualifiedName~PupilHistoryKeepsSourceAttemptProgramMonthAndWorkspaceBoundaries|FullyQualifiedName~TeacherHistoricalResultsKeepMissingValuesAndRejectForeignMembership|FullyQualifiedName~TeacherSubscriptionWritePreservesNullsAndRejectsStaleOrForeignEdits|FullyQualifiedName~TeacherHistoryKeepsPairAttendanceAndNullableSubscriptionsWithinWorkspace|FullyQualifiedName~TeacherHomeworkReadsAreScopedIncludingMembershipFilter|FullyQualifiedName~TeacherCreatesWorkspaceScopedCatalogItemAndCanAssignItWithoutDuplicates|FullyQualifiedName~TeacherAssignsHomeworkAtomicallyAndReplaysConcurrentBatchWithoutResettingSubmissions|FullyQualifiedName~NativeHomeworkContextPersistsClassAndLessonAndRejectsWrongAudience|FullyQualifiedName~GroupHomeworkKeepsContextValidatesAudienceAndReplays|FullyQualifiedName~NativeHomeworkIsTenantScopedAndTextAnswerIsIdempotentWithoutInventedScore|FullyQualifiedName~HomeworkTests|FullyQualifiedName~TestAttemptTests'
+          - scope: model
+            filter: 'FullyQualifiedName~Sa04ModelParity|FullyQualifiedName~MigrationReadinessTests'
+    name: ${{ matrix.scope }} contracts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: matrix.scope == 'model'
+        run: python3 tests/tas/sa04/generate-model-parity.py
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Targeted isolated contracts
+        env:
+          TEST_FILTER: ${{ matrix.filter }}
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          "--TestCaseFilter:$TEST_FILTER"
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
