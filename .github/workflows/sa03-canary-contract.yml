@@ -1,8 +1,14 @@
-name: SA-03 isolated canary and UI API compatibility
+name: SA-03 runtime canary and UI API compatibility
 on:
   pull_request:
     paths:
       - 'tests/tas/canary/**'
+      - 'platform/src/Platform.Api/InteractiveLessons/**'
+      - 'platform/src/Platform.Api/Observability/ReleaseIdentity.cs'
+      - 'platform/interactive-library.mjs'
+      - 'platform/interactive-session-client.mjs'
+      - 'platform/interactive-lesson-broker.mjs'
+      - 'platform/scripts/verify-release.py'
       - '.github/workflows/sa03-canary-contract.yml'
   workflow_dispatch:
 permissions:
@@ -15,6 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

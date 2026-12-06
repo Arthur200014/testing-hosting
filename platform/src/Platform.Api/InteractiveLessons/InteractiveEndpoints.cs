@@ -13,8 +13,11 @@ namespace TestingHosting.Platform.InteractiveLessons;
 internal static class InteractiveEndpoints
 {
     internal const string Path = "/hubs/interactives";
-    internal static void Register(WebApplicationBuilder builder) =>
+    internal static void Register(WebApplicationBuilder builder)
+    {
         builder.Services.AddSingleton<InteractiveJournal>();
+        builder.Services.AddSingleton<InteractiveCanary>();
+    }
 
     internal static Guid Workspace(ClaimsPrincipal p) =>
         Guid.TryParse(p.FindFirstValue("workspace_id"),out var w) ? w : Guid.Empty;
@@ -34,18 +37,32 @@ internal static class InteractiveEndpoints
     {
         // Pilot is opt-in. Existing Firebase lessons and production board remain unchanged.
         var enabled=app.Configuration.GetValue<bool>("InteractiveLessons:Enabled");
+        var canary=app.Services.GetRequiredService<InteractiveCanary>();
         // Always return an explicit disabled state so the regular results
         // journal remains available on installations without the pilot.
         app.MapGet("/api/v1/teacher/interactive-lessons/practice-results",
             async (ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
             {
-                if(!enabled)return Results.Ok(new InteractiveJournal.PracticeFeed(false,false,[]));
+                if(!await canary.Allows(Workspace(p),db,ct))
+                    return Results.Ok(new InteractiveJournal.PracticeFeed(false,false,[]));
                 var classes=await ClassBoardAccess.ListAsync(p,"teacher",db,ct);
                 return Results.Ok(await journal.PracticeHistory(Workspace(p),
                     classes.Where(x=>x.Kind=="individual").Select(x=>x.Id).ToArray(),
                     classes.Where(x=>x.Kind=="group").Select(x=>x.Id).ToArray(),ct));
             }).RequireAuthorization("teacher");
         if (!enabled) return;
+        app.Use(async (http,next) =>
+        {
+            var path=http.Request.Path;
+            if(http.User.Identity?.IsAuthenticated==true &&
+                (path.StartsWithSegments("/api/v1/teacher/interactive-lessons") ||
+                 path.StartsWithSegments("/api/v1/student/interactive-lessons")) &&
+                path!="/api/v1/teacher/interactive-lessons/practice-results" &&
+                !await canary.Allows(Workspace(http.User),
+                    http.RequestServices.GetRequiredService<PlatformDbContext>(),http.RequestAborted))
+            {http.Response.StatusCode=404;return;}
+            await next(http);
+        });
         var allowed = StartupConfiguration.GetAllowedOrigins(app.Configuration);
         app.Use(async (http,next) =>
         {

@@ -33,12 +33,19 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
  const classes=()=>getClasses().filter(validClass);
  const chosen=()=>classes().find(c=>key(c)===selection);
  const material=(id,version)=>catalog?.find(m=>m.id===id&&m.version===version);
+ const validSession=s=>s&&uuid.test(s.id||'')&&typeof s.materialId==='string'&&Number.isSafeInteger(s.materialVersion)&&s.materialVersion>0&&Object.hasOwn(modes,s.mode)&&validClass({kind:s.classKind,id:s.classId});
+ const validMaterial=m=>m&&typeof m.id==='string'&&Number.isSafeInteger(m.version)&&m.version>0&&typeof m.title==='string'&&typeof m.path==='string'&&typeof m.launchReady==='boolean';
+ const incompatible=()=>new Error('Версия интерактивного урока несовместима.');
  const api=async(path,body)=>{
   const g=generation;await fresh();if(g!==generation||!getToken())throw new Error('Сессия завершилась.');
   const response=await fetch(origin+'/api/v1/'+role+'/interactive-lessons/'+path,{method:body?'POST':'GET',cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+getToken(),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
   if(g!==generation)throw new Error('Сессия завершилась.');
   if(!response.ok)throw new Error(response.status===404?'Занятие недоступно.':response.status===409?'Параметры предыдущего назначения отличаются.':'Не удалось выполнить запрос. Повторите попытку.');
-  return response.json();
+  const value=await response.json();
+  if(path==='catalog'&&(!Array.isArray(value)||!value.every(validMaterial)))throw incompatible();
+  if(path.startsWith('sessions?')&&(!Array.isArray(value)||!value.every(validSession)))throw incompatible();
+  if(path==='sessions'&&body&&(!validSession(value)||value.materialId!==body.materialId||value.materialVersion!==body.materialVersion||value.classId!==body.classId||value.classKind!==body.classKind||value.mode!==body.mode))throw incompatible();
+  return value;
  };
  const node=(tag,text,cls)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
  function button(text,action,disabled=false,cls='secondary'){
@@ -154,7 +161,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
    if(!catalog||reload){const result=await api('catalog');if(g!==generation||seq!==request)return;catalog=result;if(lessonContext){catalog=catalog.filter(m=>m.id===formulaId&&m.launchReady);materialId=catalog[0]?.id||'';}}
    const c=chosen();const result=c?await api('sessions?classKind='+encodeURIComponent(c.kind)+'&classId='+encodeURIComponent(c.id)):[];
    if(g!==generation||seq!==request)return;rows=result;
-  }catch(e){if(g===generation&&seq===request){rows=[];notice=e.message;failure=true;}}
+  }catch(e){if(g===generation&&seq===request){catalog=null;rows=[];notice=e.message;failure=true;}}
   finally{if(g===generation&&seq===request){loading=false;paint();}}
  }
  async function submit(){
@@ -164,7 +171,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
    saving=true;notice='Сохранение назначения…';failure=false;paint();const saved=await api('sessions',pending);if(g!==generation)return;
    pending=null;rows=[saved,...rows.filter(x=>x.id!==saved.id)];notice='Назначение сохранено.';
    if(lessonContext)void open(saved.id,root?.querySelector('[data-int-focus="save"]'));
-  }catch(e){if(g===generation){notice=e.message;failure=true;}}
+  }catch(e){if(g===generation){catalog=null;rows=[];notice=e.message;failure=true;}}
   finally{if(g===generation){saving=false;paint();}}
  }
  function mount(element){
