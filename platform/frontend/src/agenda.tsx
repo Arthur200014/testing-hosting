@@ -65,3 +65,5 @@ export {mountFinanceToolbar,mountFinanceSummary,mountFinanceMiddle,mountFinanceA
 export {mountBillingForm,mountReportHeader,mountReportIntro,mountReportMetrics,mountReportPanels} from './billing-report';
 
 export {mountBillingList,mountInvoicePayments} from './billing-lists';
+
+export {mountClassStats,mountArchiveCards} from './class-stats';

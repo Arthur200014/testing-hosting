@@ -436,7 +436,7 @@
 
   <script type="module">
     import {collectionPage,collectionPager,restorePagerFocus} from "./tas-collection.mjs";
-    import {buildClassStats,renderClassStats} from "./teacher-class-stats.mjs";
+    import {buildClassStats,renderClassStats,archiveCardModel,renderArchiveCard} from "./teacher-class-stats.mjs";
     import {showTasLoading,setTasBusy} from "./tas-experience.mjs";
     import {installTasSelects} from "./tas-select.mjs";
     import {createUiMotion} from './ui-motion.mjs';
@@ -481,7 +481,7 @@
       const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED||SA06_HOMEWORK_ENABLED||SA06_LIBRARY_ENABLED||SA06_RESULTS_ENABLED||SA06_FINANCE_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
-      let sa06BillingRowsDispose=null,sa06FinanceModel=null,sa06ResultsModel=null,sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
+      let sa06StatsModel=null,sa06ArchiveModel=null,sa06BillingRowsDispose=null,sa06FinanceModel=null,sa06ResultsModel=null,sa06LibraryResultsDispose=null,sa06LibraryModel=null,sa06RecipientsDispose=null,sa06ComposeDispose=null,sa06DetailDisposers=[],sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null,sa06DetailModel=null,sa06HomeworkModel=null;
       function disposeSa06HomeworkDrawer(){
         const recipients=sa06RecipientsDispose,compose=sa06ComposeDispose;
         sa06RecipientsDispose=null;sa06ComposeDispose=null;
@@ -520,7 +520,7 @@
         disposeSa06HomeworkDrawer();
         for(const dispose of sa06DetailDisposers.splice(0))dispose();
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
-        sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;sa06DetailModel=null;sa06HomeworkModel=null;
+        sa06StatsModel=null;sa06ArchiveModel=null;sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;sa06DetailModel=null;sa06HomeworkModel=null;
       }
       function captureSa06Detail(key){
         return sa06DetailModel?model=>{sa06DetailModel[key]=model;}:null;
@@ -1757,20 +1757,12 @@
         const ui={month:state.classStatsMonth,type:state.classStatsType,sort:state.classStatsSort||'attention',query:state.classSearch,attention:!!state.classStatsAttention,page:state.classStatsPage||1,selected:state.classStatsExpanded,memberPage:state.classStatsMemberPage||1,mobile:state.classStatsMobile||'summary'};
         const result=renderClassStats(buildClassStats(activeClasses,state.data,ui),ui,safe);
         state.classStatsPage=result.page;state.classStatsExpanded=result.selectedId;state.classStatsMemberPage=result.memberPage;
+        if(SA06_CLASSES_ENABLED&&sa06Bundle&&!state.restrictedPilot)sa06StatsModel=result.view;
         return result.html;
       }
       function resetClassStatsPage(){state.classStatsPage=1;state.classStatsExpanded='';state.classStatsMemberPage=1;}
-      function classArchiveCard(item) {
-        return `<article class="class-card class-archived-card">
-          <div class="class-card-head cover-${safe(item.coverStyle || 'lavender')}">
-            <span class="class-avatar" style="--avatar:${avatarColor(item.id)}">${safe(initials(item.student.studentName))}</span>
-            <div class="class-card-title"><strong>${safe(item.title)}</strong><small>${safe(item.student.studentName)} · ${safe(item.student.programName)}</small></div>
-          </div>
-          <div class="class-archived-body"><div class="class-archive-label"><span>Завершено</span><small>${item.createdAt ? 'Класс создан: '+safe(new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(item.createdAt))):'Дата завершения не сохранена'}</small></div>
-            <button type="button" class="class-open" data-open-class="${safe(item.id)}" aria-label="Открыть: ${safe(item.title)}">Открыть</button>
-            <button type="button" class="secondary small-button" data-restore-class="${safe(item.id)}" aria-label="Восстановить: ${safe(item.title)}">Восстановить</button></div>
-        </article>`;
-      }
+      function classArchiveModel(item){return archiveCardModel(item,{initials,avatarColor,formatDate:value=>new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(value))});}
+      function classArchiveCard(item){return renderArchiveCard(classArchiveModel(item),safe);}
       function workClassModel(item) {
         const [lessonDay, lessonTime]=lessonLabel(item.nextLesson?.lessonAt),group=item.kind==='group';
         return {id:String(item.id),group,title:String(item.title??''),initial:String(initials(item.title||item.student.studentName)),student:String(item.student.studentName??'')+(group?'':' · '+String(item.student.programName||'')),label:group?'Групповое':item.persistent?'Индивидуальное':'Без оформленного класса',next:item.nextLesson?lessonDay+' · '+lessonTime:'Не запланировано',scheduled:Boolean(item.nextLesson),board:Boolean(lessonBoard.enabled&&item.persistent)};
@@ -1815,12 +1807,13 @@
           .sort((a, b) => new Date(a.lessonAt) - new Date(b.lessonAt));
         const completed = todayLessons.filter(x => new Date(x.lessonAt) < new Date()).length;
         if(SA06_CLASSES_ENABLED&&state.classTab==='classes'&&visible.length&&!state.restrictedPilot)sa06ClassModel=classPage.items.map(workClassModel);
+        if(SA06_CLASSES_ENABLED&&sa06Bundle&&state.classTab==='archive'&&visibleArchived.length&&!state.restrictedPilot)sa06ArchiveModel=archivePage.items.map(classArchiveModel);
         const cards = state.classTab === 'classes'
           ? (visible.length ? `<div class="class-list work-class-grid">${classPage.items.map(workClassCard).join('')}</div>${collectionPager(classPage)}` : `<div class="empty work-empty"><h2>${classes.length?'Классы не найдены':'Начните обучение'}</h2><p>${classes.length?'Измените поиск или фильтр.':'Создайте индивидуальный или групповой класс, чтобы планировать уроки.'}</p>${classes.length?'<button type="button" class="secondary" data-work-class-reset>Сбросить фильтры</button>':''}</div>`)
           : state.classTab === 'statistics'
             ? classStatistics(classes)
             : (visibleArchived.length
-              ? `<div class="class-list">${archivePage.items.map(classArchiveCard).join('')}</div>${collectionPager(archivePage)}`
+              ? `<div class="class-list" data-archive-cards>${archivePage.items.map(classArchiveCard).join('')}</div>${collectionPager(archivePage)}`
               : `<div class="empty">${query ? 'По запросу ничего не найдено.' : 'В архиве пока нет классов.'}</div>`);
         const nextToday = todayLessons.find(x=>new Date(x.lessonAt) >= new Date());
         return `<div class="classes-layout work-classes ${state.classTab==='statistics'?'stats-mode':''}"><section class="classes-main">
@@ -2560,8 +2553,8 @@
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length||sa06LibraryResultsDispose||sa06BillingRowsDispose)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button,[data-sa06-library-results] button,[data-sa06-library-folder-header] button,[data-sa06-library-folders] button,[data-sa06-library-management] button,[data-sa06-recording-results] button,[data-sa06-recording-classes] button,[data-sa06-results] button,[data-sa06-finance-heat] button,[data-sa06-finance-chart-panel] button,[data-sa06-finance-history] button,[data-sa06-finance-summary] button,[data-sa06-finance-toolbar] button,[data-sa06-finance-planned] button,[data-sa06-finance-wallet] button,[data-sa06-finance-actions] button,[data-sa06-billing-rows] button');
-        const resultFocus=(document.activeElement?.closest('[data-sa06-results] select,[data-sa06-report-header] select')||document.activeElement?.closest('[data-sa06-results] [data-tas-select-trigger],[data-sa06-report-header] [data-tas-select-trigger]')?.parentElement?.querySelector('select'))?.id;
+        const sectionFocus=(sa06SectionDispose||sa06DetailDisposers.length||sa06LibraryResultsDispose||sa06BillingRowsDispose)&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button,[data-sa06-detail-tabs] button,[data-sa06-group-roster] button,[data-sa06-nearest] button,[data-sa06-rules] button,[data-sa06-class-lessons] button,[data-sa06-lesson-participants] button,[data-sa06-materials] button,[data-sa06-program] button,[data-sa06-lesson-topics] button,[data-sa06-homework-queue] button,[data-sa06-homework-templates] button,[data-sa06-library-results] button,[data-sa06-library-folder-header] button,[data-sa06-library-folders] button,[data-sa06-library-management] button,[data-sa06-recording-results] button,[data-sa06-recording-classes] button,[data-sa06-results] button,[data-sa06-finance-heat] button,[data-sa06-finance-chart-panel] button,[data-sa06-finance-history] button,[data-sa06-finance-summary] button,[data-sa06-finance-toolbar] button,[data-sa06-finance-planned] button,[data-sa06-finance-wallet] button,[data-sa06-finance-actions] button,[data-sa06-billing-rows] button,[data-sa06-class-stats] button,[data-sa06-archive] button');
+        const resultFocus=(document.activeElement?.closest('[data-sa06-results] select,[data-sa06-report-header] select,[data-sa06-class-stats] select')||document.activeElement?.closest('[data-sa06-results] [data-tas-select-trigger],[data-sa06-report-header] [data-tas-select-trigger],[data-sa06-class-stats] [data-tas-select-trigger]')?.parentElement?.querySelector('select'))?.id;
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
         // Capture the active drawer controls before unmounting its React roots.
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
@@ -2629,6 +2622,8 @@
         if(sa06Bundle&&state.token&&!state.restrictedPilot){
           if(SA06_CLASSES_ENABLED&&state.view==='overview'){
             mountSa06Section(document.querySelector('.work-class-grid'),sa06Bundle.mountClasses,sa06ClassModel);
+            mountSa06Detail(document.querySelector('[data-archive-cards]'),sa06Bundle.mountArchiveCards,sa06ArchiveModel);
+            mountSa06Detail(document.querySelector('.stat-dashboard'),sa06Bundle.mountClassStats,sa06StatsModel);
             if(sa06DetailModel){
               mountSa06Detail(document.querySelector('.class-detail-tabs'),sa06Bundle.mountDetailTabs,sa06DetailModel.tabs);
               mountSa06Detail(document.querySelector('.group-roster'),sa06Bundle.mountGroupRoster,sa06DetailModel.roster);
@@ -2693,9 +2688,9 @@
             else if(sa06WeekModel)mountSa06Section(document.querySelector('.calendar-week-scroll'),sa06Bundle.mountWeek,sa06WeekModel);
             else if(sa06DayModel)mountSa06Section(document.querySelector('.calendar-hours'),sa06Bundle.mountDay,sa06DayModel);
           }
-          if(resultFocus&&['results','report'].includes(state.view)){const generation=state.generation,view=state.view;queueMicrotask(()=>{if(generation===state.generation&&state.view===view&&document.activeElement===document.body)$(resultFocus)?.focus({preventScroll:true});});}
+          if(resultFocus&&['results','report','overview'].includes(state.view)){const generation=state.generation,view=state.view;queueMicrotask(()=>{if(generation===state.generation&&state.view===view&&document.activeElement===document.body)$(resultFocus)?.focus({preventScroll:true});});}
           if(sectionFocusKey?.length){
-            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button,#libraryResults button,[data-library-folders] > .section-head button,[data-library-folders] > nav button,[data-material-menu] button,[data-recording-results] button,[data-recording-library] aside button,.work-results button,.fin-history button,.fin-heat button,.fin-earnings button,.fin-toolbar button,.fin-summary button,.fin-transaction-summary button,.fin-planned button,.fin-actions button,.fin-wallet button,#invoiceRows button,#subscriptionRows button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button,.class-detail-tabs button,.group-roster button,.class-nearest button,[data-sa06-rule-root] button,[data-sa06-class-lessons-root] button,[data-sa06-lesson-participants-root] button,[data-sa06-material-rows] button,[data-sa06-program-rows] button,[data-sa06-lesson-topic-rows] button,[data-homework-queue] button,.hw-templates button,#libraryResults button,[data-library-folders] > .section-head button,[data-library-folders] > nav button,[data-material-menu] button,[data-recording-results] button,[data-recording-library] aside button,.work-results button,.fin-history button,.fin-heat button,.fin-earnings button,.fin-toolbar button,.fin-summary button,.fin-transaction-summary button,.fin-planned button,.fin-actions button,.fin-wallet button,#invoiceRows button,#subscriptionRows button,.stat-dashboard button,[data-archive-cards] button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
         if(sa06Agenda&&state.token&&state.view==='home'){
