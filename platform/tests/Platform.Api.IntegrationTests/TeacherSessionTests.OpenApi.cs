@@ -100,9 +100,9 @@ public sealed partial class TeacherSessionTests
         var endpoints=factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToArray();
         foreach(var path in paths.EnumerateObject())
         {
-            var endpoint=Assert.Single(endpoints.Where(e=>
+            var endpoint=Assert.Single(endpoints,e=>
                 ("/"+e.RoutePattern.RawText!.Trim('/')).Replace(":guid","")==path.Name &&
-                e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET")==true));
+                e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET")==true);
             Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy=="teacher");
             using var unauthorized=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.Unauthorized,unauthorized.StatusCode);
