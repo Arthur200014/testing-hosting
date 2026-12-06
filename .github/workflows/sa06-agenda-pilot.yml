@@ -83,6 +83,7 @@ jobs:
           node platform/frontend/results-browser.mjs
           node platform/frontend/finance-browser.mjs
           node platform/frontend/billing-report-browser.mjs
+          node platform/frontend/billing-lists-browser.mjs
           TAS_LIBRARY_CATALOG_ONLY=1 TAS_SA06_LIBRARY=disabled node platform/native-homework-browser.mjs
           TAS_HOMEWORK_ONLY=1 TAS_SA06_HOMEWORK=disabled node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs

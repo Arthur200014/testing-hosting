@@ -63,3 +63,5 @@ export {mountFinanceHistory,mountFinanceHeat,mountFinanceChartPanel,mountFinance
 export {mountFinanceToolbar,mountFinanceSummary,mountFinanceMiddle,mountFinanceAverages,mountFinancePlanned,mountFinanceActions,mountFinanceWallet,mountFinanceIncome} from './finance-summary';
 
 export {mountBillingForm,mountReportHeader,mountReportIntro,mountReportMetrics,mountReportPanels} from './billing-report';
+
+export {mountBillingList,mountInvoicePayments} from './billing-lists';

@@ -36,7 +36,10 @@ export async function verifyFinanceReference({teacher,invoice,counts,auditRender
  const payment=teacher.locator('#invoicePaymentForm');await payment.waitFor();
  await payment.locator('[name=amount]').fill('200');await payment.locator('[name=receivedOn]').fill(today);await payment.locator('[name=note]').fill('Тест оплаты');
  await payment.locator('button[type=submit]').click();await teacher.locator('#notice').filter({hasText:'Не удалось подтвердить'}).waitFor();assert.equal(counts().financeWrites,0);
- await payment.locator('button[type=submit]').click();await teacher.waitForFunction(()=>document.querySelector('[data-invoice-detail]')?.textContent.includes('600'));
+ await payment.locator('button[type=submit]').click();
+  // The initial outstanding balance is already 600 ₽; wait for the committed receipt and new balance, not an ambiguous substring.
+  await teacher.locator('[data-invoice-detail]').getByText('Остаток 400 ₽',{exact:true}).waitFor();await teacher.locator('[data-invoice-detail]').getByText(/Тест оплаты/).waitFor();
+  await teacher.waitForFunction(()=>!document.getElementById('refresh')?.disabled&&document.getElementById('invoicePaymentForm')?.dataset.dirty!=='1');
  assert.deepEqual(counts(),{financeWrites:1,financeWriteAttempts:2});
  await nav();await teacher.locator('.reference-finance').waitFor();await teacher.waitForFunction(()=>document.querySelectorAll('.fin-history-list article').length===2);await tab('analytics');assert.match(await income.innerText(),/600/);
  await tab('wallets');assert.match(await teacher.locator('.fin-wallet-card').innerText(),/400/);await tab('pupil');await teacher.locator('#reportStudent').waitFor();assert.ok(await teacher.locator('#printReport').isEnabled());await tab('analytics');
