@@ -21,15 +21,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Prepare initial dependency lock (review and commit before merge)
-        working-directory: platform/frontend
-        run: |
-          if [ ! -f package-lock.json ]; then
-            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-            echo SA06_LOCK_BEGIN
-            cat package-lock.json
-            echo SA06_LOCK_END
-          fi
       - name: Dependency audit, strict typecheck and relative build
         working-directory: platform/frontend
         run: |
