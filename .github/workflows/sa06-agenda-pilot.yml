@@ -54,6 +54,7 @@ jobs:
           node platform/frontend/agenda-browser.mjs
           node platform/frontend/pupil-browser.mjs
           node platform/frontend/calendar-classes-browser.mjs
+          node platform/frontend/calendar-time-grids-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=disabled node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_SA06_AGENDA=disabled node platform/native-homework-browser.mjs
           python3 - <<'PY'
@@ -87,6 +88,7 @@ jobs:
           PY
           TAS_CALENDAR_ONLY=1 TAS_SA06_CALENDAR=enabled node platform/native-homework-browser.mjs
           rm platform/sa06-agenda-bundle.mjs
+          TAS_CALENDAR_ONLY=1 TAS_SA06_CALENDAR=fallback node platform/native-homework-browser.mjs
           TAS_STUDENTS_ONLY=1 TAS_SA06_PUPILS=fallback node platform/native-homework-browser.mjs
           TAS_HOME_ONLY=1 TAS_SA06_AGENDA=fallback node platform/native-homework-browser.mjs
       - uses: actions/upload-artifact@v4

@@ -477,10 +477,10 @@
       const sa06Bundle = (SA06_AGENDA_ENABLED||SA06_STUDENTS_ENABLED||SA06_CALENDAR_ENABLED||SA06_CLASSES_ENABLED) ? await import('./sa06-agenda-bundle.mjs').catch(()=>null) : null;
       const sa06Agenda=SA06_AGENDA_ENABLED?sa06Bundle:null;
       const sa06Students=SA06_STUDENTS_ENABLED?sa06Bundle:null;
-      let sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null;
+      let sa06SectionDispose=null,sa06ClassModel=null,sa06MonthModel=null,sa06DayModel=null,sa06WeekModel=null;
       function disposeSa06Section(){
         const dispose=sa06SectionDispose;sa06SectionDispose=null;if(dispose)dispose();
-        sa06ClassModel=null;sa06MonthModel=null;
+        sa06ClassModel=null;sa06MonthModel=null;sa06DayModel=null;sa06WeekModel=null;
       }
       function mountSa06Section(root,mount,model){
         if(!root||!mount||!model)return;
@@ -2010,19 +2010,21 @@
                 <button type="button" class="secondary" data-cancel-lesson-plan>Отменить</button></div>
             </form></section></div>`;
       }
+      function calendarEventModel(entry) {
+        const saved=entry.kind==='lesson';
+        return {id:String(entry.id),kind:entry.kind,start:entry.start,title:String(saved?entry.lesson.title||'Занятие':entry.item.title),time:calendarTime(entry.start)+'–'+calendarTime(entry.end),weekTime:calendarTime(entry.start)+' – '+calendarTime(entry.end),detail:saved?(entry.lesson.participants||[]).map(p=>studentName(p.membershipId)).join(' · '):'По расписанию · '+scheduleTime(entry.rule.startMinute)+' · '+entry.rule.timeZoneId};
+      }
       function calendarCard(entry) {
-        const clock = value => safe(calendarTime(value));
-        return entry.kind === 'lesson' ? `<article class="calendar-event calendar-lesson" data-calendar-lesson="${safe(entry.id)}">
-          <div class="calendar-event-head"><strong>${clock(entry.start)}–${clock(entry.end)}</strong><span class="pill">Занятие сохранено</span></div>
-          <h3>${safe(entry.lesson.title || 'Занятие')}</h3>
-          <p>${safe((entry.lesson.participants || []).map(p=>studentName(p.membershipId)).join(' · '))}</p>
-          <button type="button" class="secondary small-button" data-edit-lesson="${safe(entry.id)}">Журнал и посещаемость</button>
-        </article>` : `<article class="calendar-event calendar-rule" data-calendar-rule="${safe(entry.id)}">
-          <div class="calendar-event-head"><strong>${clock(entry.start)}–${clock(entry.end)}</strong><span class="pill">Регулярный слот</span></div>
-          <h3>${safe(entry.item.title)}</h3><p class="small">По расписанию · ${safe(scheduleTime(entry.rule.startMinute))} · ${safe(entry.rule.timeZoneId)}</p>
+        const e=calendarEventModel(entry);
+        return e.kind==='lesson'? `<article class="calendar-event calendar-lesson" data-calendar-lesson="${safe(e.id)}">
+          <div class="calendar-event-head"><strong>${safe(e.time)}</strong><span class="pill">Занятие сохранено</span></div>
+          <h3>${safe(e.title)}</h3><p>${safe(e.detail)}</p>
+          <button type="button" class="secondary small-button" data-edit-lesson="${safe(e.id)}">Журнал и посещаемость</button></article>`:
+          `<article class="calendar-event calendar-rule" data-calendar-rule="${safe(e.id)}">
+          <div class="calendar-event-head"><strong>${safe(e.time)}</strong><span class="pill">Регулярный слот</span></div>
+          <h3>${safe(e.title)}</h3><p class="small">${safe(e.detail)}</p>
           <p class="muted small">Слот сам по себе не создаёт занятие. Совпадающие сохранённые занятия показаны отдельно.</p>
-          <button type="button" class="secondary small-button" data-plan-rule="${safe(entry.id)}" data-slot-start="${entry.start}">Запланировать занятие</button>
-        </article>`;
+          <button type="button" class="secondary small-button" data-plan-rule="${safe(e.id)}" data-slot-start="${e.start}">Запланировать занятие</button></article>`;
       }
       const calendarShortDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
       const calendarMonthName=day=>new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(day+'T12:00Z')).replace(/ г\.$/,'');
@@ -2034,14 +2036,14 @@
         return `<button type="button" class="calendar-time-slot" data-calendar-slot="${day}" data-slot-minute="${minute}" aria-label="Добавить занятие ${safe(calendarDayName(day))}, ${clock}" title="${clock}"><span>${clock} ＋</span></button>`;
       }
       function calendarWeekEvent(entry){
-        const title=entry.kind==='lesson'?entry.lesson.title||'Занятие':entry.item.title;
-        const time=calendarTime(entry.start)+' – '+calendarTime(entry.end);
+        const {title,weekTime:time}=calendarEventModel(entry);
         const attrs=entry.kind==='lesson'?`data-edit-lesson="${safe(entry.id)}"`:`data-plan-rule="${safe(entry.id)}" data-slot-start="${entry.start}"`;
         const desc=entry.kind==='lesson'?'Сохранённое занятие':'Регулярный слот';
         return `<article class="calendar-event calendar-week-event calendar-${entry.kind==='lesson'?'lesson':'rule'}" data-calendar-${entry.kind}="${safe(entry.id)}" style="--slot-top:${entry.offset}%;--slot-hours:${entry.hours};--lane:${entry.lane};--lanes:${entry.lanes}"><button type="button" ${attrs} title="${safe(desc+' · '+title+' · '+time)}" aria-label="${safe(desc+' · '+title+' · '+time)}"><strong>${safe(title)}</strong><small>${safe(time)}</small></button></article>`;
       }
       function calendarWeekGrid(days) {
         const today=calendarDay(), layouts=days.map(({date,entries})=>calendarWeekLayout(date,entries));
+        if(SA06_CALENDAR_ENABLED&&!state.restrictedPilot)sa06WeekModel={days:days.map(({date},i)=>({date,label:calendarDayName(date),day:Number(date.slice(8)),weekday:calendarShortDays[i].toLowerCase(),today:date===today,selected:date===state.calendarDate,entries:layouts[i].map(e=>({...calendarEventModel(e),hour:e.hour,offset:e.offset,hours:e.hours,lane:e.lane,lanes:e.lanes}))}))};
         return `<div class="calendar-week-scroll" tabindex="0" role="region" aria-label="Недельная сетка, прокрутка по дням и часам">
           <table class="calendar-week-grid"><caption class="sr-only">Занятия и регулярные слоты по дням недели. Нажмите свободное время для создания занятия.</caption>
             <colgroup><col class="calendar-week-time-col">${days.map(()=>'<col>').join('')}</colgroup>
@@ -2135,6 +2137,7 @@
         const eventHours=entries.map(e=>Number(calendarTime(e.visibleStart).slice(0,2))).filter(Number.isFinite);
         const firstHour=eventHours.length?Math.max(0,Math.min(...eventHours)-1):8;
         const dayHours=state.calendarAllHours?Array.from({length:24},(_,h)=>h):Array.from({length:24-firstHour},(_,h)=>h+firstHour);
+        if(ready&&!monthMode&&!weekMode&&SA06_CALENDAR_ENABLED&&!state.restrictedPilot)sa06DayModel={day,label:calendarDayName(day),allHours:Boolean(state.calendarAllHours),firstHour,empty:!entries.length,hours:dayHours.map(hour=>({hour,entries:entries.filter(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour).map(calendarEventModel)}))};
         return `<section class="calendar-day reference-calendar ${monthMode?'calendar-month':weekMode?'calendar-week':''}" aria-label="Календарь на ${monthMode?'месяц':weekMode?'неделю':'день'}">
           <div class="calendar-reference-toolbar"><div class="calendar-modes" role="group" aria-label="Вид календаря">${[['month','Месяц'],['week','Неделя'],['day','День']].map(([mode,label])=>`<button type="button" data-calendar-mode="${mode}" aria-pressed="${state.calendarMode===mode}">${label}</button>`).join('')}</div>
             <div class="calendar-reference-date"><button type="button" data-calendar-shift="-1" aria-label="Предыдущий период">‹</button><label class="calendar-date-picker"><strong>${safe(title)}</strong><input id="calendarDate" aria-label="Дата календаря" type="date" value="${safe(day)}" required></label><button type="button" data-calendar-shift="1" aria-label="Следующий период">›</button><button type="button" class="calendar-tool-circle" data-calendar-today aria-label="Сегодня" title="Сегодня">${calIcons.clock}</button></div>
@@ -2550,11 +2553,12 @@
         return renderLibrary(libraryCatalogData(state.data,state.library),state.library,safe,state.fileUpload,collectionPages,interactiveLibrary.enabled);
       }
       function render() {
+        const oldWeekScroll=document.querySelector('.calendar-week-scroll');const calendarScroll=oldWeekScroll?{top:oldWeekScroll.scrollTop,left:oldWeekScroll.scrollLeft}:null;
         const agendaFocus=sa06Dispose&&document.activeElement?.closest('[data-sa06-agenda] [data-home-action]');
         const agendaFocusKey=agendaFocus ? [agendaFocus.dataset.homeAction,agendaFocus.dataset.homeLesson] : null;
         const rosterFocus=sa06StudentDispose&&document.activeElement?.closest('[data-sa06-roster] button');
         const rosterFocusKey=rosterFocus?Array.from(rosterFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label').map(a=>[a.name,a.value]):null;
-        const sectionFocus=sa06SectionDispose&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button');
+        const sectionFocus=sa06SectionDispose&&document.activeElement?.closest('[data-sa06-classes] button,[data-sa06-month] button,[data-sa06-day] button,[data-sa06-week] button');
         const sectionFocusKey=sectionFocus?Array.from(sectionFocus.attributes).filter(a=>a.name.startsWith('data-')||a.name==='aria-label'||a.name==='class').map(a=>[a.name,a.value]):null;
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         uiMotion.cancel(document.querySelector('[data-stat-detail]'));
@@ -2578,7 +2582,6 @@
         const financeDateFocus=document.activeElement?.closest('#financeHistoryForm')?document.activeElement.name:'';
         const oldFinance=$('financeDialog');const financeFocus=oldFinance?dialogFields(oldFinance).indexOf(document.activeElement):-1;const financeHistory=document.getElementById('financeHistoryForm');if(financeHistory&&state.view==='report'){state.finance.from=financeHistory.elements.from.value;state.finance.to=financeHistory.elements.to.value;}if(oldFinance)uiMotion.cancel(oldFinance);
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
-        const oldWeekScroll=document.querySelector('.calendar-week-scroll');const calendarScroll=oldWeekScroll?{top:oldWeekScroll.scrollTop,left:oldWeekScroll.scrollLeft}:null;
         const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
         const rosterDetails=$('newStudentDialog')?.querySelector('.roster-training-details')?.open;
         const studentFocus= document.activeElement?.closest('#newStudentDialog') ? (document.activeElement.name||document.activeElement.getAttribute('aria-label')) : null;
@@ -2615,9 +2618,13 @@
         $('content').innerHTML = ({ home:()=>renderTeacherHome(homeData,homeStudentName,homeNow,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
         if(sa06Bundle&&state.token&&!state.restrictedPilot){
           if(SA06_CLASSES_ENABLED&&state.view==='overview')mountSa06Section(document.querySelector('.work-class-grid'),sa06Bundle.mountClasses,sa06ClassModel);
-          if(SA06_CALENDAR_ENABLED&&state.view==='lessons'&&!state.lessonPlan)mountSa06Section(document.querySelector('.calendar-month-scroll'),sa06Bundle.mountMonth,sa06MonthModel);
+          if(SA06_CALENDAR_ENABLED&&state.view==='lessons'&&!state.lessonPlan){
+            if(sa06MonthModel)mountSa06Section(document.querySelector('.calendar-month-scroll'),sa06Bundle.mountMonth,sa06MonthModel);
+            else if(sa06WeekModel)mountSa06Section(document.querySelector('.calendar-week-scroll'),sa06Bundle.mountWeek,sa06WeekModel);
+            else if(sa06DayModel)mountSa06Section(document.querySelector('.calendar-hours'),sa06Bundle.mountDay,sa06DayModel);
+          }
           if(sectionFocusKey?.length){
-            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
+            [...document.querySelectorAll('.work-class-grid button,.calendar-month-scroll button,.calendar-week-scroll button,.calendar-hours button')].find(el=>sectionFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
         if(sa06Agenda&&state.token&&state.view==='home'){
