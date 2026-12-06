@@ -118,44 +118,14 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         var b=Bound();var session=await Check(b);
         Validate(request);
         var stream=ResolveStream(b.Role,b.Member,session.Mode,request.Stream,true,request.Kind);
-        // Typed pilot work/quiz objects contain private learner progress even
-        // though their transport kind is object. Never accept them as shared.
-        if (b.Role == "student" && stream == "shared" && request.Kind == "object" &&
-            (request.Target.StartsWith("stereo:work:", StringComparison.Ordinal) ||
-             request.Target == "stereo:method" ||
-             request.Target.StartsWith("planimetry:quiz:", StringComparison.Ordinal) ||
-             request.Target.StartsWith("planimetry:selfcheck:", StringComparison.Ordinal) ||
-             request.Target == "planimetry:game" || request.Target == "planimetry:game-public" ||
-             request.Target.StartsWith("planimetry:attempt:", StringComparison.Ordinal)))
-            throw new HubException("ACCESS_DENIED");
-        if(stream=="shared" && request.Target=="planimetry:game-public" &&
-            (b.Role!="teacher" || request.Kind!="object" ||
-             !request.Value.TryGetProperty("selected",out var selected) || selected.ValueKind!=System.Text.Json.JsonValueKind.Null ||
-             new[]{"attempted","first","mistakes"}.Any(k=>!request.Value.TryGetProperty(k,out var a) ||
-                a.ValueKind!=System.Text.Json.JsonValueKind.Array || a.GetArrayLength()!=0)))
-            throw new HubException("INVALID_EVENT");
-        int attemptSlot=0;
-        if(request.Target.StartsWith("planimetry:attempt:",StringComparison.Ordinal))
-        {
-            if(b.Role!="student" || session.MaterialId is not ("ege-task17-geometry-freehand-v2" or "ege-task17-planimetry-kitchen-v1") || session.Mode=="personal" ||
-                stream!="student/"+b.Member.ToString("N") || request.Kind!="object")
-                throw new HubException("INVALID_EVENT");
-            var roster=await journal.ParticipantRoster(b.Workspace,b.SessionId,Context.ConnectionAborted);
-            attemptSlot=Array.IndexOf(roster,b.Member)+1;
-            if(attemptSlot is <1 or >2)throw new HubException("ACCESS_DENIED");
-        }
-        var formulaState=session.MaterialId=="ege-task17-planimetry-kitchen-v1" &&
-            request.Target is ("planimetry:game" or "planimetry:game-public");
-        if(formulaState && (request.Kind!="object" ||
-            (request.Target=="planimetry:game" ? b.Role!="student"||session.Mode!="personal"||stream!="student/"+b.Member.ToString("N") :
-                b.Role!="teacher"||session.Mode=="personal"||stream!="shared")))
-            throw new HubException("INVALID_EVENT");
+        var policy = await InteractiveMaterialValidatorRegistry.ValidateAsync(
+            session, b.Role, b.Member, stream, request, b.Workspace, journal, Context.ConnectionAborted);
         var pilot=await db.IsRestrictedWorkspaceAsync(b.Workspace,Context.ConnectionAborted);
         var writeScope=pilot&&b.Role=="teacher"
             ? RestrictedTeacherClassWrite.FromClaims(b.Principal,b.Workspace,session.ClassId,session.ClassKind) : null;
         var studentScope=pilot&&b.Role=="student"
             ? new RestrictedStudentClassWrite.Scope(RealtimeWriteIdentity.FromClaims(b.Principal,b.Workspace),session.ClassId,session.ClassKind,b.SessionId) : null;
-        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted,attemptSlot,formulaState,writeScope,studentScope);
+        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted,policy.AttemptSlot,policy.FormulaState,writeScope,studentScope);
         await Check(b);
         return ack;
     }

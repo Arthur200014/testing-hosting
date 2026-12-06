@@ -108,6 +108,11 @@ public sealed partial class TeacherSessionTests
         var secondSlot=secondJoin.GetProperty("participantSlot").GetInt32();
         Assert.Equal(new[]{1,2},new[]{firstSlot,secondSlot}.Order().ToArray());
         await Error(denied,"Join",foreign,shared);await Error(denied,"Join",non,shared);await Error(denied,"Join","invalid",shared);
+        using var wrongMaterial=await InteractiveConnect(host);await Join(wrongMaterial,a,personal);
+        var unsupportedAttemptRound=Guid.NewGuid();
+        await Error(wrongMaterial,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="personal",kind="object",
+            target="planimetry:attempt:"+unsupportedAttemptRound.ToString("D")+":1",
+            value=new{roundId=unsupportedAttemptRound,nonce=1,cardId=0,selected=1}});
         var op=Guid.NewGuid();
         var page=new{protocolVersion=1,operationId=op,baseRevision=0,stream="shared",kind="page",target="page",value="page-1"};
         Assert.Equal(1,(await RtCall(t,"Submit",page)).GetProperty("result").GetProperty("revision").GetInt32());
@@ -129,6 +134,8 @@ public sealed partial class TeacherSessionTests
         await Error(p2,"Submit",obj);
         await Error(p1,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",target="stereo:work:1A",value=new{selected="private"}});
         await Error(p1,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",target="planimetry:quiz:1:1",value=new{selected="private"}});
+        await Error(p1,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",target="stereo:method",value=new{selected="private"}});
+        await Error(p1,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="object",target="planimetry:selfcheck:1",value=new{selected="private"}});
         using var fresh=await InteractiveConnect(host);
         Assert.Equal(secondSlot,(await Join(fresh,b,shared)).GetProperty("participantSlot").GetInt32());
         var replay=(await RtCall(fresh,"Replay","shared",0)).GetProperty("result");
@@ -157,6 +164,14 @@ public sealed partial class TeacherSessionTests
             value=new{roundId=fr,nonce,cardId=card,turn=fslot,open=true,finished,order,selected=(int?)null,attempted=Array.Empty<int>(),first=Array.Empty<int>(),mistakes=Array.Empty<int>()}};
         object Attempt(int revision,int nonce,int selected)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream="personal",kind="object",target="planimetry:attempt:"+fr.ToString("D")+":"+nonce,
             value=new{roundId=fr,nonce,cardId=0,selected}};
+        var malformedPublic=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="shared",kind="object",target="planimetry:game-public",
+            value=new{roundId=fr,nonce=1,cardId=0,turn=fslot,open=true,finished=false,order=new[]{0,1,2,3},selected=1,attempted=Array.Empty<int>(),first=Array.Empty<int>(),mistakes=Array.Empty<int>()}};
+        await Error(ft,"Submit",malformedPublic);
+        var studentPublic=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="shared",kind="object",target="planimetry:game-public",
+            value=new{roundId=fr,nonce=1,cardId=0,turn=fslot,open=true,finished=false,order=new[]{0,1,2,3},selected=(int?)null,attempted=Array.Empty<int>(),first=Array.Empty<int>(),mistakes=Array.Empty<int>()}};
+        await Error(fa,"Submit",studentPublic);
+        var teacherPrivateGame=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="shared",kind="object",target="planimetry:game",value=new{roundId=fr}};
+        await Error(ft,"Submit",teacherPrivateGame);
         Assert.Equal(1,(await RtCall(ft,"Submit",Public(0,1,0,false,[0,1,2,3]))).GetProperty("result").GetProperty("revision").GetInt32());
         await Error(ft,"Submit",Public(1,1,0,false,[1,0,2,3]));
         await Error(fb,"Submit",Attempt(0,1,1));
@@ -179,6 +194,14 @@ public sealed partial class TeacherSessionTests
         Assert.True(history.GetProperty("sessionCreatedAt").TryGetDateTime(out _));
         var repeat=await client.GetFromJsonAsync<JsonElement>(api+"/practice-results");
         Assert.Single(repeat.GetProperty("rows").EnumerateArray());
+        var personalFormula=Guid.NewGuid();
+        var personalRound=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=personalFormula,
+            materialId="ege-task17-planimetry-kitchen-v1",materialVersion=1,mode="personal",classKind="group",classId=group,participantIds=new[]{first}})).StatusCode);
+        using var personalFormulaSocket=await InteractiveConnect(host);await Join(personalFormulaSocket,a,personalFormula);
+        var personalGame=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="personal",kind="object",
+            target="planimetry:game",value=new{roundId=personalRound,cardId=(int?)null,selected=(int?)null,order=Array.Empty<int>()}};
+        Assert.Equal(1,(await RtCall(personalFormulaSocket,"Submit",personalGame)).GetProperty("result").GetProperty("revision").GetInt32());
         var summary=await client.GetFromJsonAsync<JsonElement[]>(api+"/sessions/"+formula+"/formula-results");
         var score=Assert.Single(summary!);Assert.Equal(first,score.GetProperty("membershipId").GetGuid());
         Assert.Equal(2,score.GetProperty("attemptCount").GetInt32());Assert.Equal(1,score.GetProperty("answeredCount").GetInt32());
