@@ -127,6 +127,21 @@ export interface TeacherSubscriptionView {
   baseLessonCount: number | null;
 }
 
+export interface ProfileRow {
+  email: string;
+  workspace: string;
+  role: string;
+  displayName: string | null;
+}
+
+export interface Settings {
+  lessonReminders: boolean;
+  overdueInvoiceReminders: boolean;
+  paymentRecipient: string | null;
+  paymentBank: string | null;
+  paymentUrl: string | null;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -897,6 +912,84 @@ const schemas: Readonly<Record<string, Schema>> = {
       "lessonPrice",
       "baseLessonCount"
     ]
+  },
+  "ProfileRow": {
+    "type": "object",
+    "properties": {
+      "email": {
+        "type": "string"
+      },
+      "workspace": {
+        "type": "string"
+      },
+      "role": {
+        "type": "string"
+      },
+      "displayName": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "email",
+      "workspace",
+      "role",
+      "displayName"
+    ]
+  },
+  "Settings": {
+    "type": "object",
+    "properties": {
+      "lessonReminders": {
+        "type": "boolean"
+      },
+      "overdueInvoiceReminders": {
+        "type": "boolean"
+      },
+      "paymentRecipient": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "paymentBank": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "paymentUrl": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "lessonReminders",
+      "overdueInvoiceReminders",
+      "paymentRecipient",
+      "paymentBank",
+      "paymentUrl"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -968,5 +1061,11 @@ export class TasReadClient {
   }
   listSubscriptions(signal?: AbortSignal): Promise<Array<TeacherSubscriptionView>> {
     return this.read<Array<TeacherSubscriptionView>>("/api/v1/teacher/subscriptions", {"type":"array","items":{"$ref":"#/components/schemas/TeacherSubscriptionView"}}, signal);
+  }
+  getProfile(signal?: AbortSignal): Promise<ProfileRow> {
+    return this.read<ProfileRow>("/api/v1/teacher/profile", {"$ref":"#/components/schemas/ProfileRow"}, signal);
+  }
+  getProfileSettings(signal?: AbortSignal): Promise<Settings> {
+    return this.read<Settings>("/api/v1/teacher/profile/settings", {"$ref":"#/components/schemas/Settings"}, signal);
   }
 }

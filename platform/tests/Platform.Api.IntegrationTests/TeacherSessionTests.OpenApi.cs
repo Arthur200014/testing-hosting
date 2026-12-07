@@ -77,7 +77,9 @@ public sealed partial class TeacherSessionTests
         var definitions = doc.RootElement.GetProperty("components").GetProperty("schemas");
         Type[] dtos = [typeof(ProgramLookup),typeof(TeacherStudentView),typeof(TeacherClassView),
             typeof(TeacherGroupClassView),typeof(TeacherGroupMemberView),typeof(TeacherLessonView),
-            typeof(TeacherLessonParticipantView),typeof(TeacherScheduleRuleView),typeof(TeacherSubscriptionView)];
+            typeof(TeacherLessonParticipantView),typeof(TeacherScheduleRuleView),typeof(TeacherSubscriptionView),
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherProfileEndpoints+ProfileRow", throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+Settings", throwOnError:true)!];
         Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
@@ -126,6 +128,28 @@ public sealed partial class TeacherSessionTests
             if(body.RootElement.ValueKind==JsonValueKind.Array)Assert.Single(body.RootElement.EnumerateArray());
             var schema=path.Value.GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
             AssertContractValue(body.RootElement,schema,definitions);
+        }
+        // Exercise populated nullable fields as well as the new-account defaults above.
+        using var displayName=await client.PatchAsJsonAsync(api+"profile",new{displayName="Contract teacher"});
+        displayName.EnsureSuccessStatusCode();
+        using var reminders=await client.PatchAsJsonAsync(api+"profile/settings/reminders",new{lessonReminders=true,overdueInvoiceReminders=false});
+        reminders.EnsureSuccessStatusCode();
+        using var payment=await client.PatchAsJsonAsync(api+"profile/settings/payment-details",new{recipient="Synthetic recipient",bank="Synthetic bank",url="https://payment.example.invalid/"});
+        payment.EnsureSuccessStatusCode();
+        foreach(var route in new[]{"/api/v1/teacher/profile","/api/v1/teacher/profile/settings"})
+        {
+            using var response=await client.GetAsync(route);
+            response.EnsureSuccessStatusCode();
+            using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var schema=paths.GetProperty(route).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            AssertContractValue(body.RootElement,schema,definitions);
+            if(route.EndsWith("/settings"))
+            {
+                Assert.True(body.RootElement.GetProperty("lessonReminders").GetBoolean());
+                Assert.Equal("Synthetic recipient",body.RootElement.GetProperty("paymentRecipient").GetString());
+                Assert.Equal("https://payment.example.invalid/",body.RootElement.GetProperty("paymentUrl").GetString());
+            }
+            else Assert.Equal("Contract teacher",body.RootElement.GetProperty("displayName").GetString());
         }
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"students/"+foreign)).StatusCode);
         using var logout=await client.PostAsync("/api/v1/teacher-sessions/logout",null);

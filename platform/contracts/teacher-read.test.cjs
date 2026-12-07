@@ -21,3 +21,17 @@ test('incompatible payload, missing field, nullable mismatch, status and missing
   assert.throws(()=>client.getStudent('../evil'),TasContractError);
   assert.throws(()=>new TasReadClient({origin:'https://test.invalid/path',getToken:()=>null}));
 });
+
+test('profile and settings object reads preserve nulls and reject incompatible responses',async()=>{
+  const profile={email:'teacher@example.invalid',workspace:'synthetic',role:'owner',displayName:null};
+  const settings={lessonReminders:false,overdueInvoiceReminders:true,paymentRecipient:null,paymentBank:null,paymentUrl:null};
+  let payload=profile; const calls=[];
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,init)=>{calls.push([url.pathname,init.method]);return Response.json(payload);}});
+  assert.deepEqual(await client.getProfile(),profile);
+  payload={...settings,paymentRecipient:'Synthetic recipient',paymentBank:'Synthetic bank',paymentUrl:'https://payment.example.invalid/'};
+  assert.deepEqual(await client.getProfileSettings(),payload);
+  payload=settings;assert.deepEqual(await client.getProfileSettings(),settings);
+  payload={...settings,lessonReminders:'false'};await assert.rejects(client.getProfileSettings(),TasContractError);
+  payload={email:profile.email,workspace:profile.workspace,role:profile.role};await assert.rejects(client.getProfile(),TasContractError);
+  assert.deepEqual(calls,[['/api/v1/teacher/profile','GET'],['/api/v1/teacher/profile/settings','GET'],['/api/v1/teacher/profile/settings','GET'],['/api/v1/teacher/profile/settings','GET'],['/api/v1/teacher/profile','GET']]);
+});
