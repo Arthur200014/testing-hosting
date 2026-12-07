@@ -41,6 +41,17 @@
 
 Выбран предварительно, потому что RT-04 уже имеет кухонный turn protocol и обработчики приватных попыток, но `formula.html` — отдельный материал, не следует считать его принятым или подменять им `picture.html`. Исходник содержит автономный режим и прямые legacy login/session/result path. Сначала уточнить полный контракт карточек, вариантов, повторов ошибок, PDF и результата. Отдельно проверить существующий `jFlushResults` (запускается при загрузке, online и каждые 60 секунд), `jResult` (submitTest), JSONP validation и Firebase join/restore. В TAS iframe эти операции не должны запускаться даже при наличии старой очереди; standalone URL сохраняет прежний контракт. Не подключать материал к launch-ready catalog до реального теста. Результаты TAS первоначально отдельны от 80/20; отключение legacy записи и миграция исторических оценок требуют отдельного решения.
 
+## Сверка RELEASE-02 / R2-06 (08.12.2026)
+
+Read-only tree and source marker inspection at main `6892122674cb459b1fcd23d01b17d6433520796d`. Tree not truncated. Counts for EGA/1–18 are unchanged (194 HTML, 53 dz-named). Eight additional HTML in EGA: seven in config (formEGA, formOGA, manage, millioner, probnic, отчет, флэшбэк), and EGA/test.html; no HTML under a root OGE/ directory in this tree. This is path evidence, not proof of active usage or classification as interactive. Do not silently include administration, report, exam or questionnaire screens in RT-05 migration.
+
+- Existing accepted `formula.html` pilot remains the baseline; no repeated transfer.
+- `EGA/6/gaid.html`: confirmed stable app ID `ege06-diary-guide-equations-v20-semantic-board`; explicit imports of platform API, legacy JSONP auth, identity store, Firebase transport, session adapter, drawing transport, teacher cursor and lifecycle. Next candidate because existing boundaries can be reused. Need approved active material, validate standalone behavior, TAS launch identity, drawing/session parity and durable acknowledgements before any writer switch.
+- `EGA/18/gaid.html`: source contains ID `ege-parameters-course-v3`, fixed CURRENT room, Firebase and BroadcastChannel paths, validateStudent marker, local/session storage and PDF markers. Confirm this ID as the active public contract before registering material; assess explicit field/graph event boundaries and standalone behavior separately. Do not automatically route all continuous updates into durable history.
+- No literal submitTest or submitHomework in either candidate's inspected main HTML; this does not prove that dependencies or indirect handlers cannot write results. Before approving a migration trace the imported/local dependencies and actual browser receipt path. No external Firebase/GAS calls, secrets or real pupil records read for this checkpoint.
+
+Owner decisions needed: confirm active pilot-2 candidate and whether material count includes non-realtime test/game pages; approve single writer per execution mode with standalone URL/ID, existing score/report semantics and existing attempts retained. No HTML, legacy writer, catalog or DB edits in this read-only checkpoint. R2-06 remains partial pending approved migration and actual acceptance.
+
 ## Дальнейшая классификация
 
 Перед следующим пилотом подтвердить для каждого файла: public URL/стабильный app/test ID, назначение страницы, режимы, writer(s), auth, persistence, результат/отчёт, PDF/рисование, тесты. Для дубликатов определить активную версию, не менять ссылки. Не считать наличие файла доказательством использования.
