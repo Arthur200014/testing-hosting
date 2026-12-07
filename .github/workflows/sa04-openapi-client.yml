@@ -16,6 +16,7 @@ on:
       - 'platform/src/Platform.Api/Homework/NativeHomeworkModels.cs'
       - 'platform/src/Platform.Api/Homework/NativeHomeworkService.cs'
       - 'platform/src/Platform.Api/Homework/HomeworkEndpoints.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherScopedMaterialReads.cs'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherOperationalReads.cs'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherProfileEndpoints.cs'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherWorkspaceSettingsEndpoints.cs'

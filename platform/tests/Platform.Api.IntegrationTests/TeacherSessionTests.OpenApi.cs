@@ -59,7 +59,10 @@ public sealed partial class TeacherSessionTests
                     if (format.GetString() == "date") Assert.True(DateOnly.TryParseExact(value.GetString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _));
                 }
                 break;
-            case "integer": Assert.True(value.TryGetInt32(out _)); break;
+            case "integer":
+                if(schema.TryGetProperty("format",out var integerFormat) && integerFormat.GetString()=="int64") Assert.True(value.TryGetInt64(out _));
+                else Assert.True(value.TryGetInt32(out _));
+                break;
             case "number": Assert.Equal(JsonValueKind.Number, value.ValueKind); break;
             case "boolean": Assert.True(value.ValueKind is JsonValueKind.True or JsonValueKind.False); break;
             default: throw new InvalidOperationException("Unsupported schema");
@@ -87,7 +90,8 @@ public sealed partial class TeacherSessionTests
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+Settings", throwOnError:true)!,
             typeof(NativeTaskView),typeof(NativeAssignmentView),typeof(StudentHomeworkPage),
             typeof(TeacherHomeworkCatalogView),typeof(TeacherHomeworkAssignmentView),typeof(TeacherHomeworkSubmissionView),
-            typeof(TeacherTestResultView),typeof(TeacherLiveTestAttemptView),typeof(TeacherMockResultView),typeof(TeacherMockTaskView),typeof(TeacherMockSessionView)];
+            typeof(TeacherTestResultView),typeof(TeacherLiveTestAttemptView),typeof(TeacherMockResultView),typeof(TeacherMockTaskView),typeof(TeacherMockSessionView),
+            typeof(TeacherLibraryFolder),typeof(TeacherMaterialView),typeof(TeacherClassMaterialView),typeof(TeacherLessonMaterialView),typeof(TeacherClassTopicView),typeof(TeacherTopicMaterialView),typeof(TeacherTopicTaskView),typeof(TeacherLessonTopicSet),typeof(TeacherRecordingView)];
         Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
@@ -139,7 +143,8 @@ public sealed partial class TeacherSessionTests
         using var assignment=await client.PostAsJsonAsync(api+"homework/native/assignments",new{requestId=Guid.NewGuid(),taskId,membershipIds=new[]{pupil},deadlineHours=24});
         assignment.EnsureSuccessStatusCode();
         var assignmentId=(await assignment.Content.ReadFromJsonAsync<Guid[]>())!.Single();
-        foreach(var path in paths.EnumerateObject().Where(p=>!p.Name.EndsWith("/homework")))
+        string[] libraryRoutes = [api+"library-folders",api+"materials",api+"class-materials",api+"lesson-materials",api+"class-topics",api+"topic-materials",api+"topic-tasks",api+"lesson-topics",api+"recordings"];
+        foreach(var path in paths.EnumerateObject().Where(p=>!p.Name.EndsWith("/homework") && !libraryRoutes.Contains(p.Name)))
         {
             using var response=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);
@@ -284,6 +289,54 @@ public sealed partial class TeacherSessionTests
         var resultsPage=await ReadPage("?results=true");
         Assert.Equal(0,resultsPage.GetProperty("total").GetInt32());
         Assert.Empty(resultsPage.GetProperty("items").EnumerateArray());
+        // Existing library and curriculum reads, after their synthetic lesson exists.
+        using var folderResponse=await client.PostAsJsonAsync(api+"library-folders",new CreateLibraryFolderRequest(Guid.NewGuid(),"Contract folder"));
+        folderResponse.EnsureSuccessStatusCode();
+        var folderId=(await folderResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var fileBytes=System.Text.Encoding.UTF8.GetBytes("Contract worksheet");
+        using var upload=await client.PostAsync(api+"files/"+Guid.NewGuid()+"?fileName=worksheet.txt&title=Contract",new ByteArrayContent(fileBytes));
+        upload.EnsureSuccessStatusCode();
+        var material=(await upload.Content.ReadFromJsonAsync<TeacherMaterialView>())!;
+        using var move=await client.PostAsJsonAsync(api+"materials/"+material.Id+"/move",new MoveMaterialRequest(Guid.NewGuid(),material.Revision,folderId));
+        move.EnsureSuccessStatusCode();
+        using var classLink=await client.PostAsJsonAsync(api+"class-materials",new TeacherClassMaterialWriteRequest(Guid.NewGuid(),cls,"individual",material.Id));
+        classLink.EnsureSuccessStatusCode();
+        using var lessonLink=await client.PostAsJsonAsync(api+"lesson-materials",new TeacherLessonMaterialWriteRequest(Guid.NewGuid(),lessonId,material.Id));
+        lessonLink.EnsureSuccessStatusCode();
+        using var topicResponse=await client.PostAsJsonAsync(api+"class-topics",new TeacherClassTopicCreateRequest(Guid.NewGuid(),cls,"individual","Contract topic"));
+        topicResponse.EnsureSuccessStatusCode();
+        var topic=(await topicResponse.Content.ReadFromJsonAsync<TeacherClassTopicView>())!;
+        using var topicMaterial=await client.PostAsJsonAsync(api+"topic-materials",new TeacherTopicMaterialRequest(Guid.NewGuid(),topic.Id,material.Id));
+        topicMaterial.EnsureSuccessStatusCode();
+        using var topicTask=await client.PostAsJsonAsync(api+"topic-tasks",new TeacherTopicTaskRequest(Guid.NewGuid(),topic.Id,taskId));
+        topicTask.EnsureSuccessStatusCode();
+        using var lessonTopics=await client.PostAsJsonAsync(api+"lesson-topics",new TeacherLessonTopicRequest(lessonId,0,[topic.Id]));
+        lessonTopics.EnsureSuccessStatusCode();
+        using var recording=await client.PostAsJsonAsync(api+"recordings",new RecordingWriteRequest(Guid.NewGuid(),lessonId,"Contract recording","https://recording.example.invalid/lesson"));
+        recording.EnsureSuccessStatusCode();
+        foreach(var route in libraryRoutes)
+        {
+            using var response=await client.GetAsync(route);
+            response.EnsureSuccessStatusCode();
+            using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var schema=paths.GetProperty(route).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            AssertContractValue(body.RootElement,schema,definitions);
+            var row=Assert.Single(body.RootElement.EnumerateArray());
+            if(route.EndsWith("/library-folders")) Assert.Equal(folderId,row.GetProperty("id").GetGuid());
+            if(route.EndsWith("/materials"))
+            {
+                Assert.Equal(material.Id,row.GetProperty("id").GetGuid());
+                Assert.Equal(folderId,row.GetProperty("folderId").GetGuid());
+            }
+            if(route.EndsWith("/materials") || route.EndsWith("-materials"))
+            {
+                Assert.Equal(material.FileId,row.GetProperty("fileId").GetGuid());
+                Assert.Equal((long)fileBytes.Length,row.GetProperty("sizeBytes").GetInt64());
+            }
+            if(route.EndsWith("/lesson-topics")) Assert.Equal(topic.Id,Assert.Single(row.GetProperty("topicIds").EnumerateArray()).GetGuid());
+            if(route.EndsWith("/topic-tasks")) Assert.Equal(taskId,row.GetProperty("taskId").GetGuid());
+            if(route.EndsWith("/recordings")) { Assert.Equal(lessonId,row.GetProperty("lessonId").GetGuid()); Assert.True(row.GetProperty("isAvailable").GetBoolean()); }
+        }
         // Exercise populated nullable fields as well as the new-account defaults above.
         using var displayName=await client.PatchAsJsonAsync(api+"profile",new{displayName="Contract teacher"});
         displayName.EnsureSuccessStatusCode();
@@ -314,6 +367,11 @@ public sealed partial class TeacherSessionTests
 
     private static void AssertContractType(Type type,JsonElement schema)
     {
+        if(type.IsArray)
+        {
+            Assert.Equal("array",schema.GetProperty("type").GetString());
+            AssertContractType(type.GetElementType()!,schema.GetProperty("items"));return;
+        }
         if(type.IsGenericType && (type.GetGenericTypeDefinition()==typeof(List<>) || type.GetGenericTypeDefinition()==typeof(IReadOnlyList<>)))
         {
             Assert.Equal("array",schema.GetProperty("type").GetString());
@@ -325,6 +383,7 @@ public sealed partial class TeacherSessionTests
             if(type!=typeof(string))Assert.Equal(type==typeof(Guid)?"uuid":type==typeof(DateOnly)?"date":"date-time",schema.GetProperty("format").GetString());
         }
         else if(type==typeof(int))Assert.Equal("integer",schema.GetProperty("type").GetString());
+        else if(type==typeof(long)) { Assert.Equal("integer",schema.GetProperty("type").GetString()); Assert.Equal("int64",schema.GetProperty("format").GetString()); }
         else if(type==typeof(decimal))Assert.Equal("number",schema.GetProperty("type").GetString());
         else if(type==typeof(bool))Assert.Equal("boolean",schema.GetProperty("type").GetString());
         else Assert.Equal("#/components/schemas/"+type.Name,schema.GetProperty("$ref").GetString());
