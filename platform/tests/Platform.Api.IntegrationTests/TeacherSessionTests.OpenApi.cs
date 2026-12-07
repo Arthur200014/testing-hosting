@@ -108,7 +108,7 @@ public sealed partial class TeacherSessionTests
                 ("/"+e.RoutePattern.RawText!.Trim('/')).Replace(":guid","")==path.Name &&
                 e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET")==true);
             Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy=="teacher");
-            using var unauthorized=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
+            using var unauthorized=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()).Replace("{classId}",pupil.ToString()).Replace("{groupId}",pupil.ToString()).Replace("{lessonId}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.Unauthorized,unauthorized.StatusCode);
         }
         using var login=await LoginAsync(client,"contract-north","contract-north@example.invalid",Password);
@@ -120,6 +120,7 @@ public sealed partial class TeacherSessionTests
         var cls=(await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         using var group=await client.PostAsJsonAsync(api+"groups",new{requestId=Guid.NewGuid(),title="Contract group",memberIds=new[]{pupil}});
         group.EnsureSuccessStatusCode();
+        var groupId=(await group.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         using var rule=await client.PostAsJsonAsync(api+"schedule-rules",new{requestId=Guid.NewGuid(),classId=cls,classKind="individual",daysMask=1,startMinute=600,durationMinutes=60,timeZoneId="Europe/Moscow"});
         rule.EnsureSuccessStatusCode();
         // Nonempty rows, created through the existing API in this disposable fixture.
@@ -132,7 +133,7 @@ public sealed partial class TeacherSessionTests
         using var assignment=await client.PostAsJsonAsync(api+"homework/native/assignments",new{requestId=Guid.NewGuid(),taskId,membershipIds=new[]{pupil},deadlineHours=24});
         assignment.EnsureSuccessStatusCode();
         var assignmentId=(await assignment.Content.ReadFromJsonAsync<Guid[]>())!.Single();
-        foreach(var path in paths.EnumerateObject())
+        foreach(var path in paths.EnumerateObject().Where(p=>!p.Name.EndsWith("/homework")))
         {
             using var response=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);
@@ -150,6 +151,49 @@ public sealed partial class TeacherSessionTests
                 Assert.Equal(taskId,row.GetProperty("taskId").GetGuid());
                 Assert.Equal(JsonValueKind.Null,row.GetProperty("scorePercent").ValueKind);
                 Assert.Equal(JsonValueKind.Null,row.GetProperty("submittedAt").ValueKind);
+            }
+        }
+        // Context-specific list contracts, using existing lesson and assignment operations.
+        using var lessonResponse=await client.PostAsJsonAsync(api+"lessons",new TeacherLessonWriteRequest(Guid.NewGuid(),DateTimeOffset.UtcNow,
+            [new TeacherLessonParticipantRequest(pupil,60,null,null,"Unknown")],IndividualClassId:cls));
+        lessonResponse.EnsureSuccessStatusCode();
+        var lessonId=(await lessonResponse.Content.ReadFromJsonAsync<TeacherLessonWriteResponse>())!.LessonId;
+        using var classAssignment=await client.PostAsJsonAsync(api+"homework/native/context-assignments",
+            new AssignNativeTaskRequest(Guid.NewGuid(),taskId,[pupil],48,IndividualClassId:cls,LessonId:lessonId));
+        classAssignment.EnsureSuccessStatusCode();
+        var classAssignmentId=(await classAssignment.Content.ReadFromJsonAsync<Guid[]>())!.Single();
+        var batchId=Guid.NewGuid();
+        using var groupAssignment=await client.PostAsJsonAsync(api+"homework/native/context-assignments",
+            new AssignNativeTaskRequest(batchId,taskId,[pupil],72,GroupClassId:groupId));
+        groupAssignment.EnsureSuccessStatusCode();
+        var groupAssignmentId=(await groupAssignment.Content.ReadFromJsonAsync<Guid[]>())!.Single();
+        foreach(var (template,contextId,expectedIds) in new (string,Guid,Guid[])[]{
+            ("/api/v1/teacher/classes/{classId}/homework",cls,[assignmentId,classAssignmentId]),
+            ("/api/v1/teacher/groups/{groupId}/homework",groupId,[groupAssignmentId]),
+            ("/api/v1/teacher/lessons/{lessonId}/homework",lessonId,[classAssignmentId])})
+        {
+            var parameter=paths.GetProperty(template).GetProperty("get").GetProperty("parameters")[0].GetProperty("name").GetString();
+            var route=template.Replace("{"+parameter+"}",contextId.ToString());
+            using var response=await client.GetAsync(route);
+            response.EnsureSuccessStatusCode();
+            using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var schema=paths.GetProperty(template).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            AssertContractValue(body.RootElement,schema,definitions);
+            Assert.Equal(expectedIds.Order(),body.RootElement.EnumerateArray().Select(row=>row.GetProperty("id").GetGuid()).Order());
+            foreach(var row in body.RootElement.EnumerateArray())
+            {
+                Assert.Equal(pupil,row.GetProperty("membershipId").GetGuid());
+                Assert.Equal(taskId,row.GetProperty("taskId").GetGuid());
+                if(row.GetProperty("id").GetGuid()==classAssignmentId)
+                {
+                    Assert.Equal(cls,row.GetProperty("individualClassId").GetGuid());
+                    Assert.Equal(lessonId,row.GetProperty("lessonId").GetGuid());
+                }
+                if(row.GetProperty("id").GetGuid()==groupAssignmentId)
+                {
+                    Assert.Equal(groupId,row.GetProperty("groupClassId").GetGuid());
+                    Assert.Equal(batchId,row.GetProperty("assignmentBatchId").GetGuid());
+                }
             }
         }
         // Exercise populated nullable fields as well as the new-account defaults above.

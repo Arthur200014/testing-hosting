@@ -402,6 +402,144 @@
           }
         }
       }
+    },
+    "/api/v1/teacher/classes/{classId}/homework": {
+      "get": {
+        "operationId": "listClassHomework",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NativeAssignmentView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "404": {
+            "description": "Context not found or outside current scope"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "classId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/groups/{groupId}/homework": {
+      "get": {
+        "operationId": "listGroupHomework",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NativeAssignmentView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "404": {
+            "description": "Context not found or outside current scope"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/lessons/{lessonId}/homework": {
+      "get": {
+        "operationId": "listLessonHomework",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NativeAssignmentView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "404": {
+            "description": "Context not found or outside current scope"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "lessonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
