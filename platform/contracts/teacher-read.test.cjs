@@ -63,3 +63,19 @@ test('context homework GET routes use their UUID and existing assignment schema'
   assert.throws(()=>client.listLessonHomework('not-a-uuid'),TasContractError);
   assert.equal(calls.length,3);
 });
+
+test('pupil homework page encodes optional query values, preserves zero and false, validates the page',async()=>{
+  const page={items:[],total:0,page:0,pageSize:20};let payload=page;const calls=[];
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url);return Response.json(payload);}});
+  assert.deepEqual(await client.getPupilHomework(id),page);
+  assert.equal(calls[0].search,'');
+  assert.deepEqual(await client.getPupilHomework(id,{page:0,results:false,month:'2026-12',classId:id,classKind:'group'}),page);
+  assert.equal(calls[1].pathname,`/api/v1/teacher/students/${id}/homework`);
+  assert.deepEqual(Object.fromEntries(calls[1].searchParams),{page:'0',results:'false',month:'2026-12',classId:id,classKind:'group'});
+  assert.throws(()=>client.getPupilHomework(id,{page:1.5}),TasContractError);
+  assert.throws(()=>client.getPupilHomework(id,{results:'false'}),TasContractError);
+  assert.throws(()=>client.getPupilHomework(id,{classId:'invalid'}),TasContractError);
+  assert.equal(calls.length,2);
+  payload={...page,total:'0'};await assert.rejects(client.getPupilHomework(id),TasContractError);
+  payload={...page,items:[{id}]};await assert.rejects(client.getPupilHomework(id),TasContractError);
+});

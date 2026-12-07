@@ -81,7 +81,7 @@ public sealed partial class TeacherSessionTests
             typeof(TeacherLessonParticipantView),typeof(TeacherScheduleRuleView),typeof(TeacherSubscriptionView),
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherProfileEndpoints+ProfileRow", throwOnError:true)!,
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+Settings", throwOnError:true)!,
-            typeof(NativeTaskView),typeof(NativeAssignmentView)];
+            typeof(NativeTaskView),typeof(NativeAssignmentView),typeof(StudentHomeworkPage)];
         Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
@@ -196,6 +196,37 @@ public sealed partial class TeacherSessionTests
                 }
             }
         }
+        // Existing zero-based paging and optional filters, with actual nonempty rows.
+        const string pageTemplate="/api/v1/teacher/students/{membershipId}/homework";
+        var pageRoute=pageTemplate.Replace("{membershipId}",pupil.ToString());
+        var pageSchema=paths.GetProperty(pageTemplate).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        async Task<JsonElement> ReadPage(string query)
+        {
+            using var response=await client.GetAsync(pageRoute+query);
+            response.EnsureSuccessStatusCode();
+            using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            AssertContractValue(body.RootElement,pageSchema,definitions);
+            Assert.Equal(0,body.RootElement.GetProperty("page").GetInt32());
+            Assert.Equal(20,body.RootElement.GetProperty("pageSize").GetInt32());
+            return body.RootElement.Clone();
+        }
+        var homeworkPage=await ReadPage("");
+        Assert.Equal(3,homeworkPage.GetProperty("total").GetInt32());
+        Assert.Equal(new[]{assignmentId,classAssignmentId,groupAssignmentId}.Order(),
+            homeworkPage.GetProperty("items").EnumerateArray().Select(row=>row.GetProperty("id").GetGuid()).Order());
+        var groupPage=await ReadPage("?page=999&results=false&classId="+groupId+"&classKind=group");
+        Assert.Equal(1,groupPage.GetProperty("total").GetInt32());
+        var groupRow=Assert.Single(groupPage.GetProperty("items").EnumerateArray());
+        Assert.Equal(groupAssignmentId,groupRow.GetProperty("id").GetGuid());
+        var month=groupRow.GetProperty("assignedAt").GetDateTimeOffset().ToOffset(TimeSpan.FromHours(3))
+            .ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture);
+        var monthPage=await ReadPage("?month="+month+"&classId="+groupId+"&classKind=group");
+        Assert.Equal(1,monthPage.GetProperty("total").GetInt32());
+        var classPage=await ReadPage("?classId="+cls+"&classKind=individual");
+        Assert.Equal(classAssignmentId,Assert.Single(classPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var resultsPage=await ReadPage("?results=true");
+        Assert.Equal(0,resultsPage.GetProperty("total").GetInt32());
+        Assert.Empty(resultsPage.GetProperty("items").EnumerateArray());
         // Exercise populated nullable fields as well as the new-account defaults above.
         using var displayName=await client.PatchAsJsonAsync(api+"profile",new{displayName="Contract teacher"});
         displayName.EnsureSuccessStatusCode();
@@ -226,7 +257,7 @@ public sealed partial class TeacherSessionTests
 
     private static void AssertContractType(Type type,JsonElement schema)
     {
-        if(type.IsGenericType && type.GetGenericTypeDefinition()==typeof(List<>))
+        if(type.IsGenericType && (type.GetGenericTypeDefinition()==typeof(List<>) || type.GetGenericTypeDefinition()==typeof(IReadOnlyList<>)))
         {
             Assert.Equal("array",schema.GetProperty("type").GetString());
             AssertContractType(type.GetGenericArguments()[0],schema.GetProperty("items"));return;

@@ -57,7 +57,34 @@ export class TasReadClient {
     if (!matches(value,schema)) throw new TasContractError();
     return value as T;
   }`);
- for(const [path,item] of Object.entries(doc.paths)){const op=item.get;const s=op.responses["200"].content["application/json"].schema;const param=op.parameters?.[0];let expression=JSON.stringify(path);let args="signal?: AbortSignal";if(param){args=param.name+": string, "+args;expression="`"+path.replace("{"+param.name+"}","${encodeURIComponent("+param.name+")}")+"`";}lines.push("  "+op.operationId+"("+args+"): Promise<"+ts(s)+"> {",...(param?["    if (!matches("+param.name+", { type: \"string\", format: \"uuid\" })) throw new TasContractError();"]:[]),"    return this.read<"+ts(s)+">("+expression+", "+JSON.stringify(s)+", signal);","  }");}
+ for(const [path,item] of Object.entries(doc.paths)){
+  const op=item.get;const s=op.responses["200"].content["application/json"].schema;
+  const parameters=op.parameters??[];
+  const pathParams=parameters.filter(p=>p.in==="path");
+  const queries=parameters.filter(p=>p.in==="query");
+  if(pathParams.length>1||pathParams.length+queries.length!==parameters.length||
+     pathParams.some(p=>!p.required||p.schema?.type!=="string"||p.schema.format!=="uuid")||
+     queries.some(p=>p.required||!["string","integer","boolean"].includes(p.schema?.type)||
+       !/^[A-Za-z][A-Za-z0-9]*$/.test(p.name))||
+     new Set(queries.map(p=>p.name)).size!==queries.length)
+    throw new Error("Unsupported operation parameters: "+op.operationId);
+  const param=pathParams[0];let expression=JSON.stringify(path);let args="signal?: AbortSignal";
+  if(queries.length)args="query: { "+queries.map(p=>p.name+"?: "+ts(p.schema)+";").join(" ")+" } = {}, "+args;
+  if(param){args=param.name+": string, "+args;expression="`"+path.replace("{"+param.name+"}","${encodeURIComponent("+param.name+")}")+"`";}
+  lines.push("  "+op.operationId+"("+args+"): Promise<"+ts(s)+"> {",...(param?["    if (!matches("+param.name+", { type: \"string\", format: \"uuid\" })) throw new TasContractError();"]:[]));
+  if(queries.length){
+   lines.push("    const params = new URLSearchParams();");
+   for(const p of queries){
+    lines.push("    if (query."+p.name+" !== undefined) {",
+      "      if (!matches(query."+p.name+", "+JSON.stringify(p.schema)+")) throw new TasContractError();",
+      "      params.set("+JSON.stringify(p.name)+", String(query."+p.name+"));",
+      "    }");
+   }
+   lines.push("    const search = params.toString();");
+   expression="("+expression+" + (search ? \"?\" + search : \"\"))";
+  }
+  lines.push("    return this.read<"+ts(s)+">("+expression+", "+JSON.stringify(s)+", signal);","  }");
+ }
  lines.push("}","");return lines.join("\n");
 }
 const source = new URL('../tests/Platform.Api.IntegrationTests/Contracts/teacher-read.openapi.json',import.meta.url);
