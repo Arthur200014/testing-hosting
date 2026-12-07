@@ -10,6 +10,8 @@ on:
       - 'platform/src/Platform.Api/Lessons/**'
       - 'platform/src/Platform.Api/Subscriptions/**'
       - 'platform/src/Platform.Api/Students/PupilHistoryReader.cs'
+      - 'platform/src/Platform.Api/TestAttempts/TeacherResultsReader.cs'
+      - 'platform/src/Platform.Api/TestAttempts/ResultEndpoints.cs'
       - 'platform/src/Platform.Api/Homework/TeacherHomeworkReader.cs'
       - 'platform/src/Platform.Api/Homework/NativeHomeworkModels.cs'
       - 'platform/src/Platform.Api/Homework/NativeHomeworkService.cs'
