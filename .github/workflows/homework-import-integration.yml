@@ -7,6 +7,15 @@ on:
         description: 'Also run disposable synthetic restore (never Timeweb)'
         type: boolean
         default: false
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+    paths:
+      - 'platform/src/Platform.Api/VideoConferencing/**'
+      - 'platform/tests/Platform.Api.IntegrationTests/VideoConferencing/**'
+      - 'platform/scripts/release-ci-scope.py'
+      - 'platform/scripts/test_release_ci_scope.py'
+      - '.github/workflows/homework-import-integration.yml'
   push:
     paths:
       - '.github/workflows/homework-import-integration.yml'
@@ -29,7 +38,7 @@ jobs:
       - run: python3 -m unittest discover -s platform/scripts -p test_release_ci_scope.py -v
       - id: detect
         env:
-          BASE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           MANUAL_RESTORE: ${{ inputs.synthetic_restore || false }}
         run: |
           set -euo pipefail
@@ -41,7 +50,7 @@ jobs:
           fi
   postgres-integration:
     needs: scope
-    if: needs.scope.outputs.scope != 'none'
+    if: needs.scope.outputs.scope == 'full' || needs.scope.outputs.scope == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -70,8 +79,26 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker compose --env-file .env.example --profile test down -v
+  video-contracts:
+    needs: scope
+    if: needs.scope.outputs.scope == 'video'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build integration test runner
+        run: docker compose --env-file .env.example --profile test build tests
+      - name: Run only provider-neutral video contract tests without PostgreSQL
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm --no-deps tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~VideoProviderContractTests'
+          '--logger:console;verbosity=normal'
+      - name: Cleanup
+        if: always()
+        run: docker compose --env-file .env.example --profile test down -v
   gate:
-    needs: [scope, postgres-integration]
+    needs: [scope, postgres-integration, video-contracts]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -80,11 +107,13 @@ jobs:
           SCOPE_RESULT: ${{ needs.scope.result }}
           SELECTED: ${{ needs.scope.outputs.scope }}
           INTEGRATION_RESULT: ${{ needs.postgres-integration.result }}
+          VIDEO_RESULT: ${{ needs.video-contracts.result }}
         run: |
           set -euo pipefail
           [[ "$SCOPE_RESULT" == success ]]
           case "$SELECTED" in
-            none) [[ "$INTEGRATION_RESULT" == skipped ]] ;;
-            release|full) [[ "$INTEGRATION_RESULT" == success ]] ;;
+            none) [[ "$INTEGRATION_RESULT" == skipped && "$VIDEO_RESULT" == skipped ]] ;;
+            video) [[ "$INTEGRATION_RESULT" == skipped && "$VIDEO_RESULT" == success ]] ;;
+            release|full) [[ "$INTEGRATION_RESULT" == success && "$VIDEO_RESULT" == skipped ]] ;;
             *) exit 1 ;;
           esac

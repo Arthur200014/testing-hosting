@@ -7,6 +7,19 @@ import argparse
 import os
 import subprocess
 
+VIDEO_SOURCE_FILES = {
+    "platform/src/Platform.Api/VideoConferencing/VideoProviderContracts.cs",
+    "platform/src/Platform.Api/VideoConferencing/CallSession.cs",
+    "platform/src/Platform.Api/VideoConferencing/CallSessionCoordinator.cs",
+    "platform/tests/Platform.Api.IntegrationTests/VideoConferencing/FakeVideoProvider.cs",
+    "platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.cs",
+}
+VIDEO_CONTRACT_FILES = VIDEO_SOURCE_FILES | {
+    "platform/scripts/release-ci-scope.py",
+    "platform/scripts/test_release_ci_scope.py",
+    ".github/workflows/homework-import-integration.yml",
+}
+
 RELEASE_FILES = {
     "platform/Dockerfile",
     "platform/.dockerignore",
@@ -31,6 +44,8 @@ def classify(paths, before_program=None, after_program=None):
     changed = {p for p in paths if not (p.startswith(".ai/") or p.startswith("docs/") or p == "AGENTS.md")}
     if not changed:
         return "none"
+    if changed & VIDEO_SOURCE_FILES and changed <= VIDEO_CONTRACT_FILES:
+        return "video"
     if PROGRAM in changed:
         if before_program is None or after_program is None:
             return "full"
