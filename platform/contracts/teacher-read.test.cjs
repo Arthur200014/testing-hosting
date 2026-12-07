@@ -50,3 +50,16 @@ test('native homework list contracts preserve nullable assignment fields and num
   payload=[{...assignment,lessonId:undefined}];await assert.rejects(client.listNativeAssignments(),TasContractError);
   assert.deepEqual(calls,['/api/v1/teacher/homework/native/tasks',...Array(4).fill('/api/v1/teacher/homework/native/assignments')]);
 });
+
+test('context homework GET routes use their UUID and existing assignment schema',async()=>{
+  const calls=[];
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url.pathname);return Response.json([]);}});
+  assert.deepEqual(await client.listClassHomework(id),[]);
+  assert.deepEqual(await client.listGroupHomework(id),[]);
+  assert.deepEqual(await client.listLessonHomework(id),[]);
+  assert.deepEqual(calls,[`/api/v1/teacher/classes/${id}/homework`,`/api/v1/teacher/groups/${id}/homework`,`/api/v1/teacher/lessons/${id}/homework`]);
+  assert.throws(()=>client.listClassHomework('not-a-uuid'),TasContractError);
+  assert.throws(()=>client.listGroupHomework('not-a-uuid'),TasContractError);
+  assert.throws(()=>client.listLessonHomework('not-a-uuid'),TasContractError);
+  assert.equal(calls.length,3);
+});

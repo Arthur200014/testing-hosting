@@ -1283,4 +1283,16 @@ export class TasReadClient {
   listNativeAssignments(signal?: AbortSignal): Promise<Array<NativeAssignmentView>> {
     return this.read<Array<NativeAssignmentView>>("/api/v1/teacher/homework/native/assignments", {"type":"array","items":{"$ref":"#/components/schemas/NativeAssignmentView"}}, signal);
   }
+  listClassHomework(classId: string, signal?: AbortSignal): Promise<Array<NativeAssignmentView>> {
+    if (!matches(classId, { type: "string", format: "uuid" })) throw new TasContractError();
+    return this.read<Array<NativeAssignmentView>>(`/api/v1/teacher/classes/${encodeURIComponent(classId)}/homework`, {"type":"array","items":{"$ref":"#/components/schemas/NativeAssignmentView"}}, signal);
+  }
+  listGroupHomework(groupId: string, signal?: AbortSignal): Promise<Array<NativeAssignmentView>> {
+    if (!matches(groupId, { type: "string", format: "uuid" })) throw new TasContractError();
+    return this.read<Array<NativeAssignmentView>>(`/api/v1/teacher/groups/${encodeURIComponent(groupId)}/homework`, {"type":"array","items":{"$ref":"#/components/schemas/NativeAssignmentView"}}, signal);
+  }
+  listLessonHomework(lessonId: string, signal?: AbortSignal): Promise<Array<NativeAssignmentView>> {
+    if (!matches(lessonId, { type: "string", format: "uuid" })) throw new TasContractError();
+    return this.read<Array<NativeAssignmentView>>(`/api/v1/teacher/lessons/${encodeURIComponent(lessonId)}/homework`, {"type":"array","items":{"$ref":"#/components/schemas/NativeAssignmentView"}}, signal);
+  }
 }
