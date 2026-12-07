@@ -35,3 +35,18 @@ test('profile and settings object reads preserve nulls and reject incompatible r
   payload={email:profile.email,workspace:profile.workspace,role:profile.role};await assert.rejects(client.getProfile(),TasContractError);
   assert.deepEqual(calls,[['/api/v1/teacher/profile','GET'],['/api/v1/teacher/profile/settings','GET'],['/api/v1/teacher/profile/settings','GET'],['/api/v1/teacher/profile/settings','GET'],['/api/v1/teacher/profile','GET']]);
 });
+
+test('native homework list contracts preserve nullable assignment fields and numeric scores',async()=>{
+  const createdAt='2026-01-01T10:00:00Z';
+  const task={id,programId:id,title:'Synthetic task',prompt:'Calculate 2+2.',createdAt};
+  const assignment={id,taskId:id,membershipId:id,programId:id,title:task.title,prompt:task.prompt,assignedAt:createdAt,deadlineAt:'2026-01-02T10:00:00Z',answer:null,submittedAt:null,scorePercent:null,teacherFeedback:null,gradedAt:null,groupClassId:null,individualClassId:null,lessonId:null,assignmentBatchId:null};
+  let payload=[task];const calls=[];
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url.pathname);return Response.json(payload);}});
+  assert.deepEqual(await client.listNativeTasks(),[task]);
+  payload=[assignment];assert.deepEqual(await client.listNativeAssignments(),[assignment]);
+  payload=[{...assignment,answer:'4',submittedAt:createdAt,scorePercent:0,teacherFeedback:'Synthetic feedback',gradedAt:createdAt,groupClassId:id,assignmentBatchId:id}];
+  assert.deepEqual(await client.listNativeAssignments(),payload);
+  payload=[{...assignment,scorePercent:'0'}];await assert.rejects(client.listNativeAssignments(),TasContractError);
+  payload=[{...assignment,lessonId:undefined}];await assert.rejects(client.listNativeAssignments(),TasContractError);
+  assert.deepEqual(calls,['/api/v1/teacher/homework/native/tasks',...Array(4).fill('/api/v1/teacher/homework/native/assignments')]);
+});
