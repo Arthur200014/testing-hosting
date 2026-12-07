@@ -277,6 +277,67 @@
           }
         }
       }
+    },
+    "/api/v1/teacher/profile": {
+      "get": {
+        "operationId": "getProfile",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileRow"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "404": {
+            "description": "Current profile not found"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/profile/settings": {
+      "get": {
+        "operationId": "getProfileSettings",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1049,6 +1110,84 @@
           "updatedAt",
           "lessonPrice",
           "baseLessonCount"
+        ]
+      },
+      "ProfileRow": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "workspace",
+          "role",
+          "displayName"
+        ]
+      },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "lessonReminders": {
+            "type": "boolean"
+          },
+          "overdueInvoiceReminders": {
+            "type": "boolean"
+          },
+          "paymentRecipient": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentBank": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lessonReminders",
+          "overdueInvoiceReminders",
+          "paymentRecipient",
+          "paymentBank",
+          "paymentUrl"
         ]
       }
     }

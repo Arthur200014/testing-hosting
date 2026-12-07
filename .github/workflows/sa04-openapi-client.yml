@@ -10,6 +10,8 @@ on:
       - 'platform/src/Platform.Api/Lessons/**'
       - 'platform/src/Platform.Api/Subscriptions/**'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherOperationalReads.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherProfileEndpoints.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherWorkspaceSettingsEndpoints.cs'
       - 'platform/src/Platform.Api/Configuration/WorkspaceLookupCache.cs'
       - '.github/workflows/sa04-openapi-client.yml'
 permissions:
