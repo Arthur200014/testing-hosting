@@ -177,6 +177,47 @@ export interface StudentHomeworkPage {
   pageSize: number;
 }
 
+export interface TeacherHomeworkCatalogView {
+  id: string;
+  programId: string;
+  homeworkId: string;
+  taskNumber: number;
+  name: string;
+  url: string;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface TeacherHomeworkAssignmentView {
+  id: string;
+  membershipId: string;
+  studentId: string;
+  programId: string;
+  assignmentRecordId: string;
+  homeworkId: string;
+  taskNumber: number;
+  name: string;
+  url: string;
+  assignedAt: string;
+  deadlineAt: string;
+  submittedAt: string | null;
+  status: string;
+  scorePercent: number | null;
+  legacyLessonId: string | null;
+}
+
+export interface TeacherHomeworkSubmissionView {
+  id: string;
+  assignmentId: string;
+  membershipId: string;
+  studentId: string;
+  programId: string;
+  scorePercent: number;
+  durationSeconds: number;
+  completedAt: string;
+  isLate: boolean;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -1235,6 +1276,197 @@ const schemas: Readonly<Record<string, Schema>> = {
       "page",
       "pageSize"
     ]
+  },
+  "TeacherHomeworkCatalogView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "homeworkId": {
+        "type": "string"
+      },
+      "taskNumber": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "isActive": {
+        "type": "boolean"
+      },
+      "sortOrder": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "id",
+      "programId",
+      "homeworkId",
+      "taskNumber",
+      "name",
+      "url",
+      "isActive",
+      "sortOrder"
+    ]
+  },
+  "TeacherHomeworkAssignmentView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "assignmentRecordId": {
+        "type": "string"
+      },
+      "homeworkId": {
+        "type": "string"
+      },
+      "taskNumber": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "assignedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "deadlineAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "submittedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "scorePercent": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "legacyLessonId": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "membershipId",
+      "studentId",
+      "programId",
+      "assignmentRecordId",
+      "homeworkId",
+      "taskNumber",
+      "name",
+      "url",
+      "assignedAt",
+      "deadlineAt",
+      "submittedAt",
+      "status",
+      "scorePercent",
+      "legacyLessonId"
+    ]
+  },
+  "TeacherHomeworkSubmissionView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "assignmentId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "scorePercent": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "durationSeconds": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "completedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "isLate": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "assignmentId",
+      "membershipId",
+      "studentId",
+      "programId",
+      "scorePercent",
+      "durationSeconds",
+      "completedAt",
+      "isLate"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -1356,5 +1588,26 @@ export class TasReadClient {
     }
     const search = params.toString();
     return this.read<StudentHomeworkPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/homework` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/StudentHomeworkPage"}, signal);
+  }
+  listHomeworkCatalog(signal?: AbortSignal): Promise<Array<TeacherHomeworkCatalogView>> {
+    return this.read<Array<TeacherHomeworkCatalogView>>("/api/v1/teacher/homework/catalog", {"type":"array","items":{"$ref":"#/components/schemas/TeacherHomeworkCatalogView"}}, signal);
+  }
+  listImportedHomeworkAssignments(query: { membershipId?: string; } = {}, signal?: AbortSignal): Promise<Array<TeacherHomeworkAssignmentView>> {
+    const params = new URLSearchParams();
+    if (query.membershipId !== undefined) {
+      if (!matches(query.membershipId, {"type":"string","format":"uuid"})) throw new TasContractError();
+      params.set("membershipId", String(query.membershipId));
+    }
+    const search = params.toString();
+    return this.read<Array<TeacherHomeworkAssignmentView>>(("/api/v1/teacher/homework/assignments" + (search ? "?" + search : "")), {"type":"array","items":{"$ref":"#/components/schemas/TeacherHomeworkAssignmentView"}}, signal);
+  }
+  listImportedHomeworkSubmissions(query: { membershipId?: string; } = {}, signal?: AbortSignal): Promise<Array<TeacherHomeworkSubmissionView>> {
+    const params = new URLSearchParams();
+    if (query.membershipId !== undefined) {
+      if (!matches(query.membershipId, {"type":"string","format":"uuid"})) throw new TasContractError();
+      params.set("membershipId", String(query.membershipId));
+    }
+    const search = params.toString();
+    return this.read<Array<TeacherHomeworkSubmissionView>>(("/api/v1/teacher/homework/submissions" + (search ? "?" + search : "")), {"type":"array","items":{"$ref":"#/components/schemas/TeacherHomeworkSubmissionView"}}, signal);
   }
 }

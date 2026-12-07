@@ -79,3 +79,20 @@ test('pupil homework page encodes optional query values, preserves zero and fals
   payload={...page,total:'0'};await assert.rejects(client.getPupilHomework(id),TasContractError);
   payload={...page,items:[{id}]};await assert.rejects(client.getPupilHomework(id),TasContractError);
 });
+
+test('imported homework lists preserve legacy IDs and nullable status data, use optional membership filter',async()=>{
+  const now='2026-01-01T10:00:00Z';
+  const catalog={id,programId:id,homeworkId:'legacy-hw',taskNumber:6,name:'Synthetic homework',url:'https://test.invalid/homework',isActive:true,sortOrder:1};
+  const assignment={id,membershipId:id,studentId:id,programId:id,assignmentRecordId:'legacy-assignment',homeworkId:catalog.homeworkId,taskNumber:6,name:catalog.name,url:catalog.url,assignedAt:now,deadlineAt:'2026-01-02T10:00:00Z',submittedAt:null,status:'assigned',scorePercent:null,legacyLessonId:null};
+  const submission={id,assignmentId:id,membershipId:id,studentId:id,programId:id,scorePercent:80,durationSeconds:60,completedAt:now,isLate:false};
+  let payload=[catalog];const calls=[];
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url);return Response.json(payload);}});
+  assert.deepEqual(await client.listHomeworkCatalog(),[catalog]);
+  payload=[assignment];assert.deepEqual(await client.listImportedHomeworkAssignments(),payload);
+  payload=[{...assignment,submittedAt:now,scorePercent:0,legacyLessonId:'legacy-lesson'}];assert.deepEqual(await client.listImportedHomeworkAssignments({membershipId:id}),payload);
+  payload=[submission];assert.deepEqual(await client.listImportedHomeworkSubmissions({membershipId:id}),payload);
+  assert.deepEqual(calls.map(x=>[x.pathname,x.searchParams.get('membershipId')]),[['/api/v1/teacher/homework/catalog',null],['/api/v1/teacher/homework/assignments',null],['/api/v1/teacher/homework/assignments',id],['/api/v1/teacher/homework/submissions',id]]);
+  assert.throws(()=>client.listImportedHomeworkAssignments({membershipId:'invalid'}),TasContractError);
+  assert.equal(calls.length,4);
+  payload=[{...submission,isLate:'false'}];await assert.rejects(client.listImportedHomeworkSubmissions(),TasContractError);
+});
