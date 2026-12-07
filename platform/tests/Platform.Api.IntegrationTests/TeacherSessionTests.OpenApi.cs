@@ -13,6 +13,7 @@ using TestingHosting.Platform.Homework;
 using TestingHosting.Platform.Lessons;
 using TestingHosting.Platform.Students;
 using TestingHosting.Platform.Subscriptions;
+using TestingHosting.Platform.TestAttempts;
 
 namespace TestingHosting.Platform.IntegrationTests;
 
@@ -55,6 +56,7 @@ public sealed partial class TeacherSessionTests
                 {
                     if (format.GetString() == "uuid") Assert.True(value.TryGetGuid(out _));
                     if (format.GetString() == "date-time") Assert.True(value.TryGetDateTimeOffset(out _));
+                    if (format.GetString() == "date") Assert.True(DateOnly.TryParseExact(value.GetString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _));
                 }
                 break;
             case "integer": Assert.True(value.TryGetInt32(out _)); break;
@@ -74,6 +76,7 @@ public sealed partial class TeacherSessionTests
         var foreign = await SeedStudentAsync(factory,south.WorkspaceId,"Foreign pupil",true);
         await SeedHistoryAsync(factory,north.WorkspaceId,new[]{pupil});
         await SeedHomeworkAsync(factory,north.WorkspaceId,pupil);
+        await SeedResultsAsync(factory,north.WorkspaceId,pupil);
         using var doc = ReadTeacherContract();
         var paths = doc.RootElement.GetProperty("paths");
         var definitions = doc.RootElement.GetProperty("components").GetProperty("schemas");
@@ -83,7 +86,8 @@ public sealed partial class TeacherSessionTests
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherProfileEndpoints+ProfileRow", throwOnError:true)!,
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+Settings", throwOnError:true)!,
             typeof(NativeTaskView),typeof(NativeAssignmentView),typeof(StudentHomeworkPage),
-            typeof(TeacherHomeworkCatalogView),typeof(TeacherHomeworkAssignmentView),typeof(TeacherHomeworkSubmissionView)];
+            typeof(TeacherHomeworkCatalogView),typeof(TeacherHomeworkAssignmentView),typeof(TeacherHomeworkSubmissionView),
+            typeof(TeacherTestResultView),typeof(TeacherLiveTestAttemptView),typeof(TeacherMockResultView),typeof(TeacherMockTaskView),typeof(TeacherMockSessionView)];
         Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
@@ -189,6 +193,22 @@ public sealed partial class TeacherSessionTests
             empty.EnsureSuccessStatusCode();
             using var body=JsonDocument.Parse(await empty.Content.ReadAsStringAsync());
             Assert.Empty(body.RootElement.EnumerateArray());
+        }
+        // Existing results lists: same fixture, optional membership filter and dates.
+        foreach(var route in new[]{"tests/history","tests/attempts","mocks/results","mocks/tasks","mocks/sessions"})
+        {
+            using var response=await client.GetAsync(api+route+"?membershipId="+pupil);
+            response.EnsureSuccessStatusCode();
+            using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var schema=paths.GetProperty(api+route).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            AssertContractValue(body.RootElement,schema,definitions);
+            var row=Assert.Single(body.RootElement.EnumerateArray());
+            Assert.Equal(pupil,row.GetProperty("membershipId").GetGuid());
+            if(route=="tests/history") { Assert.Equal("2026-11-01",row.GetProperty("testDate").GetString()); Assert.Equal(75,row.GetProperty("scorePercent").GetInt32()); }
+            if(route=="tests/attempts") Assert.Equal(80,row.GetProperty("percent").GetInt32());
+            if(route=="mocks/results") { Assert.Equal("2026-11-01",row.GetProperty("mockDate").GetString()); Assert.Equal(6,row.GetProperty("primaryScore").GetInt32()); }
+            if(route=="mocks/tasks") { Assert.True(row.GetProperty("answered").GetBoolean()); Assert.False(row.GetProperty("isCorrect").GetBoolean()); }
+            if(route=="mocks/sessions") Assert.Equal("submitted",row.GetProperty("status").GetString());
         }
         // Context-specific list contracts, using existing lesson and assignment operations.
         using var lessonResponse=await client.PostAsJsonAsync(api+"lessons",new TeacherLessonWriteRequest(Guid.NewGuid(),DateTimeOffset.UtcNow,
@@ -299,10 +319,10 @@ public sealed partial class TeacherSessionTests
             Assert.Equal("array",schema.GetProperty("type").GetString());
             AssertContractType(type.GetGenericArguments()[0],schema.GetProperty("items"));return;
         }
-        if(type==typeof(Guid)||type==typeof(DateTimeOffset)||type==typeof(string))
+        if(type==typeof(Guid)||type==typeof(DateTimeOffset)||type==typeof(DateOnly)||type==typeof(string))
         {
             Assert.Equal("string",schema.GetProperty("type").GetString());
-            if(type!=typeof(string))Assert.Equal(type==typeof(Guid)?"uuid":"date-time",schema.GetProperty("format").GetString());
+            if(type!=typeof(string))Assert.Equal(type==typeof(Guid)?"uuid":type==typeof(DateOnly)?"date":"date-time",schema.GetProperty("format").GetString());
         }
         else if(type==typeof(int))Assert.Equal("integer",schema.GetProperty("type").GetString());
         else if(type==typeof(decimal))Assert.Equal("number",schema.GetProperty("type").GetString());

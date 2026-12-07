@@ -96,3 +96,17 @@ test('imported homework lists preserve legacy IDs and nullable status data, use 
   assert.equal(calls.length,4);
   payload=[{...submission,isLate:'false'}];await assert.rejects(client.listImportedHomeworkSubmissions(),TasContractError);
 });
+
+test('teacher result lists retain calendar dates, null scores and optional filters',async()=>{
+  const calls=[];
+  const history={membershipId:id,testId:'test-1',testDate:'2026-11-01',topicId:'topic',topicName:'Topic',taskNumber:6,correctCount:null,totalCount:null,scorePercent:75,startedAt:null,finishedAt:null};
+  let payload=[history];
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url);return Response.json(payload);}});
+  assert.deepEqual(await client.listHistoricalTests({membershipId:id}),payload);
+  payload=[];
+  await client.listLiveTestAttempts(); await client.listMockResults({membershipId:id}); await client.listMockTasks(); await client.listMockSessions({membershipId:id});
+  assert.deepEqual(calls.map(x=>[x.pathname,x.searchParams.get('membershipId')]),[["/api/v1/teacher/tests/history",id],["/api/v1/teacher/tests/attempts",null],["/api/v1/teacher/mocks/results",id],["/api/v1/teacher/mocks/tasks",null],["/api/v1/teacher/mocks/sessions",id]]);
+  payload=[{...history,testDate:'2026-02-30'}];await assert.rejects(client.listHistoricalTests(),TasContractError);
+  payload=[{...history,testDate:'2024-02-29',scorePercent:0}];assert.deepEqual(await client.listHistoricalTests(),payload);
+  payload=[{...history,scorePercent:'75'}];await assert.rejects(client.listHistoricalTests(),TasContractError);
+});

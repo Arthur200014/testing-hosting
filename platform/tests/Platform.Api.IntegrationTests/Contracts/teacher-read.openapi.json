@@ -754,6 +754,236 @@
           }
         ]
       }
+    },
+    "/api/v1/teacher/tests/history": {
+      "get": {
+        "operationId": "listHistoricalTests",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherTestResultView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query value"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/tests/attempts": {
+      "get": {
+        "operationId": "listLiveTestAttempts",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherLiveTestAttemptView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query value"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/mocks/results": {
+      "get": {
+        "operationId": "listMockResults",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherMockResultView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query value"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/mocks/tasks": {
+      "get": {
+        "operationId": "listMockTasks",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherMockTaskView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query value"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/mocks/sessions": {
+      "get": {
+        "operationId": "listMockSessions",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherMockSessionView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query value"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2005,6 +2235,367 @@
           "durationSeconds",
           "completedAt",
           "isLate"
+        ]
+      },
+      "TeacherTestResultView": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "testId": {
+            "type": "string"
+          },
+          "testDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "topicId": {
+            "type": "string"
+          },
+          "topicName": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "correctCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scorePercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "membershipId",
+          "testId",
+          "testDate",
+          "topicId",
+          "topicName",
+          "taskNumber",
+          "correctCount",
+          "totalCount",
+          "scorePercent",
+          "startedAt",
+          "finishedAt"
+        ]
+      },
+      "TeacherLiveTestAttemptView": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "testId": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "correct": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "percent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "moscowMonthKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "membershipId",
+          "testId",
+          "topic",
+          "taskNumber",
+          "correct",
+          "total",
+          "percent",
+          "completedAt",
+          "durationSeconds",
+          "moscowMonthKey"
+        ]
+      },
+      "TeacherMockResultView": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mockId": {
+            "type": "string"
+          },
+          "mockDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "variantName": {
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "primaryScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxPrimaryScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scorePercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "gradeMark": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "membershipId",
+          "mockId",
+          "mockDate",
+          "variantName",
+          "score",
+          "primaryScore",
+          "maxPrimaryScore",
+          "scorePercent",
+          "gradeMark"
+        ]
+      },
+      "TeacherMockTaskView": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mockId": {
+            "type": "string"
+          },
+          "mockDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "topicId": {
+            "type": "string"
+          },
+          "topicName": {
+            "type": "string"
+          },
+          "isCorrect": {
+            "type": "boolean"
+          },
+          "answered": {
+            "type": "boolean"
+          },
+          "earnedPoints": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxPoints": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "membershipId",
+          "mockId",
+          "mockDate",
+          "taskNumber",
+          "topicId",
+          "topicName",
+          "isCorrect",
+          "answered",
+          "earnedPoints",
+          "maxPoints"
+        ]
+      },
+      "TeacherMockSessionView": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mockId": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "primaryScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxPrimaryScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scorePercent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gradeMark": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "membershipId",
+          "mockId",
+          "startedAt",
+          "deadlineAt",
+          "status",
+          "submittedAt",
+          "primaryScore",
+          "maxPrimaryScore",
+          "scorePercent",
+          "gradeMark"
         ]
       }
     }
