@@ -142,6 +142,34 @@ export interface Settings {
   paymentUrl: string | null;
 }
 
+export interface NativeTaskView {
+  id: string;
+  programId: string;
+  title: string;
+  prompt: string;
+  createdAt: string;
+}
+
+export interface NativeAssignmentView {
+  id: string;
+  taskId: string;
+  membershipId: string;
+  programId: string;
+  title: string;
+  prompt: string;
+  assignedAt: string;
+  deadlineAt: string;
+  answer: string | null;
+  submittedAt: string | null;
+  scorePercent: number | null;
+  teacherFeedback: string | null;
+  gradedAt: string | null;
+  groupClassId: string | null;
+  individualClassId: string | null;
+  lessonId: string | null;
+  assignmentBatchId: string | null;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -990,6 +1018,187 @@ const schemas: Readonly<Record<string, Schema>> = {
       "paymentBank",
       "paymentUrl"
     ]
+  },
+  "NativeTaskView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "id",
+      "programId",
+      "title",
+      "prompt",
+      "createdAt"
+    ]
+  },
+  "NativeAssignmentView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "taskId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "assignedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "deadlineAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "answer": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "submittedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "scorePercent": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "teacherFeedback": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "gradedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "groupClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "individualClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "lessonId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "assignmentBatchId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "taskId",
+      "membershipId",
+      "programId",
+      "title",
+      "prompt",
+      "assignedAt",
+      "deadlineAt",
+      "answer",
+      "submittedAt",
+      "scorePercent",
+      "teacherFeedback",
+      "gradedAt",
+      "groupClassId",
+      "individualClassId",
+      "lessonId",
+      "assignmentBatchId"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -1067,5 +1276,11 @@ export class TasReadClient {
   }
   getProfileSettings(signal?: AbortSignal): Promise<Settings> {
     return this.read<Settings>("/api/v1/teacher/profile/settings", {"$ref":"#/components/schemas/Settings"}, signal);
+  }
+  listNativeTasks(signal?: AbortSignal): Promise<Array<NativeTaskView>> {
+    return this.read<Array<NativeTaskView>>("/api/v1/teacher/homework/native/tasks", {"type":"array","items":{"$ref":"#/components/schemas/NativeTaskView"}}, signal);
+  }
+  listNativeAssignments(signal?: AbortSignal): Promise<Array<NativeAssignmentView>> {
+    return this.read<Array<NativeAssignmentView>>("/api/v1/teacher/homework/native/assignments", {"type":"array","items":{"$ref":"#/components/schemas/NativeAssignmentView"}}, signal);
   }
 }

@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Homework;
 using TestingHosting.Platform.Lessons;
 using TestingHosting.Platform.Students;
 using TestingHosting.Platform.Subscriptions;
@@ -79,7 +80,8 @@ public sealed partial class TeacherSessionTests
             typeof(TeacherGroupClassView),typeof(TeacherGroupMemberView),typeof(TeacherLessonView),
             typeof(TeacherLessonParticipantView),typeof(TeacherScheduleRuleView),typeof(TeacherSubscriptionView),
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherProfileEndpoints+ProfileRow", throwOnError:true)!,
-            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+Settings", throwOnError:true)!];
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+Settings", throwOnError:true)!,
+            typeof(NativeTaskView),typeof(NativeAssignmentView)];
         Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
@@ -120,6 +122,16 @@ public sealed partial class TeacherSessionTests
         group.EnsureSuccessStatusCode();
         using var rule=await client.PostAsJsonAsync(api+"schedule-rules",new{requestId=Guid.NewGuid(),classId=cls,classKind="individual",daysMask=1,startMinute=600,durationMinutes=60,timeZoneId="Europe/Moscow"});
         rule.EnsureSuccessStatusCode();
+        // Nonempty rows, created through the existing API in this disposable fixture.
+        using var programs=await client.GetAsync(api+"programs");
+        programs.EnsureSuccessStatusCode();
+        var program=(await programs.Content.ReadFromJsonAsync<JsonElement>())[0].GetProperty("id").GetGuid();
+        using var task=await client.PostAsJsonAsync(api+"homework/native/tasks",new{requestId=Guid.NewGuid(),programId=program,title="Contract task",prompt="Calculate 2+2."});
+        task.EnsureSuccessStatusCode();
+        var taskId=(await task.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var assignment=await client.PostAsJsonAsync(api+"homework/native/assignments",new{requestId=Guid.NewGuid(),taskId,membershipIds=new[]{pupil},deadlineHours=24});
+        assignment.EnsureSuccessStatusCode();
+        var assignmentId=(await assignment.Content.ReadFromJsonAsync<Guid[]>())!.Single();
         foreach(var path in paths.EnumerateObject())
         {
             using var response=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
@@ -128,6 +140,17 @@ public sealed partial class TeacherSessionTests
             if(body.RootElement.ValueKind==JsonValueKind.Array)Assert.Single(body.RootElement.EnumerateArray());
             var schema=path.Value.GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
             AssertContractValue(body.RootElement,schema,definitions);
+            if(path.Name.EndsWith("/homework/native/tasks"))
+                Assert.Equal(taskId,body.RootElement[0].GetProperty("id").GetGuid());
+            if(path.Name.EndsWith("/homework/native/assignments"))
+            {
+                var row=body.RootElement[0];
+                Assert.Equal(assignmentId,row.GetProperty("id").GetGuid());
+                Assert.Equal(pupil,row.GetProperty("membershipId").GetGuid());
+                Assert.Equal(taskId,row.GetProperty("taskId").GetGuid());
+                Assert.Equal(JsonValueKind.Null,row.GetProperty("scorePercent").ValueKind);
+                Assert.Equal(JsonValueKind.Null,row.GetProperty("submittedAt").ValueKind);
+            }
         }
         // Exercise populated nullable fields as well as the new-account defaults above.
         using var displayName=await client.PatchAsJsonAsync(api+"profile",new{displayName="Contract teacher"});
