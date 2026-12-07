@@ -630,6 +630,130 @@
           }
         ]
       }
+    },
+    "/api/v1/teacher/homework/catalog": {
+      "get": {
+        "operationId": "listHomeworkCatalog",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherHomeworkCatalogView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/assignments": {
+      "get": {
+        "operationId": "listImportedHomeworkAssignments",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherHomeworkAssignmentView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query value"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/homework/submissions": {
+      "get": {
+        "operationId": "listImportedHomeworkSubmissions",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherHomeworkSubmissionView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query value"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1690,6 +1814,197 @@
           "total",
           "page",
           "pageSize"
+        ]
+      },
+      "TeacherHomeworkCatalogView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "homeworkId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "id",
+          "programId",
+          "homeworkId",
+          "taskNumber",
+          "name",
+          "url",
+          "isActive",
+          "sortOrder"
+        ]
+      },
+      "TeacherHomeworkAssignmentView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "studentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentRecordId": {
+            "type": "string"
+          },
+          "homeworkId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "assignedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "scorePercent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "legacyLessonId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "membershipId",
+          "studentId",
+          "programId",
+          "assignmentRecordId",
+          "homeworkId",
+          "taskNumber",
+          "name",
+          "url",
+          "assignedAt",
+          "deadlineAt",
+          "submittedAt",
+          "status",
+          "scorePercent",
+          "legacyLessonId"
+        ]
+      },
+      "TeacherHomeworkSubmissionView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "studentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scorePercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isLate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "assignmentId",
+          "membershipId",
+          "studentId",
+          "programId",
+          "scorePercent",
+          "durationSeconds",
+          "completedAt",
+          "isLate"
         ]
       }
     }

@@ -73,6 +73,7 @@ public sealed partial class TeacherSessionTests
         var pupil = await SeedStudentAsync(factory,north.WorkspaceId,"Contract pupil",true);
         var foreign = await SeedStudentAsync(factory,south.WorkspaceId,"Foreign pupil",true);
         await SeedHistoryAsync(factory,north.WorkspaceId,new[]{pupil});
+        await SeedHomeworkAsync(factory,north.WorkspaceId,pupil);
         using var doc = ReadTeacherContract();
         var paths = doc.RootElement.GetProperty("paths");
         var definitions = doc.RootElement.GetProperty("components").GetProperty("schemas");
@@ -81,7 +82,8 @@ public sealed partial class TeacherSessionTests
             typeof(TeacherLessonParticipantView),typeof(TeacherScheduleRuleView),typeof(TeacherSubscriptionView),
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherProfileEndpoints+ProfileRow", throwOnError:true)!,
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+Settings", throwOnError:true)!,
-            typeof(NativeTaskView),typeof(NativeAssignmentView),typeof(StudentHomeworkPage)];
+            typeof(NativeTaskView),typeof(NativeAssignmentView),typeof(StudentHomeworkPage),
+            typeof(TeacherHomeworkCatalogView),typeof(TeacherHomeworkAssignmentView),typeof(TeacherHomeworkSubmissionView)];
         Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
@@ -152,6 +154,41 @@ public sealed partial class TeacherSessionTests
                 Assert.Equal(JsonValueKind.Null,row.GetProperty("scorePercent").ValueKind);
                 Assert.Equal(JsonValueKind.Null,row.GetProperty("submittedAt").ValueKind);
             }
+        }
+        // Imported homework rows use the existing independent catalog/assignment/submission DTOs.
+        var catalogRoute=api+"homework/catalog";
+        using var catalogResponse=await client.GetAsync(catalogRoute);
+        catalogResponse.EnsureSuccessStatusCode();
+        var catalogRows=(await catalogResponse.Content.ReadFromJsonAsync<List<TeacherHomeworkCatalogView>>())!;
+        var importedCatalog=Assert.Single(catalogRows);
+        Assert.Equal("synthetic-hw",importedCatalog.HomeworkId);
+        Assert.Equal(6,importedCatalog.TaskNumber);
+        Assert.True(importedCatalog.IsActive);
+        var importedRoute=api+"homework/assignments";
+        using var importedResponse=await client.GetAsync(importedRoute+"?membershipId="+pupil);
+        importedResponse.EnsureSuccessStatusCode();
+        var imported=Assert.Single((await importedResponse.Content.ReadFromJsonAsync<List<TeacherHomeworkAssignmentView>>())!);
+        Assert.Equal(pupil,imported.MembershipId);
+        Assert.Equal(importedCatalog.HomeworkId,imported.HomeworkId);
+        Assert.Null(imported.ScorePercent);
+        Assert.Null(imported.SubmittedAt);
+        Assert.Null(imported.LegacyLessonId);
+        var submissionRoute=api+"homework/submissions";
+        using var submissionResponse=await client.GetAsync(submissionRoute+"?membershipId="+pupil);
+        submissionResponse.EnsureSuccessStatusCode();
+        var submission=Assert.Single((await submissionResponse.Content.ReadFromJsonAsync<List<TeacherHomeworkSubmissionView>>())!);
+        Assert.Equal(imported.Id,submission.AssignmentId);
+        Assert.Equal(pupil,submission.MembershipId);
+        Assert.Equal(80,submission.ScorePercent);
+        Assert.Equal(60,submission.DurationSeconds);
+        Assert.False(submission.IsLate);
+        // Verify the ordinary optional membership filter against a second synthetic identifier.
+        foreach(var route in new[]{importedRoute,submissionRoute})
+        {
+            using var empty=await client.GetAsync(route+"?membershipId="+foreign);
+            empty.EnsureSuccessStatusCode();
+            using var body=JsonDocument.Parse(await empty.Content.ReadAsStringAsync());
+            Assert.Empty(body.RootElement.EnumerateArray());
         }
         // Context-specific list contracts, using existing lesson and assignment operations.
         using var lessonResponse=await client.PostAsJsonAsync(api+"lessons",new TeacherLessonWriteRequest(Guid.NewGuid(),DateTimeOffset.UtcNow,
