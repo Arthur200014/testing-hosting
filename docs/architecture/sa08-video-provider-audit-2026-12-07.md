@@ -179,3 +179,23 @@
 - [Community LiveKit .NET server package](https://www.nuget.org/packages/Livekit.Server.Sdk.Dotnet/)
 
 Проверялись публичные документы и исходники, а не работающие учётные записи, приватные тарифы, реальные встречи, сетевой маршрут или media quality. Документация провайдера может измениться; перед adapter implementation нужно повторно сверить конкретные endpoints, account entitlement и revocation semantics.
+
+
+## 7. Contract implementation checkpoint — 07.12.2026
+
+A provider-neutral C# contract slice has been implemented on the separate branch `feature/sa08-video-contracts`, rebased independently onto main without the browser-harness safety PR #275. No provider was selected and no provider SDK was added.
+
+Implemented in this slice:
+
+- `IVideoProvider` room creation contract with a workspace-scoped idempotency key requirement.
+- Optional capability contracts for scoped join credentials, participant revocation, room termination and health checks.
+- `CallSession`, `CallParticipant`, workspace-derived `CallActor`, create/join/generation requests and storage/access-policy interfaces.
+- `CallSessionCoordinator`: teacher-only creation, workspace-scoped lookup, access-policy enforcement, short-lived (maximum ten-minute) scoped credentials, token redaction/non-persistence, idempotent create, reconnect identity stability and manual generation rollover.
+- Generation rollover uses an atomic compare-and-swap store contract. The session remains Provisioning until the previous room is terminated; failure moves it to Degraded and blocks joins. A retry with the same expected generation returns the already-active generation.
+- Test-only `FakeVideoProvider`; no concrete LiveKit or Telemost adapter.
+
+Targeted GitHub Actions run [47720845365](https://github.com/Arthur200014/testing-hosting/actions/runs/47720845365) passed: `scope=video`, PostgreSQL integration skipped, 15/15 `VideoProviderContractTests` passed, gate passed.
+
+Not included: DI registration, runtime endpoint, persistence implementation, database migration, feature flags, provider credentials/SDK, deployment or cost assumptions. The next contract slice is participant revocation and explicit session termination. Owner approval on 07.12.2026 permits PR #276 alone to merge into main after successful targeted checks; native Timeweb auto-deploy is acceptable. PR #275 remains excluded. No real provider or infrastructure change is authorized.
+
+Additional targeted verification on the earlier stacked head `340559f8b03849923543038756e82b53e2218a8c`: [47796752203](https://github.com/Arthur200014/testing-hosting/actions/runs/47796752203) 20/20 passed, including synthetic token invalidation, participant removal, overlapping rollover, in-flight stale join rejection and independent room idempotency keys. These are fake-provider semantics, not proof for a real adapter. The detached head must pass its own CI before merge.

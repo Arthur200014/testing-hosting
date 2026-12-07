@@ -2,6 +2,12 @@
 
 Здесь хранятся подтверждённые решения, результаты проверок и границы свидетельств. Активная работа ведётся в [tasks.md](tasks.md).
 
+## 07.12.2026 — SA-08 contract slice, PR #276
+
+- Provider-neutral C# contracts, session/participant records, coordinator and test-only FakeVideoProvider. No runtime registration, endpoints, persistence, migrations, real SDK, credentials or flags.
+- Prior stacked head `340559f8b03849923543038756e82b53e2218a8c`: [47796752203](https://github.com/Arthur200014/testing-hosting/actions/runs/47796752203) 20/20 video tests PASS; [47796762606](https://github.com/Arthur200014/testing-hosting/actions/runs/47796762606) endpoint inventory and [47796762687](https://github.com/Arthur200014/testing-hosting/actions/runs/47796762687) release identity SUCCESS. Detached head requires independent CI before merge. Fake revocation is not a real-provider guarantee.
+- Owner explicitly approved separating #276 from #275 and merging #276 alone to main after tests; existing native Timeweb auto-deploy acceptable. #275 must not be merged or included. No Timeweb settings, working DB, flags or real provider changes authorized. No next task authorized.
+
 ## Согласованные решения
 
 ## 07.12.2026 — SA-08 video audit

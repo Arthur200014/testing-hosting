@@ -6,6 +6,13 @@ m=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 class ReleaseScopeTests(unittest.TestCase):
+    def test_video_contract_only_changes_select_video_scope(self):
+        self.assertEqual("video",m.classify(list(m.VIDEO_CONTRACT_FILES) + [".ai/tasks.md"]))
+        self.assertEqual("video",m.classify(["platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.cs"]))
+        self.assertEqual("full",m.classify(["platform/src/Platform.Api/VideoConferencing/CallSessionCoordinator.cs",
+            "platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs"]))
+        self.assertEqual("release",m.classify(["platform/scripts/release-ci-scope.py", ".github/workflows/homework-import-integration.yml"]))
+        self.assertEqual("full",m.classify(["platform/teacher-session-browser.mjs"]))
     def test_docs_only(self):
         self.assertEqual("none",m.classify([".ai/tasks.md","docs/deployment/x.md"]))
     def test_release_paths(self):
