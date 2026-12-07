@@ -20,6 +20,10 @@ const fixtures = {
 let initialProgramsFailed = false;
 let failedOnce = false, forceExpiry = false, registered = false;
 const getReads = [];
+let holdNorthRead = null, releaseNorthRead = null;
+const studentReadCount = (workspace, query = '') => getReads.filter(
+  read => read.workspace === workspace && read.path === 'teacher/students' && read.query === query
+).length;
 await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**', async route => {
   const req = route.request(), path = new URL(req.url()).pathname.replace('/api/v1/', '');
   const body = req.postDataJSON?.() || {};
@@ -56,7 +60,17 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
   if (req.method() !== 'GET') throw new Error('Unexpected write: ' + path);
   const workspace = req.headers()['authorization']?.replace('Bearer synthetic-', '');
   assert.ok(fixtures[workspace], 'Only synthetic workspace tokens are allowed');
-  getReads.push({ workspace, path });
+  const query = new URL(req.url()).search;
+  getReads.push({ workspace, path, query });
+  // Controlled ordinary refresh in the isolated mock only. Hold one response
+  // until the user has completed the next workspace's normal login and load.
+  if (holdNorthRead && workspace === 'north' && path === 'teacher/students' && query === '') {
+    const held = holdNorthRead;
+    holdNorthRead = null;
+    held.started(req);
+    await held.resume;
+    return send([{ ...fixtures.north.students[0], studentName: 'North delayed fixture' }]);
+  }
   if (!initialProgramsFailed && workspace === 'south' && path === 'teacher/programs') {
     initialProgramsFailed = true;
     return send({title:'Synthetic initial read failure'}, 503);
@@ -187,30 +201,75 @@ try {
   await learning.locator('[data-learning-type="individual"]').press('Enter');
   await page.locator('#classForm [data-cancel-class]').press('Enter');
   assert.ok(await newClass.evaluate(node => node === document.activeElement));
+  await page.waitForFunction(() => !document.getElementById('refresh').disabled);
+  const northBeforeRefresh = studentReadCount('north');
+  let markNorthStarted;
+  const northStarted = new Promise(resolve => { markNorthStarted = resolve; });
+  const northResume = new Promise(resolve => { releaseNorthRead = resolve; });
+  holdNorthRead = { started: markNorthStarted, resume: northResume };
+  const expectedNorthRequest = page.waitForRequest(request =>
+    request.method() === 'GET' &&
+    new URL(request.url()).pathname === '/api/v1/teacher/students' &&
+    new URL(request.url()).search === '' &&
+    request.headers().authorization === 'Bearer synthetic-north',
+    { timeout: 10000 });
+  await page.locator('#refresh').click();
+  await expectedNorthRequest;
+  const delayedNorthRequest = await northStarted;
+  assert.equal(studentReadCount('north'), northBeforeRefresh + 1,
+    'Explicit North refresh performs one full student read');
   await page.locator('#logout').click();
   await page.locator('#loginScreen:not([hidden])').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.name), 'email');
+  const southSummaryBefore = studentReadCount('south', '?summary=dashboard');
+  const southFullBefore = studentReadCount('south');
   await loginWorkspace('south');
+  await page.waitForFunction(() => !document.getElementById('refresh').disabled);
+  assert.equal(studentReadCount('south', '?summary=dashboard'), southSummaryBefore + 1,
+    'Home loads one dashboard student summary');
+  assert.equal(studentReadCount('south'), southFullBefore,
+    'Home does not fetch the full student list');
   await page.locator('[data-view="overview"]').click();
   await page.locator('[data-open-class]').first().waitFor();
   assert.equal(await page.locator('[data-open-class]').count(), 2);
+  await page.waitForFunction(() => !document.getElementById('refresh').disabled);
+  assert.equal(studentReadCount('south'), southFullBefore + 1,
+    'Overview loads one full student list');
   await page.locator('[data-view="students"]').click();
   await page.locator('#content [role="alert"]').filter({hasText:'Synthetic initial read failure'}).waitFor();
   assert.equal(await page.locator('#content').getByText('Загружаем данные…', {exact:true}).count(), 0);
-  const southStudentReadsBeforeRetry = getReads.filter(
-    x => x.workspace === 'south' && x.path === 'teacher/students'
-  ).length;
-  assert.ok(southStudentReadsBeforeRetry >= 1, 'South workspace student read completed');
+  const southStudentReadsBeforeRetry = studentReadCount('south');
+  assert.equal(southStudentReadsBeforeRetry, southFullBefore + 1,
+    'Students navigation reuses the already loaded full list');
   await page.getByRole('button', {name:'Повторить загрузку', exact:true}).click();
   await page.locator('#studentRows').getByText('South learner A').waitFor({ state: 'attached' });
   const text = await page.locator('#studentRows').textContent();
   assert.match(text, /South learner A/);
   assert.doesNotMatch(text, /North learner/);
-  const southStudentReadsAfterRetry = getReads.filter(
-    x => x.workspace === 'south' && x.path === 'teacher/students'
-  ).length;
+  const southStudentReadsAfterRetry = studentReadCount('south');
   assert.equal(southStudentReadsAfterRetry, southStudentReadsBeforeRetry + 1,
-    'Retry must issue exactly one additional read in the selected workspace');
+    'Retry must issue exactly one additional full read in the selected workspace');
+  assert.equal(studentReadCount('south', '?summary=dashboard'), southSummaryBefore + 1,
+    'Overview, students and retry must not refetch the dashboard summary');
+
+  // Deliver the held fixture only after the new workspace is visibly ready.
+  // Wait for the actual response and rendering turns, not a fixed sleep.
+  const lateResponse = page.waitForResponse(response => response.request() === delayedNorthRequest,
+    { timeout: 10000 });
+  releaseNorthRead();
+  const delivered = await lateResponse;
+  assert.equal(delivered.status(), 200);
+  assert.equal(await delivered.finished(), null);
+  await page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.locator('#workspaceName').textContent(), 'south');
+  const afterLate = await page.locator('#studentRows').textContent();
+  assert.match(afterLate, /South learner A/);
+  assert.match(afterLate, /South learner B/);
+  assert.doesNotMatch(afterLate, /North learner|North delayed fixture/);
+  assert.equal(studentReadCount('south'), southStudentReadsAfterRetry,
+    'Late fixture delivery does not cause another full student read');
+  console.log('PASS: controlled delayed refresh and per-phase dashboard/full-list read budgets');
 
   // Emulate a failed GET refresh and confirm the last successful rows stay visible.
   await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/teacher/students',
@@ -248,4 +307,4 @@ try {
   assert.equal(registered, true);
   assert.equal(await page.locator('#workspaceName').textContent(), 'signup');
   console.log('PASS: same-account workspace selection, scoped data and retry, expired-session logout');
-} finally { await browser.close(); }
+} finally { releaseNorthRead?.(); await browser.close(); }
