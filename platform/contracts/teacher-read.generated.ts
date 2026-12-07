@@ -170,6 +170,13 @@ export interface NativeAssignmentView {
   assignmentBatchId: string | null;
 }
 
+export interface StudentHomeworkPage {
+  items: Array<NativeAssignmentView>;
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -1199,6 +1206,35 @@ const schemas: Readonly<Record<string, Schema>> = {
       "lessonId",
       "assignmentBatchId"
     ]
+  },
+  "StudentHomeworkPage": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NativeAssignmentView"
+        }
+      },
+      "total": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "page": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "pageSize": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "items",
+      "total",
+      "page",
+      "pageSize"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -1294,5 +1330,31 @@ export class TasReadClient {
   listLessonHomework(lessonId: string, signal?: AbortSignal): Promise<Array<NativeAssignmentView>> {
     if (!matches(lessonId, { type: "string", format: "uuid" })) throw new TasContractError();
     return this.read<Array<NativeAssignmentView>>(`/api/v1/teacher/lessons/${encodeURIComponent(lessonId)}/homework`, {"type":"array","items":{"$ref":"#/components/schemas/NativeAssignmentView"}}, signal);
+  }
+  getPupilHomework(membershipId: string, query: { page?: number; results?: boolean; month?: string; classId?: string; classKind?: string; } = {}, signal?: AbortSignal): Promise<StudentHomeworkPage> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const params = new URLSearchParams();
+    if (query.page !== undefined) {
+      if (!matches(query.page, {"type":"integer","format":"int32"})) throw new TasContractError();
+      params.set("page", String(query.page));
+    }
+    if (query.results !== undefined) {
+      if (!matches(query.results, {"type":"boolean"})) throw new TasContractError();
+      params.set("results", String(query.results));
+    }
+    if (query.month !== undefined) {
+      if (!matches(query.month, {"type":"string"})) throw new TasContractError();
+      params.set("month", String(query.month));
+    }
+    if (query.classId !== undefined) {
+      if (!matches(query.classId, {"type":"string","format":"uuid"})) throw new TasContractError();
+      params.set("classId", String(query.classId));
+    }
+    if (query.classKind !== undefined) {
+      if (!matches(query.classKind, {"type":"string"})) throw new TasContractError();
+      params.set("classKind", String(query.classKind));
+    }
+    const search = params.toString();
+    return this.read<StudentHomeworkPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/homework` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/StudentHomeworkPage"}, signal);
   }
 }
