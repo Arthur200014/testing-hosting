@@ -151,14 +151,26 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'1 / 2');
     await teacher.f.getByRole('button',{name:'Следующая страница',exact:true}).click();
     assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'2 / 2');
+    await teacher.f.getByRole('button',{name:'Предыдущая страница',exact:true}).click();
+    assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'1 / 2');
     const visualDir=process.env.TAS_BOARD_VISUAL_DIR;if(visualDir)await mkdir(visualDir,{recursive:true});
     for(const width of [320,390,768,1348]){
       await teacher.p.setViewportSize({width,height:844});
+      await teacher.f.waitForFunction(()=>Math.abs(window.__BOARD_EDITOR.getAppState().width-innerWidth)<=2);
+      await teacher.f.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert.ok(await teacher.f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1));
       await teacher.f.getByRole('button',{name:/^Вложения/}).waitFor();
       assert.equal(await teacher.f.locator('#files').isVisible(),false);
       const collision=await teacher.f.evaluate(()=>{const a=document.querySelector('.tas-pages').getBoundingClientRect(),b=document.querySelector('.tas-viewport').getBoundingClientRect();return a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;});
       assert.equal(collision,false,'Page and viewport controls overlap at '+width);
+      const toolbarCollision=await teacher.f.evaluate(()=>{
+        const rects=selector=>[...document.querySelectorAll(selector)].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect());
+        const native=rects('.App-top-bar .App-toolbar,.App-menu_top .App-toolbar,.App-menu_top .default-sidebar-trigger');
+        const chrome=rects('.tas-board-top-left,.tas-board-top-right');
+        return native.some(a=>chrome.some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2));
+      });
+      assert.equal(toolbarCollision,false,'Native and TAS toolbar controls overlap at '+width);
+      const titleWidth=await teacher.p.getByTestId('board-context-title').evaluate(e=>e.getBoundingClientRect().width);assert.ok(titleWidth>36,'Board title hidden at '+width);
       if(visualDir)await teacher.p.screenshot({path:join(visualDir,'board-teacher-'+width+'.png'),animations:'disabled'});
     }
     // Camera navigation is genuinely local; no new durable scene revision.
