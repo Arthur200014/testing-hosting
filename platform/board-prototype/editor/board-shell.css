@@ -171,9 +171,7 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
 /* Compact workspace: keep real native tools, separate control lanes, open rare
    camera actions and quick pens on demand at phone widths. */
 .tas-pen-toggle,.tas-compact-nav-actions{display:none}
-.tas-board .excalidraw .layer-ui__wrapper__top-right .default-sidebar-trigger{max-width:144px;background:#fff;border:1px solid var(--tas-border);border-radius:9px;box-shadow:var(--tas-shadow);color:#33343f}
 .tas-board .excalidraw .layer-ui__wrapper__footer-left .zoom-actions{background:#fff;border:1px solid var(--tas-border);border-radius:10px;box-shadow:var(--tas-shadow)}
-@media(min-width:1000px) and (min-height:640px){.tas-board-top-right{right:154px}}
 @media(max-width:400px){
  .tas-board .excalidraw .App-top-bar .HintViewer{display:none}
  .tas-board .excalidraw .App-bottom-bar .scroll-back-to-content{position:fixed;top:125px;bottom:auto;left:50%;transform:translateX(-50%);max-width:calc(100% - 100px);white-space:normal;z-index:9;font-size:12px;background:white;border:1px solid var(--tas-border);border-radius:9px;box-shadow:var(--tas-shadow)}

@@ -188,15 +188,34 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'1 / 2');
     const visualDir=process.env.TAS_BOARD_VISUAL_DIR;if(visualDir)await mkdir(visualDir,{recursive:true});
     for(const width of [320,390,768,1348]){
-      await teacher.p.setViewportSize({width,height:844});
-      await teacher.f.waitForFunction(()=>Math.abs(window.__BOARD_EDITOR.getAppState().width-innerWidth)<=2);
+      for(const x of [teacher,pupil]){
+        await x.p.setViewportSize({width,height:844});
+        await x.f.waitForFunction(()=>Math.abs(window.__BOARD_EDITOR.getAppState().width-innerWidth)<=2);
+      }
       await teacher.f.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert.ok(await teacher.f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1));
       // Pinned vendor chrome must be absent at every responsive breakpoint,
       // including from keyboard navigation, without removing real drawing tools.
       for(const x of [teacher.f,pupil.f]){
         assert.equal(await x.locator('.excalidraw .main-menu-trigger:visible,.excalidraw .default-sidebar-trigger:visible,.excalidraw .layer-ui__wrapper__footer-right:visible').count(),0,'Vendor system controls exposed');
-        assert.equal(await x.getByRole('button',{name:'Горячие клавиши',exact:true}).isVisible(),true,'TAS shortcuts help missing');
+        const compact=width<=400;
+        const entry=x.getByRole('button',{name:compact?'Мини-карта и масштаб':'Горячие клавиши',exact:true});
+        await entry.waitFor({state:'visible'});
+        await entry.press('Enter');
+        if(compact){
+          await x.getByTestId('board-minimap').waitFor();
+          const nested=x.getByRole('button',{name:'Горячие клавиши',exact:true});
+          await nested.waitFor({state:'visible'});
+          await nested.press('Enter');
+        }
+        const help=x.getByRole('region',{name:'Горячие клавиши',exact:true});
+        await help.waitFor({state:'visible'});
+        assert.ok(await help.getByText('Отменить действие',{exact:true}).isVisible(),'TAS shortcuts help missing');
+        assert.ok(await help.evaluate(el=>el.ownerDocument.activeElement===el),'Help panel receives focus');
+        if(visualDir&&x===teacher.f)await teacher.p.screenshot({path:join(visualDir,'board-help-'+width+'.png'),animations:'disabled'});
+        await help.press('Escape');
+        await help.waitFor({state:'detached'});
+        assert.ok(await entry.evaluate(el=>el.ownerDocument.activeElement===el),'Help returns focus to visible entry at '+width);
         assert.ok(await x.getByTitle(/^Прямоугольник/).first().isVisible(),'Native drawing tool missing');
       }
       await teacher.f.getByRole('button',{name:/^Вложения/}).waitFor();
@@ -217,10 +236,14 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       await teacher.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='rectangle');
       await teacher.f.getByTitle(/^Выделение области/).first().click();
       await teacher.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='selection');
-      const library=teacher.f.locator('.default-sidebar-trigger').first();
-      await library.waitFor({state:'visible'});
-      assert.match(await library.evaluate(el=>[el.textContent,el.title,el.getAttribute('aria-label')].join(' ')),/Библиотека/);
-      assert.equal(await teacher.f.getByText('Library',{exact:true}).count(),0);
+      assert.equal(await teacher.f.locator('.default-sidebar-trigger:visible,.main-menu-trigger:visible').count(),0,'Vendor library/menu must remain hidden');
+      assert.equal(await teacher.f.getByRole('button',{name:/^(Library|Библиотека)$/}).count(),0);
+      // Actual keyboard actions, not just help labels. Give the canvas focus
+      // via a native selection tool, then use the real editor keyboard handler.
+      await teacher.p.keyboard.press('r');
+      await teacher.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='rectangle');
+      await teacher.p.keyboard.press('v');
+      await teacher.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='selection');
       if(width<=400){
         const pens=teacher.f.getByRole('button',{name:'Перья и маркеры',exact:true});
         await pens.waitFor({state:'visible'});
