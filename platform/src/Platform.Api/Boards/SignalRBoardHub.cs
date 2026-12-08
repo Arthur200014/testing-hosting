@@ -9,12 +9,14 @@ namespace TestingHosting.Platform.Boards;
 // is pulled after fresh authorization, including after a revocation/reconnect.
 internal sealed class SignalRBoardHub(
     IConfiguration config, IWebHostEnvironment environment, PlatformDbContext db, IAuthorizationService authorization,
-    TimeProvider clock, SignalRBoardJournal journal, SignalRLegacyBoardReader legacy, SignalRLegacyBoardWriter writer) : Hub
+    TimeProvider clock, SignalRBoardJournal journal, SignalRLegacyBoardReader legacy, SignalRLegacyBoardWriter writer,
+    SignalRBoardPreviewStore previews) : Hub
 {
     private const string PermitKey = "rt01-permit";
     private const string RateKey = "rt01-rate";
+    private const string PreviewPermitKey = "preview-permit";
     private sealed class Budget { public long Window; public int Count; }
-    public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role);
+    public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role, int PreviewVersion = 1);
     public sealed record Submission(int ProtocolVersion, Guid OperationId, byte[] Ciphertext, byte[] Iv);
 
     private void Limit()
@@ -45,6 +47,8 @@ internal sealed class SignalRBoardHub(
         Limit();
         // Clear previous binding before any failed attempt to join another room.
         Context.Items.Remove(PermitKey);
+        Context.Items.Remove(PreviewPermitKey);
+        previews.Remove(Context.ConnectionId);
         var permit = await Check(token, false);
         Context.Items[PermitKey] = token;
         return new(1, permit.workspace, permit.board, permit.role);
@@ -121,5 +125,43 @@ internal sealed class SignalRBoardHub(
         return ack;
     }
 
-    public void Leave() { Limit(); Context.Items.Remove(PermitKey); }
+    // Independent transient connection: never has the durable binding. This
+    // avoids waiting on a durable submission and preserves one durable writer.
+    public async Task<Joined> JoinPreview(string token)
+    {
+        Limit();
+        Context.Items.Remove(PermitKey);
+        Context.Items.Remove(PreviewPermitKey);
+        previews.Remove(Context.ConnectionId);
+        var permit=await Check(token,false);
+        Context.Items[PreviewPermitKey]=token;
+        return new(1,permit.workspace,permit.board,permit.role);
+    }
+
+    public async Task<SignalRBoardPreviewStore.Reply> ExchangePreview(SignalRBoardPreviewStore.Update? update)
+    {
+        Limit();
+        try
+        {
+            var permit=await Check(Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null,update is not null);
+            if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
+            return previews.Exchange(Context.ConnectionId,permit,update);
+        }
+        catch
+        {
+            previews.Remove(Context.ConnectionId);
+            throw;
+        }
+    }
+
+    public void Leave()
+    {
+        Limit();Context.Items.Remove(PermitKey);Context.Items.Remove(PreviewPermitKey);previews.Remove(Context.ConnectionId);
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        previews.Remove(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
+    }
 }

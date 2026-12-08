@@ -10,6 +10,7 @@ const glyphs={
   play:<path d="m9 5 11 7-11 7z"/>,
   pause:<><path d="M9 5v14M15 5v14"/></>,
   reset:<><path d="M4 10a8 8 0 1 1 2 7M4 4v6h6"/></>,
+  people:<><circle cx="9" cy="8" r="3"/><path d="M3 19v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5"/></>,
   file:<><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 13h6M9 17h6"/></>,
   plus:<path d="M12 5v14M5 12h14"/>,
   prev:<path d="m15 6-6 6 6 6"/>,
@@ -53,7 +54,7 @@ export function BoardStatus({status}){
     {visible&&<div className="tas-sync-notice" role="status" data-testid="board-sync-notice">{visible}</div>}
   </>;
 }
-export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,filesOpen,filesToggle,toggleFiles,attachments}){
+export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,filesOpen,filesToggle,toggleFiles,attachments,presence}){
   const [tools,setTools]=React.useState(null),[pages,setPages]=React.useState([{id:BASE_PAGE,name:"Основной холст"}]),[page,setPage]=React.useState(BASE_PAGE);
   const [panel,setPanel]=React.useState(""),[query,setQuery]=React.useState(""),[found,setFound]=React.useState([]),[notice,setNotice]=React.useState("");
   const focusReturn=React.useRef(null),searchInput=React.useRef(null),paneRef=React.useRef(null);
@@ -117,6 +118,7 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
     <div className="tas-board-top-right">
       <LocalTimer/>
       <span className={"tas-role-label"+(readOnly?" tas-role-readonly":"")} data-testid={readOnly?"board-read-only":undefined}>{!loaded?"Подключение":readOnly?"Только просмотр":"Редактирование"}</span>
+      {presence&&<button type="button" className="tas-file-toggle tas-panel tas-presence-toggle" aria-label="Участники" aria-expanded={panel==="presence"} onClick={e=>openPanel("presence",e)}><BoardIcon name="people"/><span data-testid="board-presence-count">{presence.teachers+presence.students}</span></button>}
       <button type="button" className="tas-file-toggle tas-panel" ref={filesToggle} aria-expanded={filesOpen} aria-controls="files" onClick={toggleFiles}><BoardIcon name="file"/><span>Вложения{attachments.length?" ("+attachments.length+")":""}</span></button>
     </div>
     <div className="tas-pages tas-panel" aria-label="Страницы доски">
@@ -130,13 +132,13 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
       <IconButton icon="fullscreen" label="Полноэкранный режим" onClick={fullscreen}/>
       <IconButton icon="help" label="Горячие клавиши" aria-expanded={panel==="help"} onClick={e=>openPanel("help",e)}/>
     </div>
-    {panel&&<section ref={paneRef} tabIndex={-1} className={"tas-popover tas-panel tas-popover-"+panel} aria-label={panel==="search"?"Поиск по тексту":panel==="pages"?"Обзор страниц":"Горячие клавиши"}>
-      <header><strong>{panel==="search"?"Поиск по тексту":panel==="pages"?"Страницы":"Горячие клавиши"}</strong><IconButton icon="close" label="Закрыть панель" onClick={closePanel}/></header>
+    {panel&&<section ref={paneRef} tabIndex={-1} className={"tas-popover tas-panel tas-popover-"+panel} aria-label={panel==="search"?"Поиск по тексту":panel==="pages"?"Обзор страниц":panel==="presence"?"Участники":"Горячие клавиши"}>
+      <header><strong>{panel==="search"?"Поиск по тексту":panel==="pages"?"Страницы":panel==="presence"?"Участники":"Горячие клавиши"}</strong><IconButton icon="close" label="Закрыть панель" onClick={closePanel}/></header>
       {panel==="search"?<>
         <input ref={searchInput} aria-label="Текст для поиска" value={query} placeholder="Найти на доске" onChange={e=>{setQuery(e.target.value);setFound(textMatches(api.getSceneElements(),e.target.value));}}/>
         {found.map(row=><button type="button" className="tas-result" key={row.id} onClick={()=>{api.scrollToContent(row.id,{animate:false});closePanel();}}>{row.text}</button>)}
         {query.trim()&&!found.length&&<p>Ничего не найдено</p>}
-      </>:panel==="pages"?pages.map((p,i)=><button type="button" key={p.id} className="tas-result" aria-current={page===p.id?"page":undefined} onClick={()=>{goto(p.id);closePanel();}}>{i+1}. {p.name}</button>):<dl className="tas-shortcuts"><dt>Выбор</dt><dd>V / 1</dd><dt>Прямоугольник</dt><dd>R / 2</dd><dt>Свободное рисование</dt><dd>P / 7</dd><dt>Текст</dt><dd>T / 8</dd><dt>Панорамирование</dt><dd>Пробел + перетаскивание</dd><dt>Отменить действие</dt><dd>Ctrl / Cmd + Z</dd></dl>}
+      </>:panel==="pages"?pages.map((p,i)=><button type="button" key={p.id} className="tas-result" aria-current={page===p.id?"page":undefined} onClick={()=>{goto(p.id);closePanel();}}>{i+1}. {p.name}</button>):panel==="presence"?<><p>Недавно активные участники нового редактора. Без дублирования вкладок.</p>{presence?<dl className="tas-shortcuts"><dt>Преподаватели</dt><dd>{presence.teachers}</dd><dt>Ученики</dt><dd>{presence.students}</dd><dt>Редактирование</dt><dd>{presence.editors}</dd><dt>Только просмотр</dt><dd>{presence.viewers}</dd></dl>:<p>Связь с предпросмотром прервана</p>}{presence?.limited&&<p>Список подключений неполный.</p>}</>:<dl className="tas-shortcuts"><dt>Выбор</dt><dd>V / 1</dd><dt>Прямоугольник</dt><dd>R / 2</dd><dt>Свободное рисование</dt><dd>P / 7</dd><dt>Текст</dt><dd>T / 8</dd><dt>Панорамирование</dt><dd>Пробел + перетаскивание</dd><dt>Отменить действие</dt><dd>Ctrl / Cmd + Z</dd></dl>}
     </section>}
     {notice&&<div className="tas-local-notice" role="status">{notice}<IconButton icon="close" label="Закрыть сообщение" onClick={()=>setNotice("")}/></div>}
   </>;

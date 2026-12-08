@@ -108,6 +108,29 @@ public sealed partial class TeacherSessionTests
         Assert.NotEqual(t.GetProperty("workspace").GetString(),
             (await RtCall(foreign, "Join", foreignPermit)).GetProperty("result").GetProperty("workspace").GetString());
 
+        // Real isolated hub, separate transient binding and fresh room policy.
+        using var teacherPreview=await RtConnect(host);
+        using var studentPreview=await RtConnect(host);
+        using var foreignPreview=await RtConnect(host);
+        Assert.Equal(1,(await RtCall(teacherPreview,"JoinPreview",teacherPermit)).GetProperty("result").GetProperty("previewVersion").GetInt32());
+        Assert.False((await RtCall(studentPreview,"JoinPreview",studentPermit)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(foreignPreview,"JoinPreview",foreignPermit)).TryGetProperty("error",out _));
+        var stroke=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
+        var publish=(await RtCall(teacherPreview,"ExchangePreview",stroke)).GetProperty("result");
+        Assert.Empty(publish.GetProperty("previews").EnumerateArray());
+        var peer=(await RtCall(studentPreview,"ExchangePreview",new object[]{null!})).GetProperty("result");
+        var preview=Assert.Single(peer.GetProperty("previews").EnumerateArray());
+        Assert.Equal(stroke.strokeId,preview.GetProperty("strokeId").GetGuid());
+        Assert.Equal(stroke.ciphertext,preview.GetProperty("ciphertext").GetBytesFromBase64());
+        Assert.Equal(1,peer.GetProperty("participants").GetProperty("teachers").GetInt32());
+        Assert.Equal(1,peer.GetProperty("participants").GetProperty("students").GetInt32());
+        Assert.Empty((await RtCall(foreignPreview,"ExchangePreview",new object[]{null!})).GetProperty("result").GetProperty("previews").EnumerateArray());
+        Assert.True((await RtCall(teacherPreview,"Replay",0)).TryGetProperty("error",out _));
+        Assert.Equal(0,(await RtCall(teacher,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());
+        await RtCall(teacherPreview,"ExchangePreview",new object[]{null!});
+        Assert.Empty((await RtCall(studentPreview,"ExchangePreview",new object[]{null!})).GetProperty("result").GetProperty("previews").EnumerateArray());
+        Assert.True((await RtCall(teacherPreview,"ExchangePreview",new{stroke.strokeId,sequence=2,ciphertext=new byte[8193],stroke.iv})).TryGetProperty("error",out _));
+
         var op = Guid.NewGuid();
         var data = new { protocolVersion = 1, operationId = op, ciphertext = new byte[32], iv = new byte[12] };
         var ack = (await RtCall(teacher, "Submit", data)).GetProperty("result");
@@ -147,6 +170,7 @@ public sealed partial class TeacherSessionTests
         }
         Assert.True((await RtCall(student, "Replay", 0)).TryGetProperty("error", out _));
         Assert.True((await RtCall(student, "Submit", data)).TryGetProperty("error", out _));
+        Assert.True((await RtCall(studentPreview,"ExchangePreview",new object[]{null!})).TryGetProperty("error",out _));
     }
 
     [Fact]
