@@ -154,3 +154,53 @@ test('practice feed preserves disabled state, truncation and completed round sha
   payload={enabled:true,rows:[]};await assert.rejects(client.getPracticeResults(),TasContractError);
   assert.deepEqual(calls,Array(5).fill('/api/v1/teacher/interactive-lessons/practice-results'));
 });
+
+test('dashboard and range methods choose exact query response shapes without changing ordinary methods',async()=>{
+  const calls=[];let payload=[{membershipId:id,studentName:'Synthetic'}];
+  const c=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url);return Response.json(payload);}});
+  assert.deepEqual(await c.listDashboardStudents(),payload);await assert.rejects(c.listStudents(),TasContractError);
+  payload={day:'2026-01-02',total:1,items:[{membershipId:id,name:'Synthetic',amount:12.34}]};
+  assert.deepEqual(await c.getDashboardDebts({day:'2026-01-02'}),payload);await assert.rejects(c.listTuitionInvoices(),TasContractError);
+  assert.throws(()=>c.getDashboardDebts({day:'2026-02-30'}),TasContractError);
+  payload=[];await c.listLessonsInRange({from:'2026-01-01T00:00:00+03:00',to:'2026-01-02T00:00:00+03:00'});
+  assert.deepEqual(Object.fromEntries(calls[0].searchParams),{summary:'dashboard'});
+  assert.deepEqual(Object.fromEntries(calls[2].searchParams),{summary:'dashboard',day:'2026-01-02'});
+  assert.deepEqual(Object.fromEntries(calls[4].searchParams),{from:'2026-01-01T00:00:00+03:00',to:'2026-01-02T00:00:00+03:00'});
+  assert.throws(()=>c.listLessonsInRange({from:'2026-01-01T00:00:00Z'}),TasContractError);
+});
+test('material page, catalog and mixed methods keep opaque cursors and distinct typed structures',async()=>{
+  const calls=[];let payload={items:[],nextCursor:'opaque.cursor'};
+  const c=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url);return Response.json(payload);}});
+  assert.deepEqual(await c.getMaterialPage({pageSize:8,cursor:'opaque.cursor'}),payload);
+  payload={...payload,totals:[{folderId:null,isFile:true,count:1,usedBytes:4294967296}]};assert.deepEqual(await c.getMaterialCatalog({pageSize:8,folder:'unfiled',kind:'file'}),payload);
+  payload={...payload,mixedVersion:1,tasks:[],order:[],taskCount:0};assert.deepEqual(await c.getMixedLibrary({pageSize:8}),payload);
+  assert.deepEqual(Object.fromEntries(calls[0].searchParams),{pageSize:'8',cursor:'opaque.cursor'});
+  assert.deepEqual(Object.fromEntries(calls[1].searchParams),{catalog:'true',pageSize:'8',folder:'unfiled',kind:'file'});
+  assert.deepEqual(Object.fromEntries(calls[2].searchParams),{catalog:'true',mixed:'true',folder:'',kind:'all',pageSize:'8'});
+  payload={items:[],nextCursor:null};await assert.rejects(c.getMixedLibrary({pageSize:8}),TasContractError);
+});
+test('history methods validate exact source-specific rows, filters and null attempts',async()=>{
+  const calls=[];const common={id,membershipId:id,programId:id,title:'Synthetic',date:'2026-01-01',scorePercent:0};const at='2026-01-01T00:00:00Z';
+  let payload;const c=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url);return Response.json(payload);}});
+  const cases=[
+    ['Imported','imported',{homeworkId:'hw',taskNumber:1,url:'https://test.invalid/hw',assignedAt:at,deadlineAt:at,submittedAt:null,status:'assigned',legacyLessonId:null},[{id,assignmentId:id,scorePercent:0,completedAt:at,durationSeconds:0,isLate:false}]],
+    ['Tests','tests',{testId:'test',taskNumber:1,correctCount:null,totalCount:null,startedAt:null,finishedAt:null,durationSeconds:0},null],
+    ['LiveTests','liveTests',{testId:'test',taskNumber:1,correctCount:0,totalCount:1,startedAt:at,finishedAt:at,durationSeconds:0},null],
+    ['Mocks','mocks',{mockId:'mock',score:null,primaryScore:0,maxPrimaryScore:10,gradeMark:null,durationSeconds:0},null],
+    ['MockTasks','mockTasks',{mockId:'mock',taskNumber:1,isCorrect:false,answered:true,earnedPoints:null,maxPoints:null},null],
+    ['MockSessions','mockSessions',{mockId:'mock',startedAt:at,deadlineAt:at,submittedAt:null,status:'active',primaryScore:null,maxPrimaryScore:null,score:null,gradeMark:null,durationSeconds:null},null]
+  ];
+  for(const [suffix,source,details,attempts] of cases){const row={...common,source,details,attempts,scorePercent:source==='mockTasks'?null:0};payload={items:[row],total:1,page:0,pageSize:20};assert.deepEqual(await c['getPupilHistory'+suffix](id,{page:0,results:false}),payload);assert.equal(calls.at(-1).searchParams.get('source'),source);payload={...payload,items:[{...row,source:'wrong'}]};await assert.rejects(c['getPupilHistory'+suffix](id),TasContractError);}
+  assert.deepEqual(Object.fromEntries(calls[0].searchParams),{source:'imported',page:'0',results:'false'});
+});
+test('workspace access, recording source and feedback keep protected projections and nullable draft',async()=>{
+  let payload={members:[{id,email:'synthetic@example.invalid',role:'owner',isActive:true}],invitations:[]};let calls=[];
+  const c=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url.pathname);return Response.json(payload);}});
+  assert.deepEqual(await c.getWorkspaceAccess(),payload);
+  payload={url:'https://recording.example.invalid/lesson'};assert.deepEqual(await c.getRecordingSource(id),payload);
+  const current={generatedAt:'2026-01-01T00:00:00Z',membershipId:id,studentName:'Synthetic',programName:'Math',data:{lessons:[],assignments:[],nativeAssignments:[],tests:[],liveTests:[],mocks:[]}};
+  payload={current,draft:null};assert.deepEqual(await c.getPupilFeedback(id),payload);
+  payload={current,draft:{title:'Report',body:'Text',revision:1,updatedAt:current.generatedAt,snapshot:current}};assert.deepEqual(await c.getPupilFeedback(id),payload);
+  payload={current};await assert.rejects(c.getPupilFeedback(id),TasContractError);
+  assert.deepEqual(calls.slice(0,3),['/api/v1/teacher/workspace-access','/api/v1/teacher/recordings/'+id+'/source','/api/v1/teacher/students/'+id+'/feedback']);
+});

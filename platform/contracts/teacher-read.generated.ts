@@ -438,13 +438,306 @@ export interface PracticeFeed {
   rows: Array<PracticeRow>;
 }
 
+export interface DashboardStudentName {
+  membershipId: string;
+  studentName: string;
+}
+
+export interface DashboardDebt {
+  membershipId: string;
+  name: string;
+  amount: number;
+}
+
+export interface DashboardDebts {
+  day: string;
+  total: number;
+  items: Array<DashboardDebt>;
+}
+
+export interface MemberRow {
+  id: string;
+  email: string;
+  role: string;
+  isActive: boolean;
+}
+
+export interface InvitationRow {
+  id: string;
+  email: string;
+  expiresAt: string;
+}
+
+export interface WorkspaceAccessView {
+  members: Array<MemberRow>;
+  invitations: Array<InvitationRow>;
+}
+
+export interface RecordingSourceView {
+  url: string;
+}
+
+export interface FeedbackNativeWork {
+  id: string;
+  membershipId: string;
+  title: string;
+  assignedAt: string;
+  deadlineAt: string;
+  submittedAt: string | null;
+  scorePercent: number | null;
+  teacherFeedback: string | null;
+}
+
+export interface FeedbackReportData {
+  lessons: Array<TeacherLessonView>;
+  assignments: Array<TeacherHomeworkAssignmentView>;
+  nativeAssignments: Array<FeedbackNativeWork>;
+  tests: Array<TeacherTestResultView>;
+  liveTests: Array<TeacherLiveTestAttemptView>;
+  mocks: Array<TeacherMockResultView>;
+}
+
+export interface FeedbackInput {
+  generatedAt: string;
+  membershipId: string;
+  studentName: string;
+  programName: string;
+  data: FeedbackReportData;
+}
+
+export interface FeedbackDraftView {
+  title: string;
+  body: string;
+  revision: number;
+  updatedAt: string;
+  snapshot: FeedbackInput;
+}
+
+export interface FeedbackEditorView {
+  current: FeedbackInput;
+  draft: FeedbackDraftView | null;
+}
+
+export interface MaterialPageResult {
+  items: Array<TeacherMaterialView>;
+  nextCursor: string | null;
+}
+
+export interface MaterialFolderTotal {
+  folderId: string | null;
+  isFile: boolean;
+  count: number;
+  usedBytes: number;
+}
+
+export interface MaterialCatalogResult {
+  items: Array<TeacherMaterialView>;
+  nextCursor: string | null;
+  totals: Array<MaterialFolderTotal>;
+}
+
+export interface MixedLibraryResult {
+  mixedVersion: number;
+  items: Array<TeacherMaterialView>;
+  tasks: Array<NativeTaskView>;
+  order: Array<string>;
+  nextCursor: string | null;
+  totals: Array<MaterialFolderTotal>;
+  taskCount: number;
+}
+
+export interface HistoryImportedAttempt {
+  id: string;
+  assignmentId: string;
+  scorePercent: number;
+  completedAt: string;
+  durationSeconds: number;
+  isLate: boolean;
+}
+
+export interface HistoryImportedDetails {
+  homeworkId: string;
+  taskNumber: number;
+  url: string;
+  assignedAt: string;
+  deadlineAt: string;
+  submittedAt: string | null;
+  status: string;
+  legacyLessonId: string | null;
+}
+
+export interface HistoryImportedRow {
+  id: string;
+  membershipId: string;
+  programId: string;
+  source: "imported";
+  title: string;
+  date: string;
+  scorePercent: number | null;
+  details: HistoryImportedDetails;
+  attempts: Array<HistoryImportedAttempt>;
+}
+
+export interface HistoryImportedPage {
+  items: Array<HistoryImportedRow>;
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface HistoryTestsDetails {
+  testId: string;
+  taskNumber: number;
+  correctCount: number | null;
+  totalCount: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationSeconds: number;
+}
+
+export interface HistoryTestsRow {
+  id: string;
+  membershipId: string;
+  programId: string;
+  source: "tests";
+  title: string;
+  date: string;
+  scorePercent: number | null;
+  details: HistoryTestsDetails;
+  attempts: null;
+}
+
+export interface HistoryTestsPage {
+  items: Array<HistoryTestsRow>;
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface HistoryLiveTestsDetails {
+  testId: string;
+  taskNumber: number;
+  correctCount: number;
+  totalCount: number;
+  startedAt: string;
+  finishedAt: string;
+  durationSeconds: number;
+}
+
+export interface HistoryLiveTestsRow {
+  id: string;
+  membershipId: string;
+  programId: string;
+  source: "liveTests";
+  title: string;
+  date: string;
+  scorePercent: number | null;
+  details: HistoryLiveTestsDetails;
+  attempts: null;
+}
+
+export interface HistoryLiveTestsPage {
+  items: Array<HistoryLiveTestsRow>;
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface HistoryMocksDetails {
+  mockId: string;
+  score: number | null;
+  primaryScore: number;
+  maxPrimaryScore: number;
+  gradeMark: number | null;
+  durationSeconds: number;
+}
+
+export interface HistoryMocksRow {
+  id: string;
+  membershipId: string;
+  programId: string;
+  source: "mocks";
+  title: string;
+  date: string;
+  scorePercent: number | null;
+  details: HistoryMocksDetails;
+  attempts: null;
+}
+
+export interface HistoryMocksPage {
+  items: Array<HistoryMocksRow>;
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface HistoryMockTasksDetails {
+  mockId: string;
+  taskNumber: number;
+  isCorrect: boolean;
+  answered: boolean;
+  earnedPoints: number | null;
+  maxPoints: number | null;
+}
+
+export interface HistoryMockTasksRow {
+  id: string;
+  membershipId: string;
+  programId: string;
+  source: "mockTasks";
+  title: string;
+  date: string;
+  scorePercent: null;
+  details: HistoryMockTasksDetails;
+  attempts: null;
+}
+
+export interface HistoryMockTasksPage {
+  items: Array<HistoryMockTasksRow>;
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface HistoryMockSessionsDetails {
+  mockId: string;
+  startedAt: string;
+  deadlineAt: string;
+  submittedAt: string | null;
+  status: string;
+  primaryScore: number | null;
+  maxPrimaryScore: number | null;
+  score: number | null;
+  gradeMark: number | null;
+  durationSeconds: number | null;
+}
+
+export interface HistoryMockSessionsRow {
+  id: string;
+  membershipId: string;
+  programId: string;
+  source: "mockSessions";
+  title: string;
+  date: string;
+  scorePercent: number | null;
+  details: HistoryMockSessionsDetails;
+  attempts: null;
+}
+
+export interface HistoryMockSessionsPage {
+  items: Array<HistoryMockSessionsRow>;
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
 export class TasContractError extends Error {
   constructor() { super("Incompatible TAS API response"); this.name = "TasContractError"; }
 }
-type Schema = { type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
+type Schema = { const?: string; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
 const schemas: Readonly<Record<string, Schema>> = {
   "ProgramLookup": {
     "type": "object",
@@ -2894,9 +3187,1391 @@ const schemas: Readonly<Record<string, Schema>> = {
       "truncated",
       "rows"
     ]
+  },
+  "DashboardStudentName": {
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentName": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "membershipId",
+      "studentName"
+    ]
+  },
+  "DashboardDebt": {
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "name": {
+        "type": "string"
+      },
+      "amount": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "membershipId",
+      "name",
+      "amount"
+    ]
+  },
+  "DashboardDebts": {
+    "type": "object",
+    "properties": {
+      "day": {
+        "type": "string",
+        "format": "date"
+      },
+      "total": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DashboardDebt"
+        }
+      }
+    },
+    "required": [
+      "day",
+      "total",
+      "items"
+    ]
+  },
+  "MemberRow": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "email": {
+        "type": "string"
+      },
+      "role": {
+        "type": "string"
+      },
+      "isActive": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "email",
+      "role",
+      "isActive"
+    ]
+  },
+  "InvitationRow": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "email": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "id",
+      "email",
+      "expiresAt"
+    ]
+  },
+  "WorkspaceAccessView": {
+    "type": "object",
+    "properties": {
+      "members": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberRow"
+        }
+      },
+      "invitations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/InvitationRow"
+        }
+      }
+    },
+    "required": [
+      "members",
+      "invitations"
+    ]
+  },
+  "RecordingSourceView": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
+  "FeedbackNativeWork": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "assignedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "deadlineAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "submittedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "scorePercent": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "teacherFeedback": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "membershipId",
+      "title",
+      "assignedAt",
+      "deadlineAt",
+      "submittedAt",
+      "scorePercent",
+      "teacherFeedback"
+    ]
+  },
+  "FeedbackReportData": {
+    "type": "object",
+    "properties": {
+      "lessons": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherLessonView"
+        }
+      },
+      "assignments": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherHomeworkAssignmentView"
+        }
+      },
+      "nativeAssignments": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/FeedbackNativeWork"
+        }
+      },
+      "tests": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherTestResultView"
+        }
+      },
+      "liveTests": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherLiveTestAttemptView"
+        }
+      },
+      "mocks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherMockResultView"
+        }
+      }
+    },
+    "required": [
+      "lessons",
+      "assignments",
+      "nativeAssignments",
+      "tests",
+      "liveTests",
+      "mocks"
+    ]
+  },
+  "FeedbackInput": {
+    "type": "object",
+    "properties": {
+      "generatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentName": {
+        "type": "string"
+      },
+      "programName": {
+        "type": "string"
+      },
+      "data": {
+        "$ref": "#/components/schemas/FeedbackReportData"
+      }
+    },
+    "required": [
+      "generatedAt",
+      "membershipId",
+      "studentName",
+      "programName",
+      "data"
+    ]
+  },
+  "FeedbackDraftView": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "snapshot": {
+        "$ref": "#/components/schemas/FeedbackInput"
+      }
+    },
+    "required": [
+      "title",
+      "body",
+      "revision",
+      "updatedAt",
+      "snapshot"
+    ]
+  },
+  "FeedbackEditorView": {
+    "type": "object",
+    "properties": {
+      "current": {
+        "$ref": "#/components/schemas/FeedbackInput"
+      },
+      "draft": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/FeedbackDraftView"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "current",
+      "draft"
+    ]
+  },
+  "MaterialPageResult": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherMaterialView"
+        }
+      },
+      "nextCursor": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "MaterialFolderTotal": {
+    "type": "object",
+    "properties": {
+      "folderId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "isFile": {
+        "type": "boolean"
+      },
+      "count": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "usedBytes": {
+        "type": "integer",
+        "format": "int64"
+      }
+    },
+    "required": [
+      "folderId",
+      "isFile",
+      "count",
+      "usedBytes"
+    ]
+  },
+  "MaterialCatalogResult": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherMaterialView"
+        }
+      },
+      "nextCursor": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "totals": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MaterialFolderTotal"
+        }
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor",
+      "totals"
+    ]
+  },
+  "MixedLibraryResult": {
+    "type": "object",
+    "properties": {
+      "mixedVersion": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherMaterialView"
+        }
+      },
+      "tasks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NativeTaskView"
+        }
+      },
+      "order": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "nextCursor": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "totals": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MaterialFolderTotal"
+        }
+      },
+      "taskCount": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "mixedVersion",
+      "items",
+      "tasks",
+      "order",
+      "nextCursor",
+      "totals",
+      "taskCount"
+    ]
+  },
+  "HistoryImportedAttempt": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "assignmentId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "scorePercent": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "completedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationSeconds": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "isLate": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "assignmentId",
+      "scorePercent",
+      "completedAt",
+      "durationSeconds",
+      "isLate"
+    ]
+  },
+  "HistoryImportedDetails": {
+    "type": "object",
+    "properties": {
+      "homeworkId": {
+        "type": "string"
+      },
+      "taskNumber": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "url": {
+        "type": "string"
+      },
+      "assignedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "deadlineAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "submittedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "legacyLessonId": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "homeworkId",
+      "taskNumber",
+      "url",
+      "assignedAt",
+      "deadlineAt",
+      "submittedAt",
+      "status",
+      "legacyLessonId"
+    ]
+  },
+  "HistoryImportedRow": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "source": {
+        "type": "string",
+        "const": "imported"
+      },
+      "title": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string",
+        "format": "date"
+      },
+      "scorePercent": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "details": {
+        "$ref": "#/components/schemas/HistoryImportedDetails"
+      },
+      "attempts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HistoryImportedAttempt"
+        }
+      }
+    },
+    "required": [
+      "id",
+      "membershipId",
+      "programId",
+      "source",
+      "title",
+      "date",
+      "scorePercent",
+      "details",
+      "attempts"
+    ]
+  },
+  "HistoryImportedPage": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HistoryImportedRow"
+        }
+      },
+      "total": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "page": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "pageSize": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "items",
+      "total",
+      "page",
+      "pageSize"
+    ]
+  },
+  "HistoryTestsDetails": {
+    "type": "object",
+    "properties": {
+      "testId": {
+        "type": "string"
+      },
+      "taskNumber": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "correctCount": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "totalCount": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "startedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "finishedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "durationSeconds": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "testId",
+      "taskNumber",
+      "correctCount",
+      "totalCount",
+      "startedAt",
+      "finishedAt",
+      "durationSeconds"
+    ]
+  },
+  "HistoryTestsRow": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "source": {
+        "type": "string",
+        "const": "tests"
+      },
+      "title": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string",
+        "format": "date"
+      },
+      "scorePercent": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "details": {
+        "$ref": "#/components/schemas/HistoryTestsDetails"
+      },
+      "attempts": {
+        "type": "null"
+      }
+    },
+    "required": [
+      "id",
+      "membershipId",
+      "programId",
+      "source",
+      "title",
+      "date",
+      "scorePercent",
+      "details",
+      "attempts"
+    ]
+  },
+  "HistoryTestsPage": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HistoryTestsRow"
+        }
+      },
+      "total": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "page": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "pageSize": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "items",
+      "total",
+      "page",
+      "pageSize"
+    ]
+  },
+  "HistoryLiveTestsDetails": {
+    "type": "object",
+    "properties": {
+      "testId": {
+        "type": "string"
+      },
+      "taskNumber": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "correctCount": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "totalCount": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "startedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "finishedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationSeconds": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "testId",
+      "taskNumber",
+      "correctCount",
+      "totalCount",
+      "startedAt",
+      "finishedAt",
+      "durationSeconds"
+    ]
+  },
+  "HistoryLiveTestsRow": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "source": {
+        "type": "string",
+        "const": "liveTests"
+      },
+      "title": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string",
+        "format": "date"
+      },
+      "scorePercent": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "details": {
+        "$ref": "#/components/schemas/HistoryLiveTestsDetails"
+      },
+      "attempts": {
+        "type": "null"
+      }
+    },
+    "required": [
+      "id",
+      "membershipId",
+      "programId",
+      "source",
+      "title",
+      "date",
+      "scorePercent",
+      "details",
+      "attempts"
+    ]
+  },
+  "HistoryLiveTestsPage": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HistoryLiveTestsRow"
+        }
+      },
+      "total": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "page": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "pageSize": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "items",
+      "total",
+      "page",
+      "pageSize"
+    ]
+  },
+  "HistoryMocksDetails": {
+    "type": "object",
+    "properties": {
+      "mockId": {
+        "type": "string"
+      },
+      "score": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "primaryScore": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "maxPrimaryScore": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "gradeMark": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "durationSeconds": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "mockId",
+      "score",
+      "primaryScore",
+      "maxPrimaryScore",
+      "gradeMark",
+      "durationSeconds"
+    ]
+  },
+  "HistoryMocksRow": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "source": {
+        "type": "string",
+        "const": "mocks"
+      },
+      "title": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string",
+        "format": "date"
+      },
+      "scorePercent": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "details": {
+        "$ref": "#/components/schemas/HistoryMocksDetails"
+      },
+      "attempts": {
+        "type": "null"
+      }
+    },
+    "required": [
+      "id",
+      "membershipId",
+      "programId",
+      "source",
+      "title",
+      "date",
+      "scorePercent",
+      "details",
+      "attempts"
+    ]
+  },
+  "HistoryMocksPage": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HistoryMocksRow"
+        }
+      },
+      "total": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "page": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "pageSize": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "items",
+      "total",
+      "page",
+      "pageSize"
+    ]
+  },
+  "HistoryMockTasksDetails": {
+    "type": "object",
+    "properties": {
+      "mockId": {
+        "type": "string"
+      },
+      "taskNumber": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "isCorrect": {
+        "type": "boolean"
+      },
+      "answered": {
+        "type": "boolean"
+      },
+      "earnedPoints": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "maxPoints": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "mockId",
+      "taskNumber",
+      "isCorrect",
+      "answered",
+      "earnedPoints",
+      "maxPoints"
+    ]
+  },
+  "HistoryMockTasksRow": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "source": {
+        "type": "string",
+        "const": "mockTasks"
+      },
+      "title": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string",
+        "format": "date"
+      },
+      "scorePercent": {
+        "type": "null"
+      },
+      "details": {
+        "$ref": "#/components/schemas/HistoryMockTasksDetails"
+      },
+      "attempts": {
+        "type": "null"
+      }
+    },
+    "required": [
+      "id",
+      "membershipId",
+      "programId",
+      "source",
+      "title",
+      "date",
+      "scorePercent",
+      "details",
+      "attempts"
+    ]
+  },
+  "HistoryMockTasksPage": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HistoryMockTasksRow"
+        }
+      },
+      "total": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "page": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "pageSize": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "items",
+      "total",
+      "page",
+      "pageSize"
+    ]
+  },
+  "HistoryMockSessionsDetails": {
+    "type": "object",
+    "properties": {
+      "mockId": {
+        "type": "string"
+      },
+      "startedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "deadlineAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "submittedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "primaryScore": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "maxPrimaryScore": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "score": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "gradeMark": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "durationSeconds": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "mockId",
+      "startedAt",
+      "deadlineAt",
+      "submittedAt",
+      "status",
+      "primaryScore",
+      "maxPrimaryScore",
+      "score",
+      "gradeMark",
+      "durationSeconds"
+    ]
+  },
+  "HistoryMockSessionsRow": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "source": {
+        "type": "string",
+        "const": "mockSessions"
+      },
+      "title": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string",
+        "format": "date"
+      },
+      "scorePercent": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "details": {
+        "$ref": "#/components/schemas/HistoryMockSessionsDetails"
+      },
+      "attempts": {
+        "type": "null"
+      }
+    },
+    "required": [
+      "id",
+      "membershipId",
+      "programId",
+      "source",
+      "title",
+      "date",
+      "scorePercent",
+      "details",
+      "attempts"
+    ]
+  },
+  "HistoryMockSessionsPage": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HistoryMockSessionsRow"
+        }
+      },
+      "total": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "page": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "pageSize": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "items",
+      "total",
+      "page",
+      "pageSize"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
+  if (schema.const !== undefined && value !== schema.const) return false;
   if (schema.$ref) { const target = schemas[schema.$ref.split("/").pop() ?? ""]; return !!target && matches(value, target); }
   if (schema.anyOf) return schema.anyOf.some(s => matches(value, s));
   switch (schema.type) {
@@ -2947,6 +4622,12 @@ export class TasReadClient {
   listStudents(signal?: AbortSignal): Promise<Array<TeacherStudentView>> {
     return this.read<Array<TeacherStudentView>>("/api/v1/teacher/students", {"type":"array","items":{"$ref":"#/components/schemas/TeacherStudentView"}}, signal);
   }
+  listDashboardStudents(signal?: AbortSignal): Promise<Array<DashboardStudentName>> {
+    const params = new URLSearchParams();
+    params.set("summary", "dashboard");
+    const search = params.toString();
+    return this.read<Array<DashboardStudentName>>(("/api/v1/teacher/students" + (search ? "?" + search : "")), {"type":"array","items":{"$ref":"#/components/schemas/DashboardStudentName"}}, signal);
+  }
   getStudent(membershipId: string, signal?: AbortSignal): Promise<TeacherStudentView> {
     if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
     return this.read<TeacherStudentView>(`/api/v1/teacher/students/${encodeURIComponent(membershipId)}`, {"$ref":"#/components/schemas/TeacherStudentView"}, signal);
@@ -2962,6 +4643,15 @@ export class TasReadClient {
   }
   listLessons(signal?: AbortSignal): Promise<Array<TeacherLessonView>> {
     return this.read<Array<TeacherLessonView>>("/api/v1/teacher/lessons", {"type":"array","items":{"$ref":"#/components/schemas/TeacherLessonView"}}, signal);
+  }
+  listLessonsInRange(query: { from: string; to: string; }, signal?: AbortSignal): Promise<Array<TeacherLessonView>> {
+    const params = new URLSearchParams();
+    if (!matches(query.from, {"type":"string","format":"date-time"})) throw new TasContractError();
+    params.set("from", String(query.from));
+    if (!matches(query.to, {"type":"string","format":"date-time"})) throw new TasContractError();
+    params.set("to", String(query.to));
+    const search = params.toString();
+    return this.read<Array<TeacherLessonView>>(("/api/v1/teacher/lessons" + (search ? "?" + search : "")), {"type":"array","items":{"$ref":"#/components/schemas/TeacherLessonView"}}, signal);
   }
   listSubscriptions(signal?: AbortSignal): Promise<Array<TeacherSubscriptionView>> {
     return this.read<Array<TeacherSubscriptionView>>("/api/v1/teacher/subscriptions", {"type":"array","items":{"$ref":"#/components/schemas/TeacherSubscriptionView"}}, signal);
@@ -3088,6 +4778,52 @@ export class TasReadClient {
   listMaterials(signal?: AbortSignal): Promise<Array<TeacherMaterialView>> {
     return this.read<Array<TeacherMaterialView>>("/api/v1/teacher/materials", {"type":"array","items":{"$ref":"#/components/schemas/TeacherMaterialView"}}, signal);
   }
+  getMaterialPage(query: { pageSize: number; cursor?: string; }, signal?: AbortSignal): Promise<MaterialPageResult> {
+    const params = new URLSearchParams();
+    if (!matches(query.pageSize, {"type":"integer","format":"int32"})) throw new TasContractError();
+    params.set("pageSize", String(query.pageSize));
+    if (query.cursor !== undefined) {
+      if (!matches(query.cursor, {"type":"string"})) throw new TasContractError();
+      params.set("cursor", String(query.cursor));
+    }
+    const search = params.toString();
+    return this.read<MaterialPageResult>(("/api/v1/teacher/materials" + (search ? "?" + search : "")), {"$ref":"#/components/schemas/MaterialPageResult"}, signal);
+  }
+  getMaterialCatalog(query: { pageSize: number; cursor?: string; folder?: string; kind?: string; }, signal?: AbortSignal): Promise<MaterialCatalogResult> {
+    const params = new URLSearchParams();
+    params.set("catalog", "true");
+    if (!matches(query.pageSize, {"type":"integer","format":"int32"})) throw new TasContractError();
+    params.set("pageSize", String(query.pageSize));
+    if (query.cursor !== undefined) {
+      if (!matches(query.cursor, {"type":"string"})) throw new TasContractError();
+      params.set("cursor", String(query.cursor));
+    }
+    if (query.folder !== undefined) {
+      if (!matches(query.folder, {"type":"string"})) throw new TasContractError();
+      params.set("folder", String(query.folder));
+    }
+    if (query.kind !== undefined) {
+      if (!matches(query.kind, {"type":"string"})) throw new TasContractError();
+      params.set("kind", String(query.kind));
+    }
+    const search = params.toString();
+    return this.read<MaterialCatalogResult>(("/api/v1/teacher/materials" + (search ? "?" + search : "")), {"$ref":"#/components/schemas/MaterialCatalogResult"}, signal);
+  }
+  getMixedLibrary(query: { pageSize: number; cursor?: string; }, signal?: AbortSignal): Promise<MixedLibraryResult> {
+    const params = new URLSearchParams();
+    params.set("catalog", "true");
+    params.set("mixed", "true");
+    params.set("folder", "");
+    params.set("kind", "all");
+    if (!matches(query.pageSize, {"type":"integer","format":"int32"})) throw new TasContractError();
+    params.set("pageSize", String(query.pageSize));
+    if (query.cursor !== undefined) {
+      if (!matches(query.cursor, {"type":"string"})) throw new TasContractError();
+      params.set("cursor", String(query.cursor));
+    }
+    const search = params.toString();
+    return this.read<MixedLibraryResult>(("/api/v1/teacher/materials" + (search ? "?" + search : "")), {"$ref":"#/components/schemas/MixedLibraryResult"}, signal);
+  }
   listClassMaterials(signal?: AbortSignal): Promise<Array<TeacherClassMaterialView>> {
     return this.read<Array<TeacherClassMaterialView>>("/api/v1/teacher/class-materials", {"type":"array","items":{"$ref":"#/components/schemas/TeacherClassMaterialView"}}, signal);
   }
@@ -3115,11 +4851,192 @@ export class TasReadClient {
   listTuitionInvoices(signal?: AbortSignal): Promise<Array<Invoice>> {
     return this.read<Array<Invoice>>("/api/v1/teacher/tuition-invoices", {"type":"array","items":{"$ref":"#/components/schemas/Invoice"}}, signal);
   }
+  getDashboardDebts(query: { day: string; }, signal?: AbortSignal): Promise<DashboardDebts> {
+    const params = new URLSearchParams();
+    params.set("summary", "dashboard");
+    if (!matches(query.day, {"type":"string","format":"date"})) throw new TasContractError();
+    params.set("day", String(query.day));
+    const search = params.toString();
+    return this.read<DashboardDebts>(("/api/v1/teacher/tuition-invoices" + (search ? "?" + search : "")), {"$ref":"#/components/schemas/DashboardDebts"}, signal);
+  }
   listTuitionPayments(id: string, signal?: AbortSignal): Promise<Array<Payment>> {
     if (!matches(id, { type: "string", format: "uuid" })) throw new TasContractError();
     return this.read<Array<Payment>>(`/api/v1/teacher/tuition-invoices/${encodeURIComponent(id)}/payments`, {"type":"array","items":{"$ref":"#/components/schemas/Payment"}}, signal);
   }
   getPracticeResults(signal?: AbortSignal): Promise<PracticeFeed> {
     return this.read<PracticeFeed>("/api/v1/teacher/interactive-lessons/practice-results", {"$ref":"#/components/schemas/PracticeFeed"}, signal);
+  }
+  getWorkspaceAccess(signal?: AbortSignal): Promise<WorkspaceAccessView> {
+    return this.read<WorkspaceAccessView>("/api/v1/teacher/workspace-access", {"$ref":"#/components/schemas/WorkspaceAccessView"}, signal);
+  }
+  getRecordingSource(id: string, signal?: AbortSignal): Promise<RecordingSourceView> {
+    if (!matches(id, { type: "string", format: "uuid" })) throw new TasContractError();
+    return this.read<RecordingSourceView>(`/api/v1/teacher/recordings/${encodeURIComponent(id)}/source`, {"$ref":"#/components/schemas/RecordingSourceView"}, signal);
+  }
+  getPupilFeedback(membershipId: string, signal?: AbortSignal): Promise<FeedbackEditorView> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    return this.read<FeedbackEditorView>(`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/feedback`, {"$ref":"#/components/schemas/FeedbackEditorView"}, signal);
+  }
+  getPupilHistoryImported(membershipId: string, query: { page?: number; results?: boolean; month?: string; mockId?: string; mockDate?: string; } = {}, signal?: AbortSignal): Promise<HistoryImportedPage> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const params = new URLSearchParams();
+    params.set("source", "imported");
+    if (query.page !== undefined) {
+      if (!matches(query.page, {"type":"integer","format":"int32"})) throw new TasContractError();
+      params.set("page", String(query.page));
+    }
+    if (query.results !== undefined) {
+      if (!matches(query.results, {"type":"boolean"})) throw new TasContractError();
+      params.set("results", String(query.results));
+    }
+    if (query.month !== undefined) {
+      if (!matches(query.month, {"type":"string"})) throw new TasContractError();
+      params.set("month", String(query.month));
+    }
+    if (query.mockId !== undefined) {
+      if (!matches(query.mockId, {"type":"string"})) throw new TasContractError();
+      params.set("mockId", String(query.mockId));
+    }
+    if (query.mockDate !== undefined) {
+      if (!matches(query.mockDate, {"type":"string","format":"date"})) throw new TasContractError();
+      params.set("mockDate", String(query.mockDate));
+    }
+    const search = params.toString();
+    return this.read<HistoryImportedPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/history` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/HistoryImportedPage"}, signal);
+  }
+  getPupilHistoryTests(membershipId: string, query: { page?: number; results?: boolean; month?: string; mockId?: string; mockDate?: string; } = {}, signal?: AbortSignal): Promise<HistoryTestsPage> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const params = new URLSearchParams();
+    params.set("source", "tests");
+    if (query.page !== undefined) {
+      if (!matches(query.page, {"type":"integer","format":"int32"})) throw new TasContractError();
+      params.set("page", String(query.page));
+    }
+    if (query.results !== undefined) {
+      if (!matches(query.results, {"type":"boolean"})) throw new TasContractError();
+      params.set("results", String(query.results));
+    }
+    if (query.month !== undefined) {
+      if (!matches(query.month, {"type":"string"})) throw new TasContractError();
+      params.set("month", String(query.month));
+    }
+    if (query.mockId !== undefined) {
+      if (!matches(query.mockId, {"type":"string"})) throw new TasContractError();
+      params.set("mockId", String(query.mockId));
+    }
+    if (query.mockDate !== undefined) {
+      if (!matches(query.mockDate, {"type":"string","format":"date"})) throw new TasContractError();
+      params.set("mockDate", String(query.mockDate));
+    }
+    const search = params.toString();
+    return this.read<HistoryTestsPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/history` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/HistoryTestsPage"}, signal);
+  }
+  getPupilHistoryLiveTests(membershipId: string, query: { page?: number; results?: boolean; month?: string; mockId?: string; mockDate?: string; } = {}, signal?: AbortSignal): Promise<HistoryLiveTestsPage> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const params = new URLSearchParams();
+    params.set("source", "liveTests");
+    if (query.page !== undefined) {
+      if (!matches(query.page, {"type":"integer","format":"int32"})) throw new TasContractError();
+      params.set("page", String(query.page));
+    }
+    if (query.results !== undefined) {
+      if (!matches(query.results, {"type":"boolean"})) throw new TasContractError();
+      params.set("results", String(query.results));
+    }
+    if (query.month !== undefined) {
+      if (!matches(query.month, {"type":"string"})) throw new TasContractError();
+      params.set("month", String(query.month));
+    }
+    if (query.mockId !== undefined) {
+      if (!matches(query.mockId, {"type":"string"})) throw new TasContractError();
+      params.set("mockId", String(query.mockId));
+    }
+    if (query.mockDate !== undefined) {
+      if (!matches(query.mockDate, {"type":"string","format":"date"})) throw new TasContractError();
+      params.set("mockDate", String(query.mockDate));
+    }
+    const search = params.toString();
+    return this.read<HistoryLiveTestsPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/history` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/HistoryLiveTestsPage"}, signal);
+  }
+  getPupilHistoryMocks(membershipId: string, query: { page?: number; results?: boolean; month?: string; mockId?: string; mockDate?: string; } = {}, signal?: AbortSignal): Promise<HistoryMocksPage> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const params = new URLSearchParams();
+    params.set("source", "mocks");
+    if (query.page !== undefined) {
+      if (!matches(query.page, {"type":"integer","format":"int32"})) throw new TasContractError();
+      params.set("page", String(query.page));
+    }
+    if (query.results !== undefined) {
+      if (!matches(query.results, {"type":"boolean"})) throw new TasContractError();
+      params.set("results", String(query.results));
+    }
+    if (query.month !== undefined) {
+      if (!matches(query.month, {"type":"string"})) throw new TasContractError();
+      params.set("month", String(query.month));
+    }
+    if (query.mockId !== undefined) {
+      if (!matches(query.mockId, {"type":"string"})) throw new TasContractError();
+      params.set("mockId", String(query.mockId));
+    }
+    if (query.mockDate !== undefined) {
+      if (!matches(query.mockDate, {"type":"string","format":"date"})) throw new TasContractError();
+      params.set("mockDate", String(query.mockDate));
+    }
+    const search = params.toString();
+    return this.read<HistoryMocksPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/history` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/HistoryMocksPage"}, signal);
+  }
+  getPupilHistoryMockTasks(membershipId: string, query: { page?: number; results?: boolean; month?: string; mockId?: string; mockDate?: string; } = {}, signal?: AbortSignal): Promise<HistoryMockTasksPage> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const params = new URLSearchParams();
+    params.set("source", "mockTasks");
+    if (query.page !== undefined) {
+      if (!matches(query.page, {"type":"integer","format":"int32"})) throw new TasContractError();
+      params.set("page", String(query.page));
+    }
+    if (query.results !== undefined) {
+      if (!matches(query.results, {"type":"boolean"})) throw new TasContractError();
+      params.set("results", String(query.results));
+    }
+    if (query.month !== undefined) {
+      if (!matches(query.month, {"type":"string"})) throw new TasContractError();
+      params.set("month", String(query.month));
+    }
+    if (query.mockId !== undefined) {
+      if (!matches(query.mockId, {"type":"string"})) throw new TasContractError();
+      params.set("mockId", String(query.mockId));
+    }
+    if (query.mockDate !== undefined) {
+      if (!matches(query.mockDate, {"type":"string","format":"date"})) throw new TasContractError();
+      params.set("mockDate", String(query.mockDate));
+    }
+    const search = params.toString();
+    return this.read<HistoryMockTasksPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/history` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/HistoryMockTasksPage"}, signal);
+  }
+  getPupilHistoryMockSessions(membershipId: string, query: { page?: number; results?: boolean; month?: string; mockId?: string; mockDate?: string; } = {}, signal?: AbortSignal): Promise<HistoryMockSessionsPage> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const params = new URLSearchParams();
+    params.set("source", "mockSessions");
+    if (query.page !== undefined) {
+      if (!matches(query.page, {"type":"integer","format":"int32"})) throw new TasContractError();
+      params.set("page", String(query.page));
+    }
+    if (query.results !== undefined) {
+      if (!matches(query.results, {"type":"boolean"})) throw new TasContractError();
+      params.set("results", String(query.results));
+    }
+    if (query.month !== undefined) {
+      if (!matches(query.month, {"type":"string"})) throw new TasContractError();
+      params.set("month", String(query.month));
+    }
+    if (query.mockId !== undefined) {
+      if (!matches(query.mockId, {"type":"string"})) throw new TasContractError();
+      params.set("mockId", String(query.mockId));
+    }
+    if (query.mockDate !== undefined) {
+      if (!matches(query.mockDate, {"type":"string","format":"date"})) throw new TasContractError();
+      params.set("mockDate", String(query.mockDate));
+    }
+    const search = params.toString();
+    return this.read<HistoryMockSessionsPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/history` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/HistoryMockSessionsPage"}, signal);
   }
 }

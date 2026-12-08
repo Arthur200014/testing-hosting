@@ -37,8 +37,10 @@ public sealed partial class TeacherSessionTests
             else AssertContractValue(value, choices[0], definitions);
             return;
         }
+        if(schema.TryGetProperty("const",out var constant)) Assert.Equal(constant.GetString(),value.GetString());
         switch (schema.GetProperty("type").GetString())
         {
+            case "null": Assert.Equal(JsonValueKind.Null,value.ValueKind); break;
             case "object":
                 Assert.Equal(JsonValueKind.Object, value.ValueKind);
                 var props = schema.GetProperty("properties");
@@ -69,6 +71,14 @@ public sealed partial class TeacherSessionTests
         }
     }
 
+    private static JsonElement ReadOperationSchema(JsonElement paths,string route,string? operation=null)
+    {
+        var get=paths.GetProperty(route).GetProperty("get");
+        if(get.TryGetProperty("x-tas-client-operations",out var variants))
+            return (operation is null?variants[0]:variants.EnumerateArray().Single(v=>v.GetProperty("operationId").GetString()==operation)).GetProperty("schema");
+        return get.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+    }
+
     [Fact]
     public async Task TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses()
     {
@@ -96,8 +106,20 @@ public sealed partial class TeacherSessionTests
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.TuitionLedgerEndpoints+Invoice",throwOnError:true)!,
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.TuitionLedgerEndpoints+Payment",throwOnError:true)!,
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.InteractiveLessons.InteractiveJournal+PracticeRow",throwOnError:true)!,
-            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.InteractiveLessons.InteractiveJournal+PracticeFeed",throwOnError:true)!];
-        Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.InteractiveLessons.InteractiveJournal+PracticeFeed",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Students.DashboardStudentName",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.TuitionLedgerEndpoints+DashboardDebt",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.TuitionLedgerEndpoints+DashboardDebts",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.WorkspaceAccessEndpoints+MemberRow",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.WorkspaceAccessEndpoints+InvitationRow",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Classes.MaterialPageResult",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Classes.MaterialFolderTotal",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Classes.MaterialCatalogResult",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Classes.MixedLibraryResult",throwOnError:true)!,
+            typeof(FeedbackNativeWork),typeof(FeedbackReportData),typeof(FeedbackInput),typeof(FeedbackDraftView),typeof(FeedbackEditorView)];
+        // Anonymous wire projections have no named CLR DTO; the nonempty HTTP fixtures below verify every field instead.
+        string[] projectionSchemas=["WorkspaceAccessView","RecordingSourceView","HistoryImportedAttempt","HistoryImportedDetails","HistoryImportedRow","HistoryImportedPage","HistoryTestsDetails","HistoryTestsRow","HistoryTestsPage","HistoryLiveTestsDetails","HistoryLiveTestsRow","HistoryLiveTestsPage","HistoryMocksDetails","HistoryMocksRow","HistoryMocksPage","HistoryMockTasksDetails","HistoryMockTasksRow","HistoryMockTasksPage","HistoryMockSessionsDetails","HistoryMockSessionsRow","HistoryMockSessionsPage"];
+        Assert.Equal(dtos.Select(x=>x.Name).Concat(projectionSchemas).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
         {
@@ -122,7 +144,8 @@ public sealed partial class TeacherSessionTests
             var endpoint=Assert.Single(endpoints,e=>
                 ("/"+e.RoutePattern.RawText!.Trim('/')).Replace(":guid","")==path.Name &&
                 e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET")==true);
-            Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy=="teacher");
+            var policy=path.Value.GetProperty("get").TryGetProperty("x-tas-authorization-policy",out var declaredPolicy)?declaredPolicy.GetString():"teacher";
+            Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy==policy);
             using var unauthorized=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()).Replace("{classId}",pupil.ToString()).Replace("{groupId}",pupil.ToString()).Replace("{lessonId}",pupil.ToString()).Replace("{id}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.Unauthorized,unauthorized.StatusCode);
         }
@@ -150,13 +173,14 @@ public sealed partial class TeacherSessionTests
         var assignmentId=(await assignment.Content.ReadFromJsonAsync<Guid[]>())!.Single();
         string[] libraryRoutes = [api+"library-folders",api+"materials",api+"class-materials",api+"lesson-materials",api+"class-topics",api+"topic-materials",api+"topic-tasks",api+"lesson-topics",api+"recordings"];
         string[] financeRoutes=[api+"finance/class-prices",api+"tuition-invoices",api+"tuition-invoices/{id}/payments"];
-        foreach(var path in paths.EnumerateObject().Where(p=>!p.Name.EndsWith("/homework") && !libraryRoutes.Contains(p.Name) && !financeRoutes.Contains(p.Name)))
+        string[] extendedRoutes=[api+"workspace-access",api+"recordings/{id}/source",api+"students/{membershipId}/feedback",api+"students/{membershipId}/history"];
+        foreach(var path in paths.EnumerateObject().Where(p=>!p.Name.EndsWith("/homework") && !libraryRoutes.Contains(p.Name) && !financeRoutes.Contains(p.Name) && !extendedRoutes.Contains(p.Name)))
         {
             using var response=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);
             using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             if(body.RootElement.ValueKind==JsonValueKind.Array)Assert.Single(body.RootElement.EnumerateArray());
-            var schema=path.Value.GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            var schema=ReadOperationSchema(paths,path.Name);
             AssertContractValue(body.RootElement,schema,definitions);
             if(path.Name.EndsWith("/practice-results"))
             {
@@ -251,7 +275,7 @@ public sealed partial class TeacherSessionTests
             using var response=await client.GetAsync(route);
             response.EnsureSuccessStatusCode();
             using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var schema=paths.GetProperty(template).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            var schema=ReadOperationSchema(paths,template);
             AssertContractValue(body.RootElement,schema,definitions);
             Assert.Equal(expectedIds.Order(),body.RootElement.EnumerateArray().Select(row=>row.GetProperty("id").GetGuid()).Order());
             foreach(var row in body.RootElement.EnumerateArray())
@@ -331,7 +355,7 @@ public sealed partial class TeacherSessionTests
             using var response=await client.GetAsync(route);
             response.EnsureSuccessStatusCode();
             using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var schema=paths.GetProperty(route).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            var schema=ReadOperationSchema(paths,route);
             AssertContractValue(body.RootElement,schema,definitions);
             var row=Assert.Single(body.RootElement.EnumerateArray());
             if(route.EndsWith("/library-folders")) Assert.Equal(folderId,row.GetProperty("id").GetGuid());
@@ -355,7 +379,7 @@ public sealed partial class TeacherSessionTests
             using var response=await client.GetAsync(route);
             response.EnsureSuccessStatusCode();
             using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var schema=paths.GetProperty(template).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            var schema=ReadOperationSchema(paths,template);
             AssertContractValue(body.RootElement,schema,definitions);
             return body.RootElement.Clone();
         }
@@ -387,6 +411,82 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(12.34m,paidRow.GetProperty("amount").GetDecimal());
         Assert.Equal("2026-01-01",paidRow.GetProperty("receivedOn").GetString());
         Assert.Equal(JsonValueKind.Null,paidRow.GetProperty("note").ValueKind);
+        // Exact query variants share routes, not response types. Verify both shapes using the existing disposable fixture.
+        async Task<JsonElement> ReadVariant(string template,string route,string? operation=null)
+        {
+            using var response=await client.GetAsync(route);
+            response.EnsureSuccessStatusCode();
+            using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            AssertContractValue(body.RootElement,ReadOperationSchema(paths,template,operation),definitions);
+            return body.RootElement.Clone();
+        }
+        var compact=await ReadVariant(api+"students",api+"students?summary=dashboard","listDashboardStudents");
+        Assert.Equal(pupil,Assert.Single(compact.EnumerateArray()).GetProperty("membershipId").GetGuid());
+        var debt=await ReadVariant(financeRoutes[1],financeRoutes[1]+"?summary=dashboard&day=2026-01-03","getDashboardDebts");
+        Assert.Equal(1L,debt.GetProperty("total").GetInt64());
+        Assert.Equal(1222.22m,Assert.Single(debt.GetProperty("items").EnumerateArray()).GetProperty("amount").GetDecimal());
+        var rangeFrom=Uri.EscapeDataString(DateTimeOffset.UtcNow.AddDays(-1).ToString("O"));
+        var rangeTo=Uri.EscapeDataString(DateTimeOffset.UtcNow.AddDays(1).ToString("O"));
+        var bounded=await ReadVariant(api+"lessons",api+"lessons?from="+rangeFrom+"&to="+rangeTo,"listLessonsInRange");
+        Assert.Contains(bounded.EnumerateArray(),r=>r.GetProperty("id").GetGuid()==lessonId);
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.GetAsync(api+"lessons?from="+rangeFrom)).StatusCode);
+        var materialPage=await ReadVariant(api+"materials",api+"materials?pageSize=1","getMaterialPage");
+        Assert.Equal(material.Id,Assert.Single(materialPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(JsonValueKind.Null,materialPage.GetProperty("nextCursor").ValueKind);
+        var materialCatalog=await ReadVariant(api+"materials",api+"materials?pageSize=8&catalog=true&folder="+folderId+"&kind=file","getMaterialCatalog");
+        Assert.Equal(material.Id,Assert.Single(materialCatalog.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(folderId,Assert.Single(materialCatalog.GetProperty("totals").EnumerateArray()).GetProperty("folderId").GetGuid());
+        var mixed=await ReadVariant(api+"materials",api+"materials?pageSize=1&catalog=true&mixed=true&folder=&kind=all","getMixedLibrary");
+        Assert.Equal(1,mixed.GetProperty("mixedVersion").GetInt32());
+        var cursor=mixed.GetProperty("nextCursor").GetString();
+        Assert.False(string.IsNullOrEmpty(cursor));
+        var mixedNext=await ReadVariant(api+"materials",api+"materials?pageSize=1&catalog=true&mixed=true&folder=&kind=all&cursor="+Uri.EscapeDataString(cursor!),"getMixedLibrary");
+        Assert.Equal(new[]{"material:"+material.Id,"task:"+taskId}.Order(),
+            mixed.GetProperty("order").EnumerateArray().Concat(mixedNext.GetProperty("order").EnumerateArray()).Select(x=>x.GetString()!).Order());
+        Assert.Equal(JsonValueKind.Null,mixedNext.GetProperty("nextCursor").ValueKind);
+        var recordingId=(await recording.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var recordingSource=await ReadVariant(extendedRoutes[1],api+"recordings/"+recordingId+"/source");
+        Assert.Equal("https://recording.example.invalid/lesson",recordingSource.GetProperty("url").GetString());
+        var feedbackRoute=api+"students/"+pupil+"/feedback";
+        var feedback=await ReadVariant(extendedRoutes[2],feedbackRoute);
+        Assert.Equal(JsonValueKind.Null,feedback.GetProperty("draft").ValueKind);
+        var currentFeedback=feedback.GetProperty("current");
+        Assert.Equal(pupil,currentFeedback.GetProperty("membershipId").GetGuid());
+        Assert.NotEmpty(currentFeedback.GetProperty("data").GetProperty("lessons").EnumerateArray());
+        using var saveFeedback=await client.PostAsJsonAsync(feedbackRoute,new SaveFeedbackRequest(Guid.NewGuid(),0,currentFeedback.GetProperty("generatedAt").GetDateTimeOffset(),"Synthetic report","Synthetic report body"));
+        saveFeedback.EnsureSuccessStatusCode();
+        var savedFeedback=await ReadVariant(extendedRoutes[2],feedbackRoute);
+        Assert.Equal(1,savedFeedback.GetProperty("draft").GetProperty("revision").GetInt32());
+        Assert.Equal("Synthetic report",savedFeedback.GetProperty("draft").GetProperty("title").GetString());
+        foreach(var (source,suffix) in new (string,string)[]{("imported","Imported"),("tests","Tests"),("liveTests","LiveTests"),("mocks","Mocks"),("mockTasks","MockTasks"),("mockSessions","MockSessions")})
+        {
+            var historyRoute=api+"students/"+pupil+"/history?source="+source;
+            var historyPage=await ReadVariant(extendedRoutes[3],historyRoute,"getPupilHistory"+suffix);
+            var historyRow=Assert.Single(historyPage.GetProperty("items").EnumerateArray());
+            Assert.Equal(pupil,historyRow.GetProperty("membershipId").GetGuid());
+            Assert.Equal(source,historyRow.GetProperty("source").GetString());
+            if(source=="imported")Assert.Single(historyRow.GetProperty("attempts").EnumerateArray());
+            else Assert.Equal(JsonValueKind.Null,historyRow.GetProperty("attempts").ValueKind);
+            var emptyHistory=await ReadVariant(extendedRoutes[3],historyRoute+"&month=2040-01","getPupilHistory"+suffix);
+            Assert.Empty(emptyHistory.GetProperty("items").EnumerateArray());
+        }
+        var accessRoute=extendedRoutes[0];
+        var workspace=await ReadVariant(accessRoute,accessRoute);
+        Assert.Equal(north.MembershipId,Assert.Single(workspace.GetProperty("members").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Empty(workspace.GetProperty("invitations").EnumerateArray());
+        using var invitation=await client.PostAsJsonAsync(accessRoute+"/invitations",new{email="contract-invite@example.invalid"});
+        invitation.EnsureSuccessStatusCode();
+        workspace=await ReadVariant(accessRoute,accessRoute);
+        Assert.Equal("contract-invite@example.invalid",Assert.Single(workspace.GetProperty("invitations").EnumerateArray()).GetProperty("email").GetString());
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"students/"+foreign+"/feedback")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"students/"+foreign+"/history?source=tests")).StatusCode);
+        // Same contract has an owner-only policy; a synthetic teacher may not read it.
+        await SeedAsync(factory,"contract-teacher","contract-teacher@example.invalid","teacher");
+        using var nonOwner=factory.CreateClient();
+        using var nonOwnerLogin=await LoginAsync(nonOwner,"contract-teacher","contract-teacher@example.invalid",Password);
+        nonOwnerLogin.EnsureSuccessStatusCode();
+        nonOwner.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await nonOwnerLogin.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken);
+        Assert.Equal(HttpStatusCode.Forbidden,(await nonOwner.GetAsync(accessRoute)).StatusCode);
         // Exercise populated nullable fields as well as the new-account defaults above.
         using var displayName=await client.PatchAsJsonAsync(api+"profile",new{displayName="Contract teacher"});
         displayName.EnsureSuccessStatusCode();
@@ -399,7 +499,7 @@ public sealed partial class TeacherSessionTests
             using var response=await client.GetAsync(route);
             response.EnsureSuccessStatusCode();
             using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var schema=paths.GetProperty(route).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            var schema=ReadOperationSchema(paths,route);
             AssertContractValue(body.RootElement,schema,definitions);
             if(route.EndsWith("/settings"))
             {
