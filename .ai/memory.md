@@ -242,3 +242,8 @@ PR [#147](https://github.com/Arthur200014/testing-hosting/pull/147), `e562857`: 
 
 - #286 exact head `3d526b86f808da6fff627b1ea556178fa1c3425c` merged `3bd76146ce9eb15a418f0bbf9a445bc195800363`; [OpenAPI 48036917198](https://github.com/Arthur200014/testing-hosting/actions/runs/48036917198), [RT-04 48036917393](https://github.com/Arthur200014/testing-hosting/actions/runs/48036917393), [SA-06 48036917288](https://github.com/Arthur200014/testing-hosting/actions/runs/48036917288), [integration 48036884611](https://github.com/Arthur200014/testing-hosting/actions/runs/48036884611), [task 48036884750](https://github.com/Arthur200014/testing-hosting/actions/runs/48036884750) SUCCESS. 37 ordinary GET routes accepted; no reruns.
 - Practice feed exact disabled/populated contracts, synthetic SignalR and PostgreSQL, Chromium and previous client behavior accepted. No runtime changes.
+
+## 08.12.2026 — R2-01 consolidated teacher reads
+
+- #287 exact head `43d3eccac392451389e680d83bc9cbf9cf51a98a` merged `22db1df15c0fd2c2ea28cb604817226c09c2d479`; [OpenAPI 48043213416](https://github.com/Arthur200014/testing-hosting/actions/runs/48043213416), [SA-06 48043213367](https://github.com/Arthur200014/testing-hosting/actions/runs/48043213367), [task 48043120755](https://github.com/Arthur200014/testing-hosting/actions/runs/48043120755), [integration 48043120710](https://github.com/Arthur200014/testing-hosting/actions/runs/48043120710) SUCCESS. 41 distinct GET / 52 typed methods accepted; no reruns.
+- Includes all six pupil history sources, dashboard summaries, calendar range, library pages/catalog/mixed, feedback/draft, workspace access and recording source. No runtime changes.

@@ -19,5 +19,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="Contracts/teacher-read.openapi.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Contracts/teacher-write.openapi.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
