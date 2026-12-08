@@ -76,10 +76,15 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
               record({kind:'reply',requestAt:request.at,id:request.id,seq:request.seq,frames,error:!!msg.error});
             }
           });
-          this.addEventListener('close',()=>{if(this.previewPending.size)record({kind:'close'});this.previewPending.clear();});
+          this.addEventListener('close',()=>{record({kind:'close',channel:this.channel??'unjoined'});this.previewPending.clear();});
         }
         send(data){
           for(const msg of read(data)){
+            if(msg.type===1&&(msg.target==='JoinPreview'||msg.target==='Join')){
+              this.channel=msg.target==='JoinPreview'?'preview':'durable';
+              record({kind:'join',channel:this.channel});
+              if(this.channel==='preview')window.__TAS_DROP_PREVIEW_SOCKET=()=>this.close(1000,'synthetic preview interruption');
+            }
             if(msg.type===1&&msg.target==='ExchangePreview'){
               const frame=msg.arguments?.[0],entry={at:stamp(),id:frame?.strokeId??null,seq:frame?.sequence??null};
               this.previewPending.set(msg.invocationId,entry);
@@ -411,6 +416,36 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     console.log('R207_TWO_EDITOR_INK '+JSON.stringify(measurement));
     assert.equal(previewFirst.length,20);
     assert.ok(measurement.firstP95Ms<=150,'Two-editor remote ink first-visible p95 exceeds 150ms target');
+    assert.ok(measurement.sendIntervalP95Ms>=30&&measurement.sendIntervalP95Ms<=50,'Measured active send interval outside 30–50ms');
+    // Reproduce a transient preview-only disconnect during one real held pen
+    // gesture. No durable socket or database is altered by the test.
+    await teacher.f.getByRole('button',{name:'Чёрное перо',exact:true}).click();
+    await fresh.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+    const interruptedBase=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    const heldBounds=await teacher.p.locator('dialog iframe').boundingBox();
+    await teacher.p.mouse.move(heldBounds.x+370,heldBounds.y+410);
+    await teacher.p.mouse.down();
+    try{
+      await teacher.p.mouse.move(heldBounds.x+460,heldBounds.y+420,{steps:10});
+      await fresh.f.waitForFunction(()=>document.querySelector('[data-testid=board-preview-overlay] path')?.getAttribute('d')?.includes('L'),null,{timeout:5000});
+      await teacher.f.evaluate(()=>window.__TAS_DROP_PREVIEW_SOCKET());
+      await fresh.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+      // Keep moving the original pointer; never issue a second pointerdown.
+      await fresh.f.evaluate(()=>{window.__TAS_RECOVERED_INK=[];const target=document.querySelector('[data-testid=board-preview-overlay]');window.__TAS_RECOVERED_OBSERVER=new MutationObserver(()=>{const d=target.querySelector('path')?.getAttribute('d');if(d?.includes('L')&&d!==window.__TAS_RECOVERED_INK.at(-1))window.__TAS_RECOVERED_INK.push(d);});window.__TAS_RECOVERED_OBSERVER.observe(target,{childList:true,subtree:true,attributes:true,attributeFilter:['d']});});
+      for(let j=1;j<=75;j++){
+        await teacher.p.mouse.move(heldBounds.x+460+j*3,heldBounds.y+420+Math.sin(j/5)*18);
+        if(await fresh.f.evaluate(()=>window.__TAS_RECOVERED_INK.length>=2))break;
+        await new Promise(resolve=>setTimeout(resolve,16));
+      }
+      assert.ok(await fresh.f.evaluate(()=>window.__TAS_RECOVERED_INK.length>=2),'Same held stroke must resume multiple visible updates after preview reconnect');
+      assert.equal(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim()),interruptedBase,'Preview interruption must not persist a partial stroke');
+    }finally{
+      await teacher.p.mouse.up();
+      await fresh.f.evaluate(()=>{window.__TAS_RECOVERED_OBSERVER?.disconnect();});
+    }
+    const recovered=await converge([teacher,fresh],26);
+    assert.ok(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim())>interruptedBase);
+    console.log('PASS: active held ink resumes after preview-only socket interruption; no partial durable revision; final scene converges.');
     assert.deepEqual(errors,[]);
     console.log('PASS: C# hosted cabinet and original class link; direct same-origin SignalR Hub, genuine teacher/pupil sessions, draw, PNG/PDF, checkpoint, fresh recovery, foreign access/origin denied; no Socket.IO endpoint or socket.');
   }finally{await browser.close();}

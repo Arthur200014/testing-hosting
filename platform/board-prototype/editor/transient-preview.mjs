@@ -59,7 +59,7 @@ function presenceShape(p){
 // Local optimistic ink comes from Excalidraw, never from this layer. The
 // overlay only shows authenticated, encrypted transient peer strokes. It is
 // not an Excalidraw element, is never replayed/acknowledged, and is never saved.
-export function createTransientPreview({api,overlay,url,hosted,permitSource,enabled,key,onPresence=()=>{}}){
+export function createTransientPreview({api,overlay,url,hosted,permitSource,enabled,canDraw=enabled,key,onPresence=()=>{}}){
   let closed=false,timer,raf,local=null,remote=[],boundToken,delay=IDLE_PREVIEW_MS,serial=0,lastPresence='';
   let busy=false,lastStart=-Infinity,group=null;
   const paths=new Map();
@@ -77,8 +77,11 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     const next=JSON.stringify(p);if(next!==lastPresence){lastPresence=next;onPresence(p);}
   }
   function clearRemote(){remote=[];decoded.clear();paths.clear();group=null;presence(null);overlay.replaceChildren();}
+  // A socket/permit renewal is not the end of a physical pointer gesture.
+  // Keep the bounded local geometry while no preview can be sent. A new
+  // exchange still requires the same checked permit and ordinary server auth.
   function reset(){
-    serial++;local=null;boundToken=undefined;net.disconnect();clearRemote();
+    serial++;boundToken=undefined;net.disconnect();clearRemote();
   }
   function sample(event){
     if(!local||event.pointerId!==local.pointerId)return;
@@ -91,7 +94,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   }
   function begin(tool,_,raw){
     const event=raw.nativeEvent??raw;
-    if(closed||!enabled()||permitSource().role==='viewer'||tool.type!=='freedraw'||event.button!==0||event.isPrimary===false)return;
+    if(closed||!canDraw()||permitSource().role==='viewer'||tool.type!=='freedraw'||event.button!==0||event.isPrimary===false)return;
     const app=api.getAppState(),color=app.currentItemStrokeColor,width=app.currentItemStrokeWidth,opacity=app.currentItemOpacity;
     if(!colorPattern.test(color)||!Number.isFinite(width)||width<.5||width>16||!Number.isFinite(opacity)||opacity<0||opacity>100)return;
     local={id:crypto.randomUUID(),sequence:0,revision:0,encoded:null,pointerId:event.pointerId,points:[],color,width,opacity};
@@ -179,7 +182,8 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     busy=true;lastStart=performance.now();
     const generation=serial;
     try{
-      if(!enabled()){if(boundToken||remote.length||local)reset();return;}
+      if(!canDraw())local=null;
+      if(!enabled()){if(boundToken||remote.length||net.connected)reset();return;}
       const scope=permitSource();
       if(!net.connected||boundToken!==scope.token){
         net.disconnect();await net.connect(scope);
@@ -210,8 +214,8 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   }
   tick();
   return {
-    get drawing(){return !!local&&net.connected&&enabled();},
+    get drawing(){return !!local&&canDraw();},
     reset,
-    close(){if(closed)return;closed=true;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);reset();net.close();offDown();offUp();offScroll();offChange();window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',end,true);window.removeEventListener('blur',blur);window.removeEventListener('resize',resize);}
+    close(){if(closed)return;closed=true;local=null;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);reset();net.close();offDown();offUp();offScroll();offChange();window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',end,true);window.removeEventListener('blur',blur);window.removeEventListener('resize',resize);}
   };
 }

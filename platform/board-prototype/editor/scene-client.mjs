@@ -269,7 +269,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
       (!terminal&&api.getSceneElementsIncludingDeleted().some(e=>seen.get(e.id)!==signature(e))));
   }
   if(previewOverlay&&(hostedSignalR||transport==='signalr'))preview=createTransientPreview({api,overlay:previewOverlay,url,hosted:hostedSignalR,key,
-    permitSource:()=>currentPermit,enabled:()=>ready&&!terminal&&!stopped&&network.connected&&network.previewVersion===1,onPresence});
+    permitSource:()=>currentPermit,canDraw:()=>ready&&!terminal&&!stopped&&role==='editor',enabled:()=>ready&&!terminal&&!stopped&&network.connected&&network.previewVersion===1,onPresence});
   loop();return {changed,addFile,downloadFile,hasPendingChanges,checkpoint(){
     if(terminal||role==='viewer')return Promise.reject(new Error('Доска доступна только для просмотра'));
     if(!ready)return Promise.reject(new Error('Доска ещё загружается'));
