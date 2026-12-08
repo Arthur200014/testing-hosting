@@ -74,7 +74,7 @@ export class TasReadClient {
      throw new Error("Unsupported operation parameters: "+op.operationId);
    const param=pathParams[0];let expression=JSON.stringify(path);let args="signal?: AbortSignal";
    if(queries.length)args="query: { "+queries.map(p=>p.name+(p.required?": ":"?: ")+ts(p.schema)+";").join(" ")+" }"+(queries.some(p=>p.required)?"":" = {}")+", "+args;
-   if(param){args=param.name+": string, "+args;expression="`"+path.replace("{"+param.name+"}","%2Bparam.name%2B")+"`";}
+   if(param){args=param.name+": string, "+args;expression="`"+path.replace("{"+param.name+"}","${encodeURIComponent("+param.name+")}")+"`";}
    lines.push("  "+op.operationId+"("+args+"): Promise<"+ts(s)+"> {",...(param?["    if (!matches("+param.name+", { type: \"string\", format: \"uuid\" })) throw new TasContractError();"]:[]));
    if(queries.length||Object.keys(fixed).length){
     lines.push("    const params = new URLSearchParams();");
