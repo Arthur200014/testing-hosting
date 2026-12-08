@@ -173,13 +173,30 @@ public sealed partial class TeacherSessionTests
         var roomViews=await Task.WhenAll(RtCall(roomAReader,"WaitPreview",-1L),RtCall(roomBReader,"WaitPreview",-1L));
         Assert.Equal(inkA.strokeId,Assert.Single(roomViews[0].GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
         Assert.Equal(inkB.strokeId,Assert.Single(roomViews[1].GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
-        await RtCall(roomAWriter,"Leave");
+        roomAWriter.Abort();
+        // Wait for the old transient state to disappear (disconnect or its
+        // bounded TTL). The new connection cannot inherit that stroke.
+        var disconnectedDeadline=DateTime.UtcNow.AddSeconds(5);
+        while(true)
+        {
+            var oldView=(await RtCall(roomAReader,"WaitPreview",-1L)).GetProperty("result");
+            if(oldView.GetProperty("previews").GetArrayLength()==0)break;
+            Assert.True(DateTime.UtcNow<disconnectedDeadline,"Disconnected preview was retained");
+            await Task.Delay(150);
+        }
         using var reconnected=await RtConnect(host);
         Assert.False((await RtCall(reconnected,"JoinPreview",teacherPermit)).TryGetProperty("error",out _));
         var reconnectInk=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
         Assert.False((await RtCall(reconnected,"PublishPreview",reconnectInk)).GetProperty("result").GetProperty("limited").GetBoolean());
         Assert.Equal(reconnectInk.strokeId,Assert.Single((await RtCall(roomAReader,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
-        Assert.Equal(inkB.strokeId,Assert.Single((await RtCall(roomBReader,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        // Refresh the independent B frame after the disconnect wait; the
+        // old B entry may legitimately have expired under the same TTL.
+        var refreshB=new {inkB.strokeId,sequence=2,inkB.ciphertext,inkB.iv};
+        Assert.False((await RtCall(roomBWriter,"PublishPreview",refreshB)).GetProperty("result").GetProperty("limited").GetBoolean());
+        var bAfter=(await RtCall(roomBReader,"WaitPreview",-1L)).GetProperty("result");
+        var bFrame=Assert.Single(bAfter.GetProperty("previews").EnumerateArray());
+        Assert.Equal(inkB.strokeId,bFrame.GetProperty("strokeId").GetGuid());
+        Assert.Equal(2,bFrame.GetProperty("sequence").GetInt32());
         await Task.WhenAll(RtCall(reconnected,"Leave"),RtCall(roomAReader,"Leave"),RtCall(roomBWriter,"Leave"),RtCall(roomBReader,"Leave"));
         Assert.Equal(0,(await RtCall(teacher,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());
         Assert.Equal(0,(await RtCall(foreign,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());

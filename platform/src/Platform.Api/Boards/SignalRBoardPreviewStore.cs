@@ -25,7 +25,7 @@ internal sealed class SignalRBoardPreviewStore : IDisposable
     private int sweeping;
     private long revision;
 
-    internal SignalRBoardPreviewStore(TimeProvider clock)
+    public SignalRBoardPreviewStore(TimeProvider clock)
     {
         this.clock=clock;
         cleanup=clock.CreateTimer(_=>SweepExpired(),null,SweepInterval,SweepInterval);

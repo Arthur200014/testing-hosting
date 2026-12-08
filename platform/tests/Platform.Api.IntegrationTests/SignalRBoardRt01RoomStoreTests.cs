@@ -48,8 +48,8 @@ public sealed class SignalRBoardRt01RoomStoreTests
     {
         var clock=new BlockingClock();
         using var store=new SignalRBoardPreviewStore(clock);
-        var a=Permit("workspace","a"),b=Permit("workspace","b");
-        var strokeA=Ink(),strokeB=Ink();
+        var a=Permit("workspace","a");var b=Permit("workspace","b");
+        var strokeA=Ink();var strokeB=Ink();
         Assert.False(store.Publish("wa",a,strokeA).Limited);
         Assert.False(store.Publish("wb",b,strokeB).Limited);
         var beforeB=store.Exchange("rb",b,null);
@@ -91,7 +91,7 @@ public sealed class SignalRBoardRt01RoomStoreTests
     {
         var clock=new ManualClock();
         using var store=new SignalRBoardPreviewStore(clock);
-        var a=Permit("workspace-a","same"),b=Permit("workspace-b","same");
+        var a=Permit("workspace-a","same");var b=Permit("workspace-b","same");
         var old=Ink();
         store.Publish("a",a,old);
         var initial=store.Exchange("ar",a,null);
@@ -121,7 +121,7 @@ public sealed class SignalRBoardRt01RoomStoreTests
     public void DuplicateStaleClearAndRebindStayRoomScoped()
     {
         using var store=new SignalRBoardPreviewStore(new ManualClock());
-        var a=Permit("workspace","a"),b=Permit("workspace","b");
+        var a=Permit("workspace","a");var b=Permit("workspace","b");
         var ink=Ink();
         store.Publish("writer",a,ink with{Sequence=2});
         var initial=store.Exchange("reader",a,null);
@@ -157,13 +157,31 @@ public sealed class SignalRBoardRt01RoomStoreTests
         Assert.Equal(512,store.Counts.Connections);
         Assert.True(store.Counts.Rooms<=512);
         clock.Advance(1200);
-        // Race disconnect and expiry against re-admission in independent rooms.
+        // Race disconnect and expiry of the same entries; neither may release twice.
         await Task.WhenAll(Task.Run(store.SweepExpired),
             Task.Run(()=>{for(var i=0;i<80;i++)store.Remove("room-"+i);}),
             Task.Run(()=>{for(var i=0;i<480;i++)store.Remove("other-"+i);}));
         Assert.Equal((0,0),store.Counts);
         Assert.False(store.Publish("after",room,Ink()).Limited);
         Assert.Equal((1,1),store.Counts);
+    }
+
+    [Fact]
+    public async Task ConcurrentPruneRemoveAndNewAdmissionsPreserveConnectionAccounting()
+    {
+        var clock=new ManualClock();
+        using var store=new SignalRBoardPreviewStore(clock);
+        var a=Permit("w","old");var b=Permit("w","new");
+        for(var i=0;i<64;i++)Assert.False(store.Publish("old-"+i,a,Ink()).Limited);
+        clock.Advance(1200);
+        await Task.WhenAll(Task.Run(store.SweepExpired),
+            Task.Run(()=>{for(var i=0;i<64;i++)store.Remove("old-"+i);}),
+            Task.Run(()=>{for(var i=0;i<64;i++)Assert.False(store.Publish("new-"+i,b,Ink()).Limited);}));
+        Assert.Equal((1,64),store.Counts);
+        Assert.True(store.Publish("overflow",b,Ink()).Limited);
+        var view=store.Exchange("new-0",b,null);
+        Assert.False(view.Participants.Limited);
+        Assert.Equal(63,view.Previews.Length);
     }
 
     [Fact]
