@@ -110,3 +110,18 @@ test('teacher result lists retain calendar dates, null scores and optional filte
   payload=[{...history,testDate:'2024-02-29',scorePercent:0}];assert.deepEqual(await client.listHistoricalTests(),payload);
   payload=[{...history,scorePercent:'75'}];await assert.rejects(client.listHistoricalTests(),TasContractError);
 });
+
+test('library and curriculum lists retain file sizes, revision and topic IDs',async()=>{
+  const now='2026-01-01T10:00:00Z';
+  const row={id,title:'Contract file',url:'/api/v1/files/example/content',createdAt:now,fileId:id,fileName:'worksheet.txt',sizeBytes:4294967296,contentType:'text/plain',revision:1,folderId:null,canManage:true,canReuse:true};
+  let payload=[row];const calls=[];
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url.pathname);return Response.json(payload);}});
+  assert.deepEqual(await client.listMaterials(),payload);
+  payload=[{...row,fileId:null,fileName:null,sizeBytes:null,contentType:null}];assert.deepEqual(await client.listMaterials(),payload);
+  payload=[{...row,sizeBytes:1.5}];await assert.rejects(client.listMaterials(),TasContractError);
+  payload=[{...row,sizeBytes:Number.MAX_SAFE_INTEGER+1}];await assert.rejects(client.listMaterials(),TasContractError);
+  payload=[{lessonId:id,revision:1,topicIds:[id]}];assert.deepEqual(await client.listLessonTopics(),payload);
+  payload=[];
+  await client.listLibraryFolders(); await client.listClassMaterials(); await client.listLessonMaterials(); await client.listClassTopics(); await client.listTopicMaterials(); await client.listTopicTasks(); await client.listRecordings();
+  assert.deepEqual(calls.slice(5),["/api/v1/teacher/library-folders","/api/v1/teacher/class-materials","/api/v1/teacher/lesson-materials","/api/v1/teacher/class-topics","/api/v1/teacher/topic-materials","/api/v1/teacher/topic-tasks","/api/v1/teacher/recordings"]);
+});

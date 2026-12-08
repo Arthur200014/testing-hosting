@@ -283,6 +283,112 @@ export interface TeacherMockSessionView {
   gradeMark: number | null;
 }
 
+export interface TeacherLibraryFolder {
+  id: string;
+  workspaceId: string;
+  title: string;
+  revision: number;
+  createdAt: string;
+}
+
+export interface TeacherMaterialView {
+  id: string;
+  title: string;
+  url: string;
+  createdAt: string;
+  fileId: string | null;
+  fileName: string | null;
+  sizeBytes: number | null;
+  contentType: string | null;
+  revision: number;
+  folderId: string | null;
+  canManage: boolean;
+  canReuse: boolean;
+}
+
+export interface TeacherClassMaterialView {
+  id: string;
+  materialId: string;
+  individualClassId: string | null;
+  groupClassId: string | null;
+  title: string;
+  url: string;
+  createdAt: string;
+  fileId: string | null;
+  fileName: string | null;
+  sizeBytes: number | null;
+  contentType: string | null;
+}
+
+export interface TeacherLessonMaterialView {
+  id: string;
+  lessonId: string;
+  materialId: string;
+  title: string;
+  url: string;
+  createdAt: string;
+  fileId: string | null;
+  fileName: string | null;
+  sizeBytes: number | null;
+  contentType: string | null;
+}
+
+export interface TeacherClassTopicView {
+  id: string;
+  individualClassId: string | null;
+  groupClassId: string | null;
+  title: string;
+  plan: string;
+  sortOrder: number;
+  createdAt: string;
+  completedAt: string | null;
+  completionRevision: number;
+}
+
+export interface TeacherTopicMaterialView {
+  id: string;
+  topicId: string;
+  materialId: string;
+  title: string;
+  url: string;
+  createdAt: string;
+  fileId: string | null;
+  fileName: string | null;
+  sizeBytes: number | null;
+  contentType: string | null;
+}
+
+export interface TeacherTopicTaskView {
+  id: string;
+  topicId: string;
+  taskId: string;
+  programId: string;
+  title: string;
+  prompt: string;
+  createdAt: string;
+}
+
+export interface TeacherLessonTopicSet {
+  lessonId: string;
+  revision: number;
+  topicIds: Array<string>;
+}
+
+export interface TeacherRecordingView {
+  id: string;
+  lessonId: string;
+  title: string;
+  sourceUrl: string;
+  revision: number;
+  isAvailable: boolean;
+  accessUntil: string | null;
+  createdAt: string;
+  lessonAt: string;
+  lessonTitle: string | null;
+  individualClassId: string | null;
+  groupClassId: string | null;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -1893,6 +1999,622 @@ const schemas: Readonly<Record<string, Schema>> = {
       "scorePercent",
       "gradeMark"
     ]
+  },
+  "TeacherLibraryFolder": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "workspaceId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "id",
+      "workspaceId",
+      "title",
+      "revision",
+      "createdAt"
+    ]
+  },
+  "TeacherMaterialView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "fileId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "fileName": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "sizeBytes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "contentType": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "folderId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "canManage": {
+        "type": "boolean"
+      },
+      "canReuse": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "url",
+      "createdAt",
+      "fileId",
+      "fileName",
+      "sizeBytes",
+      "contentType",
+      "revision",
+      "folderId",
+      "canManage",
+      "canReuse"
+    ]
+  },
+  "TeacherClassMaterialView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "materialId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "individualClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "groupClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "fileId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "fileName": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "sizeBytes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "contentType": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "materialId",
+      "individualClassId",
+      "groupClassId",
+      "title",
+      "url",
+      "createdAt",
+      "fileId",
+      "fileName",
+      "sizeBytes",
+      "contentType"
+    ]
+  },
+  "TeacherLessonMaterialView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "lessonId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "materialId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "fileId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "fileName": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "sizeBytes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "contentType": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "lessonId",
+      "materialId",
+      "title",
+      "url",
+      "createdAt",
+      "fileId",
+      "fileName",
+      "sizeBytes",
+      "contentType"
+    ]
+  },
+  "TeacherClassTopicView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "individualClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "groupClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": {
+        "type": "string"
+      },
+      "plan": {
+        "type": "string"
+      },
+      "sortOrder": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "completedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "completionRevision": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "id",
+      "individualClassId",
+      "groupClassId",
+      "title",
+      "plan",
+      "sortOrder",
+      "createdAt",
+      "completedAt",
+      "completionRevision"
+    ]
+  },
+  "TeacherTopicMaterialView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "topicId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "materialId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "fileId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "fileName": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "sizeBytes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "contentType": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "topicId",
+      "materialId",
+      "title",
+      "url",
+      "createdAt",
+      "fileId",
+      "fileName",
+      "sizeBytes",
+      "contentType"
+    ]
+  },
+  "TeacherTopicTaskView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "topicId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "taskId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "id",
+      "topicId",
+      "taskId",
+      "programId",
+      "title",
+      "prompt",
+      "createdAt"
+    ]
+  },
+  "TeacherLessonTopicSet": {
+    "type": "object",
+    "properties": {
+      "lessonId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "topicIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "required": [
+      "lessonId",
+      "revision",
+      "topicIds"
+    ]
+  },
+  "TeacherRecordingView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "lessonId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "sourceUrl": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "isAvailable": {
+        "type": "boolean"
+      },
+      "accessUntil": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "lessonAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "lessonTitle": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "individualClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "groupClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "lessonId",
+      "title",
+      "sourceUrl",
+      "revision",
+      "isAvailable",
+      "accessUntil",
+      "createdAt",
+      "lessonAt",
+      "lessonTitle",
+      "individualClassId",
+      "groupClassId"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -1902,7 +2624,7 @@ function matches(value: unknown, schema: Schema): boolean {
     case "null": return value === null;
     case "string": return typeof value === "string" && (schema.format !== "uuid" || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) && (schema.format !== "date-time" || (value.includes("T") && Number.isFinite(Date.parse(value)))) && (schema.format !== "date" || (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) && !value.startsWith("0000-") && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value));
     case "boolean": return typeof value === "boolean";
-    case "integer": return typeof value === "number" && Number.isInteger(value) && (schema.format !== "int32" || (value >= -2147483648 && value <= 2147483647));
+    case "integer": return typeof value === "number" && Number.isInteger(value) && (schema.format !== "int32" || (value >= -2147483648 && value <= 2147483647)) && (schema.format !== "int64" || Number.isSafeInteger(value));
     case "number": return typeof value === "number" && Number.isFinite(value);
     case "array": return Array.isArray(value) && !!schema.items && value.every(v => matches(v, schema.items!));
     case "object": {
@@ -2080,5 +2802,32 @@ export class TasReadClient {
     }
     const search = params.toString();
     return this.read<Array<TeacherMockSessionView>>(("/api/v1/teacher/mocks/sessions" + (search ? "?" + search : "")), {"type":"array","items":{"$ref":"#/components/schemas/TeacherMockSessionView"}}, signal);
+  }
+  listLibraryFolders(signal?: AbortSignal): Promise<Array<TeacherLibraryFolder>> {
+    return this.read<Array<TeacherLibraryFolder>>("/api/v1/teacher/library-folders", {"type":"array","items":{"$ref":"#/components/schemas/TeacherLibraryFolder"}}, signal);
+  }
+  listMaterials(signal?: AbortSignal): Promise<Array<TeacherMaterialView>> {
+    return this.read<Array<TeacherMaterialView>>("/api/v1/teacher/materials", {"type":"array","items":{"$ref":"#/components/schemas/TeacherMaterialView"}}, signal);
+  }
+  listClassMaterials(signal?: AbortSignal): Promise<Array<TeacherClassMaterialView>> {
+    return this.read<Array<TeacherClassMaterialView>>("/api/v1/teacher/class-materials", {"type":"array","items":{"$ref":"#/components/schemas/TeacherClassMaterialView"}}, signal);
+  }
+  listLessonMaterials(signal?: AbortSignal): Promise<Array<TeacherLessonMaterialView>> {
+    return this.read<Array<TeacherLessonMaterialView>>("/api/v1/teacher/lesson-materials", {"type":"array","items":{"$ref":"#/components/schemas/TeacherLessonMaterialView"}}, signal);
+  }
+  listClassTopics(signal?: AbortSignal): Promise<Array<TeacherClassTopicView>> {
+    return this.read<Array<TeacherClassTopicView>>("/api/v1/teacher/class-topics", {"type":"array","items":{"$ref":"#/components/schemas/TeacherClassTopicView"}}, signal);
+  }
+  listTopicMaterials(signal?: AbortSignal): Promise<Array<TeacherTopicMaterialView>> {
+    return this.read<Array<TeacherTopicMaterialView>>("/api/v1/teacher/topic-materials", {"type":"array","items":{"$ref":"#/components/schemas/TeacherTopicMaterialView"}}, signal);
+  }
+  listTopicTasks(signal?: AbortSignal): Promise<Array<TeacherTopicTaskView>> {
+    return this.read<Array<TeacherTopicTaskView>>("/api/v1/teacher/topic-tasks", {"type":"array","items":{"$ref":"#/components/schemas/TeacherTopicTaskView"}}, signal);
+  }
+  listLessonTopics(signal?: AbortSignal): Promise<Array<TeacherLessonTopicSet>> {
+    return this.read<Array<TeacherLessonTopicSet>>("/api/v1/teacher/lesson-topics", {"type":"array","items":{"$ref":"#/components/schemas/TeacherLessonTopicSet"}}, signal);
+  }
+  listRecordings(signal?: AbortSignal): Promise<Array<TeacherRecordingView>> {
+    return this.read<Array<TeacherRecordingView>>("/api/v1/teacher/recordings", {"type":"array","items":{"$ref":"#/components/schemas/TeacherRecordingView"}}, signal);
   }
 }
