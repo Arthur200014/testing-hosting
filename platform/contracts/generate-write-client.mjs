@@ -6,7 +6,7 @@ function generateWriteClient(read,doc){
  function ts(s){if(s.$ref)return s.$ref.split("/").pop();if(s.const!==undefined)return JSON.stringify(s.const);if(s.enum)return s.enum.map(v=>JSON.stringify(v)).join(" | ");if(s.anyOf)return s.anyOf.map(ts).join(" | ");if(s.type==="integer"||s.type==="number")return "number";if(s.type==="array")return "Array<"+ts(s.items)+">";if(["string","boolean","null"].includes(s.type))return s.type;throw Error("Unknown schema "+JSON.stringify(s));}
  const lines=["// Generated from teacher-write.openapi.json by generate-write-client.mjs. Do not edit.","import { TasApiError, TasContractError } from './teacher-read.generated';","import type { TasReadClientOptions, "+[...external].sort().join(", ")+" } from './teacher-read.generated';",""];
  for(const [name,s] of Object.entries(own))lines.push("export interface "+name+" {",...Object.entries(s.properties).map(([k,v])=>"  "+k+(s.required.includes(k)?"":"?")+": "+ts(v)+";"),"}","");
- lines.push(`type Schema = { type?: string; format?: string; const?: string; enum?: readonly string[]; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
+ lines.push(`type Schema = { "x-tas-clr-type"?: string; type?: string; format?: string; const?: string; enum?: readonly string[]; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
 const schemas: Readonly<Record<string, Schema>> = ${JSON.stringify(all,null,2)};
 function matches(value: unknown, schema: Schema, strict = false): boolean {
   if (schema.$ref) { const target = schemas[schema.$ref.split("/").pop() ?? ""]; return !!target && matches(value,target,strict); }

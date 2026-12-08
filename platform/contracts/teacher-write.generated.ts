@@ -466,7 +466,7 @@ export interface WorkspaceInviteReceipt {
   code: string;
 }
 
-type Schema = { type?: string; format?: string; const?: string; enum?: readonly string[]; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
+type Schema = { "x-tas-clr-type"?: string; type?: string; format?: string; const?: string; enum?: readonly string[]; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
 const schemas: Readonly<Record<string, Schema>> = {
   "TeacherStudentProfile": {
     "type": "object",
