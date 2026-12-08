@@ -57,6 +57,7 @@ services:
     environment:
       Database__ConnectionString: Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password=${POSTGRES_PASSWORD}
       BoardSignalR__Enabled: "true"
+      BoardSignalR__PreviewDiagnostics: "${TAS_R207_SCALE_DIAGNOSTICS:-0}"
 YAML
     compose+=(-f "$task_dir/signalr.yaml")
     if [[ "${TAS_SIGNALR_HOSTED_TEST_ONLY:-0}" == 1 ]]; then

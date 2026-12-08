@@ -69,6 +69,14 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   let publishTimer,publishDue=Infinity,publishBusy=false,publishStart=-Infinity,publishDelay=ACTIVE_PREVIEW_MS,pubToken;
   let hasPublished=false,lastPublished=null,lastPublishAt=-Infinity,publishEpoch=0;
   const publishPending=new Set();
+  // Only an explicitly armed, isolated browser probe can collect these
+  // timings. No geometry, keys, permits, user IDs or ciphertext are recorded.
+  const testTraceEnabled=['localhost','127.0.0.1'].includes(new URL(url).hostname)&&globalThis.__BOARD_TEST_CONFIG?.metrics===true;
+  const trace=(kind,stroke,sequence,details={})=>{
+    if(!testTraceEnabled)return;
+    const rows=globalThis.__TAS_LOAD_WIRE;
+    if(Array.isArray(rows)&&rows.length<4096)rows.push({kind,id:stroke,seq:sequence,at:Date.now(),...details});
+  };
   // A stroke id is generated locally. Suppress our own transient echo across
   // separate authenticated receive/publish connections, including after up.
   const ownStrokes=new Set();
@@ -95,7 +103,11 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     const now=performance.now(),due=publishDueAt(now,publishStart,interval,publishDelay);
     if(publishTimer!==undefined&&publishDue<=due)return;
     clearTimeout(publishTimer);publishDue=due;
-    publishTimer=setTimeout(()=>{publishTimer=undefined;publishDue=Infinity;publishTick();},Math.max(0,due-now));
+    publishTimer=setTimeout(()=>{
+      publishTimer=undefined;publishDue=Infinity;
+      trace('scheduler',local?.id??null,null,{ms:Math.max(0,performance.now()-due),pending:publishPending.size});
+      publishTick();
+    },Math.max(0,due-now));
   }
   function wakePublisher(){if(eventDriven()&&!publishBusy)schedulePublish();}
   function presence(p){
@@ -114,7 +126,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(point){
       const last=local.points.at(-1);
       appendPreviewPoint(local.points,...point);
-      if(last!==local.points.at(-1)){local.revision++;wakePublisher();}
+      if(last!==local.points.at(-1)){local.revision++;local.sampleAt=performance.now();wakePublisher();}
     }
   }
   function begin(tool,_,raw){
@@ -142,7 +154,9 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   window.addEventListener('pointerup',end,true);window.addEventListener('pointercancel',end,true);window.addEventListener('blur',blur);
   function paint(){
     if(raf||(!remote.length&&!paths.size))return;
+    const queuedAt=performance.now();
     raf=requestAnimationFrame(()=>{
+      const paintStart=performance.now();
       raf=undefined;if(closed)return;
       const app=api.getAppState(),z=app.zoom?.value;
       if(!Number.isFinite(z)||z<=0){overlay.replaceChildren();paths.clear();group=null;return;}
@@ -171,6 +185,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
         entry.path.setAttribute('stroke',row.color);
         entry.path.setAttribute('stroke-width',String(row.width*2));
         entry.path.setAttribute('stroke-opacity',String(row.opacity/100));
+        trace('dom',row.id.split('/').at(-1),row.sequence,{rafWaitMs:paintStart-queuedAt,domMs:performance.now()-paintStart});
       }
       for(const [id,entry] of paths)if(!live.has(id)){entry.path.remove();paths.delete(id);}
 
@@ -183,7 +198,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   async function encode(scope){
     const stroke=local;if(!stroke?.points.length)return null;
     const app=api.getAppState(),elementId=app.newElement?.type==='freedraw'&&idPattern.test(app.newElement.id)?app.newElement.id:null;
-    const revision=stroke.revision;
+    const revision=stroke.revision,encodeStart=performance.now(),sampleAt=stroke.sampleAt;
     if(stroke.encoded?.revision===revision&&stroke.encoded.elementId===elementId)return stroke.encoded.frame;
     const payload={points:stroke.points.map(p=>[...p]),color:stroke.color,width:stroke.width,opacity:stroke.opacity,elementId};
     const sequence=++stroke.sequence,iv=crypto.getRandomValues(new Uint8Array(12));
@@ -191,16 +206,19 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(local!==stroke||data.byteLength>MAX_BYTES)return null;
     const frame={strokeId:stroke.id,sequence,iv,ciphertext:new Uint8Array(data)};
     stroke.encoded={revision,elementId,frame};
+    trace('encode',stroke.id,sequence,{ms:performance.now()-encodeStart,sampleToEncodeMs:Number.isFinite(sampleAt)?encodeStart-sampleAt:null});
     return frame;
   }
   async function decode(scope,frame){
     if(!uuid.test(frame?.sourceId)||!uuid.test(frame?.strokeId)||!Number.isSafeInteger(frame.sequence)||frame.sequence<1||frame.sequence>1e9||
       typeof frame.ciphertext!=='string'||frame.ciphertext.length>10924||typeof frame.iv!=='string'||frame.iv.length!==16)return null;
     try{
+      const decodeStart=performance.now();
       const data=from64(frame.ciphertext),iv=from64(frame.iv);
       if(data.length<16||data.length>MAX_BYTES||iv.length!==12)return null;
       const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad(scope,frame.strokeId,frame.sequence)},await key,data);
       const value=JSON.parse(decoder.decode(plain));
+      trace('decode',frame.strokeId,frame.sequence,{ms:performance.now()-decodeStart});
       return validPreview(value)?{...value,id:frame.sourceId+'/'+frame.strokeId,sequence:frame.sequence}:null;
     }catch{return null;}
   }
@@ -225,6 +243,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     try{
       const scope=permitSource();
       if(!publisher.connected||pubToken!==scope.token){
+        const connectStarted=performance.now();
         stopPublisher();epoch=publishEpoch;
         if(!local)return;
         await publisher.connect(scope);
@@ -234,6 +253,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
         }
         if(publisher.previewWaitVersion!==1)throw new Error('Unsupported preview publish capability');
         pubToken=scope.token;
+        trace('publisherConnect',local?.id??null,null,{ms:performance.now()-connectStarted});
       }
       const update=await encode(scope);
       if(closed||generation!==serial||epoch!==publishEpoch||!enabled()||!eventDriven()||pubToken!==permitSource().token)return;
@@ -242,6 +262,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       if(update&&update===lastPublished&&performance.now()-lastPublishAt<400)return;
       publishStart=performance.now();
       const ticket={};publishPending.add(ticket);
+      trace('dispatch',update?.strokeId??null,update?.sequence??null,{pending:publishPending.size});
       hasPublished=!!update;lastPublished=update;lastPublishAt=publishStart;
       const settle=failed=>{
         if(!publishPending.delete(ticket)||closed||generation!==serial||epoch!==publishEpoch)return;

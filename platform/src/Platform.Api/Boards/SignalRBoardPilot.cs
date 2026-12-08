@@ -11,6 +11,7 @@ internal static class SignalRBoardPilot
 {
     internal const string Path = "/hubs/board-rt01";
     internal const string Flag = "BoardSignalR:Enabled";
+    internal const string PreviewDiagnosticsFlag = "BoardSignalR:PreviewDiagnostics";
 
     internal static void Register(WebApplicationBuilder builder)
     {
@@ -42,6 +43,11 @@ internal static class SignalRBoardPilot
 
     internal static void Map(WebApplication app)
     {
+        if(app.Configuration.GetValue<bool>(PreviewDiagnosticsFlag))
+        {
+            ValidateTestDatabase(app.Configuration,app.Environment);
+            if(!app.Configuration.GetValue<bool>(Flag))throw new InvalidOperationException("Preview diagnostics require isolated SignalR mode.");
+        }
         if (app.Configuration.GetValue<bool>(HostedSignalRBoard.TestFlag) && !app.Environment.IsEnvironment("IntegrationTests"))
             throw new InvalidOperationException("Hosted contract test cannot run outside IntegrationTests.");
         if (HostedSignalRBoard.Enabled(app.Configuration, app.Environment))

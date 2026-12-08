@@ -4,7 +4,7 @@ import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
 import os from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {performance} from 'node:perf_hooks';
+import {performance,monitorEventLoopDelay} from 'node:perf_hooks';
 import {build,preview} from 'vite';
 import {chromium} from '@playwright/test';
 import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
@@ -36,6 +36,23 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   let previewRounds=0;
   const stages={sendIntervals:[],sendToAck:[],sendToReceipt:[],receiptToDom:[],pointerToSend:[],unmatchedDom:0,unmatchedReceipt:0,rounds:[]};
   const wire={sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0};
+  const diagnostics=process.env.TAS_R207_SCALE_DIAGNOSTICS==='true';
+  const timingKeys=['scheduler','sampleToEncode','encode','publisherConnect','inFlight','publishAuth','publishLock','publishStore','publishDispatchProxy','publishReturnProxy','receiveAuth','receiveLock','receiveStore','receiveWait','decode','rafWait','domWork','receiptToExactDom'];
+  const detailed=Object.fromEntries(timingKeys.map(k=>[k,[]]));
+  const diagnosticsMeta={rounds:[],negativeClockSamples:0,missingExactDom:0,traceAtCapacity:0,pg:[],runtime:[],pressure:[]};
+  const eventLoop=monitorEventLoopDelay({resolution:20});if(diagnostics)eventLoop.enable();
+  const add=(name,value)=>{if(Number.isFinite(value)&&value>=0&&detailed[name].length<200000)detailed[name].push(value);};
+  const elapsed=(name,value)=>{if(Number.isFinite(value)&&value<0)diagnosticsMeta.negativeClockSamples++;else add(name,value);};
+  let dbContainer;
+  const pgSql="SELECT json_build_object('commits',xact_commit,'rollbacks',xact_rollback,'blocksRead',blks_read,'blocksHit',blks_hit,'tuplesReturned',tup_returned,'tuplesFetched',tup_fetched,'tuplesInserted',tup_inserted,'tuplesUpdated',tup_updated,'connections',numbackends,'active',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND state='active' AND pid<>pg_backend_pid()),'waiting',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type IS NOT NULL AND state='active' AND pid<>pg_backend_pid()),'ungrantedLocks',(SELECT count(*) FROM pg_locks WHERE NOT granted)) FROM pg_stat_database WHERE datname=current_database()";
+  async function sampleDiagnostics(){
+    if(!diagnostics||!dbContainer||diagnosticsMeta.pg.length>=1200)return;
+    const at=Math.round(performance.now()-start);
+    const pg=(await command('docker',['exec',dbContainer,'psql','-X','-At','-v','ON_ERROR_STOP=1','-U','platform_tests','-d','platform_tests','-c',pgSql],{timeout:4000})).stdout.trim();
+    diagnosticsMeta.pg.push({at,...JSON.parse(pg)});
+    const paths=['/proc/pressure/cpu','/proc/pressure/memory','/proc/pressure/io','/sys/fs/cgroup/cpu.stat'];
+    diagnosticsMeta.pressure.push({at,...Object.fromEntries(await Promise.all(paths.map(async p=>[p,await readFile(p,'utf8').catch(()=>null)])))});
+  }
 
   // Both browser and API run on the same isolated host. Match by server-assigned
   // room/revision, not by event order or browser wall-clock receipt of the ack.
@@ -99,7 +116,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
           containerPeaks[x.Name]={cpuPercentOfOneCore:Math.max(old.cpuPercentOfOneCore,parseFloat(x.CPUPerc)),memoryBytes:Math.max(old.memoryBytes,memory),samples:old.samples+1};
         }
       }
-      if(activePhase==='steady mixed workload 15min'&&steadyStarted)await collectDelivery();await headroom();
+      if(activePhase==='steady mixed workload 15min'&&steadyStarted){await collectDelivery();await sampleDiagnostics();}await headroom();
     }catch(e){metricsError=e;}finally{busy=false;}
   }
   async function page(account,session,lessonId,allowed=true,tokenProvider){
@@ -130,7 +147,9 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
               if(!request)continue;
               this.previewPending.delete(msg.invocationId);
               const frames=Array.isArray(msg.result?.previews)?msg.result.previews.map(f=>({id:f.strokeId,seq:f.sequence})):[];
-              record({kind:'reply',target:request.target,id:request.id,seq:request.seq,requestAt:request.at,frames,error:!!msg.error});
+              const timing=msg.result?.timing;
+              record({kind:'reply',target:request.target,id:request.id,seq:request.seq,requestAt:request.at,frames,error:!!msg.error,
+                timing:timing?Object.fromEntries(['lockWaitMs','storeWorkMs','enteredAt','completedAt','authorizationMs','waitMs','gen0','gen1','gen2','managedBytes','threadPoolPending'].map(k=>[k,Number.isFinite(timing[k])?timing[k]:null])):null});
             }
           });
           this.addEventListener('close',()=>{this.previewPending.clear();});
@@ -212,6 +231,42 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       if(movingSends.length)stages.pointerToSend.push(movingSends[0].at-started);
       const acks=writerWire.filter(x=>x.kind==='reply'&&x.target==='PublishPreview'&&x.id===stroke&&!x.error);
       for(const x of acks)stages.sendToAck.push(x.at-x.requestAt);
+      if(diagnostics){
+        const before=Object.fromEntries(timingKeys.map(k=>[k,detailed[k].length]));
+        if(writerWire.length>=4096)diagnosticsMeta.traceAtCapacity++;
+        for(const x of writerWire.filter(x=>x.id===stroke)){
+          if(x.kind==='scheduler')add('scheduler',x.ms);
+          if(x.kind==='encode'){add('encode',x.ms);add('sampleToEncode',x.sampleToEncodeMs);}
+          if(x.kind==='publisherConnect')add('publisherConnect',x.ms);
+          if(x.kind==='dispatch')add('inFlight',x.pending);
+        }
+        for(const x of acks){
+          const t=x.timing;if(!t)continue;
+          add('publishAuth',t.authorizationMs);add('publishLock',t.lockWaitMs);add('publishStore',t.storeWorkMs);
+          // Same-host wall-clock boundaries: residuals include network, parsing
+          // and dispatch/serialization. They are not pure SignalR queue timing.
+          elapsed('publishDispatchProxy',t.enteredAt-x.requestAt);elapsed('publishReturnProxy',x.at-t.completedAt);
+        }
+        const t=acks.at(-1)?.timing;
+        if(t)diagnosticsMeta.runtime.push({room:room.number,round,gen0:t.gen0,gen1:t.gen1,gen2:t.gen2,managedBytes:t.managedBytes,threadPoolPending:t.threadPoolPending});
+        for(const observation of observations){
+          if(observation.wire.length>=4096)diagnosticsMeta.traceAtCapacity++;
+          const receipt=new Map();
+          for(const x of observation.wire.filter(x=>x.kind==='reply'&&x.target==='WaitPreview'&&x.frames.some(f=>f.id===stroke))){
+            const t=x.timing;
+            if(t){add('receiveAuth',t.authorizationMs);add('receiveLock',t.lockWaitMs);add('receiveStore',t.storeWorkMs);add('receiveWait',t.waitMs);}
+            for(const f of x.frames)if(f.id===stroke&&!receipt.has(f.seq))receipt.set(f.seq,x.at);
+          }
+          for(const x of observation.wire.filter(x=>x.id===stroke)){
+            if(x.kind==='decode')add('decode',x.ms);
+            if(x.kind==='dom'){
+              add('rafWait',x.rafWaitMs);add('domWork',x.domMs);
+              if(receipt.has(x.seq))elapsed('receiptToExactDom',x.at-receipt.get(x.seq));else diagnosticsMeta.missingExactDom++;
+            }
+          }
+        }
+        diagnosticsMeta.rounds.push({room:room.number,round,counts:Object.fromEntries(timingKeys.map(k=>[k,detailed[k].length-before[k]]))});
+      }
       const roundStats={room:room.number,round,sends:sends.length,unique:bySequence.size,first:[],updates:[],receipts:[],render:[]};
       for(const observation of observations){
         const matched=observation.wire.filter(x=>x.kind==='reply'&&x.target==='WaitPreview'&&x.frames.some(f=>f.id===stroke));
@@ -310,6 +365,10 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     }
     assert.equal(subjects.size,workspaceCount*editorsPerRoom);
     containerIds=(await command('docker',['ps','--filter','label=com.docker.compose.project='+project,'--format','{{.ID}}'])).stdout.trim().split('\n').filter(Boolean);
+    if(diagnostics){
+      dbContainer=(await command('docker',['ps','--filter','label=com.docker.compose.project='+project,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'])).stdout.trim();
+      assert.match(dbContainer,/^[a-f0-9]{12,64}$/,'Expected exactly one isolated database container');
+    }
     // Provision only the legacy-compatible fixture schema; close Node's pool before any SignalR client writes.
     journal=await openSignalRCompatibilityFixture(process.env.BOARD_TEST_DATABASE_URL);await journal.close();journal=undefined;
     await switchSignalRFixtureWriter(process.env.BOARD_TEST_DATABASE_URL,'socketio','signalr');
@@ -384,15 +443,21 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     assert.ok(percentile(operations.submit?.samples??[])<=2000,'p95 server submit acknowledgement exceeded plan 2s budget');
     assert.ok(operations.submit?.count>=targetContexts,'Actual submit metrics missing');
     assert.ok(Object.keys(containerPeaks).length>=2,'API/database metrics missing');
+    if(diagnostics){
+      for(const key of timingKeys.filter(k=>k!=='publisherConnect'))assert.ok(detailed[key].length>0,'Missing SCALE-01 timing '+key);
+      assert.equal(diagnosticsMeta.traceAtCapacity,0,'SCALE-01 probe trace overflow');
+      assert.ok(diagnosticsMeta.pg.length>=5&&diagnosticsMeta.runtime.length>=5,'Missing SCALE-01 resource evidence');
+    }
     if(previewLoad){assert.ok(previewRounds>=5,'Insufficient preview rounds under sustained load');assert.equal(previewSamples.length,previewRounds*roomCount*(editorsPerRoom-1));assert.equal(localFrames.length,previewRounds*roomCount);assert.ok(wire.sentFrames>0&&wire.receivedFrames>0,'Missing measured WebSocket activity');assert.ok(previewGaps.length>0,'Missing visible geometry update intervals');assert.ok(stages.sendIntervals.length>0&&stages.sendToReceipt.length>0&&stages.receiptToDom.length>0,'Missing measured preview stages');assert.ok(previewUpdates.every(n=>n>=2),'Every peer must see multiple moving-ink updates before pointerup');assert.ok(percentile(stages.sendIntervals)>=30&&percentile(stages.sendIntervals)<=50,'p95 measured send interval outside 30–50ms');assert.ok(percentile(previewSamples)<=150,'p95 remote ink first-visible exceeds 150ms target');}
     // Verify cold reloads after the measured phase, with the other editors still open.
     await Promise.all(rooms.map(async r=>{const p=r.pages.at(-1);await p.reload();await p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});await converge(r,r.active,0);await showBoardFiles(p);const waiting=p.waitForEvent('download');await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click();const chunks=[];for await(const chunk of await(await waiting).createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),pdf);}));
     await save('PASS');console.log('PASS '+label+': '+roomCount+' rooms, '+workspaceCount+' workspaces, '+targetContexts+' actual editors, '+subjects.size+' identities; 15min mixed workload, strict convergence, isolation/recovery, delivery and durable-ack budgets PASS.');
   }catch(e){await save(e instanceof RunnerBlocked?'BLOCKED':'FAIL',e);throw e;}
-  finally{clearInterval(authTimer);clearInterval(sampler);if(browser)await browser.close();if(site)await new Promise(r=>site.httpServer.close(r));if(journal)await journal.close();}
+  finally{eventLoop.disable();clearInterval(authTimer);clearInterval(sampler);if(browser)await browser.close();if(site)await new Promise(r=>site.httpServer.close(r));if(journal)await journal.close();}
   async function save(status,error){
     await mkdir(new URL('.',output),{recursive:true});const measuredSteadyMs=steadyDurationMs||(steadyStarted?performance.now()-steadyStarted:0);const counts=Object.fromEntries(Object.entries(operations).map(([k,v])=>[k,{count:v.count,nacks:v.nacks,meanMs:v.count?v.sumMs/v.count:0,maxMs:v.maxMs,p50Ms:percentile(v.samples,.5),p95Ms:percentile(v.samples),p99Ms:percentile(v.samples,.99),sampleCount:v.samples.length}]));
     const result={status,profile:{targetRooms:roomCount,rooms:rooms.length,readyEditors:rooms.reduce((n,r)=>n+r.pages.length,0),perRoomReadyEditors:rooms.map(r=>r.pages.length),contexts:browser?.contexts().length??0,authenticatedIdentities:subjects.size,targetEditors:targetContexts,identitiesPerRoom:editorsPerRoom,workspaces:workspaceCount,sessionReuse:'one independent authorized identity per editor; one lesson room per workspace'},host,phases,durationMs:Math.round(performance.now()-start),scenarioSeed:previewLoad?'grid-mixed-preview-v3':'grid-mixed-v1',preview:previewLoad?{definition:'first actual pointermove to first peer SVG path containing a line, while pointer held; browser wall-clock same runner; local pointer to next RAF is a proxy, not paint latency',rounds:previewRounds,samples:previewSamples.length,p50Ms:percentile(previewSamples,.5),p95Ms:percentile(previewSamples),p99Ms:percentile(previewSamples,.99),updateGapSamples:previewGaps.length,updateGapP50Ms:percentile(previewGaps,.5),updateGapP95Ms:percentile(previewGaps),updateGapP99Ms:percentile(previewGaps,.99),visibleUpdates:previewUpdates.reduce((a,b)=>a+b,0),firstVisibleTargetMs:150,minVisibleUpdates:previewUpdates.length?Math.min(...previewUpdates):null,stages:{definition:'browser-clock publish send to matching peer wait reply; last matching reply to changed SVG is a render proxy, not physical paint; no network or CPU attribution from aggregate latency alone',metrics:Object.fromEntries(['sendIntervals','sendToAck','sendToReceipt','receiptToDom','pointerToSend'].map(k=>[k,{samples:stages[k].length,p50Ms:percentile(stages[k],.5),p95Ms:percentile(stages[k]),p99Ms:percentile(stages[k],.99)}])),unmatchedDom:stages.unmatchedDom,unmatchedReceipt:stages.unmatchedReceipt,rounds:stages.rounds},localFrameSamples:localFrames.length,localNextFrameP95Ms:percentile(localFrames),wire,wireNote:'aggregate WebSocket payload bytes during steady phase, not TCP/TLS overhead',status:status==='PASS'?'MEASURED':status}:null,versions:{node:process.version,chromium:browser?.version(),excalidraw:'0.18.1',react:'18.3.1',transport:'ASP.NET Core SignalR JSON/WebSocket'},steadyDurationMs:measuredSteadyMs,delivery:{definition:'durable COMMIT completion to client ordered frame application, live steady phase only; local clock',samples:deliveries.length,receivers:deliveryReceivers.size,droppedMetrics,p50Ms:percentile(deliveries,.5),p95Ms:percentile(deliveries),expectedSamples:commits.size*editorsPerRoom},clientAck:{definition:'browser invocation including reconnect to completion',samples:clientAcks.length,p95Ms:percentile(clientAcks),p99Ms:percentile(clientAcks,.99)},connections,authentication,peakPendingOperations:peakPending,finalScenes:rooms.map(r=>({active:r.active,deleted:r.deleted})),convergenceP95Ms:percentile(latencies),operations:counts,negativeAcknowledgementsByReason:failures,
+      diagnostics:diagnostics?{definition:'Isolated diagnostics; same-host wall timestamps for correlated wire/DOM; monotonic local durations; dispatch/return are mixed proxies, receiveWait includes intentional long wait; PG counters are aggregate not query-level; RSS includes shared mappings',metrics:Object.fromEntries(timingKeys.map(k=>[k,{samples:detailed[k].length,p50:percentile(detailed[k],.5),p95:percentile(detailed[k]),p99:percentile(detailed[k],.99)}])),nodeEventLoopMs:{p50:eventLoop.percentile(50)/1e6,p95:eventLoop.percentile(95)/1e6,p99:eventLoop.percentile(99)/1e6},...diagnosticsMeta}:null,
       resources:{peakBrowserRssSumBytes:peakBrowserRss,peakBrowserCpuPercentOfOneCore:peakBrowserCpu,peakNodeCpuPercentOfOneCore:peakNodeCpu,peakCgroupBytes:peakCgroup,containerPeaks,samples,notes:'RSS is a sum of process RSS and includes shared mappings; cgroup memory is recorded separately. CPU percent uses one core=100%.'},errors:errors.slice(0,10),error:error?{name:error.name,message:String(error.message).slice(0,180)}:null,production:'NOT_RUN'};
     await writeFile(output,JSON.stringify(result,null,2));console.log('RT03 result: '+JSON.stringify({status,contexts:result.profile.contexts,identities:subjects.size,steadyDurationMs:measuredSteadyMs,deliveryP95Ms:result.delivery.p95Ms,previewP95Ms:result.preview?.p95Ms,previewUpdateGapP95Ms:result.preview?.updateGapP95Ms,previewStages:result.preview?.stages?.metrics,ackP95Ms:counts.submit?.p95Ms,convergenceP95Ms:result.convergenceP95Ms,peakBrowserRssSumBytes:peakBrowserRss,error:result.error}));
   }

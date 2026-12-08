@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Diagnostics;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using TestingHosting.Platform.Persistence;
@@ -15,6 +16,10 @@ internal sealed class SignalRBoardHub(
     private const string PermitKey = "rt01-permit";
     private const string RateKey = "rt01-rate";
     private const string PreviewPermitKey = "preview-permit";
+    private bool MeasurePreview => environment.IsEnvironment("IntegrationTests") && config.GetValue<bool>(SignalRBoardPilot.PreviewDiagnosticsFlag);
+    private static SignalRBoardPreviewStore.PreviewTiming CompleteTiming(SignalRBoardPreviewStore.PreviewTiming timing,long entered,double authorizationMs,double waitMs) =>
+        timing with { EnteredAt=entered,CompletedAt=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),AuthorizationMs=authorizationMs,WaitMs=waitMs,
+            Gen0=GC.CollectionCount(0),Gen1=GC.CollectionCount(1),Gen2=GC.CollectionCount(2),ManagedBytes=GC.GetTotalMemory(false),ThreadPoolPending=ThreadPool.PendingWorkItemCount };
     private sealed class Budget { public long Window; public int Count; }
     public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role, int PreviewVersion = 1, int PreviewWaitVersion = 1);
     public sealed record Submission(int ProtocolVersion, Guid OperationId, byte[] Ciphertext, byte[] Iv);
@@ -160,6 +165,8 @@ internal sealed class SignalRBoardHub(
     // projection is returned. No group payload push or cached access decision.
     public async Task<SignalRBoardPreviewStore.Reply> WaitPreview(long after)
     {
+        var measure=MeasurePreview;
+        var entered=measure?DateTimeOffset.UtcNow.ToUnixTimeMilliseconds():0;
         Limit();
         try
         {
@@ -168,9 +175,13 @@ internal sealed class SignalRBoardHub(
             var scope=BoardPrototypeEndpoints.ReadPermit(
                 Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),token,clock.GetUtcNow().ToUnixTimeSeconds());
             if(scope is null)throw new HubException("ACCESS_DENIED");
+            var waiting=measure?Stopwatch.GetTimestamp():0;
             if(after>=0)await previews.WaitForChangeAsync(scope,after,Context.ConnectionAborted);
+            var checking=measure?Stopwatch.GetTimestamp():0;
             var permit=await Check(token,false);
-            return previews.Exchange(Context.ConnectionId,permit,null);
+            var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
+            var result=previews.Exchange(Context.ConnectionId,permit,null,measure);
+            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,Stopwatch.GetElapsedTime(waiting,checking).TotalMilliseconds)}:result;
         }
         catch
         {
@@ -183,12 +194,17 @@ internal sealed class SignalRBoardHub(
     // the response. Existing per-frame authorization, size and rate limits apply.
     public async Task<SignalRBoardPreviewStore.PublishReply> PublishPreview(SignalRBoardPreviewStore.Update? update)
     {
+        var measure=MeasurePreview;
+        var entered=measure?DateTimeOffset.UtcNow.ToUnixTimeMilliseconds():0;
         Limit();
         try
         {
+            var checking=measure?Stopwatch.GetTimestamp():0;
             var permit=await Check(Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null,update is not null);
+            var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
-            return previews.Publish(Context.ConnectionId,permit,update);
+            var result=previews.Publish(Context.ConnectionId,permit,update,measure);
+            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,0)}:result;
         }
         catch
         {

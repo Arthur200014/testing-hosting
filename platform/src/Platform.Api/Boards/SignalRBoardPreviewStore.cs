@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Text.Json.Serialization;
+
 namespace TestingHosting.Platform.Boards;
 
 // Ephemeral, per-process, bounded projection; never calls the durable journal,
@@ -24,8 +27,19 @@ internal sealed class SignalRBoardPreviewStore(TimeProvider clock)
     public sealed record Update(Guid StrokeId,int Sequence,byte[] Ciphertext,byte[] Iv);
     public sealed record Frame(Guid SourceId,Guid StrokeId,int Sequence,byte[] Ciphertext,byte[] Iv);
     public sealed record Participants(int Teachers,int Students,int Editors,int Viewers,bool Limited);
-    public sealed record Reply(bool Ok,Frame[] Previews,Participants Participants,long Revision);
-    public sealed record PublishReply(bool Ok,bool Limited);
+    // Additive fields only in the explicitly enabled disposable test mode.
+    public sealed record PreviewTiming(double LockWaitMs,double StoreWorkMs,long EnteredAt=0,long CompletedAt=0,
+        double AuthorizationMs=0,double WaitMs=0,int Gen0=0,int Gen1=0,int Gen2=0,long ManagedBytes=0,long ThreadPoolPending=0);
+    public sealed record Reply(bool Ok,Frame[] Previews,Participants Participants,long Revision)
+    {
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public PreviewTiming? Timing { get; init; }
+    }
+    public sealed record PublishReply(bool Ok,bool Limited)
+    {
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public PreviewTiming? Timing { get; init; }
+    }
     private sealed record Entry(string Workspace,string Board,string User,string AuthRole,string Role,Guid SourceId,
         long At,Frame? Frame,Guid LastStroke,int LastSequence,bool Closed);
 
@@ -82,12 +96,15 @@ internal sealed class SignalRBoardPreviewStore(TimeProvider clock)
         return true;
     }
 
-    internal PublishReply Publish(string connection,BoardPrototypeEndpoints.Permit permit,Update? update)
+    internal PublishReply Publish(string connection,BoardPrototypeEndpoints.Permit permit,Update? update,bool measure=false)
     {
+        var queued=measure?Stopwatch.GetTimestamp():0;
         lock(gate)
         {
+            var entered=measure?Stopwatch.GetTimestamp():0;
             var now=clock.GetTimestamp();Prune(now);
-            return new(true,!Apply(connection,permit,update,now));
+            var limited=!Apply(connection,permit,update,now);
+            return new(true,limited){Timing=measure?new(Stopwatch.GetElapsedTime(queued,entered).TotalMilliseconds,Stopwatch.GetElapsedTime(entered).TotalMilliseconds):null};
         }
     }
 
@@ -107,10 +124,12 @@ internal sealed class SignalRBoardPreviewStore(TimeProvider clock)
         catch(TimeoutException){}
     }
 
-    internal Reply Exchange(string connection,BoardPrototypeEndpoints.Permit permit,Update? update)
+    internal Reply Exchange(string connection,BoardPrototypeEndpoints.Permit permit,Update? update,bool measure=false)
     {
+        var queued=measure?Stopwatch.GetTimestamp():0;
         lock(gate)
         {
+            var entered=measure?Stopwatch.GetTimestamp():0;
             var now=clock.GetTimestamp();Prune(now);
             bool SameRoom(Entry e)=>e.Workspace==permit.workspace&&e.Board==permit.board;
             var limited=!Apply(connection,permit,update,now);
@@ -121,7 +140,8 @@ internal sealed class SignalRBoardPreviewStore(TimeProvider clock)
                 .Select(g=>(AuthRole:g.Key.AuthRole,Editor:g.Any(p=>p.Role=="editor"))).ToArray();
             return new(true,peers,new(people.Count(p=>p.AuthRole=="teacher"),people.Count(p=>p.AuthRole=="student"),
                 people.Count(p=>p.Editor),people.Count(p=>!p.Editor),limited),
-                signals.TryGetValue((permit.workspace,permit.board),out var signal)?signal.Revision:0);
+                signals.TryGetValue((permit.workspace,permit.board),out var signal)?signal.Revision:0)
+                {Timing=measure?new(Stopwatch.GetElapsedTime(queued,entered).TotalMilliseconds,Stopwatch.GetElapsedTime(entered).TotalMilliseconds):null};
         }
     }
 }
