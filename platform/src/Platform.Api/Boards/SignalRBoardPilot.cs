@@ -21,6 +21,7 @@ internal static class SignalRBoardPilot
         builder.Services.AddSingleton<SignalRLegacyBoardReader>();
         builder.Services.AddSingleton<SignalRLegacyBoardWriter>();
         builder.Services.AddSingleton<SignalRBoardPreviewStore>();
+        builder.Services.AddSingleton<SignalRScaleDbMetrics>();
         builder.Services.AddSignalR(options =>
         {
             // 2 MiB file/checkpoint plus base64 JSON overhead, bounded before deserialization.
@@ -47,6 +48,7 @@ internal static class SignalRBoardPilot
         {
             ValidateTestDatabase(app.Configuration,app.Environment);
             if(!app.Configuration.GetValue<bool>(Flag))throw new InvalidOperationException("Preview diagnostics require isolated SignalR mode.");
+            app.Services.GetRequiredService<SignalRScaleDbMetrics>().Start();
         }
         if (app.Configuration.GetValue<bool>(HostedSignalRBoard.TestFlag) && !app.Environment.IsEnvironment("IntegrationTests"))
             throw new InvalidOperationException("Hosted contract test cannot run outside IntegrationTests.");

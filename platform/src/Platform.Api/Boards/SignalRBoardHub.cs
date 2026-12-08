@@ -11,7 +11,7 @@ namespace TestingHosting.Platform.Boards;
 internal sealed class SignalRBoardHub(
     IConfiguration config, IWebHostEnvironment environment, PlatformDbContext db, IAuthorizationService authorization,
     TimeProvider clock, SignalRBoardJournal journal, SignalRLegacyBoardReader legacy, SignalRLegacyBoardWriter writer,
-    SignalRBoardPreviewStore previews) : Hub
+    SignalRBoardPreviewStore previews, SignalRScaleDbMetrics scaleDbMetrics) : Hub
 {
     private const string PermitKey = "rt01-permit";
     private const string RateKey = "rt01-rate";
@@ -204,7 +204,7 @@ internal sealed class SignalRBoardHub(
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
             var result=previews.Publish(Context.ConnectionId,permit,update,measure);
-            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,0)}:result;
+            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,0) with {Db=scaleDbMetrics.Read()}}:result;
         }
         catch
         {

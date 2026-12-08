@@ -9,6 +9,7 @@ on:
       - 'platform/src/Platform.Api/Boards/SignalRBoardPreviewStore.cs'
       - 'platform/src/Platform.Api/Boards/SignalRBoardHub.cs'
       - 'platform/src/Platform.Api/Boards/SignalRBoardPilot.cs'
+      - 'platform/src/Platform.Api/Boards/SignalRScaleDbMetrics.cs'
       - 'platform/scripts/calendar-real-browser.sh'
       - '.github/workflows/r207-board-preview-load.yml'
 permissions:

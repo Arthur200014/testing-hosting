@@ -29,7 +29,11 @@ internal sealed class SignalRBoardPreviewStore(TimeProvider clock)
     public sealed record Participants(int Teachers,int Students,int Editors,int Viewers,bool Limited);
     // Additive fields only in the explicitly enabled disposable test mode.
     public sealed record PreviewTiming(double LockWaitMs,double StoreWorkMs,long EnteredAt=0,long CompletedAt=0,
-        double AuthorizationMs=0,double WaitMs=0,int Gen0=0,int Gen1=0,int Gen2=0,long ManagedBytes=0,long ThreadPoolPending=0);
+        double AuthorizationMs=0,double WaitMs=0,int Gen0=0,int Gen1=0,int Gen2=0,long ManagedBytes=0,long ThreadPoolPending=0)
+    {
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public SignalRScaleDbMetrics.Snapshot? Db { get; init; }
+    }
     public sealed record Reply(bool Ok,Frame[] Previews,Participants Participants,long Revision)
     {
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
