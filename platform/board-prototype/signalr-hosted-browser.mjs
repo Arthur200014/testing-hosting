@@ -305,6 +305,55 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     assert.ok(head>=4,'Hosted scene did not write the actual hosted table layout');
     assert.equal(sql('SELECT count(*) FROM tas_board_pilot.board_files;').trim(),'2');
     assert.equal(sql("SELECT to_regnamespace('tas_board_rt02_test') IS NULL;").trim(),'t');
+    // Measure real moving ink separately from the durable replay metric.
+    // Both Chromium processes share the disposable runner clock.
+    const previewFirst=[],previewGaps=[],previewCounts=[];
+    const pct=(rows,p=.95)=>rows.length?[...rows].sort((a,b)=>a-b)[Math.ceil(rows.length*p)-1]:null;
+    const selector='[data-testid=board-preview-overlay] path';
+    for(let i=0;i<20;i++){
+      const writer=i%2?fresh:teacher,peer=i%2?teacher:fresh;
+      const name='Чёрное перо';
+      await writer.f.getByRole('button',{name,exact:true}).click();
+      await writer.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
+      await peer.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+      await peer.f.evaluate(selector=>{
+        const state={first:null,last:null,d:null,gaps:[],updates:0,observer:null};
+        state.observer=new MutationObserver(()=>{
+          const path=document.querySelector(selector),d=path?.getAttribute('d');
+          if(!d||!d.includes('L')||state.d===d)return;
+          const now=Date.now();
+          if(state.first===null)state.first=now;
+          if(state.last!==null)state.gaps.push(now-state.last);
+          state.last=now;state.d=d;state.updates++;
+        });
+        state.observer.observe(document.querySelector('[data-testid=board-preview-overlay]'),{childList:true,subtree:true,attributes:true,attributeFilter:['d']});
+        window.__TAS_PREVIEW_PROBE=state;
+      },selector);
+      const rect=await writer.p.locator('dialog iframe').boundingBox();
+      await writer.p.mouse.move(rect.x+360,rect.y+340);
+      await writer.p.mouse.down();
+      try{
+        await writer.f.evaluate(()=>{window.__TAS_INK_START=null;window.addEventListener('pointermove',()=>{window.__TAS_INK_START=Date.now();},{once:true,capture:true});});
+        for(let j=1;j<=24;j++){
+          await writer.p.mouse.move(rect.x+360+j*6,rect.y+340+Math.sin(j/4)*24);
+          await new Promise(resolve=>setTimeout(resolve,16));
+        }
+        await peer.f.waitForFunction(()=>Number.isFinite(window.__TAS_PREVIEW_PROBE?.first),null,{timeout:5000});
+        const started=await writer.f.evaluate(()=>window.__TAS_INK_START);
+        const observed=await peer.f.evaluate(()=>{const q=window.__TAS_PREVIEW_PROBE;return {first:q.first,gaps:q.gaps,updates:q.updates};});
+        assert.ok(Number.isFinite(started)&&observed.first>=started,'Invalid preview clock');
+        assert.ok(observed.updates>=2,'Moving ink must visibly update during one held stroke');
+        previewFirst.push(observed.first-started);previewGaps.push(...observed.gaps);previewCounts.push(observed.updates);
+      }finally{
+        await writer.p.mouse.up();
+        await peer.f.evaluate(()=>{window.__TAS_PREVIEW_PROBE?.observer.disconnect();delete window.__TAS_PREVIEW_PROBE;});
+      }
+      await converge([teacher,fresh],6+i);
+    }
+    const measurement={samples:previewFirst.length,firstP50Ms:pct(previewFirst,.5),firstP95Ms:pct(previewFirst),firstP99Ms:pct(previewFirst,.99),updateGapP95Ms:pct(previewGaps),updateGapP50Ms:pct(previewGaps,.5),updates:previewCounts.reduce((a,b)=>a+b,0),minUpdates:Math.min(...previewCounts)};
+    console.log('R207_TWO_EDITOR_INK '+JSON.stringify(measurement));
+    assert.equal(previewFirst.length,20);
+    assert.ok(measurement.firstP95Ms<=150,'Two-editor remote ink first-visible p95 exceeds 150ms target');
     assert.deepEqual(errors,[]);
     console.log('PASS: C# hosted cabinet and original class link; direct same-origin SignalR Hub, genuine teacher/pupil sessions, draw, PNG/PDF, checkpoint, fresh recovery, foreign access/origin denied; no Socket.IO endpoint or socket.');
   }finally{await browser.close();}

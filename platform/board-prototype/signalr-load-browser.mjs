@@ -32,7 +32,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   const cpuByPid=new Map(),containerPeaks={};let containerIds=[];const limit=await numericFile('/sys/fs/cgroup/memory.max');
   const host={cores:os.availableParallelism(),totalMemoryBytes:os.totalmem(),cgroupMemoryLimitBytes:limit};
   const applied=new Map(),clientAcks=[];
-  const previewLoad=process.env.TAS_R207_PREVIEW_LOAD==='1',previewSamples=[],localFrames=[];
+  const previewLoad=process.env.TAS_R207_PREVIEW_LOAD==='1',previewSamples=[],localFrames=[],previewGaps=[],previewUpdates=[];
   let previewRounds=0;
   const wire={sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0};
 
@@ -132,12 +132,16 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await Promise.all(peers.map(p=>p.evaluate(({selector,color})=>{
       const target=document.querySelector('[data-testid=board-preview-overlay]');
       if(!target)throw Error('Missing actual preview overlay');
-      const state={first:null,foreign:false,active:null,observer:null};
+      const state={first:null,last:null,d:null,gaps:[],updates:0,foreign:false,active:null,observer:null};
       state.observer=new MutationObserver(()=>{
         for(const path of document.querySelectorAll(selector)){
           if(path.getAttribute('stroke')!==color){state.foreign=true;continue;}
-          if(state.first===null&&path.getAttribute('d')?.includes('L')){
-            state.first=Date.now();state.active=window.__BOARD_EDITOR.getSceneElements().length;
+          const d=path.getAttribute('d');
+          if(d?.includes('L')&&d!==state.d){
+            const now=Date.now();
+            if(state.first===null){state.first=now;state.active=window.__BOARD_EDITOR.getSceneElements().length;}
+            if(state.last!==null)state.gaps.push(now-state.last);
+            state.last=now;state.d=d;state.updates++;
           }
         }
       });
@@ -153,20 +157,20 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
           requestAnimationFrame(()=>{probe.nextFrame=Date.now();});
         },{once:true,capture:true});
       });
-      await writer.mouse.move(510,450,{steps:10});
+      await writer.mouse.move(510,450,{steps:24});
       await writer.waitForFunction(()=>window.__TAS_LOAD_LOCAL?.nextFrame!==null,{},{timeout:3000});
       const local=await writer.evaluate(()=>window.__TAS_LOAD_LOCAL);started=local.first;
       assert.ok(Number.isFinite(started)&&local.nextFrame>=started,'Local pointer/animation-frame measurement missing');
       localFrames.push(local.nextFrame-started);
       await Promise.all(peers.map(p=>p.waitForFunction(()=>window.__TAS_LOAD_PREVIEW?.first!==null,{},{timeout:5000})));
       const observations=await Promise.all(peers.map(p=>p.evaluate(()=>{
-        const s=window.__TAS_LOAD_PREVIEW;return {first:s.first,foreign:s.foreign,active:s.active};
+        const s=window.__TAS_LOAD_PREVIEW;return {first:s.first,foreign:s.foreign,active:s.active,gaps:s.gaps,updates:s.updates};
       })));
       for(const observation of observations){
         assert.ok(!observation.foreign,'Unexpected peer preview color across isolated rooms');
         assert.equal(observation.active,room.active,'In-progress ink must not be a durable scene element');
         assert.ok(Number.isFinite(observation.first)&&observation.first>=started,'Missing or inconsistent peer timestamp');
-        previewSamples.push(observation.first-started);
+        previewSamples.push(observation.first-started);previewGaps.push(...observation.gaps);previewUpdates.push(observation.updates);
       }
     }finally{
       await writer.mouse.up();
@@ -316,7 +320,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     assert.ok(percentile(operations.submit?.samples??[])<=2000,'p95 server submit acknowledgement exceeded plan 2s budget');
     assert.ok(operations.submit?.count>=targetContexts,'Actual submit metrics missing');
     assert.ok(Object.keys(containerPeaks).length>=2,'API/database metrics missing');
-    if(previewLoad){assert.ok(previewRounds>=5,'Insufficient preview rounds under sustained load');assert.equal(previewSamples.length,previewRounds*roomCount*(editorsPerRoom-1));assert.equal(localFrames.length,previewRounds*roomCount);assert.ok(wire.sentFrames>0&&wire.receivedFrames>0,'Missing measured WebSocket activity');}
+    if(previewLoad){assert.ok(previewRounds>=5,'Insufficient preview rounds under sustained load');assert.equal(previewSamples.length,previewRounds*roomCount*(editorsPerRoom-1));assert.equal(localFrames.length,previewRounds*roomCount);assert.ok(wire.sentFrames>0&&wire.receivedFrames>0,'Missing measured WebSocket activity');assert.ok(previewGaps.length>0,'Missing visible geometry update intervals');assert.ok(percentile(previewSamples)<=150,'p95 remote ink first-visible exceeds 150ms target');}
     // Verify cold reloads after the measured phase, with the other editors still open.
     await Promise.all(rooms.map(async r=>{const p=r.pages.at(-1);await p.reload();await p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});await converge(r,r.active,0);await showBoardFiles(p);const waiting=p.waitForEvent('download');await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click();const chunks=[];for await(const chunk of await(await waiting).createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),pdf);}));
     await save('PASS');console.log('PASS '+label+': '+roomCount+' rooms, '+workspaceCount+' workspaces, '+targetContexts+' actual editors, '+subjects.size+' identities; 15min mixed workload, strict convergence, isolation/recovery, delivery and durable-ack budgets PASS.');
@@ -324,8 +328,8 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   finally{clearInterval(authTimer);clearInterval(sampler);if(browser)await browser.close();if(site)await new Promise(r=>site.httpServer.close(r));if(journal)await journal.close();}
   async function save(status,error){
     await mkdir(new URL('.',output),{recursive:true});const measuredSteadyMs=steadyDurationMs||(steadyStarted?performance.now()-steadyStarted:0);const counts=Object.fromEntries(Object.entries(operations).map(([k,v])=>[k,{count:v.count,nacks:v.nacks,meanMs:v.count?v.sumMs/v.count:0,maxMs:v.maxMs,p50Ms:percentile(v.samples,.5),p95Ms:percentile(v.samples),p99Ms:percentile(v.samples,.99),sampleCount:v.samples.length}]));
-    const result={status,profile:{targetRooms:roomCount,rooms:rooms.length,readyEditors:rooms.reduce((n,r)=>n+r.pages.length,0),perRoomReadyEditors:rooms.map(r=>r.pages.length),contexts:browser?.contexts().length??0,authenticatedIdentities:subjects.size,targetEditors:targetContexts,identitiesPerRoom:editorsPerRoom,workspaces:workspaceCount,sessionReuse:'one independent authorized identity per editor; one lesson room per workspace'},host,phases,durationMs:Math.round(performance.now()-start),scenarioSeed:previewLoad?'grid-mixed-preview-v2':'grid-mixed-v1',preview:previewLoad?{definition:'first actual pointermove to first peer SVG path containing a line, while pointer held; browser wall-clock same runner; local pointer to next RAF is a proxy, not paint latency',rounds:previewRounds,samples:previewSamples.length,p50Ms:percentile(previewSamples,.5),p95Ms:percentile(previewSamples),p99Ms:percentile(previewSamples,.99),localFrameSamples:localFrames.length,localNextFrameP95Ms:percentile(localFrames),wire,wireNote:'aggregate WebSocket payload bytes during steady phase, not TCP/TLS overhead',status:status==='PASS'?'MEASURED':status}:null,versions:{node:process.version,chromium:browser?.version(),excalidraw:'0.18.1',react:'18.3.1',transport:'ASP.NET Core SignalR JSON/WebSocket'},steadyDurationMs:measuredSteadyMs,delivery:{definition:'durable COMMIT completion to client ordered frame application, live steady phase only; local clock',samples:deliveries.length,receivers:deliveryReceivers.size,droppedMetrics,p50Ms:percentile(deliveries,.5),p95Ms:percentile(deliveries),expectedSamples:commits.size*editorsPerRoom},clientAck:{definition:'browser invocation including reconnect to completion',samples:clientAcks.length,p95Ms:percentile(clientAcks),p99Ms:percentile(clientAcks,.99)},connections,authentication,peakPendingOperations:peakPending,finalScenes:rooms.map(r=>({active:r.active,deleted:r.deleted})),convergenceP95Ms:percentile(latencies),operations:counts,negativeAcknowledgementsByReason:failures,
+    const result={status,profile:{targetRooms:roomCount,rooms:rooms.length,readyEditors:rooms.reduce((n,r)=>n+r.pages.length,0),perRoomReadyEditors:rooms.map(r=>r.pages.length),contexts:browser?.contexts().length??0,authenticatedIdentities:subjects.size,targetEditors:targetContexts,identitiesPerRoom:editorsPerRoom,workspaces:workspaceCount,sessionReuse:'one independent authorized identity per editor; one lesson room per workspace'},host,phases,durationMs:Math.round(performance.now()-start),scenarioSeed:previewLoad?'grid-mixed-preview-v3':'grid-mixed-v1',preview:previewLoad?{definition:'first actual pointermove to first peer SVG path containing a line, while pointer held; browser wall-clock same runner; local pointer to next RAF is a proxy, not paint latency',rounds:previewRounds,samples:previewSamples.length,p50Ms:percentile(previewSamples,.5),p95Ms:percentile(previewSamples),p99Ms:percentile(previewSamples,.99),updateGapSamples:previewGaps.length,updateGapP50Ms:percentile(previewGaps,.5),updateGapP95Ms:percentile(previewGaps),updateGapP99Ms:percentile(previewGaps,.99),visibleUpdates:previewUpdates.reduce((a,b)=>a+b,0),firstVisibleTargetMs:150,localFrameSamples:localFrames.length,localNextFrameP95Ms:percentile(localFrames),wire,wireNote:'aggregate WebSocket payload bytes during steady phase, not TCP/TLS overhead',status:status==='PASS'?'MEASURED':status}:null,versions:{node:process.version,chromium:browser?.version(),excalidraw:'0.18.1',react:'18.3.1',transport:'ASP.NET Core SignalR JSON/WebSocket'},steadyDurationMs:measuredSteadyMs,delivery:{definition:'durable COMMIT completion to client ordered frame application, live steady phase only; local clock',samples:deliveries.length,receivers:deliveryReceivers.size,droppedMetrics,p50Ms:percentile(deliveries,.5),p95Ms:percentile(deliveries),expectedSamples:commits.size*editorsPerRoom},clientAck:{definition:'browser invocation including reconnect to completion',samples:clientAcks.length,p95Ms:percentile(clientAcks),p99Ms:percentile(clientAcks,.99)},connections,authentication,peakPendingOperations:peakPending,finalScenes:rooms.map(r=>({active:r.active,deleted:r.deleted})),convergenceP95Ms:percentile(latencies),operations:counts,negativeAcknowledgementsByReason:failures,
       resources:{peakBrowserRssSumBytes:peakBrowserRss,peakBrowserCpuPercentOfOneCore:peakBrowserCpu,peakNodeCpuPercentOfOneCore:peakNodeCpu,peakCgroupBytes:peakCgroup,containerPeaks,samples,notes:'RSS is a sum of process RSS and includes shared mappings; cgroup memory is recorded separately. CPU percent uses one core=100%.'},errors:errors.slice(0,10),error:error?{name:error.name,message:String(error.message).slice(0,180)}:null,production:'NOT_RUN'};
-    await writeFile(output,JSON.stringify(result,null,2));console.log('RT03 result: '+JSON.stringify({status,contexts:result.profile.contexts,identities:subjects.size,steadyDurationMs:measuredSteadyMs,deliveryP95Ms:result.delivery.p95Ms,ackP95Ms:counts.submit?.p95Ms,convergenceP95Ms:result.convergenceP95Ms,peakBrowserRssSumBytes:peakBrowserRss,error:result.error}));
+    await writeFile(output,JSON.stringify(result,null,2));console.log('RT03 result: '+JSON.stringify({status,contexts:result.profile.contexts,identities:subjects.size,steadyDurationMs:measuredSteadyMs,deliveryP95Ms:result.delivery.p95Ms,previewP95Ms:result.preview?.p95Ms,previewUpdateGapP95Ms:result.preview?.updateGapP95Ms,ackP95Ms:counts.submit?.p95Ms,convergenceP95Ms:result.convergenceP95Ms,peakBrowserRssSumBytes:peakBrowserRss,error:result.error}));
   }
 }

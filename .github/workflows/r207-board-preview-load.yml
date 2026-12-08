@@ -4,6 +4,7 @@ on:
     branches: ['tas/release-02-r2-07-board-navigation']
     paths:
       - 'platform/board-prototype/signalr-load-browser.mjs'
+      - 'platform/board-prototype/editor/transient-preview.mjs'
       - '.github/workflows/r207-board-preview-load.yml'
 permissions:
   contents: read
