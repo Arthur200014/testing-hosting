@@ -5,6 +5,7 @@ on:
       - 'platform/Dockerfile'
       - 'platform/src/Platform.Api/Boards/**'
       - 'platform/board-prototype/editor/**'
+      - 'platform/board-prototype/signalr-hosted-browser.mjs'
       - 'platform/board-prototype/vite.config.mjs'
       - 'platform/src/Platform.Api/Platform.Api.csproj'
       - '.github/workflows/rt03-retired-relay.yml'

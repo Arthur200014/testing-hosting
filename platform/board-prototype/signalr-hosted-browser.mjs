@@ -58,6 +58,39 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       const server=route.connectToServer();
       pupilNetwork.connections.push({route,server});pupilNetwork.opened++;
     });
+    // Test-only passive browser-clock trace. Never log tokens, ciphertext or payloads.
+    await c.addInitScript(()=>{
+      const Native=window.WebSocket, stamp=()=>Date.now();
+      const record=row=>{const trace=window.__TAS_INK_TRACE;if(trace&&trace.length<3000)trace.push({at:stamp(),...row});};
+      const read=data=>typeof data==='string'?data.split('\u001e').filter(Boolean).flatMap(raw=>{try{return [JSON.parse(raw)];}catch{return [];}}):[];
+      window.WebSocket=class extends Native{
+        constructor(...args){
+          super(...args);this.previewPending=new Map();
+          this.addEventListener('message',e=>{
+            for(const msg of read(e.data)){
+              if(msg.type!==3)continue;
+              const request=this.previewPending.get(msg.invocationId);
+              if(!request)continue;
+              this.previewPending.delete(msg.invocationId);
+              const frames=Array.isArray(msg.result?.previews)?msg.result.previews.map(f=>({id:f.strokeId,seq:f.sequence})):[];
+              record({kind:'reply',requestAt:request.at,id:request.id,seq:request.seq,frames,error:!!msg.error});
+            }
+          });
+          this.addEventListener('close',()=>{if(this.previewPending.size)record({kind:'close'});this.previewPending.clear();});
+        }
+        send(data){
+          for(const msg of read(data)){
+            if(msg.type===1&&msg.target==='ExchangePreview'){
+              const frame=msg.arguments?.[0],entry={at:stamp(),id:frame?.strokeId??null,seq:frame?.sequence??null};
+              this.previewPending.set(msg.invocationId,entry);
+              record({kind:'send',id:entry.id,seq:entry.seq});
+            }
+          }
+          return super.send(data);
+        }
+      };
+      for(const type of ['pointerdown','pointermove','pointerup','pointercancel','blur'])window.addEventListener(type,()=>record({kind:type}),true);
+    });
     const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));
     p.on('websocket',ws=>sockets.push(ws.url()));
     await p.goto(base+'/cabinet/'+role+'.html');
@@ -307,7 +340,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     assert.equal(sql("SELECT to_regnamespace('tas_board_rt02_test') IS NULL;").trim(),'t');
     // Measure real moving ink separately from the durable replay metric.
     // Both Chromium processes share the disposable runner clock.
-    const previewFirst=[],previewGaps=[],previewCounts=[];
+    const previewFirst=[],previewGaps=[],previewCounts=[],sendGaps=[],sendToReply=[],deliveryGaps=[],receiveToDom=[];
     const pct=(rows,p=.95)=>rows.length?[...rows].sort((a,b)=>a-b)[Math.ceil(rows.length*p)-1]:null;
     const selector='[data-testid=board-preview-overlay] path';
     for(let i=0;i<20;i++){
@@ -316,15 +349,17 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       await writer.f.getByRole('button',{name,exact:true}).click();
       await writer.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
       await peer.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+      await writer.f.evaluate(()=>{window.__TAS_INK_TRACE=[];});
       await peer.f.evaluate(selector=>{
-        const state={first:null,last:null,d:null,gaps:[],updates:0,observer:null};
+        window.__TAS_INK_TRACE=[];
+        const state={first:null,last:null,d:null,gaps:[],updates:0,observer:null,paintAt:[]};
         state.observer=new MutationObserver(()=>{
           const path=document.querySelector(selector),d=path?.getAttribute('d');
           if(!d||!d.includes('L')||state.d===d)return;
           const now=Date.now();
           if(state.first===null)state.first=now;
           if(state.last!==null)state.gaps.push(now-state.last);
-          state.last=now;state.d=d;state.updates++;
+          state.last=now;state.d=d;state.updates++;state.paintAt.push(now);
         });
         state.observer.observe(document.querySelector('[data-testid=board-preview-overlay]'),{childList:true,subtree:true,attributes:true,attributeFilter:['d']});
         window.__TAS_PREVIEW_PROBE=state;
@@ -340,17 +375,39 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
         }
         await peer.f.waitForFunction(()=>Number.isFinite(window.__TAS_PREVIEW_PROBE?.first),null,{timeout:5000});
         const started=await writer.f.evaluate(()=>window.__TAS_INK_START);
-        const observed=await peer.f.evaluate(()=>{const q=window.__TAS_PREVIEW_PROBE;return {first:q.first,gaps:q.gaps,updates:q.updates};});
+        const observed=await peer.f.evaluate(()=>{const q=window.__TAS_PREVIEW_PROBE;return {first:q.first,gaps:q.gaps,updates:q.updates,paintAt:q.paintAt,trace:window.__TAS_INK_TRACE};});
+        const writerTrace=await writer.f.evaluate(()=>window.__TAS_INK_TRACE);
+        const sent=writerTrace.filter(x=>x.kind==='send'&&x.id&&x.seq>0);
+        const stroke=sent[0]?.id;
+        const sends=sent.filter(x=>x.id===stroke),unique=sends.filter((x,i)=>!i||x.seq!==sends[i-1].seq);
+        const received=observed.trace.filter(x=>x.kind==='reply'&&x.frames.some(f=>f.id===stroke));
+        const firstReceived=new Map();
+        for(const x of received)for(const f of x.frames)if(f.id===stroke&&!firstReceived.has(f.seq))firstReceived.set(f.seq,x.at);
+        const accepted=writerTrace.filter(x=>x.kind==='reply'&&x.id===stroke&&!x.error);
+        const relative=x=>x-started;
+        const diagnostic={round:i+1,pointerMoves:writerTrace.filter(x=>x.kind==='pointermove'&&x.at>=started).length,
+          cancellations:writerTrace.filter(x=>['blur','pointercancel','pointerup','close'].includes(x.kind)).map(x=>[x.kind,relative(x.at)]),
+          send:sends.map(x=>[x.seq,relative(x.at)]),ack:accepted.map(x=>[x.seq,relative(x.at)]),
+          receive:[...firstReceived].map(([seq,at])=>[seq,relative(at)]),
+          dom:observed.paintAt.map(relative),errors:writerTrace.filter(x=>x.error).length};
+        console.log('R207_INK_STAGES '+JSON.stringify(diagnostic));
+        for(let j=1;j<sends.length;j++)sendGaps.push(sends[j].at-sends[j-1].at);
+        for(const x of accepted)sendToReply.push(x.at-x.requestAt);
+        for(const x of unique){const at=firstReceived.get(x.seq);if(at!==undefined&&at>=x.at)deliveryGaps.push(at-x.at);}
+        // This is a conservative render-proxy: last received matching frame to
+        // the next observed changed SVG path, not physical monitor paint.
+        for(const at of observed.paintAt){const prior=received.filter(x=>x.at<=at).at(-1);if(prior)receiveToDom.push(at-prior.at);}
         assert.ok(Number.isFinite(started)&&observed.first>=started,'Invalid preview clock');
         assert.ok(observed.updates>=2,'Moving ink must visibly update during one held stroke');
         previewFirst.push(observed.first-started);previewGaps.push(...observed.gaps);previewCounts.push(observed.updates);
       }finally{
         await writer.p.mouse.up();
-        await peer.f.evaluate(()=>{window.__TAS_PREVIEW_PROBE?.observer.disconnect();delete window.__TAS_PREVIEW_PROBE;});
+        await writer.f.evaluate(()=>{delete window.__TAS_INK_TRACE;});
+        await peer.f.evaluate(()=>{window.__TAS_PREVIEW_PROBE?.observer.disconnect();delete window.__TAS_PREVIEW_PROBE;delete window.__TAS_INK_TRACE;});
       }
       await converge([teacher,fresh],6+i);
     }
-    const measurement={samples:previewFirst.length,firstP50Ms:pct(previewFirst,.5),firstP95Ms:pct(previewFirst),firstP99Ms:pct(previewFirst,.99),updateGapP95Ms:pct(previewGaps),updateGapP50Ms:pct(previewGaps,.5),updates:previewCounts.reduce((a,b)=>a+b,0),minUpdates:Math.min(...previewCounts)};
+    const measurement={samples:previewFirst.length,firstP50Ms:pct(previewFirst,.5),firstP95Ms:pct(previewFirst),firstP99Ms:pct(previewFirst,.99),updateGapP95Ms:pct(previewGaps),updateGapP50Ms:pct(previewGaps,.5),updates:previewCounts.reduce((a,b)=>a+b,0),minUpdates:Math.min(...previewCounts),sendIntervalP95Ms:pct(sendGaps),sendToServerReplyP95Ms:pct(sendToReply),senderToPeerReceiptP95Ms:pct(deliveryGaps),peerReceiptToDomP95Ms:pct(receiveToDom)};
     console.log('R207_TWO_EDITOR_INK '+JSON.stringify(measurement));
     assert.equal(previewFirst.length,20);
     assert.ok(measurement.firstP95Ms<=150,'Two-editor remote ink first-visible p95 exceeds 150ms target');
