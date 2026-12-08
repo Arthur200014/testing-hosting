@@ -192,6 +192,13 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       await teacher.f.waitForFunction(()=>Math.abs(window.__BOARD_EDITOR.getAppState().width-innerWidth)<=2);
       await teacher.f.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert.ok(await teacher.f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1));
+      // Pinned vendor chrome must be absent at every responsive breakpoint,
+      // including from keyboard navigation, without removing real drawing tools.
+      for(const x of [teacher.f,pupil.f]){
+        assert.equal(await x.locator('.excalidraw .main-menu-trigger:visible,.excalidraw .default-sidebar-trigger:visible,.excalidraw .layer-ui__wrapper__footer-right:visible').count(),0,'Vendor system controls exposed');
+        assert.equal(await x.getByRole('button',{name:'Горячие клавиши',exact:true}).isVisible(),true,'TAS shortcuts help missing');
+        assert.ok(await x.getByTitle(/Rectangle/).first().isVisible(),'Native drawing tool missing');
+      }
       await teacher.f.getByRole('button',{name:/^Вложения/}).waitFor();
       assert.equal(await teacher.f.locator('#files').isVisible(),false);
       const collision=await teacher.f.evaluate(()=>{const a=document.querySelector('.tas-pages').getBoundingClientRect(),b=document.querySelector('.tas-viewport').getBoundingClientRect();return a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;});
@@ -206,6 +213,9 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       const titleWidth=await teacher.p.getByTestId('board-context-title').evaluate(e=>e.getBoundingClientRect().width);assert.ok(titleWidth>36,'Board title hidden at '+width);
       if(visualDir)await teacher.p.screenshot({path:join(visualDir,'board-teacher-'+width+'.png'),animations:'disabled'});
     }
+    await teacher.f.getByRole('button',{name:'Горячие клавиши',exact:true}).click();
+    await teacher.f.getByRole('region',{name:'Горячие клавиши',exact:true}).waitFor();
+    await teacher.f.getByRole('button',{name:'Закрыть панель',exact:true}).click();
     // Camera navigation is genuinely local; no new durable scene revision.
     const beforeCamera=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
     const pupilCamera=await pupil.f.evaluate(()=>{const a=window.__BOARD_EDITOR.getAppState();return [a.scrollX,a.scrollY,a.zoom.value];});

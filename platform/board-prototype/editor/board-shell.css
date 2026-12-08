@@ -113,7 +113,6 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
 .tas-board .excalidraw .layer-ui__wrapper__top-right{position:fixed;right:12px;top:12px;width:auto;max-width:calc(100% - 24px)}
 .tas-board .excalidraw .layer-ui__wrapper__top-right .default-sidebar-trigger{max-width:106px}
 .tas-board .excalidraw .layer-ui__wrapper__footer-left .zoom-actions{position:fixed;right:60px;bottom:15px}
-.tas-board:has(.excalidraw .layer-ui__wrapper__footer-right) .tas-viewport [aria-label="Горячие клавиши"]{display:none}
 .tas-board:not(.tas-tool-settings) .excalidraw .App-menu_top .selected-shape-actions{display:none}
 @media(min-width:1000px) and (min-height:640px){
  .tas-board-top-right{right:128px}
@@ -148,3 +147,23 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
  #files{top:auto}
 }
 @media(prefers-reduced-motion:reduce){.tas-board .excalidraw .zen-mode-transition{transition:none!important}}
+
+/* TAS owns the workspace chrome. Keep native drawing/history/property controls;
+   the pinned Excalidraw 0.18.1 vendor menu, library entry, duplicate help and
+   generic hints must not appear in the classroom workspace or tab order. */
+.tas-board .excalidraw .main-menu-trigger,
+.tas-board .excalidraw .default-sidebar-trigger,
+.tas-board .excalidraw .layer-ui__wrapper__footer-right,
+.tas-board .excalidraw .HintViewer{display:none!important}
+@media(min-width:1000px) and (min-height:640px){
+ .tas-board-top-left{left:12px}
+ .tas-board .excalidraw .undo-redo-buttons{left:104px}
+ .tas-board-top-right{right:12px}
+ .tas-popover-search{left:12px}
+ .tas-popover-presence{right:12px}
+ .tas-board .excalidraw .layer-ui__wrapper__footer-left .zoom-actions{right:12px}
+}
+@media(max-width:760px){
+ .tas-board-top-right,.tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right{right:12px}
+ .tas-board .excalidraw .App-toolbar-content .main-menu-trigger{display:none!important}
+}
