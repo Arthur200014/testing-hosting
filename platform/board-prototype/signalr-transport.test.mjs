@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSignalRTransport} from './editor/signalr-transport.mjs';
+import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW} from './editor/signalr-transport.mjs';
 const RS='\u001e';
 class FakeSocket {
   static latest;
@@ -12,7 +12,7 @@ class FakeSocket {
     if(value.type!==1)return;
     if(value.target==='Join'||value.target==='JoinPreview')this.reply(value,{protocolVersion:1,previewVersion:1,previewWaitVersion:FakeSocket.waitVersion,workspace:'w',board:'b',role:'editor'});
     if(value.target==='ExchangePreview'||value.target==='WaitPreview')this.reply(value,{ok:true,revision:7,previews:[],participants:{teachers:1,students:0,editors:1,viewers:0,limited:false}});
-    if(value.target==='PublishPreview')this.reply(value,{ok:true,limited:false});
+    if(value.target==='PublishPreview'&&!this.holdPublish)this.reply(value,{ok:true,limited:false});
     if(value.target==='GetLegacyFile')this.reply(value,{ok:true,file:{id:'f',data:'AAH/'}});
     if(value.target==='SubmitLegacy')this.reply(value,{ok:true,seq:7,messageId:value.arguments[0].messageId});
     if(value.target==='ReplayLegacy')this.reply(value,{ok:true,checkpoint:null,frames:[],next:value.arguments[0],head:7,more:false});
@@ -112,4 +112,41 @@ test('old server does not silently accept new preview calls',async t=>{
   await assert.rejects(net.request('preview:wait',{after:-1}),/Unsupported/);
   await assert.rejects(net.request('preview:publish',null),/Unsupported/);
   assert.equal((await net.request('preview',null)).ok,true);
+});
+
+test('only the dedicated publisher pipelines a bounded number of ordered requests',async t=>{
+  FakeSocket.waitVersion=1;t.after(()=>{FakeSocket.waitVersion=0;});
+  const options={WebSocketImpl:FakeSocket,previewOnly:true};
+  const net=createSignalRTransport('http://127.0.0.1:8080',{...options,previewPublisher:true});
+  const receiver=createSignalRTransport('http://127.0.0.1:8080',options);
+  t.after(()=>{net.close();receiver.close();});
+  await net.connect(permit);const ws=FakeSocket.latest;ws.holdPublish=true;
+  const frame={strokeId:'00000000-0000-0000-0000-000000000001',ciphertext:new Uint8Array([0,1,255]),iv:new Uint8Array(12)};
+  const calls=Array.from({length:PREVIEW_PUBLISH_WINDOW},(_,i)=>net.request('preview:publish',{...frame,sequence:i+1}));
+  const invocations=ws.sent.filter(x=>x.target==='PublishPreview');
+  assert.deepEqual(invocations.map(x=>x.arguments[0].sequence),[1,2,3,4]);
+  await assert.rejects(net.request('preview:publish',{...frame,sequence:5}),/already pending/);
+  assert.equal(ws.sent.filter(x=>x.target==='PublishPreview').length,PREVIEW_PUBLISH_WINDOW);
+  await assert.rejects(net.request('preview:wait',{after:0}),/cannot receive/);
+  ws.reply(invocations[0],{ok:true,limited:false});await calls[0];
+  const clear=net.request('preview:publish',null);
+  const terminal=ws.sent.at(-1);assert.deepEqual(terminal.arguments,[null]);
+  for(const item of invocations.slice(1))ws.reply(item,{ok:true,limited:false});
+  ws.reply(terminal,{ok:true,limited:false});
+  await Promise.all([...calls.slice(1),clear]);
+  await receiver.connect(permit);const readWs=FakeSocket.latest;readWs.holdPublish=true;
+  const one=receiver.request('preview:publish',{...frame,sequence:1});
+  await assert.rejects(receiver.request('preview:publish',{...frame,sequence:2}),/already pending/);
+  readWs.reply(readWs.sent.at(-1),{ok:true,limited:false});await one;
+});
+test('disconnect settles every outstanding transient publication without replay',async t=>{
+  FakeSocket.waitVersion=1;t.after(()=>{FakeSocket.waitVersion=0;});
+  const net=createSignalRTransport('http://localhost',{WebSocketImpl:FakeSocket,previewOnly:true,previewPublisher:true});
+  t.after(()=>net.close());
+  await net.connect(permit);const ws=FakeSocket.latest;ws.holdPublish=true;
+  const calls=[net.request('preview:publish',null),net.request('preview:publish',null)];
+  const settled=Promise.allSettled(calls);
+  net.disconnect();
+  assert.ok((await settled).every(x=>x.status==='rejected'));
+  await net.connect(permit);assert.equal(FakeSocket.latest.sent.filter(x=>x.target==='PublishPreview').length,0);
 });

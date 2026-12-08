@@ -2,6 +2,9 @@
 // No second server/bridge; the existing scene client owns retry, permit renewal,
 // encryption and durable replay. The RT-02 endpoint is test-only.
 const separator = '\u001e';
+// Only the dedicated transient publisher may have a small window of
+// outstanding ordered invocations. Durable and receive lanes stay single-flight.
+export const PREVIEW_PUBLISH_WINDOW=4;
 const encode = value => {
   const b = value instanceof Uint8Array ? value : new Uint8Array(value);
   let s = '';
@@ -15,7 +18,7 @@ const denied = message => {
   return e;
 };
 
-export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},hosted=false,previewOnly=false}={}) {
+export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},hosted=false,previewOnly=false,previewPublisher=false}={}) {
   const target=new URL(origin);
   if (!['http:','https:'].includes(target.protocol) || target.username || target.password ||
       target.pathname!=='/' || target.search || target.hash) throw new Error('Invalid SignalR origin');
@@ -40,11 +43,14 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
   function invoke(target, args, timeout=3000) {
     const socket=active;
     if(!socket || socket.readyState!==1)return Promise.reject(new Error('SignalR disconnected'));
-    if(pending.size>=1)return Promise.reject(new Error('SignalR invocation already pending'));
+    const pipeline=joined&&previewOnly&&previewPublisher&&target==='PublishPreview';
+    const limit=pipeline?PREVIEW_PUBLISH_WINDOW:1;
+    if(pending.size>=limit||pending.size>0&&(!pipeline||[...pending.values()].some(p=>p.target!=='PublishPreview')))
+      return Promise.reject(new Error('SignalR invocation already pending'));
     const invocationId=String(++nextId);
     return new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>stop(new Error('SignalR invocation timed out')),timeout);
-      pending.set(invocationId,{resolve,reject,timer});
+      pending.set(invocationId,{resolve,reject,timer,target});
       try{send(socket,{type:1,invocationId,target,arguments:args});}
       catch(e){stop(e);}
     });
@@ -102,6 +108,7 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
     if(!joined)throw new Error('SignalR room not joined');
     let result;
     if(previewOnly){
+      if(previewPublisher&&event!=='preview:publish')throw new Error('Publisher connection cannot receive projections');
       if(!['preview','preview:wait','preview:publish'].includes(event))throw new Error('Transient connection cannot use durable operations');
       if(event!=='preview'&&previewWaitVersion!==1)throw new Error('Unsupported event-driven preview capability');
       if(event==='preview:wait'){

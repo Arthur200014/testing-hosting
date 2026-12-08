@@ -1,4 +1,4 @@
-import {createSignalRTransport} from './signalr-transport.mjs';
+import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW} from './signalr-transport.mjs';
 
 const MAX_POINTS=96,MAX_BYTES=8192,MAX_COORD=1e7;
 export const ACTIVE_PREVIEW_MS=40,IDLE_PREVIEW_MS=80;
@@ -67,7 +67,8 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   const paths=new Map();
   let decoded=new Map(),cursor=-1;
   let publishTimer,publishDue=Infinity,publishBusy=false,publishStart=-Infinity,publishDelay=ACTIVE_PREVIEW_MS,pubToken;
-  let hasPublished=false,lastPublished=null,lastPublishAt=-Infinity;
+  let hasPublished=false,lastPublished=null,lastPublishAt=-Infinity,publishEpoch=0;
+  const publishPending=new Set();
   // A stroke id is generated locally. Suppress our own transient echo across
   // separate authenticated receive/publish connections, including after up.
   const ownStrokes=new Set();
@@ -81,14 +82,16 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     timer=setTimeout(tick,Math.max(0,lastStart+interval-performance.now()));
   }
   const net=createSignalRTransport(url,{hosted,previewOnly:true,onDisconnect:clearRemote});
-  const publisher=createSignalRTransport(url,{hosted,previewOnly:true});
+  const publisher=createSignalRTransport(url,{hosted,previewOnly:true,previewPublisher:true});
   function eventDriven(){return net.connected&&net.previewWaitVersion===1;}
   function stopPublisher(){
     clearTimeout(publishTimer);publishTimer=undefined;publishDue=Infinity;
+    // Invalidate all old completion handlers before closing their socket.
+    publishEpoch++;publishPending.clear();
     publisher.disconnect();pubToken=undefined;hasPublished=false;lastPublished=null;lastPublishAt=-Infinity;
   }
   function schedulePublish(interval=ACTIVE_PREVIEW_MS){
-    if(closed||publishBusy||!enabled()||!eventDriven()||(!local&&!hasPublished))return;
+    if(closed||publishBusy||publishPending.size>=PREVIEW_PUBLISH_WINDOW||!enabled()||!eventDriven()||(!local&&!hasPublished))return;
     const now=performance.now(),due=publishDueAt(now,publishStart,interval,publishDelay);
     if(publishTimer!==undefined&&publishDue<=due)return;
     clearTimeout(publishTimer);publishDue=due;
@@ -201,41 +204,60 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       return validPreview(value)?{...value,id:frame.sourceId+'/'+frame.strokeId,sequence:frame.sequence}:null;
     }catch{return null;}
   }
-  // Separate bounded publisher lane: no peer projection in the ack, no
-  // traffic when idle, one latest frame in flight, no catch-up burst.
+  function publishInterval(){
+    return local&&local.encoded?.revision===local.revision&&local.encoded.frame===lastPublished?400:ACTIVE_PREVIEW_MS;
+  }
+  function failPublisher(){
+    stopPublisher();publishStart=performance.now();
+    publishDelay=Math.min(2000,Math.max(500,publishDelay*2));
+  }
+  // Serialize encoding and dispatch, but not the round trip. The server
+  // still processes invocations in order on this connection and checks each
+  // operation. A full window pauses dispatch; the next slot uses current
+  // geometry rather than a backlog of sampled pointer events.
   async function publishTick(){
-    if(closed||publishBusy||!enabled()||!eventDriven())return;
+    if(closed||publishBusy||publishPending.size>=PREVIEW_PUBLISH_WINDOW||!enabled()||!eventDriven())return;
     if(!canDraw())local=null;
     if(!local&&!hasPublished)return;
     publishBusy=true;
     const generation=serial;
-    let interval=ACTIVE_PREVIEW_MS;
+    let epoch=publishEpoch;
     try{
       const scope=permitSource();
       if(!publisher.connected||pubToken!==scope.token){
-        stopPublisher();
+        stopPublisher();epoch=publishEpoch;
         if(!local)return;
         await publisher.connect(scope);
-        if(closed||generation!==serial||!enabled()||!eventDriven()){publisher.disconnect();return;}
+        if(closed||generation!==serial||epoch!==publishEpoch||!enabled()||!eventDriven()){
+          if(epoch===publishEpoch)publisher.disconnect();
+          return;
+        }
         if(publisher.previewWaitVersion!==1)throw new Error('Unsupported preview publish capability');
         pubToken=scope.token;
       }
       const update=await encode(scope);
-      if(closed||generation!==serial||!enabled()||!eventDriven()||pubToken!==permitSource().token)return;
+      if(closed||generation!==serial||epoch!==publishEpoch||!enabled()||!eventDriven()||pubToken!==permitSource().token)return;
       if(!update&&!hasPublished)return;
-      // A held stationary pointer needs a lease refresh, not 25 redundant
-      // database authorization checks per second. New points wake immediately.
-      if(update&&update===lastPublished&&performance.now()-lastPublishAt<400){interval=400;return;}
+      // Keep the existing stationary lease refresh and active send cadence.
+      if(update&&update===lastPublished&&performance.now()-lastPublishAt<400)return;
       publishStart=performance.now();
-      const response=await publisher.request('preview:publish',update,1500);
-      if(closed||generation!==serial||!enabled()||!eventDriven())return;
-      if(response.limited)throw new Error('Preview capacity limited');
-      hasPublished=!!update;lastPublished=update;lastPublishAt=publishStart;publishDelay=ACTIVE_PREVIEW_MS;
+      const ticket={};publishPending.add(ticket);
+      hasPublished=!!update;lastPublished=update;lastPublishAt=publishStart;
+      const settle=failed=>{
+        if(!publishPending.delete(ticket)||closed||generation!==serial||epoch!==publishEpoch)return;
+        if(failed)failPublisher();
+        else publishDelay=ACTIVE_PREVIEW_MS;
+        schedulePublish(publishInterval());
+      };
+      publisher.request('preview:publish',update,1500).then(
+        response=>settle(response.limited===true),
+        ()=>settle(true)
+      );
     }catch{
-      if(!closed&&generation===serial){stopPublisher();publishStart=performance.now();publishDelay=Math.min(2000,Math.max(500,publishDelay*2));}
+      if(!closed&&generation===serial&&epoch===publishEpoch)failPublisher();
     }finally{
       publishBusy=false;
-      if(!closed)schedulePublish(local&&local.encoded?.revision!==local.revision?ACTIVE_PREVIEW_MS:interval);
+      if(!closed)schedulePublish(publishInterval());
     }
   }
   async function tick(){
