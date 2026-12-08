@@ -131,6 +131,31 @@ public sealed partial class TeacherSessionTests
         Assert.Empty((await RtCall(studentPreview,"ExchangePreview",new object[]{null!})).GetProperty("result").GetProperty("previews").EnumerateArray());
         Assert.True((await RtCall(teacherPreview,"ExchangePreview",new{stroke.strokeId,sequence=2,ciphertext=new byte[8193],stroke.iv})).TryGetProperty("error",out _));
 
+        // Event-driven read and independent write use genuine authenticated
+        // sockets. Verify wake after new geometry, unchanged sequence does not
+        // advance revision, and a foreign workspace cannot receive the frame.
+        using var wakeReader=await RtConnect(host);
+        using var wakeWriter=await RtConnect(host);
+        Assert.Equal(1,(await RtCall(wakeReader,"JoinPreview",studentPermit)).GetProperty("result").GetProperty("previewWaitVersion").GetInt32());
+        Assert.False((await RtCall(wakeWriter,"JoinPreview",teacherPermit)).TryGetProperty("error",out _));
+        var baseline=(await RtCall(wakeReader,"WaitPreview",-1L)).GetProperty("result");
+        var wakeStroke=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
+        var waiting=RtCall(wakeReader,"WaitPreview",baseline.GetProperty("revision").GetInt64());
+        Assert.False((await RtCall(wakeWriter,"PublishPreview",wakeStroke)).TryGetProperty("error",out _));
+        var observed=(await waiting).GetProperty("result");
+        Assert.True(observed.GetProperty("revision").GetInt64()>baseline.GetProperty("revision").GetInt64());
+        Assert.Equal(wakeStroke.strokeId,Assert.Single(observed.GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        Assert.Empty((await RtCall(foreignPreview,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray());
+        var stableRevision=observed.GetProperty("revision").GetInt64();
+        Assert.False((await RtCall(wakeWriter,"PublishPreview",wakeStroke)).TryGetProperty("error",out _));
+        var unchanged=(await RtCall(wakeReader,"WaitPreview",stableRevision)).GetProperty("result");
+        Assert.Equal(stableRevision,unchanged.GetProperty("revision").GetInt64());
+        await RtCall(wakeWriter,"PublishPreview",new object[]{null!});
+        Assert.Empty((await RtCall(wakeReader,"WaitPreview",stableRevision)).GetProperty("result").GetProperty("previews").EnumerateArray());
+        Assert.True((await RtCall(wakeReader,"WaitPreview",-2L)).TryGetProperty("error",out _));
+        Assert.True((await RtCall(wakeWriter,"Replay",0)).TryGetProperty("error",out _));
+        Assert.Equal(0,(await RtCall(teacher,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());
+
         var op = Guid.NewGuid();
         var data = new { protocolVersion = 1, operationId = op, ciphertext = new byte[32], iv = new byte[12] };
         var ack = (await RtCall(teacher, "Submit", data)).GetProperty("result");
@@ -171,6 +196,7 @@ public sealed partial class TeacherSessionTests
         Assert.True((await RtCall(student, "Replay", 0)).TryGetProperty("error", out _));
         Assert.True((await RtCall(student, "Submit", data)).TryGetProperty("error", out _));
         Assert.True((await RtCall(studentPreview,"ExchangePreview",new object[]{null!})).TryGetProperty("error",out _));
+        Assert.True((await RtCall(wakeReader,"WaitPreview",-1L)).TryGetProperty("error",out _));
     }
 
     [Fact]

@@ -16,7 +16,7 @@ internal sealed class SignalRBoardHub(
     private const string RateKey = "rt01-rate";
     private const string PreviewPermitKey = "preview-permit";
     private sealed class Budget { public long Window; public int Count; }
-    public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role, int PreviewVersion = 1);
+    public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role, int PreviewVersion = 1, int PreviewWaitVersion = 1);
     public sealed record Submission(int ProtocolVersion, Guid OperationId, byte[] Ciphertext, byte[] Iv);
 
     private void Limit()
@@ -146,6 +146,49 @@ internal sealed class SignalRBoardHub(
             var permit=await Check(Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null,update is not null);
             if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
             return previews.Exchange(Context.ConnectionId,permit,update);
+        }
+        catch
+        {
+            previews.Remove(Context.ConnectionId);
+            throw;
+        }
+    }
+
+    // Versioned receive lane: wait only for a server-derived room change.
+    // JoinPreview already authenticates the binding; verify signature/expiry
+    // before waiting, then check current authorization immediately before any
+    // projection is returned. No group payload push or cached access decision.
+    public async Task<SignalRBoardPreviewStore.Reply> WaitPreview(long after)
+    {
+        Limit();
+        try
+        {
+            if(after < -1 || after > 9_007_199_254_740_991L)throw new HubException("INVALID_CURSOR");
+            var token=Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null;
+            var scope=BoardPrototypeEndpoints.ReadPermit(
+                Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),token,clock.GetUtcNow().ToUnixTimeSeconds());
+            if(scope is null)throw new HubException("ACCESS_DENIED");
+            if(after>=0)await previews.WaitForChangeAsync(scope,after,Context.ConnectionAborted);
+            var permit=await Check(token,false);
+            return previews.Exchange(Context.ConnectionId,permit,null);
+        }
+        catch
+        {
+            previews.Remove(Context.ConnectionId);
+            throw;
+        }
+    }
+
+    // Independent active publisher: no read projection or participant scan in
+    // the response. Existing per-frame authorization, size and rate limits apply.
+    public async Task<SignalRBoardPreviewStore.PublishReply> PublishPreview(SignalRBoardPreviewStore.Update? update)
+    {
+        Limit();
+        try
+        {
+            var permit=await Check(Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null,update is not null);
+            if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
+            return previews.Publish(Context.ConnectionId,permit,update);
         }
         catch
         {
