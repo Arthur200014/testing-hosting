@@ -63,7 +63,13 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   let closed=false,timer,raf,local=null,remote=[],boundToken,delay=IDLE_PREVIEW_MS,serial=0,lastPresence='';
   let busy=false,lastStart=-Infinity,group=null;
   const paths=new Map();
-  let decoded=new Map();
+  let decoded=new Map(),cursor=-1;
+  let publishTimer,publishBusy=false,publishStart=-Infinity,publishDelay=ACTIVE_PREVIEW_MS,pubToken;
+  let hasPublished=false,lastPublished=null,lastPublishAt=-Infinity;
+  // A stroke id is generated locally. Suppress our own transient echo across
+  // separate authenticated receive/publish connections, including after up.
+  const ownStrokes=new Set();
+  const rememberOwn=id=>{ownStrokes.add(id);if(ownStrokes.size>64)ownStrokes.delete(ownStrokes.values().next().value);};
   // One in-flight exchange, no backlog and no bursts after a slow response.
   // Active cadence stays below the existing server rate budget. Idle observers
   // poll less often; a local pointer wakes the next exchange early.
@@ -73,6 +79,19 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     timer=setTimeout(tick,Math.max(0,lastStart+interval-performance.now()));
   }
   const net=createSignalRTransport(url,{hosted,previewOnly:true,onDisconnect:clearRemote});
+  const publisher=createSignalRTransport(url,{hosted,previewOnly:true});
+  function eventDriven(){return net.connected&&net.previewWaitVersion===1;}
+  function stopPublisher(){
+    clearTimeout(publishTimer);publishTimer=undefined;
+    publisher.disconnect();pubToken=undefined;hasPublished=false;lastPublished=null;lastPublishAt=-Infinity;
+  }
+  function schedulePublish(interval=ACTIVE_PREVIEW_MS){
+    clearTimeout(publishTimer);publishTimer=undefined;
+    if(closed||publishBusy||!enabled()||!eventDriven()||(!local&&!hasPublished))return;
+    publishTimer=setTimeout(()=>{publishTimer=undefined;publishTick();},
+      Math.max(0,publishStart+Math.max(interval,publishDelay)-performance.now()));
+  }
+  function wakePublisher(){if(eventDriven()&&!publishBusy)schedulePublish();}
   function presence(p){
     const next=JSON.stringify(p);if(next!==lastPresence){lastPresence=next;onPresence(p);}
   }
@@ -81,7 +100,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   // Keep the bounded local geometry while no preview can be sent. A new
   // exchange still requires the same checked permit and ordinary server auth.
   function reset(){
-    serial++;boundToken=undefined;net.disconnect();clearRemote();
+    serial++;boundToken=undefined;cursor=-1;net.disconnect();stopPublisher();clearRemote();
   }
   function sample(event){
     if(!local||event.pointerId!==local.pointerId)return;
@@ -89,7 +108,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(point){
       const last=local.points.at(-1);
       appendPreviewPoint(local.points,...point);
-      if(last!==local.points.at(-1))local.revision++;
+      if(last!==local.points.at(-1)){local.revision++;wakePublisher();}
     }
   }
   function begin(tool,_,raw){
@@ -98,14 +117,16 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     const app=api.getAppState(),color=app.currentItemStrokeColor,width=app.currentItemStrokeWidth,opacity=app.currentItemOpacity;
     if(!colorPattern.test(color)||!Number.isFinite(width)||width<.5||width>16||!Number.isFinite(opacity)||opacity<0||opacity>100)return;
     local={id:crypto.randomUUID(),sequence:0,revision:0,encoded:null,pointerId:event.pointerId,points:[],color,width,opacity};
-    sample(event);
-    if(!busy&&delay<=IDLE_PREVIEW_MS)schedule(ACTIVE_PREVIEW_MS);
+    rememberOwn(local.id);sample(event);
+    if(eventDriven())wakePublisher();
+    else if(!busy&&delay<=IDLE_PREVIEW_MS)schedule(ACTIVE_PREVIEW_MS);
   }
   function end(raw){
     const event=raw?.nativeEvent??raw;
     if(!event||event.pointerId===local?.pointerId){
       local=null;
-      if(!busy&&delay<=IDLE_PREVIEW_MS)schedule(ACTIVE_PREVIEW_MS);
+      if(eventDriven())wakePublisher();
+      else if(!busy&&delay<=IDLE_PREVIEW_MS)schedule(ACTIVE_PREVIEW_MS);
     }
   }
   const offDown=api.onPointerDown(begin),offUp=api.onPointerUp((_,__,event)=>end(event));
@@ -177,26 +198,67 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       return validPreview(value)?{...value,id:frame.sourceId+'/'+frame.strokeId,sequence:frame.sequence}:null;
     }catch{return null;}
   }
+  // Separate bounded publisher lane: no peer projection in the ack, no
+  // traffic when idle, one latest frame in flight, no catch-up burst.
+  async function publishTick(){
+    if(closed||publishBusy||!enabled()||!eventDriven())return;
+    if(!canDraw())local=null;
+    if(!local&&!hasPublished)return;
+    publishBusy=true;publishStart=performance.now();
+    const generation=serial;
+    let interval=ACTIVE_PREVIEW_MS;
+    try{
+      const scope=permitSource();
+      if(!publisher.connected||pubToken!==scope.token){
+        stopPublisher();
+        if(!local)return;
+        await publisher.connect(scope);
+        if(closed||generation!==serial||!enabled()||!eventDriven()){publisher.disconnect();return;}
+        if(publisher.previewWaitVersion!==1)throw new Error('Unsupported preview publish capability');
+        pubToken=scope.token;
+      }
+      const update=await encode(scope);
+      if(closed||generation!==serial||!enabled()||!eventDriven()||pubToken!==permitSource().token)return;
+      if(!update&&!hasPublished)return;
+      // A held stationary pointer needs a lease refresh, not 25 redundant
+      // database authorization checks per second. New points wake immediately.
+      if(update&&update===lastPublished&&performance.now()-lastPublishAt<400){interval=400;return;}
+      const response=await publisher.request('preview:publish',update,1500);
+      if(closed||generation!==serial||!enabled()||!eventDriven())return;
+      if(response.limited)throw new Error('Preview capacity limited');
+      hasPublished=!!update;lastPublished=update;lastPublishAt=performance.now();publishDelay=ACTIVE_PREVIEW_MS;
+    }catch{
+      if(!closed&&generation===serial){stopPublisher();publishDelay=Math.min(2000,Math.max(500,publishDelay*2));}
+    }finally{
+      publishBusy=false;
+      if(!closed)schedulePublish(interval);
+    }
+  }
   async function tick(){
     if(closed||busy)return;
     busy=true;lastStart=performance.now();
-    const generation=serial;
+    let generation=serial;
     try{
       if(!canDraw())local=null;
       if(!enabled()){if(boundToken||remote.length||net.connected)reset();return;}
       const scope=permitSource();
       if(!net.connected||boundToken!==scope.token){
-        net.disconnect();await net.connect(scope);
+        reset();generation=serial;
+        await net.connect(scope);
         if(closed||generation!==serial||!enabled()){net.disconnect();return;}
-        boundToken=scope.token;
+        boundToken=scope.token;publishDelay=ACTIVE_PREVIEW_MS;
       }
-      const update=scope.role==='viewer'?null:await encode(scope);
+      const eventMode=eventDriven();
+      if(eventMode&&local&&!publishBusy&&!publishTimer)schedulePublish();
+      const update=eventMode||scope.role==='viewer'?null:await encode(scope);
       if(closed||generation!==serial||!enabled())return;
-      const response=await net.request('preview',update,1500);
+      const response=eventMode?await net.request('preview:wait',{after:cursor},1500):await net.request('preview',update,1500);
+      if(eventMode)cursor=response.revision;
       if(closed||generation!==serial||!enabled())return;
       if(!Array.isArray(response.previews)||response.previews.length>64)throw new Error('Invalid transient projection');
       const previous=decoded,next=new Map();
       const rows=await Promise.all(response.previews.map(async frame=>{
+        if(ownStrokes.has(frame?.strokeId))return null;
         const id=frame?.sourceId+'/'+frame?.strokeId,prior=previous.get(id);
         // Reuse only an identical authenticated envelope, not merely a
         // matching sequence supplied by an untrusted message.
@@ -207,7 +269,9 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       }));
       if(closed||generation!==serial||!enabled())return;
       decoded=next;remote=rows.filter(Boolean);presence(presenceShape(response.participants));paint();
-      delay=local||remote.length?ACTIVE_PREVIEW_MS:IDLE_PREVIEW_MS;
+      // A long wait is already its own idle throttle. Cap fast wakeups at
+      // the same 40ms cadence, even with multiple concurrent publishers.
+      delay=eventMode||local||remote.length?ACTIVE_PREVIEW_MS:IDLE_PREVIEW_MS;
     }catch{
       if(!closed&&generation===serial){reset();delay=Math.min(2000,Math.max(500,delay*2));}
     }finally{busy=false;if(!closed)schedule(delay);}
@@ -216,6 +280,6 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   return {
     get drawing(){return !!local&&canDraw();},
     reset,
-    close(){if(closed)return;closed=true;local=null;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);reset();net.close();offDown();offUp();offScroll();offChange();window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',end,true);window.removeEventListener('blur',blur);window.removeEventListener('resize',resize);}
+    close(){if(closed)return;closed=true;local=null;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);reset();net.close();publisher.close();ownStrokes.clear();offDown();offUp();offScroll();offChange();window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',end,true);window.removeEventListener('blur',blur);window.removeEventListener('resize',resize);}
   };
 }

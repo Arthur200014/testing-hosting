@@ -76,8 +76,11 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
               const request=this.previewPending.get(msg.invocationId);
               if(!request)continue;
               this.previewPending.delete(msg.invocationId);
+              if(request.target==='PublishPreview'&&request.id&&!msg.error&&!this.published){
+                this.published=true;window.__TAS_PUBLISH_CONNECTIONS=(window.__TAS_PUBLISH_CONNECTIONS??0)+1;
+              }
               const frames=Array.isArray(msg.result?.previews)?msg.result.previews.map(f=>({id:f.strokeId,seq:f.sequence})):[];
-              record({kind:'reply',requestAt:request.at,id:request.id,seq:request.seq,frames,error:!!msg.error});
+              record({kind:'reply',target:request.target,requestAt:request.at,id:request.id,seq:request.seq,frames,error:!!msg.error});
             }
           });
           this.addEventListener('close',()=>{record({kind:'close',channel:this.channel??'unjoined'});this.previewPending.clear();});
@@ -95,10 +98,15 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
                 });
               }
             }
-            if(msg.type===1&&msg.target==='ExchangePreview'){
-              const frame=msg.arguments?.[0],entry={at:stamp(),id:frame?.strokeId??null,seq:frame?.sequence??null};
+            if(msg.type===1&&['ExchangePreview','WaitPreview','PublishPreview'].includes(msg.target)){
+              const frame=msg.target==='WaitPreview'?null:msg.arguments?.[0];
+              const entry={at:stamp(),target:msg.target,id:frame?.strokeId??null,seq:frame?.sequence??null};
               this.previewPending.set(msg.invocationId,entry);
-              record({kind:'send',id:entry.id,seq:entry.seq});
+              record({kind:'send',target:msg.target,id:entry.id,seq:entry.seq});
+              if(msg.target==='PublishPreview'&&frame)window.__TAS_DROP_PUBLISHER=()=>new Promise(resolve=>{
+                this.addEventListener('close',()=>resolve(true),{once:true});
+                this.close(1000,'synthetic preview publisher interruption');
+              });
             }
           }
           return super.send(data);
@@ -393,6 +401,8 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
         const observed=await peer.f.evaluate(()=>{const q=window.__TAS_PREVIEW_PROBE;return {first:q.first,gaps:q.gaps,updates:q.updates,paintAt:q.paintAt,trace:window.__TAS_INK_TRACE};});
         const writerTrace=await writer.f.evaluate(()=>window.__TAS_INK_TRACE);
         const sent=writerTrace.filter(x=>x.kind==='send'&&x.id&&x.seq>0);
+        assert.ok(sent.length&&sent.every(x=>x.target==='PublishPreview'),'New hosted server must use event-driven publish');
+        assert.ok(observed.trace.some(x=>x.kind==='reply'&&x.target==='WaitPreview'),'Peer must receive through event-driven wait');
         const stroke=sent[0]?.id;
         const sends=sent.filter(x=>x.id===stroke),unique=sends.filter((x,i)=>!i||x.seq!==sends[i-1].seq);
         const received=observed.trace.filter(x=>x.kind==='reply'&&x.frames.some(f=>f.id===stroke));
@@ -438,14 +448,14 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     try{
       await teacher.p.mouse.move(heldBounds.x+460,heldBounds.y+420,{steps:10});
       await fresh.f.waitForFunction(()=>document.querySelector('[data-testid=board-preview-overlay] path')?.getAttribute('d')?.includes('L'),null,{timeout:5000});
-      const joinsBefore=await teacher.f.evaluate(()=>window.__TAS_PREVIEW_JOINS??0);
-      assert.ok(joinsBefore>0,'Expected authenticated preview connection');
+      const joinsBefore=await teacher.f.evaluate(()=>window.__TAS_PUBLISH_CONNECTIONS??0);
+      assert.ok(joinsBefore>0,'Expected authenticated active publisher connection');
       const beforePath=await fresh.f.locator(selector).first().getAttribute('d');
-      assert.ok(await teacher.f.evaluate(()=>window.__TAS_DROP_PREVIEW_SOCKET()),'Original preview socket must close');
+      assert.ok(await teacher.f.evaluate(()=>window.__TAS_DROP_PUBLISHER()),'Original publisher socket must close');
       // Fast reconnect may keep the peer path visible. Do not require a flash
       // or disappearance; require a newly authenticated connection and genuine
       // changes to the same held gesture after that connection is established.
-      await teacher.f.waitForFunction(n=>(window.__TAS_PREVIEW_JOINS??0)>n,joinsBefore,{timeout:5000});
+      await teacher.f.waitForFunction(n=>(window.__TAS_PUBLISH_CONNECTIONS??0)>n,joinsBefore,{timeout:5000});
       await fresh.f.evaluate(beforePath=>{
         window.__TAS_RECOVERED_INK=[];
         const target=document.querySelector('[data-testid=board-preview-overlay]');

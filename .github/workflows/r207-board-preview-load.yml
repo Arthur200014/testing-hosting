@@ -5,6 +5,9 @@ on:
     paths:
       - 'platform/board-prototype/signalr-load-browser.mjs'
       - 'platform/board-prototype/editor/transient-preview.mjs'
+      - 'platform/board-prototype/editor/signalr-transport.mjs'
+      - 'platform/src/Platform.Api/Boards/SignalRBoardPreviewStore.cs'
+      - 'platform/src/Platform.Api/Boards/SignalRBoardHub.cs'
       - '.github/workflows/r207-board-preview-load.yml'
 permissions:
   contents: read
