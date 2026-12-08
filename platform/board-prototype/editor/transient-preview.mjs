@@ -4,6 +4,9 @@ const MAX_POINTS=96,MAX_BYTES=8192,MAX_COORD=1e7;
 export const ACTIVE_PREVIEW_MS=40,IDLE_PREVIEW_MS=80;
 // A skipped stationary sample must not postpone newly arriving geometry.
 export const publishDueAt=(now,lastSend,interval,backoff=ACTIVE_PREVIEW_MS)=>Math.max(now,lastSend+Math.max(interval,backoff));
+// An accepted pointer batch can consume an already-due slot without a second
+// event-loop turn. A future slot or error backoff must still use the timer.
+export const publishWakeAction=(now,due,queuedDue,inputReady=false)=>inputReady&&due<=now?'dispatch':queuedDue<=due?'keep':'schedule';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const colorPattern=/^#[0-9a-f]{6}$/i,idPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const finite=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=MAX_COORD;
@@ -103,18 +106,28 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     publishEpoch++;publishPending.clear();
     publisher.disconnect();pubToken=undefined;hasPublished=false;lastPublished=null;lastPublishAt=-Infinity;
   }
-  function schedulePublish(interval=ACTIVE_PREVIEW_MS){
+  function schedulePublish(interval=ACTIVE_PREVIEW_MS,fromInput=false){
     if(closed||publishBusy||publishPending.size>=PREVIEW_PUBLISH_WINDOW||!enabled()||!eventDriven()||(!local&&!hasPublished&&!publisherNeeded()))return;
     const now=performance.now(),due=publishDueAt(now,publishStart,interval,publishDelay);
-    if(publishTimer!==undefined&&publishDue<=due)return;
-    clearTimeout(publishTimer);publishDue=due;
+    const inputReady=fromInput&&!!local&&publisher.connected&&pubToken===permitSource()?.token;
+    const action=publishWakeAction(now,due,publishTimer!==undefined?publishDue:Infinity,inputReady);
+    if(action==='keep')return;
+    clearTimeout(publishTimer);
+    if(action==='dispatch'){
+      const overdue=Number.isFinite(publishDue)?Math.max(0,now-publishDue):0;
+      publishTimer=undefined;publishDue=Infinity;
+      trace('scheduler',local.id,null,{ms:overdue,pending:publishPending.size,mode:'input'});
+      void publishTick();
+      return;
+    }
+    publishDue=due;
     publishTimer=setTimeout(()=>{
       publishTimer=undefined;publishDue=Infinity;
-      trace('scheduler',local?.id??null,null,{ms:Math.max(0,performance.now()-due),pending:publishPending.size});
+      trace('scheduler',local?.id??null,null,{ms:Math.max(0,performance.now()-due),pending:publishPending.size,mode:'timer'});
       publishTick();
     },Math.max(0,due-now));
   }
-  function wakePublisher(){if(eventDriven()&&!publishBusy)schedulePublish();}
+  function wakePublisher(fromInput=false){if(eventDriven()&&!publishBusy)schedulePublish(ACTIVE_PREVIEW_MS,fromInput);}
   function presence(p){
     const next=JSON.stringify(p);if(next!==lastPresence){lastPresence=next;onPresence(p);}
   }
@@ -131,8 +144,9 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(point){
       const last=local.points.at(-1);
       appendPreviewPoint(local.points,...point);
-      if(last!==local.points.at(-1)){local.revision++;local.sampleAt=performance.now();trace('sample',local.id,null,{revision:local.revision});wakePublisher();}
+      if(last!==local.points.at(-1)){local.revision++;local.sampleAt=performance.now();trace('sample',local.id,null,{revision:local.revision});return true;}
     }
+    return false;
   }
   function begin(tool,_,raw){
     const event=raw.nativeEvent??raw;
@@ -154,7 +168,15 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     }
   }
   const offDown=api.onPointerDown(begin),offUp=api.onPointerUp((_,__,event)=>end(event));
-  const move=e=>{if(local){for(const event of e.getCoalescedEvents?.()??[e])sample(event);sample(e);}};
+  const move=e=>{
+    if(!local)return;
+    let changed=false;
+    // Snapshot the latest geometry once after the complete input batch;
+    // duplicate/stationary samples do not wake the publisher.
+    for(const event of e.getCoalescedEvents?.()??[e])if(sample(event))changed=true;
+    if(sample(e))changed=true;
+    if(changed)wakePublisher(true);
+  };
   const blur=()=>end();
   window.addEventListener('pointermove',move,{passive:true,capture:true});
   window.addEventListener('pointerup',end,true);window.addEventListener('pointercancel',end,true);window.addEventListener('blur',blur);

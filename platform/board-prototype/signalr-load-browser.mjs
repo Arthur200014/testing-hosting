@@ -238,7 +238,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
         const trace=writerWire.filter(x=>x.id===stroke),strokeStart=trace.find(x=>x.kind==='strokeStart');
         assert.ok(strokeStart,'Missing actual stroke start trace');
         const cadence=classifyPreviewCadence({samples:trace.filter(x=>x.kind==='sample'),dispatches:trace.filter(x=>x.kind==='dispatch'),sends,started,observedAt});
-        stages.cadence.push({room:room.number,round,publisherReadyAtStart:strokeStart.publisherReady,...cadence});
+        stages.cadence.push({room:room.number,round,publisherReadyAtStart:strokeStart.publisherReady,inputWakes:trace.filter(x=>x.kind==='scheduler'&&x.mode==='input').length,timerWakes:trace.filter(x=>x.kind==='scheduler'&&x.mode==='timer').length,...cadence});
       }
       const acks=writerWire.filter(x=>x.kind==='reply'&&x.target==='PublishPreview'&&x.id===stroke&&!x.error);
       for(const x of acks)stages.sendToAck.push(x.at-x.requestAt);
@@ -463,7 +463,9 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       assert.ok(diagnosticsMeta.dbPool.every(x=>x.pending>=0&&x.executing>=0&&x.operationCount===x.bucketCounts.reduce((a,b)=>a+b,0)),'Invalid Npgsql metric snapshot');
     }
     // Verify cold reloads after the measured phase, with the other editors still open.
+    await phase('cold reload, durable scene and file recovery',async()=>{
     await Promise.all(rooms.map(async r=>{const p=r.pages.at(-1);await p.reload();await p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});await converge(r,r.active,0);await showBoardFiles(p);const waiting=p.waitForEvent('download');await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click();const chunks=[];for await(const chunk of await(await waiting).createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),pdf);}));
+    });
     if(previewLoad){assert.ok(previewRounds>=5,'Insufficient preview rounds under sustained load');assert.equal(previewSamples.length,previewRounds*roomCount*(editorsPerRoom-1));assert.equal(localFrames.length,previewRounds*roomCount);assert.ok(wire.sentFrames>0&&wire.receivedFrames>0,'Missing measured WebSocket activity');assert.ok(previewGaps.length>0,'Missing visible geometry update intervals');assert.ok(stages.sendIntervals.length>0&&stages.sendToReceipt.length>0&&stages.receiptToDom.length>0,'Missing measured preview stages');assert.ok(previewUpdates.every(n=>n>=2),'Every peer must see multiple moving-ink updates before pointerup');assert.ok(percentile(stages.sendIntervals)>=30&&percentile(stages.sendIntervals)<=50,'p95 measured send interval outside 30–50ms');assert.ok(percentile(previewSamples)<=150,'p95 remote ink first-visible exceeds 150ms target');}
     await save('PASS');console.log('PASS '+label+': '+roomCount+' rooms, '+workspaceCount+' workspaces, '+targetContexts+' actual editors, '+subjects.size+' identities; 15min mixed workload, strict convergence, isolation/recovery, delivery and durable-ack budgets PASS.');
   }catch(e){await save(e instanceof RunnerBlocked?'BLOCKED':'FAIL',e);throw e;}

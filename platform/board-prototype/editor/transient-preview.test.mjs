@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendPreviewPoint,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt} from './transient-preview.mjs';
+import {appendPreviewPoint,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt,publishWakeAction} from './transient-preview.mjs';
 import {classifyPreviewCadence} from '../preview-cadence-metrics.mjs';
 test('preview points are bounded, finite and preserve endpoints',()=>{
  const points=[];for(let i=0;i<1000;i++)appendPreviewPoint(points,i,i/2);
@@ -42,3 +42,15 @@ test('cadence distinguishes held stationary leases, late input, and stalled acti
  assert.equal(late.gaps[0].classification,'late-input');assert.equal(late.gaps[0].pendingMs,10);
  assert.throws(()=>classifyPreviewCadence({samples,dispatches:dispatches.slice(1),sends,started:0,observedAt:710}),/Incomplete/);
 });
+
+ test('fresh input consumes only an eligible slot and cancels an overdue timer without a burst',()=>{
+ const decide=(now,last,queued,input=true,backoff=40)=>publishWakeAction(now,publishDueAt(now,last,40,backoff),queued,input);
+ assert.equal(decide(140,100,140),'dispatch');
+ assert.equal(decide(165,100,140),'dispatch');
+ assert.equal(decide(139,100,140),'keep');
+ assert.equal(decide(141,140,Infinity),'schedule');
+ assert.equal(decide(165,100,140,false),'keep');
+ assert.equal(decide(165,100,500,true,500),'keep');
+ assert.equal(decide(165,100,Infinity,true,500),'schedule');
+ assert.equal(decide(600,100,600,true,500),'dispatch');
+ });
