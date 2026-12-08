@@ -4,13 +4,15 @@ import {createSignalRTransport} from './editor/signalr-transport.mjs';
 const RS='\u001e';
 class FakeSocket {
   static latest;
+  static waitVersion=0;
   constructor(url){this.url=url;this.readyState=0;this.sent=[];FakeSocket.latest=this;queueMicrotask(()=>{this.readyState=1;this.onopen?.();});}
   send(raw){
     const value=JSON.parse(raw.slice(0,-1));this.sent.push(value);
     if(value.protocol){queueMicrotask(()=>this.onmessage?.({data:'{}'+RS}));return;}
     if(value.type!==1)return;
-    if(value.target==='Join'||value.target==='JoinPreview')this.reply(value,{protocolVersion:1,previewVersion:1,workspace:'w',board:'b',role:'editor'});
-    if(value.target==='ExchangePreview')this.reply(value,{ok:true,previews:[],participants:{teachers:1,students:0,editors:1,viewers:0,limited:false}});
+    if(value.target==='Join'||value.target==='JoinPreview')this.reply(value,{protocolVersion:1,previewVersion:1,previewWaitVersion:FakeSocket.waitVersion,workspace:'w',board:'b',role:'editor'});
+    if(value.target==='ExchangePreview'||value.target==='WaitPreview')this.reply(value,{ok:true,revision:7,previews:[],participants:{teachers:1,students:0,editors:1,viewers:0,limited:false}});
+    if(value.target==='PublishPreview')this.reply(value,{ok:true,limited:false});
     if(value.target==='GetLegacyFile')this.reply(value,{ok:true,file:{id:'f',data:'AAH/'}});
     if(value.target==='SubmitLegacy')this.reply(value,{ok:true,seq:7,messageId:value.arguments[0].messageId});
     if(value.target==='ReplayLegacy')this.reply(value,{ok:true,checkpoint:null,frames:[],next:value.arguments[0],head:7,more:false});
@@ -75,4 +77,39 @@ test('transient connection negotiates capability and cannot use durable client o
   assert.equal(ws.sent.at(-1).target,'ExchangePreview');assert.equal(ws.sent.at(-1).arguments[0].ciphertext,'AAH/');
   await net.request('preview',null);assert.deepEqual(ws.sent.at(-1).arguments,[null]);
   await assert.rejects(net.request('submit',data),/cannot use durable/);
+});
+
+test('event-driven preview is negotiated, cursor checked, and binary publisher separated from receiver',async t=>{
+  FakeSocket.waitVersion=1;t.after(()=>{FakeSocket.waitVersion=0;});
+  const options={WebSocketImpl:FakeSocket,previewOnly:true};
+  const receiver=createSignalRTransport('http://127.0.0.1:8080',options);
+  const publisher=createSignalRTransport('http://127.0.0.1:8080',options);
+  t.after(()=>{receiver.close();publisher.close();});
+  await receiver.connect(permit);const readSocket=FakeSocket.latest;
+  await publisher.connect(permit);const writeSocket=FakeSocket.latest;
+  assert.equal(receiver.previewWaitVersion,1);assert.equal(publisher.previewWaitVersion,1);
+  assert.notEqual(readSocket,writeSocket);
+  const result=await receiver.request('preview:wait',{after:-1});
+  assert.equal(result.revision,7);
+  assert.equal(readSocket.sent.at(-1).target,'WaitPreview');
+  assert.deepEqual(readSocket.sent.at(-1).arguments,[-1]);
+  await assert.rejects(receiver.request('preview:wait',{after:-2}),/cursor/);
+  const frame={strokeId:'00000000-0000-0000-0000-000000000001',sequence:1,ciphertext:new Uint8Array([0,1,255]),iv:new Uint8Array(12)};
+  assert.equal((await publisher.request('preview:publish',frame)).limited,false);
+  assert.equal(writeSocket.sent.at(-1).target,'PublishPreview');
+  assert.equal(writeSocket.sent.at(-1).arguments[0].ciphertext,'AAH/');
+  await publisher.request('preview:publish',null);
+  assert.deepEqual(writeSocket.sent.at(-1).arguments,[null]);
+  await assert.rejects(receiver.request('replay',{after:0}),/cannot use durable/);
+  publisher.disconnect();assert.equal(publisher.previewWaitVersion,0);
+  assert.equal(receiver.connected,true);
+});
+test('old server does not silently accept new preview calls',async t=>{
+  const net=createSignalRTransport('http://127.0.0.1:8080',{WebSocketImpl:FakeSocket,previewOnly:true});
+  t.after(()=>net.close());
+  await net.connect(permit);
+  assert.equal(net.previewWaitVersion,0);
+  await assert.rejects(net.request('preview:wait',{after:-1}),/Unsupported/);
+  await assert.rejects(net.request('preview:publish',null),/Unsupported/);
+  assert.equal((await net.request('preview',null)).ok,true);
 });
