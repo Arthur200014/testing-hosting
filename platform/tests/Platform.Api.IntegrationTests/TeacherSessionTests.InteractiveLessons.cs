@@ -213,7 +213,11 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(3,(await RtCall(ft,"Submit",Public(2,2,null,true,[]))).GetProperty("result").GetProperty("revision").GetInt32());
         await Error(ft,"Submit",Public(3,3,0,false,[0,1,2,3]));
         await Error(fa,"Submit",Attempt(2,2,0));
+        using var practiceContract=ReadTeacherContract();
+        var practiceSchema=practiceContract.RootElement.GetProperty("paths").GetProperty(api+"/practice-results").GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        var practiceDefinitions=practiceContract.RootElement.GetProperty("components").GetProperty("schemas");
         var feed=await client.GetFromJsonAsync<JsonElement>(api+"/practice-results");
+        AssertContractValue(feed,practiceSchema,practiceDefinitions);
         Assert.True(feed.GetProperty("enabled").GetBoolean());
         var history=Assert.Single(feed.GetProperty("rows").EnumerateArray());
         Assert.Equal(formula,history.GetProperty("sessionId").GetGuid());
@@ -241,6 +245,7 @@ public sealed partial class TeacherSessionTests
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",foreign);
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync(api+"/sessions/"+formula+"/formula-results")).StatusCode);
         var foreignFeed=await client.GetFromJsonAsync<JsonElement>(api+"/practice-results");
+        AssertContractValue(foreignFeed,practiceSchema,practiceDefinitions);
         Assert.Empty(foreignFeed.GetProperty("rows").EnumerateArray());
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
         await Join(p1,a,led);await Error(p1,"Submit",obj);
