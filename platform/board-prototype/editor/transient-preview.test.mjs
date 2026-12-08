@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendPreviewPoint,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS} from './transient-preview.mjs';
+import {appendPreviewPoint,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt} from './transient-preview.mjs';
 test('preview points are bounded, finite and preserve endpoints',()=>{
  const points=[];for(let i=0;i<1000;i++)appendPreviewPoint(points,i,i/2);
  assert.ok(points.length<=96);assert.deepEqual(points[0],[0,0]);assert.deepEqual(points.at(-1),[999,499.5]);
@@ -20,4 +20,12 @@ test('preview cadence is bounded and paths use only received geometry',()=>{
  assert.equal(previewPath([[1,2],[8,9]]),'M1 2 L8 9');
  assert.equal(previewPath([[0,0],[10,0],[10,10]]),'M0 0 L8 0 Q10 0 10 2 L10 10');
  assert.equal(previewPath([[0,0],[0,0],[1,1]]),'M0 0 L0 0 L1 1');
+});
+
+test('new geometry wakes a stationary heartbeat without shifting the last actual send',()=>{
+ assert.equal(publishDueAt(110,100,400),500);
+ assert.equal(publishDueAt(145,100,40),145);
+ assert.equal(publishDueAt(110,100,40),140);
+ assert.equal(publishDueAt(110,100,40,500),600);
+ assert.equal(publishDueAt(25,-Infinity,40),25);
 });

@@ -2,6 +2,8 @@ import {createSignalRTransport} from './signalr-transport.mjs';
 
 const MAX_POINTS=96,MAX_BYTES=8192,MAX_COORD=1e7;
 export const ACTIVE_PREVIEW_MS=40,IDLE_PREVIEW_MS=80;
+// A skipped stationary sample must not postpone newly arriving geometry.
+export const publishDueAt=(now,lastSend,interval,backoff=ACTIVE_PREVIEW_MS)=>Math.max(now,lastSend+Math.max(interval,backoff));
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const colorPattern=/^#[0-9a-f]{6}$/i,idPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const finite=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=MAX_COORD;
@@ -64,7 +66,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   let busy=false,lastStart=-Infinity,group=null;
   const paths=new Map();
   let decoded=new Map(),cursor=-1;
-  let publishTimer,publishBusy=false,publishStart=-Infinity,publishDelay=ACTIVE_PREVIEW_MS,pubToken;
+  let publishTimer,publishDue=Infinity,publishBusy=false,publishStart=-Infinity,publishDelay=ACTIVE_PREVIEW_MS,pubToken;
   let hasPublished=false,lastPublished=null,lastPublishAt=-Infinity;
   // A stroke id is generated locally. Suppress our own transient echo across
   // separate authenticated receive/publish connections, including after up.
@@ -82,20 +84,21 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   const publisher=createSignalRTransport(url,{hosted,previewOnly:true});
   function eventDriven(){return net.connected&&net.previewWaitVersion===1;}
   function stopPublisher(){
-    clearTimeout(publishTimer);publishTimer=undefined;
+    clearTimeout(publishTimer);publishTimer=undefined;publishDue=Infinity;
     publisher.disconnect();pubToken=undefined;hasPublished=false;lastPublished=null;lastPublishAt=-Infinity;
   }
   function schedulePublish(interval=ACTIVE_PREVIEW_MS){
-    clearTimeout(publishTimer);publishTimer=undefined;
     if(closed||publishBusy||!enabled()||!eventDriven()||(!local&&!hasPublished))return;
-    publishTimer=setTimeout(()=>{publishTimer=undefined;publishTick();},
-      Math.max(0,publishStart+Math.max(interval,publishDelay)-performance.now()));
+    const now=performance.now(),due=publishDueAt(now,publishStart,interval,publishDelay);
+    if(publishTimer!==undefined&&publishDue<=due)return;
+    clearTimeout(publishTimer);publishDue=due;
+    publishTimer=setTimeout(()=>{publishTimer=undefined;publishDue=Infinity;publishTick();},Math.max(0,due-now));
   }
   function wakePublisher(){if(eventDriven()&&!publishBusy)schedulePublish();}
   function presence(p){
     const next=JSON.stringify(p);if(next!==lastPresence){lastPresence=next;onPresence(p);}
   }
-  function clearRemote(){remote=[];decoded.clear();paths.clear();group=null;presence(null);overlay.replaceChildren();}
+  function clearRemote(){if(raf){cancelAnimationFrame(raf);raf=undefined;}remote=[];decoded.clear();paths.clear();group=null;presence(null);overlay.replaceChildren();}
   // A socket/permit renewal is not the end of a physical pointer gesture.
   // Keep the bounded local geometry while no preview can be sent. A new
   // exchange still requires the same checked permit and ordinary server auth.
@@ -135,7 +138,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   window.addEventListener('pointermove',move,{passive:true,capture:true});
   window.addEventListener('pointerup',end,true);window.addEventListener('pointercancel',end,true);window.addEventListener('blur',blur);
   function paint(){
-    if(raf)return;
+    if(raf||(!remote.length&&!paths.size))return;
     raf=requestAnimationFrame(()=>{
       raf=undefined;if(closed)return;
       const app=api.getAppState(),z=app.zoom?.value;
@@ -204,7 +207,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(closed||publishBusy||!enabled()||!eventDriven())return;
     if(!canDraw())local=null;
     if(!local&&!hasPublished)return;
-    publishBusy=true;publishStart=performance.now();
+    publishBusy=true;
     const generation=serial;
     let interval=ACTIVE_PREVIEW_MS;
     try{
@@ -223,15 +226,16 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       // A held stationary pointer needs a lease refresh, not 25 redundant
       // database authorization checks per second. New points wake immediately.
       if(update&&update===lastPublished&&performance.now()-lastPublishAt<400){interval=400;return;}
+      publishStart=performance.now();
       const response=await publisher.request('preview:publish',update,1500);
       if(closed||generation!==serial||!enabled()||!eventDriven())return;
       if(response.limited)throw new Error('Preview capacity limited');
-      hasPublished=!!update;lastPublished=update;lastPublishAt=performance.now();publishDelay=ACTIVE_PREVIEW_MS;
+      hasPublished=!!update;lastPublished=update;lastPublishAt=publishStart;publishDelay=ACTIVE_PREVIEW_MS;
     }catch{
-      if(!closed&&generation===serial){stopPublisher();publishDelay=Math.min(2000,Math.max(500,publishDelay*2));}
+      if(!closed&&generation===serial){stopPublisher();publishStart=performance.now();publishDelay=Math.min(2000,Math.max(500,publishDelay*2));}
     }finally{
       publishBusy=false;
-      if(!closed)schedulePublish(interval);
+      if(!closed)schedulePublish(local&&local.encoded?.revision!==local.revision?ACTIVE_PREVIEW_MS:interval);
     }
   }
   async function tick(){
@@ -268,7 +272,9 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
         return null;
       }));
       if(closed||generation!==serial||!enabled())return;
-      decoded=next;remote=rows.filter(Boolean);presence(presenceShape(response.participants));paint();
+      const projection=rows.filter(Boolean);
+      const changed=projection.length!==remote.length||projection.some((row,i)=>row!==remote[i]);
+      decoded=next;remote=projection;presence(presenceShape(response.participants));if(changed)paint();
       // A long wait is already its own idle throttle. Cap fast wakeups at
       // the same 40ms cadence, even with multiple concurrent publishers.
       delay=eventMode||local||remote.length?ACTIVE_PREVIEW_MS:IDLE_PREVIEW_MS;

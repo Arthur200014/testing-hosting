@@ -1,7 +1,7 @@
 import { io } from 'socket.io-client'; // Vite hosted build aliases this to a fail-closed test-only stub.
 import { createSignalRTransport } from './signalr-transport.mjs';
 import { createTransientPreview } from './transient-preview.mjs';
-import {reconcileScene,sceneFingerprint} from './reconcile.mjs';
+import {reconcileScene,createCanonicalProjection} from './reconcile.mjs';
 import {boardApiPath,hostedBoardPrefix} from '../../lesson-board-ui.mjs';
 const loopback = ['127.0.0.1','localhost'];
 const bytes=b=>Uint8Array.from(atob(b),x=>x.charCodeAt(0));
@@ -62,6 +62,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   }
   let after=0,ready=false,stopped=false,unsupported=false,inflight,dirty=new Map(),seen=new Map(),rpc=Promise.resolve();
   const uploads=new Map(),confirmed=new Set(),files=new Map(),attached=new Map(),pendingAttachments=new Set(),newImages=new Set(),decodedImages=new Set();
+  const canonicalProjection=createCanonicalProjection();
   let durableElements=[],checkpointTask,checkpointPayload;const durableAttachments=new Set();
   const checkpointAAD=base=>new TextEncoder().encode(`tas-board-checkpoint:v1:${permit.workspace}:${permit.board}:${base}`);
   const role = permit.role ?? 'editor';
@@ -233,8 +234,8 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
       if(ready)changed(api.getSceneElementsIncludingDeleted(),api.getFiles());
       const editing=api.getAppState();
       if(!dirty.size&&!inflight&&!pendingAttachments.size&&!unsupported&&!editing.editingTextElement&&!editing.resizingElement&&!editing.newElement){
-        const canonical=structuredClone(durableElements),current=api.getSceneElementsIncludingDeleted();
-        if(sceneFingerprint(current)!==sceneFingerprint(canonical)){
+        const canonical=canonicalProjection(durableElements,api.getSceneElementsIncludingDeleted());
+        if(canonical){
           remember(canonical);api.updateScene({elements:canonical,captureUpdate:CaptureUpdateAction.NEVER});
         }
       }
