@@ -118,7 +118,16 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
         await p.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
         assert.ok(await back.evaluate(node => document.activeElement === node), 'board opens with focus on the return button');
         await p.keyboard.press('Tab');
-        assert.equal(await p.evaluate(() => document.activeElement.tagName), 'IFRAME', 'Tab enters the board editor');
+        const collapse=p.getByRole('button',{name:'Свернуть верхнюю полосу',exact:true});
+        assert.ok(await collapse.evaluate(node=>document.activeElement===node),'Tab reaches the new accessible header control');
+        await p.keyboard.press('Space');
+        const expand=p.getByRole('button',{name:'Развернуть верхнюю полосу',exact:true});
+        assert.equal(await expand.getAttribute('aria-expanded'),'false');
+        assert.ok(await expand.evaluate(node=>document.activeElement===node),'Header collapse preserves keyboard focus');
+        await p.keyboard.press('Space');
+        assert.equal(await collapse.getAttribute('aria-expanded'),'true');
+        await p.keyboard.press('Tab');
+        assert.equal(await p.evaluate(() => document.activeElement.tagName), 'IFRAME', 'Tab enters the board editor after header controls');
         return frame();
       };
       const editor = await open();
