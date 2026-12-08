@@ -18,7 +18,8 @@ function App() {
   const [checkpointBusy,setCheckpointBusy]=React.useState(false),[checkpointStatus,setCheckpointStatus]=React.useState('');
   const [loaded,setLoaded]=React.useState(false),[attachments,setAttachments]=React.useState([]),[fileError,setFileError]=React.useState('');
   const [filesOpen,setFilesOpen]=React.useState(false),[showSettings,setShowSettings]=React.useState(false);
-  const filesToggle=React.useRef(null),filesClose=React.useRef(null);
+  const filesToggle=React.useRef(null),filesClose=React.useRef(null),previewOverlay=React.useRef(null);
+  const [presence,setPresence]=React.useState(null);
   const closeFiles=()=>{setFilesOpen(false);filesToggle.current?.focus();};
   React.useEffect(()=>{
     if(!filesOpen) return;
@@ -64,13 +65,14 @@ function App() {
       if (config.session && permit.keyVersion !== 1) throw new Error('Unsupported scene key version');
       setReadOnly(permit.role === 'viewer');
       const sceneKey = config.session ? permit.sceneKey : config.sceneKey;
-      client = connectScene({ ...config, permit, sceneKey, renewPermit:config.session?getPermit:undefined, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
+      client = connectScene({ ...config, permit, sceneKey, renewPermit:config.session?getPermit:undefined, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, previewOverlay:previewOverlay.current,onPresence:setPresence, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
     };
     start().catch(() => setStatus('Нет доступа к занятию'));
   }} onChange={(elements,appState,files) => client?.changed(elements,files)} initialData={{appState:{currentItemFontFamily:1,viewBackgroundColor:'transparent'}}}
     UIOptions={{canvasActions:{loadScene:false,saveAsImage:false,export:false,changeViewBackgroundColor:false,toggleTheme:false}}}/>
+    <svg className="tas-preview-overlay" ref={previewOverlay} data-testid="board-preview-overlay" aria-hidden="true"/>
     <BoardStatus status={status}/>
-    <BoardChrome api={loaded?window.__BOARD_EDITOR:null} readOnly={readOnly} loaded={loaded} showSettings={showSettings} setShowSettings={setShowSettings} filesOpen={filesOpen} filesToggle={filesToggle} toggleFiles={()=>setFilesOpen(open=>!open)} attachments={attachments}/>
+    <BoardChrome api={loaded?window.__BOARD_EDITOR:null} readOnly={readOnly} loaded={loaded} showSettings={showSettings} setShowSettings={setShowSettings} filesOpen={filesOpen} filesToggle={filesToggle} toggleFiles={()=>setFilesOpen(open=>!open)} attachments={attachments} presence={presence}/>
     <aside id="files" className="tas-panel" aria-label="Вложения доски" data-open={filesOpen} hidden={!filesOpen}>
       <header><strong>Вложения доски</strong><button type="button" className="tas-icon-button" ref={filesClose} aria-label="Закрыть вложения" title="Закрыть вложения" onClick={closeFiles}><BoardIcon name="close"/><span className="tas-visually-hidden">Закрыть вложения</span></button></header>
       {config.session?.role==='teacher'&&<><button type="button" className="tas-file-action" data-testid="board-checkpoint" disabled={!loaded||readOnly||checkpointBusy} onClick={async()=>{setCheckpointBusy(true);try{const base=await client.checkpoint();setCheckpointStatus('Контрольная точка: '+base);}catch(e){setCheckpointStatus(e.message);}finally{setCheckpointBusy(false);}}}>Создать контрольную точку</button><output data-testid="checkpoint-status">{checkpointStatus}</output></>}

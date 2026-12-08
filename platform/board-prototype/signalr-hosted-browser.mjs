@@ -115,8 +115,31 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     await teacher.f.getByRole('textbox',{name:'Текст для поиска'}).fill('nonexistent');
     await teacher.f.getByText('Ничего не найдено',{exact:true}).waitFor();
     await teacher.f.getByRole('button',{name:'Закрыть панель',exact:true}).click();
-    await teacher.f.getByRole('button',{name:'Добавить страницу',exact:true}).click();
+    await teacher.f.waitForFunction(()=>document.querySelector('[data-testid=board-presence-count]')?.textContent==='2');
+    await pupil.f.waitForFunction(()=>document.querySelector('[data-testid=board-presence-count]')?.textContent==='2');
+    await teacher.f.getByRole('button',{name:'Участники',exact:true}).click();
+    await teacher.f.getByText('Недавно активные участники нового редактора. Без дублирования вкладок.',{exact:true}).waitFor();
+    await teacher.f.getByRole('button',{name:'Закрыть панель',exact:true}).click();
+    await teacher.f.getByRole('button',{name:'Чёрное перо',exact:true}).click();
+    const beforeStroke=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    const bounds=await teacher.p.locator('dialog iframe').boundingBox();
+    await teacher.p.mouse.move(bounds.x+370,bounds.y+400);
+    await teacher.p.mouse.down();
+    const previewStarted=performance.now();
+    try{
+      await teacher.p.mouse.move(bounds.x+510,bounds.y+460,{steps:10});
+      await pupil.f.locator('[data-testid=board-preview-overlay] path').first().waitFor({state:'attached',timeout:3000});
+      const previewMs=performance.now()-previewStarted;
+      assert.ok(await pupil.f.evaluate(()=>document.querySelector('[data-testid=board-preview-overlay] path').getAttribute('d').includes('L')));
+      assert.equal(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim()),beforeStroke,'Transient preview must not write a durable revision');
+      assert.equal(await pupil.f.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().length),3,'Preview is not a durable scene element');
+      console.log('PREVIEW_FIRST_VISIBLE_MS '+previewMs.toFixed(2));
+    }finally{await teacher.p.mouse.up();}
     await converge([teacher,pupil],4);
+    await pupil.f.locator('[data-testid=board-preview-overlay] path').first().waitFor({state:'detached',timeout:3000});
+    assert.ok(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim())>beforeStroke);
+    await teacher.f.getByRole('button',{name:'Добавить страницу',exact:true}).click();
+    await converge([teacher,pupil],5);
     for(const x of [teacher,pupil])await x.f.waitForFunction(()=>document.querySelector('[data-testid=board-page-count]').textContent.endsWith('/ 2'));
     await teacher.f.getByRole('button',{name:'Предыдущая страница',exact:true}).click();
     assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'1 / 2');
@@ -128,9 +151,9 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       await teacher.f.getByRole('button',{name:/^Вложения/}).waitFor();
       assert.equal(await teacher.f.locator('#files').isVisible(),false);
     }
-    const saved=await converge([teacher,pupil],4);
+    const saved=await converge([teacher,pupil],5);
     await pupil.c.close();const fresh=await open('student',tokens[0].accessToken);
-    assert.deepEqual(await converge([teacher,fresh],4),saved);
+    assert.deepEqual(await converge([teacher,fresh],5),saved);
     await fresh.f.waitForFunction(()=>document.querySelector('[data-testid=board-page-count]').textContent==='1 / 2');
     assert.ok(sockets.length>=3);
     assert.ok(sockets.every(url=>url==='ws://127.0.0.1:18081/board-pilot/hubs/board'),'Unexpected or credential-bearing socket');

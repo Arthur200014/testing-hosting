@@ -15,21 +15,21 @@ const denied = message => {
   return e;
 };
 
-export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},hosted=false}={}) {
+export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},hosted=false,previewOnly=false}={}) {
   const target=new URL(origin);
   if (!['http:','https:'].includes(target.protocol) || target.username || target.password ||
       target.pathname!=='/' || target.search || target.hash) throw new Error('Invalid SignalR origin');
   if(hosted && target.protocol!=='https:' && target.origin!=='http://127.0.0.1:18081')throw new Error('Hosted SignalR requires HTTPS');
   target.protocol=target.protocol==='https:'?'wss:':'ws:';
   target.pathname=hosted?'/board-pilot/hubs/board':'/hubs/board-rt01';
-  let active, joined=false, disposed=false, nextId=0;
+  let active, joined=false, disposed=false, nextId=0, previewVersion=0;
   let ping, buffer='', handshake, pending=new Map();
   function send(socket, value) {
     if (socket.readyState!==1) throw new Error('SignalR disconnected');
     socket.send(JSON.stringify(value)+separator);
   }
   function stop(reason, notify=true) {
-    const socket=active; active=undefined;joined=false;buffer='';
+    const socket=active; active=undefined;joined=false;previewVersion=0;buffer='';
     clearInterval(ping);ping=undefined;
     handshake?.reject(reason);handshake=undefined;
     for (const p of pending.values()){clearTimeout(p.timer);p.reject(reason);}
@@ -88,9 +88,11 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
         socket.onerror=()=>{if(socket===active)stop(new Error('SignalR network error'));};
         socket.onclose=()=>{if(socket===active)stop(new Error('SignalR connection closed'));};
       });
-      const result=await invoke('Join',[permit.token],5000);
+      const result=await invoke(previewOnly?'JoinPreview':'Join',[permit.token],5000);
       if(socket!==active||result?.protocolVersion!==1||result.workspace!==permit.workspace||
         result.board!==permit.board||result.role!==(permit.role??'editor'))throw new Error('SignalR room identity mismatch');
+      previewVersion=result.previewVersion===1?1:0;
+      if(previewOnly&&!previewVersion)throw new Error('Unsupported preview capability');
       joined=true;
       ping=setInterval(()=>{if(socket===active)try{send(socket,{type:6});}catch(e){stop(e);}},10000);
     }catch(e){if(socket===active)stop(e,false);onConnectError(e);throw e;}
@@ -98,6 +100,13 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
   async function request(event,payload,timeout=3000){
     if(!joined)throw new Error('SignalR room not joined');
     let result;
+    if(previewOnly){
+      if(event!=='preview')throw new Error('Transient connection cannot use durable operations');
+      const update=payload?{...payload,ciphertext:encode(payload.ciphertext),iv:encode(payload.iv)}:null;
+      result=await invoke('ExchangePreview',[update],timeout);
+      if(!result||result.ok!==true)throw new Error('Invalid preview acknowledgement');
+      return result;
+    }
     switch(event){
       case 'submit':
       case 'checkpoint':
@@ -118,6 +127,7 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
   }
   return {
     get connected(){return joined && active?.readyState===1;},
+    get previewVersion(){return previewVersion;},
     connect,request,
     cancelReplay(){/* replay is a bounded immediate RPC, not a long-poll */},
     disconnect(){stop(new Error('SignalR disconnected'),false);},

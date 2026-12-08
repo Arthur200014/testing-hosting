@@ -246,3 +246,7 @@ PR [#147](https://github.com/Arthur200014/testing-hosting/pull/147), `e562857`: 
 ## 08.12.2026 — #288 blocked; independent R2-07 UI branch
 
 - Exact #288 head d5defcbcb936dc2e342568d31bcfc71e666ce9d5 remains open; SA04 48045282619, task 48045229990 and integration 48045229889 FAIL on one createLessonWithHomework owner fixture, nativeTaskId rejected before transaction. No blocked correction retry. Board UI branch independent of #288; pending acceptance, no production changes.
+
+## 08.12.2026 — R2-07 preview branch
+
+- UI #289 remains open, exact head 0970c940617e0ad34bde3fc1e1655049317a2ea1. Transient preview branch tas/release-02-r2-07-board-transient-preview is stacked only on that UI; existing authorized SignalR permit and durable journal remain authoritative. No production config/DB/HTML/provider changes. CI pending.

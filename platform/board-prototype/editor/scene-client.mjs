@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client'; // Vite hosted build aliases this to a fail-closed test-only stub.
 import { createSignalRTransport } from './signalr-transport.mjs';
+import { createTransientPreview } from './transient-preview.mjs';
 import {reconcileScene,sceneFingerprint} from './reconcile.mjs';
 import {boardApiPath,hostedBoardPrefix} from '../../lesson-board-ui.mjs';
 const loopback = ['127.0.0.1','localhost'];
@@ -22,7 +23,7 @@ export async function lessonPermit({apiBase,lessonId,boardId,classId,classKind,a
   const r=await fetch(u.origin+path,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`},cache:'no-store',signal:AbortSignal.timeout(5000),redirect:'error'});
   if(!r.ok){const e=new Error([401,403,404].includes(r.status)?'Доступ к занятию отозван':'API временно недоступен');e.status=r.status;e.denied=[401,403,404].includes(r.status);throw e;}return r.json();
 }
-export function connectScene({url,permit,sceneKey,api,transport='socketio',reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{},onAcknowledged=()=>{}}){
+export function connectScene({url,permit,sceneKey,api,transport='socketio',reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{},onAcknowledged=()=>{},previewOverlay,onPresence=()=>{}}){
   const relay=new URL(url);
   const hosted = typeof location !== 'undefined' ? hostedBoardPrefix() : '';
   if((!loopback.includes(relay.hostname) && !(hosted && url === location.origin)) || relay.protocol!==(globalThis.location?.protocol ?? 'http:')
@@ -35,7 +36,8 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   if(import.meta.env?.MODE==='hosted' && !hostedSignalR) throw new Error('Hosted editor requires SignalR');
   if(transport==='signalr'&&!hostedSignalR&&(!loopback.includes(relay.hostname)||!loopback.includes(globalThis.location?.hostname)))
     throw new Error('SignalR requires server-selected same-origin hosted mode or isolated loopback');
-  const disconnected=()=>status('Нет связи — правки не подтверждены');
+  let preview;
+  const disconnected=()=>{preview?.reset();status('Нет связи — правки не подтверждены');};
   const connectError=()=>status('Нет доступа или соединения');
   let network;
   if(import.meta.env?.MODE==='hosted'||transport==='signalr') network=createSignalRTransport(url,{hosted:hostedSignalR,onDisconnect:disconnected,onConnectError:connectError});
@@ -70,7 +72,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   // Leave the last confirmed projection visible, never an unauthorized local edit.
   function invalidate(){
     if(invalidated)return;
-    invalidated=true;onRoleInvalidated();
+    invalidated=true;preview?.close();onRoleInvalidated();
     const canonical=structuredClone(durableElements);remember(canonical);
     api.updateScene({elements:canonical,appState:{newElement:null,editingTextElement:null,resizingElement:null,draggingElement:null,selectedElementIds:{}},captureUpdate:CaptureUpdateAction.NEVER});
   }
@@ -125,7 +127,11 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   }
   const changed=(elements,binary=api.getFiles())=>{
     if(!ready||terminal||role==='viewer')return;unsupported=false;let modified=false;
+    const drawingId=preview?.drawing?api.getAppState().newElement?.id:null;
     for(const e of elements){
+      // Do not turn temporary freehand points into durable frames while the
+      // gesture is active. The native final element is captured normally.
+      if(drawingId&&e.id===drawingId&&e.type==='freedraw'&&!e.isDeleted)continue;
       if(e.type==='image')newImages.delete(e.fileId);
       try{if(e.type==='image'&&!e.isDeleted)captureImage(e.fileId,binary[e.fileId]);}
       catch{unsupported=true;continue;}
@@ -262,10 +268,12 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
     return Boolean(dirty.size||pendingAttachments.size||uploads.size||inflight||unsupported||
       (!terminal&&api.getSceneElementsIncludingDeleted().some(e=>seen.get(e.id)!==signature(e))));
   }
+  if(previewOverlay&&(hostedSignalR||transport==='signalr'))preview=createTransientPreview({api,overlay:previewOverlay,url,hosted:hostedSignalR,key,
+    permitSource:()=>currentPermit,enabled:()=>ready&&!terminal&&!stopped&&network.connected&&network.previewVersion===1,onPresence});
   loop();return {changed,addFile,downloadFile,hasPendingChanges,checkpoint(){
     if(terminal||role==='viewer')return Promise.reject(new Error('Доска доступна только для просмотра'));
     if(!ready)return Promise.reject(new Error('Доска ещё загружается'));
     if(!checkpointTask){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});checkpointTask={promise,resolve,reject};status('Создание контрольной точки');cancelReplay();}
     return checkpointTask.promise;
-  },close(){stopped=true;checkpointTask?.reject(new Error('Доска закрыта'));network.close();},get ready(){return ready;}};
+  },close(){stopped=true;preview?.close();checkpointTask?.reject(new Error('Доска закрыта'));network.close();},get ready(){return ready;}};
 }

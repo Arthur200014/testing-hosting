@@ -19,6 +19,7 @@ internal static class SignalRBoardPilot
         builder.Services.AddSingleton<SignalRBoardJournal>();
         builder.Services.AddSingleton<SignalRLegacyBoardReader>();
         builder.Services.AddSingleton<SignalRLegacyBoardWriter>();
+        builder.Services.AddSingleton<SignalRBoardPreviewStore>();
         builder.Services.AddSignalR(options =>
         {
             // 2 MiB file/checkpoint plus base64 JSON overhead, bounded before deserialization.

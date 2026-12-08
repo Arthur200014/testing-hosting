@@ -88,3 +88,10 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
 .tas-visually-hidden{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
 
 @media(max-width:999px),(max-height:639px){.tas-role-label.tas-role-readonly{display:block;position:absolute;right:0;top:48px;background:white;border:1px solid var(--tas-border);border-radius:8px;padding:5px 8px;box-shadow:var(--tas-shadow)}}
+
+.tas-preview-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:8;overflow:hidden}
+.tas-popover-presence{top:60px;right:60px}
+.tas-presence-toggle{min-width:40px}
+@media(max-width:999px),(max-height:639px){.tas-popover-presence{top:112px;right:12px}}
+@media(max-width:760px){.tas-popover-presence{top:55px;right:8px}.tas-presence-toggle span{position:static;width:auto;height:auto;clip-path:none;overflow:visible}.tas-presence-toggle{gap:3px;padding:4px;min-width:34px}.tas-presence-toggle svg{width:16px;height:16px}}
+@media(max-width:360px){.tas-board-top-left{left:52px}.tas-timer-value{min-width:32px}.tas-board-top-right .tas-icon-button{min-width:28px}.tas-presence-toggle{min-width:32px}}

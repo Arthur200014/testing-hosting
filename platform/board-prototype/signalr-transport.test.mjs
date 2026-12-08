@@ -9,7 +9,8 @@ class FakeSocket {
     const value=JSON.parse(raw.slice(0,-1));this.sent.push(value);
     if(value.protocol){queueMicrotask(()=>this.onmessage?.({data:'{}'+RS}));return;}
     if(value.type!==1)return;
-    if(value.target==='Join')this.reply(value,{protocolVersion:1,workspace:'w',board:'b',role:'editor'});
+    if(value.target==='Join'||value.target==='JoinPreview')this.reply(value,{protocolVersion:1,previewVersion:1,workspace:'w',board:'b',role:'editor'});
+    if(value.target==='ExchangePreview')this.reply(value,{ok:true,previews:[],participants:{teachers:1,students:0,editors:1,viewers:0,limited:false}});
     if(value.target==='GetLegacyFile')this.reply(value,{ok:true,file:{id:'f',data:'AAH/'}});
     if(value.target==='SubmitLegacy')this.reply(value,{ok:true,seq:7,messageId:value.arguments[0].messageId});
     if(value.target==='ReplayLegacy')this.reply(value,{ok:true,checkpoint:null,frames:[],next:value.arguments[0],head:7,more:false});
@@ -63,4 +64,15 @@ test('hosted SignalR uses direct same-origin WSS endpoint and keeps permit out o
   assert.equal(FakeSocket.latest.url,'wss://boards.example.invalid/board-pilot/hubs/board');
   assert.deepEqual(FakeSocket.latest.sent[1].arguments,[permit.token]);
   assert.throws(()=>createSignalRTransport('http://boards.example.invalid',{hosted:true,WebSocketImpl:FakeSocket}),/HTTPS/);
+});
+
+test('transient connection negotiates capability and cannot use durable client operations',async t=>{
+  const net=createSignalRTransport('http://127.0.0.1:8080',{WebSocketImpl:FakeSocket,previewOnly:true});t.after(()=>net.close());
+  await net.connect(permit);const ws=FakeSocket.latest;
+  assert.equal(ws.sent[1].target,'JoinPreview');assert.equal(net.previewVersion,1);
+  const stroke={strokeId:'00000000-0000-0000-0000-000000000001',sequence:1,ciphertext:new Uint8Array([0,1,255]),iv:new Uint8Array(12)};
+  assert.equal((await net.request('preview',stroke)).participants.editors,1);
+  assert.equal(ws.sent.at(-1).target,'ExchangePreview');assert.equal(ws.sent.at(-1).arguments[0].ciphertext,'AAH/');
+  await net.request('preview',null);assert.deepEqual(ws.sent.at(-1).arguments,[null]);
+  await assert.rejects(net.request('submit',data),/cannot use durable/);
 });
