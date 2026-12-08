@@ -95,3 +95,12 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
 @media(max-width:999px),(max-height:639px){.tas-popover-presence{top:112px;right:12px}}
 @media(max-width:760px){.tas-popover-presence{top:55px;right:8px}.tas-presence-toggle span{position:static;width:auto;height:auto;clip-path:none;overflow:visible}.tas-presence-toggle{gap:3px;padding:4px;min-width:34px}.tas-presence-toggle svg{width:16px;height:16px}}
 @media(max-width:360px){.tas-board-top-left{left:52px}.tas-timer-value{min-width:32px}.tas-board-top-right .tas-icon-button{min-width:28px}.tas-presence-toggle{min-width:32px}}
+
+.tas-popover-map{bottom:111px;right:12px;width:min(280px,calc(100% - 24px))}
+.tas-map-wrap{position:relative;line-height:0;border:1px solid var(--tas-border);border-radius:8px;overflow:hidden}
+.tas-map-wrap svg{display:block;width:100%;height:auto}
+.tas-map-target{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;cursor:crosshair;touch-action:manipulation}
+.tas-map-target:focus-visible{outline-offset:-3px!important}
+.tas-overview-actions{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:2px}
+.tas-overview p{font-size:12px;line-height:1.5;color:#565862;margin:8px 0 0}
+@media(max-width:400px){.tas-viewport .tas-icon-button{min-width:31px;min-height:38px}.tas-viewport .tas-icon-button[aria-label='Полноэкранный режим']{display:none}.tas-popover-map{bottom:111px}.tas-overview-actions .tas-icon-button{min-width:40px;min-height:44px}}

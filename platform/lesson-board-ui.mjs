@@ -66,6 +66,8 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
     const shortcut = document.createElement('kbd');
     shortcut.textContent = 'Alt+Shift+↑';
     shortcut.setAttribute('aria-hidden', 'true');
+    const collapse=document.createElement('button');collapse.type='button';collapse.setAttribute('aria-label','Свернуть верхнюю полосу');collapse.setAttribute('aria-expanded','true');collapse.title='Свернуть верхнюю полосу';collapse.style.cssText='flex:none;width:36px;height:36px;display:grid;place-items:center;background:white;border:1px solid #ded6f1;border-radius:8px;color:#51368a;cursor:pointer';
+    const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');chevron.setAttribute('viewBox','0 0 24 24');chevron.setAttribute('width','18');chevron.setAttribute('height','18');chevron.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','m6 15 6-6 6 6');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.65');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');path.setAttribute('fill','none');chevron.append(path);collapse.append(chevron);
     const frame = document.createElement('iframe');
     frame.title = 'Рабочая область доски';
     frame.allowFullscreen = true;
@@ -107,7 +109,12 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
       requestClose();
     });
     shortcut.style.cssText='margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;white-space:nowrap;color:#716b80;';
-    toolbar.append(back, tab, context, shortcut);
+    collapse.addEventListener('click',()=>{
+      const expanded=collapse.getAttribute('aria-expanded')==='true';
+      collapse.setAttribute('aria-expanded',String(!expanded));const label=expanded?'Развернуть верхнюю полосу':'Свернуть верхнюю полосу';collapse.setAttribute('aria-label',label);collapse.title=label;
+      context.hidden=expanded;tab.hidden=expanded;shortcut.hidden=expanded;toolbar.style.height=expanded?'40px':'52px';frame.style.height=expanded?'calc(100% - 40px)':'calc(100% - 52px)';path.setAttribute('d',expanded?'m6 9 6 6 6-6':'m6 15 6-6 6 6');
+    });
+    toolbar.append(back, tab, context, shortcut, collapse);
     dialog.append(toolbar, frame);
     document.body.append(dialog);
     dialog.showModal();

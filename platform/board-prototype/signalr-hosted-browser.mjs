@@ -151,7 +151,26 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       await teacher.f.getByRole('button',{name:/^Вложения/}).waitFor();
       assert.equal(await teacher.f.locator('#files').isVisible(),false);
     }
+    // Camera navigation is genuinely local; no new durable scene revision.
+    const beforeCamera=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    const pupilCamera=await pupil.f.evaluate(()=>{const a=window.__BOARD_EDITOR.getAppState();return [a.scrollX,a.scrollY,a.zoom.value];});
+    await teacher.p.getByRole('button',{name:'Свернуть верхнюю полосу',exact:true}).click();
+    assert.equal(await teacher.p.getByRole('button',{name:'Развернуть верхнюю полосу',exact:true}).getAttribute('aria-expanded'),'false');
+    await teacher.p.getByRole('button',{name:'Развернуть верхнюю полосу',exact:true}).click();
+    await teacher.f.getByRole('button',{name:'Мини-карта и масштаб',exact:true}).click();
+    await teacher.f.getByTestId('board-minimap').waitFor();
+    await teacher.f.getByRole('button',{name:'Вернуть масштаб 100 процентов'}).click();
+    await teacher.f.getByTestId('board-zoom-value').filter({hasText:'100%'}).waitFor();
+    await teacher.f.getByRole('button',{name:'Увеличить масштаб карты'}).click();
+    await teacher.f.getByTestId('board-zoom-value').filter({hasText:'110%'}).waitFor();
+    const beforeMove=await teacher.f.evaluate(()=>window.__BOARD_EDITOR.getAppState().scrollX);
+    await teacher.f.getByRole('button',{name:'Переместить камеру по мини-карте'}).press('ArrowRight');
+    await teacher.f.waitForFunction(x=>Math.abs(window.__BOARD_EDITOR.getAppState().scrollX-x)>1,beforeMove);
+    await teacher.f.getByRole('button',{name:'Переместить камеру по мини-карте'}).press('Escape');
+    await teacher.f.getByTestId('board-minimap').waitFor({state:'detached'});
+    assert.deepEqual(await pupil.f.evaluate(()=>{const a=window.__BOARD_EDITOR.getAppState();return [a.scrollX,a.scrollY,a.zoom.value];}),pupilCamera);
     const saved=await converge([teacher,pupil],5);
+    assert.equal(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim()),beforeCamera);
     await pupil.c.close();const fresh=await open('student',tokens[0].accessToken);
     assert.deepEqual(await converge([teacher,fresh],5),saved);
     await fresh.f.waitForFunction(()=>document.querySelector('[data-testid=board-page-count]').textContent==='1 / 2');

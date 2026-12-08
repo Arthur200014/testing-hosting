@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {BASE_PAGE,boardPages,pageTarget,newPageSpec,timerLabel,statusKind,textMatches,PEN_PRESETS} from './board-shell-model.mjs';
+import {BASE_PAGE,boardPages,pageTarget,newPageSpec,timerLabel,statusKind,textMatches,PEN_PRESETS,cameraView,cameraAt,cameraZoom,mapOverview,overviewPoint} from './board-shell-model.mjs';
 test('old scenes keep their base page; only explicit live TAS frames are page navigation',()=>{
  const old={id:'legacy',type:'rectangle',x:10,y:20,width:50,height:80};
  const ordinary={id:'ordinary',type:'frame',x:30,y:20,width:100,height:100};
@@ -20,4 +20,28 @@ test('timer format, search, presets and quiet sync states are deterministic',()=
  assert.equal(statusKind('Сохранено'),'ready');assert.equal(statusKind('Не сохранено'),'pending');assert.equal(statusKind('Нет связи — правки не подтверждены'),'problem');
  assert.deepEqual(textMatches([{id:'a',type:'text',text:'Уравнение'},{id:'b',type:'text',text:'Уравнение',isDeleted:true}],'УРАВНЕНИЕ'),[{id:'a',text:'Уравнение'}]);
  assert.equal(PEN_PRESETS.length,6);assert.ok(PEN_PRESETS.filter(p=>p.opacity<100).every(p=>p.width>2));
+});
+
+test('camera zoom preserves center and bounds scale without touching scene',()=>{
+ const app={width:800,height:600,scrollX:-100,scrollY:40,zoom:{value:1}};
+ const before=cameraView(app),after=cameraView({...app,...cameraZoom(app,.25)});
+ assert.equal(before.x+before.width/2,after.x+after.width/2);
+ assert.equal(before.y+before.height/2,after.y+after.height/2);
+ assert.equal(after.zoom,1.25);
+ assert.equal(cameraZoom(app,-10).zoom.value,.1);
+ assert.equal(cameraZoom(app,100).zoom.value,10);
+ assert.deepEqual(cameraAt(app,1000,2000),{scrollX:-600,scrollY:-1700,zoom:{value:1}});
+ assert.equal(cameraView({...app,width:0}),null);
+});
+test('overview projects actual viewport and rotated content, ignores deleted items and bounds rendering',()=>{
+ const app={width:800,height:600,scrollX:0,scrollY:0,zoom:{value:1}};
+ const elements=[{x:1200,y:-300,width:100,height:400,angle:Math.PI/2,type:'rectangle'},
+ {x:1e6,y:1e6,width:1,height:1,isDeleted:true},...Array.from({length:220},(_,i)=>({x:i*10,y:30,width:5,height:7}))];
+ const map=mapOverview(elements,app);assert.equal(map.marks.length,180);assert.ok(map.left<=0&&map.top<0);
+ assert.ok(map.view.x>=0&&map.view.x+map.view.width<=232.001);
+ const point=overviewPoint(map,map.view.x+map.view.width/2,map.view.y+map.view.height/2);
+ assert.ok(Math.abs(point.x-400)<1e-6&&Math.abs(point.y-300)<1e-6);
+ assert.ok(map.scale>.01);assert.ok(map.marks[0].width>map.marks[0].height);
+ assert.equal(mapOverview([], {...app,zoom:{value:0}}),null);
+ assert.equal(mapOverview([],app).marks.length,0);
 });
