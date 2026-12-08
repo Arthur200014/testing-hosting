@@ -55,10 +55,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/TeacherStudentView"
-                  }
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TeacherStudentView"
+                      }
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DashboardStudentName"
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -72,7 +82,47 @@
           "default": {
             "description": "Other error; do not assume a JSON error body"
           }
-        }
+        },
+        "description": "Omit summary for the ordinary directory; summary=dashboard returns only membershipId/studentName.",
+        "parameters": [
+          {
+            "name": "summary",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dashboard"
+              ]
+            }
+          }
+        ],
+        "x-tas-client-operations": [
+          {
+            "operationId": "listStudents",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/TeacherStudentView"
+              }
+            },
+            "parameters": [],
+            "fixedQuery": {}
+          },
+          {
+            "operationId": "listDashboardStudents",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/DashboardStudentName"
+              }
+            },
+            "parameters": [],
+            "fixedQuery": {
+              "summary": "dashboard"
+            }
+          }
+        ]
       }
     },
     "/api/v1/teacher/students/{membershipId}": {
@@ -243,7 +293,71 @@
           "default": {
             "description": "Other error; do not assume a JSON error body"
           }
-        }
+        },
+        "description": "Omit both bounds for legacy history, or send both explicit-offset ISO timestamps for a half-open range of at most 93 days.",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "x-tas-client-operations": [
+          {
+            "operationId": "listLessons",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/TeacherLessonView"
+              }
+            },
+            "parameters": [],
+            "fixedQuery": {}
+          },
+          {
+            "operationId": "listLessonsInRange",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/TeacherLessonView"
+              }
+            },
+            "parameters": [
+              {
+                "name": "from",
+                "in": "query",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              {
+                "name": "to",
+                "in": "query",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            ],
+            "fixedQuery": {}
+          }
+        ]
       }
     },
     "/api/v1/teacher/subscriptions": {
@@ -1029,10 +1143,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/TeacherMaterialView"
-                  }
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TeacherMaterialView"
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/MaterialPageResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MaterialCatalogResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MixedLibraryResult"
+                    }
+                  ]
                 }
               }
             }
@@ -1046,7 +1173,173 @@
           "default": {
             "description": "Other error; do not assume a JSON error body"
           }
-        }
+        },
+        "description": "Ordinary material list; pageSize (1–100) and optional opaque cursor select a page. catalog=true adds totals; mixed=true with catalog=true, empty folder and kind=all selects a mixed material/task page.",
+        "parameters": [
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "catalog",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "mixed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "x-tas-client-operations": [
+          {
+            "operationId": "listMaterials",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/TeacherMaterialView"
+              }
+            },
+            "parameters": [],
+            "fixedQuery": {}
+          },
+          {
+            "operationId": "getMaterialPage",
+            "schema": {
+              "$ref": "#/components/schemas/MaterialPageResult"
+            },
+            "parameters": [
+              {
+                "name": "pageSize",
+                "in": "query",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              {
+                "name": "cursor",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "fixedQuery": {}
+          },
+          {
+            "operationId": "getMaterialCatalog",
+            "schema": {
+              "$ref": "#/components/schemas/MaterialCatalogResult"
+            },
+            "parameters": [
+              {
+                "name": "pageSize",
+                "in": "query",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              {
+                "name": "cursor",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "folder",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "kind",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "fixedQuery": {
+              "catalog": "true"
+            }
+          },
+          {
+            "operationId": "getMixedLibrary",
+            "schema": {
+              "$ref": "#/components/schemas/MixedLibraryResult"
+            },
+            "parameters": [
+              {
+                "name": "pageSize",
+                "in": "query",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              {
+                "name": "cursor",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "fixedQuery": {
+              "catalog": "true",
+              "mixed": "true",
+              "folder": "",
+              "kind": "all"
+            }
+          }
+        ]
       }
     },
     "/api/v1/teacher/class-materials": {
@@ -1317,10 +1610,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Invoice"
-                  }
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Invoice"
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/DashboardDebts"
+                    }
+                  ]
                 }
               }
             }
@@ -1335,7 +1635,62 @@
             "description": "Other error; do not assume a JSON error body"
           }
         },
-        "description": "Ordinary invoice list without summary query; dashboard summary is a separate response contract."
+        "description": "Ordinary invoice list without summary; summary=dashboard requires a calendar day and returns a distinct debt summary.",
+        "parameters": [
+          {
+            "name": "summary",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dashboard"
+              ]
+            }
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "x-tas-client-operations": [
+          {
+            "operationId": "listTuitionInvoices",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Invoice"
+              }
+            },
+            "parameters": [],
+            "fixedQuery": {}
+          },
+          {
+            "operationId": "getDashboardDebts",
+            "schema": {
+              "$ref": "#/components/schemas/DashboardDebts"
+            },
+            "parameters": [
+              {
+                "name": "day",
+                "in": "query",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "date"
+                }
+              }
+            ],
+            "fixedQuery": {
+              "summary": "dashboard"
+            }
+          }
+        ]
       }
     },
     "/api/v1/teacher/tuition-invoices/{id}/payments": {
@@ -1412,6 +1767,623 @@
           }
         },
         "description": "Existing practice results feed; disabled returns an explicit empty feed. sessionCreatedAt is session creation, not round completion."
+      }
+    },
+    "/api/v1/teacher/workspace-access": {
+      "get": {
+        "operationId": "getWorkspaceAccess",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceAccessView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "404": {
+            "description": "Student not found or outside current scope"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "description": "Owner-only membership and outstanding invitation metadata; no invitation codes.",
+        "x-tas-authorization-policy": "workspace-owner"
+      }
+    },
+    "/api/v1/teacher/recordings/{id}/source": {
+      "get": {
+        "operationId": "getRecordingSource",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingSourceView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "404": {
+            "description": "Student not found or outside current scope"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "description": "Authorized source metadata, not media bytes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/students/{membershipId}/feedback": {
+      "get": {
+        "operationId": "getPupilFeedback",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackEditorView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "404": {
+            "description": "Student not found or outside current scope"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "description": "Current report inputs and optional saved draft; existing access policy unchanged.",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/students/{membershipId}/history": {
+      "get": {
+        "operationId": "getPupilHistory",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HistoryImportedPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HistoryTestsPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HistoryLiveTestsPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HistoryMocksPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HistoryMockTasksPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HistoryMockSessionsPage"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "404": {
+            "description": "Student not found or outside current scope"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "description": "Six source-specific page shapes. Imported rows have attempt arrays; other sources have null attempts. Current authorization and server-side paging/filter semantics are unchanged.",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "imported",
+                "tests",
+                "liveTests",
+                "mocks",
+                "mockTasks",
+                "mockSessions"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "results",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "x-tas-client-operations": [
+          {
+            "operationId": "getPupilHistoryImported",
+            "schema": {
+              "$ref": "#/components/schemas/HistoryImportedPage"
+            },
+            "parameters": [
+              {
+                "name": "membershipId",
+                "in": "path",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "name": "page",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              {
+                "name": "results",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "month",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockId",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockDate",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "format": "date"
+                }
+              }
+            ],
+            "fixedQuery": {
+              "source": "imported"
+            }
+          },
+          {
+            "operationId": "getPupilHistoryTests",
+            "schema": {
+              "$ref": "#/components/schemas/HistoryTestsPage"
+            },
+            "parameters": [
+              {
+                "name": "membershipId",
+                "in": "path",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "name": "page",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              {
+                "name": "results",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "month",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockId",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockDate",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "format": "date"
+                }
+              }
+            ],
+            "fixedQuery": {
+              "source": "tests"
+            }
+          },
+          {
+            "operationId": "getPupilHistoryLiveTests",
+            "schema": {
+              "$ref": "#/components/schemas/HistoryLiveTestsPage"
+            },
+            "parameters": [
+              {
+                "name": "membershipId",
+                "in": "path",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "name": "page",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              {
+                "name": "results",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "month",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockId",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockDate",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "format": "date"
+                }
+              }
+            ],
+            "fixedQuery": {
+              "source": "liveTests"
+            }
+          },
+          {
+            "operationId": "getPupilHistoryMocks",
+            "schema": {
+              "$ref": "#/components/schemas/HistoryMocksPage"
+            },
+            "parameters": [
+              {
+                "name": "membershipId",
+                "in": "path",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "name": "page",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              {
+                "name": "results",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "month",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockId",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockDate",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "format": "date"
+                }
+              }
+            ],
+            "fixedQuery": {
+              "source": "mocks"
+            }
+          },
+          {
+            "operationId": "getPupilHistoryMockTasks",
+            "schema": {
+              "$ref": "#/components/schemas/HistoryMockTasksPage"
+            },
+            "parameters": [
+              {
+                "name": "membershipId",
+                "in": "path",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "name": "page",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              {
+                "name": "results",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "month",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockId",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockDate",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "format": "date"
+                }
+              }
+            ],
+            "fixedQuery": {
+              "source": "mockTasks"
+            }
+          },
+          {
+            "operationId": "getPupilHistoryMockSessions",
+            "schema": {
+              "$ref": "#/components/schemas/HistoryMockSessionsPage"
+            },
+            "parameters": [
+              {
+                "name": "membershipId",
+                "in": "path",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "name": "page",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              {
+                "name": "results",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "month",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockId",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mockDate",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "format": "date"
+                }
+              }
+            ],
+            "fixedQuery": {
+              "source": "mockSessions"
+            }
+          }
+        ]
       }
     }
   },
@@ -3871,6 +4843,1387 @@
           "enabled",
           "truncated",
           "rows"
+        ]
+      },
+      "DashboardStudentName": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "studentName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "membershipId",
+          "studentName"
+        ]
+      },
+      "DashboardDebt": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "membershipId",
+          "name",
+          "amount"
+        ]
+      },
+      "DashboardDebts": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardDebt"
+            }
+          }
+        },
+        "required": [
+          "day",
+          "total",
+          "items"
+        ]
+      },
+      "MemberRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "isActive"
+        ]
+      },
+      "InvitationRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "expiresAt"
+        ]
+      },
+      "WorkspaceAccessView": {
+        "type": "object",
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberRow"
+            }
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvitationRow"
+            }
+          }
+        },
+        "required": [
+          "members",
+          "invitations"
+        ]
+      },
+      "RecordingSourceView": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "FeedbackNativeWork": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "assignedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scorePercent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherFeedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "membershipId",
+          "title",
+          "assignedAt",
+          "deadlineAt",
+          "submittedAt",
+          "scorePercent",
+          "teacherFeedback"
+        ]
+      },
+      "FeedbackReportData": {
+        "type": "object",
+        "properties": {
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherLessonView"
+            }
+          },
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherHomeworkAssignmentView"
+            }
+          },
+          "nativeAssignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedbackNativeWork"
+            }
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherTestResultView"
+            }
+          },
+          "liveTests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherLiveTestAttemptView"
+            }
+          },
+          "mocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherMockResultView"
+            }
+          }
+        },
+        "required": [
+          "lessons",
+          "assignments",
+          "nativeAssignments",
+          "tests",
+          "liveTests",
+          "mocks"
+        ]
+      },
+      "FeedbackInput": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "studentName": {
+            "type": "string"
+          },
+          "programName": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FeedbackReportData"
+          }
+        },
+        "required": [
+          "generatedAt",
+          "membershipId",
+          "studentName",
+          "programName",
+          "data"
+        ]
+      },
+      "FeedbackDraftView": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/FeedbackInput"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "revision",
+          "updatedAt",
+          "snapshot"
+        ]
+      },
+      "FeedbackEditorView": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/FeedbackInput"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackDraftView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "current",
+          "draft"
+        ]
+      },
+      "MaterialPageResult": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherMaterialView"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "MaterialFolderTotal": {
+        "type": "object",
+        "properties": {
+          "folderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isFile": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "folderId",
+          "isFile",
+          "count",
+          "usedBytes"
+        ]
+      },
+      "MaterialCatalogResult": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherMaterialView"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialFolderTotal"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "totals"
+        ]
+      },
+      "MixedLibraryResult": {
+        "type": "object",
+        "properties": {
+          "mixedVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherMaterialView"
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NativeTaskView"
+            }
+          },
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialFolderTotal"
+            }
+          },
+          "taskCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "mixedVersion",
+          "items",
+          "tasks",
+          "order",
+          "nextCursor",
+          "totals",
+          "taskCount"
+        ]
+      },
+      "HistoryImportedAttempt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scorePercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isLate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "assignmentId",
+          "scorePercent",
+          "completedAt",
+          "durationSeconds",
+          "isLate"
+        ]
+      },
+      "HistoryImportedDetails": {
+        "type": "object",
+        "properties": {
+          "homeworkId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "url": {
+            "type": "string"
+          },
+          "assignedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "legacyLessonId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "homeworkId",
+          "taskNumber",
+          "url",
+          "assignedAt",
+          "deadlineAt",
+          "submittedAt",
+          "status",
+          "legacyLessonId"
+        ]
+      },
+      "HistoryImportedRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "const": "imported"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "scorePercent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "$ref": "#/components/schemas/HistoryImportedDetails"
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryImportedAttempt"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "membershipId",
+          "programId",
+          "source",
+          "title",
+          "date",
+          "scorePercent",
+          "details",
+          "attempts"
+        ]
+      },
+      "HistoryImportedPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryImportedRow"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "HistoryTestsDetails": {
+        "type": "object",
+        "properties": {
+          "testId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "correctCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "testId",
+          "taskNumber",
+          "correctCount",
+          "totalCount",
+          "startedAt",
+          "finishedAt",
+          "durationSeconds"
+        ]
+      },
+      "HistoryTestsRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "const": "tests"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "scorePercent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "$ref": "#/components/schemas/HistoryTestsDetails"
+          },
+          "attempts": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "id",
+          "membershipId",
+          "programId",
+          "source",
+          "title",
+          "date",
+          "scorePercent",
+          "details",
+          "attempts"
+        ]
+      },
+      "HistoryTestsPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryTestsRow"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "HistoryLiveTestsDetails": {
+        "type": "object",
+        "properties": {
+          "testId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "correctCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "testId",
+          "taskNumber",
+          "correctCount",
+          "totalCount",
+          "startedAt",
+          "finishedAt",
+          "durationSeconds"
+        ]
+      },
+      "HistoryLiveTestsRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "const": "liveTests"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "scorePercent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "$ref": "#/components/schemas/HistoryLiveTestsDetails"
+          },
+          "attempts": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "id",
+          "membershipId",
+          "programId",
+          "source",
+          "title",
+          "date",
+          "scorePercent",
+          "details",
+          "attempts"
+        ]
+      },
+      "HistoryLiveTestsPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryLiveTestsRow"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "HistoryMocksDetails": {
+        "type": "object",
+        "properties": {
+          "mockId": {
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "primaryScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxPrimaryScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "gradeMark": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "mockId",
+          "score",
+          "primaryScore",
+          "maxPrimaryScore",
+          "gradeMark",
+          "durationSeconds"
+        ]
+      },
+      "HistoryMocksRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "const": "mocks"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "scorePercent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "$ref": "#/components/schemas/HistoryMocksDetails"
+          },
+          "attempts": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "id",
+          "membershipId",
+          "programId",
+          "source",
+          "title",
+          "date",
+          "scorePercent",
+          "details",
+          "attempts"
+        ]
+      },
+      "HistoryMocksPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryMocksRow"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "HistoryMockTasksDetails": {
+        "type": "object",
+        "properties": {
+          "mockId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isCorrect": {
+            "type": "boolean"
+          },
+          "answered": {
+            "type": "boolean"
+          },
+          "earnedPoints": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxPoints": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mockId",
+          "taskNumber",
+          "isCorrect",
+          "answered",
+          "earnedPoints",
+          "maxPoints"
+        ]
+      },
+      "HistoryMockTasksRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "const": "mockTasks"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "scorePercent": {
+            "type": "null"
+          },
+          "details": {
+            "$ref": "#/components/schemas/HistoryMockTasksDetails"
+          },
+          "attempts": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "id",
+          "membershipId",
+          "programId",
+          "source",
+          "title",
+          "date",
+          "scorePercent",
+          "details",
+          "attempts"
+        ]
+      },
+      "HistoryMockTasksPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryMockTasksRow"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "HistoryMockSessionsDetails": {
+        "type": "object",
+        "properties": {
+          "mockId": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "primaryScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxPrimaryScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gradeMark": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationSeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mockId",
+          "startedAt",
+          "deadlineAt",
+          "submittedAt",
+          "status",
+          "primaryScore",
+          "maxPrimaryScore",
+          "score",
+          "gradeMark",
+          "durationSeconds"
+        ]
+      },
+      "HistoryMockSessionsRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "const": "mockSessions"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "scorePercent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "$ref": "#/components/schemas/HistoryMockSessionsDetails"
+          },
+          "attempts": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "id",
+          "membershipId",
+          "programId",
+          "source",
+          "title",
+          "date",
+          "scorePercent",
+          "details",
+          "attempts"
+        ]
+      },
+      "HistoryMockSessionsPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryMockSessionsRow"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
         ]
       }
     }

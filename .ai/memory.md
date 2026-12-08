@@ -237,3 +237,8 @@ PR [#147](https://github.com/Arthur200014/testing-hosting/pull/147), `e562857`: 
 
 - #285 exact head `1684e832aa17c1534c393b823225dd9e843448f5` merged `79a055ac715680e9fc94ee84ad2b4764f348d74f`; [contract 48027509577](https://github.com/Arthur200014/testing-hosting/actions/runs/48027509577), [finance 48027509317](https://github.com/Arthur200014/testing-hosting/actions/runs/48027509317), [browser 48027509496](https://github.com/Arthur200014/testing-hosting/actions/runs/48027509496), [task 48027497988](https://github.com/Arthur200014/testing-hosting/actions/runs/48027497988), [integration 48027497950](https://github.com/Arthur200014/testing-hosting/actions/runs/48027497950) SUCCESS. 36 accepted ordinary read operations; no repeat runs.
 - No production configuration, schema/data, flags, existing HTML or real providers changed. R2-01 remains partial; typed ordinary reads are not all routes.
+
+## 08.12.2026 — R2-01 practice acceptance
+
+- #286 exact head `3d526b86f808da6fff627b1ea556178fa1c3425c` merged `3bd76146ce9eb15a418f0bbf9a445bc195800363`; [OpenAPI 48036917198](https://github.com/Arthur200014/testing-hosting/actions/runs/48036917198), [RT-04 48036917393](https://github.com/Arthur200014/testing-hosting/actions/runs/48036917393), [SA-06 48036917288](https://github.com/Arthur200014/testing-hosting/actions/runs/48036917288), [integration 48036884611](https://github.com/Arthur200014/testing-hosting/actions/runs/48036884611), [task 48036884750](https://github.com/Arthur200014/testing-hosting/actions/runs/48036884750) SUCCESS. 37 ordinary GET routes accepted; no reruns.
+- Practice feed exact disabled/populated contracts, synthetic SignalR and PostgreSQL, Chromium and previous client behavior accepted. No runtime changes.

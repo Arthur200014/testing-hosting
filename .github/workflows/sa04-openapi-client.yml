@@ -25,6 +25,7 @@ on:
       - 'platform/src/Platform.Api/Configuration/WorkspaceLookupCache.cs'
       - 'platform/src/Platform.Api/InteractiveLessons/InteractiveJournal.cs'
       - 'platform/src/Platform.Api/InteractiveLessons/InteractiveEndpoints.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/WorkspaceAccessEndpoints.cs'
       - '.github/workflows/sa04-openapi-client.yml'
 permissions:
   contents: read
