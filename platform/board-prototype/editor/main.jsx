@@ -36,7 +36,7 @@ function App() {
     return ()=>{window.removeEventListener('beforeunload',warn);delete window.__TAS_BOARD_HAS_PENDING;};
   },[]);
   if (!config) return <p>Откройте доску через изолированный тестовый runner.</p>;
-  return <div className={'tas-board'+(showSettings?' tas-tool-settings':'')}><Excalidraw theme="light" viewModeEnabled={!loaded||readOnly} excalidrawAPI={api => {
+  return <div className={'tas-board'+(showSettings?' tas-tool-settings':'')}><Excalidraw langCode="ru-RU" theme="light" viewModeEnabled={!loaded||readOnly} excalidrawAPI={api => {
     if (client || starting) return;
     starting = true;
     // Test harness can inspect the real editor state; no substitute scene model.

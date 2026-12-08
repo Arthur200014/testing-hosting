@@ -76,7 +76,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     return {p,c,f:p.frames().find(f=>f.url()===base+'/board/')};
   }
   async function draw(x,offset){
-    await x.f.getByTitle(/Rectangle/).first().click();
+    await x.f.getByTitle(/^Прямоугольник/).first().click();
     const bounds=await x.p.locator('dialog iframe').boundingBox();
     await x.p.mouse.move(bounds.x+300+offset,bounds.y+220);await x.p.mouse.down();
     await x.p.mouse.move(bounds.x+395+offset,bounds.y+285,{steps:5});await x.p.mouse.up();
@@ -197,7 +197,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       for(const x of [teacher.f,pupil.f]){
         assert.equal(await x.locator('.excalidraw .main-menu-trigger:visible,.excalidraw .default-sidebar-trigger:visible,.excalidraw .layer-ui__wrapper__footer-right:visible').count(),0,'Vendor system controls exposed');
         assert.equal(await x.getByRole('button',{name:'Горячие клавиши',exact:true}).isVisible(),true,'TAS shortcuts help missing');
-        assert.ok(await x.getByTitle(/Rectangle/).first().isVisible(),'Native drawing tool missing');
+        assert.ok(await x.getByTitle(/^Прямоугольник/).first().isVisible(),'Native drawing tool missing');
       }
       await teacher.f.getByRole('button',{name:/^Вложения/}).waitFor();
       assert.equal(await teacher.f.locator('#files').isVisible(),false);
@@ -211,7 +211,43 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       });
       assert.equal(toolbarCollision,false,'Native and TAS toolbar controls overlap at '+width);
       const titleWidth=await teacher.p.getByTestId('board-context-title').evaluate(e=>e.getBoundingClientRect().width);assert.ok(titleWidth>36,'Board title hidden at '+width);
+
+      // Use the real native Russian toolbar, not a cosmetic translation of its label.
+      await teacher.f.getByTitle(/^Прямоугольник/).first().click();
+      await teacher.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='rectangle');
+      await teacher.f.getByTitle(/^Выделение области/).first().click();
+      await teacher.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='selection');
+      const library=teacher.f.locator('.default-sidebar-trigger').first();
+      await library.waitFor({state:'visible'});
+      assert.match(await library.evaluate(el=>[el.textContent,el.title,el.getAttribute('aria-label')].join(' ')),/Библиотека/);
+      assert.equal(await teacher.f.getByText('Library',{exact:true}).count(),0);
+      if(width<=400){
+        const pens=teacher.f.getByRole('button',{name:'Перья и маркеры',exact:true});
+        await pens.waitFor({state:'visible'});
+        assert.equal(await teacher.f.locator('#tas-quick-pens').isVisible(),false);
+        await pens.click();await teacher.f.getByRole('button',{name:'Синее перо',exact:true}).click();
+        await teacher.f.waitForFunction(()=>{const a=window.__BOARD_EDITOR.getAppState();return a.activeTool.type==='freedraw'&&a.currentItemStrokeColor==='#2563eb';});
+        assert.equal(await teacher.f.locator('#tas-quick-pens').isVisible(),false);
+        await pens.click();await teacher.f.getByRole('button',{name:'Жёлтый маркер',exact:true}).click();
+        await teacher.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().currentItemOpacity===35);
+        await pens.click();await teacher.p.keyboard.press('Escape');
+        assert.equal(await teacher.f.locator('#tas-quick-pens').isVisible(),false);
+        assert.ok(await pens.evaluate(el=>el.ownerDocument.activeElement===el),'Compact pen menu returns focus');
+        await teacher.f.getByRole('button',{name:'Следующая страница',exact:true}).click();
+        assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'2 / 2');
+        await teacher.f.getByRole('button',{name:'Предыдущая страница',exact:true}).click();
+        await teacher.f.getByRole('button',{name:'Мини-карта и масштаб',exact:true}).click();
+        await teacher.f.getByTestId('board-minimap').waitFor();
+        await teacher.f.getByRole('button',{name:'Вернуть масштаб 100 процентов'}).click();
+        await teacher.f.getByRole('button',{name:'Увеличить масштаб карты'}).click();
+        await teacher.f.getByTestId('board-zoom-value').filter({hasText:'110%'}).waitFor();
+        if(visualDir)await teacher.p.screenshot({path:join(visualDir,'board-phone-navigation-'+width+'.png'),animations:'disabled'});
+        await teacher.f.getByRole('button',{name:'Показать весь холст',exact:true}).click();
+        await teacher.f.getByTestId('board-minimap').waitFor({state:'detached'});
+        assert.ok(await teacher.f.evaluate(()=>{const a=document.querySelector('.tas-pages').getBoundingClientRect(),b=document.querySelector('.tas-pen-toggle').getBoundingClientRect(),c=document.querySelector('.tas-viewport').getBoundingClientRect();return a.right<=b.left&&b.right<=c.left;}),'Compact action lanes overlap');
+      }
       if(visualDir)await teacher.p.screenshot({path:join(visualDir,'board-teacher-'+width+'.png'),animations:'disabled'});
+
     }
     await teacher.f.getByRole('button',{name:'Горячие клавиши',exact:true}).click();
     await teacher.f.getByRole('region',{name:'Горячие клавиши',exact:true}).waitFor();

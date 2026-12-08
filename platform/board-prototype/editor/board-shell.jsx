@@ -159,8 +159,9 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
       <IconButton icon="search" label="Поиск по тексту" disabled={!usable} aria-expanded={panel==="search"} onClick={e=>openPanel("search",e)}/>
       {!readOnly&&<IconButton icon="settings" label="Настройки инструмента" disabled={!usable} aria-pressed={showSettings} onClick={()=>setShowSettings(v=>!v)}/>}
     </div>
-    {!readOnly&&<div className="tas-pens tas-panel" role="group" aria-label="Быстрые перья и маркеры">
-      {PEN_PRESETS.map(p=><button type="button" className="tas-pen" key={p.id} title={p.label} aria-label={p.label} aria-pressed={tools?.type==="freedraw"&&tools.color?.toLowerCase()===p.color&&tools.opacity===p.opacity&&tools.width===p.width} disabled={!usable} onClick={()=>choosePen(p)} style={{"--pen":p.color}}><BoardIcon name={p.opacity<100?"marker":"pen"}/></button>)}
+    {!readOnly&&<IconButton icon="pen" label="Перья и маркеры" className="tas-icon-button tas-pen-toggle tas-panel" disabled={!usable} aria-expanded={panel==="pens"} aria-controls="tas-quick-pens" onClick={e=>openPanel("pens",e)}/>}
+    {!readOnly&&<div id="tas-quick-pens" className="tas-pens tas-panel" data-compact-open={panel==="pens"} ref={panel==="pens"?paneRef:null} tabIndex={panel==="pens"?-1:undefined} role="group" aria-label="Быстрые перья и маркеры">
+      {PEN_PRESETS.map(p=><button type="button" className="tas-pen" key={p.id} title={p.label} aria-label={p.label} aria-pressed={tools?.type==="freedraw"&&tools.color?.toLowerCase()===p.color&&tools.opacity===p.opacity&&tools.width===p.width} disabled={!usable} onClick={()=>{choosePen(p);if(panel==="pens")closePanel();}} style={{"--pen":p.color}}><BoardIcon name={p.opacity<100?"marker":"pen"}/></button>)}
     </div>}
     <div className="tas-board-top-right">
       <LocalTimer/>
@@ -177,17 +178,21 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
     {display?.title&&<div className="tas-board-caption" title={display.title} data-testid="board-active-title">{display.title}</div>}
     <div className="tas-viewport tas-panel" aria-label="Навигация по холсту">
       <IconButton icon="map" label="Мини-карта и масштаб" disabled={!usable} aria-expanded={panel==="map"} onClick={e=>openPanel("map",e)}/>
-      <IconButton icon="fit" label="Показать весь холст" disabled={!usable} onClick={()=>api.scrollToContent(api.getSceneElements(),{fitToContent:true,animate:false})}/>
-      <IconButton icon="fullscreen" label="Полноэкранный режим" onClick={fullscreen}/>
-      <IconButton icon="help" label="Горячие клавиши" aria-expanded={panel==="help"} onClick={e=>openPanel("help",e)}/>
+      <IconButton className="tas-icon-button tas-expanded-nav" icon="fit" label="Показать весь холст" disabled={!usable} onClick={()=>api.scrollToContent(api.getSceneElements(),{fitToContent:true,animate:false})}/>
+      <IconButton className="tas-icon-button tas-expanded-nav" icon="fullscreen" label="Полноэкранный режим" onClick={fullscreen}/>
+      <IconButton className="tas-icon-button tas-expanded-nav" icon="help" label="Горячие клавиши" aria-expanded={panel==="help"} onClick={e=>openPanel("help",e)}/>
     </div>
-    {panel&&<section ref={paneRef} tabIndex={-1} className={"tas-popover tas-panel tas-popover-"+panel} aria-label={panel==="search"?"Поиск по тексту":panel==="pages"?"Обзор страниц":panel==="presence"?"Участники":panel==="map"?"Мини-карта и масштаб":"Горячие клавиши"}>
+    {panel&&panel!=="pens"&&<section ref={paneRef} tabIndex={-1} className={"tas-popover tas-panel tas-popover-"+panel} aria-label={panel==="search"?"Поиск по тексту":panel==="pages"?"Обзор страниц":panel==="presence"?"Участники":panel==="map"?"Мини-карта и масштаб":"Горячие клавиши"}>
       <header><strong>{panel==="search"?"Поиск по тексту":panel==="pages"?"Страницы":panel==="presence"?"Участники":panel==="map"?"Мини-карта и масштаб":"Горячие клавиши"}</strong><IconButton icon="close" label="Закрыть панель" onClick={closePanel}/></header>
       {panel==="search"?<>
         <input ref={searchInput} aria-label="Текст для поиска" value={query} placeholder="Найти на доске" onChange={e=>{setQuery(e.target.value);setFound(textMatches(api.getSceneElements(),e.target.value));}}/>
         {found.map(row=><button type="button" className="tas-result" key={row.id} onClick={()=>{api.scrollToContent(row.id,{animate:false});closePanel();}}>{row.text}</button>)}
         {query.trim()&&!found.length&&<p>Ничего не найдено</p>}
-      </>:panel==="map"?<CanvasOverview api={api}/>:panel==="pages"?pages.map((p,i)=><button type="button" key={p.id} className="tas-result" aria-current={page===p.id?"page":undefined} onClick={()=>{goto(p.id);closePanel();}}>{i+1}. {p.name}</button>):panel==="presence"?<><p>Недавно активные участники нового редактора. Без дублирования вкладок.</p>{presence?<dl className="tas-shortcuts"><dt>Преподаватели</dt><dd>{presence.teachers}</dd><dt>Ученики</dt><dd>{presence.students}</dd><dt>Редактирование</dt><dd>{presence.editors}</dd><dt>Только просмотр</dt><dd>{presence.viewers}</dd></dl>:<p>Связь с предпросмотром прервана</p>}{presence?.limited&&<p>Список подключений неполный.</p>}{display?.roster?.length>0&&<div className="tas-roster"><strong>Состав класса</strong><p>По данным кабинета, не список подключений.</p><ul>{display.roster.map((name,i)=><li key={i}>{name}</li>)}</ul>{display.rosterLimited&&<p>Показаны первые 100 участников.</p>}</div>}</>:<dl className="tas-shortcuts"><dt>Выбор</dt><dd>V / 1</dd><dt>Прямоугольник</dt><dd>R / 2</dd><dt>Свободное рисование</dt><dd>P / 7</dd><dt>Текст</dt><dd>T / 8</dd><dt>Панорамирование</dt><dd>Пробел + перетаскивание</dd><dt>Отменить действие</dt><dd>Ctrl / Cmd + Z</dd></dl>}
+      </>:panel==="map"?<><CanvasOverview api={api}/><div className="tas-compact-nav-actions" aria-label="Дополнительные действия камеры">
+        <IconButton icon="fit" label="Показать весь холст" disabled={!usable} onClick={()=>{api.scrollToContent(api.getSceneElements(),{fitToContent:true,animate:false});closePanel();}}/>
+        <IconButton icon="fullscreen" label="Полноэкранный режим" onClick={()=>{closePanel();fullscreen();}}/>
+        <IconButton icon="help" label="Горячие клавиши" onClick={()=>setPanel("help")}/>
+      </div></>:panel==="pages"?pages.map((p,i)=><button type="button" key={p.id} className="tas-result" aria-current={page===p.id?"page":undefined} onClick={()=>{goto(p.id);closePanel();}}>{i+1}. {p.name}</button>):panel==="presence"?<><p>Недавно активные участники нового редактора. Без дублирования вкладок.</p>{presence?<dl className="tas-shortcuts"><dt>Преподаватели</dt><dd>{presence.teachers}</dd><dt>Ученики</dt><dd>{presence.students}</dd><dt>Редактирование</dt><dd>{presence.editors}</dd><dt>Только просмотр</dt><dd>{presence.viewers}</dd></dl>:<p>Связь с предпросмотром прервана</p>}{presence?.limited&&<p>Список подключений неполный.</p>}{display?.roster?.length>0&&<div className="tas-roster"><strong>Состав класса</strong><p>По данным кабинета, не список подключений.</p><ul>{display.roster.map((name,i)=><li key={i}>{name}</li>)}</ul>{display.rosterLimited&&<p>Показаны первые 100 участников.</p>}</div>}</>:<dl className="tas-shortcuts"><dt>Выбор</dt><dd>V / 1</dd><dt>Прямоугольник</dt><dd>R / 2</dd><dt>Свободное рисование</dt><dd>P / 7</dd><dt>Текст</dt><dd>T / 8</dd><dt>Панорамирование</dt><dd>Пробел + перетаскивание</dd><dt>Отменить действие</dt><dd>Ctrl / Cmd + Z</dd></dl>}
     </section>}
     {notice&&<div className="tas-local-notice" role="status">{notice}<IconButton icon="close" label="Закрыть сообщение" onClick={()=>setNotice("")}/></div>}
   </>;

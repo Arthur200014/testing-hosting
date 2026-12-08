@@ -119,7 +119,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   }
   // Editor controls never navigate. Do not wait on unrelated page navigation
   // barriers after dispatched input; scene and durability checks below still apply.
-  const draw=async(p,x,y)=>{await p.getByTitle(/Rectangle/).first().click({noWaitAfter:true});await p.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='rectangle');await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+65,y+45,{steps:3});await p.mouse.up();};
+  const draw=async(p,x,y)=>{await p.getByTitle(/^Прямоугольник/).first().click({noWaitAfter:true});await p.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='rectangle');await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+65,y+45,{steps:3});await p.mouse.up();};
   // Probe real rendered peer ink while the actual pointer is still held.
   // All timestamps are taken in browser processes on the same isolated host.
   async function probePreview(room,round){
@@ -177,7 +177,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   }
   async function select(p,id){
     const e=await p.evaluate(id=>window.__BOARD_EDITOR.getSceneElements().find(e=>e.id===id),id);assert.ok(e);
-    await p.keyboard.press('Escape');await p.getByTitle(/Selection/).first().click({noWaitAfter:true});
+    await p.keyboard.press('Escape');await p.getByTitle(/^Выделение области/).first().click({noWaitAfter:true});
     await p.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='selection');
     // The synthetic grid leaves this canvas point empty. Clear the old selection
     // before touching a border: an existing selection exposes resize handles.
@@ -264,7 +264,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await Promise.all(rooms.flatMap(r=>[select(r.pages[0],target(r)),select(r.pages[1],target(r))]));
       await Promise.all(rooms.flatMap(r=>[r.pages[0].keyboard.press('ArrowRight'),r.pages[1].keyboard.press('ArrowLeft')]));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom,0)));
       await Promise.all(rooms.map(async r=>{const id=r.ids.find(e=>e.x===575&&e.y===150).id;await select(r.pages[3],id);await r.pages[3].keyboard.press('Backspace');}));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom-1,1)));
-      await Promise.all(rooms.map(r=>r.pages[3].getByRole('button',{name:'Undo',exact:true}).click({noWaitAfter:true})));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom,0)));
+      await Promise.all(rooms.map(r=>r.pages[3].getByRole('button',{name:'Шаг назад',exact:true}).click({noWaitAfter:true})));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom,0)));
     });
 
     await phase('files and checkpoints across all active rooms',async()=>{
@@ -284,18 +284,18 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await phase('steady mixed workload 15min',async()=>{
       // Existing image/PDF are present throughout; actual text editing, deletion,
       // undo, added images and checkpoints continue during the full15 minutes.
-      await Promise.all(rooms.map(async r=>{const p=r.pages[2];await p.getByTitle(/^Text/).first().click({noWaitAfter:true});await p.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='text');await p.mouse.click(260,700);await p.keyboard.type('Room '+r.number);await p.keyboard.press('Escape');}));
+      await Promise.all(rooms.map(async r=>{const p=r.pages[2];await p.getByTitle(/^Текст/).first().click({noWaitAfter:true});await p.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='text');await p.mouse.click(260,700);await p.keyboard.type('Room '+r.number);await p.keyboard.press('Escape');}));
       await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+2,0)));
       for(const r of rooms)r.textId=await r.pages[2].evaluate(()=>window.__BOARD_EDITOR.getSceneElements().find(e=>e.type==='text').id);
       const began=performance.now();steadyStarted=began;steadyWallStart=Date.now();let cycle=0;
       while(performance.now()-began<900000){
         const tick=performance.now();cycle++;
-        await Promise.all(rooms.map(async r=>{const p=r.pages[2],e=await p.evaluate(id=>window.__BOARD_EDITOR.getSceneElements().find(e=>e.id===id),r.textId);await p.getByTitle(/Selection/).first().click({noWaitAfter:true});await p.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='selection');await p.mouse.dblclick(e.x+5,e.y+e.height/2);await p.keyboard.press('ControlOrMeta+A');const text='Room '+r.number+' cycle '+cycle;await p.keyboard.type(text);await p.keyboard.press('Escape');await p.waitForFunction(({id,text})=>{const e=window.__BOARD_EDITOR.getSceneElements().find(e=>e.id===id);return (e?.originalText??e?.text)===text;},{id:r.textId,text});}));
+        await Promise.all(rooms.map(async r=>{const p=r.pages[2],e=await p.evaluate(id=>window.__BOARD_EDITOR.getSceneElements().find(e=>e.id===id),r.textId);await p.getByTitle(/^Выделение области/).first().click({noWaitAfter:true});await p.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='selection');await p.mouse.dblclick(e.x+5,e.y+e.height/2);await p.keyboard.press('ControlOrMeta+A');const text='Room '+r.number+' cycle '+cycle;await p.keyboard.type(text);await p.keyboard.press('Escape');await p.waitForFunction(({id,text})=>{const e=window.__BOARD_EDITOR.getSceneElements().find(e=>e.id===id);return (e?.originalText??e?.text)===text;},{id:r.textId,text});}));
         await Promise.all(rooms.map(r=>converge(r,r.active,0)));
         if(previewLoad&&cycle%3===1){previewRounds++;await Promise.all(rooms.map(r=>probePreview(r,previewRounds)));}
         if(cycle%3===0){
           await Promise.all(rooms.map(async r=>{await select(r.pages[3],r.ids.find(e=>e.x===575&&e.y===150).id);await r.pages[3].keyboard.press('Backspace');}));
-          await Promise.all(rooms.map(r=>converge(r,r.active-1,1)));await Promise.all(rooms.map(r=>r.pages[3].getByRole('button',{name:'Undo',exact:true}).click({noWaitAfter:true})));await Promise.all(rooms.map(r=>converge(r,r.active+1,0)));
+          await Promise.all(rooms.map(r=>converge(r,r.active-1,1)));await Promise.all(rooms.map(r=>r.pages[3].getByRole('button',{name:'Шаг назад',exact:true}).click({noWaitAfter:true})));await Promise.all(rooms.map(r=>converge(r,r.active+1,0)));
         }
         if(cycle%5===0){await Promise.all(rooms.map(r=>r.pages[0].getByTestId('board-file').setInputFiles({name:'cycle-'+cycle+'.png',mimeType:'image/png',buffer:png})));await Promise.all(rooms.map(r=>converge(r,r.active+1,0)));}
         if(cycle%7===0){

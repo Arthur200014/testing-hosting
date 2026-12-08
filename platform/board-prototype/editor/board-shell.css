@@ -167,3 +167,26 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
  .tas-board-top-right,.tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right{right:12px}
  .tas-board .excalidraw .App-toolbar-content .main-menu-trigger{display:none!important}
 }
+
+/* Compact workspace: keep real native tools, separate control lanes, open rare
+   camera actions and quick pens on demand at phone widths. */
+.tas-pen-toggle,.tas-compact-nav-actions{display:none}
+.tas-board .excalidraw .layer-ui__wrapper__top-right .default-sidebar-trigger{max-width:144px;background:#fff;border:1px solid var(--tas-border);border-radius:9px;box-shadow:var(--tas-shadow);color:#33343f}
+.tas-board .excalidraw .layer-ui__wrapper__footer-left .zoom-actions{background:#fff;border:1px solid var(--tas-border);border-radius:10px;box-shadow:var(--tas-shadow)}
+@media(min-width:1000px) and (min-height:640px){.tas-board-top-right{right:154px}}
+@media(max-width:400px){
+ .tas-board .excalidraw .App-top-bar .HintViewer{display:none}
+ .tas-board .excalidraw .App-bottom-bar .scroll-back-to-content{position:fixed;top:125px;bottom:auto;left:50%;transform:translateX(-50%);max-width:calc(100% - 100px);white-space:normal;z-index:9;font-size:12px;background:white;border:1px solid var(--tas-border);border-radius:9px;box-shadow:var(--tas-shadow)}
+ .tas-pen-toggle{display:inline-flex;position:absolute;z-index:20;right:62px;bottom:65px;width:48px;height:48px;background:white;border:1px solid var(--tas-border);box-shadow:var(--tas-shadow)}
+ .tas-pens{display:none;left:auto;right:8px;bottom:121px;top:auto;flex-direction:row;gap:0;padding:4px;max-width:calc(100% - 16px);box-sizing:border-box}
+ .tas-pens[data-compact-open=true]{display:flex}
+ .tas-pen{width:44px;min-width:44px;height:44px}
+ .tas-pages,.tas-viewport{bottom:65px;padding:2px;gap:0}
+ .tas-pages .tas-icon-button,.tas-page-count,.tas-viewport .tas-icon-button{min-width:44px;min-height:44px}
+ .tas-pages .tas-page-count{padding-inline:6px}
+ .tas-viewport .tas-expanded-nav{display:none}
+ .tas-compact-nav-actions{display:flex;justify-content:space-around;gap:4px;margin-top:12px;border-top:1px solid var(--tas-border);padding-top:8px}
+ .tas-compact-nav-actions .tas-icon-button{width:44px;height:44px}
+ .tas-popover-map,.tas-popover-pages,.tas-popover-help{bottom:121px}
+ .tas-board .excalidraw .App-menu_top .HintViewer{display:none}
+}

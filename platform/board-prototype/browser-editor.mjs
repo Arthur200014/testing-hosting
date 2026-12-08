@@ -35,7 +35,7 @@ async function page(user, role='editor', expectedScope=scope) {
   return p;
 }
 async function draw(p,x,y) {
-  await p.getByTitle(/Rectangle/).first().click(); await p.mouse.move(x,y); await p.mouse.down();
+  await p.getByTitle(/^Прямоугольник/).first().click(); await p.mouse.move(x,y); await p.mouse.down();
   await p.mouse.move(x+95,y+70,{steps:5}); await p.mouse.up();
 }
 const active = p => p.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>({id:e.id,type:e.type,x:e.x,y:e.y})).sort((a,b)=>a.id.localeCompare(b.id)));
@@ -59,9 +59,9 @@ async function fullConvergence(list){
 try {
   // Exercise the text path used by prolonged load before the long API runner.
   const textScope={...scope,board:'text-regression'},textPages=await Promise.all([page('text-teacher','editor',textScope),page('text-pupil','editor',textScope)]);
-  const writer=textPages[0];await writer.getByTitle(/^Text/).first().click();await writer.mouse.click(260,600);await writer.keyboard.type('Room 0');await writer.keyboard.press('Escape');
+  const writer=textPages[0];await writer.getByTitle(/^Текст/).first().click();await writer.mouse.click(260,600);await writer.keyboard.type('Room 0');await writer.keyboard.press('Escape');
   for(const p of textPages)await count(p,1);await fullConvergence(textPages);
-  await writer.getByTitle(/Selection/).first().click();await writer.mouse.dblclick(265,610);await writer.keyboard.press('ControlOrMeta+A');await writer.keyboard.type('Room 0 cycle 2');await writer.keyboard.press('Escape');
+  await writer.getByTitle(/^Выделение области/).first().click();await writer.mouse.dblclick(265,610);await writer.keyboard.press('ControlOrMeta+A');await writer.keyboard.type('Room 0 cycle 2');await writer.keyboard.press('Escape');
   await writer.waitForFunction(()=>window.__BOARD_EDITOR.getSceneElements().some(e=>(e.originalText??e.text)==='Room 0 cycle 2'));await fullConvergence(textPages);
   for(const p of textPages)await p.context().close();
   const [teacher,a,b] = await Promise.all([page('teacher'),page('pupil-a'),page('pupil-b')]);
@@ -69,7 +69,7 @@ try {
   for(const p of [teacher,a,b]) await count(p,3);
   await fullConvergence([teacher,a,b]);
   assert.deepEqual(await active(a),await active(teacher)); assert.deepEqual(await active(b),await active(teacher));
-  await teacher.getByTitle(/Selection/).first().click();
+  await teacher.getByTitle(/^Выделение области/).first().click();
   // Select by an enclosing marquee, independent of randomized rough-stroke hit testing.
   await teacher.mouse.move(280,200); await teacher.mouse.down();
   await teacher.mouse.move(410,310,{steps:5}); await teacher.mouse.up();
@@ -80,7 +80,7 @@ try {
   });
   await teacher.keyboard.press('Backspace');
   for(const p of [teacher,a,b]) await count(p,2);
-  await teacher.getByRole('button',{name:'Undo',exact:true}).click();
+  await teacher.getByRole('button',{name:'Шаг назад',exact:true}).click();
   for(const p of [teacher,a,b]) await count(p,3);
   await fullConvergence([teacher,a,b]);
   const expected = await active(teacher);

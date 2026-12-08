@@ -109,7 +109,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     return p;
   }
   async function draw(p,x,y){
-    await p.getByTitle(/Rectangle/).first().click();await p.mouse.move(x,y);await p.mouse.down();
+    await p.getByTitle(/^Прямоугольник/).first().click();await p.mouse.move(x,y);await p.mouse.down();
     await p.mouse.move(x+95,y+70,{steps:5});await p.mouse.up();
   }
   async function upload(p,name,mimeType,buffer){await p.getByTestId('board-file').setInputFiles({name,mimeType,buffer});}
@@ -220,13 +220,13 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     for(const p of [teacher,a,b]){await showBoardFiles(p);await p.getByRole('button',{name:'new-document.pdf',exact:true}).waitFor();await saved(p);}
     await download(b,'new-document.pdf',pdf);
     // Explicit deletion + Undo creates/updates tombstones and must converge.
-    await teacher.getByTitle(/Selection/).first().click();
+    await teacher.getByTitle(/^Выделение области/).first().click();
     await teacher.mouse.move(280,200);await teacher.mouse.down();await teacher.mouse.move(410,310,{steps:5});await teacher.mouse.up();
     await teacher.waitForFunction(()=>Object.values(window.__BOARD_EDITOR.getAppState().selectedElementIds).filter(Boolean).length===1);
     await teacher.keyboard.press('Backspace');await converge([teacher,a,b],6);
-    await teacher.getByRole('button',{name:'Undo',exact:true}).click();await converge([teacher,a,b],7);
-    await teacher.getByRole('button',{name:'Redo',exact:true}).click();await converge([teacher,a,b],6);
-    await teacher.getByRole('button',{name:'Undo',exact:true}).click();await converge([teacher,a,b],7);
+    await teacher.getByRole('button',{name:'Шаг назад',exact:true}).click();await converge([teacher,a,b],7);
+    await teacher.getByRole('button',{name:'Шаг вперед',exact:true}).click();await converge([teacher,a,b],6);
+    await teacher.getByRole('button',{name:'Шаг назад',exact:true}).click();await converge([teacher,a,b],7);
     await until(()=>[teacher,a,b].every(p=>p.permits.length>=2),'real permit renewal',30000);
     await call('board-prototype/access',null,{token:original.token},404);
     const expired=createSignalRTransport(api);
