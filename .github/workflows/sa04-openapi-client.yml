@@ -23,6 +23,8 @@ on:
       - 'platform/src/Platform.Api/IdentityAccess/TeacherProfileEndpoints.cs'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherWorkspaceSettingsEndpoints.cs'
       - 'platform/src/Platform.Api/Configuration/WorkspaceLookupCache.cs'
+      - 'platform/src/Platform.Api/InteractiveLessons/InteractiveJournal.cs'
+      - 'platform/src/Platform.Api/InteractiveLessons/InteractiveEndpoints.cs'
       - '.github/workflows/sa04-openapi-client.yml'
 permissions:
   contents: read

@@ -1383,6 +1383,36 @@
           }
         ]
       }
+    },
+    "/api/v1/teacher/interactive-lessons/practice-results": {
+      "get": {
+        "operationId": "getPracticeResults",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeFeed"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Access denied or session revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body"
+          }
+        },
+        "description": "Existing practice results feed; disabled returns an explicit empty feed. sessionCreatedAt is session creation, not round completion."
+      }
     }
   },
   "components": {
@@ -3768,6 +3798,79 @@
           "receivedOn",
           "note",
           "recordedAt"
+        ]
+      },
+      "PracticeRow": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionCreatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "roundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attemptCount": {
+            "type": "integer"
+          },
+          "answeredCount": {
+            "type": "integer"
+          },
+          "correctCount": {
+            "type": "integer"
+          },
+          "completedCount": {
+            "type": "integer"
+          },
+          "percent": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessionId",
+          "sessionCreatedAt",
+          "mode",
+          "roundId",
+          "membershipId",
+          "attemptCount",
+          "answeredCount",
+          "correctCount",
+          "completedCount",
+          "percent"
+        ]
+      },
+      "PracticeFeed": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PracticeRow"
+            }
+          }
+        },
+        "required": [
+          "enabled",
+          "truncated",
+          "rows"
         ]
       }
     }

@@ -94,7 +94,9 @@ public sealed partial class TeacherSessionTests
             typeof(TeacherLibraryFolder),typeof(TeacherMaterialView),typeof(TeacherClassMaterialView),typeof(TeacherLessonMaterialView),typeof(TeacherClassTopicView),typeof(TeacherTopicMaterialView),typeof(TeacherTopicTaskView),typeof(TeacherLessonTopicSet),typeof(TeacherRecordingView),
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.ClassPriceEndpoints+PriceRow",throwOnError:true)!,
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.TuitionLedgerEndpoints+Invoice",throwOnError:true)!,
-            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.TuitionLedgerEndpoints+Payment",throwOnError:true)!];
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.TuitionLedgerEndpoints+Payment",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.InteractiveLessons.InteractiveJournal+PracticeRow",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.InteractiveLessons.InteractiveJournal+PracticeFeed",throwOnError:true)!];
         Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
@@ -156,6 +158,12 @@ public sealed partial class TeacherSessionTests
             if(body.RootElement.ValueKind==JsonValueKind.Array)Assert.Single(body.RootElement.EnumerateArray());
             var schema=path.Value.GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
             AssertContractValue(body.RootElement,schema,definitions);
+            if(path.Name.EndsWith("/practice-results"))
+            {
+                Assert.False(body.RootElement.GetProperty("enabled").GetBoolean());
+                Assert.False(body.RootElement.GetProperty("truncated").GetBoolean());
+                Assert.Empty(body.RootElement.GetProperty("rows").EnumerateArray());
+            }
             if(path.Name.EndsWith("/homework/native/tasks"))
                 Assert.Equal(taskId,body.RootElement[0].GetProperty("id").GetGuid());
             if(path.Name.EndsWith("/homework/native/assignments"))
@@ -419,7 +427,7 @@ public sealed partial class TeacherSessionTests
             Assert.Equal("array",schema.GetProperty("type").GetString());
             AssertContractType(type.GetGenericArguments()[0],schema.GetProperty("items"));return;
         }
-        if(type==typeof(Guid)||type==typeof(DateTimeOffset)||type==typeof(DateOnly)||type==typeof(string))
+        if(type==typeof(Guid)||type==typeof(DateTimeOffset)||type==typeof(DateTime)||type==typeof(DateOnly)||type==typeof(string))
         {
             Assert.Equal("string",schema.GetProperty("type").GetString());
             if(type!=typeof(string))Assert.Equal(type==typeof(Guid)?"uuid":type==typeof(DateOnly)?"date":"date-time",schema.GetProperty("format").GetString());

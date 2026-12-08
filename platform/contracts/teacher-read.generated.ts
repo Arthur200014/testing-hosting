@@ -419,6 +419,25 @@ export interface Payment {
   recordedAt: string;
 }
 
+export interface PracticeRow {
+  sessionId: string;
+  sessionCreatedAt: string;
+  mode: string;
+  roundId: string;
+  membershipId: string;
+  attemptCount: number;
+  answeredCount: number;
+  correctCount: number;
+  completedCount: number;
+  percent: number;
+}
+
+export interface PracticeFeed {
+  enabled: boolean;
+  truncated: boolean;
+  rows: Array<PracticeRow>;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -2802,6 +2821,79 @@ const schemas: Readonly<Record<string, Schema>> = {
       "note",
       "recordedAt"
     ]
+  },
+  "PracticeRow": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "sessionCreatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "mode": {
+        "type": "string"
+      },
+      "roundId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "attemptCount": {
+        "type": "integer"
+      },
+      "answeredCount": {
+        "type": "integer"
+      },
+      "correctCount": {
+        "type": "integer"
+      },
+      "completedCount": {
+        "type": "integer"
+      },
+      "percent": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "sessionId",
+      "sessionCreatedAt",
+      "mode",
+      "roundId",
+      "membershipId",
+      "attemptCount",
+      "answeredCount",
+      "correctCount",
+      "completedCount",
+      "percent"
+    ]
+  },
+  "PracticeFeed": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "rows": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PracticeRow"
+        }
+      }
+    },
+    "required": [
+      "enabled",
+      "truncated",
+      "rows"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -3026,5 +3118,8 @@ export class TasReadClient {
   listTuitionPayments(id: string, signal?: AbortSignal): Promise<Array<Payment>> {
     if (!matches(id, { type: "string", format: "uuid" })) throw new TasContractError();
     return this.read<Array<Payment>>(`/api/v1/teacher/tuition-invoices/${encodeURIComponent(id)}/payments`, {"type":"array","items":{"$ref":"#/components/schemas/Payment"}}, signal);
+  }
+  getPracticeResults(signal?: AbortSignal): Promise<PracticeFeed> {
+    return this.read<PracticeFeed>("/api/v1/teacher/interactive-lessons/practice-results", {"$ref":"#/components/schemas/PracticeFeed"}, signal);
   }
 }

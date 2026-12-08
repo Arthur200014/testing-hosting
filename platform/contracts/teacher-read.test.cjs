@@ -142,3 +142,15 @@ test('finance lists preserve decimal values, nullable fields and calendar dates'
   payload=[{...invoice,paid:'12.34'}];await assert.rejects(client.listTuitionInvoices(),TasContractError);
   assert.throws(()=>client.listTuitionPayments('invalid'),TasContractError);
 });
+
+test('practice feed preserves disabled state, truncation and completed round shape',async()=>{
+  const row={sessionId:id,sessionCreatedAt:'2026-01-01T10:00:00Z',mode:'personal',roundId:id,membershipId:id,attemptCount:2,answeredCount:1,correctCount:0,completedCount:1,percent:0};
+  let payload={enabled:false,truncated:false,rows:[]}; const calls=[];
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url.pathname);return Response.json(payload);}});
+  assert.deepEqual(await client.getPracticeResults(),payload);
+  payload={enabled:true,truncated:true,rows:[row]};assert.deepEqual(await client.getPracticeResults(),payload);
+  payload={...payload,rows:[{...row,percent:'0'}]};await assert.rejects(client.getPracticeResults(),TasContractError);
+  payload={...payload,rows:[{...row,sessionCreatedAt:'2026-01-01'}]};await assert.rejects(client.getPracticeResults(),TasContractError);
+  payload={enabled:true,rows:[]};await assert.rejects(client.getPracticeResults(),TasContractError);
+  assert.deepEqual(calls,Array(5).fill('/api/v1/teacher/interactive-lessons/practice-results'));
+});
