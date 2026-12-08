@@ -561,7 +561,12 @@
       const browserSession = createBrowserSession(API, 'teacher');
       const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: calendarDay().slice(0,7), classStatsType: 'all', classStatsSort:'attention',classStatsMobile:'summary',classStatsAttention:false,classStatsPage:1,classStatsMemberPage:1,classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', calendarHistoryOpen:false, periodPreview: null };
       if(SA06_QUERY_READS_ENABLED&&sa06Bundle?.createTeacherQueryReads)state.queryReads=sa06Bundle.createTeacherQueryReads();
-      const lessonBoard = createLessonBoard(API, () => state.token);
+      const lessonBoard = createLessonBoard(API, () => state.token, 'teacher', ({id,classKind,independent})=>{
+        if(classKind==='individual'){const row=(state.data.classes||[]).find(x=>x.id===id);return row?{title:row.title,roster:[row.studentName]}:null;}
+        if(classKind==='group'){const row=(state.data.groups||[]).find(x=>x.id===id);return row?{title:row.title,roster:(row.members||[]).filter(x=>x.isApproved===true).map(x=>x.studentName)}:null;}
+        if(!independent){const row=(state.data.lessons||[]).find(x=>x.id===id);return row?{title:row.title}:null;}
+        return null;
+      });
       const interactiveLibrary=createInteractiveLibrary({origin:API,role:'teacher',getToken:()=>state.token,fresh:()=>browserSession.fresh(),getClasses:()=>classChoices(state.data)});
       let lessonInteractiveKey='',lessonInteractiveTarget=null;
       const lessonInteractives=createInteractiveLibrary({origin:API,role:'teacher',getToken:()=>state.token,fresh:()=>browserSession.fresh(),getClasses:()=>lessonInteractiveTarget?[lessonInteractiveTarget]:[],lessonContext:true});

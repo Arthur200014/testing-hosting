@@ -85,7 +85,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     return x.p.frames().find(f=>f.url()===api+'/board-pilot/board/');
   }
   async function closeBoard(x){
-    await x.p.locator('dialog[aria-label="Доска класса"] header button').click();
+    await x.p.locator('dialog[aria-label="Доска класса"] header [data-board-back]').click();
     await x.p.locator('dialog[aria-label="Доска класса"]').waitFor({state:'detached'});
   }
   async function draw(x,frame,offset){

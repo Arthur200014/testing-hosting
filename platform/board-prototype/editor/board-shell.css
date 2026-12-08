@@ -103,4 +103,8 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
 .tas-map-target:focus-visible{outline-offset:-3px!important}
 .tas-overview-actions{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:2px}
 .tas-overview p{font-size:12px;line-height:1.5;color:#565862;margin:8px 0 0}
-@media(max-width:400px){.tas-viewport .tas-icon-button{min-width:31px;min-height:38px}.tas-viewport .tas-icon-button[aria-label='Полноэкранный режим']{display:none}.tas-popover-map{bottom:111px}.tas-overview-actions .tas-icon-button{min-width:40px;min-height:44px}}
+@media(max-width:400px){.tas-viewport .tas-icon-button{min-width:31px;min-height:38px}.tas-popover-map{bottom:111px}.tas-overview-actions .tas-icon-button{min-width:40px;min-height:44px}}
+
+.tas-board-caption{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:10;max-width:min(38%,420px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:600;color:#565862;pointer-events:none}
+.tas-roster{border-top:1px solid var(--tas-border);margin-top:12px;padding-top:12px}.tas-roster p{font-size:12px;line-height:1.5;color:#565862;margin:5px 0}.tas-roster ul{margin:8px 0 0;padding-left:18px;line-height:1.6;overflow-wrap:anywhere}
+@media(max-width:999px){.tas-board-caption{display:none}}

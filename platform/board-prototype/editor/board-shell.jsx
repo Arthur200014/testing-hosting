@@ -101,7 +101,7 @@ function CanvasOverview({api}){
   </div>;
 }
 
-export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,filesOpen,filesToggle,toggleFiles,attachments,presence}){
+export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,filesOpen,filesToggle,toggleFiles,attachments,presence,display}){
   const [tools,setTools]=React.useState(null),[pages,setPages]=React.useState([{id:BASE_PAGE,name:"Основной холст"}]),[page,setPage]=React.useState(BASE_PAGE);
   const [panel,setPanel]=React.useState(""),[query,setQuery]=React.useState(""),[found,setFound]=React.useState([]),[notice,setNotice]=React.useState("");
   const focusReturn=React.useRef(null),searchInput=React.useRef(null),paneRef=React.useRef(null);
@@ -165,7 +165,7 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
     <div className="tas-board-top-right">
       <LocalTimer/>
       <span className={"tas-role-label"+(readOnly?" tas-role-readonly":"")} data-testid={readOnly?"board-read-only":undefined}>{!loaded?"Подключение":readOnly?"Только просмотр":"Редактирование"}</span>
-      {presence&&<button type="button" className="tas-file-toggle tas-panel tas-presence-toggle" aria-label="Участники" aria-expanded={panel==="presence"} onClick={e=>openPanel("presence",e)}><BoardIcon name="people"/><span data-testid="board-presence-count">{presence.teachers+presence.students}</span></button>}
+      {(presence||display?.roster?.length>0)&&<button type="button" className="tas-file-toggle tas-panel tas-presence-toggle" aria-label="Участники" aria-expanded={panel==="presence"} onClick={e=>openPanel("presence",e)}><BoardIcon name="people"/><span data-testid="board-presence-count">{presence?presence.teachers+presence.students:'—'}</span></button>}
       <button type="button" className="tas-file-toggle tas-panel" ref={filesToggle} aria-expanded={filesOpen} aria-controls="files" onClick={toggleFiles}><BoardIcon name="file"/><span>Вложения{attachments.length?" ("+attachments.length+")":""}</span></button>
     </div>
     <div className="tas-pages tas-panel" aria-label="Страницы доски">
@@ -174,6 +174,7 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
       <IconButton icon="next" label="Следующая страница" disabled={!usable||current===pages.length-1} onClick={()=>goto(pages[current+1].id)}/>
       {!readOnly&&<IconButton icon="plus" label="Добавить страницу" disabled={!usable} onClick={addPage}/>}
     </div>
+    {display?.title&&<div className="tas-board-caption" title={display.title} data-testid="board-active-title">{display.title}</div>}
     <div className="tas-viewport tas-panel" aria-label="Навигация по холсту">
       <IconButton icon="map" label="Мини-карта и масштаб" disabled={!usable} aria-expanded={panel==="map"} onClick={e=>openPanel("map",e)}/>
       <IconButton icon="fit" label="Показать весь холст" disabled={!usable} onClick={()=>api.scrollToContent(api.getSceneElements(),{fitToContent:true,animate:false})}/>
@@ -186,7 +187,7 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
         <input ref={searchInput} aria-label="Текст для поиска" value={query} placeholder="Найти на доске" onChange={e=>{setQuery(e.target.value);setFound(textMatches(api.getSceneElements(),e.target.value));}}/>
         {found.map(row=><button type="button" className="tas-result" key={row.id} onClick={()=>{api.scrollToContent(row.id,{animate:false});closePanel();}}>{row.text}</button>)}
         {query.trim()&&!found.length&&<p>Ничего не найдено</p>}
-      </>:panel==="map"?<CanvasOverview api={api}/>:panel==="pages"?pages.map((p,i)=><button type="button" key={p.id} className="tas-result" aria-current={page===p.id?"page":undefined} onClick={()=>{goto(p.id);closePanel();}}>{i+1}. {p.name}</button>):panel==="presence"?<><p>Недавно активные участники нового редактора. Без дублирования вкладок.</p>{presence?<dl className="tas-shortcuts"><dt>Преподаватели</dt><dd>{presence.teachers}</dd><dt>Ученики</dt><dd>{presence.students}</dd><dt>Редактирование</dt><dd>{presence.editors}</dd><dt>Только просмотр</dt><dd>{presence.viewers}</dd></dl>:<p>Связь с предпросмотром прервана</p>}{presence?.limited&&<p>Список подключений неполный.</p>}</>:<dl className="tas-shortcuts"><dt>Выбор</dt><dd>V / 1</dd><dt>Прямоугольник</dt><dd>R / 2</dd><dt>Свободное рисование</dt><dd>P / 7</dd><dt>Текст</dt><dd>T / 8</dd><dt>Панорамирование</dt><dd>Пробел + перетаскивание</dd><dt>Отменить действие</dt><dd>Ctrl / Cmd + Z</dd></dl>}
+      </>:panel==="map"?<CanvasOverview api={api}/>:panel==="pages"?pages.map((p,i)=><button type="button" key={p.id} className="tas-result" aria-current={page===p.id?"page":undefined} onClick={()=>{goto(p.id);closePanel();}}>{i+1}. {p.name}</button>):panel==="presence"?<><p>Недавно активные участники нового редактора. Без дублирования вкладок.</p>{presence?<dl className="tas-shortcuts"><dt>Преподаватели</dt><dd>{presence.teachers}</dd><dt>Ученики</dt><dd>{presence.students}</dd><dt>Редактирование</dt><dd>{presence.editors}</dd><dt>Только просмотр</dt><dd>{presence.viewers}</dd></dl>:<p>Связь с предпросмотром прервана</p>}{presence?.limited&&<p>Список подключений неполный.</p>}{display?.roster?.length>0&&<div className="tas-roster"><strong>Состав класса</strong><p>По данным кабинета, не список подключений.</p><ul>{display.roster.map((name,i)=><li key={i}>{name}</li>)}</ul>{display.rosterLimited&&<p>Показаны первые 100 участников.</p>}</div>}</>:<dl className="tas-shortcuts"><dt>Выбор</dt><dd>V / 1</dd><dt>Прямоугольник</dt><dd>R / 2</dd><dt>Свободное рисование</dt><dd>P / 7</dd><dt>Текст</dt><dd>T / 8</dd><dt>Панорамирование</dt><dd>Пробел + перетаскивание</dd><dt>Отменить действие</dt><dd>Ctrl / Cmd + Z</dd></dl>}
     </section>}
     {notice&&<div className="tas-local-notice" role="status">{notice}<IconButton icon="close" label="Закрыть сообщение" onClick={()=>setNotice("")}/></div>}
   </>;

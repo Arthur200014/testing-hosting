@@ -4,7 +4,8 @@ import {openSignalRCompatibilityFixture} from './postgres.mjs';
 import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import {png,pdf} from './file-fixtures.mjs';
 import {execFileSync} from 'node:child_process';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir} from 'node:fs/promises';
+import {join} from 'node:path';
 
 export async function runApiBoardBrowser({api,accounts,group,call}){
   assert.equal(process.env.TAS_SIGNALR_HOSTED_TEST_ONLY,'1');
@@ -55,14 +56,14 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     await p.goto(base+'/cabinet/'+role+'.html');
     // Exercise the real cabinet controller and old class URL; authorization
     // remains the genuine API session. No mock scene or relay.
-    await p.evaluate(async ({api,token,role,id})=>{
+    await p.evaluate(async ({api,token,role,id,title,roster})=>{
       const {createLessonBoard}=await import('/board-pilot/cabinet/lesson-board-ui.mjs');
       history.replaceState(null,'','#class-board=group/'+id);
-      const controller=createLessonBoard(api,()=>token,role);
+      const controller=createLessonBoard(api,()=>token,role,()=>({title,roster}));
       if(!controller.enabled)throw new Error('Hosted board controller disabled');
       controller.restoreClass();
       if(!document.querySelector('dialog iframe'))throw new Error('Class link did not open');
-    },{api,token,role,id:group.id});
+    },{api,token,role,id:group.id,title:group.title,roster:(group.members||[]).filter(x=>x.isApproved).map(x=>x.studentName)});
     const frame=p.frameLocator('dialog iframe');
     await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached',timeout:45000});
     return {p,c,f:p.frames().find(f=>f.url()===base+'/board/')};
@@ -89,6 +90,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
   try{
     const teacher=await open('teacher',north.token);
     const pupil=await open('student',tokens[0].accessToken);
+    for(const x of [teacher,pupil]){assert.equal(await x.p.getByTestId('board-context-title').textContent(),group.title);assert.equal(await x.f.getByTestId('board-active-title').textContent(),group.title);}
     await draw(teacher,0);await converge([teacher,pupil],1);
     await draw(pupil,130);await converge([teacher,pupil],2);
     await teacher.f.getByTestId('board-file').setInputFiles({name:'hosted.png',mimeType:'image/png',buffer:png});
@@ -119,6 +121,10 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     await pupil.f.waitForFunction(()=>document.querySelector('[data-testid=board-presence-count]')?.textContent==='2');
     await teacher.f.getByRole('button',{name:'Участники',exact:true}).click();
     await teacher.f.getByText('Недавно активные участники нового редактора. Без дублирования вкладок.',{exact:true}).waitFor();
+    await teacher.f.getByText('Состав класса',{exact:true}).waitFor();
+    await pupil.f.getByRole('button',{name:'Участники',exact:true}).click();
+    assert.equal(await pupil.f.getByText('Состав класса',{exact:true}).count(),0);
+    await pupil.f.getByRole('button',{name:'Закрыть панель',exact:true}).click();
     await teacher.f.getByRole('button',{name:'Закрыть панель',exact:true}).click();
     await teacher.f.getByRole('button',{name:'Чёрное перо',exact:true}).click();
     const beforeStroke=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
@@ -145,11 +151,15 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'1 / 2');
     await teacher.f.getByRole('button',{name:'Следующая страница',exact:true}).click();
     assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'2 / 2');
+    const visualDir=process.env.TAS_BOARD_VISUAL_DIR;if(visualDir)await mkdir(visualDir,{recursive:true});
     for(const width of [320,390,768,1348]){
       await teacher.p.setViewportSize({width,height:844});
       assert.ok(await teacher.f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1));
       await teacher.f.getByRole('button',{name:/^Вложения/}).waitFor();
       assert.equal(await teacher.f.locator('#files').isVisible(),false);
+      const collision=await teacher.f.evaluate(()=>{const a=document.querySelector('.tas-pages').getBoundingClientRect(),b=document.querySelector('.tas-viewport').getBoundingClientRect();return a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;});
+      assert.equal(collision,false,'Page and viewport controls overlap at '+width);
+      if(visualDir)await teacher.p.screenshot({path:join(visualDir,'board-teacher-'+width+'.png'),animations:'disabled'});
     }
     // Camera navigation is genuinely local; no new durable scene revision.
     const beforeCamera=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
@@ -159,6 +169,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     await teacher.p.getByRole('button',{name:'Развернуть верхнюю полосу',exact:true}).click();
     await teacher.f.getByRole('button',{name:'Мини-карта и масштаб',exact:true}).click();
     await teacher.f.getByTestId('board-minimap').waitFor();
+    if(visualDir)await teacher.p.screenshot({path:join(visualDir,'board-teacher-minimap.png'),animations:'disabled'});
     await teacher.f.getByRole('button',{name:'Вернуть масштаб 100 процентов'}).click();
     await teacher.f.getByTestId('board-zoom-value').filter({hasText:'100%'}).waitFor();
     await teacher.f.getByRole('button',{name:'Увеличить масштаб карты'}).click();

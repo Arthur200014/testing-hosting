@@ -23,8 +23,16 @@ export function boardApiPath(path) {
   return prefix + '/api/v1/' + path;
 }
 
+// Display metadata is derived only from already loaded cabinet records. It is not a permit or a role claim.
+export function boardDisplayContext(value,role){
+  const clean=(x,limit)=>typeof x==='string'?x.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,limit):'';
+  const title=clean(value?.title,250);
+  const roster=role==='teacher'&&Array.isArray(value?.roster)?value.roster.map(x=>clean(x,200)).filter(Boolean):[];
+  return {title,roster:roster.slice(0,100),rosterLimited:roster.length>100};
+}
+
 // Hosted pages are marked by the private pilot relay. Ordinary cabinets stay disabled.
-export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
+export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDisplayContext = () => null) {
   const pilot = hostedBoardPrefix();
   const staging = location.protocol === 'https:' && location.hostname === '127.0.0.1' &&
     ['/cabinet/teacher.html', '/cabinet/student.html'].includes(location.pathname);
@@ -46,8 +54,9 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
     dialog = undefined;
   }
 
-  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null) {
+  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null, displayOverride = null) {
     if (!enabled || dialog || !accessToken() || !lessonId) return false;
+    const display=boardDisplayContext(displayOverride??getDisplayContext({id:lessonId,classKind:classTarget,independent}),role);
     const opener = document.activeElement;
     const openerSelector = sourceSelector ?? (classTarget ? `[data-open-class-board="${role === 'student' ? classTarget + '/' : ''}${CSS.escape(lessonId)}"]` : `[data-open-${independent ? 'independent' : 'lesson'}-board="${CSS.escape(lessonId)}"]`);
     dialog = document.createElement('dialog');
@@ -61,7 +70,8 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
     back.textContent = backLabel;
     back.style.cssText='max-width:55%;min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff;color:#51368a;border:1px solid #ded6f1;border-radius:8px;padding:8px 12px;font:600 13px system-ui;cursor:pointer;';
     const tab=document.createElement('span');tab.textContent='Доска';tab.style.cssText='flex:none;font-weight:650;white-space:nowrap;background:#fff;padding:8px 14px;border:1px solid #e4dff1;border-radius:8px;';
-    const context=document.createElement('span');context.textContent=independent?'Личная доска':classTarget==='group'?'Групповой класс':classTarget==='individual'?'Индивидуальный класс':'Занятие';context.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#656174;font-size:12px;';
+    const context=document.createElement('span');const contextKind=independent?'Личная доска':classTarget==='group'?'Групповой класс':classTarget==='individual'?'Индивидуальный класс':'Занятие';context.textContent=display.title||contextKind;context.title=display.title?contextKind+' · '+display.title:contextKind;context.dataset.testid='board-context-title';context.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#656174;font-size:12px;';
+    back.dataset.boardBack='';
     back.setAttribute('aria-keyshortcuts', 'Alt+Shift+ArrowUp');
     const shortcut = document.createElement('kbd');
     shortcut.textContent = 'Alt+Shift+↑';
@@ -78,7 +88,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
       if (editor?.URL !== new URL(editorPath, location.origin).href) return;
       editor.addEventListener('keydown', exitByShortcut, true);
       frame.contentWindow.postMessage({
-        type:'tas:open-lesson-board', relay,
+        type:'tas:open-lesson-board', relay, display,
         session:{ apiBase, accessToken:accessToken(), role, ...(classTarget ? {classId:lessonId,classKind:classTarget} : independent ? {boardId:lessonId} : {lessonId}) }
       }, location.origin);
     });

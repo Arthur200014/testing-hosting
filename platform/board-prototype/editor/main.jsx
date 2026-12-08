@@ -6,7 +6,7 @@ import '@excalidraw/excalidraw/index.css';
 import './board-shell.css';
 import {BoardChrome,BoardIcon,BoardStatus} from './board-shell.jsx';
 import { connectScene, lessonPermit } from './scene-client.mjs';
-import { hostedBoardPrefix } from '../../lesson-board-ui.mjs';
+import { hostedBoardPrefix, boardDisplayContext } from '../../lesson-board-ui.mjs';
 // Local fonts only; no vendor/CDN subscription or remote asset dependency.
 window.EXCALIDRAW_ASSET_PATH = new URL('./excalidraw-assets/', document.baseURI).href;
 let client, starting = false;
@@ -72,7 +72,7 @@ function App() {
     UIOptions={{canvasActions:{loadScene:false,saveAsImage:false,export:false,changeViewBackgroundColor:false,toggleTheme:false}}}/>
     <svg className="tas-preview-overlay" ref={previewOverlay} data-testid="board-preview-overlay" aria-hidden="true"/>
     <BoardStatus status={status}/>
-    <BoardChrome api={loaded?window.__BOARD_EDITOR:null} readOnly={readOnly} loaded={loaded} showSettings={showSettings} setShowSettings={setShowSettings} filesOpen={filesOpen} filesToggle={filesToggle} toggleFiles={()=>setFilesOpen(open=>!open)} attachments={attachments} presence={presence}/>
+    <BoardChrome api={loaded?window.__BOARD_EDITOR:null} readOnly={readOnly} loaded={loaded} showSettings={showSettings} setShowSettings={setShowSettings} filesOpen={filesOpen} filesToggle={filesToggle} toggleFiles={()=>setFilesOpen(open=>!open)} attachments={attachments} presence={presence} display={loaded?boardDisplayContext(config.display,config.session?.role):null}/>
     <aside id="files" className="tas-panel" aria-label="Вложения доски" data-open={filesOpen} hidden={!filesOpen}>
       <header><strong>Вложения доски</strong><button type="button" className="tas-icon-button" ref={filesClose} aria-label="Закрыть вложения" title="Закрыть вложения" onClick={closeFiles}><BoardIcon name="close"/><span className="tas-visually-hidden">Закрыть вложения</span></button></header>
       {config.session?.role==='teacher'&&<><button type="button" className="tas-file-action" data-testid="board-checkpoint" disabled={!loaded||readOnly||checkpointBusy} onClick={async()=>{setCheckpointBusy(true);try{const base=await client.checkpoint();setCheckpointStatus('Контрольная точка: '+base);}catch(e){setCheckpointStatus(e.message);}finally{setCheckpointBusy(false);}}}>Создать контрольную точку</button><output data-testid="checkpoint-status">{checkpointStatus}</output></>}
@@ -98,7 +98,7 @@ if (!config && window.parent !== window && (hostedPilot || location.hostname ===
       return;
     }
     if (config) return;
-    const { type, relay, session } = event.data ?? {};
+    const { type, relay, session, display } = event.data ?? {};
     if (type !== 'tas:open-lesson-board' || !['teacher','student'].includes(session?.role) || !session.accessToken) return;
     try {
       if (![relay, session.apiBase].every(value => {
@@ -111,7 +111,7 @@ if (!config && window.parent !== window && (hostedPilot || location.hostname ===
     const testTransport = !hostedPilot && location.protocol==='http:' && location.hostname==='127.0.0.1' && window.__BOARD_TEST_TRANSPORT==='signalr' ? 'signalr' : undefined;
     const marker=document.querySelector('meta[name="tas-board-transport"]')?.content;
     const selectedTransport=hostedPilot&&(marker==='signalr'||marker==='signalr-test')?'signalr':testTransport;
-    config = { url:relay, session, ...(selectedTransport ? {transport:selectedTransport} : {}) };
+    config = { url:relay, session, display:boardDisplayContext(display,session.role), ...(selectedTransport ? {transport:selectedTransport} : {}) };
     renderEditor();
   });
 }

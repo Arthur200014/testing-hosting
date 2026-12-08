@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {boardDisplayContext} from '../../lesson-board-ui.mjs';
 import {BASE_PAGE,boardPages,pageTarget,newPageSpec,timerLabel,statusKind,textMatches,PEN_PRESETS,cameraView,cameraAt,cameraZoom,mapOverview,overviewPoint} from './board-shell-model.mjs';
 test('old scenes keep their base page; only explicit live TAS frames are page navigation',()=>{
  const old={id:'legacy',type:'rectangle',x:10,y:20,width:50,height:80};
@@ -44,4 +45,12 @@ test('overview projects actual viewport and rotated content, ignores deleted ite
  assert.ok(map.scale>.01);assert.ok(map.marks[0].width>map.marks[0].height);
  assert.equal(mapOverview([], {...app,zoom:{value:0}}),null);
  assert.equal(mapOverview([],app).marks.length,0);
+});
+
+test('board labels are actual display-only context; pupil role never receives teacher roster',()=>{
+ const record={title:'  Синтетическая пара  ',roster:['Первый ученик',' Второй ученик ','']};
+ assert.deepEqual(boardDisplayContext(record,'teacher'),{title:'Синтетическая пара',roster:['Первый ученик','Второй ученик'],rosterLimited:false});
+ assert.deepEqual(boardDisplayContext(record,'student'),{title:'Синтетическая пара',roster:[],rosterLimited:false});
+ assert.equal(boardDisplayContext(null,'teacher').title,'');
+ assert.equal(boardDisplayContext({roster:Array(101).fill('Synthetic')},'teacher').rosterLimited,true);
 });
