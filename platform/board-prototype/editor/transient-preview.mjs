@@ -1,6 +1,7 @@
 import {createSignalRTransport} from './signalr-transport.mjs';
 
-const MAX_POINTS=96,INTERVAL=180,MAX_BYTES=8192,MAX_COORD=1e7;
+const MAX_POINTS=96,MAX_BYTES=8192,MAX_COORD=1e7;
+export const ACTIVE_PREVIEW_MS=40,IDLE_PREVIEW_MS=80;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const colorPattern=/^#[0-9a-f]{6}$/i,idPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const finite=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=MAX_COORD;
@@ -31,6 +32,24 @@ export function scenePoint(app,event){
   const x=(event.clientX-(app.offsetLeft??0))/z-app.scrollX,y=(event.clientY-(app.offsetTop??0))/z-app.scrollY;
   return finite(x)&&finite(y)?[x,y]:null;
 }
+// Round only small corners of observed geometry; keep the exact endpoints,
+ // never extrapolate ahead of the received pointer, and never delay first ink.
+export function previewPath(points){
+  if(!points.length)return '';
+  const xy=p=>p[0]+' '+p[1];
+  if(points.length===1)return 'M'+xy(points[0])+' l0.01 0';
+  let d='M'+xy(points[0]);
+  for(let i=1;i<points.length-1;i++){
+    const a=points[i-1],b=points[i],c=points[i+1];
+    const lenA=Math.hypot(b[0]-a[0],b[1]-a[1]),lenC=Math.hypot(c[0]-b[0],c[1]-b[1]);
+    const r=Math.min(2,lenA/2,lenC/2);
+    if(!r){d+=' L'+xy(b);continue;}
+    const enter=[round(b[0]+(a[0]-b[0])*r/lenA),round(b[1]+(a[1]-b[1])*r/lenA)];
+    const leave=[round(b[0]+(c[0]-b[0])*r/lenC),round(b[1]+(c[1]-b[1])*r/lenC)];
+    d+=' L'+xy(enter)+' Q'+xy(b)+' '+xy(leave);
+  }
+  return d+' L'+xy(points.at(-1));
+}
 function presenceShape(p){
   if(!p||typeof p.limited!=='boolean'||!['teachers','students','editors','viewers'].every(k=>Number.isSafeInteger(p[k])&&p[k]>=0&&p[k]<=64))return null;
   if(p.teachers+p.students!==p.editors+p.viewers)return null;
@@ -41,31 +60,50 @@ function presenceShape(p){
 // overlay only shows authenticated, encrypted transient peer strokes. It is
 // not an Excalidraw element, is never replayed/acknowledged, and is never saved.
 export function createTransientPreview({api,overlay,url,hosted,permitSource,enabled,key,onPresence=()=>{}}){
-  let closed=false,timer,raf,local=null,remote=[],boundToken,delay=INTERVAL,serial=0,lastPresence='';
+  let closed=false,timer,raf,local=null,remote=[],boundToken,delay=IDLE_PREVIEW_MS,serial=0,lastPresence='';
+  let busy=false,lastStart=-Infinity,group=null;
+  const paths=new Map();
+  let decoded=new Map();
+  // One in-flight exchange, no backlog and no bursts after a slow response.
+  // Active cadence stays below the existing server rate budget. Idle observers
+  // poll less often; a local pointer wakes the next exchange early.
+  function schedule(interval){
+    clearTimeout(timer);
+    if(closed)return;
+    timer=setTimeout(tick,Math.max(0,lastStart+interval-performance.now()));
+  }
   const net=createSignalRTransport(url,{hosted,previewOnly:true,onDisconnect:clearRemote});
   function presence(p){
     const next=JSON.stringify(p);if(next!==lastPresence){lastPresence=next;onPresence(p);}
   }
-  function clearRemote(){remote=[];presence(null);overlay.replaceChildren();}
+  function clearRemote(){remote=[];decoded.clear();paths.clear();group=null;presence(null);overlay.replaceChildren();}
   function reset(){
     serial++;local=null;boundToken=undefined;net.disconnect();clearRemote();
   }
   function sample(event){
     if(!local||event.pointerId!==local.pointerId)return;
     const point=scenePoint(api.getAppState(),event);
-    if(point)appendPreviewPoint(local.points,...point);
+    if(point){
+      const last=local.points.at(-1);
+      appendPreviewPoint(local.points,...point);
+      if(last!==local.points.at(-1))local.revision++;
+    }
   }
   function begin(tool,_,raw){
     const event=raw.nativeEvent??raw;
     if(closed||!enabled()||permitSource().role==='viewer'||tool.type!=='freedraw'||event.button!==0||event.isPrimary===false)return;
     const app=api.getAppState(),color=app.currentItemStrokeColor,width=app.currentItemStrokeWidth,opacity=app.currentItemOpacity;
     if(!colorPattern.test(color)||!Number.isFinite(width)||width<.5||width>16||!Number.isFinite(opacity)||opacity<0||opacity>100)return;
-    local={id:crypto.randomUUID(),sequence:0,pointerId:event.pointerId,points:[],color,width,opacity};
+    local={id:crypto.randomUUID(),sequence:0,revision:0,encoded:null,pointerId:event.pointerId,points:[],color,width,opacity};
     sample(event);
+    if(!busy&&delay<=IDLE_PREVIEW_MS)schedule(ACTIVE_PREVIEW_MS);
   }
   function end(raw){
     const event=raw?.nativeEvent??raw;
-    if(!event||event.pointerId===local?.pointerId)local=null;
+    if(!event||event.pointerId===local?.pointerId){
+      local=null;
+      if(!busy&&delay<=IDLE_PREVIEW_MS)schedule(ACTIVE_PREVIEW_MS);
+    }
   }
   const offDown=api.onPointerDown(begin),offUp=api.onPointerUp((_,__,event)=>end(event));
   const move=e=>{if(local){for(const event of e.getCoalescedEvents?.()??[e])sample(event);sample(e);}};
@@ -77,21 +115,35 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     raf=requestAnimationFrame(()=>{
       raf=undefined;if(closed)return;
       const app=api.getAppState(),z=app.zoom?.value;
-      if(!Number.isFinite(z)||z<=0){overlay.replaceChildren();return;}
+      if(!Number.isFinite(z)||z<=0){overlay.replaceChildren();paths.clear();group=null;return;}
       const actual=new Set(api.getSceneElementsIncludingDeleted().map(e=>e.id));
-      const group=document.createElementNS('http://www.w3.org/2000/svg','g');
-      group.setAttribute('transform','translate('+((app.offsetLeft??0)+app.scrollX*z)+' '+((app.offsetTop??0)+app.scrollY*z)+') scale('+z+')');
+      if(!group){
+        group=document.createElementNS('http://www.w3.org/2000/svg','g');
+        overlay.replaceChildren(group);
+      }
+      const transform='translate('+((app.offsetLeft??0)+app.scrollX*z)+' '+((app.offsetTop??0)+app.scrollY*z)+') scale('+z+')';
+      if(group.getAttribute('transform')!==transform)group.setAttribute('transform',transform);
+      const live=new Set();
       for(const row of remote){
         if(row.elementId&&actual.has(row.elementId))continue;
-        const path=document.createElementNS('http://www.w3.org/2000/svg','path');
-        let d=row.points.map((p,i)=>(i?'L':'M')+p[0]+' '+p[1]).join(' ');
-        if(row.points.length===1)d+=' l0.01 0';
-        path.setAttribute('d',d);path.setAttribute('fill','none');path.setAttribute('stroke',row.color);
-        path.setAttribute('stroke-width',String(row.width*2));path.setAttribute('stroke-opacity',String(row.opacity/100));
-        path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');
-        group.append(path);
+        live.add(row.id);
+        let entry=paths.get(row.id);
+        if(!entry){
+          const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+          path.setAttribute('fill','none');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');
+          entry={path,sequence:0};paths.set(row.id,entry);group.append(path);
+        }
+        // Stable DOM nodes and unchanged attributes avoid needless layout and
+        // flicker on the animation frame. A stale packet cannot replace new ink.
+        if(row.sequence<=entry.sequence)continue;
+        entry.sequence=row.sequence;
+        entry.path.setAttribute('d',previewPath(row.points));
+        entry.path.setAttribute('stroke',row.color);
+        entry.path.setAttribute('stroke-width',String(row.width*2));
+        entry.path.setAttribute('stroke-opacity',String(row.opacity/100));
       }
-      overlay.replaceChildren(group);
+      for(const [id,entry] of paths)if(!live.has(id)){entry.path.remove();paths.delete(id);}
+
     });
   }
   const offScroll=api.onScrollChange(()=>{if(remote.length)paint();});
@@ -101,11 +153,15 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   async function encode(scope){
     const stroke=local;if(!stroke?.points.length)return null;
     const app=api.getAppState(),elementId=app.newElement?.type==='freedraw'&&idPattern.test(app.newElement.id)?app.newElement.id:null;
+    const revision=stroke.revision;
+    if(stroke.encoded?.revision===revision&&stroke.encoded.elementId===elementId)return stroke.encoded.frame;
     const payload={points:stroke.points.map(p=>[...p]),color:stroke.color,width:stroke.width,opacity:stroke.opacity,elementId};
     const sequence=++stroke.sequence,iv=crypto.getRandomValues(new Uint8Array(12));
     const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(scope,stroke.id,sequence)},await key,encoder.encode(JSON.stringify(payload)));
     if(local!==stroke||data.byteLength>MAX_BYTES)return null;
-    return {strokeId:stroke.id,sequence,iv,ciphertext:new Uint8Array(data)};
+    const frame={strokeId:stroke.id,sequence,iv,ciphertext:new Uint8Array(data)};
+    stroke.encoded={revision,elementId,frame};
+    return frame;
   }
   async function decode(scope,frame){
     if(!uuid.test(frame?.sourceId)||!uuid.test(frame?.strokeId)||!Number.isSafeInteger(frame.sequence)||frame.sequence<1||frame.sequence>1e9||
@@ -114,11 +170,13 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       const data=from64(frame.ciphertext),iv=from64(frame.iv);
       if(data.length<16||data.length>MAX_BYTES||iv.length!==12)return null;
       const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad(scope,frame.strokeId,frame.sequence)},await key,data);
-      const value=JSON.parse(decoder.decode(plain));return validPreview(value)?value:null;
+      const value=JSON.parse(decoder.decode(plain));
+      return validPreview(value)?{...value,id:frame.sourceId+'/'+frame.strokeId,sequence:frame.sequence}:null;
     }catch{return null;}
   }
   async function tick(){
-    if(closed)return;
+    if(closed||busy)return;
+    busy=true;lastStart=performance.now();
     const generation=serial;
     try{
       if(!enabled()){if(boundToken||remote.length||local)reset();return;}
@@ -133,12 +191,22 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       const response=await net.request('preview',update,1500);
       if(closed||generation!==serial||!enabled())return;
       if(!Array.isArray(response.previews)||response.previews.length>64)throw new Error('Invalid transient projection');
-      const rows=await Promise.all(response.previews.map(frame=>decode(scope,frame)));
+      const previous=decoded,next=new Map();
+      const rows=await Promise.all(response.previews.map(async frame=>{
+        const id=frame?.sourceId+'/'+frame?.strokeId,prior=previous.get(id);
+        // Reuse only an identical authenticated envelope, not merely a
+        // matching sequence supplied by an untrusted message.
+        if(prior&&prior.sequence===frame.sequence&&prior.iv===frame.iv&&prior.ciphertext===frame.ciphertext){next.set(id,prior);return prior.row;}
+        const row=await decode(scope,frame);
+        if(row&&(!prior||row.sequence>prior.sequence)){next.set(id,{sequence:frame.sequence,iv:frame.iv,ciphertext:frame.ciphertext,row});return row;}
+        return null;
+      }));
       if(closed||generation!==serial||!enabled())return;
-      remote=rows.filter(Boolean);presence(presenceShape(response.participants));paint();delay=INTERVAL;
+      decoded=next;remote=rows.filter(Boolean);presence(presenceShape(response.participants));paint();
+      delay=local||remote.length?ACTIVE_PREVIEW_MS:IDLE_PREVIEW_MS;
     }catch{
       if(!closed&&generation===serial){reset();delay=Math.min(2000,Math.max(500,delay*2));}
-    }finally{if(!closed)timer=setTimeout(tick,delay);}
+    }finally{busy=false;if(!closed)schedule(delay);}
   }
   tick();
   return {
