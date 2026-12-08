@@ -442,12 +442,14 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     await teacher.f.getByRole('button',{name:'Чёрное перо',exact:true}).click();
     await fresh.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
     const interruptedBase=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    const beforeHeldIds=await teacher.f.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>e.id));
     const heldBounds=await teacher.p.locator('dialog iframe').boundingBox();
     await teacher.p.mouse.move(heldBounds.x+370,heldBounds.y+410);
     await teacher.p.mouse.down();
     try{
       await teacher.p.mouse.move(heldBounds.x+460,heldBounds.y+420,{steps:10});
       await fresh.f.waitForFunction(()=>document.querySelector('[data-testid=board-preview-overlay] path')?.getAttribute('d')?.includes('L'),null,{timeout:5000});
+      assert.equal(await teacher.f.locator(selector).count(),0,'Author must not render own transient echo');
       const joinsBefore=await teacher.f.evaluate(()=>window.__TAS_PUBLISH_CONNECTIONS??0);
       assert.ok(joinsBefore>0,'Expected authenticated active publisher connection');
       const beforePath=await fresh.f.locator(selector).first().getAttribute('d');
@@ -480,6 +482,49 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     const recovered=await converge([teacher,fresh],26);
     assert.ok(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim())>interruptedBase);
     console.log('PASS: active held ink resumes after preview-only socket interruption; no partial durable revision; final scene converges.');
+    // SCALE-04: the final durable stroke must replace its transient projection,
+    // and native history must change that same element, not resurrect a ghost.
+    const finalStroke=await teacher.f.evaluate(previous=>{
+      const added=window.__BOARD_EDITOR.getSceneElements().filter(e=>!previous.includes(e.id));
+      if(added.length!==1||added[0].type!=='freedraw')throw new Error('Expected exactly one new durable freehand element');
+      const e=added[0];return {id:e.id,x:e.x,y:e.y,points:e.points};
+    },beforeHeldIds);
+    for(const x of [teacher,fresh]){
+      await x.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+      assert.deepEqual(await x.f.evaluate(id=>{
+        const e=window.__BOARD_EDITOR.getSceneElements().find(e=>e.id===id);
+        return e?{id:e.id,x:e.x,y:e.y,points:e.points}:null;
+      },finalStroke.id),finalStroke);
+    }
+    const beforeUndo=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    await teacher.f.getByRole('button',{name:'Шаг назад',exact:true}).click();
+    await converge([teacher,fresh],25);
+    for(const x of [teacher,fresh]){
+      assert.ok(await x.f.evaluate(id=>!window.__BOARD_EDITOR.getSceneElements().some(e=>e.id===id),finalStroke.id),'Undo must remove the exact final stroke');
+      await x.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+    }
+    const afterUndo=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    assert.ok(afterUndo>beforeUndo,'Undo must be durable');
+    await teacher.p.keyboard.press('Control+Shift+Z');
+    await converge([teacher,fresh],26);
+    for(const x of [teacher,fresh]){
+      assert.deepEqual(await x.f.evaluate(id=>{
+        const e=window.__BOARD_EDITOR.getSceneElements().find(e=>e.id===id);
+        return e?{id:e.id,x:e.x,y:e.y,points:e.points}:null;
+      },finalStroke.id),finalStroke,'Redo must restore exact geometry');
+      await x.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+    }
+    const afterRedo=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    assert.ok(afterRedo>afterUndo,'Redo must be durable');
+    const redoScene=await converge([teacher,fresh],26);
+    const reopened=await open('student',tokens[0].accessToken);
+    try{
+      assert.deepEqual(await converge([teacher,reopened],26),redoScene);
+      await reopened.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+      assert.equal(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim()),afterRedo,'Recovery must not add revisions');
+    }finally{await reopened.c.close();}
+    console.log('PASS SCALE-04: own echo absent, final stroke replaces preview, native undo/redo persists exact geometry and fresh session recovers without ghost or extra revision.');
+
     assert.deepEqual(errors,[]);
     console.log('PASS: C# hosted cabinet and original class link; direct same-origin SignalR Hub, genuine teacher/pupil sessions, draw, PNG/PDF, checkpoint, fresh recovery, foreign access/origin denied; no Socket.IO endpoint or socket.');
   }finally{await browser.close();}
