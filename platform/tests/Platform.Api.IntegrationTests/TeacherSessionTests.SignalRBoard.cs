@@ -156,6 +156,34 @@ public sealed partial class TeacherSessionTests
         Assert.True((await RtCall(wakeWriter,"Replay",0)).TryGetProperty("error",out _));
         Assert.Equal(0,(await RtCall(teacher,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());
 
+        // SCALE-02: separate real rooms and independent publishers/readers,
+        // new connections after disconnect, and no transient durable write.
+        using var roomAWriter=await RtConnect(host);
+        using var roomBWriter=await RtConnect(host);
+        using var roomAReader=await RtConnect(host);
+        using var roomBReader=await RtConnect(host);
+        var roomJoins=await Task.WhenAll(RtCall(roomAWriter,"JoinPreview",teacherPermit),
+            RtCall(roomBWriter,"JoinPreview",foreignPermit),RtCall(roomAReader,"JoinPreview",studentPermit),
+            RtCall(roomBReader,"JoinPreview",foreignPermit));
+        Assert.All(roomJoins,j=>Assert.False(j.TryGetProperty("error",out _)));
+        var inkA=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
+        var inkB=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
+        var roomPublishes=await Task.WhenAll(RtCall(roomAWriter,"PublishPreview",inkA),RtCall(roomBWriter,"PublishPreview",inkB));
+        Assert.All(roomPublishes,p=>Assert.False(p.GetProperty("result").GetProperty("limited").GetBoolean()));
+        var roomViews=await Task.WhenAll(RtCall(roomAReader,"WaitPreview",-1L),RtCall(roomBReader,"WaitPreview",-1L));
+        Assert.Equal(inkA.strokeId,Assert.Single(roomViews[0].GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        Assert.Equal(inkB.strokeId,Assert.Single(roomViews[1].GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        await RtCall(roomAWriter,"Leave");
+        using var reconnected=await RtConnect(host);
+        Assert.False((await RtCall(reconnected,"JoinPreview",teacherPermit)).TryGetProperty("error",out _));
+        var reconnectInk=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
+        Assert.False((await RtCall(reconnected,"PublishPreview",reconnectInk)).GetProperty("result").GetProperty("limited").GetBoolean());
+        Assert.Equal(reconnectInk.strokeId,Assert.Single((await RtCall(roomAReader,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        Assert.Equal(inkB.strokeId,Assert.Single((await RtCall(roomBReader,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        await Task.WhenAll(RtCall(reconnected,"Leave"),RtCall(roomAReader,"Leave"),RtCall(roomBWriter,"Leave"),RtCall(roomBReader,"Leave"));
+        Assert.Equal(0,(await RtCall(teacher,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());
+        Assert.Equal(0,(await RtCall(foreign,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());
+
         var op = Guid.NewGuid();
         var data = new { protocolVersion = 1, operationId = op, ciphertext = new byte[32], iv = new byte[12] };
         var ack = (await RtCall(teacher, "Submit", data)).GetProperty("result");

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json.Serialization;
 
@@ -6,22 +7,38 @@ namespace TestingHosting.Platform.Boards;
 // Ephemeral, per-process, bounded projection; never calls the durable journal,
 // database writer, or a group broadcast. Hub checks current resource access
 // before every exchange. Scope comes exclusively from the validated permit.
-internal sealed class SignalRBoardPreviewStore(TimeProvider clock)
+internal sealed class SignalRBoardPreviewStore : IDisposable
 {
     internal const int MaxCiphertext = 8192;
     private const int GlobalLimit = 512;
     private const int RoomLimit = 64;
     private static readonly TimeSpan Lifetime = TimeSpan.FromMilliseconds(1200);
-    private readonly object gate = new();
-    private readonly Dictionary<string,Entry> entries = new(StringComparer.Ordinal);
-    // One bounded wake signal per admitted room. Never contains payloads or
-    // credentials. A global monotonic revision prevents ABA across room expiry.
-    private readonly Dictionary<(string Workspace,string Board),RoomSignal> signals = new();
+    private static readonly TimeSpan SweepInterval = TimeSpan.FromMilliseconds(250);
+    private readonly TimeProvider clock;
+    private readonly ITimer cleanup;
+    private readonly ConcurrentDictionary<(string Workspace,string Board),Room> rooms = new();
+    private readonly ConcurrentDictionary<string,Room> bindings = new(StringComparer.Ordinal);
+    // Admission and retirement only. Lock ordering: room -> registry, never
+    // registry -> room. The existing-entry hot path never takes this gate.
+    private readonly object registry = new();
+    private int admitted;
+    private int sweeping;
     private long revision;
-    private sealed class RoomSignal
+
+    internal SignalRBoardPreviewStore(TimeProvider clock)
     {
-        public long Revision;
-        public TaskCompletionSource Changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        this.clock=clock;
+        cleanup=clock.CreateTimer(_=>SweepExpired(),null,SweepInterval,SweepInterval);
+    }
+
+    private sealed class Room((string Workspace,string Board) key)
+    {
+        internal readonly (string Workspace,string Board) Key=key;
+        internal readonly object Gate=new();
+        internal readonly Dictionary<string,Entry> Entries=new(StringComparer.Ordinal);
+        internal long Revision;
+        internal bool Retired;
+        internal TaskCompletionSource Changed=new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     public sealed record Update(Guid StrokeId,int Sequence,byte[] Ciphertext,byte[] Iv);
@@ -44,47 +61,142 @@ internal sealed class SignalRBoardPreviewStore(TimeProvider clock)
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
         public PreviewTiming? Timing { get; init; }
     }
-    private sealed record Entry(string Workspace,string Board,string User,string AuthRole,string Role,Guid SourceId,
+    private sealed record Entry(string User,string AuthRole,string Role,Guid SourceId,
         long At,Frame? Frame,Guid LastStroke,int LastSequence,bool Closed);
 
     internal static bool Valid(Update update) => update.StrokeId != Guid.Empty &&
-        update.Sequence is > 0 and <= 1_000_000_000 &&
-        update.Ciphertext is { Length: >= 16 and <= MaxCiphertext } && update.Iv is { Length: 12 };
+        update.Sequence is > 0 and <= 1_000_000_000 && update.Ciphertext is { Length: >= 16 and <= MaxCiphertext } && update.Iv is { Length: 12 };
 
-    private void Pulse((string Workspace,string Board) room)
+    private Room? FindOrCreate((string Workspace,string Board) key)
     {
-        if(signals.Remove(room,out var old))old.Changed.TrySetResult();
-        if(entries.Values.Any(e=>e.Workspace==room.Workspace&&e.Board==room.Board))
-            signals[room]=new RoomSignal{Revision=++revision};
+        if(rooms.TryGetValue(key,out var room))return room;
+        lock(registry)
+        {
+            if(rooms.TryGetValue(key,out room))return room;
+            // Bound even empty, in-construction rooms under concurrent admission.
+            if(rooms.Count>=GlobalLimit)return null;
+            room=new Room(key);
+            rooms[key]=room;
+            return room;
+        }
     }
 
-    private void RemoveLocked(string connection)
+    private void Pulse(Room room)
     {
-        if(entries.Remove(connection,out var prior))Pulse((prior.Workspace,prior.Board));
+        var old=room.Changed;
+        // A process-wide sequence (not a process-wide lock) prevents ABA when
+        // the same room is retired and recreated. Payloads never enter the signal.
+        room.Revision=room.Entries.Count==0?0:Interlocked.Increment(ref revision);
+        room.Changed=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        old.TrySetResult();
+    }
+
+    // All operations on a Room require its gate. The registry never holds a
+    // room gate while looking up another room.
+    private bool Reserve(Room room,string connection)
+    {
+        if(room.Entries.Count>=RoomLimit)return false;
+        lock(registry)
+        {
+            if(admitted>=GlobalLimit||!bindings.TryAdd(connection,room))return false;
+            admitted++;
+            return true;
+        }
+    }
+
+    private void ReleaseBinding(Room room,string connection)
+    {
+        // Called only for an entry removed under its owning room gate.
+        lock(registry)
+        {
+            if(bindings.TryGetValue(connection,out var bound)&&ReferenceEquals(bound,room))
+            {
+                bindings.TryRemove(connection,out _);
+                admitted--;
+            }
+        }
+    }
+
+    private void RetireIfEmpty(Room room)
+    {
+        if(room.Entries.Count!=0||room.Retired)return;
+        lock(registry)
+        {
+            room.Retired=true;
+            if(rooms.TryGetValue(room.Key,out var current)&&ReferenceEquals(current,room))
+                rooms.TryRemove(room.Key,out _);
+        }
+        // Wake a pending waiter even if the room disappeared entirely.
+        room.Changed.TrySetResult();
+    }
+
+    private void RemoveFrom(Room room,string connection)
+    {
+        lock(room.Gate)
+        {
+            if(room.Retired)return;
+            if(room.Entries.Remove(connection))
+            {
+                ReleaseBinding(room,connection);
+                Pulse(room);
+            }
+            RetireIfEmpty(room);
+        }
     }
 
     internal void Remove(string connection)
     {
-        lock(gate)RemoveLocked(connection);
+        // SignalR serializes invocation/rebinding per connection. The reference
+        // check in ReleaseBinding protects an old room against a newer binding.
+        if(bindings.TryGetValue(connection,out var room))RemoveFrom(room,connection);
     }
 
-    private void Prune(long now)
+    private void PruneLocked(Room room,long now)
     {
-        foreach(var key in entries.Where(p=>clock.GetElapsedTime(p.Value.At,now)>=Lifetime).Select(p=>p.Key).ToArray())
-            RemoveLocked(key);
-    }
-
-    private bool Apply(string connection,BoardPrototypeEndpoints.Permit permit,Update? update,long now)
-    {
-        var room=(permit.workspace,permit.board);
-        bool SameRoom(Entry e)=>e.Workspace==room.workspace&&e.Board==room.board;
-        if(entries.TryGetValue(connection,out var prior)&&!SameRoom(prior))
+        var removed=false;
+        foreach(var key in room.Entries.Where(p=>clock.GetElapsedTime(p.Value.At,now)>=Lifetime).Select(p=>p.Key).ToArray())
         {
-            RemoveLocked(connection);prior=null;
+            room.Entries.Remove(key);
+            ReleaseBinding(room,key);
+            removed=true;
         }
-        if(prior is null&&(entries.Count>=GlobalLimit||entries.Values.Count(SameRoom)>=RoomLimit))
-            return false;
-        var current=prior??new Entry(permit.workspace,permit.board,permit.user,permit.authRole,permit.role,
+        if(removed)Pulse(room);
+    }
+
+    // A separate bounded sweep reclaims rooms even when no new request ever
+    // arrives. Never wait for a busy room; the next sweep or that room's own
+    // operation prunes it. No hot-path scan of the registry.
+    internal void SweepExpired()
+    {
+        if(Interlocked.Exchange(ref sweeping,1)!=0)return;
+        try
+        {
+            foreach(var pair in rooms)
+            {
+                var room=pair.Value;
+                if(!Monitor.TryEnter(room.Gate))continue;
+                try
+                {
+                    if(room.Retired)continue;
+                    PruneLocked(room,clock.GetTimestamp());
+                    RetireIfEmpty(room);
+                }
+                finally{Monitor.Exit(room.Gate);}
+            }
+        }
+        finally{Volatile.Write(ref sweeping,0);}
+    }
+
+    // Internal diagnostics for deterministic store tests, not a Hub/API route.
+    internal (int Rooms,int Connections) Counts
+    {
+        get{lock(registry)return (rooms.Count,admitted);}
+    }
+
+    private bool Apply(Room room,string connection,BoardPrototypeEndpoints.Permit permit,Update? update,long now)
+    {
+        if(!room.Entries.TryGetValue(connection,out var prior)&&!Reserve(room,connection))return false;
+        var current=prior??new Entry(permit.user,permit.authRole,permit.role,
             Guid.NewGuid(),now,null,Guid.Empty,0,false);
         current=current with{At=now,Role=permit.role};
         if(update is null)
@@ -92,37 +204,73 @@ internal sealed class SignalRBoardPreviewStore(TimeProvider clock)
         else if(current.LastStroke!=update.StrokeId||(!current.Closed&&update.Sequence>current.LastSequence))
             current=current with{Frame=new(current.SourceId,update.StrokeId,update.Sequence,update.Ciphertext,update.Iv),
                 LastStroke=update.StrokeId,LastSequence=update.Sequence,Closed=false};
-        entries[connection]=current;
-        // A heartbeat or retransmission of the same sequence does not wake
-        // readers. Expiration, removal, new geometry and changed presence do.
+        room.Entries[connection]=current;
         if(prior is null||prior.Role!=current.Role||!ReferenceEquals(prior.Frame,current.Frame))
             Pulse(room);
         return true;
     }
 
-    internal PublishReply Publish(string connection,BoardPrototypeEndpoints.Permit permit,Update? update,bool measure=false)
+    private static Reply Projection(Room? room,string connection,bool limited)
+    {
+        if(room is null)return new(true,[],new(0,0,0,0,limited),0);
+        var peers=room.Entries.Where(p=>p.Key!=connection&&p.Value.Frame is not null).Select(p=>p.Value.Frame!).ToArray();
+        // Count authenticated actors, not tabs; no raw identity or credentials in presence response.
+        var people=room.Entries.Values.GroupBy(p=>(p.AuthRole,p.User))
+            .Select(g=>(AuthRole:g.Key.AuthRole,Editor:g.Any(p=>p.Role=="editor"))).ToArray();
+        return new(true,peers,new(people.Count(p=>p.AuthRole=="teacher"),people.Count(p=>p.AuthRole=="student"),
+            people.Count(p=>p.Editor),people.Count(p=>!p.Editor),limited),room.Revision);
+    }
+
+    private (bool Limited,Reply? Read,PreviewTiming? Timing) Access(string connection,BoardPrototypeEndpoints.Permit permit,Update? update,bool read,bool measure)
     {
         var queued=measure?Stopwatch.GetTimestamp():0;
-        lock(gate)
+        var key=(permit.workspace,permit.board);
+        // A rebind is exceptional (Join already calls Remove); it must not
+        // acquire both rooms at once, nor remove another connection's state.
+        if(bindings.TryGetValue(connection,out var old)&&old.Key!=key)RemoveFrom(old,connection);
+        while(true)
         {
-            var entered=measure?Stopwatch.GetTimestamp():0;
-            var now=clock.GetTimestamp();Prune(now);
-            var limited=!Apply(connection,permit,update,now);
-            return new(true,limited){Timing=measure?new(Stopwatch.GetElapsedTime(queued,entered).TotalMilliseconds,Stopwatch.GetElapsedTime(entered).TotalMilliseconds):null};
+            var room=FindOrCreate(key);
+            if(room is null)return (true,read?Projection(null,connection,true):null,
+                measure?new(0,Stopwatch.GetElapsedTime(queued).TotalMilliseconds):null);
+            lock(room.Gate)
+            {
+                // A reference obtained just before retirement is never reused.
+                if(room.Retired)continue;
+                var entered=measure?Stopwatch.GetTimestamp():0;
+                try
+                {
+                    var now=clock.GetTimestamp();
+                    PruneLocked(room,now);
+                    var limited=!Apply(room,connection,permit,update,now);
+                    var projection=read?Projection(room,connection,limited):null;
+                    return (limited,projection,measure?new(Stopwatch.GetElapsedTime(queued,entered).TotalMilliseconds,
+                        Stopwatch.GetElapsedTime(entered).TotalMilliseconds):null);
+                }
+                finally{RetireIfEmpty(room);}
+            }
         }
     }
 
-    // Subscribe atomically to the next revision or return immediately if an
-    // update already arrived. No payload leaves this store via the wake signal.
-    // The timeout is shorter than entry TTL; cancellation never retains a waiter.
+    internal PublishReply Publish(string connection,BoardPrototypeEndpoints.Permit permit,Update? update,bool measure=false)
+    {
+        var result=Access(connection,permit,update,false,measure);
+        return new(true,result.Limited){Timing=result.Timing};
+    }
+
+    // Subscribe atomically to the current room revision, never hold a lock
+    // while waiting. A room with no entries is not created by a wait alone.
     internal async Task WaitForChangeAsync(BoardPrototypeEndpoints.Permit permit,long after,CancellationToken ct)
     {
+        if(!rooms.TryGetValue((permit.workspace,permit.board),out var room))return;
         Task changed;
-        lock(gate)
+        lock(room.Gate)
         {
-            Prune(clock.GetTimestamp());
-            if(!signals.TryGetValue((permit.workspace,permit.board),out var signal)||signal.Revision!=after)return;
-            changed=signal.Changed.Task;
+            if(room.Retired)return;
+            PruneLocked(room,clock.GetTimestamp());
+            RetireIfEmpty(room);
+            if(room.Retired||room.Revision!=after)return;
+            changed=room.Changed.Task;
         }
         try{await changed.WaitAsync(TimeSpan.FromMilliseconds(500),ct);}
         catch(TimeoutException){}
@@ -130,22 +278,9 @@ internal sealed class SignalRBoardPreviewStore(TimeProvider clock)
 
     internal Reply Exchange(string connection,BoardPrototypeEndpoints.Permit permit,Update? update,bool measure=false)
     {
-        var queued=measure?Stopwatch.GetTimestamp():0;
-        lock(gate)
-        {
-            var entered=measure?Stopwatch.GetTimestamp():0;
-            var now=clock.GetTimestamp();Prune(now);
-            bool SameRoom(Entry e)=>e.Workspace==permit.workspace&&e.Board==permit.board;
-            var limited=!Apply(connection,permit,update,now);
-            var peers=entries.Where(p=>p.Key!=connection&&SameRoom(p.Value)&&p.Value.Frame is not null)
-                .Select(p=>p.Value.Frame!).ToArray();
-            // Count authenticated actors, not tabs; no raw identity or credentials in presence response.
-            var people=entries.Values.Where(SameRoom).GroupBy(p=>(p.AuthRole,p.User))
-                .Select(g=>(AuthRole:g.Key.AuthRole,Editor:g.Any(p=>p.Role=="editor"))).ToArray();
-            return new(true,peers,new(people.Count(p=>p.AuthRole=="teacher"),people.Count(p=>p.AuthRole=="student"),
-                people.Count(p=>p.Editor),people.Count(p=>!p.Editor),limited),
-                signals.TryGetValue((permit.workspace,permit.board),out var signal)?signal.Revision:0)
-                {Timing=measure?new(Stopwatch.GetElapsedTime(queued,entered).TotalMilliseconds,Stopwatch.GetElapsedTime(entered).TotalMilliseconds):null};
-        }
+        var result=Access(connection,permit,update,true,measure);
+        return result.Read! with{Timing=result.Timing};
     }
+
+    public void Dispose()=>cleanup.Dispose();
 }
