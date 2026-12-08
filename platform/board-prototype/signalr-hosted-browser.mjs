@@ -48,9 +48,16 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
   assert.equal(badOrigin.status,403);
   const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   const sockets=[],errors=[];
-  async function open(role,token){
+  // Fault injection is restricted to this disposable loopback browser context.
+  const pupilNetwork={blocked:false,connections:[],opened:0};
+  async function open(role,token,withReconnectFault=false){
     const c=await browser.newContext({viewport:{width:1348,height:926}});
     await c.route('**/*',route=>new URL(route.request().url()).origin===api||['data:','blob:'].includes(new URL(route.request().url()).protocol)?route.continue():route.abort());
+    if(withReconnectFault)await c.routeWebSocket('**/board-pilot/hubs/board',route=>{
+      if(pupilNetwork.blocked){route.close({code:1001,reason:'synthetic network outage'});return;}
+      const server=route.connectToServer();
+      pupilNetwork.connections.push({route,server});pupilNetwork.opened++;
+    });
     const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));
     p.on('websocket',ws=>sockets.push(ws.url()));
     await p.goto(base+'/cabinet/'+role+'.html');
@@ -89,7 +96,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
   }
   try{
     const teacher=await open('teacher',north.token);
-    const pupil=await open('student',tokens[0].accessToken);
+    const pupil=await open('student',tokens[0].accessToken,true);
     for(const x of [teacher,pupil]){assert.equal(await x.p.getByTestId('board-context-title').textContent(),group.title);assert.equal(await x.f.getByTestId('board-active-title').textContent(),group.title);}
     await draw(teacher,0);await converge([teacher,pupil],1);
     await draw(pupil,130);await converge([teacher,pupil],2);
@@ -132,6 +139,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     await teacher.p.mouse.move(bounds.x+370,bounds.y+400);
     await teacher.p.mouse.down();
     const previewStarted=performance.now();
+    let connectionsBeforeOutage;
     try{
       await teacher.p.mouse.move(bounds.x+510,bounds.y+460,{steps:10});
       await pupil.f.locator('[data-testid=board-preview-overlay] path').first().waitFor({state:'attached',timeout:3000});
@@ -140,8 +148,33 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       assert.equal(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim()),beforeStroke,'Transient preview must not write a durable revision');
       assert.equal(await pupil.f.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().length),3,'Preview is not a durable scene element');
       console.log('PREVIEW_FIRST_VISIBLE_MS '+previewMs.toFixed(2));
+      // Both the preview and durable socket belong to the pupil only. Drop
+      // the connection after observing the actual path and before mouseup.
+      connectionsBeforeOutage=pupilNetwork.opened;
+      assert.ok(connectionsBeforeOutage>0,'Expected a real pupil SignalR connection');
+      pupilNetwork.blocked=true;
+      for(const {route,server} of pupilNetwork.connections.splice(0)){
+        route.close({code:1001,reason:'synthetic network outage'});
+        server.close({code:1001});
+      }
+      await pupil.f.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено',null,{timeout:10000});
     }finally{await teacher.p.mouse.up();}
-    await converge([teacher,pupil],4);
+    const committed=await converge([teacher],4);
+    assert.ok(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim())>beforeStroke);
+    assert.equal(await pupil.f.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().length),3,'Disconnected pupil must not receive the final durable stroke');
+    pupilNetwork.blocked=false;
+    const deadline=Date.now()+30000;
+    while(pupilNetwork.opened<=connectionsBeforeOutage&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
+    assert.ok(pupilNetwork.opened>connectionsBeforeOutage,'Pupil did not establish a new SignalR connection');
+    assert.deepEqual(await converge([teacher,pupil],4),committed,'Reconnect must replay the same committed scene');
+    const beforeReload=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    const navigated=pupil.p.waitForEvent('framenavigated',f=>f===pupil.f);
+    await pupil.f.evaluate(()=>location.reload());
+    await navigated;
+    await pupil.f.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached',timeout:45000});
+    assert.deepEqual(await converge([teacher,pupil],4),committed,'Reload must recover the same stroke and scene');
+    assert.equal(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim()),beforeReload,'Reconnect/reload must not add durable revisions');
+    console.log('PASS: two real Chromium participants, stroke visible before pointerup; pupil disconnected before final commit, reconnected and replayed the same scene; same-frame reload preserves scene without extra revisions.');
     await pupil.f.locator('[data-testid=board-preview-overlay] path').first().waitFor({state:'detached',timeout:3000});
     assert.ok(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim())>beforeStroke);
     await teacher.f.getByRole('button',{name:'Добавить страницу',exact:true}).click();
