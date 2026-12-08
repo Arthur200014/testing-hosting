@@ -69,6 +69,10 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
           this.addEventListener('message',e=>{
             for(const msg of read(e.data)){
               if(msg.type!==3)continue;
+              if(this.previewJoinInvocation===msg.invocationId){
+                this.previewJoinInvocation=undefined;
+                if(!msg.error&&msg.result?.previewVersion===1)window.__TAS_PREVIEW_JOINS=(window.__TAS_PREVIEW_JOINS??0)+1;
+              }
               const request=this.previewPending.get(msg.invocationId);
               if(!request)continue;
               this.previewPending.delete(msg.invocationId);
@@ -83,7 +87,13 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
             if(msg.type===1&&(msg.target==='JoinPreview'||msg.target==='Join')){
               this.channel=msg.target==='JoinPreview'?'preview':'durable';
               record({kind:'join',channel:this.channel});
-              if(this.channel==='preview')window.__TAS_DROP_PREVIEW_SOCKET=()=>this.close(1000,'synthetic preview interruption');
+              if(this.channel==='preview'){
+                this.previewJoinInvocation=msg.invocationId;
+                window.__TAS_DROP_PREVIEW_SOCKET=()=>new Promise(resolve=>{
+                  this.addEventListener('close',()=>resolve(true),{once:true});
+                  this.close(1000,'synthetic preview interruption');
+                });
+              }
             }
             if(msg.type===1&&msg.target==='ExchangePreview'){
               const frame=msg.arguments?.[0],entry={at:stamp(),id:frame?.strokeId??null,seq:frame?.sequence??null};
@@ -428,10 +438,24 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     try{
       await teacher.p.mouse.move(heldBounds.x+460,heldBounds.y+420,{steps:10});
       await fresh.f.waitForFunction(()=>document.querySelector('[data-testid=board-preview-overlay] path')?.getAttribute('d')?.includes('L'),null,{timeout:5000});
-      await teacher.f.evaluate(()=>window.__TAS_DROP_PREVIEW_SOCKET());
-      await fresh.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
-      // Keep moving the original pointer; never issue a second pointerdown.
-      await fresh.f.evaluate(()=>{window.__TAS_RECOVERED_INK=[];const target=document.querySelector('[data-testid=board-preview-overlay]');window.__TAS_RECOVERED_OBSERVER=new MutationObserver(()=>{const d=target.querySelector('path')?.getAttribute('d');if(d?.includes('L')&&d!==window.__TAS_RECOVERED_INK.at(-1))window.__TAS_RECOVERED_INK.push(d);});window.__TAS_RECOVERED_OBSERVER.observe(target,{childList:true,subtree:true,attributes:true,attributeFilter:['d']});});
+      const joinsBefore=await teacher.f.evaluate(()=>window.__TAS_PREVIEW_JOINS??0);
+      assert.ok(joinsBefore>0,'Expected authenticated preview connection');
+      const beforePath=await fresh.f.locator(selector).first().getAttribute('d');
+      assert.ok(await teacher.f.evaluate(()=>window.__TAS_DROP_PREVIEW_SOCKET()),'Original preview socket must close');
+      // Fast reconnect may keep the peer path visible. Do not require a flash
+      // or disappearance; require a newly authenticated connection and genuine
+      // changes to the same held gesture after that connection is established.
+      await teacher.f.waitForFunction(n=>(window.__TAS_PREVIEW_JOINS??0)>n,joinsBefore,{timeout:5000});
+      await fresh.f.evaluate(beforePath=>{
+        window.__TAS_RECOVERED_INK=[];
+        const target=document.querySelector('[data-testid=board-preview-overlay]');
+        let last=target.querySelector('path')?.getAttribute('d')??beforePath;
+        window.__TAS_RECOVERED_OBSERVER=new MutationObserver(()=>{
+          const d=target.querySelector('path')?.getAttribute('d');
+          if(d?.includes('L')&&d!==last&&d!==beforePath){last=d;window.__TAS_RECOVERED_INK.push(d);}
+        });
+        window.__TAS_RECOVERED_OBSERVER.observe(target,{childList:true,subtree:true,attributes:true,attributeFilter:['d']});
+      },beforePath);
       for(let j=1;j<=75;j++){
         await teacher.p.mouse.move(heldBounds.x+460+j*3,heldBounds.y+420+Math.sin(j/5)*18);
         if(await fresh.f.evaluate(()=>window.__TAS_RECOVERED_INK.length>=2))break;
