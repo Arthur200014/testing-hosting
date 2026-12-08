@@ -142,6 +142,8 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(!local||event.pointerId!==local.pointerId)return;
     const point=scenePoint(api.getAppState(),event);
     if(point){
+      // Keep real viewport coordinates for native finalization after cancel.
+      local.lastInput={clientX:event.clientX,clientY:event.clientY,pointerId:event.pointerId,pointerType:event.pointerType,isPrimary:event.isPrimary,pressure:event.pressure};
       const last=local.points.at(-1);
       appendPreviewPoint(local.points,...point);
       if(last!==local.points.at(-1)){local.revision++;local.sampleAt=performance.now();trace('sample',local.id,null,{revision:local.revision});return true;}
@@ -177,9 +179,29 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(sample(e))changed=true;
     if(changed)wakePublisher(true);
   };
+  // Excalidraw 0.18.1 handles canvas pointercancel by removing its pointer
+  // from the gesture map, but finalizes a freehand element in the window
+  // pointerup handler (including history and native listener cleanup).
+  // Finish only the tracked primary freehand gesture after native cancel
+  // handling. Dispatch to window, not the canvas (no click/link side effects).
+  // Preserve the observed stroke; never use potentially zero cancel coords.
+  const cancel=event=>{
+    const stroke=local;
+    if(!stroke||event.pointerId!==stroke.pointerId)return;
+    const input=stroke.lastInput;
+    queueMicrotask(()=>{
+      if(closed||local!==stroke)return;
+      if(canDraw()&&input&&api.getAppState().newElement?.type==='freedraw'){
+        window.dispatchEvent(new PointerEvent('pointerup',{...input,button:0,buttons:0,bubbles:false,cancelable:false}));
+      }
+      // If the native editor already ended the gesture, or permission was
+      // lost, just clear preview. Never finalize a different gesture.
+      if(local===stroke)end(event);
+    });
+  };
   const blur=()=>end();
   window.addEventListener('pointermove',move,{passive:true,capture:true});
-  window.addEventListener('pointerup',end,true);window.addEventListener('pointercancel',end,true);window.addEventListener('blur',blur);
+  window.addEventListener('pointerup',end,true);window.addEventListener('pointercancel',cancel,true);window.addEventListener('blur',blur);
   function paint(){
     if(raf||(!remote.length&&!paths.size))return;
     const queuedAt=performance.now();
@@ -358,6 +380,6 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   return {
     get drawing(){return !!local&&canDraw();},
     reset,
-    close(){if(closed)return;closed=true;local=null;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);reset();net.close();publisher.close();ownStrokes.clear();offDown();offUp();offScroll();offChange();window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',end,true);window.removeEventListener('blur',blur);window.removeEventListener('resize',resize);}
+    close(){if(closed)return;closed=true;local=null;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);reset();net.close();publisher.close();ownStrokes.clear();offDown();offUp();offScroll();offChange();window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('blur',blur);window.removeEventListener('resize',resize);}
   };
 }
