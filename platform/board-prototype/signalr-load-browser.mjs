@@ -34,6 +34,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   const applied=new Map(),clientAcks=[];
   const previewLoad=process.env.TAS_R207_PREVIEW_LOAD==='1',previewSamples=[],localFrames=[],previewGaps=[],previewUpdates=[];
   let previewRounds=0;
+  const stages={sendIntervals:[],sendToAck:[],sendToReceipt:[],receiptToDom:[],pointerToSend:[],unmatchedDom:0,unmatchedReceipt:0,rounds:[]};
   const wire={sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0};
 
   // Both browser and API run on the same isolated host. Match by server-assigned
@@ -112,7 +113,40 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       });
     });
     await p.exposeFunction('__BOARD_SESSION_TOKEN',tokenProvider??(()=>session));p.on('pageerror',e=>errors.push(e.message));p.on('crash',()=>errors.push('Editor process crashed'));
-    await p.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:api,transport:'signalr',metrics:true,sessionProvider:true,session:{apiBase:api,accessToken:session,role:account.role,lessonId}});
+    await p.addInitScript(config=>{
+      window.__BOARD_TEST_CONFIG=config;
+      // Only record bounded timing and synthetic stroke/sequence correlation
+      // while a probe is armed. No session tokens or ciphertext in results.
+      const Native=window.WebSocket;
+      const record=row=>{const trace=window.__TAS_LOAD_WIRE;if(trace&&trace.length<4096)trace.push({at:Date.now(),...row});};
+      const read=data=>typeof data==='string'?data.split('\u001e').filter(Boolean).flatMap(raw=>{try{return [JSON.parse(raw)];}catch{return [];}}):[];
+      window.WebSocket=class extends Native{
+        constructor(...args){
+          super(...args);this.previewPending=new Map();
+          this.addEventListener('message',e=>{
+            for(const msg of read(e.data)){
+              if(msg.type!==3)continue;
+              const request=this.previewPending.get(msg.invocationId);
+              if(!request)continue;
+              this.previewPending.delete(msg.invocationId);
+              const frames=Array.isArray(msg.result?.previews)?msg.result.previews.map(f=>({id:f.strokeId,seq:f.sequence})):[];
+              record({kind:'reply',target:request.target,id:request.id,seq:request.seq,requestAt:request.at,frames,error:!!msg.error});
+            }
+          });
+          this.addEventListener('close',()=>{this.previewPending.clear();});
+        }
+        send(data){
+          for(const msg of read(data)){
+            if(msg.type!==1||!['PublishPreview','WaitPreview','ExchangePreview'].includes(msg.target))continue;
+            const frame=msg.target==='WaitPreview'?null:msg.arguments?.[0];
+            const request={target:msg.target,id:frame?.strokeId??null,seq:frame?.sequence??null,at:Date.now()};
+            this.previewPending.set(msg.invocationId,request);
+            record({kind:'send',target:request.target,id:request.id,seq:request.seq});
+          }
+          return super.send(data);
+        }
+      };
+    },{url:api,transport:'signalr',metrics:true,sessionProvider:true,session:{apiBase:api,accessToken:session,role:account.role,lessonId}});
     await p.goto('http://127.0.0.1:8768',{timeout:90000});
     await p.waitForFunction(t=>document.querySelector('#status')?.textContent===t,allowed?'Сохранено':'Нет доступа к занятию',{timeout:90000});
     if(!allowed){await context.close();return null;}return p;
@@ -129,10 +163,12 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await Promise.all(room.pages.map(p=>p.locator(selector).first().waitFor({state:'detached',timeout:5000})));
     await writer.getByRole('button',{name:label,exact:true}).click();
     await writer.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
+    await writer.evaluate(()=>{window.__TAS_LOAD_WIRE=[];});
     await Promise.all(peers.map(p=>p.evaluate(({selector,color})=>{
+      window.__TAS_LOAD_WIRE=[];
       const target=document.querySelector('[data-testid=board-preview-overlay]');
       if(!target)throw Error('Missing actual preview overlay');
-      const state={first:null,last:null,d:null,gaps:[],updates:0,foreign:false,active:null,observer:null};
+      const state={first:null,last:null,d:null,gaps:[],paintAt:[],updates:0,foreign:false,active:null,observer:null};
       state.observer=new MutationObserver(()=>{
         for(const path of document.querySelectorAll(selector)){
           if(path.getAttribute('stroke')!==color){state.foreign=true;continue;}
@@ -141,7 +177,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
             const now=Date.now();
             if(state.first===null){state.first=now;state.active=window.__BOARD_EDITOR.getSceneElements().length;}
             if(state.last!==null)state.gaps.push(now-state.last);
-            state.last=now;state.d=d;state.updates++;
+            state.last=now;state.d=d;state.updates++;state.paintAt.push(now);
           }
         }
       });
@@ -164,17 +200,45 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       localFrames.push(local.nextFrame-started);
       await Promise.all(peers.map(p=>p.waitForFunction(()=>window.__TAS_LOAD_PREVIEW?.first!==null,{},{timeout:5000})));
       const observations=await Promise.all(peers.map(p=>p.evaluate(()=>{
-        const s=window.__TAS_LOAD_PREVIEW;return {first:s.first,foreign:s.foreign,active:s.active,gaps:s.gaps,updates:s.updates};
+        const s=window.__TAS_LOAD_PREVIEW;return {first:s.first,foreign:s.foreign,active:s.active,gaps:s.gaps,updates:s.updates,paintAt:s.paintAt,wire:window.__TAS_LOAD_WIRE};
       })));
+      const writerWire=await writer.evaluate(()=>window.__TAS_LOAD_WIRE);
+      const sent=writerWire.filter(x=>x.kind==='send'&&x.target==='PublishPreview'&&x.id&&x.seq>0);
+      assert.ok(sent.length>=2,'Expected multiple actual publish frames for held moving pointer');
+      const stroke=sent[0].id,sends=sent.filter(x=>x.id===stroke),bySequence=new Map();
+      for(const x of sends)if(!bySequence.has(x.seq))bySequence.set(x.seq,x.at);
+      const movingSends=sends.filter(x=>x.at>=started);
+      for(let i=1;i<movingSends.length;i++)stages.sendIntervals.push(movingSends[i].at-movingSends[i-1].at);
+      if(movingSends.length)stages.pointerToSend.push(movingSends[0].at-started);
+      const acks=writerWire.filter(x=>x.kind==='reply'&&x.target==='PublishPreview'&&x.id===stroke&&!x.error);
+      for(const x of acks)stages.sendToAck.push(x.at-x.requestAt);
+      const roundStats={room:room.number,round,sends:sends.length,unique:bySequence.size,first:[],updates:[],receipts:[],render:[]};
       for(const observation of observations){
+        const matched=observation.wire.filter(x=>x.kind==='reply'&&x.target==='WaitPreview'&&x.frames.some(f=>f.id===stroke));
+        const firstReceipt=new Map();
+        for(const x of matched)for(const f of x.frames)if(f.id===stroke&&!firstReceipt.has(f.seq))firstReceipt.set(f.seq,x.at);
+        for(const [seq,at] of firstReceipt){
+          const sentAt=bySequence.get(seq);
+          if(sentAt!==undefined&&at>=sentAt){const ms=at-sentAt;stages.sendToReceipt.push(ms);roundStats.receipts.push(ms);}
+          else stages.unmatchedReceipt++;
+        }
+        for(const at of observation.paintAt){
+          const prior=matched.filter(x=>x.at<=at).at(-1);
+          if(prior){const ms=at-prior.at;stages.receiptToDom.push(ms);roundStats.render.push(ms);}
+          else stages.unmatchedDom++;
+        }
+        roundStats.first.push(observation.first-started);roundStats.updates.push(observation.updates);
         assert.ok(!observation.foreign,'Unexpected peer preview color across isolated rooms');
         assert.equal(observation.active,room.active,'In-progress ink must not be a durable scene element');
         assert.ok(Number.isFinite(observation.first)&&observation.first>=started,'Missing or inconsistent peer timestamp');
         previewSamples.push(observation.first-started);previewGaps.push(...observation.gaps);previewUpdates.push(observation.updates);
       }
+      const roundReport={room:roundStats.room,round:roundStats.round,sends:roundStats.sends,unique:roundStats.unique,firstP95:percentile(roundStats.first),minUpdates:Math.min(...roundStats.updates),receiptP95:percentile(roundStats.receipts),renderProxyP95:percentile(roundStats.render)};
+      stages.rounds.push(roundReport);
+      console.log('R207_LOAD_STAGES '+JSON.stringify(roundReport));
     }finally{
-      await writer.mouse.up();
-      await Promise.all(peers.map(p=>p.evaluate(()=>{window.__TAS_LOAD_PREVIEW?.observer.disconnect();delete window.__TAS_LOAD_PREVIEW;})));
+      await writer.mouse.up();await writer.evaluate(()=>{delete window.__TAS_LOAD_WIRE;});
+      await Promise.all(peers.map(p=>p.evaluate(()=>{window.__TAS_LOAD_PREVIEW?.observer.disconnect();delete window.__TAS_LOAD_PREVIEW;delete window.__TAS_LOAD_WIRE;})));
     }
     await converge(room,room.active+1,0);
     await Promise.all(peers.map(p=>p.locator(selector).first().waitFor({state:'detached',timeout:5000})));
@@ -320,7 +384,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     assert.ok(percentile(operations.submit?.samples??[])<=2000,'p95 server submit acknowledgement exceeded plan 2s budget');
     assert.ok(operations.submit?.count>=targetContexts,'Actual submit metrics missing');
     assert.ok(Object.keys(containerPeaks).length>=2,'API/database metrics missing');
-    if(previewLoad){assert.ok(previewRounds>=5,'Insufficient preview rounds under sustained load');assert.equal(previewSamples.length,previewRounds*roomCount*(editorsPerRoom-1));assert.equal(localFrames.length,previewRounds*roomCount);assert.ok(wire.sentFrames>0&&wire.receivedFrames>0,'Missing measured WebSocket activity');assert.ok(previewGaps.length>0,'Missing visible geometry update intervals');assert.ok(percentile(previewSamples)<=150,'p95 remote ink first-visible exceeds 150ms target');}
+    if(previewLoad){assert.ok(previewRounds>=5,'Insufficient preview rounds under sustained load');assert.equal(previewSamples.length,previewRounds*roomCount*(editorsPerRoom-1));assert.equal(localFrames.length,previewRounds*roomCount);assert.ok(wire.sentFrames>0&&wire.receivedFrames>0,'Missing measured WebSocket activity');assert.ok(previewGaps.length>0,'Missing visible geometry update intervals');assert.ok(stages.sendIntervals.length>0&&stages.sendToReceipt.length>0&&stages.receiptToDom.length>0,'Missing measured preview stages');assert.ok(previewUpdates.every(n=>n>=2),'Every peer must see multiple moving-ink updates before pointerup');assert.ok(percentile(stages.sendIntervals)>=30&&percentile(stages.sendIntervals)<=50,'p95 measured send interval outside 30–50ms');assert.ok(percentile(previewSamples)<=150,'p95 remote ink first-visible exceeds 150ms target');}
     // Verify cold reloads after the measured phase, with the other editors still open.
     await Promise.all(rooms.map(async r=>{const p=r.pages.at(-1);await p.reload();await p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});await converge(r,r.active,0);await showBoardFiles(p);const waiting=p.waitForEvent('download');await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click();const chunks=[];for await(const chunk of await(await waiting).createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),pdf);}));
     await save('PASS');console.log('PASS '+label+': '+roomCount+' rooms, '+workspaceCount+' workspaces, '+targetContexts+' actual editors, '+subjects.size+' identities; 15min mixed workload, strict convergence, isolation/recovery, delivery and durable-ack budgets PASS.');
@@ -328,8 +392,8 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   finally{clearInterval(authTimer);clearInterval(sampler);if(browser)await browser.close();if(site)await new Promise(r=>site.httpServer.close(r));if(journal)await journal.close();}
   async function save(status,error){
     await mkdir(new URL('.',output),{recursive:true});const measuredSteadyMs=steadyDurationMs||(steadyStarted?performance.now()-steadyStarted:0);const counts=Object.fromEntries(Object.entries(operations).map(([k,v])=>[k,{count:v.count,nacks:v.nacks,meanMs:v.count?v.sumMs/v.count:0,maxMs:v.maxMs,p50Ms:percentile(v.samples,.5),p95Ms:percentile(v.samples),p99Ms:percentile(v.samples,.99),sampleCount:v.samples.length}]));
-    const result={status,profile:{targetRooms:roomCount,rooms:rooms.length,readyEditors:rooms.reduce((n,r)=>n+r.pages.length,0),perRoomReadyEditors:rooms.map(r=>r.pages.length),contexts:browser?.contexts().length??0,authenticatedIdentities:subjects.size,targetEditors:targetContexts,identitiesPerRoom:editorsPerRoom,workspaces:workspaceCount,sessionReuse:'one independent authorized identity per editor; one lesson room per workspace'},host,phases,durationMs:Math.round(performance.now()-start),scenarioSeed:previewLoad?'grid-mixed-preview-v3':'grid-mixed-v1',preview:previewLoad?{definition:'first actual pointermove to first peer SVG path containing a line, while pointer held; browser wall-clock same runner; local pointer to next RAF is a proxy, not paint latency',rounds:previewRounds,samples:previewSamples.length,p50Ms:percentile(previewSamples,.5),p95Ms:percentile(previewSamples),p99Ms:percentile(previewSamples,.99),updateGapSamples:previewGaps.length,updateGapP50Ms:percentile(previewGaps,.5),updateGapP95Ms:percentile(previewGaps),updateGapP99Ms:percentile(previewGaps,.99),visibleUpdates:previewUpdates.reduce((a,b)=>a+b,0),firstVisibleTargetMs:150,localFrameSamples:localFrames.length,localNextFrameP95Ms:percentile(localFrames),wire,wireNote:'aggregate WebSocket payload bytes during steady phase, not TCP/TLS overhead',status:status==='PASS'?'MEASURED':status}:null,versions:{node:process.version,chromium:browser?.version(),excalidraw:'0.18.1',react:'18.3.1',transport:'ASP.NET Core SignalR JSON/WebSocket'},steadyDurationMs:measuredSteadyMs,delivery:{definition:'durable COMMIT completion to client ordered frame application, live steady phase only; local clock',samples:deliveries.length,receivers:deliveryReceivers.size,droppedMetrics,p50Ms:percentile(deliveries,.5),p95Ms:percentile(deliveries),expectedSamples:commits.size*editorsPerRoom},clientAck:{definition:'browser invocation including reconnect to completion',samples:clientAcks.length,p95Ms:percentile(clientAcks),p99Ms:percentile(clientAcks,.99)},connections,authentication,peakPendingOperations:peakPending,finalScenes:rooms.map(r=>({active:r.active,deleted:r.deleted})),convergenceP95Ms:percentile(latencies),operations:counts,negativeAcknowledgementsByReason:failures,
+    const result={status,profile:{targetRooms:roomCount,rooms:rooms.length,readyEditors:rooms.reduce((n,r)=>n+r.pages.length,0),perRoomReadyEditors:rooms.map(r=>r.pages.length),contexts:browser?.contexts().length??0,authenticatedIdentities:subjects.size,targetEditors:targetContexts,identitiesPerRoom:editorsPerRoom,workspaces:workspaceCount,sessionReuse:'one independent authorized identity per editor; one lesson room per workspace'},host,phases,durationMs:Math.round(performance.now()-start),scenarioSeed:previewLoad?'grid-mixed-preview-v3':'grid-mixed-v1',preview:previewLoad?{definition:'first actual pointermove to first peer SVG path containing a line, while pointer held; browser wall-clock same runner; local pointer to next RAF is a proxy, not paint latency',rounds:previewRounds,samples:previewSamples.length,p50Ms:percentile(previewSamples,.5),p95Ms:percentile(previewSamples),p99Ms:percentile(previewSamples,.99),updateGapSamples:previewGaps.length,updateGapP50Ms:percentile(previewGaps,.5),updateGapP95Ms:percentile(previewGaps),updateGapP99Ms:percentile(previewGaps,.99),visibleUpdates:previewUpdates.reduce((a,b)=>a+b,0),firstVisibleTargetMs:150,minVisibleUpdates:previewUpdates.length?Math.min(...previewUpdates):null,stages:{definition:'browser-clock publish send to matching peer wait reply; last matching reply to changed SVG is a render proxy, not physical paint; no network or CPU attribution from aggregate latency alone',metrics:Object.fromEntries(['sendIntervals','sendToAck','sendToReceipt','receiptToDom','pointerToSend'].map(k=>[k,{samples:stages[k].length,p50Ms:percentile(stages[k],.5),p95Ms:percentile(stages[k]),p99Ms:percentile(stages[k],.99)}])),unmatchedDom:stages.unmatchedDom,unmatchedReceipt:stages.unmatchedReceipt,rounds:stages.rounds},localFrameSamples:localFrames.length,localNextFrameP95Ms:percentile(localFrames),wire,wireNote:'aggregate WebSocket payload bytes during steady phase, not TCP/TLS overhead',status:status==='PASS'?'MEASURED':status}:null,versions:{node:process.version,chromium:browser?.version(),excalidraw:'0.18.1',react:'18.3.1',transport:'ASP.NET Core SignalR JSON/WebSocket'},steadyDurationMs:measuredSteadyMs,delivery:{definition:'durable COMMIT completion to client ordered frame application, live steady phase only; local clock',samples:deliveries.length,receivers:deliveryReceivers.size,droppedMetrics,p50Ms:percentile(deliveries,.5),p95Ms:percentile(deliveries),expectedSamples:commits.size*editorsPerRoom},clientAck:{definition:'browser invocation including reconnect to completion',samples:clientAcks.length,p95Ms:percentile(clientAcks),p99Ms:percentile(clientAcks,.99)},connections,authentication,peakPendingOperations:peakPending,finalScenes:rooms.map(r=>({active:r.active,deleted:r.deleted})),convergenceP95Ms:percentile(latencies),operations:counts,negativeAcknowledgementsByReason:failures,
       resources:{peakBrowserRssSumBytes:peakBrowserRss,peakBrowserCpuPercentOfOneCore:peakBrowserCpu,peakNodeCpuPercentOfOneCore:peakNodeCpu,peakCgroupBytes:peakCgroup,containerPeaks,samples,notes:'RSS is a sum of process RSS and includes shared mappings; cgroup memory is recorded separately. CPU percent uses one core=100%.'},errors:errors.slice(0,10),error:error?{name:error.name,message:String(error.message).slice(0,180)}:null,production:'NOT_RUN'};
-    await writeFile(output,JSON.stringify(result,null,2));console.log('RT03 result: '+JSON.stringify({status,contexts:result.profile.contexts,identities:subjects.size,steadyDurationMs:measuredSteadyMs,deliveryP95Ms:result.delivery.p95Ms,previewP95Ms:result.preview?.p95Ms,previewUpdateGapP95Ms:result.preview?.updateGapP95Ms,ackP95Ms:counts.submit?.p95Ms,convergenceP95Ms:result.convergenceP95Ms,peakBrowserRssSumBytes:peakBrowserRss,error:result.error}));
+    await writeFile(output,JSON.stringify(result,null,2));console.log('RT03 result: '+JSON.stringify({status,contexts:result.profile.contexts,identities:subjects.size,steadyDurationMs:measuredSteadyMs,deliveryP95Ms:result.delivery.p95Ms,previewP95Ms:result.preview?.p95Ms,previewUpdateGapP95Ms:result.preview?.updateGapP95Ms,previewStages:result.preview?.stages?.metrics,ackP95Ms:counts.submit?.p95Ms,convergenceP95Ms:result.convergenceP95Ms,peakBrowserRssSumBytes:peakBrowserRss,error:result.error}));
   }
 }

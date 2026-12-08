@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         # Existing agreed profiles; new in-progress stroke workload.
-        profile: ['40']
+        profile: ['21', '40']
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
