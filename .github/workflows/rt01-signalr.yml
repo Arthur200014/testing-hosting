@@ -1,7 +1,7 @@
 name: RT-01 SignalR isolated
 on:
   push:
-    branches: ['realtime/rt-01-signalr-core']
+    branches: ['realtime/rt-01-signalr-core', 'tas/release-02-r2-07-board-navigation']
     paths:
       - 'platform/src/Platform.Api/Boards/**'
       - 'platform/src/Platform.Api/Program.cs'
@@ -34,6 +34,7 @@ jobs:
         run: docker compose --env-file .env.example --profile test down -v
 
   rt02-browser:
+    if: github.ref == 'refs/heads/realtime/rt-01-signalr-core'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
