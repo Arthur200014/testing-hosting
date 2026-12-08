@@ -116,7 +116,7 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
     </div>}
     <div className="tas-board-top-right">
       <LocalTimer/>
-      <span className="tas-role-label">{!loaded?"Подключение":readOnly?"Просмотр":"Редактирование"}</span>
+      <span className={"tas-role-label"+(readOnly?" tas-role-readonly":"")} data-testid={readOnly?"board-read-only":undefined}>{!loaded?"Подключение":readOnly?"Только просмотр":"Редактирование"}</span>
       <button type="button" className="tas-file-toggle tas-panel" ref={filesToggle} aria-expanded={filesOpen} aria-controls="files" onClick={toggleFiles}><BoardIcon name="file"/><span>Вложения{attachments.length?" ("+attachments.length+")":""}</span></button>
     </div>
     <div className="tas-pages tas-panel" aria-label="Страницы доски">

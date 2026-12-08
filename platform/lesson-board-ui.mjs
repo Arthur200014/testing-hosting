@@ -54,14 +54,14 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
     dialog.setAttribute('aria-label', classTarget ? 'Доска класса' : 'Доска');
     dialog.style.cssText = 'box-sizing:border-box;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:white;';
     const toolbar = document.createElement('header');
-    toolbar.style.cssText = 'box-sizing:border-box;display:flex;align-items:center;gap:12px;height:52px;padding:0 12px;background:#f1edfc;color:#292b36;border-bottom:1px solid #e4dff1;font:14px system-ui;';
+    toolbar.style.cssText = 'box-sizing:border-box;display:flex;align-items:center;gap:12px;height:52px;padding:0 12px;overflow:hidden;background:#f1edfc;color:#292b36;border-bottom:1px solid #e4dff1;font:14px system-ui;';
     const back = document.createElement('button');
     back.className = 'secondary';
     back.type = 'button';
     back.textContent = backLabel;
-    back.style.cssText='max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff;color:#51368a;border:1px solid #ded6f1;border-radius:8px;padding:8px 12px;font:600 13px system-ui;cursor:pointer;';
-    const tab=document.createElement('span');tab.textContent='Доска';tab.style.cssText='font-weight:650;white-space:nowrap;background:#fff;padding:8px 14px;border:1px solid #e4dff1;border-radius:8px;';
-    const context=document.createElement('span');context.textContent=independent?'Личная доска':classTarget==='group'?'Групповой класс':classTarget==='individual'?'Индивидуальный класс':'Занятие';context.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#656174;font-size:12px;';
+    back.style.cssText='max-width:55%;min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff;color:#51368a;border:1px solid #ded6f1;border-radius:8px;padding:8px 12px;font:600 13px system-ui;cursor:pointer;';
+    const tab=document.createElement('span');tab.textContent='Доска';tab.style.cssText='flex:none;font-weight:650;white-space:nowrap;background:#fff;padding:8px 14px;border:1px solid #e4dff1;border-radius:8px;';
+    const context=document.createElement('span');context.textContent=independent?'Личная доска':classTarget==='group'?'Групповой класс':classTarget==='individual'?'Индивидуальный класс':'Занятие';context.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#656174;font-size:12px;';
     back.setAttribute('aria-keyshortcuts', 'Alt+Shift+ArrowUp');
     const shortcut = document.createElement('kbd');
     shortcut.textContent = 'Alt+Shift+↑';
@@ -106,7 +106,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
       event.preventDefault();
       requestClose();
     });
-    shortcut.style.cssText='margin-left:auto;font-size:11px;white-space:nowrap;color:#716b80;';
+    shortcut.style.cssText='margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;white-space:nowrap;color:#716b80;';
     toolbar.append(back, tab, context, shortcut);
     dialog.append(toolbar, frame);
     document.body.append(dialog);

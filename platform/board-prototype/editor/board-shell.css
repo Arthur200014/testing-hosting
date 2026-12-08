@@ -86,3 +86,5 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
 @media(prefers-reduced-motion:reduce){.tas-board button{transition:none!important}}
 
 .tas-visually-hidden{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+
+@media(max-width:999px),(max-height:639px){.tas-role-label.tas-role-readonly{display:block;position:absolute;right:0;top:48px;background:white;border:1px solid var(--tas-border);border-radius:8px;padding:5px 8px;box-shadow:var(--tas-shadow)}}
