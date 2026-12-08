@@ -85,6 +85,7 @@ public sealed partial class TeacherSessionTests
         foreach(var path in new[]{"invoices","subscriptions","class-prices","invoices/"+invoice+"/payments"})
             Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(finance+path)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(real)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(real+"/"+invoice+"/payments")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(real+"?summary=dashboard&day=2030-06-02")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(subscriptions)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(prices)).StatusCode);
@@ -104,6 +105,7 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.Forbidden,(await SetPrice("individual",classroom,1,1400)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(finance+"subscriptions")).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(real)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(real+"/"+invoice+"/payments")).StatusCode);
         var summary=await client.GetFromJsonAsync<JsonElement>(real+"?summary=dashboard&day=2030-06-02");
         Assert.Equal(0,summary.GetProperty("total").GetInt64());Assert.Empty(summary.GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(subscriptions)).StatusCode);

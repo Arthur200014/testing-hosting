@@ -389,6 +389,36 @@ export interface TeacherRecordingView {
   groupClassId: string | null;
 }
 
+export interface PriceRow {
+  id: string;
+  kind: string;
+  priceAmount: number | null;
+  priceCurrency: string | null;
+  priceBasis: string | null;
+  revision: number;
+  isArchived: boolean;
+}
+
+export interface Invoice {
+  id: string;
+  membershipId: string;
+  studentName: string;
+  description: string;
+  amount: number;
+  paid: number;
+  dueOn: string | null;
+  createdAt: string;
+  cancelledAt: string | null;
+}
+
+export interface Payment {
+  id: string;
+  amount: number;
+  receivedOn: string;
+  note: string | null;
+  recordedAt: string;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -2615,6 +2645,163 @@ const schemas: Readonly<Record<string, Schema>> = {
       "individualClassId",
       "groupClassId"
     ]
+  },
+  "PriceRow": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "priceAmount": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceCurrency": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceBasis": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "isArchived": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "priceAmount",
+      "priceCurrency",
+      "priceBasis",
+      "revision",
+      "isArchived"
+    ]
+  },
+  "Invoice": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "studentName": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "amount": {
+        "type": "number"
+      },
+      "paid": {
+        "type": "number"
+      },
+      "dueOn": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "cancelledAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "membershipId",
+      "studentName",
+      "description",
+      "amount",
+      "paid",
+      "dueOn",
+      "createdAt",
+      "cancelledAt"
+    ]
+  },
+  "Payment": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "amount": {
+        "type": "number"
+      },
+      "receivedOn": {
+        "type": "string",
+        "format": "date"
+      },
+      "note": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "recordedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "id",
+      "amount",
+      "receivedOn",
+      "note",
+      "recordedAt"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -2829,5 +3016,15 @@ export class TasReadClient {
   }
   listRecordings(signal?: AbortSignal): Promise<Array<TeacherRecordingView>> {
     return this.read<Array<TeacherRecordingView>>("/api/v1/teacher/recordings", {"type":"array","items":{"$ref":"#/components/schemas/TeacherRecordingView"}}, signal);
+  }
+  listClassPrices(signal?: AbortSignal): Promise<Array<PriceRow>> {
+    return this.read<Array<PriceRow>>("/api/v1/teacher/finance/class-prices", {"type":"array","items":{"$ref":"#/components/schemas/PriceRow"}}, signal);
+  }
+  listTuitionInvoices(signal?: AbortSignal): Promise<Array<Invoice>> {
+    return this.read<Array<Invoice>>("/api/v1/teacher/tuition-invoices", {"type":"array","items":{"$ref":"#/components/schemas/Invoice"}}, signal);
+  }
+  listTuitionPayments(id: string, signal?: AbortSignal): Promise<Array<Payment>> {
+    if (!matches(id, { type: "string", format: "uuid" })) throw new TasContractError();
+    return this.read<Array<Payment>>(`/api/v1/teacher/tuition-invoices/${encodeURIComponent(id)}/payments`, {"type":"array","items":{"$ref":"#/components/schemas/Payment"}}, signal);
   }
 }
