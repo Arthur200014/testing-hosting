@@ -8,6 +8,6 @@ export async function editorSnapshot(){
       out.push({id,mimeType:f[id].mimeType,sha256:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),x=>x.toString(16).padStart(2,'0')).join('')});
     }
     const data=JSON.stringify({order:e.map(x=>x.id),elements:e.map(stable),files:out,attachments:[...document.querySelectorAll('[data-testid=board-download]')].map(x=>x.textContent).sort()});
-    return {status:document.querySelector('#status')?.textContent,active:e.filter(x=>!x.isDeleted).length,deleted:e.filter(x=>x.isDeleted).length,images:out.length,
+    return {status:document.querySelector('#status')?.dataset.syncState,active:e.filter(x=>!x.isDeleted).length,deleted:e.filter(x=>x.isDeleted).length,images:out.length,
       hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))),x=>x.toString(16).padStart(2,'0')).join('')};
   }

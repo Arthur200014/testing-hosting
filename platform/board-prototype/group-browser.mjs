@@ -50,7 +50,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));
     await p.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:room.url,session:{apiBase:api,accessToken:token,role,lessonId}});
     await p.goto('http://127.0.0.1:8768');
-    await p.waitForFunction(t=>document.querySelector('#status')?.textContent===t,allowed?'Сохранено':'Нет доступа к занятию',{timeout:45000});
+    await p.waitForFunction(t=>document.querySelector('#status')?.dataset.syncState===t,allowed?'synced':'denied',{timeout:45000});
     if(!allowed){await c.close();return null;}
     // Synthetic input evidence distinguishes a missing native action from an
     // acknowledged edit later overwritten by replay. Keep assertions unchanged.
@@ -69,7 +69,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   }
   const at=i=>({x:260+(i%5)*110,y:150+Math.floor(i/5)*110});
   async function draw(p,x,y){await p.getByTitle(/Rectangle/).first().click();await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+95,y+70,{steps:5});await p.mouse.up();}
-  const saved=p=>p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:45000});
+  const saved=p=>p.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState==='synced',null,{timeout:45000});
   const count=(p,n)=>p.waitForFunction(n=>window.__BOARD_EDITOR.getSceneElements().length===n,n,{timeout:45000});
   // Hash every serialized element field, including versions/nonces/order and
   // tombstones, plus exact binary contents. Never compare only shape counts.
@@ -78,7 +78,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     let previous;
     try{await until(async()=>{
       const all=await Promise.all(list.map(state)),first=all[0];
-      const ok=all.every(x=>x.status==='Сохранено'&&x.active===active&&x.deleted===deleted&&x.hash&&x.hash===first.hash);
+      const ok=all.every(x=>x.status==='synced'&&x.active===active&&x.deleted===deleted&&x.hash&&x.hash===first.hash);
       if(ok&&previous===first.hash){records.push({active,deleted,principals:list.length,hash:first.hash});return true;}
       previous=ok?first.hash:undefined;return false;
     },'Full group state divergence');}catch(e){console.error('P3 divergence summary',JSON.stringify(await Promise.all(list.map(state))));
@@ -129,11 +129,11 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await pages[20].context().close();pages.pop();
       const disconnected=[pages[5],pages[6]];
       for(let i=0;i<2;i++){await disconnected[i].context().setOffline(true);room.disconnectUser(actor(learners[4+i].accessToken));}
-      for(const p of disconnected)await p.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+      for(const p of disconnected)await p.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');
       const before=(await journal.read(scope,0)).head,append=journal.append,attempts=[];
       journal.append=async(s,f)=>{if(f.user===actor(learners[4].accessToken))attempts.push({id:f.messageId,iv:Buffer.from(f.iv),ciphertext:Buffer.from(f.ciphertext),fileIds:f.fileIds});return append(s,f);};
       await Promise.all(disconnected.map((p,i)=>draw(p,650+110*i,650)));
-      for(const p of disconnected){await count(p,21);assert.notEqual(await p.locator('#status').textContent(),'Сохранено');}
+      for(const p of disconnected){await count(p,21);assert.notEqual(await p.locator('#status').getAttribute('data-sync-state'),'synced');}
       assert.equal((await journal.read(scope,0)).head,before,'Offline edits reached storage');
       dropActor=actor(learners[4].accessToken);await Promise.all(disconnected.map(p=>p.context().setOffline(false)));
       await converge(22,1);
@@ -156,8 +156,8 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     });
     await phase('room and storage pool restart while teacher has pending edit',async()=>{
       await room.close();await journal.close();
-      await pages[0].waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
-      await draw(pages[0],430,650);await count(pages[0],25);assert.notEqual(await pages[0].locator('#status').textContent(),'Сохранено');
+      await pages[0].waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');
+      await draw(pages[0],430,650);await count(pages[0],25);assert.notEqual(await pages[0].locator('#status').getAttribute('data-sync-state'),'synced');
       journal=await openPostgresJournal(process.env.BOARD_TEST_DATABASE_URL);room=await openRoom(port);await converge(25,1);
       // Every principal reloads its real editor from durable checkpoint + tail.
       for(let i=0;i<pages.length;i+=3)await Promise.all(pages.slice(i,i+3).map(async p=>{await p.reload();await saved(p);}));
@@ -169,7 +169,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await page(accounts.south.token,'teacher',lesson.id,false);
       const solo=beforeLessons.find(x=>x.individualClassId===north.item.id);await page(learners[1].accessToken,'student',solo.id,false);
       const before=await journal.read(scope);await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{});
-      await pages[1].waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+      await pages[1].waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');
       await draw(pages[1],320,650);await count(pages[1],26);
       await converge(25,1,pages.filter((_,i)=>i!==1));assert.deepEqual(await journal.read(scope),before);
     });

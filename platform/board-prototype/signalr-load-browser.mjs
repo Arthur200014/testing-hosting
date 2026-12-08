@@ -104,7 +104,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     const p=await context.newPage();await p.exposeFunction('__BOARD_SESSION_TOKEN',tokenProvider??(()=>session));p.on('pageerror',e=>errors.push(e.message));p.on('crash',()=>errors.push('Editor process crashed'));
     await p.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:api,transport:'signalr',metrics:true,sessionProvider:true,session:{apiBase:api,accessToken:session,role:account.role,lessonId}});
     await p.goto('http://127.0.0.1:8768',{timeout:90000});
-    await p.waitForFunction(t=>document.querySelector('#status')?.textContent===t,allowed?'Сохранено':'Нет доступа к занятию',{timeout:90000});
+    await p.waitForFunction(t=>document.querySelector('#status')?.dataset.syncState===t,allowed?'synced':'denied',{timeout:90000});
     if(!allowed){await context.close();return null;}return p;
   }
   // Editor controls never navigate. Do not wait on unrelated page navigation
@@ -123,7 +123,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   async function converge(room,active,deleted){
     let previous;const t=performance.now();
     await until(async()=>{const values=await Promise.all(room.pages.map(p=>p.evaluate(editorSnapshot))),first=values[0];
-      const ok=values.every(x=>x.status==='Сохранено'&&x.active===active&&x.deleted===deleted&&x.hash&&x.hash===first.hash);
+      const ok=values.every(x=>x.status==='synced'&&x.active===active&&x.deleted===deleted&&x.hash&&x.hash===first.hash);
       if(ok&&previous===first.hash){room.hash=first.hash;room.active=active;room.deleted=deleted;latencies.push(performance.now()-t);return true;}
       previous=ok?first.hash:undefined;return false;
     },'P4 full-state divergence in room '+room.number);
@@ -251,7 +251,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     assert.ok(operations.submit?.count>=targetContexts,'Actual submit metrics missing');
     assert.ok(Object.keys(containerPeaks).length>=2,'API/database metrics missing');
     // Verify cold reloads after the measured phase, with the other editors still open.
-    await Promise.all(rooms.map(async r=>{const p=r.pages.at(-1);await p.reload();await p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});await converge(r,r.active,0);const waiting=p.waitForEvent('download');await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click();const chunks=[];for await(const chunk of await(await waiting).createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),pdf);}));
+    await Promise.all(rooms.map(async r=>{const p=r.pages.at(-1);await p.reload();await p.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState==='synced',null,{timeout:120000});await converge(r,r.active,0);const waiting=p.waitForEvent('download');await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click();const chunks=[];for await(const chunk of await(await waiting).createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),pdf);}));
     await save('PASS');console.log('PASS '+label+': '+roomCount+' rooms, '+workspaceCount+' workspaces, '+targetContexts+' actual editors, '+subjects.size+' identities; 15min mixed workload, strict convergence, isolation/recovery, delivery and durable-ack budgets PASS.');
   }catch(e){await save(e instanceof RunnerBlocked?'BLOCKED':'FAIL',e);throw e;}
   finally{clearInterval(authTimer);clearInterval(sampler);if(browser)await browser.close();if(site)await new Promise(r=>site.httpServer.close(r));if(journal)await journal.close();}

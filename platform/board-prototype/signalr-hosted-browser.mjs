@@ -64,7 +64,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       if(!document.querySelector('dialog iframe'))throw new Error('Class link did not open');
     },{api,token,role,id:group.id});
     const frame=p.frameLocator('dialog iframe');
-    await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:45000});
+    await frame.locator('#status[data-sync-state="synced"]').waitFor({state:'attached',timeout:45000});
     return {p,c,f:p.frames().find(f=>f.url()===base+'/board/')};
   }
   async function draw(x,offset){
@@ -78,7 +78,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     let prior;
     for(let i=0;i<100;i++){
       const snapshots=await Promise.all(list.map(x=>x.f.evaluate(editorSnapshot)));
-      if(snapshots.every(s=>s.status==='Сохранено'&&s.hash&&s.hash===snapshots[0].hash)){
+      if(snapshots.every(s=>s.status==='synced'&&s.hash&&s.hash===snapshots[0].hash)){
         if(prior===snapshots[0].hash)return snapshots[0];
         prior=snapshots[0].hash;
       }

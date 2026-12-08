@@ -46,7 +46,7 @@ try {
   // No scene key or original bearer token in this fresh-process fixture.
   await p.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:room.url,session:{apiBase:fixture.api,accessToken,role:'student',lessonId:fixture.lessonId}});
   await p.goto('http://127.0.0.1:8768');
-  await p.waitForFunction(n=>document.querySelector('#status')?.textContent==='Сохранено'&&window.__BOARD_EDITOR.getSceneElements().length===n,fixture.expected.length,{timeout:20000});
+  await p.waitForFunction(n=>document.querySelector('#status')?.dataset.syncState==='synced'&&window.__BOARD_EDITOR.getSceneElements().length===n,fixture.expected.length,{timeout:20000});
   const restored=await p.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>({id:e.id,x:e.x,y:e.y,type:e.type})).sort((a,b)=>a.id.localeCompare(b.id)));
   assert.deepEqual(restored,fixture.expected);
   const deleted=await p.evaluate(()=>window.__BOARD_EDITOR.getSceneElementsIncludingDeleted().filter(e=>e.isDeleted).map(e=>({id:e.id,version:e.version})));

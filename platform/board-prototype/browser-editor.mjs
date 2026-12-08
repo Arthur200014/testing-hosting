@@ -31,7 +31,7 @@ async function page(user, role='editor', expectedScope=scope) {
   const permit = {...expectedScope,token:issuePermit(Buffer.alloc(32,17),{...expectedScope,user,role,exp:Math.floor(Date.now()/1000)+120})};
   await p.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:room.url,permit,sceneKey});
   await p.goto(origin);
-  await p.waitForFunction(()=>window.__BOARD_EDITOR && document.querySelector('#status')?.textContent==='Сохранено',{timeout:30000});
+  await p.waitForFunction(()=>window.__BOARD_EDITOR && document.querySelector('#status')?.dataset.syncState==='synced',{timeout:30000});
   return p;
 }
 async function draw(p,x,y) {
@@ -57,6 +57,22 @@ async function fullConvergence(list){
 }
 
 try {
+  // Check real editor controls in a separate synthetic scene.
+  const chrome=await page('chrome-editor','editor',{...scope,board:'chrome-regression'});
+  assert.equal(await chrome.locator('#status').textContent(),'');
+  await chrome.getByRole('button',{name:'Синее перо',exact:true}).click();
+  await chrome.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw'&&window.__BOARD_EDITOR.getAppState().currentItemStrokeColor==='#345ecf');
+  await chrome.mouse.move(350,350);await chrome.mouse.down();await chrome.mouse.move(440,390,{steps:10});await chrome.mouse.up();
+  await count(chrome,1);
+  assert.equal(await chrome.evaluate(()=>window.__BOARD_EDITOR.getSceneElements()[0].strokeColor),'#345ecf');
+  await chrome.getByRole('button',{name:'Запустить таймер'}).click();
+  await chrome.waitForFunction(()=>document.querySelector('[data-testid=board-timer]').textContent!=='00:00:00');
+  await chrome.getByRole('button',{name:'Приостановить таймер'}).click();
+  await chrome.getByRole('button',{name:'Сбросить таймер'}).click();
+  assert.equal(await chrome.getByTestId('board-timer').textContent(),'00:00:00');
+  await chrome.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState==='synced');
+  assert.equal(await chrome.locator('#status').textContent(),'');
+  await chrome.context().close();
   // Exercise the text path used by prolonged load before the long API runner.
   const textScope={...scope,board:'text-regression'},textPages=await Promise.all([page('text-teacher','editor',textScope),page('text-pupil','editor',textScope)]);
   const writer=textPages[0];await writer.getByTitle(/^Text/).first().click();await writer.mouse.click(260,600);await writer.keyboard.type('Room 0');await writer.keyboard.press('Escape');
@@ -85,7 +101,7 @@ try {
   await fullConvergence([teacher,a,b]);
   const expected = await active(teacher);
   // Wait for durable ack and catch-up before stopping both the transport and storage pool.
-  for(const p of [teacher,a,b]) await p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено');
+  for(const p of [teacher,a,b]) await p.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState==='synced');
   await browser.contexts().reduce(async(prev,c)=>{await prev;await c.close();},Promise.resolve());
   await room.close(); await journal.close(); journal=await open();
   room=await startTestTransport({key:Buffer.alloc(32,17),journal});

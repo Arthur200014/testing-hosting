@@ -90,7 +90,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     const p=await context.newPage();await p.exposeFunction('__BOARD_SESSION_TOKEN',tokenProvider??(()=>session));p.on('pageerror',e=>errors.push(e.message));p.on('crash',()=>errors.push('Editor process crashed'));
     await p.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:relay.url,metrics:true,sessionProvider:true,session:{apiBase:api,accessToken:session,role:account.role,lessonId}});
     await p.goto('http://127.0.0.1:8768',{timeout:90000});
-    await p.waitForFunction(t=>document.querySelector('#status')?.textContent===t,allowed?'Сохранено':'Нет доступа к занятию',{timeout:90000});
+    await p.waitForFunction(t=>document.querySelector('#status')?.dataset.syncState===t,allowed?'synced':'denied',{timeout:90000});
     if(!allowed){await context.close();return null;}return p;
   }
   // Editor controls never navigate. Do not wait on unrelated page navigation
@@ -109,7 +109,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   async function converge(room,active,deleted){
     let previous;const t=performance.now();
     await until(async()=>{const values=await Promise.all(room.pages.map(p=>p.evaluate(editorSnapshot))),first=values[0];
-      const ok=values.every(x=>x.status==='Сохранено'&&x.active===active&&x.deleted===deleted&&x.hash&&x.hash===first.hash);
+      const ok=values.every(x=>x.status==='synced'&&x.active===active&&x.deleted===deleted&&x.hash&&x.hash===first.hash);
       if(ok&&previous===first.hash){room.hash=first.hash;room.active=active;room.deleted=deleted;latencies.push(performance.now()-t);return true;}
       previous=ok?first.hash:undefined;return false;
     },'P4 full-state divergence in room '+room.number);
@@ -190,7 +190,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       for(const r of rooms){await r.pages[5].context().setOffline(true);relay.disconnectUser(actor(r.profile.tokens[4]));}
       // One independently authenticated pupil in every room edits offline.
       await Promise.all(rooms.map(r=>draw(r.pages[5],680,680)));
-      for(let i=0;i<rooms.length;i++){await rooms[i].pages[5].waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');assert.equal((await journal.read(rooms[i].scope)).head,heads[i].head);}
+      for(let i=0;i<rooms.length;i++){await rooms[i].pages[5].waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');assert.equal((await journal.read(rooms[i].scope)).head,heads[i].head);}
       dropActor=actor(rooms[0].profile.tokens[4]);await Promise.all(rooms.map(r=>r.pages[5].context().setOffline(false)));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+1,0)));assert.equal(dropCount,1);
     });
     await phase('files and checkpoints across all active rooms',async()=>{
@@ -204,7 +204,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await relay.close();await journal.close();await Promise.all(rooms.map(r=>draw(r.pages[0],575,680)));
       journal=await openPostgresJournal(process.env.BOARD_TEST_DATABASE_URL);trackCommits();relay=await openRelay(port);await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+3,0)));
       // One cold participant per room reloads while all other editors stay open.
-      await Promise.all(rooms.map(async r=>{await r.pages.at(-1).reload();await r.pages.at(-1).waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});}));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+3,0)));
+      await Promise.all(rooms.map(async r=>{await r.pages.at(-1).reload();await r.pages.at(-1).waitForFunction(()=>document.querySelector('#status')?.dataset.syncState==='synced',null,{timeout:120000});}));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+3,0)));
       assert.equal(browser.contexts().length,targetContexts);
       await Promise.all(rooms.map(async r=>{const download=r.pages.at(-1).waitForEvent('download');await r.pages.at(-1).getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click({noWaitAfter:true});const parts=[],stream=await(await download).createReadStream();for await(const b of stream)parts.push(b);assert.ok(Buffer.concat(parts).equals(pdf));}));
     });
@@ -217,9 +217,9 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       const db=(await command('docker',['ps','--filter','label=com.docker.compose.project='+project,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'])).stdout.trim();assert.match(db,/^[a-f0-9]{12,64}$/);
       await command('docker',['pause',db]);
       try{
-        await Promise.all(rooms.map(r=>r.pages[0].waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено',null,{timeout:20000})));
+        await Promise.all(rooms.map(r=>r.pages[0].waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced',null,{timeout:20000})));
         await Promise.all(rooms.map(r=>draw(r.pages[0],365,625)));
-        for(const r of rooms)assert.notEqual(await r.pages[0].locator('#status').textContent(),'Сохранено');
+        for(const r of rooms)assert.notEqual(await r.pages[0].locator('#status').getAttribute('data-sync-state'),'synced');
       }finally{await command('docker',['unpause',db]);}
       await Promise.all(rooms.map((r,i)=>converge(r,editorsPerRoom+(i===0?5:4),0)));
     });
