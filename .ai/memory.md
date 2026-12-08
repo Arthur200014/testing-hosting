@@ -242,3 +242,7 @@ PR [#147](https://github.com/Arthur200014/testing-hosting/pull/147), `e562857`: 
 
 - #286 exact head `3d526b86f808da6fff627b1ea556178fa1c3425c` merged `3bd76146ce9eb15a418f0bbf9a445bc195800363`; [OpenAPI 48036917198](https://github.com/Arthur200014/testing-hosting/actions/runs/48036917198), [RT-04 48036917393](https://github.com/Arthur200014/testing-hosting/actions/runs/48036917393), [SA-06 48036917288](https://github.com/Arthur200014/testing-hosting/actions/runs/48036917288), [integration 48036884611](https://github.com/Arthur200014/testing-hosting/actions/runs/48036884611), [task 48036884750](https://github.com/Arthur200014/testing-hosting/actions/runs/48036884750) SUCCESS. 37 ordinary GET routes accepted; no reruns.
 - Practice feed exact disabled/populated contracts, synthetic SignalR and PostgreSQL, Chromium and previous client behavior accepted. No runtime changes.
+
+## 08.12.2026 — #288 blocked; independent R2-07 UI branch
+
+- Exact #288 head d5defcbcb936dc2e342568d31bcfc71e666ce9d5 remains open; SA04 48045282619, task 48045229990 and integration 48045229889 FAIL on one createLessonWithHomework owner fixture, nativeTaskId rejected before transaction. No blocked correction retry. Board UI branch independent of #288; pending acceptance, no production changes.

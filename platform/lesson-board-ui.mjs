@@ -54,18 +54,22 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
     dialog.setAttribute('aria-label', classTarget ? 'Доска класса' : 'Доска');
     dialog.style.cssText = 'box-sizing:border-box;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:white;';
     const toolbar = document.createElement('header');
-    toolbar.style.cssText = 'display:flex;align-items:center;gap:16px;height:52px;padding:0 16px;border-bottom:1px solid #dedde8;';
+    toolbar.style.cssText = 'box-sizing:border-box;display:flex;align-items:center;gap:12px;height:52px;padding:0 12px;background:#f1edfc;color:#292b36;border-bottom:1px solid #e4dff1;font:14px system-ui;';
     const back = document.createElement('button');
     back.className = 'secondary';
     back.type = 'button';
     back.textContent = backLabel;
+    back.style.cssText='max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff;color:#51368a;border:1px solid #ded6f1;border-radius:8px;padding:8px 12px;font:600 13px system-ui;cursor:pointer;';
+    const tab=document.createElement('span');tab.textContent='Доска';tab.style.cssText='font-weight:650;white-space:nowrap;background:#fff;padding:8px 14px;border:1px solid #e4dff1;border-radius:8px;';
+    const context=document.createElement('span');context.textContent=independent?'Личная доска':classTarget==='group'?'Групповой класс':classTarget==='individual'?'Индивидуальный класс':'Занятие';context.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#656174;font-size:12px;';
     back.setAttribute('aria-keyshortcuts', 'Alt+Shift+ArrowUp');
     const shortcut = document.createElement('kbd');
     shortcut.textContent = 'Alt+Shift+↑';
     shortcut.setAttribute('aria-hidden', 'true');
     const frame = document.createElement('iframe');
     frame.title = 'Рабочая область доски';
-    frame.style.cssText = 'display:block;width:100%;height:calc(100% - 53px);border:0;';
+    frame.allowFullscreen = true;
+    frame.style.cssText = 'display:block;width:100%;height:calc(100% - 52px);border:0;';
     frame.src = editorPath;
     frame.addEventListener('load', () => {
       const editor = frame.contentDocument;
@@ -79,8 +83,9 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
 
     const requestClose = () => {
       const status = frame.contentDocument?.getElementById('status')?.textContent;
-      if (status && !['Сохранено', 'Загрузка доски', 'Нет доступа к занятию'].includes(status) &&
-          !window.confirm('На доске могут быть несохранённые правки. Закрыть доску?')) return;
+      const pendingCheck=frame.contentWindow?.__TAS_BOARD_HAS_PENDING;
+      const pending=typeof pendingCheck==='function'?pendingCheck():status&&!['Сохранено','Загрузка доски','Нет доступа к занятию'].includes(status);
+      if (pending && !window.confirm('На доске могут быть несохранённые правки. Закрыть доску?')) return;
       close();
       if (classTarget) history.replaceState(null, '', location.pathname + location.search);
       const focusTargets = [opener?.matches(openerSelector) ? opener : null,
@@ -101,7 +106,8 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
       event.preventDefault();
       requestClose();
     });
-    toolbar.append(back, shortcut);
+    shortcut.style.cssText='margin-left:auto;font-size:11px;white-space:nowrap;color:#716b80;';
+    toolbar.append(back, tab, context, shortcut);
     dialog.append(toolbar, frame);
     document.body.append(dialog);
     dialog.showModal();

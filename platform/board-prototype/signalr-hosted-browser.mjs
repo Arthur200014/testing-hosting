@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from '@playwright/test';
 import {openSignalRCompatibilityFixture} from './postgres.mjs';
-import {editorSnapshot} from './browser-probes.mjs';
+import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import {png,pdf} from './file-fixtures.mjs';
 import {execFileSync} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
@@ -64,7 +64,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       if(!document.querySelector('dialog iframe'))throw new Error('Class link did not open');
     },{api,token,role,id:group.id});
     const frame=p.frameLocator('dialog iframe');
-    await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:45000});
+    await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached',timeout:45000});
     return {p,c,f:p.frames().find(f=>f.url()===base+'/board/')};
   }
   async function draw(x,offset){
@@ -94,12 +94,44 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     await teacher.f.getByTestId('board-file').setInputFiles({name:'hosted.png',mimeType:'image/png',buffer:png});
     await converge([teacher,pupil],3);
     await pupil.f.getByTestId('board-file').setInputFiles({name:'hosted.pdf',mimeType:'application/pdf',buffer:pdf});
-    for(const x of [teacher,pupil])await x.f.getByRole('button',{name:'hosted.pdf',exact:true}).waitFor();
+    for(const x of [teacher,pupil]){await showBoardFiles(x.f);await x.f.getByRole('button',{name:'hosted.pdf',exact:true}).waitFor();}
     await teacher.f.getByTestId('board-checkpoint').click();
     await teacher.f.getByTestId('checkpoint-status').filter({hasText:/Контрольная точка: [0-9]+/}).waitFor();
-    const saved=await converge([teacher,pupil],3);
+    for(const x of [teacher,pupil])await hideBoardFiles(x.f);
+    // New chrome must remain quiet after durable convergence and not reset the real scene.
+    assert.equal(await teacher.f.getByTestId('board-sync-notice').count(),0);
+    assert.equal(await teacher.f.locator('#status').isVisible(),false);
+    assert.equal(await teacher.f.locator('#files').isVisible(),false);
+    await teacher.f.getByRole('button',{name:'Синее перо',exact:true}).click();
+    await teacher.f.waitForFunction(()=>{const s=window.__BOARD_EDITOR.getAppState();return s.activeTool.type==='freedraw'&&s.currentItemStrokeColor==='#2563eb'&&s.currentItemOpacity===100;});
+    await teacher.f.getByRole('button',{name:'Жёлтый маркер',exact:true}).click();
+    await teacher.f.waitForFunction(()=>{const s=window.__BOARD_EDITOR.getAppState();return s.activeTool.type==='freedraw'&&s.currentItemStrokeColor==='#eab308'&&s.currentItemOpacity===35;});
+    await teacher.f.getByRole('button',{name:'Запустить таймер',exact:true}).click();
+    await teacher.f.waitForFunction(()=>document.querySelector('[data-testid=board-timer]').textContent!=='00:00');
+    await teacher.f.getByRole('button',{name:'Пауза таймера',exact:true}).click();
+    await teacher.f.getByRole('button',{name:'Сбросить таймер',exact:true}).click();
+    assert.equal(await teacher.f.getByTestId('board-timer').textContent(),'00:00');
+    await teacher.f.getByRole('button',{name:'Поиск по тексту',exact:true}).click();
+    await teacher.f.getByRole('textbox',{name:'Текст для поиска'}).fill('nonexistent');
+    await teacher.f.getByText('Ничего не найдено',{exact:true}).waitFor();
+    await teacher.f.getByRole('button',{name:'Закрыть панель',exact:true}).click();
+    await teacher.f.getByRole('button',{name:'Добавить страницу',exact:true}).click();
+    await converge([teacher,pupil],4);
+    for(const x of [teacher,pupil])await x.f.waitForFunction(()=>document.querySelector('[data-testid=board-page-count]').textContent.endsWith('/ 2'));
+    await teacher.f.getByRole('button',{name:'Предыдущая страница',exact:true}).click();
+    assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'1 / 2');
+    await teacher.f.getByRole('button',{name:'Следующая страница',exact:true}).click();
+    assert.equal(await teacher.f.getByTestId('board-page-count').textContent(),'2 / 2');
+    for(const width of [320,390,768,1348]){
+      await teacher.p.setViewportSize({width,height:844});
+      assert.ok(await teacher.f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1));
+      await teacher.f.getByRole('button',{name:/^Вложения/}).waitFor();
+      assert.equal(await teacher.f.locator('#files').isVisible(),false);
+    }
+    const saved=await converge([teacher,pupil],4);
     await pupil.c.close();const fresh=await open('student',tokens[0].accessToken);
-    assert.deepEqual(await converge([teacher,fresh],3),saved);
+    assert.deepEqual(await converge([teacher,fresh],4),saved);
+    await fresh.f.waitForFunction(()=>document.querySelector('[data-testid=board-page-count]').textContent==='1 / 2');
     assert.ok(sockets.length>=3);
     assert.ok(sockets.every(url=>url==='ws://127.0.0.1:18081/board-pilot/hubs/board'),'Unexpected or credential-bearing socket');
     const head=Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());

@@ -5,7 +5,7 @@ import { createSignalRTransport } from './editor/signalr-transport.mjs';
 import { createServer } from 'vite';
 import { chromium } from '@playwright/test';
 import { openSignalRCompatibilityFixture,switchSignalRFixtureWriter } from './postgres.mjs';
-import { editorSnapshot } from './browser-probes.mjs';
+import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import pg from 'pg';
 import { startTestTransport } from './transport.mjs';
 import { apiAccess } from './api-access.mjs';
@@ -38,7 +38,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
   const cwd=process.cwd();
   const until=async(check,label,timeout=30000)=>{const end=Date.now()+timeout;while(!await check()){assert.ok(Date.now()<end,label);await new Promise(r=>setTimeout(r,150));}};
   async function readyApi(){await until(async()=>{try{return(await fetch(api+'/health/ready',{signal:AbortSignal.timeout(2000)})).ok;}catch{return false;}},'isolated API recovery',45000);}
-  const saved=p=>p.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:30000});
+  const saved=p=>p.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached',timeout:30000});
   const count=(p,n)=>p.waitForFunction(n=>window.__BOARD_EDITOR?.getSceneElements().length===n,n,{timeout:30000});
   const active=p=>p.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>({id:e.id,type:e.type,x:e.x,y:e.y,fileId:e.fileId??null})).sort((a,b)=>a.id.localeCompare(b.id)));
   const full=p=>p.evaluate(()=>{
@@ -105,7 +105,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     });
     await p.goto('http://127.0.0.1:8768');
     if(allow){await saved(p);if(transport==='signalr')assert.ok(p.signalrSockets>0);}
-    else await p.locator('#status').filter({hasText:/Нет доступа к занятию|Доступ к занятию отозван/}).waitFor({timeout:15000});
+    else await p.locator('#status').filter({hasText:/Нет доступа к занятию|Доступ к занятию отозван/}).waitFor({state:'attached',timeout:15000});
     return p;
   }
   async function draw(p,x,y){
@@ -114,11 +114,13 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
   }
   async function upload(p,name,mimeType,buffer){await p.getByTestId('board-file').setInputFiles({name,mimeType,buffer});}
   async function download(p,name,expected){
+    await showBoardFiles(p);
     const waiting=p.waitForEvent('download');await p.getByRole('button',{name,exact:true}).click();
     const parts=[];for await(const part of await(await waiting).createReadStream())parts.push(part);
     assert.deepEqual(Buffer.concat(parts),expected);
   }
   async function checkpoint(p){
+    await showBoardFiles(p);
     await p.getByTestId('board-checkpoint').click();
     await p.getByTestId('checkpoint-status').filter({hasText:/Контрольная точка: [0-9]+/}).waitFor({timeout:30000});
     await saved(p);
@@ -144,7 +146,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     await draw(old,300,220);await count(old,1);await saved(old);
     await upload(old,'old-image.png','image/png',png);await count(old,2);await saved(old);
     await upload(old,'old-document.pdf','application/pdf',pdf);
-    await old.getByRole('button',{name:'old-document.pdf',exact:true}).waitFor();await saved(old);
+    await showBoardFiles(old);await old.getByRole('button',{name:'old-document.pdf',exact:true}).waitFor();await saved(old);
     await checkpoint(old);
     const oldBase=(await journal.read(scope)).checkpoint.seq;
     await draw(old,420,300);await count(old,3);await saved(old);
@@ -207,7 +209,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     await linkContext.addInitScript(c=>{window.__RT02_LINK=c;window.__BOARD_TEST_TRANSPORT='signalr';},{api,token:north.token});
     const linkPage=await linkContext.newPage();
     await linkPage.goto('http://127.0.0.1:8768/rt02-old-link.html#class-board=group/'+group.id);
-    await linkPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:30000});
+    await linkPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached',timeout:30000});
     const linked=linkPage.frames().find(f=>f.parentFrame()===linkPage.mainFrame());
     assert.deepEqual(await active(linked),prior);
     await linkContext.close();
@@ -215,7 +217,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     await converge([teacher,a,b],6);
     await upload(teacher,'new-image.jpg','image/jpeg',jpeg);await converge([teacher,a,b],7);
     await upload(a,'new-document.pdf','application/pdf',pdf);
-    for(const p of [teacher,a,b]){await p.getByRole('button',{name:'new-document.pdf',exact:true}).waitFor();await saved(p);}
+    for(const p of [teacher,a,b]){await showBoardFiles(p);await p.getByRole('button',{name:'new-document.pdf',exact:true}).waitFor();await saved(p);}
     await download(b,'new-document.pdf',pdf);
     // Explicit deletion + Undo creates/updates tombstones and must converge.
     await teacher.getByTitle(/Selection/).first().click();
@@ -284,7 +286,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
       await assert.rejects(direct.request('submit',{messageId:randomUUID(),ciphertext:new Uint8Array(32),iv:new Uint8Array(12),fileIds:[]}),/ACCESS_DENIED/);
       await call(boardPath+'/members/'+north.students[0].membershipId,north.token,undefined,204,'DELETE');
       await assert.rejects(direct.request('replay',{after:0}),/ACCESS_DENIED/);
-      await viewer.locator('#status').filter({hasText:/ACCESS_DENIED|Доступ к занятию отозван/}).waitFor({timeout:20000});
+      await viewer.locator('#status').filter({hasText:/ACCESS_DENIED|Доступ к занятию отозван/}).waitFor({state:'attached',timeout:20000});
       await draw(ownerPage,420,360);await count(ownerPage,2);await saved(ownerPage);
       assert.equal((await active(viewer)).length,1);
     }finally{direct.close();}

@@ -1,4 +1,4 @@
-import {editorSnapshot} from './browser-probes.mjs';
+import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -146,7 +146,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await phase('PNG/PDF and checkpoint interleaved with group edit',async()=>{
       await pages[0].getByTestId('board-file').setInputFiles({name:'group.png',mimeType:'image/png',buffer:png});await converge(23,1);
       await pages[0].getByTestId('board-file').setInputFiles({name:'group.pdf',mimeType:'application/pdf',buffer:pdf});
-      await Promise.all(pages.map(p=>p.getByRole('button',{name:'group.pdf',exact:true}).waitFor()));await converge(23,1);
+      await Promise.all(pages.map(async p=>{await showBoardFiles(p);await p.getByRole('button',{name:'group.pdf',exact:true}).waitFor();}));await converge(23,1);
       const cp=journal.checkpoint;let release,stale=0;
       journal.checkpoint=async(s,p)=>{if(!release)await new Promise(r=>release=r);const result=await cp(s,p);if(!result.accepted)stale++;return result;};
       await pages[0].getByTestId('board-checkpoint').click();await until(()=>!!release,'Group checkpoint arrival');
@@ -162,7 +162,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       // Every principal reloads its real editor from durable checkpoint + tail.
       for(let i=0;i<pages.length;i+=3)await Promise.all(pages.slice(i,i+3).map(async p=>{await p.reload();await saved(p);}));
       await converge(25,1);assert.equal(browser.contexts().length,21);
-      const download=pages[20].waitForEvent('download');await pages[20].getByRole('button',{name:'group.pdf',exact:true}).click();
+      await showBoardFiles(pages[20]);const download=pages[20].waitForEvent('download');await pages[20].getByRole('button',{name:'group.pdf',exact:true}).click();
       const parts=[],stream=await(await download).createReadStream();for await(const b of stream)parts.push(b);assert.ok(Buffer.concat(parts).equals(pdf));
     });
     await phase('actual foreign/nonparticipant denial and connected revocation',async()=>{
