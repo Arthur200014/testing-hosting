@@ -91,7 +91,10 @@ public sealed partial class TeacherSessionTests
             typeof(NativeTaskView),typeof(NativeAssignmentView),typeof(StudentHomeworkPage),
             typeof(TeacherHomeworkCatalogView),typeof(TeacherHomeworkAssignmentView),typeof(TeacherHomeworkSubmissionView),
             typeof(TeacherTestResultView),typeof(TeacherLiveTestAttemptView),typeof(TeacherMockResultView),typeof(TeacherMockTaskView),typeof(TeacherMockSessionView),
-            typeof(TeacherLibraryFolder),typeof(TeacherMaterialView),typeof(TeacherClassMaterialView),typeof(TeacherLessonMaterialView),typeof(TeacherClassTopicView),typeof(TeacherTopicMaterialView),typeof(TeacherTopicTaskView),typeof(TeacherLessonTopicSet),typeof(TeacherRecordingView)];
+            typeof(TeacherLibraryFolder),typeof(TeacherMaterialView),typeof(TeacherClassMaterialView),typeof(TeacherLessonMaterialView),typeof(TeacherClassTopicView),typeof(TeacherTopicMaterialView),typeof(TeacherTopicTaskView),typeof(TeacherLessonTopicSet),typeof(TeacherRecordingView),
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.ClassPriceEndpoints+PriceRow",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.TuitionLedgerEndpoints+Invoice",throwOnError:true)!,
+            typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.Billing.TuitionLedgerEndpoints+Payment",throwOnError:true)!];
         Assert.Equal(dtos.Select(x=>x.Name).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
@@ -118,7 +121,7 @@ public sealed partial class TeacherSessionTests
                 ("/"+e.RoutePattern.RawText!.Trim('/')).Replace(":guid","")==path.Name &&
                 e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET")==true);
             Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy=="teacher");
-            using var unauthorized=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()).Replace("{classId}",pupil.ToString()).Replace("{groupId}",pupil.ToString()).Replace("{lessonId}",pupil.ToString()));
+            using var unauthorized=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()).Replace("{classId}",pupil.ToString()).Replace("{groupId}",pupil.ToString()).Replace("{lessonId}",pupil.ToString()).Replace("{id}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.Unauthorized,unauthorized.StatusCode);
         }
         using var login=await LoginAsync(client,"contract-north","contract-north@example.invalid",Password);
@@ -144,7 +147,8 @@ public sealed partial class TeacherSessionTests
         assignment.EnsureSuccessStatusCode();
         var assignmentId=(await assignment.Content.ReadFromJsonAsync<Guid[]>())!.Single();
         string[] libraryRoutes = [api+"library-folders",api+"materials",api+"class-materials",api+"lesson-materials",api+"class-topics",api+"topic-materials",api+"topic-tasks",api+"lesson-topics",api+"recordings"];
-        foreach(var path in paths.EnumerateObject().Where(p=>!p.Name.EndsWith("/homework") && !libraryRoutes.Contains(p.Name)))
+        string[] financeRoutes=[api+"finance/class-prices",api+"tuition-invoices",api+"tuition-invoices/{id}/payments"];
+        foreach(var path in paths.EnumerateObject().Where(p=>!p.Name.EndsWith("/homework") && !libraryRoutes.Contains(p.Name) && !financeRoutes.Contains(p.Name)))
         {
             using var response=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);
@@ -337,6 +341,44 @@ public sealed partial class TeacherSessionTests
             if(route.EndsWith("/topic-tasks")) Assert.Equal(taskId,row.GetProperty("taskId").GetGuid());
             if(route.EndsWith("/recordings")) { Assert.Equal(lessonId,row.GetProperty("lessonId").GetGuid()); Assert.True(row.GetProperty("isAvailable").GetBoolean()); }
         }
+        // Finance reads: disposable invoices/payments and existing class prices, no provider.
+        async Task<JsonElement> ReadFinance(string template,string route)
+        {
+            using var response=await client.GetAsync(route);
+            response.EnsureSuccessStatusCode();
+            using var body=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var schema=paths.GetProperty(template).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+            AssertContractValue(body.RootElement,schema,definitions);
+            return body.RootElement.Clone();
+        }
+        var prices=await ReadFinance(financeRoutes[0],financeRoutes[0]);
+        Assert.Equal(2,prices.GetArrayLength());
+        var individualPrice=prices.EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==cls);
+        using var setPrice=await client.PatchAsJsonAsync(financeRoutes[0]+"/individual/"+cls,new{
+            expectedRevision=individualPrice.GetProperty("revision").GetInt32(),priceAmount=1234.56m,priceCurrency="RUB",priceBasis="lesson"});
+        setPrice.EnsureSuccessStatusCode();
+        prices=await ReadFinance(financeRoutes[0],financeRoutes[0]);
+        Assert.Equal(1234.56m,prices.EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==cls).GetProperty("priceAmount").GetDecimal());
+        Assert.Equal(JsonValueKind.Null,prices.EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==groupId).GetProperty("priceAmount").ValueKind);
+        using var invoiceResponse=await client.PostAsJsonAsync(financeRoutes[1],new{requestId=Guid.NewGuid(),membershipId=pupil,description="Synthetic contract invoice",amount=1234.56m,dueOn="2026-01-02"});
+        invoiceResponse.EnsureSuccessStatusCode();
+        var invoiceId=(await invoiceResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var paymentRoute=financeRoutes[2].Replace("{id}",invoiceId.ToString());
+        Assert.Empty((await ReadFinance(financeRoutes[2],paymentRoute)).EnumerateArray());
+        using var paymentResponse=await client.PostAsJsonAsync(paymentRoute,new{requestId=Guid.NewGuid(),amount=12.34m,receivedOn="2026-01-01"});
+        paymentResponse.EnsureSuccessStatusCode();
+        var invoices=await ReadFinance(financeRoutes[1],financeRoutes[1]);
+        var invoice=Assert.Single(invoices.EnumerateArray());
+        Assert.Equal(invoiceId,invoice.GetProperty("id").GetGuid());
+        Assert.Equal(pupil,invoice.GetProperty("membershipId").GetGuid());
+        Assert.Equal(1234.56m,invoice.GetProperty("amount").GetDecimal());
+        Assert.Equal(12.34m,invoice.GetProperty("paid").GetDecimal());
+        Assert.Equal("2026-01-02",invoice.GetProperty("dueOn").GetString());
+        Assert.Equal(JsonValueKind.Null,invoice.GetProperty("cancelledAt").ValueKind);
+        var paidRow=Assert.Single((await ReadFinance(financeRoutes[2],paymentRoute)).EnumerateArray());
+        Assert.Equal(12.34m,paidRow.GetProperty("amount").GetDecimal());
+        Assert.Equal("2026-01-01",paidRow.GetProperty("receivedOn").GetString());
+        Assert.Equal(JsonValueKind.Null,paidRow.GetProperty("note").ValueKind);
         // Exercise populated nullable fields as well as the new-account defaults above.
         using var displayName=await client.PatchAsJsonAsync(api+"profile",new{displayName="Contract teacher"});
         displayName.EnsureSuccessStatusCode();

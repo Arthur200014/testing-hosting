@@ -125,3 +125,20 @@ test('library and curriculum lists retain file sizes, revision and topic IDs',as
   await client.listLibraryFolders(); await client.listClassMaterials(); await client.listLessonMaterials(); await client.listClassTopics(); await client.listTopicMaterials(); await client.listTopicTasks(); await client.listRecordings();
   assert.deepEqual(calls.slice(5),["/api/v1/teacher/library-folders","/api/v1/teacher/class-materials","/api/v1/teacher/lesson-materials","/api/v1/teacher/class-topics","/api/v1/teacher/topic-materials","/api/v1/teacher/topic-tasks","/api/v1/teacher/recordings"]);
 });
+
+test('finance lists preserve decimal values, nullable fields and calendar dates',async()=>{
+  const now='2026-01-01T10:00:00Z';
+  const price={id,kind:'individual',priceAmount:1234.56,priceCurrency:'RUB',priceBasis:'lesson',revision:2,isArchived:false};
+  const invoice={id,membershipId:id,studentName:'Synthetic',description:'Invoice',amount:1234.56,paid:12.34,dueOn:'2026-01-02',createdAt:now,cancelledAt:null};
+  const payment={id,amount:12.34,receivedOn:'2026-01-01',note:null,recordedAt:now};
+  let payload=[price];const calls=[];
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url)=>{calls.push(url.pathname);return Response.json(payload);}});
+  assert.deepEqual(await client.listClassPrices(),payload);
+  payload=[{...price,priceAmount:null,priceCurrency:null,priceBasis:null}];assert.deepEqual(await client.listClassPrices(),payload);
+  payload=[invoice];assert.deepEqual(await client.listTuitionInvoices(),payload);
+  payload=[payment];assert.deepEqual(await client.listTuitionPayments(id),payload);
+  assert.deepEqual(calls,['/api/v1/teacher/finance/class-prices','/api/v1/teacher/finance/class-prices','/api/v1/teacher/tuition-invoices','/api/v1/teacher/tuition-invoices/'+id+'/payments']);
+  payload=[{...payment,receivedOn:'2026-02-30'}];await assert.rejects(client.listTuitionPayments(id),TasContractError);
+  payload=[{...invoice,paid:'12.34'}];await assert.rejects(client.listTuitionInvoices(),TasContractError);
+  assert.throws(()=>client.listTuitionPayments('invalid'),TasContractError);
+});

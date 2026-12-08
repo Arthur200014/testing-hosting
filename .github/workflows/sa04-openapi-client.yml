@@ -9,6 +9,8 @@ on:
       - 'platform/src/Platform.Api/Classes/**'
       - 'platform/src/Platform.Api/Lessons/**'
       - 'platform/src/Platform.Api/Subscriptions/**'
+      - 'platform/src/Platform.Api/Billing/**'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.FinanceScope.cs'
       - 'platform/src/Platform.Api/Students/PupilHistoryReader.cs'
       - 'platform/src/Platform.Api/TestAttempts/TeacherResultsReader.cs'
       - 'platform/src/Platform.Api/TestAttempts/ResultEndpoints.cs'
@@ -43,7 +45,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses|FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant'
+          '--TestCaseFilter:FullyQualifiedName~TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses|FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant|FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.FinanceShadowRequiresExplicitPermissionAndRevokesBeforeRetries'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
