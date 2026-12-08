@@ -525,6 +525,105 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     }finally{await reopened.c.close();}
     console.log('PASS SCALE-04: own echo absent, final stroke replaces preview, native undo/redo persists exact geometry and fresh session recovers without ghost or extra revision.');
 
+
+    // SCALE-04: exercise actual Chromium input routing, including primary
+    // touch cancellation and pressure-capable pen input, with two other
+    // independently authenticated editors. CDP is test-only; no DOM events
+    // or scene elements are manufactured by the test.
+    const secondPupil=await open('student',tokens[1].accessToken);
+    const participants=[teacher,fresh,secondPupil];
+    const dbHead=()=>Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    let count=26;
+    await converge(participants,count);
+    async function inputGesture(writer,kind,cancel=false){
+      const peers=participants.filter(x=>x!==writer);
+      await writer.f.getByRole('button',{name:'Чёрное перо',exact:true}).click();
+      await writer.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
+      for(const x of participants)await x.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+      const prior=await writer.f.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>e.id));
+      const before=dbHead();
+      await writer.f.evaluate(()=>{
+        window.__TAS_DEVICE_INPUT=[];
+        const handler=e=>window.__TAS_DEVICE_INPUT.push({type:e.type,device:e.pointerType,trusted:e.isTrusted});
+        for(const name of ['pointerdown','pointermove','pointerup','pointercancel'])window.addEventListener(name,handler,true);
+        window.__TAS_DEVICE_CLEANUP=()=>{for(const name of ['pointerdown','pointermove','pointerup','pointercancel'])window.removeEventListener(name,handler,true);};
+      });
+      for(const peer of peers)await peer.f.evaluate(selector=>{
+        const paths=new Set();
+        const observer=new MutationObserver(()=>{
+          const d=document.querySelector(selector)?.getAttribute('d');
+          if(d?.includes('L'))paths.add(d);
+        });
+        observer.observe(document.querySelector('[data-testid=board-preview-overlay]'),{childList:true,subtree:true,attributes:true,attributeFilter:['d']});
+        window.__TAS_DEVICE_PREVIEW={paths,observer};
+      },selector);
+      const cdp=await writer.c.newCDPSession(writer.p);
+      const rect=await writer.p.locator('dialog iframe').boundingBox();
+      let ended=false;
+      async function dispatch(phase,x,y){
+        if(kind==='touch'){
+          await cdp.send('Input.dispatchTouchEvent',{type:{down:'touchStart',move:'touchMove',up:'touchEnd',cancel:'touchCancel'}[phase],
+            touchPoints:phase==='up'||phase==='cancel'?[]:[{x,y,id:1,radiusX:2,radiusY:2,force:.5}]});
+        }else{
+          await cdp.send('Input.dispatchMouseEvent',{type:{down:'mousePressed',move:'mouseMoved',up:'mouseReleased'}[phase],
+            x,y,pointerType:'pen',button:phase==='move'?'none':'left',buttons:phase==='up'?0:1,clickCount:phase==='move'?0:1,force:phase==='up'?0:.5});
+        }
+      }
+      const x=rect.x+410,y=rect.y+510;
+      try{
+        await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:kind==='touch',maxTouchPoints:1});
+        await dispatch('down',x,y);
+        let lastX=x,lastY=y;
+        for(let j=1;j<=36;j++){
+          lastX=x+j*6;lastY=y+Math.sin(j/4)*20;
+          await dispatch('move',lastX,lastY);
+          await new Promise(resolve=>setTimeout(resolve,20));
+          if(j>=12&&(await Promise.all(peers.map(peer=>peer.f.evaluate(()=>window.__TAS_DEVICE_PREVIEW.paths.size)))).every(n=>n>=2))break;
+        }
+        for(const peer of peers)assert.ok(await peer.f.evaluate(()=>window.__TAS_DEVICE_PREVIEW.paths.size>=2),kind+': each peer must see two distinct moving geometries before terminal event');
+        assert.equal(await writer.f.locator(selector).count(),0,kind+': no own preview echo');
+        assert.equal(dbHead(),before,kind+': held stroke must not create a partial durable revision');
+        await dispatch(cancel?'cancel':'up',lastX,lastY);ended=true;
+        const events=await writer.f.evaluate(()=>window.__TAS_DEVICE_INPUT);
+        for(const type of ['pointerdown','pointermove',cancel?'pointercancel':'pointerup'])
+          assert.ok(events.some(e=>e.type===type&&e.device===kind&&e.trusted),kind+': missing trusted '+type);
+        await writer.f.waitForFunction(()=>!window.__BOARD_EDITOR.getAppState().newElement);
+        const active=await writer.f.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>({id:e.id,type:e.type})));
+        assert.ok(prior.every(id=>active.some(e=>e.id===id)),kind+': no pre-existing element may disappear');
+        const newRows=active.filter(e=>!prior.includes(e.id));
+        // Native Excalidraw decides whether a canceled gesture is kept or
+        // discarded. Regardless, it must terminate and converge, not leave
+        // extra or orphaned geometry. Normal release always commits one.
+        assert.ok(cancel?newRows.length<=1:newRows.length===1,kind+': unexpected final element count');
+        assert.ok(newRows.every(e=>e.type==='freedraw'),kind+': unexpected final element type');
+        count+=newRows.length;
+        const saved=await converge(participants,count);
+        for(const peer of participants)await peer.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+        if(newRows.length)assert.ok(dbHead()>before,kind+': final element must be saved');
+        const finalHead=dbHead();
+        const verify=await open('student',tokens[1].accessToken);
+        try{
+          assert.deepEqual(await converge([writer,verify],count),saved);
+          assert.equal(dbHead(),finalHead,kind+': fresh recovery must not create another revision');
+          await verify.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
+        }finally{await verify.c.close();}
+        console.log('PASS SCALE-04 input '+kind+' '+(cancel?'cancel':'release')+': trusted input, both peers changed before terminal, no partial durable revision, final scene/recovery and no ghost.');
+      }finally{
+        if(!ended)await dispatch(kind==='touch'?'cancel':'up',x,y).catch(()=>{});
+        await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false}).catch(()=>{});
+        await cdp.detach();
+        await writer.f.evaluate(()=>{window.__TAS_DEVICE_CLEANUP?.();delete window.__TAS_DEVICE_CLEANUP;delete window.__TAS_DEVICE_INPUT;});
+        for(const peer of peers)await peer.f.evaluate(()=>{window.__TAS_DEVICE_PREVIEW?.observer.disconnect();delete window.__TAS_DEVICE_PREVIEW;});
+      }
+    }
+    try{
+      await inputGesture(teacher,'pen');
+      await inputGesture(fresh,'touch');
+      await inputGesture(fresh,'touch',true);
+      // A new gesture after cancel proves that no stale pointer blocks input.
+      await inputGesture(fresh,'touch');
+    }finally{await secondPupil.c.close();}
+
     assert.deepEqual(errors,[]);
     console.log('PASS: C# hosted cabinet and original class link; direct same-origin SignalR Hub, genuine teacher/pupil sessions, draw, PNG/PDF, checkpoint, fresh recovery, foreign access/origin denied; no Socket.IO endpoint or socket.');
   }finally{await browser.close();}
