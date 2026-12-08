@@ -92,6 +92,11 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   const net=createSignalRTransport(url,{hosted,previewOnly:true,onDisconnect:clearRemote});
   const publisher=createSignalRTransport(url,{hosted,previewOnly:true,previewPublisher:true});
   function eventDriven(){return net.connected&&net.previewWaitVersion===1;}
+  // Prepare only the selected pen's existing dedicated lane, without
+  // sending preview frames or creating an admitted room entry before ink.
+  // JoinPreview and every subsequent publish still use server authorization.
+  function wantsPublisher(){return canDraw()&&api.getAppState().activeTool?.type==='freedraw'&&permitSource()?.role==='editor';}
+  function publisherNeeded(){return wantsPublisher()&&(!publisher.connected||pubToken!==permitSource().token);}
   function stopPublisher(){
     clearTimeout(publishTimer);publishTimer=undefined;publishDue=Infinity;
     // Invalidate all old completion handlers before closing their socket.
@@ -99,7 +104,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     publisher.disconnect();pubToken=undefined;hasPublished=false;lastPublished=null;lastPublishAt=-Infinity;
   }
   function schedulePublish(interval=ACTIVE_PREVIEW_MS){
-    if(closed||publishBusy||publishPending.size>=PREVIEW_PUBLISH_WINDOW||!enabled()||!eventDriven()||(!local&&!hasPublished))return;
+    if(closed||publishBusy||publishPending.size>=PREVIEW_PUBLISH_WINDOW||!enabled()||!eventDriven()||(!local&&!hasPublished&&!publisherNeeded()))return;
     const now=performance.now(),due=publishDueAt(now,publishStart,interval,publishDelay);
     if(publishTimer!==undefined&&publishDue<=due)return;
     clearTimeout(publishTimer);publishDue=due;
@@ -126,7 +131,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(point){
       const last=local.points.at(-1);
       appendPreviewPoint(local.points,...point);
-      if(last!==local.points.at(-1)){local.revision++;local.sampleAt=performance.now();wakePublisher();}
+      if(last!==local.points.at(-1)){local.revision++;local.sampleAt=performance.now();trace('sample',local.id,null,{revision:local.revision});wakePublisher();}
     }
   }
   function begin(tool,_,raw){
@@ -135,6 +140,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     const app=api.getAppState(),color=app.currentItemStrokeColor,width=app.currentItemStrokeWidth,opacity=app.currentItemOpacity;
     if(!colorPattern.test(color)||!Number.isFinite(width)||width<.5||width>16||!Number.isFinite(opacity)||opacity<0||opacity>100)return;
     local={id:crypto.randomUUID(),sequence:0,revision:0,encoded:null,pointerId:event.pointerId,points:[],color,width,opacity};
+    trace('strokeStart',local.id,null,{publisherReady:publisher.connected&&pubToken===permitSource().token});
     rememberOwn(local.id);sample(event);
     if(eventDriven())wakePublisher();
     else if(!busy&&delay<=IDLE_PREVIEW_MS)schedule(ACTIVE_PREVIEW_MS);
@@ -192,7 +198,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     });
   }
   const offScroll=api.onScrollChange(()=>{if(remote.length)paint();});
-  const offChange=api.onChange(()=>{if(remote.length)paint();});
+  const offChange=api.onChange(()=>{if(remote.length)paint();if(eventDriven()&&publisherNeeded())wakePublisher();});
   const resize=()=>{if(remote.length)paint();};window.addEventListener('resize',resize);
   function aad(scope,id,sequence){return encoder.encode('tas-board-preview:v1:'+scope.workspace+':'+scope.board+':'+id+':'+sequence);}
   async function encode(scope){
@@ -236,7 +242,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   async function publishTick(){
     if(closed||publishBusy||publishPending.size>=PREVIEW_PUBLISH_WINDOW||!enabled()||!eventDriven())return;
     if(!canDraw())local=null;
-    if(!local&&!hasPublished)return;
+    if(!local&&!hasPublished&&!publisherNeeded())return;
     publishBusy=true;
     const generation=serial;
     let epoch=publishEpoch;
@@ -245,7 +251,8 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       if(!publisher.connected||pubToken!==scope.token){
         const connectStarted=performance.now();
         stopPublisher();epoch=publishEpoch;
-        if(!local)return;
+        if(!local&&!wantsPublisher())return;
+        const prewarming=!local;
         await publisher.connect(scope);
         if(closed||generation!==serial||epoch!==publishEpoch||!enabled()||!eventDriven()){
           if(epoch===publishEpoch)publisher.disconnect();
@@ -253,7 +260,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
         }
         if(publisher.previewWaitVersion!==1)throw new Error('Unsupported preview publish capability');
         pubToken=scope.token;
-        trace('publisherConnect',local?.id??null,null,{ms:performance.now()-connectStarted});
+        trace('publisherConnect',local?.id??null,null,{ms:performance.now()-connectStarted,prewarming});
       }
       const update=await encode(scope);
       if(closed||generation!==serial||epoch!==publishEpoch||!enabled()||!eventDriven()||pubToken!==permitSource().token)return;
@@ -262,7 +269,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       if(update&&update===lastPublished&&performance.now()-lastPublishAt<400)return;
       publishStart=performance.now();
       const ticket={};publishPending.add(ticket);
-      trace('dispatch',update?.strokeId??null,update?.sequence??null,{pending:publishPending.size});
+      trace('dispatch',update?.strokeId??null,update?.sequence??null,{pending:publishPending.size,revision:local?.encoded?.frame===update?local.encoded.revision:null,lease:!!update&&update===lastPublished});
       hasPublished=!!update;lastPublished=update;lastPublishAt=publishStart;
       const settle=failed=>{
         if(!publishPending.delete(ticket)||closed||generation!==serial||epoch!==publishEpoch)return;
@@ -296,7 +303,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
         boundToken=scope.token;publishDelay=ACTIVE_PREVIEW_MS;
       }
       const eventMode=eventDriven();
-      if(eventMode&&local&&!publishBusy&&!publishTimer)schedulePublish();
+      if(eventMode&&(local||publisherNeeded())&&!publishBusy&&publishTimer===undefined)schedulePublish();
       const update=eventMode||scope.role==='viewer'?null:await encode(scope);
       if(closed||generation!==serial||!enabled())return;
       const response=eventMode?await net.request('preview:wait',{after:cursor},1500):await net.request('preview',update,1500);

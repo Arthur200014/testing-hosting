@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {appendPreviewPoint,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt} from './transient-preview.mjs';
+import {classifyPreviewCadence} from '../preview-cadence-metrics.mjs';
 test('preview points are bounded, finite and preserve endpoints',()=>{
  const points=[];for(let i=0;i<1000;i++)appendPreviewPoint(points,i,i/2);
  assert.ok(points.length<=96);assert.deepEqual(points[0],[0,0]);assert.deepEqual(points.at(-1),[999,499.5]);
@@ -28,4 +29,16 @@ test('new geometry wakes a stationary heartbeat without shifting the last actual
  assert.equal(publishDueAt(110,100,40),140);
  assert.equal(publishDueAt(110,100,40,500),600);
  assert.equal(publishDueAt(25,-Infinity,40),25);
+});
+
+test('cadence distinguishes held stationary leases, late input, and stalled active publishing without dropping wire gaps',()=>{
+ const samples=[{revision:1,at:0},{revision:2,at:10},{revision:3,at:540},{revision:4,at:550},{revision:5,at:660}];
+ const sends=[{seq:1,at:5},{seq:2,at:105},{seq:2,at:505},{seq:3,at:645}];
+ const dispatches=[{seq:1,at:5,revision:1},{seq:2,at:105,revision:2},{seq:2,at:505,revision:2,lease:true},{seq:3,at:645,revision:4}];
+ const result=classifyPreviewCadence({samples,dispatches,sends,started:0,observedAt:710});
+ assert.deepEqual(result.gaps.map(g=>[g.classification,g.gapMs,g.idleMs,g.pendingMs]),[['active',100,5,95],['stationary',400,400,0],['active',140,35,105]]);
+ assert.equal(result.unsentRevisions,1);assert.equal(result.tailPendingMs,50);
+ const late=classifyPreviewCadence({samples:[{revision:1,at:0},{revision:2,at:100}],dispatches:[{seq:1,at:1,revision:1},{seq:2,at:110,revision:2}],sends:[{seq:1,at:1},{seq:2,at:110}],started:0,observedAt:110});
+ assert.equal(late.gaps[0].classification,'late-input');assert.equal(late.gaps[0].pendingMs,10);
+ assert.throws(()=>classifyPreviewCadence({samples,dispatches:dispatches.slice(1),sends,started:0,observedAt:710}),/Incomplete/);
 });
