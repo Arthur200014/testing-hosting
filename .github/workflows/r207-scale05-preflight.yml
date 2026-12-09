@@ -1,6 +1,5 @@
-# Owner-authorized repeat after centralized protocol lifecycle regression PASS.
-# Exact OIDC path retained; next explicitly authorized bounded 1000 profile.
-name: R2-07 SCALE-06 full 1000 bounded profile
+# Owner-authorized 500 comparison on current centralized lifecycle code; original 500 fixture.
+name: R2-07 SCALE-06 full 500 lifecycle comparison
 on:
   push:
     branches: ['tas/release-02-r2-07-board-navigation']
@@ -64,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['scale06-1000']
+        profile: ['scale06-500']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -98,7 +97,6 @@ jobs:
           TAS_SIGNALR_RT03_LOAD: '1'
           TAS_R207_SCALE_DIAGNOSTICS: 'true'
           TAS_R207_ADMISSION_TEST: 'true'
-          TAS_R207_SCALE1000_FIXTURE: 'true'
           TAS_BOARD_SOAK_GROUP_ONLY: '0'
           TAS_BOARD_PARALLEL_TEST_ONLY: '1'
         run: bash platform/scripts/calendar-real-browser.sh
@@ -106,7 +104,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-server-1000
+          name: r207-scale06-server-500-central-lifecycle
           path: test-results/scale05-server.json
           if-no-files-found: warn
           retention-days: 7
@@ -116,7 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['scale06-1000']
+        profile: ['scale06-500']
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -145,7 +143,7 @@ jobs:
           audience: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
           tags: tag:tas-scale05-browser
           hostname: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
-      - name: Full 1000 profile with original moving-ink and recovery gates
+      - name: Full 500 profile with original moving-ink and recovery gates
         env:
           TAS_SCALE06_DIAGNOSTIC: '0'
         run: bash platform/scripts/r207-scale05-browser.sh
@@ -153,7 +151,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-browser-1000
-          path: test-results/r207-scale06-1000-result.json
+          name: r207-scale06-browser-500-central-lifecycle
+          path: test-results/r207-scale06-500-result.json
           if-no-files-found: warn
           retention-days: 7
