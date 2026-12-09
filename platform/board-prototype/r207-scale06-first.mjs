@@ -93,10 +93,8 @@ async function token(p,minimumMs=30000,signal){
   return value;
 }
 const permitPath=(p,r)=>p.role+'/board-prototype/lessons/'+r.lesson+'/permit';
-async function permit(p,r,minimum=15000,signal){
-  // The signed board permit is capped by the parent access JWT. Reserve time
-  // for the existing handshake/join deadlines, not a longer permit lifetime.
-  const v=await request(permitPath(p,r),await token(p,Math.max(30000,minimum+15000),signal),{},200,signal);
+async function issueProtocolPermit(p,r,identity,signal){
+  const v=await request(permitPath(p,r),identity.token,{},200,signal);
   assert.equal(v.workspace,r.scope.workspace);assert.equal(v.board,r.scope.board);
   assert.equal(v.role,'editor');assert.equal(v.keyVersion,1);
   assert.ok(v.sceneKey&&Buffer.from(v.sceneKey,'base64').length===32);
@@ -152,8 +150,7 @@ function sessionEvent(r,p,event){
     if(event.operation==='replay'&&replayFailures.length<256)replayFailures.push(failure);
   }
 }
-async function openProtocolBundle(p,r,minimum,signal){
-  const t=stamp(),v=await permit(p,r,minimum,signal);
+async function openProtocolTransport(v,signal){
   signal.throwIfAborted();
   const key=await crypto.subtle.importKey('raw',Buffer.from(v.sceneKey,'base64'),'AES-GCM',false,['encrypt','decrypt']);
   signal.throwIfAborted();
@@ -165,12 +162,27 @@ async function openProtocolBundle(p,r,minimum,signal){
     await settleAll(Object.values(links).map(x=>x.connect(v)));
     signal.throwIfAborted();
     assert.ok(Object.values(links).every(x=>x.connected));
-    timing.join.push(stamp()-t);return {permit:v,key,links};
+    return {key,links};
   }catch(error){close();throw error;}
   finally{signal.removeEventListener('abort',close);}
 }
 async function connectProtocol(p,r){
-  p.session??=createScale06Session({open:(minimum,signal)=>openProtocolBundle(p,r,minimum,signal),onEvent:event=>sessionEvent(r,p,event)});
+  if(!p.session){
+    let renewalStarted=0;
+    p.session=createScale06Session({
+      acquireIdentity:async(minimum,signal)=>{
+        renewalStarted=stamp();
+        const value=await token(p,minimum,signal);
+        return {token:value,subject:actor(value),expiresAt:expires(value)};
+      },
+      issuePermit:(identity,signal)=>issueProtocolPermit(p,r,identity,signal),
+      openTransport:openProtocolTransport,
+      onEvent:event=>{
+        if(event.operation==='renew'&&event.ok)timing.join.push(stamp()-renewalStarted);
+        sessionEvent(r,p,event);
+      }
+    });
+  }
   await p.session.connect();p.online=true;connectCount(1);
 }
 async function closeProtocol(p,count=true){
