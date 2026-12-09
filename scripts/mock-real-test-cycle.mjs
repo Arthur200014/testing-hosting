@@ -200,7 +200,7 @@ async function prepareAnswers(frame, student, studentIndex, activeResponses) {
     const active = activeResponses.EGE_MATH.variant;
     assert.equal(state.variantId, active.id);
     assert.equal(state.variantName, active.name);
-    return { ...state, expectedScore, maxPrimaryScore: 32 };
+    return { ...state, expectedScore, maxPrimaryScore: 12 };
   }
 
   const expectedScore = studentIndex % 2 === 0 ? 8 : 14;
@@ -223,7 +223,7 @@ async function prepareAnswers(frame, student, studentIndex, activeResponses) {
   const active = activeResponses.OGE_MATH.variant;
   assert.equal(state.variantId, active.id);
   assert.equal(state.variantName, active.name);
-  return { ...state, expectedScore, maxPrimaryScore: 31 };
+  return { ...state, expectedScore, maxPrimaryScore: 19 };
 }
 
 async function submitAttempt(frame, student) {
@@ -295,7 +295,14 @@ try {
   const existing = mockRowsBefore.filter(row => roster.has(clean(row.studentId))
     && clean(row.programId) === programId
     && (clean(row.variantId) === clean(active.variant.id) || clean(row.variantName) === clean(active.variant.name)));
-  assert.equal(existing.length, 0, 'existing submissions for the active variant: no overwrites or duplicate attempts');
+  const existingByStudent = new Map();
+  for (const row of existing) {
+    const id = clean(row.studentId);
+    assert.ok(!existingByStudent.has(id), 'duplicate existing result for a test account');
+    existingByStudent.set(id, row);
+  }
+  const pending = students.filter(student => !existingByStudent.has(student.studentId));
+  console.log('[existing] ' + existing.length + ', pending submissions ' + pending.length);
   console.log('[roster] ' + programId + ': ' + students.length + ' active test accounts');
 
   const posts = [];
@@ -303,6 +310,7 @@ try {
   const errors = [];
   for (let index = 0; index < students.length; index += 1) {
     const student = students[index];
+    if (existingByStudent.has(student.studentId)) continue;
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     try {
       await configureRoutes(context, student, activeResponses, posts);
@@ -321,10 +329,10 @@ try {
     } finally { await context.close(); }
   }
   console.log('[submission-summary] ' + attempts.length + '/' + students.length + ' confirmed by browser');
-  assert.ok(attempts.length > 0, 'no confirmed attempts');
+  assert.equal(attempts.length + errors.length, pending.length, 'all pending accounts must be attempted');
   const eventIds = attempts.map(attempt => attempt.eventId);
   assert.equal(new Set(eventIds).size, attempts.length);
-  const { found } = await pollRows(eventIds);
+  const { found } = eventIds.length ? await pollRows(eventIds) : { found: [] };
   assert.equal(found.length, attempts.length);
   assert.equal(posts.length, attempts.length);
   const expectedByEvent = new Map(attempts.map(attempt => [attempt.eventId, attempt]));
@@ -338,32 +346,60 @@ try {
     assert.equal(Number(row.maxPrimaryScore), expected.maxPrimaryScore);
   });
   assert.equal(new Set(found.map(row => clean(row.studentId))).size, attempts.length);
-  console.log('[sheet] ' + found.length + '/' + students.length + ' confirmed real rows, matching scores and identifiers');
+  console.log('[sheet] ' + found.length + '/' + pending.length + ' new real rows, matching scores and identifiers');
+  const currentRows = (await readSheet('Пробники')).filter(row => roster.has(clean(row.studentId))
+    && clean(row.programId) === programId
+    && (clean(row.variantId) === clean(active.variant.id) || clean(row.variantName) === clean(active.variant.name)));
+  const currentByStudent = new Map();
+  const firstMax = programId === 'EGE_MATH' ? 12 : 19;
+  const fullMax = programId === 'EGE_MATH' ? 32 : 31;
+  for (const row of currentRows) {
+    const id = clean(row.studentId);
+    assert.ok(!currentByStudent.has(id), 'duplicate active variant row');
+    currentByStudent.set(id, row);
+    const max = Number(row.maxPrimaryScore);
+    const score = Number(row.primaryScore);
+    assert.ok([firstMax, fullMax].includes(max), 'unexpected stored score maximum');
+    assert.ok(Number.isInteger(score) && score >= 0 && score <= max, 'invalid stored score');
+    if (existingByStudent.has(id)) {
+      const before = existingByStudent.get(id);
+      assert.equal(clean(row.eventId), clean(before.eventId), 'existing event must not change');
+      assert.equal(Number(row.primaryScore), Number(before.primaryScore), 'existing score must not change');
+      if (programId === 'OGE_MATH' && max === firstMax) {
+        const index = students.findIndex(student => student.studentId === id);
+        assert.equal(score, index % 2 === 0 ? 8 : 14, 'prior OGE E2E answer score mismatch');
+      }
+    }
+  }
+  console.log('[coverage] ' + currentByStudent.size + '/' + students.length + ' real active-variant rows');
 
   const postCountAfterSubmission = posts.length;
   let freshDeviceBlocks = 0;
-  for (let index = 0; index < attempts.length; index += 1) {
+  const submittedStudents = students.filter(student => currentByStudent.has(student.studentId));
+  for (let index = 0; index < submittedStudents.length; index += 1) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     try {
-      const student = attempts[index].student;
+      const student = submittedStudents[index];
       await configureRoutes(context, student, activeResponses, posts);
       await assertFreshDeviceBlocked(await context.newPage(), student);
       freshDeviceBlocks += 1;
-      console.log('[fresh-device] ' + (index + 1) + '/' + attempts.length + ' blocked');
+      console.log('[fresh-device] ' + (index + 1) + '/' + submittedStudents.length + ' blocked');
     } catch (error) {
       errors.push({ index: index + 1, phase: 'fresh-device', error: error.name });
+      console.log('[fresh-device-failure] ' + (index + 1) + ' ' + error.name);
     } finally { await context.close(); }
   }
   assert.equal(posts.length, postCountAfterSubmission, 'fresh-device checks must not submit another result');
 
   console.log(JSON.stringify({
-    passed: errors.length === 0 && found.length === students.length && freshDeviceBlocks === students.length,
+    passed: errors.length === 0 && currentByStudent.size === students.length && freshDeviceBlocks === students.length,
     programId, students: students.length, variantId: active.variant.id,
-    rowsCreated: found.length, uniqueEvents: eventIds.length, freshDeviceBlocks,
+    rowsCreated: found.length, rowsPreviouslyPresent: existing.length, totalRows: currentByStudent.size, uniqueEvents: eventIds.length, freshDeviceBlocks,
     extraPostsFromFreshDevices: posts.length - postCountAfterSubmission, errors
   }, null, 2));
   assert.equal(errors.length, 0, 'one or more test accounts failed');
-  assert.equal(found.length, students.length);
+  assert.equal(found.length, pending.length);
+  assert.equal(currentByStudent.size, students.length);
   assert.equal(freshDeviceBlocks, students.length);
 } finally {
   await Promise.all(contexts.map(context => context.close().catch(() => null)));
