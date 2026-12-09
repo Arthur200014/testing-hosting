@@ -101,7 +101,20 @@ site_pid=''
 cleanup() {
   local code=$?
   [[ -z "$site_pid" ]] || kill "$site_pid" 2>/dev/null || true
-  if (( code != 0 )); then "${compose[@]}" logs --tail=25 api migrate || true; fi
+  # Browser failure can still yield a successful server relay exit. Preserve
+  # bounded, sanitized exception evidence before destroying disposable containers.
+  if [[ "${TAS_SCALE05_SERVER_ONLY:-0}" == 1 && "${GITHUB_ACTIONS:-}" == true && "${POSTGRES_DB:-}" == platform_tests && "${TAS_SCALE05_PROFILE:-}" =~ ^scale06-(500|1000)$ ]]; then
+    mkdir -p test-results
+    local report=test-results/scale05-api-errors.json
+    if timeout 30s "${compose[@]}" logs --no-color --no-log-prefix --timestamps --tail=50000 api 2>&1 | python3 platform/scripts/r207-scale-api-errors.py > "$report.tmp"; then
+      mv "$report.tmp" "$report"
+      python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["exceptions"]=d["exceptions"][:20]; print("SCALE06 API exception evidence: "+json.dumps(d))' "$report" || true
+    else
+      rm -f "$report.tmp"
+      printf '%s\n' '{"source":"isolated-api-log-tail","collectionFailed":true}' > "$report"
+      echo 'SCALE06 API exception evidence unavailable'
+    fi
+  elif (( code != 0 )); then "${compose[@]}" logs --tail=25 api migrate || true; fi
   "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$task_dir"
 }
