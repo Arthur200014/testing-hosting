@@ -33,11 +33,23 @@ iframe{flex:1!important;min-height:0!important;height:auto!important;background:
 .home.hidden{display:none!important}
 </style></head><body><div class="shell"><header class="top"><div class="brand"><b>Пробники · математика</b><small>Единая форма для ЕГЭ и ОГЭ</small></div><div class="top-actions"><button id="backBtn" class="btn back">← К выбору</button><button id="teacherBtn" class="btn primary">Режим учителя</button></div></header><section id="home" class="home"><div class="quick-open"><button class="quick-launch student" id="studentOpen" type="button">Открыть пробник</button></div></section><section id="viewer" class="viewer hidden"><div id="teacherChooser" class="teacher-chooser hidden"></div><div id="loading" class="loading hidden"><div><div class="spinner"></div><b id="loadingText">Загружаем форму…</b></div></div><iframe id="frame" title="Пробник"></iframe></section></div><div id="studentLogin" class="overlay hidden"><div class="modal"><div class="eyebrow">Пробник по математике</div><h2>Вход ученика</h2><p>Введите персональный код. Нужный экзамен откроется автоматически.</p><input id="shellStudentCode" class="code" autocomplete="one-time-code" maxlength="40" placeholder="КОД УЧЕНИКА"><div id="studentError" class="error"></div><div class="modal-actions"><button id="studentCancel" class="btn ghost">Отмена</button><button id="studentLoginBtn" class="btn primary">Открыть</button></div></div></div><div id="teacherLogin" class="overlay hidden"><div class="modal"><div class="eyebrow">Единая панель</div><h2>Вход учителя</h2><p>После входа можно генерировать варианты, выбирать задания из банка и использовать режимы скриншота.</p><input id="teacherCode" class="code" type="password" placeholder="КОД УЧИТЕЛЯ"><div id="teacherError" class="error"></div><div class="modal-actions"><button id="teacherCancel" class="btn ghost">Отмена</button><button id="teacherLoginBtn" class="btn primary">Войти</button></div></div></div>
 <script>
+// A local file or srcdoc preview cannot provide the HTTP origin required by
+// module imports, bank fetches and persistent student attempts.
+const PUBLISHED_EXAM_URL='https://arthur200014.github.io/testing-hosting/EGA/config/probnic.html';
+if(location.protocol!=='https:'&&location.protocol!=='http:'){
+ const target=new URL(PUBLISHED_EXAM_URL);target.search=location.search;target.hash=location.hash;
+ const launch=document.getElementById('studentOpen');
+ if(launch){launch.textContent='Открыть пробник на сайте';launch.onclick=()=>window.open(target.href,'_blank','noopener,noreferrer')}
+ try{location.replace(target.href)}catch(error){console.warn('Open the published exam in a browser tab',error)}
+}else{
 const $=id=>document.getElementById(id),TEACHER_CODE='A7K4P9';
 const CHILDREN={ege:{label:'ЕГЭ-2027',teacherButton:'teacherOpenBtn',file:'ege.html'},oge:{label:'ОГЭ-2027',teacherButton:'teacherOpen',file:'oge.html'}};
 let current=null,teacherMode=false,pendingStudentCode='';
 const API_URL='https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec',STUDENT_SESSION_KEY='mockExam:student:v1';
-const ASSET_BASE=new URL('probnic-assets/v1/',location.href).href;
+// Resolve all resources from the web shell, never from the child srcdoc URL.
+const RESOURCE_SHELL_URL=/\/EGA\/config\/probnic\.html$/i.test(location.pathname)?new URL(location.href):new URL(PUBLISHED_EXAM_URL);
+const ASSET_BASE=new URL('probnic-assets/v1/',RESOURCE_SHELL_URL).href;
+const MOCK_PERSISTENCE_URL=new URL('../../shared/interactive/v1/mock-exam-persistence.js',RESOURCE_SHELL_URL).href;
 const ASSET_CACHE=new Map();let examTicket=0;
 async function fetchAsset(url,kind='text'){
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),45000);
@@ -64,7 +76,7 @@ async function loadChildHtml(type){
  return html.replace('<head>',()=>'<head>'+bootstrap);
 }
 window.__PROBNIC_FETCH__=fetchAsset;
-function prepareChildHtml(type,html){if(type!=='ege'&&type!=='oge')return html;const moduleUrl=new URL('../../shared/interactive/v1/mock-exam-persistence.js',location.href).href,installer=type==='ege'?'installEgeMockPersistenceBridge':'installOgeMockPersistenceBridge',readyKey=type==='ege'?'__EGE_MOCK_PERSISTENCE_READY__':'__OGE_MOCK_PERSISTENCE_READY__';const open='<scr'+'ipt>',close='</scr'+'ipt>';const bootstrap=`${open}(function(){const button=document.getElementById('loginBtn');if(button)button.disabled=true;window[${JSON.stringify(readyKey)}]=import(${JSON.stringify(moduleUrl)}).then(m=>m[${JSON.stringify(installer)}]()).then(api=>{if(!api?.ready)throw new Error('mock persistence unavailable');if(button)button.disabled=false;return api}).catch(error=>{console.error(${JSON.stringify(type.toUpperCase()+' mock persistence bridge')},error);const message=document.getElementById('loginError');if(message)message.textContent='Форма временно недоступна. Обновите страницу позже.';return null})})()${close}`;return html.replace('</body>',bootstrap+'</body>')}
+function prepareChildHtml(type,html){if(type!=='ege'&&type!=='oge')return html;const moduleUrl=MOCK_PERSISTENCE_URL,installer=type==='ege'?'installEgeMockPersistenceBridge':'installOgeMockPersistenceBridge',readyKey=type==='ege'?'__EGE_MOCK_PERSISTENCE_READY__':'__OGE_MOCK_PERSISTENCE_READY__';const open='<scr'+'ipt>',close='</scr'+'ipt>';const bootstrap=`${open}(function(){const button=document.getElementById('loginBtn');if(button)button.disabled=true;window[${JSON.stringify(readyKey)}]=import(${JSON.stringify(moduleUrl)}).then(m=>m[${JSON.stringify(installer)}]()).then(api=>{if(!api?.ready)throw new Error('mock persistence unavailable');if(button)button.disabled=false;return api}).catch(error=>{console.error(${JSON.stringify(type.toUpperCase()+' mock persistence bridge')},error);const message=document.getElementById('loginError');if(message)message.textContent='Форма временно недоступна. Обновите страницу позже.';return null})})()${close}`;return html.replace('</body>',bootstrap+'</body>')}
 function normalizeCode(value){return String(value||'').trim().toUpperCase()}
 function readStudentSession(){try{const value=JSON.parse(sessionStorage.getItem(STUDENT_SESSION_KEY)||'null');if(!value||!normalizeCode(value.code)||!['EGE_MATH','OGE_MATH'].includes(value.programId))return null;return {...value,code:normalizeCode(value.code)}}catch(_){return null}}
 function saveStudentSession(student){sessionStorage.setItem(STUDENT_SESSION_KEY,JSON.stringify({code:normalizeCode(student.code),studentId:String(student.studentId||''),studentName:String(student.studentName||''),programId:student.programId,verifiedAt:Date.now()}))}
@@ -92,5 +104,6 @@ const directProgram=new URLSearchParams(location.search).get('program');
 try{localStorage.removeItem(STUDENT_SESSION_KEY)}catch(_){}
 const rememberedStudent=readStudentSession();
 if(directProgram==='ege'||directProgram==='oge')setTimeout(()=>openExam(directProgram,false),0);else if(rememberedStudent){const rememberedType=programType(rememberedStudent.programId);setTimeout(()=>openExam(rememberedType,false,rememberedStudent.code),0);validateStudentRoute(rememberedStudent.code).then(student=>{saveStudentSession(student);const actualType=programType(student.programId);if(current&&actualType!==current)openExam(actualType,false,student.code)}).catch(()=>{})}
-window.__UNIFIED_MOCKS_DIAGNOSTICS__={version:'3.4-split-assets',programs:['EGE_MATH','OGE_MATH'],children:{ege:{part1:12,part2:7},oge:{part1:19,part2:6}},customDurationAtGeneration:true,multipleVariantsPerDate:true,screenshotMode:true,teacherReviewBeforeTable:false,appsScriptDirectMockResults:true,durablePersistence:['EGE_MATH','OGE_MATH'],crossDeviceSingleSubmission:true,unifiedStudentEntry:true,automaticResume:true,tabScopedStudentSession:true};
+window.__UNIFIED_MOCKS_DIAGNOSTICS__={version:'3.4.1-split-assets-web-origin',programs:['EGE_MATH','OGE_MATH'],children:{ege:{part1:12,part2:7},oge:{part1:19,part2:6}},customDurationAtGeneration:true,multipleVariantsPerDate:true,screenshotMode:true,teacherReviewBeforeTable:false,appsScriptDirectMockResults:true,durablePersistence:['EGE_MATH','OGE_MATH'],crossDeviceSingleSubmission:true,unifiedStudentEntry:true,automaticResume:true,tabScopedStudentSession:true};
+}
 </script></body></html>
