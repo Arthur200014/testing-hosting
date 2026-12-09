@@ -452,7 +452,12 @@ public sealed partial class TeacherSessionTests
         }
         var original=await IssueRecoveryPermit();
         using var remainingReader=await RtConnect(shortHost);
+        using var expiredPreviewReader=await RtConnect(shortHost);
+        using var expiredPreviewWriter=await RtConnect(shortHost);
         Assert.False((await RtCall(remainingReader,"Join",original.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(expiredPreviewReader,"JoinPreview",original.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(expiredPreviewWriter,"JoinPreview",original.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(expiredPreviewReader,"WaitPreview",-1L)).TryGetProperty("error",out _));
         var before=await RtCall(remainingReader,"ReplayLegacy",5);
         Assert.Equal(5,before.GetProperty("result").GetProperty("head").GetInt32());
         var waitMs=Math.Max(0,original.ExpiresAt*1000-DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+200);
@@ -461,6 +466,21 @@ public sealed partial class TeacherSessionTests
         var expired=await RtCall(remainingReader,"ReplayLegacy",4);
         Assert.Contains("ACCESS_DENIED",expired.GetProperty("error").GetString());
         Assert.False(expired.TryGetProperty("result",out _));
+        // All lanes fail closed on an expired binding, with no projection or
+        // durable write. These are normal authenticated disposable sessions.
+        var expiryInk=new { strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12] };
+        foreach(var deniedCall in new[]{
+            await RtCall(expiredPreviewReader,"WaitPreview",-1L),
+            await RtCall(expiredPreviewWriter,"PublishPreview",expiryInk),
+            await RtCall(expiredPreviewWriter,"PublishPreview",new object[]{null!}),
+            await RtCall(remainingReader,"SubmitLegacy",new {messageId="expired-submit",ciphertext=tailBytes,iv,fileIds=new[]{fileId}}),
+            await RtCall(remainingReader,"GetLegacyFile",fileId),
+            await RtCall(remainingReader,"CheckpointLegacy",new {@base=5,messageId="expired-checkpoint",ciphertext=checkpointBytes,iv,fileIds=new[]{fileId}}),
+            await RtCall(remainingReader,"PutLegacyFile",new {id="expired-file",name="expired.pdf",mimeType="application/pdf",data=file})})
+        {
+            Assert.Contains("ACCESS_DENIED",deniedCall.GetProperty("error").GetString());
+            Assert.False(deniedCall.TryGetProperty("result",out _));
+        }
         var renewed=await IssueRecoveryPermit();
         Assert.True(renewed.ExpiresAt>original.ExpiresAt);
         using var reconnected=await RtConnect(shortHost);
@@ -473,8 +493,17 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(1,restoredFrames.GetArrayLength());
         Assert.Equal(5,restoredFrames[0].GetProperty("seq").GetInt32());
         Assert.Equal(newTail.messageId,restoredFrames[0].GetProperty("messageId").GetString());
+        using var renewedPreviewReader=await RtConnect(shortHost);
+        using var renewedPreviewWriter=await RtConnect(shortHost);
+        Assert.False((await RtCall(renewedPreviewReader,"JoinPreview",renewed.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(renewedPreviewWriter,"JoinPreview",renewed.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(renewedPreviewWriter,"PublishPreview",expiryInk)).GetProperty("result").GetProperty("limited").GetBoolean());
+        Assert.Equal(expiryInk.strokeId,Assert.Single((await RtCall(renewedPreviewReader,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        Assert.False((await RtCall(renewedPreviewWriter,"PublishPreview",new object[]{null!})).TryGetProperty("error",out _));
+        Assert.Empty((await RtCall(renewedPreviewReader,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray());
         // Refreshing one connection must not revive another expired binding.
         Assert.Contains("ACCESS_DENIED",(await RtCall(remainingReader,"ReplayLegacy",4)).GetProperty("error").GetString());
+        Assert.Contains("ACCESS_DENIED",(await RtCall(expiredPreviewReader,"WaitPreview",-1L)).GetProperty("error").GetString());
     }
 
     // Exercise a live student's signed lesson permit through the combined

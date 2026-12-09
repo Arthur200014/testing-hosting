@@ -8,7 +8,7 @@ import os from 'node:os';
 import {build,preview} from 'vite';
 import {chromium} from '@playwright/test';
 import {createSignalRTransport} from './editor/signalr-transport.mjs';
-import {protocolNeedsRenewal,readScale06ReplayPage} from './scale06-replay.mjs';
+import {createScale06Session,prepareScale06Room,settleAll} from './scale06-session.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {splitRequest} from './r207-scale05-network.mjs';
 
@@ -25,7 +25,7 @@ const roomCount=roomCounts.reduce((a,b)=>a+b,0),participantCount=roomCount*4;
 const browserCount=8,protocolCount=participantCount-browserCount;
 const diagnostic=process.env.TAS_SCALE06_DIAGNOSTIC==='1';
 assert.ok(!diagnostic||profile==='scale06-500','Diagnostic is scoped to the failed 500 profile');
-const inkDiagnostics=[],diagnosticErrors=[],replayFailures=[],dbSnapshots=new Map(),authSamples={publish:[],wait:[],other:[]};
+const inkDiagnostics=[],diagnosticErrors=[],replayFailures=[],operationFailures=[],sessionStats={},dbSnapshots=new Map(),authSamples={publish:[],wait:[],other:[]};
 let diagnosticBurstMs=null;
 const resultPath=diagnostic?'test-results/r207-scale06-500-diagnostic.json':profile==='scale06-40'?'test-results/r207-scale06-first-result.json':profile==='scale06-100'?'test-results/r207-scale06-100-result.json':profile==='scale06-500'?'test-results/r207-scale06-500-result.json':'test-results/r207-scale06-1000-result.json';
 assert.equal(process.env.TAS_SCALE05_SPLIT,'1');
@@ -48,9 +48,9 @@ const pendingBySecond=new Map(), browserAccounting={contextsClosed:0,closeEvents
 let currentPhase='setup',lastStudentLogin=-Infinity,loginTail=Promise.resolve(),relayCleanup=null;
 // Setup uses the existing test-session policy; it is not an authentication stress test.
 // Serialize synthetic student logins conservatively; do not retry rejected authentication.
-function studentLogin(fn){
-  if(!largeProfile)return fn();
-  const next=loginTail.then(async()=>{await wait(Math.max(0,800-(stamp()-lastStudentLogin)));lastStudentLogin=stamp();return fn();});
+function studentLogin(fn,signal){
+  if(!largeProfile){signal?.throwIfAborted();return fn();}
+  const next=loginTail.then(async()=>{signal?.throwIfAborted();await wait(Math.max(0,800-(stamp()-lastStudentLogin)));signal?.throwIfAborted();lastStudentLogin=stamp();return fn();});
   loginTail=next.catch(()=>{});return next;
 }
 let browser,site,rounds=0,steadyMs=0,peakParticipants=0,activeParticipants=0;
@@ -63,26 +63,35 @@ class CountedSocket extends WebSocket {
   constructor(url){super(url);let didOpen=false;this.addEventListener('open',()=>{didOpen=true;opened(wires.protocol);});this.addEventListener('close',()=>{if(didOpen)closed(wires.protocol);});this.addEventListener('message',e=>meter(wires.protocol,'received',e.data));}
   send(data){meter(wires.protocol,'sent',data);return super.send(data);}
 }
-async function request(path,token,body,expected=200){
-  const res=await fetch(api+'/api/v1/'+path,{method:body===undefined?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+async function request(path,token,body,expected=200,signal){
+  const res=await fetch(api+'/api/v1/'+path,{method:body===undefined?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)});
+  if(res.status!==expected&&[401,403,404].includes(res.status)){await res.body?.cancel();throw Object.assign(Error('Isolated API access denied'),{denied:true,status:res.status});}
   assert.equal(res.status,expected,'Unexpected isolated API status for '+path.split('/')[0]);
   const s=await res.text();return s?JSON.parse(s):null;
 }
-async function login(p){
+async function login(p,signal){
   if(p.refresh)return p.refresh;
   p.refresh=(async()=>{
     const data=p.role==='teacher'?{workspace:p.workspace,email:p.email,password:process.env.TAS_REAL_TEST_PASSWORD}:{workspace:p.workspace,code:p.code};
-    const invoke=()=>request(p.role+'-sessions',null,data);
-    const r=await (p.role==='student'?studentLogin(invoke):invoke());
+    const invoke=()=>request(p.role+'-sessions',null,data,200,signal);
+    const r=await (p.role==='student'?studentLogin(invoke,signal):invoke());
     if(p.subject)assert.equal(actor(r.accessToken),p.subject);
     p.token=r.accessToken;p.subject=actor(p.token);return p.token;
   })().finally(()=>{p.refresh=null;});
   return p.refresh;
 }
-const token=async p=>p.token&&expires(p.token)>Date.now()+30000?p.token:login(p);
+async function token(p,minimumMs=30000,signal){
+  signal?.throwIfAborted();
+  const value=p.token&&expires(p.token)>Date.now()+minimumMs?p.token:await login(p,signal);
+  signal?.throwIfAborted();
+  assert.ok(expires(value)>Date.now()+minimumMs,'Authenticated session has insufficient remaining lifetime');
+  return value;
+}
 const permitPath=(p,r)=>p.role+'/board-prototype/lessons/'+r.lesson+'/permit';
-async function permit(p,r){
-  const v=await request(permitPath(p,r),await token(p),{});
+async function permit(p,r,minimum=15000,signal){
+  // The signed board permit is capped by the parent access JWT. Reserve time
+  // for the existing handshake/join deadlines, not a longer permit lifetime.
+  const v=await request(permitPath(p,r),await token(p,Math.max(30000,minimum+15000),signal),{},200,signal);
   assert.equal(v.workspace,r.scope.workspace);assert.equal(v.board,r.scope.board);
   assert.equal(v.role,'editor');assert.equal(v.keyVersion,1);
   assert.ok(v.sceneKey&&Buffer.from(v.sceneKey,'base64').length===32);
@@ -125,40 +134,57 @@ function trackServer(result,kind='other'){
   }
 }
 function connectCount(delta){activeParticipants+=delta;assert.ok(activeParticipants>=0&&activeParticipants<=participantCount);peakParticipants=Math.max(peakParticipants,activeParticipants);}
-async function connectProtocol(p,r,initial=true){
-  const t=stamp();
-  if(p.links)await closeProtocol(p,false);
-  const v=await permit(p,r);
-  if(p.permit)assert.equal(v.sceneKey,p.permit.sceneKey);
-  p.permit=v;p.key=await crypto.subtle.importKey('raw',Buffer.from(v.sceneKey,'base64'),'AES-GCM',false,['encrypt','decrypt']);
-  p.links={durable:createSignalRTransport(api,{WebSocketImpl:CountedSocket}),reader:createSignalRTransport(api,{WebSocketImpl:CountedSocket,previewOnly:true}),writer:createSignalRTransport(api,{WebSocketImpl:CountedSocket,previewOnly:true,previewPublisher:true})};
-  await Promise.all(Object.values(p.links).map(x=>x.connect(v)));
-  assert.ok(Object.values(p.links).every(x=>x.connected));
-  if(initial)connectCount(1);timing.join.push(stamp()-t);
+function sessionEvent(r,p,event){
+  const key=currentPhase+'|'+event.operation;
+  const stats=sessionStats[key]??{ok:0,failed:0,renewed:0,maxElapsedMs:0,minDispatchTtlMs:null};
+  stats[event.ok?'ok':'failed']++;stats.renewed+=Number(event.renewed===true);
+  stats.maxElapsedMs=Math.max(stats.maxElapsedMs,event.elapsedMs??0);
+  if(Number.isFinite(event.dispatchTtlMs))stats.minDispatchTtlMs=Math.min(stats.minDispatchTtlMs??Infinity,event.dispatchTtlMs);
+  sessionStats[key]=stats;
+  if(!event.ok){
+    const failure={phase:currentPhase,room:r.index,member:r.members.indexOf(p),after:p.after,...event};
+    if(operationFailures.length<256)operationFailures.push(failure);
+    if(event.operation==='replay'&&replayFailures.length<256)replayFailures.push(failure);
+  }
+}
+async function openProtocolBundle(p,r,minimum,signal){
+  const t=stamp(),v=await permit(p,r,minimum,signal);
+  signal.throwIfAborted();
+  const key=await crypto.subtle.importKey('raw',Buffer.from(v.sceneKey,'base64'),'AES-GCM',false,['encrypt','decrypt']);
+  signal.throwIfAborted();
+  const links={durable:createSignalRTransport(api,{WebSocketImpl:CountedSocket}),reader:createSignalRTransport(api,{WebSocketImpl:CountedSocket,previewOnly:true}),writer:createSignalRTransport(api,{WebSocketImpl:CountedSocket,previewOnly:true,previewPublisher:true})};
+  const close=()=>{for(const x of Object.values(links))x.close();};
+  signal.addEventListener('abort',close,{once:true});
+  try{
+    signal.throwIfAborted();
+    await settleAll(Object.values(links).map(x=>x.connect(v)));
+    signal.throwIfAborted();
+    assert.ok(Object.values(links).every(x=>x.connected));
+    timing.join.push(stamp()-t);return {permit:v,key,links};
+  }catch(error){close();throw error;}
+  finally{signal.removeEventListener('abort',close);}
+}
+async function connectProtocol(p,r){
+  p.session??=createScale06Session({open:(minimum,signal)=>openProtocolBundle(p,r,minimum,signal),onEvent:event=>sessionEvent(r,p,event)});
+  await p.session.connect();p.online=true;connectCount(1);
 }
 async function closeProtocol(p,count=true){
-  if(!p.links)return;
-  for(const x of Object.values(p.links))x.close();
-  p.links=null;if(count)connectCount(-1);
-}
-async function freshProtocol(p,r){
-  if(protocolNeedsRenewal(p))await connectProtocol(p,r,false);
+  p.session?.disconnect();
+  if(p.online){p.online=false;if(count)connectCount(-1);}
 }
 async function encrypt(p,obj,aad){
   const iv=new Uint8Array(randomBytes(12));
   const options={name:'AES-GCM',iv,...(aad?{additionalData:encoder.encode(aad)}:{})};
-  return {iv,ciphertext:new Uint8Array(await crypto.subtle.encrypt(options,p.key,encoder.encode(JSON.stringify(obj))))};
+  return {iv,ciphertext:new Uint8Array(await crypto.subtle.encrypt(options,p.session.key,encoder.encode(JSON.stringify(obj))))};
 }
 async function decrypt(p,frame,aad){
   const options={name:'AES-GCM',iv:Buffer.from(frame.iv,'base64'),...(aad?{additionalData:encoder.encode(aad)}:{})};
-  return JSON.parse(decoder.decode(await crypto.subtle.decrypt(options,p.key,Buffer.from(frame.ciphertext,'base64'))));
+  return JSON.parse(decoder.decode(await crypto.subtle.decrypt(options,p.session.key,Buffer.from(frame.ciphertext,'base64'))));
 }
 async function replay(p,r){
   const t=stamp();
   for(let page=0;page<20;page++){
-    const response=await readScale06ReplayPage(p,()=>connectProtocol(p,r,false),{onFailure:failure=>{
-      if(replayFailures.length<256)replayFailures.push({phase:currentPhase,room:r.index,member:r.members.indexOf(p),page,...failure});
-    }});
+    const response=await p.session.request('replay',{after:p.after});
     assert.ok(!response.checkpoint,'Unexpected checkpoint in fresh protocol room');
     for(const f of response.frames){
       assert.equal(f.seq,p.after+1,'Non-contiguous durable replay');
@@ -172,11 +198,11 @@ async function replay(p,r){
   throw Error('Bounded replay exhausted');
 }
 async function convergeProtocol(r,members=r.members){
-  await Promise.all(members.map(p=>replay(p,r)));
+  await settleAll(members.map(p=>replay(p,r)));
   for(const p of members){assert.equal(p.after,r.head);assert.equal(p.seen.size,r.expected.size);for(const [seq,e] of r.expected)assert.equal(p.seen.get(seq),e.id);}
 }
-async function previewRead(p,r,stroke,sequence,geometry){
-  const t=stamp();const v=await p.links.reader.request('preview:wait',{after:-1},5000);trackServer(v,'wait');
+async function previewRead(p,r,stroke,sequence,geometry,lease){
+  const t=stamp();const v=await p.session.request('preview:wait',{after:-1},{lease});trackServer(v,'wait');
   assert.equal(v.participants?.limited,false,'Reader admission limited');
   const frames=v.previews??[];assert.equal(frames.length,stroke?1:0,'Unexpected or missing room preview');
   if(stroke){const f=frames[0];assert.equal(f.strokeId,stroke);assert.equal(f.sequence,sequence);
@@ -187,7 +213,7 @@ function geometry(r,stroke){
   return {id:stroke,type:'freedraw',x:200+r.index*3,y:200+r.cycle*5,width:90,height:25,angle:0,strokeColor:'#15803d',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:2,strokeStyle:'solid',roughness:0,opacity:100,groupIds:[],frameId:null,roundness:null,seed:r.cycle+1,version:1,versionNonce:r.cycle+1,isDeleted:false,boundElements:null,updated:Date.now(),link:null,locked:false,points:[[0,0],[30,10],[60,5],[90,25]],pressures:[],simulatePressure:true,lastCommittedPoint:null,index:null};
 }
 async function protocolStroke(r,members=r.members){
-  await Promise.all(members.map(p=>freshProtocol(p,r)));
+  const lease=await prepareScale06Room(members.map(p=>p.session));
   const writer=members[r.cycle%members.length],peers=members.filter(p=>p!==writer);
   r.cycle++;r.writers.add(writer.subject);
   const stroke=randomUUID(),element=geometry(r,stroke);
@@ -195,20 +221,19 @@ async function protocolStroke(r,members=r.members){
     const body={points:element.points.slice(0,seq+1),color:element.strokeColor,width:2,opacity:100,elementId:element.id};
     const aad='tas-board-preview:v1:'+r.scope.workspace+':'+r.scope.board+':'+stroke+':'+seq;
     const frame={strokeId:stroke,sequence:seq,...await encrypt(writer,body,aad)};
-    const reply=await writer.links.writer.request('preview:publish',frame,5000);assert.equal(reply.limited??false,false);trackServer(reply,'publish');
-    await Promise.all(peers.map(p=>previewRead(p,r,stroke,seq,body)));
+    const reply=await writer.session.request('preview:publish',frame,{lease:lease.get(writer.session)});assert.equal(reply.limited??false,false);trackServer(reply,'publish');
+    await settleAll(peers.map(p=>previewRead(p,r,stroke,seq,body,lease.get(p.session))));
   }
   const messageId=randomUUID(),payload={messageId,...await encrypt(writer,{elements:[element],attachments:[]}),fileIds:[]};
-  const t=stamp(),ack=await writer.links.durable.request('submit',payload,10000);
+  const t=stamp(),ack=await writer.session.request('submit',payload,{lease:lease.get(writer.session)});
   assert.equal(ack.messageId,messageId);assert.equal(ack.seq,r.head+1);timing.durableAck.push(stamp()-t);
   r.head=ack.seq;r.expected.set(ack.seq,element);counts.commits++;
-  await writer.links.writer.request('preview:publish',null,5000);
-  await Promise.all(peers.map(p=>previewRead(p,r,null)));
+  await writer.session.request('preview:publish',null,{lease:lease.get(writer.session)});
+  await settleAll(peers.map(p=>previewRead(p,r,null,undefined,undefined,lease.get(p.session))));
   await convergeProtocol(r,members);
 }
 async function idleProtocol(r){
-  await Promise.all(r.members.map(p=>freshProtocol(p,r)));
-  await Promise.all(r.members.map(p=>previewRead(p,r,null)));
+  await settleAll(r.members.map(p=>previewRead(p,r,null)));
   await convergeProtocol(r);counts.idleRoomChecks++;
 }
 // Test-only Playwright frame metadata. Do not retain tokens, raw messages, ciphertext or user IDs.
@@ -355,7 +380,7 @@ try{
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   await phase(`join ${protocolCount} real protocol clients and ${browserCount} Chromium editors`,async()=>{
     for(const r of rooms){
-      if(r.kind==='protocol'){await Promise.all(r.members.map(p=>connectProtocol(p,r)));await convergeProtocol(r);}
+      if(r.kind==='protocol'){await settleAll(r.members.map(p=>connectProtocol(p,r)));await convergeProtocol(r);}
       else{for(const p of r.members)await openPage(p,r);await convergeBrowser(r);}
     }
     assert.equal(activeParticipants,participantCount);assert.equal(browser.contexts().length,browserCount);
@@ -384,7 +409,7 @@ try{
       assert.ok(stamp()<deadline,'First-profile workload exceeded bounded time');
       const cycleStart=stamp();rounds++;
       const active=rooms.filter(r=>r.kind==='browser'||(r.index%2===rounds%2));
-      await Promise.all(rooms.map(r=>r.kind==='browser'?browserStroke(r):active.includes(r)?protocolStroke(r):idleProtocol(r)));
+      await settleAll(rooms.map(r=>r.kind==='browser'?browserStroke(r):active.includes(r)?protocolStroke(r):idleProtocol(r)));
       counts.activeRounds+=active.length;assert.equal(activeParticipants,participantCount);
       if(rounds%3===0)await sample();
       await wait(Math.max(0,10000-(stamp()-cycleStart)));
@@ -399,8 +424,8 @@ try{
     const lost=rooms.map(r=>({r,p:r.members.at(-1),others:r.members.slice(0,-1),old:r.head}));
     await Promise.all(lost.map(async({r,p})=>{if(r.kind==='browser')await closePage(p);else await closeProtocol(p);counts.leaves++;}));
     assert.equal(activeParticipants,participantCount-roomCount);
-    await Promise.all(lost.map(({r,others})=>r.kind==='browser'?browserStroke(r,others):protocolStroke(r,others)));
-    await Promise.all(lost.map(async({r,p,old})=>{
+    await settleAll(lost.map(({r,others})=>r.kind==='browser'?browserStroke(r,others):protocolStroke(r,others)));
+    await settleAll(lost.map(async({r,p,old})=>{
       const t=stamp();assert.equal(r.head,old+1);
       if(r.kind==='browser'){await openPage(p,r);await convergeBrowser(r);}
       else{assert.equal(p.after,old);await connectProtocol(p,r);await convergeProtocol(r);assert.equal(p.after,r.head);}
@@ -439,11 +464,12 @@ finally{
   if(diagnostic){const end=stamp()+10000;while(wires.protocol.live>0&&stamp()<end)await wait(100);try{const m=await splitRequest('metrics');relayCleanup=m.relay;}catch(e){diagnosticErrors.push('failure-path relay snapshot unavailable: '+String(e.message).slice(0,200));}}
   await new Promise(resolve=>{if(site?.httpServer)site.httpServer.close(()=>resolve());else resolve();});
   eventLoop.disable();
-  const result={status,diagnostic,diagnosticBurstMs,inkDiagnostics,diagnosticErrors,replayFailures,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  const result={status,diagnostic,diagnosticBurstMs,inkDiagnostics,diagnosticErrors,replayFailures,operationFailures,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
   await mkdir('test-results',{recursive:true});await writeFile(resultPath,JSON.stringify(result,null,2));
   console.log('SCALE06 '+profile+' diagnostic: '+JSON.stringify({browserAccounting,relayCleanup,pendingBySecond:[...pendingBySecond.values()],resourceSamples:resourceSamples.map(x=>({elapsedMs:x.elapsedMs,participants:x.participants,browserContexts:x.browserContexts,node:x.node,host:x.host,server:{host:x.server.host,pg:x.server.pg,stats:x.server.stats.map(y=>({CPUPerc:y.CPUPerc,MemUsage:y.MemUsage,PIDs:y.PIDs}))}}))}));
   if(diagnostic)console.log('SCALE06 authorization stages: '+JSON.stringify({dbSnapshots:[...dbSnapshots.values()],authStages:Object.fromEntries(Object.entries(authSamples).map(([kind,rows])=>[kind,Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued'].map(k=>[k,summary(rows.filter(x=>x.phase==='single targeted reproduction of original first mixed round'&&Number.isFinite(x[k])).map(x=>x[k]))]))]))}));
   if(diagnostic)console.log('SCALE06 targeted summary: '+JSON.stringify({diagnosticBurstMs,diagnosticErrors,inkDiagnostics:inkDiagnostics.map(q=>({room:q.room,gatePassed:q.gatePassed,first:q.first,gateStarted:q.gateStarted,gateFinished:q.gateFinished,driver:q.driver,observations:q.observations.map(v=>({member:v.member,writer:v.writer,ink:v.page?.ink,visibility:v.page?.visibility,traceKinds:v.page?.trace?.reduce((a,e)=>(a[e.kind]=(a[e.kind]??0)+1,a),{}),wireCompletions:v.wire?.filter(e=>e.kind==='completion'&&(e.stroke||e.previews?.length)).length,error:v.error}))}))}));
-  if(replayFailures.length)console.log('SCALE06 replay failures: '+JSON.stringify(replayFailures));
+  if(operationFailures.length)console.log('SCALE06 operation failures: '+JSON.stringify(operationFailures));
+  console.log('SCALE06 protocol session lifecycle: '+JSON.stringify(sessionStats));
   console.log('SCALE06 '+profile+' result: '+JSON.stringify({status,profile:result.profile,counts,phases,timings:result.timings,wires:result.wires,serverTiming:result.serverTiming,nodeEventLoopP95Ms:result.nodeEventLoopP95Ms,failure}));
 }
