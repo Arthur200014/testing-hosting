@@ -1,0 +1,65 @@
+name: Mock exam isolated E2E
+on:
+  push:
+    branches: [codex/mock-e2e-20261212]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [ege-mock-browser-matrix, oge-mock-browser-matrix, mock-unified-entry-browser]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: EGE_CHROMIUM_PATH="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/${{ matrix.script }}.mjs
+  roster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { type: ege, batch: 1, count: 7 }
+          - { type: ege, batch: 2, count: 7 }
+          - { type: ege, batch: 3, count: 7 }
+          - { type: ege, batch: 4, count: 7 }
+          - { type: oge, batch: 1, count: 5 }
+          - { type: oge, batch: 2, count: 5 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Run isolated roster-equivalent browser profiles
+        env:
+          EXAM_TYPE: ${{ matrix.type }}
+          BATCH: ${{ matrix.batch }}
+          COUNT: ${{ matrix.count }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/mock-unified-entry-browser.mjs')
+          s=p.read_text()
+          start=s.index("  await runResumeScenario('ege',")
+          end=s.index("  assert.equal(productionPosts.length",start)
+          s=s[:start]+"""  for (let i=0; i<Number(process.env.COUNT); i++) {
+              const type=process.env.EXAM_TYPE;
+              const key=type+'-'+process.env.BATCH+'-'+i;
+              students[type]={ code:'FIXTURE'+key, studentId:'FIXTURE-'+key, studentName:'Test '+key, programId:type==='ege'?'EGE_MATH':'OGE_MATH' };
+              await runResumeScenario(type, i%2===0?{width:1280,height:900}:{width:390,height:844});
+              console.log('PASSED profile '+key);
+            }
+          """+s[end:]
+          p.with_name('mock-roster-isolated.mjs').write_text(s)
+          PY
+          EGE_CHROMIUM_PATH="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/mock-roster-isolated.mjs
