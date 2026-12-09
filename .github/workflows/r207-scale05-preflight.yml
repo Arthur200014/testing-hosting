@@ -20,15 +20,17 @@ jobs:
       - id: config
         env:
           ENABLED: ${{ vars.TAS_SCALE05_ENABLED }}
-          CLIENT_ID: ${{ vars.TAS_SCALE05_OIDC_CLIENT_ID }}
-          AUDIENCE: ${{ vars.TAS_SCALE05_OIDC_AUDIENCE }}
+          SERVER_ID: ${{ vars.TAS_SCALE05_SERVER_CLIENT_ID }}
+          SERVER_AUD: ${{ vars.TAS_SCALE05_SERVER_AUDIENCE }}
+          BROWSER_ID: ${{ vars.TAS_SCALE05_BROWSER_CLIENT_ID }}
+          BROWSER_AUD: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
         run: |
-          if [[ "$ENABLED" == true && -n "$CLIENT_ID" && -n "$AUDIENCE" ]]; then
+          if [[ "$ENABLED" == true && -n "$SERVER_ID" && -n "$SERVER_AUD" && -n "$BROWSER_ID" && -n "$BROWSER_AUD" && "$SERVER_ID" != "$BROWSER_ID" ]]; then
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
             echo 'Private network preflight configured; connectivity not yet proven.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'enabled=false' >> "$GITHUB_OUTPUT"
-            echo 'BLOCKED: owner-approved isolated tailnet, branch-scoped OIDC identity and TAS_SCALE05 variables required. No network or load started.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'BLOCKED: owner-approved isolated tailnet, branch-scoped role-specific OIDC identities and TAS_SCALE05 variables required. No network or load started.' >> "$GITHUB_STEP_SUMMARY"
             echo '::notice::SCALE-05 BLOCKED; configuration is incomplete'
           fi
   server:
@@ -42,8 +44,8 @@ jobs:
       - name: Join isolated test-only tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
         with:
-          oauth-client-id: ${{ vars.TAS_SCALE05_OIDC_CLIENT_ID }}
-          audience: ${{ vars.TAS_SCALE05_OIDC_AUDIENCE }}
+          oauth-client-id: ${{ vars.TAS_SCALE05_SERVER_CLIENT_ID }}
+          audience: ${{ vars.TAS_SCALE05_SERVER_AUDIENCE }}
           tags: tag:tas-scale05-server
           hostname: tas-s05-server-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Serve bounded private-only test response
@@ -101,8 +103,8 @@ jobs:
       - name: Join isolated test-only tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
         with:
-          oauth-client-id: ${{ vars.TAS_SCALE05_OIDC_CLIENT_ID }}
-          audience: ${{ vars.TAS_SCALE05_OIDC_AUDIENCE }}
+          oauth-client-id: ${{ vars.TAS_SCALE05_BROWSER_CLIENT_ID }}
+          audience: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
           tags: tag:tas-scale05-browser
           hostname: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify peer identity, network RTT and clock offset bounds
@@ -164,8 +166,8 @@ jobs:
           assert all(r['offsetLowerMs'] <= r['offsetUpperMs'] for r in rows)
           probe(ip,'/done')
           result = {'status':'PASS_NETWORK_ONLY','samples':len(rows),
-                    'rttMedianMs':statistics.median(r['rttMs'] for r in rows),
-                    'rttMaxMs':max(r['rttMs'] for r in rows),
+                    'probeHttpRttMedianMs':statistics.median(r['rttMs'] for r in rows),
+                    'probeHttpRttMaxMs':max(r['rttMs'] for r in rows),
                     'clockOffsetBoundsMs':min(rows,key=lambda r:r['offsetUpperMs']-r['offsetLowerMs']),
                     'applicationLoad':'NOT_RUN'}
           print(json.dumps(result))
