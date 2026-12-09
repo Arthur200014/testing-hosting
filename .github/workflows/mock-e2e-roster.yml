@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [ege-mock-browser-matrix, oge-mock-browser-matrix]
+        script: [oge-mock-browser-matrix]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

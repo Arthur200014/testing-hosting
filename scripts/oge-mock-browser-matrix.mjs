@@ -66,34 +66,34 @@ const control = {
   lookupDelayMs: 0
 };
 
-function lookupResponse(url) {
+function lookupResponse(url, testState = control) {
   const callback = url.searchParams.get('tqx')?.split('responseHandler:')[1];
   const query = url.searchParams.get('tq') || '';
-  const rows = control.submitted && query.includes(student.studentId) && query.includes('OGE2027-MOCK-' + fallbackVariantId) ? [{ c: [
-    { v: control.serverEventId },
+  const rows = testState.submitted && query.includes(student.studentId) && query.includes('OGE2027-MOCK-' + fallbackVariantId) ? [{ c: [
+    { v: testState.serverEventId },
     { v: student.studentId },
     { v: 'OGE2027-MOCK-' + fallbackVariantId },
     { v: 'OGE_MATH' },
     { v: '' },
-    { v: control.serverResult?.primaryScore ?? '' },
-    { v: control.serverResult?.gradeMark ?? '' },
-    { v: control.serverResult?.maxPrimaryScore ?? '' },
-    { v: control.serverResult?.scorePercent ?? '' },
+    { v: testState.serverResult?.primaryScore ?? '' },
+    { v: testState.serverResult?.gradeMark ?? '' },
+    { v: testState.serverResult?.maxPrimaryScore ?? '' },
+    { v: testState.serverResult?.scorePercent ?? '' },
     { v: new Date().toISOString() },
-    { v: control.serverAnswers ? JSON.stringify(control.serverAnswers) : '' }
+    { v: testState.serverAnswers ? JSON.stringify(testState.serverAnswers) : '' }
   ] }] : [];
   return { callback, data: { status: 'ok', table: { cols: [], rows } } };
 }
 
-async function configureRoutes(context) {
+async function configureRoutes(context, testState = control) {
   await context.route('https://cdn.jsdelivr.net/**', route => route.fulfill({
     status: 200,
     contentType: 'application/javascript',
     body: 'globalThis.MathJax={typesetPromise:()=>Promise.resolve(),typeset:()=>{}};'
   }));
   await context.route('https://docs.google.com/spreadsheets/**/gviz/tq**', async route => {
-    const { callback, data } = lookupResponse(new URL(route.request().url()));
-    if (control.lookupDelayMs) await new Promise(resolve => setTimeout(resolve, control.lookupDelayMs));
+    const { callback, data } = lookupResponse(new URL(route.request().url()), testState);
+    if (testState.lookupDelayMs) await new Promise(resolve => setTimeout(resolve, testState.lookupDelayMs));
     await route.fulfill({
       status: 200,
       contentType: 'application/javascript',
@@ -108,15 +108,15 @@ async function configureRoutes(context) {
       try { payload = JSON.parse(request.postData() || '{}'); } catch { payload = {}; }
     }
     if (request.method() === 'POST' && payload.action === 'submitAssignedMock') {
-      control.posts.push(structuredClone(payload));
-      if (control.mode === 'html') {
+      testState.posts.push(structuredClone(payload));
+      if (testState.mode === 'html') {
         await route.fulfill({ status: 200, contentType: 'text/html', body: '<html>Unable to open the file</html>' });
         return;
       }
-      const eventId = control.mode === 'mismatch' ? 'wrong-event' : payload.eventId;
-      if (control.mode === 'success') {
-        control.submitted = true;
-        control.serverEventId = payload.eventId;
+      const eventId = testState.mode === 'mismatch' ? 'wrong-event' : payload.eventId;
+      if (testState.mode === 'success') {
+        testState.submitted = true;
+        testState.serverEventId = payload.eventId;
       }
       await route.fulfill({
         status: 200,
@@ -127,10 +127,10 @@ async function configureRoutes(context) {
     }
     let data = { ok: true };
     if (payload.action === 'getActiveMockVariantV2') {
-      data = { ok: true, programId: 'OGE_MATH', activeId: '', variant: null };
+      data = { ok: true, programId: 'OGE_MATH', activeId: testState.activeVariant?.id || '', variant: testState.activeVariant || null };
     } else if (payload.action === 'validateStudent') {
       const selected = payload.code === offlineStudent.code ? offlineStudent : student;
-      data = selected === offlineStudent && !control.offlineValidationAvailable
+      data = selected === offlineStudent && !testState.offlineValidationAvailable
         ? { ok: false, valid: false }
         : { ok: true, valid: true, student: selected, result: { student: selected }, data: { student: selected } };
     }
@@ -417,6 +417,54 @@ try {
   assert.match(await failedModuleFrame.locator('#loginError').textContent(), /временно недоступна/i);
   assert.deepEqual(errors, []);
 
+  // A real bank practical set contains a question with multiple official
+  // accepted answers. Exercise the actual student form and local submission
+  // for both answers, decimal separators, and an invalid near-miss.
+  const multiAnswerVariant = await frame.evaluate(() => {
+    const fallback = globalThis.__OGE2027_MOCK_DIAGNOSTICS__.getState().variant;
+    const firstFive = Array.from({ length: 5 }, (_, i) => {
+      const task = i + 1;
+      const item = window.OGE_BANK.banks[task].find(q => q.contextId === '5' && q.isPrototype);
+      if (!item) throw new Error('missing practical fixture at task ' + task);
+      return { task, prototypeId: item.id };
+    });
+    return {
+      ...JSON.parse(JSON.stringify(fallback)),
+      id: 'OGE-BROWSER-MULTIPLE-ANSWERS',
+      name: 'Проверка нескольких допустимых ответов',
+      practiceGroup: 5,
+      questions: [...firstFive, ...fallback.questions.slice(5)]
+    };
+  });
+  for (const [answer, expectedScore] of [['1250', 1], ['1247,4', 1], ['1247.4', 1], ['1247,5', 0]]) {
+    const isolatedState = { ...control, activeVariant: multiAnswerVariant, mode: 'success',
+      posts: [], submitted: false, serverEventId: '', serverResult: null, serverAnswers: null };
+    const isolatedContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      await configureRoutes(isolatedContext, isolatedState);
+      const isolatedPage = await isolatedContext.newPage();
+      await isolatedPage.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      const isolatedFrame = await openAttempt(isolatedPage);
+      const question = await isolatedFrame.evaluate(() => {
+        const q = globalThis.__OGE2027_MOCK_DIAGNOSTICS__.getState().variant.questions[2];
+        return { id: q.prototypeId, accepted: q.accepted };
+      });
+      assert.deepEqual(question, { id: 'OGE-3.5', accepted: ['1250', '1247.4'] });
+      await isolatedFrame.locator('#ans-3').fill(answer);
+      await isolatedFrame.locator('#finishBtn').click();
+      await isolatedFrame.locator('#confirmOverlay:not(.hidden)').waitFor();
+      await isolatedFrame.locator('#confirmFinish').click();
+      await isolatedFrame.locator('#resultOverlay:not(.hidden)').waitFor();
+      await waitFor(() => isolatedState.posts.length === 1);
+      assert.equal(isolatedState.posts[0].primaryScore, expectedScore, 'score for ' + answer);
+      await waitFor(async () => (await attemptState(isolatedFrame)).saved?.phase === 'confirmed');
+      assert.equal((await attemptState(isolatedFrame)).saved.result.primary, expectedScore);
+      console.log('PASS multiple accepted answers fixture: ' + answer + ' -> ' + expectedScore);
+    } finally {
+      await isolatedContext.close();
+    }
+  }
+
   console.log(JSON.stringify({
     passed: true,
     scenarios: {
@@ -430,6 +478,7 @@ try {
       resultSnapshotPersists: true,
       confirmedResultSurvivesBackgroundLookupAndReviewOpens: true,
       practicalTasksOneToFiveHaveDetailedSolutions: true,
+      multipleBankAnswersAndDecimalSeparatorsScoreCorrectly: true,
       freshDeviceRestoresReadOnlyReviewFromServer: true,
       validationOutageSurvivesFinishReloadAndRecovery: true,
       missingPersistenceModuleFailsClosed: true,

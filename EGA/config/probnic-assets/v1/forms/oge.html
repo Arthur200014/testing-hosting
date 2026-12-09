@@ -122,7 +122,12 @@ const BANK_BY_ID=Object.fromEntries(OGE_BANK.map(x=>[x.id,x]));
 const OGE_BANK_TOTAL=OGE_BANK.length;
 const BANK_BY_TASK=Object.fromEntries(Array.from({length:25},(_,i)=>[i+1,OGE_BANK.filter(x=>x.task===i+1)]));
 const PRACTICE_BY_GROUP=Object.fromEntries(PRACTICE_GROUPS.map(x=>[x.group,x]));
-function bankAnswerList(item){if(item==null||item.answer==null)return[];return Array.isArray(item.answer)?item.answer.map(String):[String(item.answer)]}
+function bankAnswerList(item){
+  if(!item)return [];
+  const canonical=item.answer==null?[]:(Array.isArray(item.answer)?item.answer:[item.answer]);
+  const alternatives=Array.isArray(item.acceptedAnswers)?item.acceptedAnswers:[];
+  return [...new Set([...canonical,...alternatives].filter(value=>value!=null&&String(value).trim()!=='').map(String))];
+}
 function practiceSolution(item,accepted){
   const key=Number(String(accepted[0]||'').replace(',','.')), text=String(item.text||'').normalize('NFKC').replace(/−/g,'-');
   const decimal=value=>String(value).replace('.',',');
