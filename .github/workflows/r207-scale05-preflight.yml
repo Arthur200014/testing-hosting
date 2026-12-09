@@ -1,5 +1,5 @@
-# Owner-authorized 500 comparison on current centralized lifecycle code; original 500 fixture.
-name: R2-07 SCALE-06 full 500 lifecycle comparison
+# Owner-authorized 500 evidence-gathering repeat; bounded sanitized API exceptions.
+name: R2-07 SCALE-06 500 API failure diagnostics
 on:
   push:
     branches: ['tas/release-02-r2-07-board-navigation']
@@ -48,6 +48,8 @@ jobs:
           bash -n platform/scripts/r207-scale05-browser.sh
           node --check platform/board-prototype/r207-scale06-first.mjs
           node --check platform/board-prototype/r207-scale05-network.mjs
+      - name: Verify bounded sanitized API exception collector
+        run: python3 platform/scripts/r207-scale-api-errors.py --self-test
       - run: docker compose --env-file .env.example --profile test build tests
       - name: Verify default and disposable capacity limits and cleanup
         run: >-
@@ -104,8 +106,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-server-500-central-lifecycle
-          path: test-results/scale05-server.json
+          name: r207-scale06-server-500-api-diagnostics
+          path: |
+            test-results/scale05-server.json
+            test-results/scale05-api-errors.json
           if-no-files-found: warn
           retention-days: 7
   browser:
@@ -151,7 +155,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-browser-500-central-lifecycle
+          name: r207-scale06-browser-500-api-diagnostics
           path: test-results/r207-scale06-500-result.json
           if-no-files-found: warn
           retention-days: 7
