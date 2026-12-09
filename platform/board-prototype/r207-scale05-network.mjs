@@ -19,7 +19,7 @@ function assertCI(){
   assert.equal(process.env.GITHUB_EVENT_NAME,'push');
   assert.equal(process.env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
   assert.equal(process.env.GITHUB_WORKFLOW_REF,'Arthur200014/testing-hosting/.github/workflows/r207-scale05-preflight.yml@refs/heads/tas/release-02-r2-07-board-navigation');
-  assert.match(runKey(),/^\d+-\d+-(smoke|21|40|scale06-40|scale06-100)$/);
+  assert.match(runKey(),/^\d+-\d+-(smoke|21|40|scale06-40|scale06-100|scale06-500)$/);
 }
 async function status(){return JSON.parse((await command('tailscale',['status','--json'],{timeout:5000})).stdout);}
 async function peer(role){
@@ -61,9 +61,13 @@ function relayHttp(req,res){
   res.on('close',()=>{if(!res.writableEnded)upstream.destroy();});
   req.pipe(upstream);
 }
-function relayUpgrade(req,socket,head){
+function relayUpgrade(req,socket,head,accounting){
   const upstream=http.request({hostname:'127.0.0.1',port:apiPort,path:req.url,method:req.method,headers:req.headers});
   upstream.on('upgrade',(reply,backend,backendHead)=>{
+    accounting.opened++;accounting.live++;accounting.peak=Math.max(accounting.peak,accounting.live);
+    let frontClosed=false,backClosed=false,recorded=false;
+    const reconcile=()=>{if(frontClosed&&backClosed&&!recorded){recorded=true;accounting.closed++;accounting.live--;}};
+    socket.once('close',()=>{frontClosed=true;reconcile();});backend.once('close',()=>{backClosed=true;reconcile();});
     socket.write('HTTP/1.1 '+reply.statusCode+' '+reply.statusMessage+'\r\n'+reply.rawHeaders.reduce((s,v,i)=>s+(i%2?v+'\r\n':v+': '),'')+'\r\n');
     if(backendHead.length)socket.write(backendHead);
     if(head.length)backend.write(head);
@@ -91,14 +95,14 @@ async function server(){
   assert.match(db,/^[a-f0-9]{12,64}$/);assert.ok(ids.length>=2&&ids.includes(db)&&ids.every(id=>/^[a-f0-9]{12,64}$/.test(id)));
   const {local,remote}=await peer('server');let done=false,metricBusy=false;
   const host={cores:os.availableParallelism(),totalMemoryBytes:os.totalmem(),arch:os.arch(),platform:os.platform()};
-  const snapshots=[];
+  const snapshots=[],relay={opened:0,closed:0,live:0,peak:0};
   async function metrics(){
     const [stats,pg,pressure]=await Promise.all([
       command('docker',['stats','--no-stream','--format','{{json .}}',...ids],{timeout:8000}),
       command('docker',['exec',db,'psql','-X','-At','-v','ON_ERROR_STOP=1','-U','platform_tests','-d','platform_tests','-c',pgSql],{timeout:4000}),
       files()
     ]);
-    const result={host,at:Date.now(),stats:stats.stdout.trim().split('\n').filter(Boolean).map(JSON.parse),pg:JSON.parse(pg.stdout),pressure};
+    const result={host,at:Date.now(),stats:stats.stdout.trim().split('\n').filter(Boolean).map(JSON.parse),pg:JSON.parse(pg.stdout),pressure,relay:{...relay}};
     if(snapshots.length<1200)snapshots.push(result);
     return result;
   }
@@ -119,7 +123,7 @@ async function server(){
       res.writeHead(404);res.end();
     }catch{if(!res.headersSent)json(res,{error:'isolated metrics unavailable'},503);else res.end();}
   });
-  srv.on('upgrade',(req,socket,head)=>{if(!allowed(req,remote)||req.url.startsWith(control)){socket.destroy();return;}relayUpgrade(req,socket,head);});
+  srv.on('upgrade',(req,socket,head)=>{if(!allowed(req,remote)||req.url.startsWith(control)){socket.destroy();return;}relayUpgrade(req,socket,head,relay);});
   srv.requestTimeout=120000;srv.headersTimeout=15000;
   await listen(srv,local,port);console.log('PASS: isolated API and disposable PostgreSQL ready; private peer validated');
   try{
@@ -139,7 +143,7 @@ async function server(){
     console.log('PASS: private fixture teardown requested');
   }finally{
     await mkdir('test-results',{recursive:true});
-    await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,finalResources:await files()},null,2));
+    await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,relay:{...relay},finalResources:await files()},null,2));
     srv.closeAllConnections();srv.close();
   }
 }

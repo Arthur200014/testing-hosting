@@ -1,4 +1,4 @@
-// Bounded SCALE-06 profiles (40 and 100 only). Real authorized isolated API/PG + SignalR + Chromium.
+// Bounded SCALE-06 profiles (40, 100 and 500 only). Real authorized isolated API/PG + SignalR + Chromium.
 // This is NOT a repetition or acceptance of SCALE-05.
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
@@ -17,11 +17,11 @@ assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.GITHUB_EVENT_NAME,'push');
 assert.equal(process.env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
 const profile=process.env.TAS_SCALE05_PROFILE;
-assert.ok(profile==='scale06-40'||profile==='scale06-100','Only explicitly bounded SCALE-06 profiles are permitted');
-const roomCounts=profile==='scale06-40'?[5,5]:[12,13];
+assert.ok(['scale06-40','scale06-100','scale06-500'].includes(profile),'Only explicitly bounded SCALE-06 profiles are permitted');
+const roomCounts=profile==='scale06-40'?[5,5]:profile==='scale06-100'?[12,13]:[62,63];
 const roomCount=roomCounts.reduce((a,b)=>a+b,0),participantCount=roomCount*4;
 const browserCount=8,protocolCount=participantCount-browserCount;
-const resultPath=profile==='scale06-40'?'test-results/r207-scale06-first-result.json':'test-results/r207-scale06-100-result.json';
+const resultPath=profile==='scale06-40'?'test-results/r207-scale06-first-result.json':profile==='scale06-100'?'test-results/r207-scale06-100-result.json':'test-results/r207-scale06-500-result.json';
 assert.equal(process.env.TAS_SCALE05_SPLIT,'1');
 assert.equal(process.env.TAS_BOARD_TEST_ONLY,'1');
 assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
@@ -38,6 +38,15 @@ const wires={protocol:{sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0
 const timing={join:[],preview:[],durableAck:[],replay:[],browserVisible:[],browserConvergence:[],rejoin:[]};
 const counts={activeRounds:0,idleRoomChecks:0,denied:0,leaves:0,rejoins:0,previewObservations:0,durableObservations:0,browserPeerUpdates:0,commits:0};
 const serverTiming={maxThreadPoolPending:null,maxManagedBytes:null,maxGen0:null,maxGen1:null,maxGen2:null};
+const pendingBySecond=new Map(), browserAccounting={contextsClosed:0,closeEventsBeforeContextRetirement:0,retiredWithoutCloseEvent:0,lateCloseEvents:0};
+let currentPhase='setup',lastStudentLogin=-Infinity,loginTail=Promise.resolve(),relayCleanup=null;
+// Setup uses the existing test-session policy; it is not an authentication stress test.
+// Serialize synthetic student logins conservatively; do not retry rejected authentication.
+function studentLogin(fn){
+  if(profile!=='scale06-500')return fn();
+  const next=loginTail.then(async()=>{await wait(Math.max(0,800-(stamp()-lastStudentLogin)));lastStudentLogin=stamp();return fn();});
+  loginTail=next.catch(()=>{});return next;
+}
 let browser,site,rounds=0,steadyMs=0,peakParticipants=0,activeParticipants=0;
 const eventLoop=monitorEventLoopDelay({resolution:20});eventLoop.enable();
 const encoder=new TextEncoder(),decoder=new TextDecoder();
@@ -57,7 +66,8 @@ async function login(p){
   if(p.refresh)return p.refresh;
   p.refresh=(async()=>{
     const data=p.role==='teacher'?{workspace:p.workspace,email:p.email,password:process.env.TAS_REAL_TEST_PASSWORD}:{workspace:p.workspace,code:p.code};
-    const r=await request(p.role+'-sessions',null,data);
+    const invoke=()=>request(p.role+'-sessions',null,data);
+    const r=await (p.role==='student'?studentLogin(invoke):invoke());
     if(p.subject)assert.equal(actor(r.accessToken),p.subject);
     p.token=r.accessToken;p.subject=actor(p.token);return p.token;
   })().finally(()=>{p.refresh=null;});
@@ -77,7 +87,7 @@ async function deny(p,r){
   assert.ok([403,404].includes(res.status),'Unauthorized room permit was not denied');counts.denied++;
   await res.body?.cancel();
 }
-async function phase(name,fn){const t=stamp();await fn();phases.push({name,ms:Math.round(stamp()-t),status:'PASS'});console.log('PASS SCALE06: '+name);}
+async function phase(name,fn){currentPhase=name;const t=stamp();await fn();phases.push({name,ms:Math.round(stamp()-t),status:'PASS'});console.log('PASS SCALE06: '+name);}
 async function sample(){
   const server=await splitRequest('metrics');
   assert.ok(server.host?.cores&&Array.isArray(server.stats)&&server.stats.length>=2&&server.pg);
@@ -87,6 +97,11 @@ async function sample(){
 function trackServer(result){
   const t=result?.timing;
   if(!t)return;
+  if(Number.isFinite(t.threadPoolPending)){
+    const second=Math.floor((stamp()-start)/1000),key=currentPhase+'|'+second;
+    const b=pendingBySecond.get(key)??{phase:currentPhase,second,samples:0,nonzero:0,sum:0,max:0};
+    b.samples++;b.nonzero+=Number(t.threadPoolPending>0);b.sum+=t.threadPoolPending;b.max=Math.max(b.max,t.threadPoolPending);pendingBySecond.set(key,b);
+  }
   for(const [key,name] of [['threadPoolPending','maxThreadPoolPending'],['managedBytes','maxManagedBytes'],['gen0','maxGen0'],['gen1','maxGen1'],['gen2','maxGen2']]){
     if(Number.isFinite(t[key]))serverTiming[name]=Math.max(serverTiming[name]??0,t[key]);
   }
@@ -178,14 +193,15 @@ async function idleProtocol(r){
 }
 async function openPage(p,r,count=true){
   const t=stamp();const context=await browser.newContext({viewport:{width:1100,height:800}});
-  p.context=context;await context.route('**/*',route=>{
+  p.context=context;const observedSockets=new Set();p.observedSockets=observedSockets;await context.route('**/*',route=>{
     const u=new URL(route.request().url());return ['127.0.0.1','localhost'].includes(u.hostname)||['data:','blob:'].includes(u.protocol)?route.continue():route.abort();
   });
   const page=await context.newPage();p.page=page;
   page.on('pageerror',()=>errors.push('Chromium page error'));page.on('crash',()=>errors.push('Chromium crash'));
   page.on('websocket',ws=>{
     const u=new URL(ws.url());if(u.pathname!=='/hubs/board-rt01'||u.hostname!=='127.0.0.1'||u.search||u.hash){errors.push('Unexpected websocket endpoint');return;}
-    opened(wires.browser);ws.on('close',()=>closed(wires.browser));
+    opened(wires.browser);const record={closed:false,retired:false};observedSockets.add(record);
+    ws.on('close',()=>{if(record.closed)return;record.closed=true;closed(wires.browser);if(record.retired)browserAccounting.lateCloseEvents++;});
     ws.on('framesent',({payload})=>meter(wires.browser,'sent',payload));ws.on('framereceived',({payload})=>meter(wires.browser,'received',payload));
   });
   await page.exposeFunction('__BOARD_SESSION_TOKEN',()=>token(p));
@@ -194,7 +210,9 @@ async function openPage(p,r,count=true){
   await page.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:90000});
   if(count)connectCount(1);timing.join.push(stamp()-t);
 }
-async function closePage(p,count=true){if(!p.context)return;await p.context.close();p.context=null;p.page=null;if(count)connectCount(-1);}
+async function closePage(p,count=true){if(!p.context)return;await p.context.close();browserAccounting.contextsClosed++;
+  for(const record of p.observedSockets??[]){if(record.closed)browserAccounting.closeEventsBeforeContextRetirement++;else{record.retired=true;browserAccounting.retiredWithoutCloseEvent++;}}
+  p.observedSockets=null;p.context=null;p.page=null;if(count)connectCount(-1);}
 async function convergeBrowser(r,members=r.members){
   const t=stamp(),deadline=t+30000;let last=null;
   do{
@@ -243,7 +261,7 @@ async function createRooms(){
       const members=j===0?[teacher,...students.slice(0,3)]:students.slice(3+(j-1)*4,3+j*4);
       assert.equal(members.length,4);
       const pupils=members.filter(p=>p.role==='student'),group=await request('teacher/groups',teacher.token,{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,memberIds:pupils.map(p=>p.membershipId),durationMinutes:60},201);
-      const lesson=await request('teacher/lessons',teacher.token,{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,lessonAt:'2026-11-17T'+String(6+j).padStart(2,'0')+':00:00Z',groupClassId:group.id,participants:pupils.map(p=>({membershipId:p.membershipId,durationMinutes:60,attendanceStatus:'Unknown'}))},201);
+      const lesson=await request('teacher/lessons',teacher.token,{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,lessonAt:new Date(Date.UTC(2026,10,17,6+j)).toISOString(),groupClassId:group.id,participants:pupils.map(p=>({membershipId:p.membershipId,durationMinutes:60,attendanceStatus:'Unknown'}))},201);
       const id=lesson.id??lesson.lessonId;assert.match(id,/^[0-9a-f-]{36}$/i);
       const v=await request('teacher/board-prototype/lessons/'+id+'/permit',teacher.token,{});
       rooms.push({index:rooms.length,workspaceIndex:sideIndex,kind:j===0?'browser':'protocol',lesson:id,scope:{workspace:v.workspace,board:v.board},members,expected:new Map(),head:0,cycle:0,writers:new Set()});
@@ -311,14 +329,22 @@ try{
     assert.equal(activeParticipants,0);assert.equal(browser.contexts().length,0);
     const deadline=stamp()+10000;while(wires.protocol.live>0&&stamp()<deadline)await wait(100);
     assert.equal(wires.protocol.live,0);
+    if(profile==='scale06-500'){
+      const end=stamp()+10000;
+      do{const m=await splitRequest('metrics');relayCleanup=m.relay;if(relayCleanup?.live===0)break;await wait(250);}while(stamp()<end);
+      assert.ok(relayCleanup&&relayCleanup.opened>0,'Missing server relay socket evidence');
+      assert.equal(relayCleanup.live,0,'Server relay still has upgraded connections');
+      assert.equal(relayCleanup.opened,relayCleanup.closed,'Server relay connection accounting differs');
+    }
   });
-  await sample();status=profile==='scale06-40'?'PASS_FIRST_PROFILE':'PASS_100_PROFILE';
+  await sample();status=profile==='scale06-40'?'PASS_FIRST_PROFILE':profile==='scale06-100'?'PASS_100_PROFILE':'PASS_500_PROFILE';
 }catch(e){failure={name:e.name,message:String(e.message).slice(0,240)};throw e;}
 finally{
   await Promise.allSettled(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p,false):closeProtocol(p,false))));
   await browser?.close().catch(()=>{});await new Promise(resolve=>{if(site?.httpServer)site.httpServer.close(()=>resolve());else resolve();});
   eventLoop.disable();
-  const result={status,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  const result={status,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
   await mkdir('test-results',{recursive:true});await writeFile(resultPath,JSON.stringify(result,null,2));
+  console.log('SCALE06 '+profile+' diagnostic: '+JSON.stringify({browserAccounting,relayCleanup,pendingBySecond:[...pendingBySecond.values()],resourceSamples:resourceSamples.map(x=>({elapsedMs:x.elapsedMs,participants:x.participants,browserContexts:x.browserContexts,node:x.node,host:x.host,server:{host:x.server.host,pg:x.server.pg,stats:x.server.stats.map(y=>({CPUPerc:y.CPUPerc,MemUsage:y.MemUsage,PIDs:y.PIDs}))}}))}));
   console.log('SCALE06 '+profile+' result: '+JSON.stringify({status,profile:result.profile,counts,phases,timings:result.timings,wires:result.wires,serverTiming:result.serverTiming,nodeEventLoopP95Ms:result.nodeEventLoopP95Ms,failure}));
 }
