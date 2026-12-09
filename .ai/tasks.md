@@ -561,7 +561,7 @@ UX-аудит от 02.12.2026 закрыт на уровне реализаци�
 - Held-stroke lifecycle: peer geometry обновлялась до terminal event; preview-only socket interruption во время удерживаемого штриха восстанавливалась, частичная durable revision не создавалась, итоговая сцена сходилась.
 - Preview/durable reconciliation: собственное эхо отсутствует; финальный durable stroke заменяет transient projection. Native Undo/Redo сохраняет точную геометрию; новая сессия восстанавливает её без ghost и лишней revision.
 - Multi-peer: teacher и два независимо авторизованных pupil; для pen/touch сценариев оба остальных peer должны увидеть не менее двух различных геометрий до terminal event. Проверены release, touch cancel и новый штрих после cancel.
-- Recovery: отключённый pupil подключается повторно и получает тот же committed scene; reload сохраняет ту же сцену без новой revision. Checkpoint создан и подтверждён; PNG/PDF загружены, доступны обоим участникам, в disposable DB проверено наличие двух записей файлов.
+- Recovery: отключённый pupil подключается повторно и получает тот же committed scene; reload сохраняет ту же сцену без новой revision. Checkpoint создан и подтверждён; PNG/PDF загружены, у обоих участников открывалась панель файлов и PDF был виден; в disposable DB проверено наличие двух записей файлов.
 - Compatibility: проверен прежний class deep link `#class-board=group/{id}`, вызов `restoreClass()` и прежнее соответствие board ID `class-group-{id}`; foreign workspace и foreign Origin отклоняются.
 - Responsive/UX: реальные headless Chromium contexts проверили 320/390/768/1348 px, отсутствие overflow и пересечений, доступность нативных инструментов, клавиатурные действия, фокус/возврат фокуса, страницы, мини-карту, масштаб и компактные перья. Артефакт [tas-board-visual, 16228281334](https://github.com/Arthur200014/testing-hosting/actions/runs/48183057313/artifacts/16228281334) просмотрен.
 
@@ -573,22 +573,30 @@ UX-аудит от 02.12.2026 закрыт на уровне реализаци�
 
 **BLOCKED — тест раздельной топологии не запускался; PASS не выставляется.**
 
-Проверена фактическая топология существующего test path:
+Проверена фактическая топология существующего TAS test path:
 
 - `.github/workflows/rt03-retired-relay.yml` и `.github/workflows/r207-board-preview-load.yml` используют `runs-on: ubuntu-24.04`.
 - `platform/scripts/calendar-real-browser.sh` поднимает `db`, `migrate` и `api` через один локальный Docker Compose project.
 - RT-03 API доступен только как `127.0.0.1:18081`; disposable PostgreSQL — `127.0.0.1:15439`.
 - `signalr-hosted-browser.mjs` фиксирует эти loopback endpoints; `signalr-load-browser.mjs` прямо описывает Chromium и API на одном isolated host и собирает PostgreSQL metrics из локального DB container.
 
-Таким образом, существующий test path не предоставляет раздельный ресурсный контроль. По доступным сведениям не подтверждены online private runner/runner group и отдельный private test API/PG endpoint. Инвентарь self-hosted runners не доступен через используемые здесь GitHub Actions сведения; отсутствие результата нельзя трактовать как доказательство, что runner вообще не существует. Найденный hosted-PostgreSQL adapter относится к Timeweb VPC и исключён из этой операции по запрету владельца на Timeweb.
+**Ранее существовавший private resource — кандидат, но не готовая TAS-среда:**
 
-**Необходимое для разблокировки — только уже существующие ресурсы, без покупки:**
-1. Точная GitHub Actions runner group/label уже имеющегося online private runner, доступного этому репозиторию, либо подтверждённый endpoint уже поднятого изолированного test API.
-2. Отдельный disposable PostgreSQL endpoint/DB и test-only restricted credentials; только синтетические данные, без production/рабочей БД.
-3. Private network path: Chromium runner → test API и test API → disposable PostgreSQL; TLS/Origin allowlist и ограниченные секреты, заданные в GitHub Actions Secrets (значения секретов в чат не передавать).
-4. CPU/RAM/OS/topology для обоих ресурсов, чтобы сопоставить их с сохранённым shared-runner baseline.
-5. После подтверждения этих адресов/labels — адаптировать только test harness к удалённым private endpoints и выполнить исходные 21/40 real-Chromium профили по 15 минут; protocol clients не заменяют Chromium.
+- `dokku-vm`: Ubuntu 24.04 LTS, Multipass на Apple Silicon ARM64, 2 CPU / 4 GB RAM / 25 GB disk, private LAN address.
+- `dokku-runner`: repository-level self-hosted runner, зарегистрирован только в `Arthur200014/linux-dokku-homework`, Default runner group, labels `self-hosted,linux`, без дополнительных labels. Нет свидетельств, что он organization-level или доступен `Arthur200014/testing-hosting`. Не переносить и не переназначать его: он используется deployment workflow другого проекта.
+- На VM описаны Dokku app `demo-app` и Redis `demo-app-redis`; отдельные TAS API и disposable PostgreSQL там не подтверждены.
+- Private LAN address не доказывает сетевую доступность из GitHub-hosted Chromium runner; существующий VPN/overlay/tunnel между ними не найден.
+- Ранее обсуждавшаяся схема с отдельным API/PG runner и несколькими Chromium runners была предложением, не фактически созданным runner pool.
 
-Пока prerequisites не подтверждены, SCALE-05 остаётся BLOCKED, никакой PASS не выставляется. Прежний baseline [48173898751](https://github.com/Arthur200014/testing-hosting/actions/runs/48173898751) сохранён без изменений: 21/40 shared-runner performance FAIL (send p95 187/404 ms; first peer ink 208/318 ms; durable delivery 299/404 ms). Идентичный прогон на общем раннере не повторять.
+Следовательно, доступный VM/runner нельзя безопасно считать готовой раздельной средой TAS. Текущий runner привязан к другому репозиторию, а имеющиеся CI jobs всё ещё поднимают API, PostgreSQL и Chromium на одном GitHub-hosted узле. Найденный hosted-PostgreSQL adapter в коде относится к Timeweb VPC и исключён из этой операции по запрету владельца на Timeweb.
+
+**Необходимое для разблокировки — только существующие ресурсы, без покупки:**
+1. Не перемещая `dokku-runner`, зарегистрировать отдельный TAS runner service на существующей VM или предоставить другой уже доступный private runner; подтвердить его runner group/labels и доступ к `testing-hosting`. Учесть, что VM ARM64 и имеет только 2 CPU / 4 GB RAM.
+2. Поднять/указать отдельный disposable PostgreSQL test endpoint и TAS test API на private resource; сейчас на VM не подтверждены ни PostgreSQL, ни тестовый API.
+3. Обеспечить private network path от отдельного Chromium runner к test API и от API к disposable PostgreSQL. GitHub-hosted runner не получает доступ к private LAN автоматически; нужен уже существующий approved VPN/overlay/tunnel или другой доступный private browser runner. Не создавать/публиковать новый endpoint без согласования.
+4. Предоставить только имена GitHub Actions Secrets и безопасные test-only credentials через GitHub settings; значения секретов в чат не передавать. Использовать synthetic data и restricted DB role.
+5. Зафиксировать CPU/RAM/OS/topology обеих сторон и только после этого адаптировать harness к удалённым private endpoints; выполнить исходные 21/40 real-Chromium профили по 15 минут. Protocol clients не заменяют Chromium.
+
+Пока эти prerequisites не подтверждены, SCALE-05 остаётся BLOCKED. Прежний baseline [48173898751](https://github.com/Arthur200014/testing-hosting/actions/runs/48173898751) сохранён без изменений: 21/40 shared-runner performance FAIL (send p95 187/404 ms; first peer ink 208/318 ms; durable delivery 299/404 ms). Идентичный прогон на общем раннере не повторять.
 
 В этой операции не менялись main, Timeweb, рабочая БД, production settings, старые HTML/Firebase или инфраструктура; расходы не создавались.
