@@ -74,17 +74,23 @@ async function readSheet(sheetName) {
 }
 
 async function getLiveJson(action, params = {}) {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
-  try {
-    const page = await context.newPage();
-    const url = new URL(apiUrl);
-    for (const [key, value] of Object.entries({ action, ...params })) url.searchParams.set(key, value);
-    const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 45_000 });
-    assert.ok(response, `${action} returned no response`);
-    return JSON.parse(await response.text());
-  } finally {
-    await context.close();
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    try {
+      const page = await context.newPage();
+      const url = new URL(apiUrl);
+      for (const [key, value] of Object.entries({ action, ...params })) url.searchParams.set(key, value);
+      const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      assert.ok(response, action + ' returned no response');
+      return JSON.parse(await response.text());
+    } catch (error) {
+      lastError = error;
+      console.log('[read] ' + action + ' attempt ' + attempt + ' failed: ' + error.name);
+      if (attempt < 3) await sleep(2000 * attempt);
+    } finally { await context.close(); }
   }
+  throw lastError;
 }
 
 async function childFrame(page, program) {
@@ -285,10 +291,8 @@ const contexts = [];
 try {
   const studentRows = await readSheet('Ученики');
   const mockRowsBefore = await readSheet('Пробники');
-  const [egeActive, ogeActive] = await Promise.all([
-    getLiveJson('getActiveMockVariantV2', { programId: 'EGE_MATH' }),
-    getLiveJson('getActiveMockVariantV2', { programId: 'OGE_MATH' })
-  ]);
+  const egeActive = await getLiveJson('getActiveMockVariantV2', { programId: 'EGE_MATH' });
+  const ogeActive = await getLiveJson('getActiveMockVariantV2', { programId: 'OGE_MATH' });
   assert.equal(egeActive.ok, true);
   assert.equal(ogeActive.ok, true);
   assert.ok(egeActive.variant);
