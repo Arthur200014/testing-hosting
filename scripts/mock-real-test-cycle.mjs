@@ -74,23 +74,31 @@ async function readSheet(sheetName) {
 }
 
 async function getLiveJson(action, params = {}) {
-  let lastError;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const context = await browser.newContext({ ignoreHTTPSErrors: true });
-    try {
-      const page = await context.newPage();
+  const context = await browser.newContext();
+  try {
+    let lastError;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const callback = 'mock_live_read_' + Date.now();
       const url = new URL(apiUrl);
-      for (const [key, value] of Object.entries({ action, ...params })) url.searchParams.set(key, value);
-      const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
-      assert.ok(response, action + ' returned no response');
-      return JSON.parse(await response.text());
-    } catch (error) {
-      lastError = error;
-      console.log('[read] ' + action + ' attempt ' + attempt + ' failed: ' + error.name);
-      if (attempt < 3) await sleep(2000 * attempt);
-    } finally { await context.close(); }
-  }
-  throw lastError;
+      for (const [key, value] of Object.entries({ action, callback, ...params })) url.searchParams.set(key, value);
+      try {
+        const response = await context.request.get(url.href, { timeout: 60000, maxRedirects: 10 });
+        assert.ok(response.ok(), 'active variant HTTP ' + response.status());
+        const raw = (await response.text()).trim();
+        const json = raw.startsWith(callback + '(')
+          ? raw.slice(callback.length + 1, raw.lastIndexOf(')'))
+          : raw;
+        const result = JSON.parse(json);
+        console.log('[read] ' + action + ' ' + params.programId + ' HTTP ' + response.status());
+        return result;
+      } catch (error) {
+        lastError = error;
+        console.log('[read] ' + action + ' ' + params.programId + ' attempt ' + attempt + ' failed: ' + error.name);
+        if (attempt < 2) await sleep(2000);
+      }
+    }
+    throw new Error('Active variant request failed: ' + lastError?.name);
+  } finally { await context.close(); }
 }
 
 async function childFrame(page, program) {
@@ -109,46 +117,22 @@ async function childFrame(page, program) {
 }
 
 async function configureRoutes(context, student, activeResponses, posts) {
-  await context.route('https://cdn.jsdelivr.net/**', route => route.fulfill({
-    status: 200,
-    contentType: 'application/javascript',
-    body: 'globalThis.MathJax={typesetPromise:()=>Promise.resolve(),typeset:()=>{}};'
-  }));
-  await context.route('https://script.google.com/**', async route => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (request.method() === 'POST') {
-      try {
-        const payload = JSON.parse(request.postData() || '{}');
-        if (payload.action === 'submitAssignedMock') posts.push({
-          eventId: clean(payload.eventId),
-          studentId: clean(payload.studentId),
-          programId: clean(payload.programId),
-          variantId: clean(payload.variantId),
-          variantName: clean(payload.variantName),
-          primaryScore: Number(payload.primaryScore),
-          maxPrimaryScore: Number(payload.maxPrimaryScore)
-        });
-      } catch {}
-      await route.continue();
-      return;
-    }
-
-    const action = url.searchParams.get('action');
-    let data = null;
-    if (action === 'getActiveMockVariantV2') {
-      data = activeResponses[clean(url.searchParams.get('programId'))];
-    }
-    if (!data) {
-      await route.continue();
-      return;
-    }
-    const callback = url.searchParams.get('callback');
-    await route.fulfill({
-      status: 200,
-      contentType: callback ? 'application/javascript' : 'application/json',
-      body: callback ? `${callback}(${JSON.stringify(data)});` : JSON.stringify(data)
-    });
+  // Observe genuine browser traffic without intercepting or substituting responses.
+  context.on('request', request => {
+    if (request.method() !== 'POST') return;
+    if (new URL(request.url()).origin !== new URL(apiUrl).origin) return;
+    try {
+      const payload = JSON.parse(request.postData() || '{}');
+      if (payload.action === 'submitAssignedMock') posts.push({
+        eventId: clean(payload.eventId),
+        studentId: clean(payload.studentId),
+        programId: clean(payload.programId),
+        variantId: clean(payload.variantId),
+        variantName: clean(payload.variantName),
+        primaryScore: Number(payload.primaryScore),
+        maxPrimaryScore: Number(payload.maxPrimaryScore)
+      });
+    } catch {}
   });
 }
 
@@ -291,81 +275,58 @@ const contexts = [];
 try {
   const studentRows = await readSheet('Ученики');
   const mockRowsBefore = await readSheet('Пробники');
-  const egeActive = await getLiveJson('getActiveMockVariantV2', { programId: 'EGE_MATH' });
-  const ogeActive = await getLiveJson('getActiveMockVariantV2', { programId: 'OGE_MATH' });
-  assert.equal(egeActive.ok, true);
-  assert.equal(ogeActive.ok, true);
-  assert.ok(egeActive.variant);
-  assert.ok(ogeActive.variant);
-  const nonce = process.env.GITHUB_RUN_ID || String(Date.now());
-  const isolated = active => {
-    const variant = { ...active.variant, id: 'TEST-E2E-' + nonce + '-' + active.variant.programId,
-      name: 'ТЕСТ E2E ' + nonce + ' ' + active.variant.programId };
-    return { ...active, activeId: variant.id, variant };
-  };
-  const activeResponses = { EGE_MATH: isolated(egeActive), OGE_MATH: isolated(ogeActive) };
-  const allStudents = studentRows.map(row => ({
+  const programId = process.env.MOCK_PROGRAM;
+  assert.ok(['EGE_MATH', 'OGE_MATH'].includes(programId), 'explicit test program required');
+  const active = await getLiveJson('getActiveMockVariantV2', { programId });
+  assert.equal(active.ok, true);
+  assert.ok(active.variant?.id);
+  assert.match(clean(active.variant.name), /12[.\/-]12/, 'refuse to submit to a different active exam');
+  const activeResponses = { [programId]: active };
+  const students = studentRows.map(row => ({
     studentId: clean(row.studentId),
     studentName: clean(row.studentName || 'Ученик'),
     code: clean(row.inviteCode || row.studentId),
     programId: clean(row.programId || 'EGE_MATH'),
     active: truthy(row.active)
-  })).filter(student => student.studentId && student.code && student.active);
-  const forceOgeForEgeStudents = process.env.MOCK_FORCE_OGE_FOR_EGE_STUDENTS === '1';
-  const previouslyTestedEgeStudentIds = new Set(mockRowsBefore
-    .filter(row => clean(row.programId) === 'EGE_MATH')
-    .map(row => clean(row.studentId))
-    .filter(Boolean));
-  let students = forceOgeForEgeStudents
-    ? allStudents.filter(student => (
-      student.programId === 'EGE_MATH' && previouslyTestedEgeStudentIds.has(student.studentId)
-    )).map(student => ({
-      ...student,
-      sourceProgramId: student.programId,
-      programId: 'OGE_MATH'
-    }))
-    : allStudents;
-  if (process.env.MOCK_CANARY === '1') {
-    students = ['EGE_MATH','OGE_MATH'].map(program => students.find(s => s.programId === program)).filter(Boolean);
-    assert.equal(students.length, 2, 'one student per program required');
-  }
+  })).filter(student => student.studentId && student.code && student.active && student.programId === programId);
   assert.ok(students.length > 0, 'no active students with a code were found');
-  if (forceOgeForEgeStudents) {
-    assert.equal(students.length, 19, 'forced OGE verification must use exactly the expected 19 EGE test students');
-  }
-  const unsupportedPrograms = [...new Set(students
-    .map(student => student.programId)
-    .filter(programId => !activeResponses[programId]))];
-  assert.deepEqual(unsupportedPrograms, [], 'students contain an unsupported exam program');
+  assert.equal(new Set(students.map(student => student.studentId)).size, students.length);
+  const roster = new Set(students.map(student => student.studentId));
+  const existing = mockRowsBefore.filter(row => roster.has(clean(row.studentId))
+    && clean(row.programId) === programId
+    && (clean(row.variantId) === clean(active.variant.id) || clean(row.variantName) === clean(active.variant.name)));
+  assert.equal(existing.length, 0, 'existing submissions for the active variant: no overwrites or duplicate attempts');
+  console.log('[roster] ' + programId + ': ' + students.length + ' active test accounts');
 
   const posts = [];
   const attempts = [];
+  const errors = [];
   for (let index = 0; index < students.length; index += 1) {
-    const context = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-      ignoreHTTPSErrors: true
-    });
-    contexts.push(context);
-    await configureRoutes(context, students[index], activeResponses, posts);
-    const page = await context.newPage();
-    const frame = await openStudentAttempt(page, students[index]);
-    const prepared = await prepareAnswers(frame, students[index], index, activeResponses);
-    attempts.push({ student: students[index], frame, ...prepared });
-    console.log(`[open] ${index + 1}/${students.length} ${students[index].programId}`);
+    const student = students[index];
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      await configureRoutes(context, student, activeResponses, posts);
+      const page = await context.newPage();
+      const frame = await openStudentAttempt(page, student);
+      const prepared = await prepareAnswers(frame, student, index, activeResponses);
+      console.log('[open] ' + (index + 1) + '/' + students.length + ' ' + programId);
+      await submitAttempt(frame, student);
+      const eventId = clean(await confirmedEventId(frame, student));
+      assert.match(eventId, /^mock_[a-f0-9]{32}$/);
+      attempts.push({ student, ...prepared, eventId });
+      console.log('[submit] ' + (index + 1) + '/' + students.length + ' confirmed');
+    } catch (error) {
+      errors.push({ index: index + 1, phase: 'submission', error: error.name });
+      console.log('[failure] account ' + (index + 1) + ' ' + error.name);
+    } finally { await context.close(); }
   }
-
-  for (let index = 0; index < attempts.length; index += 1) {
-    await submitAttempt(attempts[index].frame, attempts[index].student);
-    attempts[index].eventId = clean(await confirmedEventId(attempts[index].frame, attempts[index].student));
-    assert.match(attempts[index].eventId, /^mock_[a-f0-9]{32}$/);
-    console.log(`[submit] ${index + 1}/${attempts.length} confirmed`);
-  }
-
+  console.log('[submission-summary] ' + attempts.length + '/' + students.length + ' confirmed by browser');
+  assert.ok(attempts.length > 0, 'no confirmed attempts');
   const eventIds = attempts.map(attempt => attempt.eventId);
-  assert.equal(new Set(eventIds).size, students.length);
+  assert.equal(new Set(eventIds).size, attempts.length);
   const { found } = await pollRows(eventIds);
-  assert.equal(found.length, students.length);
-  assert.equal(posts.length, students.length);
+  assert.equal(found.length, attempts.length);
+  assert.equal(posts.length, attempts.length);
   const expectedByEvent = new Map(attempts.map(attempt => [attempt.eventId, attempt]));
   found.forEach(row => {
     const expected = expectedByEvent.get(clean(row.eventId));
@@ -376,43 +337,34 @@ try {
     assert.equal(Number(row.primaryScore), expected.expectedScore);
     assert.equal(Number(row.maxPrimaryScore), expected.maxPrimaryScore);
   });
-  assert.equal(new Set(found.map(row => clean(row.studentId))).size, students.length);
+  assert.equal(new Set(found.map(row => clean(row.studentId))).size, attempts.length);
+  console.log('[sheet] ' + found.length + '/' + students.length + ' confirmed real rows, matching scores and identifiers');
 
   const postCountAfterSubmission = posts.length;
   let freshDeviceBlocks = 0;
-  for (let index = 0; index < students.length; index += 1) {
-    const context = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-      ignoreHTTPSErrors: true
-    });
-    contexts.push(context);
-    await configureRoutes(context, students[index], activeResponses, posts);
-    await assertFreshDeviceBlocked(await context.newPage(), students[index]);
-    freshDeviceBlocks += 1;
-    console.log(`[fresh-device] ${index + 1}/${students.length} blocked`);
+  for (let index = 0; index < attempts.length; index += 1) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      const student = attempts[index].student;
+      await configureRoutes(context, student, activeResponses, posts);
+      await assertFreshDeviceBlocked(await context.newPage(), student);
+      freshDeviceBlocks += 1;
+      console.log('[fresh-device] ' + (index + 1) + '/' + attempts.length + ' blocked');
+    } catch (error) {
+      errors.push({ index: index + 1, phase: 'fresh-device', error: error.name });
+    } finally { await context.close(); }
   }
   assert.equal(posts.length, postCountAfterSubmission, 'fresh-device checks must not submit another result');
 
   console.log(JSON.stringify({
-    passed: true,
-    students: students.length,
-    ege: {
-      students: students.filter(student => student.programId === 'EGE_MATH').length,
-      variantId: activeResponses.EGE_MATH.variant.id,
-      variantName: activeResponses.EGE_MATH.variant.name
-    },
-    oge: {
-      students: students.filter(student => student.programId === 'OGE_MATH').length,
-      variantId: activeResponses.OGE_MATH.variant.id,
-      variantName: activeResponses.OGE_MATH.variant.name
-    },
-    uniqueEvents: eventIds.length,
-    rowsBefore: mockRowsBefore.length,
-    rowsCreated: found.length,
-    oneRowPerStudent: true,
-    freshDeviceBlocks,
-    extraPostsFromFreshDevices: posts.length - postCountAfterSubmission
+    passed: errors.length === 0 && found.length === students.length && freshDeviceBlocks === students.length,
+    programId, students: students.length, variantId: active.variant.id,
+    rowsCreated: found.length, uniqueEvents: eventIds.length, freshDeviceBlocks,
+    extraPostsFromFreshDevices: posts.length - postCountAfterSubmission, errors
   }, null, 2));
+  assert.equal(errors.length, 0, 'one or more test accounts failed');
+  assert.equal(found.length, students.length);
+  assert.equal(freshDeviceBlocks, students.length);
 } finally {
   await Promise.all(contexts.map(context => context.close().catch(() => null)));
   await browser.close();
