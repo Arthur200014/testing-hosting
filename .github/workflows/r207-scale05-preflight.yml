@@ -1,4 +1,4 @@
-# Exact OIDC path retained; short four-editor moving-ink prewarm target test only. Preserve 21/40 evidence.
+# Exact OIDC path retained; four-editor prewarm target passed. Revalidate only 21-editor full profile; preserve 40/shared evidence.
 name: R2-07 SCALE-05 separated runner fixture and browser
 on:
   push:
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['smoke']
+        profile: ['21']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -88,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['smoke']
+        profile: ['21']
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
