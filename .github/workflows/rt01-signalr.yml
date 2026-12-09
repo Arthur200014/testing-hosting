@@ -28,7 +28,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~SignalRBoardRt01|FullyQualifiedName~SignalRBoardRt02|FullyQualifiedName~BoardPrototypePermit|FullyQualifiedName~ClassBoardIsStable'
+          '--TestCaseFilter:FullyQualifiedName~SignalRBoardRt01|FullyQualifiedName~SignalRBoardRt02|FullyQualifiedName~BoardPrototypePermit|FullyQualifiedName~BoardPrototypeLiveAccess|FullyQualifiedName~ClassBoardIsStable'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v

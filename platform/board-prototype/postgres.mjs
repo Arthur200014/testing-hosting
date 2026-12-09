@@ -63,6 +63,35 @@ function assertSignalRFixture(connectionString,restore=false) {
     throw new Error('Dedicated RT-02 loopback test database required');
 }
 
+// Single persistent read-only observer on the existing disposable fixture.
+// Do not compete for a new PostgreSQL backend during the measured burst.
+// No new connection limit, retry, or production credential.
+const scaleMetricsSql=`SELECT json_build_object('commits',xact_commit,'rollbacks',xact_rollback,'blocksRead',blks_read,'blocksHit',blks_hit,'tuplesReturned',tup_returned,'tuplesFetched',tup_fetched,'tuplesInserted',tup_inserted,'tuplesUpdated',tup_updated,'connections',numbackends,'active',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND state='active' AND pid<>pg_backend_pid()),'waiting',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type IS NOT NULL AND state='active' AND pid<>pg_backend_pid()),'ungrantedLocks',(SELECT count(*) FROM pg_locks WHERE NOT granted), 'maxConnections',current_setting('max_connections')::int) AS metrics FROM pg_stat_database WHERE datname=current_database()`;
+export async function openSignalRScaleMetricsReader(connectionString) {
+  assertSignalRFixture(connectionString);
+  const c=new pg.Client({connectionString,application_name:'tas-scale-metrics',
+    options:'-c default_transaction_read_only=on -c statement_timeout=3500',
+    connectionTimeoutMillis:4000,query_timeout:4000});
+  let fault=null;
+  const code=e=>typeof e?.code==='string'&&/^[0-9A-Z]{5}$/.test(e.code)?e.code:null;
+  c.on('error',e=>{fault=Object.assign(new Error('Isolated metrics connection failed'),{code:code(e)});});
+  try{
+    await c.connect();
+    const x=await c.query('SHOW default_transaction_read_only');
+    if(x.rows[0]?.default_transaction_read_only!=='on')throw new Error('Read-only metrics connection required');
+  }catch(e){await c.end().catch(()=>{});throw new Error('BLOCKED: isolated metrics connection unavailable'+(code(e)?' SQLSTATE '+code(e):''));}
+  return {
+    async sample(){
+      if(fault)throw fault;
+      const x=await c.query(scaleMetricsSql);
+      const row=x.rows[0]?.metrics;
+      if(x.rowCount!==1||!row||!Number.isFinite(row.connections)||!Number.isFinite(row.maxConnections))throw new Error('Invalid isolated PostgreSQL metrics');
+      return row;
+    },
+    close:()=>c.end()
+  };
+}
+
 export async function openSignalRCompatibilityFixture(connectionString,{restore=false}={}) {
   assertSignalRFixture(connectionString,restore);
   const client=new pg.Client({connectionString});

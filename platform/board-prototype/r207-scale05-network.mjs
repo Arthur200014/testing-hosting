@@ -7,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {performance} from 'node:perf_hooks';
-import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
+import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter,openSignalRScaleMetricsReader} from './postgres.mjs';
 
 const command=promisify(execFile),wait=ms=>new Promise(r=>setTimeout(r,ms));
 const port=18705, apiPort=18081, control='/__tas_scale05/';
@@ -78,7 +78,6 @@ function relayUpgrade(req,socket,head,accounting){
   upstream.on('response',reply=>{reply.resume();socket.end('HTTP/1.1 '+reply.statusCode+' '+reply.statusMessage+'\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');});
   upstream.on('error',()=>socket.destroy());socket.on('error',()=>upstream.destroy());socket.on('close',()=>upstream.destroy());upstream.end();
 }
-const pgSql="SELECT json_build_object('commits',xact_commit,'rollbacks',xact_rollback,'blocksRead',blks_read,'blocksHit',blks_hit,'tuplesReturned',tup_returned,'tuplesFetched',tup_fetched,'tuplesInserted',tup_inserted,'tuplesUpdated',tup_updated,'connections',numbackends,'active',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND state='active' AND pid<>pg_backend_pid()),'waiting',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type IS NOT NULL AND state='active' AND pid<>pg_backend_pid()),'ungrantedLocks',(SELECT count(*) FROM pg_locks WHERE NOT granted)) FROM pg_stat_database WHERE datname=current_database()";
 const resourcePaths=['/proc/pressure/cpu','/proc/pressure/memory','/proc/pressure/io','/sys/fs/cgroup/cpu.stat','/sys/fs/cgroup/memory.max','/sys/fs/cgroup/memory.current','/proc/meminfo'];
 async function files(){return Object.fromEntries(await Promise.all(resourcePaths.map(async p=>[p,await readFile(p,'utf8').catch(()=>null)])));}
 async function server(){
@@ -94,6 +93,7 @@ async function server(){
   const db=(await command('docker',['ps','--filter','label=com.docker.compose.project='+project,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'])).stdout.trim();
   assert.match(db,/^[a-f0-9]{12,64}$/);assert.ok(ids.length>=2&&ids.includes(db)&&ids.every(id=>/^[a-f0-9]{12,64}$/.test(id)));
   const {local,remote}=await peer('server');let done=false,metricBusy=false;
+  const metricsDb=await openSignalRScaleMetricsReader(process.env.BOARD_TEST_DATABASE_URL);
   const host={cores:os.availableParallelism(),totalMemoryBytes:os.totalmem(),arch:os.arch(),platform:os.platform()};
   const snapshots=[],metricFailures=[],relay={opened:0,closed:0,live:0,peak:0};
   async function metrics(){
@@ -102,15 +102,15 @@ async function server(){
     const begun=performance.now();
     const stages=[
       ['docker-stats',async()=>{const x=await command('docker',['stats','--no-stream','--format','{{json .}}',...ids],{timeout:8000});const rows=x.stdout.trim().split('\n').filter(Boolean).map(JSON.parse);assert.ok(rows.length>=2);return rows;}],
-      ['postgres',async()=>{const x=await command('docker',['exec',db,'psql','-X','-At','-v','ON_ERROR_STOP=1','-U','platform_tests','-d','platform_tests','-c',pgSql],{timeout:4000});const row=JSON.parse(x.stdout);assert.ok(row&&typeof row==='object');return row;}],
+      ['postgres',()=>metricsDb.sample()],
       ['host-pressure',files]
     ];
     const settled=await Promise.all(stages.map(async([stage,fn])=>{
       const started=performance.now();
       try{const value=await fn();return {stage,ok:true,ms:Math.round(performance.now()-started),value};}
-      catch(e){return {stage,ok:false,ms:Math.round(performance.now()-started),reason:e?.killed?'subprocess-timeout':e instanceof SyntaxError?'invalid-json':e?.name==='AssertionError'?'invalid-sample':typeof e?.code==='number'?'subprocess-exit':'collector-error'};}
+      catch(e){return {stage,ok:false,ms:Math.round(performance.now()-started),reason:e?.killed?'subprocess-timeout':e instanceof SyntaxError?'invalid-json':e?.name==='AssertionError'?'invalid-sample':typeof e?.code==='number'?'subprocess-exit':'collector-error',sqlState:stage==='postgres'&&typeof e?.code==='string'&&/^[0-9A-Z]{5}$/.test(e.code)?e.code:null};}
     }));
-    const failed=settled.filter(x=>!x.ok).map(({stage,reason,ms})=>({stage,reason,ms}));
+    const failed=settled.filter(x=>!x.ok).map(({stage,reason,ms,sqlState})=>({stage,reason,ms,...(sqlState?{sqlState}:{})}));
     if(failed.length){
       const evidence={at:Date.now(),elapsedMs:Math.round(performance.now()-begun),failed,relay:{...relay}};
       if(metricFailures.length<1200)metricFailures.push(evidence);
@@ -140,8 +140,10 @@ async function server(){
   });
   srv.on('upgrade',(req,socket,head)=>{if(!allowed(req,remote)||req.url.startsWith(control)){socket.destroy();return;}relayUpgrade(req,socket,head,relay);});
   srv.requestTimeout=120000;srv.headersTimeout=15000;
-  await listen(srv,local,port);console.log('PASS: isolated API and disposable PostgreSQL ready; private peer validated');
   try{
+    const baseline=await metricsDb.sample().catch(()=>{throw new Error('BLOCKED: initial read-only PostgreSQL metrics unavailable');});
+    console.log('PASS: read-only metrics session established before workload; PostgreSQL max_connections='+baseline.maxConnections);
+    await listen(srv,local,port);console.log('PASS: isolated API and disposable PostgreSQL ready; private peer validated');
     const deadline=performance.now()+48*60*1000;
     let nextPeerCheck=performance.now()+15000,absent=0;
     while(!done&&performance.now()<deadline){
@@ -157,9 +159,12 @@ async function server(){
     if(!done)throw new Error('BLOCKED: browser runner did not complete');
     console.log('PASS: private fixture teardown requested');
   }finally{
-    await mkdir('test-results',{recursive:true});
-    await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,metricFailures,relay:{...relay},finalResources:await files()},null,2));
-    srv.closeAllConnections();srv.close();
+    try{
+      await mkdir('test-results',{recursive:true});
+      await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,metricFailures,relay:{...relay},finalResources:await files()},null,2));
+    }finally{
+      srv.closeAllConnections();srv.close();await metricsDb.close().catch(()=>{});
+    }
   }
 }
 async function browser(){
@@ -176,7 +181,7 @@ async function browser(){
 export async function splitRequest(endpoint){
   assertCI();assert.equal(process.env.TAS_SCALE05_SPLIT,'1');assert.ok(['fixture','clock','metrics','done'].includes(endpoint));
   const r=await fetch('http://127.0.0.1:18081'+control+endpoint+'/'+runKey(),{signal:AbortSignal.timeout(endpoint==='metrics'?15000:10000),cache:'no-store'});
-  if(endpoint==='metrics'&&r.status===503){const body=await r.json().catch(()=>null);const failed=Array.isArray(body?.failed)?body.failed.filter(x=>['docker-stats','postgres','host-pressure'].includes(x.stage)&&['subprocess-timeout','invalid-json','invalid-sample','subprocess-exit','collector-error'].includes(x.reason)).map(x=>x.stage+':'+x.reason):[];assert.fail('Private fixture metrics 503'+(failed.length?' '+failed.join(','):''));}
+  if(endpoint==='metrics'&&r.status===503){const body=await r.json().catch(()=>null);const failed=Array.isArray(body?.failed)?body.failed.filter(x=>['docker-stats','postgres','host-pressure'].includes(x.stage)&&['subprocess-timeout','invalid-json','invalid-sample','subprocess-exit','collector-error'].includes(x.reason)).map(x=>x.stage+':'+x.reason+(typeof x.sqlState==='string'&&/^[0-9A-Z]{5}$/.test(x.sqlState)?':'+x.sqlState:'')):[];assert.fail('Private fixture metrics 503'+(failed.length?' '+failed.join(','):''));}
   assert.equal(r.status,200,'Private fixture '+endpoint+' status');return r.json();
 }
 export class SplitClock {

@@ -142,22 +142,29 @@ public static class BoardPrototypeEndpoints
     }
 
     internal static async Task<bool> CanUsePermitAsync(Permit permit, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct,
-        Action<double,double,double>? measureStages = null)
+        Action<double,double?,double>? measureStages = null)
     {
         var principal=PermitPrincipal(permit);
-        // Keep the normal path and the exact short-circuit authorization predicates.
-        if (measureStages is null)
-            return (await authorization.AuthorizeAsync(principal,null,permit.authRole)).Succeeded &&
-                await ModeRevisionMatchesAsync(permit,db,ct) && await CanUseResourceAsync(permit,principal,db,ct);
-        var started=Stopwatch.GetTimestamp();
+        var started=measureStages is null?0:Stopwatch.GetTimestamp();
         if (!(await authorization.AuthorizeAsync(principal,null,permit.authRole)).Succeeded) return false;
-        var policyMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        started=Stopwatch.GetTimestamp();
+        var policyMs=measureStages is null?0:Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        started=measureStages is null?0:Stopwatch.GetTimestamp();
+        // SCALE-06: the student lesson predicate does not branch on teacher
+        // access mode. Compose the mode revision and the same resource predicate
+        // into one fresh database snapshot. Keep the active session policy above.
+        // Class, independent board, teacher and locked writer checks are unchanged.
+        if (permit.authRole=="student" && permit.classId is null && permit.independentBoard is null)
+        {
+            var allowedTogether=await CanAccess(principal,permit.authRole,permit.lesson,db,ct,permit.modeRevision);
+            // Null mode timing means it was measured together with resource access.
+            measureStages?.Invoke(policyMs,null,Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            return allowedTogether;
+        }
         if (!await ModeRevisionMatchesAsync(permit,db,ct)) return false;
-        var modeMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        started=Stopwatch.GetTimestamp();
+        var modeMs=measureStages is null?0:Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        started=measureStages is null?0:Stopwatch.GetTimestamp();
         var allowed=await CanUseResourceAsync(permit,principal,db,ct);
-        measureStages(policyMs,modeMs,Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        measureStages?.Invoke(policyMs,modeMs,Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return allowed;
     }
 
@@ -209,7 +216,7 @@ public static class BoardPrototypeEndpoints
         }
         catch (Exception e) when (e is FormatException or JsonException or ArgumentException) { return null; }
     }
-    private static async Task<bool> CanAccess(ClaimsPrincipal principal, string role, Guid lessonId, PlatformDbContext db, CancellationToken ct)
+    private static async Task<bool> CanAccess(ClaimsPrincipal principal, string role, Guid lessonId, PlatformDbContext db, CancellationToken ct, long? modeRevision = null)
     {
         if (!Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspace)
             || !Guid.TryParse(principal.FindFirstValue("sub"), out var user)) return false;
@@ -222,7 +229,7 @@ public static class BoardPrototypeEndpoints
         // One fresh, parameterized SQL snapshot per check; no authorization cache.
         // Preserve every workspace/class/participant/enrollment predicate while
         // avoiding six sequential round trips on each live student validation.
-        return await db.Lessons.AsNoTracking().AnyAsync(lesson =>
+        var lessons = db.Lessons.AsNoTracking().Where(lesson =>
             lesson.WorkspaceId == workspace && lesson.Id == lessonId &&
             db.Workspaces.Any(x => x.Id == workspace && x.IsActive) &&
             (lesson.IndividualClassId == null || db.TeacherClasses.Any(x =>
@@ -233,7 +240,13 @@ public static class BoardPrototypeEndpoints
                 db.WorkspaceStudentMemberships.Any(x => x.Id == membership && x.WorkspaceId == workspace && x.StudentId == user && x.IsActive) &&
                 db.LessonParticipants.Any(x => x.WorkspaceId == workspace && x.LessonId == lesson.Id && x.MembershipId == membership && x.StudentId == user) &&
                 (lesson.GroupClassId == null || db.TeacherGroupEnrollments.Any(x =>
-                    x.WorkspaceId == workspace && x.GroupClassId == lesson.GroupClassId && x.MembershipId == membership && x.IsApproved))), ct);
+                    x.WorkspaceId == workspace && x.GroupClassId == lesson.GroupClassId && x.MembershipId == membership && x.IsApproved))));
+        if (modeRevision is long revision)
+        {
+            var matching=WorkspaceAccessModeReader.MatchingRevision(db,workspace,revision);
+            lessons=lessons.Where(_=>matching.Any());
+        }
+        return await lessons.AnyAsync(ct);
     }
     private static string Base64Url(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }

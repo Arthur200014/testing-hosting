@@ -416,6 +416,89 @@ public sealed partial class TeacherSessionTests
         Assert.True((await RtCall(socket, "GetLegacyFile", fileId)).TryGetProperty("error", out _));
     }
 
+    // Exercise a live student's signed lesson permit through the combined
+    // revision/resource query; changes come from the disposable test DB only.
+    [Fact]
+    public async Task SignalRBoardRt01StudentLessonPermitTracksModeRevisionAndRevocation()
+    {
+        await ResetAsync(factory);
+        var owner=await SeedAsync(factory,"rt01-mode-owner","rt01-mode-owner@example.invalid","owner");
+        var pupil=await SeedStudentAsync(factory,owner.WorkspaceId,"Mode pupil",true);
+        await SeedHistoryAsync(factory,owner.WorkspaceId,[pupil]);
+        const string code="RT01-MODE-PUPIL";
+        Guid lesson;
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var hasher=scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
+            Assert.True(hasher.TryNormalizeWorkspace("rt01-mode-owner",out var slug));
+            Assert.True(hasher.TryNormalizeCode(code,out var normalized));
+            (await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupil)).CodeHash=hasher.Hash(slug,normalized);
+            await db.SaveChangesAsync();
+            lesson=await db.Lessons.Where(x=>x.WorkspaceId==owner.WorkspaceId).Select(x=>x.Id).FirstAsync();
+        }
+        using var host=SignalRHost();
+        using var client=host.CreateClient();
+        using var login=await client.PostAsJsonAsync("/api/v1/student-sessions",new{workspace="rt01-mode-owner",code,persistent=true});
+        Assert.Equal(HttpStatusCode.OK,login.StatusCode);
+        var jwt=(await login.Content.ReadFromJsonAsync<StudentSessionResponse>())!.AccessToken;
+        async Task<string> Permit()
+        {
+            using var request=new HttpRequestMessage(HttpMethod.Post,$"/api/v1/student/board-prototype/lessons/{lesson}/permit");
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",jwt);
+            using var reply=await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK,reply.StatusCode);
+            return (await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+        }
+        async Task AssertAccess(string token,bool allowed)
+        {
+            using var reply=await client.PostAsJsonAsync("/api/v1/board-prototype/access",new{token});
+            Assert.Equal(allowed?HttpStatusCode.NoContent:HttpStatusCode.NotFound,reply.StatusCode);
+        }
+        var original=await Permit();
+        using var reader=await RtConnect(host);
+        Assert.False((await RtCall(reader,"JoinPreview",original)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        await AssertAccess(original,true);
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(1,await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_by,changed_at)
+                VALUES ({owner.WorkspaceId},'restricted',1,{owner.MembershipId},now())
+                """));
+        }
+        await AssertAccess(original,false);
+        Assert.True((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        var restricted=await Permit();
+        await AssertAccess(restricted,true);
+        Assert.False((await RtCall(reader,"JoinPreview",restricted)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(1,await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE platform."WorkspaceAccessModes" SET mode='legacy',revision=2
+                WHERE workspace_id={owner.WorkspaceId}
+                """));
+        }
+        await AssertAccess(restricted,false);
+        Assert.True((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        var current=await Permit();
+        await AssertAccess(current,true);
+        Assert.False((await RtCall(reader,"JoinPreview",current)).TryGetProperty("error",out _));
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(1,await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE platform."StudentBrowserSessions" SET "RevokedAt"=now()
+                WHERE "MembershipId"={pupil} AND "RevokedAt" IS NULL
+                """));
+        }
+        await AssertAccess(current,false);
+        Assert.True((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+    }
+
     private static async Task<WebSocket> RtConnect(WebApplicationFactory<Program> host)
     {
         using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(15));
