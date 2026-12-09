@@ -1,4 +1,4 @@
-# Owner confirmed SCALE-05 OIDC variables configured; run private network preflight only.
+# Owner corrected both OIDC subjects to match the verified immutable repository subject. Private preflight only.
 name: R2-07 SCALE-05 separated runner network preflight
 on:
   push:
@@ -58,8 +58,7 @@ jobs:
           PY
   server:
     needs: configuration
-    # Diagnostic run only: do not retry failed federation until the subject is corrected.
-    if: false
+    if: needs.configuration.outputs.enabled == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
@@ -118,8 +117,7 @@ jobs:
           PY
   browser:
     needs: configuration
-    # Diagnostic run only: do not retry failed federation until the subject is corrected.
-    if: false
+    if: needs.configuration.outputs.enabled == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
