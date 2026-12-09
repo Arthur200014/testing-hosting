@@ -47,6 +47,9 @@ const student = {
   studentName: 'Браузерный тест ОГЭ',
   code: 'OGEMOCK'
 };
+// The current no-active-variant fallback is the rural-map variant (not the tire demo).
+const fallbackVariantId = 'OGE-READY-VARIANT-2';
+const firstCorrectAnswer = '7632';
 const offlineStudent = {
   studentId: 'STU-OGE-OFFLINE',
   studentName: 'Офлайн-тест ОГЭ',
@@ -66,10 +69,10 @@ const control = {
 function lookupResponse(url) {
   const callback = url.searchParams.get('tqx')?.split('responseHandler:')[1];
   const query = url.searchParams.get('tq') || '';
-  const rows = control.submitted && query.includes(student.studentId) ? [{ c: [
+  const rows = control.submitted && query.includes(student.studentId) && query.includes('OGE2027-MOCK-' + fallbackVariantId) ? [{ c: [
     { v: control.serverEventId },
     { v: student.studentId },
-    { v: 'OGE2027-MOCK-OGE-READY-DEMO-2027' },
+    { v: 'OGE2027-MOCK-' + fallbackVariantId },
     { v: 'OGE_MATH' },
     { v: '' },
     { v: control.serverResult?.primaryScore ?? '' },
@@ -214,11 +217,18 @@ try {
   const url = `${base}/EGA/config/probnic.html?program=oge`;
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   let frame = await openAttempt(page);
+  const openedVariant = await frame.evaluate(() => {
+    const { variant } = globalThis.__OGE2027_MOCK_DIAGNOSTICS__.getState();
+    return { id: variant.id, questionId: variant.questions[0].prototypeId, answer: variant.questions[0].answer };
+  });
+  assert.deepEqual(openedVariant, {
+    id: fallbackVariantId, questionId: 'OGE-V2-01', answer: firstCorrectAnswer
+  });
   const firstInput = frame.locator('.answer-input').first();
-  await firstInput.fill('195');
+  await firstInput.fill(firstCorrectAnswer);
   await firstInput.dispatchEvent('input');
   const beforeReload = await attemptState(frame);
-  assert.equal(beforeReload.answers['1'], '195');
+  assert.equal(beforeReload.answers['1'], firstCorrectAnswer);
   assert.match(beforeReload.eventId, /^mock_[a-f0-9]{32}$/);
   assert.ok(beforeReload.deadlineAt > Date.now());
   await assertTransportStateHidden(frame);
@@ -239,7 +249,7 @@ try {
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
   frame = await openAttempt(page);
   const restored = await attemptState(frame);
-  assert.equal(await frame.locator('.answer-input').first().inputValue(), '195', JSON.stringify(restored));
+  assert.equal(await frame.locator('.answer-input').first().inputValue(), firstCorrectAnswer, JSON.stringify(restored));
   assert.equal(restored.eventId, beforeReload.eventId);
   assert.equal(restored.deadlineAt, beforeReload.deadlineAt);
   assert.deepEqual(restored.answers, beforeReload.answers);
@@ -256,6 +266,7 @@ try {
   assert.equal(queued.saved.phase, 'queued', JSON.stringify(queued));
   assert.equal(queued.saved.result.primary, 1);
   assert.equal(queued.saved.result.gradeMark, 2);
+  assert.equal(control.posts[0].primaryScore, 1, "the correct answer must be stored as one point");
   assert.equal(control.posts[0].gradeMark, 2, 'OGE grade must be sent to the sheet');
   assert.equal(await frame.locator('#resultGradeMark').textContent(), '2');
   assert.match(await frame.locator('[data-converted-score-label]').textContent(), /предварительная/);
@@ -303,15 +314,18 @@ try {
   assert.equal(await frame.locator('#reviewList .review-card').count(), 19);
   await frame.locator('[data-sol="1"]').click();
   assert.doesNotMatch(await frame.locator('#solution-1').innerText(), /пока не добавлено/i);
-  const practicalSolutions = await frame.evaluate(() => eval(
-    '[1,2,3,4,5].map(task=>bankQuestion(BANK_BY_TASK[task].find(item=>item.prototype===1)).explain)'
-  ));
-  assert.equal(practicalSolutions.length, 5);
-  practicalSolutions.forEach((solution, index) => {
-    assert.match(solution, /Шаг 1/);
-    assert.match(solution, /Шаг 2/);
-    assert.match(solution, /Ответ:/, `task ${index + 1}`);
-  });
+  const expectedPracticalAnswers = ['7632', '6', '29', '54', '9,2'];
+  for (let task = 1; task <= 5; task++) {
+    if (task !== 1) await frame.locator('[data-sol="' + task + '"]').click();
+    const solution = frame.locator('#solution-' + task);
+    await solution.waitFor({ state: 'visible' });
+    const content = await solution.innerText();
+    assert.doesNotMatch(content, /пока не добавлено/i);
+    assert.match(content, /Ответ:/);
+    assert.ok(content.length > 80, 'practical task ' + task + ' must have a detailed explanation');
+    assert.match(content.replace(/\s+/g, ' '), new RegExp('Ответ: *' + expectedPracticalAnswers[task - 1] + '[.]?$'),
+      'practical task ' + task + ' answer');
+  }
   await assertTransportStateHidden(frame);
 
   const freshContext = await browser.newContext({

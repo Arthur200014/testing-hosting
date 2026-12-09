@@ -18,7 +18,10 @@ const mime = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
   ['.mjs', 'text/javascript; charset=utf-8'],
-  ['.css', 'text/css; charset=utf-8']
+  ['.css', 'text/css; charset=utf-8'],
+  ['.svg', 'image/svg+xml'],
+  ['.png', 'image/png'],
+  ['.webp', 'image/webp']
 ]);
 const remoteBase = String(process.env.EGE_MOCK_BASE_URL || '').replace(/\/$/, '');
 const server = remoteBase ? null : createServer((request, response) => {
@@ -69,6 +72,7 @@ const control = {
   reads: [],
   submitted: false,
   serverEventId: '',
+  serverMockId: '',
   serverResult: null,
   serverAnswers: null,
   offlineValidationAvailable: false,
@@ -76,7 +80,7 @@ const control = {
   activeVariant: null
 };
 
-async function configureRoutes(context, { lookupSubmitted = false, selectedStudent = student } = {}) {
+async function configureRoutes(context, { lookupSubmitted = false, selectedStudent = student, testState = control } = {}) {
   await context.route('https://cdn.jsdelivr.net/**', route => route.fulfill({
     status: 200,
     contentType: 'application/javascript',
@@ -86,21 +90,21 @@ async function configureRoutes(context, { lookupSubmitted = false, selectedStude
     const url = new URL(route.request().url());
     const callback = url.searchParams.get('tqx')?.split('responseHandler:')[1];
     const query = url.searchParams.get('tq') || '';
-    const rows = (lookupSubmitted || control.submitted) && query.includes(student.studentId) ? [{ c: [
-      { v: control.serverEventId || 'existing-event' },
+    const rows = (lookupSubmitted || testState.submitted) && query.includes(student.studentId) && testState.serverMockId && query.includes(testState.serverMockId) ? [{ c: [
+      { v: testState.serverEventId || 'existing-event' },
       { v: student.studentId },
-      { v: 'EGE2027-MOCK-EGE-V-MUOMEHKN-Y6Z8' },
+      { v: testState.serverMockId },
       { v: 'EGE_MATH' },
-      { v: control.serverResult?.testScore ?? '' },
-      { v: control.serverResult?.primaryScore ?? '' },
+      { v: testState.serverResult?.testScore ?? '' },
+      { v: testState.serverResult?.primaryScore ?? '' },
       { v: '' },
-      { v: control.serverResult?.maxPrimaryScore ?? '' },
-      { v: control.serverResult?.scorePercent ?? '' },
+      { v: testState.serverResult?.maxPrimaryScore ?? '' },
+      { v: testState.serverResult?.scorePercent ?? '' },
       { v: new Date().toISOString() },
-      { v: control.serverAnswers ? JSON.stringify(control.serverAnswers) : '' }
+      { v: testState.serverAnswers ? JSON.stringify(testState.serverAnswers) : '' }
     ] }] : [];
     const data = { status: 'ok', table: { cols: [], rows } };
-    if (control.lookupDelayMs) await new Promise(resolve => setTimeout(resolve, control.lookupDelayMs));
+    if (testState.lookupDelayMs) await new Promise(resolve => setTimeout(resolve, testState.lookupDelayMs));
     await route.fulfill({
       status: 200,
       contentType: 'application/javascript',
@@ -114,17 +118,18 @@ async function configureRoutes(context, { lookupSubmitted = false, selectedStude
     if (request.method() === 'POST') {
       try { payload = JSON.parse(request.postData() || '{}'); } catch { payload = {}; }
     }
-    control.reads.push(payload.action || 'unknown');
+    testState.reads.push(payload.action || 'unknown');
     if (request.method() === 'POST' && payload.action === 'submitAssignedMock') {
-      control.posts.push(structuredClone(payload));
-      if (control.mode === 'html') {
+      testState.posts.push(structuredClone(payload));
+      if (testState.mode === 'html') {
         await route.fulfill({ status: 200, contentType: 'text/html', body: '<html>Page Not Found</html>' });
         return;
       }
-      const eventId = control.mode === 'mismatch' ? 'wrong-event' : payload.eventId;
-      if (control.mode === 'success') {
-        control.submitted = true;
-        control.serverEventId = payload.eventId;
+      const eventId = testState.mode === 'mismatch' ? 'wrong-event' : payload.eventId;
+      if (testState.mode === 'success') {
+        testState.submitted = true;
+        testState.serverEventId = payload.eventId;
+        testState.serverMockId = payload.mockId;
       }
       await route.fulfill({
         status: 200,
@@ -135,12 +140,12 @@ async function configureRoutes(context, { lookupSubmitted = false, selectedStude
     }
     let data = { ok: true };
     if (payload.action === 'getActiveMockVariantV2') {
-      data = control.activeVariant
-        ? { ok: true, activeId: control.activeVariant.id, variant: control.activeVariant }
+      data = testState.activeVariant
+        ? { ok: true, activeId: testState.activeVariant.id, variant: testState.activeVariant }
         : { ok: true, activeId: '', variant: null };
     } else if (payload.action === 'validateStudent') {
       const selected = payload.code === offlineStudent.code ? offlineStudent : selectedStudent;
-      data = selected === offlineStudent && !control.offlineValidationAvailable
+      data = selected === offlineStudent && !testState.offlineValidationAvailable
         ? { ok: false, valid: false }
         : { ok: true, valid: true, student: selected, result: { student: selected }, data: { student: selected } };
     }
@@ -310,44 +315,84 @@ try {
   assert.doesNotMatch(await frame.locator('#resultPopupLead').textContent(), /сохран|отправ|сервер|устройств|таблиц/i);
   assert.deepEqual(errors, []);
 
-  const serverVariantWithMissingGraph = await frame.evaluate(() => {
+  // Use complete, current catalog questions rather than assigning an obsolete
+  // prototype ID to a different condition. Task 11 has a graph; the selected
+  // derivative task 12 intentionally has no diagram.
+  const bankQuestion = (task, id) => {
+    const catalog = JSON.parse(readFileSync(join(root,
+      'EGA/config/probnic-assets/v1/bank/task' + String(task).padStart(2, '0') + '.json'), 'utf8'));
+    const q = catalog.find(item => item.prototypeId === id);
+    assert.ok(q, 'required bank prototype ' + id);
+    assert.equal(q.task, task);
+    assert.ok(Number.isFinite(Number(q.answer)));
+    return { ...q, numeric: Number(q.answer), answerBlank: q.answer };
+  };
+  const graphQuestion = bankQuestion(11, 'EGE-11-SH-1-1');
+  const derivativeQuestion = bankQuestion(12, 'EGE-12-SH-1-1');
+  assert.equal(graphQuestion.answer, '11');
+  assert.equal(graphQuestion.diagramRef, graphQuestion.prototypeId);
+  assert.match(graphQuestion.diagram, /<img\b/);
+  assert.equal(derivativeQuestion.answer, '-3');
+  assert.equal(derivativeQuestion.diagram, '');
+  assert.equal(derivativeQuestion.diagramRef, '');
+  const serverVariantWithMissingGraph = await frame.evaluate(({ graph, derivative }) => {
     const state = globalThis.__EGE2027_MOCK_DIAGNOSTICS__.getState();
     const questions = JSON.parse(JSON.stringify(state.questions));
-    questions[11].prototypeId = 'EGE-12-004';
-    questions[11].prototypeLabel = 'Прототип 4';
-    questions[11].diagram = '';
-    questions[11].diagramRef = '';
+    questions[10] = { ...graph, diagram: '' };
+    questions[11] = derivative;
     return {
       id: 'EGE-BROWSER-DIAGRAM',
-      name: 'Проверка графика №12',
+      name: 'Проверка графика №11 и производной №12',
       programId: 'EGE_MATH',
       durationSeconds: 14_100,
       createdAt: Date.now(),
       questions,
       secondPart: JSON.parse(JSON.stringify(state.secondPart || []))
     };
-  });
-  assert.equal(serverVariantWithMissingGraph.questions[11].prototypeId, 'EGE-12-004');
-  control.activeVariant = serverVariantWithMissingGraph;
+  }, { graph: graphQuestion, derivative: derivativeQuestion });
+  const diagramState = { ...control, activeVariant: serverVariantWithMissingGraph,
+    mode: 'success', reads: [], posts: [], submitted: false, serverEventId: '',
+    serverMockId: '', serverResult: null, serverAnswers: null };
   const diagramContext = await browser.newContext({
     viewport: { width: 1280, height: 900 },
     ignoreHTTPSErrors: Boolean(remoteBase)
   });
-  await configureRoutes(diagramContext, { selectedStudent: diagramStudent });
+  await configureRoutes(diagramContext, { selectedStudent: diagramStudent, testState: diagramState });
   const diagramPage = await diagramContext.newPage();
   const diagramErrors = [];
   diagramPage.on('pageerror', error => diagramErrors.push(error.message));
   try {
     await diagramPage.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
     const diagramFrame = await openAttempt(diagramPage, diagramStudent.code);
-    const task12Image = diagramFrame.locator('#task-12 .diagram img');
-    await task12Image.waitFor({ state: 'visible', timeout: 15_000 });
-    assert.match(await task12Image.getAttribute('src'), /^data:image\//);
-    assert.ok(await task12Image.evaluate(image => image.complete && image.naturalWidth > 0),
-      'task 12 graph must be decoded and rendered for the student');
+    const task11Image = diagramFrame.locator('#task-11 .diagram img');
+    await task11Image.waitFor({ state: 'visible', timeout: 15_000 });
+    assert.match(await task11Image.getAttribute('src'), /figures\/task11\/EGE-11-SH-1-1\.svg(?:[?#].*)?$/);
+    await diagramFrame.waitForFunction(() => {
+      const image = document.querySelector('#task-11 .diagram img');
+      return Boolean(image?.complete && image.naturalWidth > 0);
+    }, null, { timeout: 15_000 });
+    assert.equal(await diagramFrame.locator('#task-12 .diagram img, #task-12 .diagram svg').count(), 0,
+      'a formula-only derivative task must not acquire a graph');
+    assert.match(await diagramFrame.locator('#task-12 .task-text').innerText(), /точку максимума/);
+    const restoredQuestions = await diagramFrame.evaluate(() =>
+      globalThis.__EGE2027_MOCK_DIAGNOSTICS__.getState().questions.slice(10, 12)
+        .map(q => ({ id: q.prototypeId, numeric: q.numeric })));
+    assert.deepEqual(restoredQuestions, [
+      { id: graphQuestion.prototypeId, numeric: 11 },
+      { id: derivativeQuestion.prototypeId, numeric: -3 }
+    ]);
+    await diagramFrame.locator('#answer-11').fill('11');
+    await diagramFrame.locator('#answer-12').fill('-3');
+    await diagramFrame.locator('#submitBtn').click();
+    await diagramFrame.locator('#confirmOverlay:not(.hidden)').waitFor();
+    await diagramFrame.locator('#confirmSubmit').click();
+    await diagramFrame.locator('#resultOverlay:not(.hidden)').waitFor();
+    await waitFor(() => diagramState.posts.length === 1);
+    assert.equal(diagramState.posts[0].primaryScore, 2, 'both current-bank answers must be scored');
+    await waitFor(async () => (await attemptState(diagramFrame)).saved?.phase === 'confirmed');
+    assert.equal((await attemptState(diagramFrame)).saved.result.primary, 2);
     assert.deepEqual(diagramErrors, []);
   } finally {
-    control.activeVariant = null;
     await diagramContext.close();
   }
 
@@ -413,7 +458,7 @@ try {
     ))
   ));
   control.serverAnswers = staleLocalAnswers;
-  control.serverResult = { primaryScore: 8, maxPrimaryScore: 13, scorePercent: 62, testScore: 46 };
+  control.serverResult = { primaryScore: 8, maxPrimaryScore: 32, scorePercent: 25, testScore: 46 };
   const staleLocalContext = await browser.newContext({
     viewport: { width: 1280, height: 900 },
     ignoreHTTPSErrors: Boolean(remoteBase)
@@ -430,7 +475,7 @@ try {
       const saved = api.persistence.loadCurrent({ programId: 'EGE_MATH', studentCode: current.code });
       api.persistence.saveAttempt({
         ...saved,
-        answers: Array.from({ length: 13 }, () => ''),
+        answers: Array.from({ length: 12 }, () => ''),
         phase: 'confirmed'
       });
     });
@@ -441,14 +486,14 @@ try {
     assert.deepEqual((await attemptState(staleLocalFrame)).answers, staleLocalAnswers,
       'server answers must replace a stale confirmed local snapshot');
     assert.equal(await staleLocalFrame.locator('.result-orb.right').count(), 8);
-    assert.equal(await staleLocalFrame.locator('.result-orb.wrong').count(), 5);
+    assert.equal(await staleLocalFrame.locator('.result-orb.wrong').count(), 4);
     await staleLocalFrame.locator('#resultReviewBtn').click();
     await staleLocalFrame.locator('#solutionReviewOverlay:not(.hidden)').waitFor();
     const review = await staleLocalFrame.locator('.solution-exam-card').evaluateAll(cards => cards.map(card => ({
       status: card.querySelector('.review-status-badge')?.textContent.trim() || '',
       answers: [...card.querySelectorAll('.review-answer-chip')].map(node => node.textContent.trim())
     })));
-    assert.equal(review.length, 13);
+    assert.equal(review.length, 12);
     review.forEach((card, index) => {
       assert.equal(card.answers[0], `Ваш ответ: ${staleLocalAnswers[index]}`);
       assert.match(card.status, index < 8 ? /Верно/ : /Неверно/);
@@ -516,7 +561,9 @@ try {
       finalizedScoreIsRestoredFromSheet: true,
       completedAttemptReopensExactly: true,
       confirmedResultSurvivesBackgroundLookupAndReviewOpens: true,
-      bankGraphTask12RehydratesFromPrototypeId: true,
+      bankGraphTask11RehydratesFromPrototypeId: true,
+      formulaOnlyDerivativeTask12HasNoDiagram: true,
+      currentBankGraphAndDerivativeAnswersScoreTwo: true,
       transportMessagesHidden: true,
       mobileReloadRestoresAttempt: true,
       freshDeviceRestoresReadOnlyReviewFromServer: true,
