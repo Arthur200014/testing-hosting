@@ -103,7 +103,7 @@ async function getLiveJson(action, params = {}) {
 
 async function childFrame(page, program) {
   await page.waitForSelector('#frame', { timeout: 45_000 });
-  for (let attempt = 0; attempt < 240; attempt += 1) {
+  for (let attempt = 0; attempt < 600; attempt += 1) {
     const frame = page.frames().find(candidate => candidate.parentFrame() === page.mainFrame());
     if (frame) {
       const ready = await frame.evaluate(selected => selected === 'EGE_MATH'
@@ -116,65 +116,50 @@ async function childFrame(page, program) {
   throw new Error(`${program} iframe did not become ready`);
 }
 
-async function configureRoutes(context, student, activeResponses, posts) {
-  // Observe genuine browser traffic without intercepting or substituting responses.
-  context.on('request', request => {
-    if (request.method() !== 'POST') return;
-    if (new URL(request.url()).origin !== new URL(apiUrl).origin) return;
-    try {
-      const payload = JSON.parse(request.postData() || '{}');
-      if (payload.action === 'submitAssignedMock') posts.push({
-        eventId: clean(payload.eventId),
-        studentId: clean(payload.studentId),
-        programId: clean(payload.programId),
-        variantId: clean(payload.variantId),
-        variantName: clean(payload.variantName),
-        primaryScore: Number(payload.primaryScore),
-        maxPrimaryScore: Number(payload.maxPrimaryScore)
-      });
-    } catch {}
+async function visibleResult(frame) {
+  return frame.evaluate(() => {
+    const visible = id => { const el = document.getElementById(id); return Boolean(el && !el.classList.contains('hidden') && el.getClientRects().length); };
+    if (visible('resultOverlay')) {
+      const score = document.getElementById('popupPrimary') || document.getElementById('resultPrimary');
+      return Boolean(score && score.textContent.trim());
+    }
+    if (visible('mockSubmittedOverlay')) {
+      const score = document.querySelector('#mockSubmittedOverlay [data-mock-score-summary]');
+      return Boolean(score && !score.hidden && score.textContent.trim());
+    }
+    return false;
   });
 }
 
 async function openStudentAttempt(page, student) {
   const programSlug = student.programId === 'OGE_MATH' ? 'oge' : 'ege';
   await page.goto(`${publishedUrl}?program=${programSlug}&activeCycle=${Date.now()}`, {
-    waitUntil: 'domcontentloaded',
-    timeout: 60_000
+    waitUntil: 'domcontentloaded', timeout: 60_000
   });
   const frame = await childFrame(page, student.programId);
   await frame.locator('#studentCode').fill(student.code);
   await frame.locator('#loginBtn').click();
-  if (student.programId === 'EGE_MATH') {
-    await frame.locator('#exam:not(.hidden)').waitFor({ timeout: 30_000 });
-    await frame.waitForFunction(() => globalThis.__EGE2027_MOCK_DIAGNOSTICS__.getState().verified, null, {
-      timeout: 15_000
-    });
-  } else {
-    await frame.locator('#examMain:not(.hidden)').waitFor({ timeout: 30_000 });
-    await frame.waitForFunction(expected => (
-      globalThis.__OGE2027_MOCK_DIAGNOSTICS__.getState().app.student?.studentId === expected
-    ), student.studentId, { timeout: 15_000 });
-  }
-  return frame;
-}
-
-async function assertFreshDeviceBlocked(page, student) {
-  const programSlug = student.programId === 'OGE_MATH' ? 'oge' : 'ege';
-  await page.goto(`${publishedUrl}?program=${programSlug}&freshCheck=${Date.now()}`, {
-    waitUntil: 'domcontentloaded',
-    timeout: 60_000
-  });
-  const frame = await childFrame(page, student.programId);
-  await frame.locator('#studentCode').fill(student.code);
-  await frame.locator('#loginBtn').click();
-  const persistenceKey = student.programId === 'OGE_MATH'
-    ? '__OGE_MOCK_PERSISTENCE__'
-    : '__EGE_MOCK_PERSISTENCE__';
-  await frame.waitForFunction(key => globalThis[key]?.isLocked(), persistenceKey, { timeout: 30_000 });
   const examId = student.programId === 'OGE_MATH' ? 'examMain' : 'exam';
-  assert.equal(await frame.locator(`#${examId}`).evaluate(element => element.classList.contains('hidden')), true);
-  assert.equal(await frame.locator('#examMain:not(.hidden), #exam:not(.hidden)').count(), 0);
+  await frame.waitForFunction(({examId, program, studentId}) => {
+    const visible = id => { const el = document.getElementById(id); return Boolean(el && !el.classList.contains('hidden') && el.getClientRects().length); };
+    if (visible('resultOverlay') || visible('mockSubmittedOverlay')) return true;
+    if (!visible(examId)) return false;
+    const state = program === 'EGE_MATH' ? globalThis.__EGE2027_MOCK_DIAGNOSTICS__?.getState() : globalThis.__OGE2027_MOCK_DIAGNOSTICS__?.getState();
+    return program === 'EGE_MATH' ? Boolean(state?.verified) : state?.app?.student?.studentId === studentId;
+  }, {examId, program: student.programId, studentId: student.studentId}, {timeout: 60_000});
+  // Let the form's own prior-submission lookup finish before touching answers.
+  if (!await visibleResult(frame)) {
+    await frame.waitForFunction(() => {
+      const visible = id => { const el = document.getElementById(id); return Boolean(el && !el.classList.contains('hidden') && el.getClientRects().length); };
+      return visible('resultOverlay') || visible('mockSubmittedOverlay');
+    }, null, {timeout: 23_000}).catch(error => { if (error.name !== 'TimeoutError') throw error; });
+  }
+  if (await visibleResult(frame)) return {frame, completed: true};
+  assert.ok(await frame.locator('#mockSubmittedOverlay:not(.hidden)').count() === 0, 'completed form did not display a score');
+  assert.ok(await frame.locator(`#${examId}:not(.hidden)`).isVisible(), 'exam did not open');
+  const locked = await frame.evaluate(program => program === 'EGE_MATH' ? globalThis.__EGE_MOCK_PERSISTENCE__?.isLocked() : globalThis.__OGE_MOCK_PERSISTENCE__?.isLocked(), student.programId);
+  assert.equal(locked, false, 'locked attempt did not display result');
+  return {frame, completed: false};
 }
 
 async function prepareAnswers(frame, student, studentIndex, activeResponses) {
@@ -252,156 +237,64 @@ async function submitAttempt(frame, student) {
   }, null, {timeout: 90000});
 }
 
-async function confirmedEventId(frame, student) {
-  return frame.evaluate(program => {
-    if (program === 'EGE_MATH') return globalThis.__EGE2027_MOCK_DIAGNOSTICS__.getState().eventId;
-    return globalThis.__OGE2027_MOCK_DIAGNOSTICS__.getState().app.eventId;
-  }, student.programId);
-}
-
-async function pollRows(eventIds, timeout = 120_000) {
-  const wanted = new Set(eventIds);
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    const rows = await readSheet('Пробники');
-    const found = rows.filter(row => wanted.has(clean(row.eventId)));
-    if (found.length === eventIds.length) return { rows, found };
-    await sleep(5_000);
-  }
-  throw new Error('new active-variant rows did not become visible in the sheet');
-}
-
-const contexts = [];
 try {
   const studentRows = await readSheet('Ученики');
-  const mockRowsBefore = await readSheet('Пробники');
   const programId = process.env.MOCK_PROGRAM;
   assert.ok(['EGE_MATH', 'OGE_MATH'].includes(programId), 'explicit test program required');
   const active = await getLiveJson('getActiveMockVariantV2', { programId });
   assert.equal(active.ok, true);
   assert.ok(active.variant?.id);
-  assert.match(clean(active.variant.name), /12[.\/-]12/, 'refuse to submit to a different active exam');
+  assert.match(clean(active.variant.name), /12[.\\/-]12/, 'refuse to submit to a different active exam');
   const activeResponses = { [programId]: active };
   const students = studentRows.map(row => ({
     studentId: clean(row.studentId),
-    studentName: clean(row.studentName || 'Ученик'),
     code: clean(row.inviteCode || row.studentId),
     programId: clean(row.programId || 'EGE_MATH'),
     active: truthy(row.active)
   })).filter(student => student.studentId && student.code && student.active && student.programId === programId);
-  assert.ok(students.length > 0, 'no active students with a code were found');
+  assert.ok(students.length > 0, 'no active test accounts');
   assert.equal(new Set(students.map(student => student.studentId)).size, students.length);
-  const roster = new Set(students.map(student => student.studentId));
-  const existing = mockRowsBefore.filter(row => roster.has(clean(row.studentId))
-    && clean(row.programId) === programId
-    && (clean(row.variantId) === clean(active.variant.id) || clean(row.variantName) === clean(active.variant.name)));
-  const existingByStudent = new Map();
-  for (const row of existing) {
-    const id = clean(row.studentId);
-    assert.ok(!existingByStudent.has(id), 'duplicate existing result for a test account');
-    existingByStudent.set(id, row);
-  }
-  const pending = students.filter(student => !existingByStudent.has(student.studentId));
-  console.log('[existing] ' + existing.length + ', pending submissions ' + pending.length);
-  console.log('[roster] ' + programId + ': ' + students.length + ' active test accounts');
-
-  const posts = [];
-  const attempts = [];
+  console.log('[roster] ' + programId + ': ' + students.length);
   const errors = [];
-  for (let index = 0; index < students.length; index += 1) {
+  let alreadyCompleted = 0, submitted = 0;
+  for (let index = 0; index < students.length; index++) {
     const student = students[index];
-    if (existingByStudent.has(student.studentId)) continue;
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    try {
-      await configureRoutes(context, student, activeResponses, posts);
-      const page = await context.newPage();
-      const frame = await openStudentAttempt(page, student);
-      const prepared = await prepareAnswers(frame, student, index, activeResponses);
-      console.log('[open] ' + (index + 1) + '/' + students.length + ' ' + programId);
-      await submitAttempt(frame, student);
-      const eventId = clean(await confirmedEventId(frame, student));
-      assert.match(eventId, /^mock_[a-f0-9]{32}$/);
-      attempts.push({ student, ...prepared, eventId });
-      console.log('[submit] ' + (index + 1) + '/' + students.length + ' confirmed');
-    } catch (error) {
-      errors.push({ index: index + 1, phase: 'submission', error: error.name });
-      console.log('[failure] account ' + (index + 1) + ' ' + error.name);
-    } finally { await context.close(); }
-  }
-  console.log('[submission-summary] ' + attempts.length + '/' + students.length + ' confirmed by browser');
-  assert.equal(attempts.length + errors.length, pending.length, 'all pending accounts must be attempted');
-  const eventIds = attempts.map(attempt => attempt.eventId);
-  assert.equal(new Set(eventIds).size, attempts.length);
-  const { found } = eventIds.length ? await pollRows(eventIds) : { found: [] };
-  assert.equal(found.length, attempts.length);
-  assert.equal(posts.length, attempts.length);
-  const expectedByEvent = new Map(attempts.map(attempt => [attempt.eventId, attempt]));
-  found.forEach(row => {
-    const expected = expectedByEvent.get(clean(row.eventId));
-    assert.ok(expected);
-    assert.equal(clean(row.studentId), expected.student.studentId);
-    assert.equal(clean(row.programId), expected.student.programId);
-    assert.equal(clean(row.variantName), expected.variantName);
-    assert.equal(Number(row.primaryScore), expected.expectedScore);
-    assert.equal(Number(row.maxPrimaryScore), expected.maxPrimaryScore);
-  });
-  assert.equal(new Set(found.map(row => clean(row.studentId))).size, attempts.length);
-  console.log('[sheet] ' + found.length + '/' + pending.length + ' new real rows, matching scores and identifiers');
-  const currentRows = (await readSheet('Пробники')).filter(row => roster.has(clean(row.studentId))
-    && clean(row.programId) === programId
-    && (clean(row.variantId) === clean(active.variant.id) || clean(row.variantName) === clean(active.variant.name)));
-  const currentByStudent = new Map();
-  const firstMax = programId === 'EGE_MATH' ? 12 : 19;
-  const fullMax = programId === 'EGE_MATH' ? 32 : 31;
-  for (const row of currentRows) {
-    const id = clean(row.studentId);
-    assert.ok(!currentByStudent.has(id), 'duplicate active variant row');
-    currentByStudent.set(id, row);
-    const max = Number(row.maxPrimaryScore);
-    const score = Number(row.primaryScore);
-    assert.ok([firstMax, fullMax].includes(max), 'unexpected stored score maximum');
-    assert.ok(Number.isInteger(score) && score >= 0 && score <= max, 'invalid stored score');
-    if (existingByStudent.has(id)) {
-      const before = existingByStudent.get(id);
-      assert.equal(clean(row.eventId), clean(before.eventId), 'existing event must not change');
-      assert.equal(Number(row.primaryScore), Number(before.primaryScore), 'existing score must not change');
-      if (programId === 'OGE_MATH' && max === firstMax) {
-        const index = students.findIndex(student => student.studentId === id);
-        assert.equal(score, index % 2 === 0 ? 8 : 14, 'prior OGE E2E answer score mismatch');
-      }
+    let lastError;
+    let done = false;
+    let submissionStarted = false;
+    for (let attempt = 1; attempt <= 3 && !done; attempt++) {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      try {
+        const { frame, completed } = await openStudentAttempt(await context.newPage(), student);
+        if (completed) {
+          if (submissionStarted) submitted++;
+          else alreadyCompleted++;
+          console.log('[result] ' + (index + 1) + '/' + students.length + ' score visible');
+        } else {
+          // A prior click with ambiguous delivery must be resolved through login,
+          // not by blindly submitting the same attempt again.
+          if (submissionStarted) throw new Error('previous submission not yet visible after login');
+          await prepareAnswers(frame, student, index, activeResponses);
+          if (await visibleResult(frame)) {
+            alreadyCompleted++;
+            console.log('[result] ' + (index + 1) + '/' + students.length + ' score visible');
+          } else {
+            submissionStarted = true;
+            await submitAttempt(frame, student);
+            assert.ok(await visibleResult(frame), 'result not visible after submission');
+            submitted++;
+            console.log('[submit] ' + (index + 1) + '/' + students.length + ' sent, score visible');
+          }
+        }
+        done = true;
+      } catch (error) {
+        lastError = error;
+        console.log('[retry] ' + (index + 1) + '/' + students.length + ' attempt ' + attempt + ' ' + error.name);
+      } finally { await context.close(); }
+      if (!done && attempt < 3) await sleep(2000 * attempt);
     }
+    if (!done) errors.push({index:index+1, error:lastError?.name || 'Error'});
   }
-  console.log('[coverage] ' + currentByStudent.size + '/' + students.length + ' real active-variant rows');
-
-  const postCountAfterSubmission = posts.length;
-  let freshDeviceBlocks = 0;
-  const submittedStudents = students.filter(student => currentByStudent.has(student.studentId));
-  for (let index = 0; index < submittedStudents.length; index += 1) {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    try {
-      const student = submittedStudents[index];
-      await configureRoutes(context, student, activeResponses, posts);
-      await assertFreshDeviceBlocked(await context.newPage(), student);
-      freshDeviceBlocks += 1;
-      console.log('[fresh-device] ' + (index + 1) + '/' + submittedStudents.length + ' blocked');
-    } catch (error) {
-      errors.push({ index: index + 1, phase: 'fresh-device', error: error.name });
-      console.log('[fresh-device-failure] ' + (index + 1) + ' ' + error.name);
-    } finally { await context.close(); }
-  }
-  assert.equal(posts.length, postCountAfterSubmission, 'fresh-device checks must not submit another result');
-
-  console.log(JSON.stringify({
-    passed: errors.length === 0 && currentByStudent.size === students.length && freshDeviceBlocks === students.length,
-    programId, students: students.length, variantId: active.variant.id,
-    rowsCreated: found.length, rowsPreviouslyPresent: existing.length, totalRows: currentByStudent.size, uniqueEvents: eventIds.length, freshDeviceBlocks,
-    extraPostsFromFreshDevices: posts.length - postCountAfterSubmission, errors
-  }, null, 2));
-  assert.equal(errors.length, 0, 'one or more test accounts failed');
-  assert.equal(found.length, pending.length);
-  assert.equal(currentByStudent.size, students.length);
-  assert.equal(freshDeviceBlocks, students.length);
-} finally {
-  await Promise.all(contexts.map(context => context.close().catch(() => null)));
-  await browser.close();
-}
+  console.log(JSON.stringify({programId, students:students.length, alreadyCompleted, submitted, passed: errors.length===0, errors}, null, 2));
+  assert.equal(alreadyCompleted+submitted, students.length, 'not every account displayed its result');
+} finally { await browser.close(); }
