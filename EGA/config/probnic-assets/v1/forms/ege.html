@@ -1746,7 +1746,7 @@ function solutionStepsV13(q){
   }
   return READY_SOLUTIONS_V13[q.prototypeId]||fallbackSolutionV13(q)
 }
-function ensureSolutionOverlayV13(){if($('solutionReviewOverlay'))return;const el=document.createElement('div');el.id='solutionReviewOverlay';el.className='solution-review-overlay hidden';el.innerHTML='<section class="solution-review-shell"><header class="solution-review-head"><div><h2>Разбор пробника</h2><p>Условия, ответы, пошаговые решения; вторая часть проверяется учителем</p></div><button class="reference-close" id="solutionReviewClose" type="button" aria-label="Закрыть">×</button></header><div class="solution-review-list" id="solutionReviewList"></div></section>';document.body.appendChild(el);$('solutionReviewClose').onclick=()=>el.classList.add('hidden')}
+function ensureSolutionOverlayV13(){if($('solutionReviewOverlay'))return;const el=document.createElement('div');el.id='solutionReviewOverlay';el.className='solution-review-overlay hidden';el.innerHTML='<section class="solution-review-shell"><header class="solution-review-head"><div><h2>Разбор первой части</h2><p>Условия, рисунки, ваши ответы и пошаговые решения заданий 1–12</p></div><button class="reference-close" id="solutionReviewClose" type="button" aria-label="Закрыть">×</button></header><div class="solution-review-list" id="solutionReviewList"></div></section>';document.body.appendChild(el);$('solutionReviewClose').onclick=()=>el.classList.add('hidden')}
 async function openSolutionReviewV13(){
  if(!app.finished)return;
  ensureSolutionOverlayV13();
@@ -1762,8 +1762,8 @@ async function openSolutionReviewV13(){
  const entries=new Map((pack?.entries||[]).map(e=>[e.task,e]));
  function stepsFor(q){
   if(!isBundled)return solutionStepsV13(q);
-  const original=q.task<=TASK_COUNT?snapshot.questions[q.task-1]:snapshot.secondPart[q.task-TASK_COUNT-1],entry=entries.get(q.task);
-  const same=original&&entry&&q.text===original.text&&(q.task<=TASK_COUNT?q.prototypeId===original.prototypeId&&Number(q.numeric)===Number(original.numeric):String(q.source||'')===String(original.source||''));
+  const original=snapshot.questions[q.task-1],entry=entries.get(q.task);
+  const same=original&&entry&&q.text===original.text&&q.prototypeId===original.prototypeId&&Number(q.numeric)===Number(original.numeric);
   return same?entry.steps:['Условие этого задания изменилось после подготовки разбора. Подробное решение необходимо обновить.'];
  }
  function stepsHtml(steps){return steps.map(step=>`<div class="solution-step-v13"><div class="solution-step-content-v13">${step}</div></div>`).join('')}
@@ -1773,11 +1773,10 @@ async function openSolutionReviewV13(){
   const final=isBundled?'':`<div class="solution-final-v13">Ответ: ${escapeHtml(right)}</div>`;
   return `<article class="paper task solution-exam-card ${ok?'review-right':'review-wrong'}" style="--orb:${ORB_COLORS_2027[i]}"><div class="task-no">${i+1}</div><div class="task-topic">Задание №${i+1} · ${escapeHtml(q.topic||'')}<span class="review-status-badge ${ok?'ok':'bad'}">${ok?'✓ Верно':'✕ Неверно'}</span></div><div class="task-text">${q.text}</div><div class="diagram">${q.diagram||''}</div><div class="review-answer-panel ${ok?'ok':'bad'}"><span class="review-answer-chip"><b>Ваш ответ:</b> ${escapeHtml(mine)}</span><span class="review-answer-chip"><b>Правильный ответ:</b> ${escapeHtml(right)}</span></div>${panel(q,i,final)}</article>`
  }).join('');
- if(isBundled&&pack)root.innerHTML+=app.secondPart.map((q,i)=>`<article class="paper task solution-exam-card"><div class="task-no">${q.task}</div><div class="task-topic">Задание №${q.task} · ${escapeHtml(q.topic||'')}<span class="review-status-badge">Проверяет учитель</span></div><div class="task-text">${q.text}</div>${panel(q,TASK_COUNT+i)}</article>`).join('');
  root.querySelectorAll('[data-v15-solution]').forEach(btn=>btn.onclick=()=>{const box=$('reviewSolutionV15-'+btn.dataset.v15Solution),open=!box.classList.contains('hidden');box.classList.toggle('hidden',open);btn.textContent=open?'Показать решение':'Скрыть решение';btn.setAttribute('aria-expanded',String(!open));if(!open)typesetMath(box)});
  typesetMath(root);
 }
-function installResultReviewButtonV13(){const actions=document.querySelector('#resultOverlay .popup-actions');if(!actions||$('resultReviewBtn'))return;const b=document.createElement('button');b.id='resultReviewBtn';b.className='secondary';b.type='button';b.textContent='Разобрать задания';b.onclick=openSolutionReviewV13;actions.prepend(b)}
+function installResultReviewButtonV13(){const actions=document.querySelector('#resultOverlay .popup-actions');if(!actions||$('resultReviewBtn'))return;const b=document.createElement('button');b.id='resultReviewBtn';b.className='secondary';b.type='button';b.textContent='Разобрать задания 1–12';b.onclick=openSolutionReviewV13;actions.prepend(b)}
 
 fitShot=function(){const page=$('shotPage1').classList.contains('hidden')?$('shotPage2'):$('shotPage1'),stage=document.querySelector('.shot-stage');if(!page||!stage)return;page.style.transform='none';page.style.zoom='1';const baseW=1500,baseH=900,scale=Math.min((stage.clientWidth-44)/baseW,(stage.clientHeight-44)/baseH,1);page.style.zoom=String(Math.max(.12,scale))};
 showShot=async function(part=1){buildShotPage(1);buildShotPage(2);$('shotPage1').classList.toggle('hidden',part!==1);$('shotPage2').classList.toggle('hidden',part!==2);$('shotP1').classList.toggle('active',part===1);$('shotP2').classList.toggle('active',part===2);$('shotOverlay').classList.remove('hidden');await Promise.all([typesetMath($('shotPage1')),typesetMath($('shotPage2'))]);requestAnimationFrame(()=>requestAnimationFrame(fitShot))};
