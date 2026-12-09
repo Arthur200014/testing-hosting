@@ -1,5 +1,5 @@
-# Exact OIDC path retained; full original SCALE-06 500 profile with verified test-only admission.
-name: R2-07 SCALE-06 full 500 bounded admission acceptance
+# Exact OIDC path retained; full original 500 profile after the targeted replay lifecycle regression passed.
+name: R2-07 SCALE-06 full 500 replay lifecycle acceptance
 on:
   push:
     branches: ['tas/release-02-r2-07-board-navigation']
@@ -79,7 +79,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-server-500-full-admission
+          name: r207-scale06-server-500-replay-lifecycle
           path: test-results/scale05-server.json
           if-no-files-found: warn
           retention-days: 7
@@ -118,7 +118,7 @@ jobs:
           audience: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
           tags: tag:tas-scale05-browser
           hostname: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
-      - name: Full original 500 profile with steady workload and reconnect
+      - name: Full original 500 profile with fresh permit before each replay page
         env:
           TAS_SCALE06_DIAGNOSTIC: '0'
         run: bash platform/scripts/r207-scale05-browser.sh
@@ -126,7 +126,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-browser-500-full-admission
+          name: r207-scale06-browser-500-replay-lifecycle
           path: test-results/r207-scale06-500-result.json
           if-no-files-found: warn
           retention-days: 7
