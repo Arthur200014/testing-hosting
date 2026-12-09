@@ -1,6 +1,6 @@
 # R2-07 / SCALE-06 — 500-participant profile and diagnostic follow-up
 
-Status: 500 selected, NOT_RUN at authoring; overall SCALE-06 IN_PROGRESS. Owner permits staged plan without per-step approval, but this operation selects 500 only, not 1000+. No new costs, external targets, main, Timeweb, working DB, legacy HTML/Firebase, or public access. SCALE-05 21 PASS; separate 40 reference FAIL 83 ms vs unchanged 30–50 ms, deferred mandatory remediation. [40 profile](r207-scale06-first-profile.md) and [100 profile](r207-scale06-100-profile.md) remain independent exact-SHA PASSes.
+Status: 500 run 48339482041 registered; acceptance pending; overall SCALE-06 IN_PROGRESS. Owner permits staged plan without per-step approval, but this operation selects 500 only, not 1000+. No new costs, external targets, main, Timeweb, working DB, legacy HTML/Firebase, or public access. SCALE-05 21 PASS; separate 40 reference FAIL 83 ms vs unchanged 30–50 ms, deferred mandatory remediation. [40 profile](r207-scale06-first-profile.md) and [100 profile](r207-scale06-100-profile.md) remain independent exact-SHA PASSes.
 
 ## Prior 100 evidence — archive inspection
 
@@ -14,4 +14,4 @@ Diagnostics: aggregate existing server pending-work observations into one-second
 
 ## Execution
 
-Pending exact-SHA run and actual results; no PASS asserted. Do not retry without diagnosis, no 1000+ in this operation. Record existing artifacts and limitations.
+Exact 500-participant run [48339482041](https://github.com/Arthur200014/testing-hosting/actions/runs/48339482041), scenario SHA `ec1dd83577032bb02d717fac68fb47385cd4164d`: configuration job 148429621721 completed / success; server (scale06-500) job 148429696558 in_progress; browser (scale06-500) job 148429696595 in_progress. Workflow status in_progress; profile result pending unless verified from completed job evidence. No duplicate load run or 1000+. Existing path-triggered CI also appeared on this push (including one cancelled isolated board workflow); no independent full-suite launch requested. No PASS asserted. Do not retry without diagnosis, no 1000+ in this operation. Record existing artifacts and limitations.
