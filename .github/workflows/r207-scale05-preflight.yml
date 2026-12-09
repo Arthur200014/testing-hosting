@@ -1,5 +1,5 @@
-# Exact OIDC path retained; four-editor prewarm target passed. Revalidate only 21-editor full profile; preserve 40/shared evidence.
-name: R2-07 SCALE-05 separated runner fixture and browser
+# Exact OIDC path retained; owner-authorized first SCALE-06 profile only. No SCALE-05 repeat.
+name: R2-07 SCALE-06 first 40-participant multi-room profile
 on:
   push:
     branches: ['tas/release-02-r2-07-board-navigation']
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['21']
+        profile: ['scale06-40']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -71,14 +71,14 @@ jobs:
           TAS_SIGNALR_RT02_TEST_ONLY: '1'
           TAS_SIGNALR_RT03_LOAD: '1'
           TAS_R207_SCALE_DIAGNOSTICS: 'true'
-          TAS_BOARD_SOAK_GROUP_ONLY: ${{ matrix.profile != '40' && '1' || '0' }}
-          TAS_BOARD_PARALLEL_TEST_ONLY: ${{ matrix.profile == '40' && '1' || '0' }}
+          TAS_BOARD_SOAK_GROUP_ONLY: '0'
+          TAS_BOARD_PARALLEL_TEST_ONLY: '1'
         run: bash platform/scripts/calendar-real-browser.sh
       - name: Preserve server-side measurements
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale05-server-${{ matrix.profile }}
+          name: r207-scale06-server-40
           path: test-results/scale05-server.json
           if-no-files-found: warn
           retention-days: 7
@@ -88,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['21']
+        profile: ['scale06-40']
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -106,9 +106,7 @@ jobs:
       - run: |
           bash -n platform/scripts/r207-scale05-browser.sh
           node --check platform/board-prototype/r207-scale05-network.mjs
-          node --check platform/board-prototype/signalr-load-browser.mjs
-          node --test platform/board-prototype/r207-scale05-revision-window.test.mjs
-          node --test platform/board-prototype/editor/transient-preview.test.mjs
+          node --check platform/board-prototype/r207-scale06-first.mjs
           npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
           npm install --no-save --no-package-lock playwright@1.56.1
           cd platform/board-prototype && npx playwright install --with-deps chromium
@@ -119,13 +117,13 @@ jobs:
           audience: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
           tags: tag:tas-scale05-browser
           hostname: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
-      - name: Real Chromium on separate runner
+      - name: Mixed real SignalR and Chromium on separate runner
         run: bash platform/scripts/r207-scale05-browser.sh
       - name: Preserve Chromium measurements
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale05-browser-${{ matrix.profile }}
-          path: test-results/signalr-*-result.json
+          name: r207-scale06-browser-40
+          path: test-results/r207-scale06-first-result.json
           if-no-files-found: warn
           retention-days: 7

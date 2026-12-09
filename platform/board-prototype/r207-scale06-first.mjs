@@ -1,0 +1,319 @@
+// First SCALE-06 step only. Real authorized isolated API/PG + SignalR + Chromium.
+// This is NOT a repetition or acceptance of SCALE-05.
+import assert from 'node:assert/strict';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {mkdir,writeFile,readFile} from 'node:fs/promises';
+import {performance,monitorEventLoopDelay} from 'node:perf_hooks';
+import os from 'node:os';
+import {build,preview} from 'vite';
+import {chromium} from '@playwright/test';
+import {createSignalRTransport} from './editor/signalr-transport.mjs';
+import {editorSnapshot} from './browser-probes.mjs';
+import {splitRequest} from './r207-scale05-network.mjs';
+
+const api=process.env.TAS_REAL_API;
+assert.equal(api,'http://127.0.0.1:18081');
+assert.equal(process.env.GITHUB_ACTIONS,'true');
+assert.equal(process.env.GITHUB_EVENT_NAME,'push');
+assert.equal(process.env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
+assert.equal(process.env.TAS_SCALE05_PROFILE,'scale06-40');
+assert.equal(process.env.TAS_SCALE05_SPLIT,'1');
+assert.equal(process.env.TAS_BOARD_TEST_ONLY,'1');
+assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
+assert.match(process.env.TAS_REAL_TEST_PASSWORD,/^[a-f0-9]{48}$/);
+assert.ok(!process.env.BOARD_TEST_DATABASE_URL&&!process.env.POSTGRES_PASSWORD&&!process.env.JWT_SIGNING_KEY&&!process.env.TAS_BOARD_SCENE_ROOT_KEY);
+
+const wait=ms=>new Promise(r=>setTimeout(r,ms)), stamp=()=>performance.now();
+const pct=(a,p=.95)=>a.length?[...a].sort((x,y)=>x-y)[Math.ceil(a.length*p)-1]:null;
+const summary=a=>({samples:a.length,p50Ms:pct(a,.5),p95Ms:pct(a),p99Ms:pct(a,.99)});
+const actor=t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url')).sub.replaceAll('-','');
+const expires=t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url')).exp*1000;
+const start=stamp(),rooms=[],participants=[],errors=[],resourceSamples=[],phases=[];
+const wires={protocol:{sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0,opened:0,closed:0,live:0,peak:0},browser:{sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0,opened:0,closed:0,live:0,peak:0}};
+const timing={join:[],preview:[],durableAck:[],replay:[],browserVisible:[],browserConvergence:[],rejoin:[]};
+const counts={activeRounds:0,idleRoomChecks:0,denied:0,leaves:0,rejoins:0,previewObservations:0,durableObservations:0,browserPeerUpdates:0,commits:0};
+const serverTiming={maxThreadPoolPending:null,maxManagedBytes:null,maxGen0:null,maxGen1:null,maxGen2:null};
+let browser,site,rounds=0,steadyMs=0,peakParticipants=0,activeParticipants=0;
+const eventLoop=monitorEventLoopDelay({resolution:20});eventLoop.enable();
+const encoder=new TextEncoder(),decoder=new TextDecoder();
+function meter(w,dir,payload){const n=typeof payload==='string'?Buffer.byteLength(payload):payload?.byteLength??payload?.size??0;w[dir+'Frames']++;w[dir+'Bytes']+=n;}
+function opened(w){w.opened++;w.live++;w.peak=Math.max(w.peak,w.live);}
+function closed(w){w.closed++;w.live--;}
+class CountedSocket extends WebSocket {
+  constructor(url){super(url);let didOpen=false;this.addEventListener('open',()=>{didOpen=true;opened(wires.protocol);});this.addEventListener('close',()=>{if(didOpen)closed(wires.protocol);});this.addEventListener('message',e=>meter(wires.protocol,'received',e.data));}
+  send(data){meter(wires.protocol,'sent',data);return super.send(data);}
+}
+async function request(path,token,body,expected=200){
+  const res=await fetch(api+'/api/v1/'+path,{method:body===undefined?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+  assert.equal(res.status,expected,'Unexpected isolated API status for '+path.split('/')[0]);
+  const s=await res.text();return s?JSON.parse(s):null;
+}
+async function login(p){
+  if(p.refresh)return p.refresh;
+  p.refresh=(async()=>{
+    const data=p.role==='teacher'?{workspace:p.workspace,email:p.email,password:process.env.TAS_REAL_TEST_PASSWORD}:{workspace:p.workspace,code:p.code};
+    const r=await request(p.role+'-sessions',null,data);
+    if(p.subject)assert.equal(actor(r.accessToken),p.subject);
+    p.token=r.accessToken;p.subject=actor(p.token);return p.token;
+  })().finally(()=>{p.refresh=null;});
+  return p.refresh;
+}
+const token=async p=>p.token&&expires(p.token)>Date.now()+30000?p.token:login(p);
+const permitPath=(p,r)=>p.role+'/board-prototype/lessons/'+r.lesson+'/permit';
+async function permit(p,r){
+  const v=await request(permitPath(p,r),await token(p),{});
+  assert.equal(v.workspace,r.scope.workspace);assert.equal(v.board,r.scope.board);
+  assert.equal(v.role,'editor');assert.equal(v.keyVersion,1);
+  assert.ok(v.sceneKey&&Buffer.from(v.sceneKey,'base64').length===32);
+  return v;
+}
+async function deny(p,r){
+  const res=await fetch(api+'/api/v1/'+permitPath(p,r),{method:'POST',headers:{Authorization:'Bearer '+await token(p),'Content-Type':'application/json'},body:'{}',redirect:'error',signal:AbortSignal.timeout(10000)});
+  assert.ok([403,404].includes(res.status),'Unauthorized room permit was not denied');counts.denied++;
+  await res.body?.cancel();
+}
+async function phase(name,fn){const t=stamp();await fn();phases.push({name,ms:Math.round(stamp()-t),status:'PASS'});console.log('PASS SCALE06: '+name);}
+async function sample(){
+  const server=await splitRequest('metrics');
+  assert.ok(server.host?.cores&&Array.isArray(server.stats)&&server.stats.length>=2&&server.pg);
+  const local=await Promise.all(['/proc/pressure/cpu','/proc/pressure/memory','/sys/fs/cgroup/memory.current','/sys/fs/cgroup/memory.max','/sys/fs/cgroup/cpu.stat'].map(p=>readFile(p,'utf8').catch(()=>null)));
+  resourceSamples.push({elapsedMs:Math.round(stamp()-start),participants:activeParticipants,host:{cores:os.availableParallelism(),memoryBytes:os.totalmem()},node:process.memoryUsage(),nodeCpu:process.cpuUsage(),browserContexts:browser?.contexts().length??0,local,server:{host:server.host,stats:server.stats,pg:server.pg}});
+}
+function trackServer(result){
+  const t=result?.timing;
+  if(!t)return;
+  for(const [key,name] of [['threadPoolPending','maxThreadPoolPending'],['managedBytes','maxManagedBytes'],['gen0','maxGen0'],['gen1','maxGen1'],['gen2','maxGen2']]){
+    if(Number.isFinite(t[key]))serverTiming[name]=Math.max(serverTiming[name]??0,t[key]);
+  }
+}
+function connectCount(delta){activeParticipants+=delta;assert.ok(activeParticipants>=0&&activeParticipants<=40);peakParticipants=Math.max(peakParticipants,activeParticipants);}
+async function connectProtocol(p,r,initial=true){
+  const t=stamp();
+  if(p.links)await closeProtocol(p,false);
+  const v=await permit(p,r);
+  if(p.permit)assert.equal(v.sceneKey,p.permit.sceneKey);
+  p.permit=v;p.key=await crypto.subtle.importKey('raw',Buffer.from(v.sceneKey,'base64'),'AES-GCM',false,['encrypt','decrypt']);
+  p.links={durable:createSignalRTransport(api,{WebSocketImpl:CountedSocket}),reader:createSignalRTransport(api,{WebSocketImpl:CountedSocket,previewOnly:true}),writer:createSignalRTransport(api,{WebSocketImpl:CountedSocket,previewOnly:true,previewPublisher:true})};
+  await Promise.all(Object.values(p.links).map(x=>x.connect(v)));
+  assert.ok(Object.values(p.links).every(x=>x.connected));
+  if(initial)connectCount(1);timing.join.push(stamp()-t);
+}
+async function closeProtocol(p,count=true){
+  if(!p.links)return;
+  for(const x of Object.values(p.links))x.close();
+  p.links=null;if(count)connectCount(-1);
+}
+async function freshProtocol(p,r){
+  if(!p.links||p.permit.expiresAt*1000<Date.now()+15000||Object.values(p.links).some(x=>!x.connected))await connectProtocol(p,r,false);
+}
+async function encrypt(p,obj,aad){
+  const iv=new Uint8Array(randomBytes(12));
+  const options={name:'AES-GCM',iv,...(aad?{additionalData:encoder.encode(aad)}:{})};
+  return {iv,ciphertext:new Uint8Array(await crypto.subtle.encrypt(options,p.key,encoder.encode(JSON.stringify(obj))))};
+}
+async function decrypt(p,frame,aad){
+  const options={name:'AES-GCM',iv:Buffer.from(frame.iv,'base64'),...(aad?{additionalData:encoder.encode(aad)}:{})};
+  return JSON.parse(decoder.decode(await crypto.subtle.decrypt(options,p.key,Buffer.from(frame.ciphertext,'base64'))));
+}
+async function replay(p,r){
+  const t=stamp();
+  for(let page=0;page<20;page++){
+    const response=await p.links.durable.request('replay',{after:p.after},10000);
+    assert.ok(!response.checkpoint,'Unexpected checkpoint in fresh protocol room');
+    for(const f of response.frames){
+      assert.equal(f.seq,p.after+1,'Non-contiguous durable replay');
+      const body=await decrypt(p,f);
+      assert.equal(body.elements.length,1);const element=body.elements[0];
+      assert.deepEqual(element,r.expected.get(f.seq),'Durable geometry differs or room crossed');
+      p.seen.set(f.seq,element.id);p.after=f.seq;counts.durableObservations++;
+    }
+    if(!response.more){timing.replay.push(stamp()-t);return;}
+  }
+  throw Error('Bounded replay exhausted');
+}
+async function convergeProtocol(r,members=r.members){
+  await Promise.all(members.map(p=>replay(p,r)));
+  for(const p of members){assert.equal(p.after,r.head);assert.equal(p.seen.size,r.expected.size);for(const [seq,e] of r.expected)assert.equal(p.seen.get(seq),e.id);}
+}
+async function previewRead(p,r,stroke,sequence,geometry){
+  const t=stamp();const v=await p.links.reader.request('preview:wait',{after:-1},5000);trackServer(v);
+  assert.equal(v.limited??false,false);
+  const frames=v.previews??[];assert.equal(frames.length,stroke?1:0,'Unexpected or missing room preview');
+  if(stroke){const f=frames[0];assert.equal(f.strokeId,stroke);assert.equal(f.sequence,sequence);
+    const aad='tas-board-preview:v1:'+r.scope.workspace+':'+r.scope.board+':'+stroke+':'+sequence;
+    assert.deepEqual(await decrypt(p,f,aad),geometry,'Preview geometry or scope mismatch');counts.previewObservations++;timing.preview.push(stamp()-t);}
+}
+function geometry(r,stroke){
+  return {id:stroke,type:'freedraw',x:200+r.index*3,y:200+r.cycle*5,width:90,height:25,angle:0,strokeColor:'#15803d',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:2,strokeStyle:'solid',roughness:0,opacity:100,groupIds:[],frameId:null,roundness:null,seed:r.cycle+1,version:1,versionNonce:r.cycle+1,isDeleted:false,boundElements:null,updated:Date.now(),link:null,locked:false,points:[[0,0],[30,10],[60,5],[90,25]],pressures:[],simulatePressure:true,lastCommittedPoint:null,index:null};
+}
+async function protocolStroke(r,members=r.members){
+  await Promise.all(members.map(p=>freshProtocol(p,r)));
+  const writer=members[r.cycle%members.length],peers=members.filter(p=>p!==writer);
+  r.cycle++;r.writers.add(writer.subject);
+  const stroke=randomUUID(),element=geometry(r,stroke);
+  for(let seq=1;seq<=3;seq++){
+    const body={points:element.points.slice(0,seq+1),color:element.strokeColor,width:2,opacity:100,elementId:element.id};
+    const aad='tas-board-preview:v1:'+r.scope.workspace+':'+r.scope.board+':'+stroke+':'+seq;
+    const frame={strokeId:stroke,sequence:seq,...await encrypt(writer,body,aad)};
+    const reply=await writer.links.writer.request('preview:publish',frame,5000);assert.equal(reply.limited??false,false);trackServer(reply);
+    await Promise.all(peers.map(p=>previewRead(p,r,stroke,seq,body)));
+  }
+  const messageId=randomUUID(),payload={messageId,...await encrypt(writer,{elements:[element],attachments:[]}),fileIds:[]};
+  const t=stamp(),ack=await writer.links.durable.request('submit',payload,10000);
+  assert.equal(ack.messageId,messageId);assert.equal(ack.seq,r.head+1);timing.durableAck.push(stamp()-t);
+  r.head=ack.seq;r.expected.set(ack.seq,element);counts.commits++;
+  await writer.links.writer.request('preview:publish',null,5000);
+  await Promise.all(peers.map(p=>previewRead(p,r,null)));
+  await convergeProtocol(r,members);
+}
+async function idleProtocol(r){
+  await Promise.all(r.members.map(p=>freshProtocol(p,r)));
+  await Promise.all(r.members.map(p=>previewRead(p,r,null)));
+  await convergeProtocol(r);counts.idleRoomChecks++;
+}
+async function openPage(p,r,count=true){
+  const t=stamp();const context=await browser.newContext({viewport:{width:1100,height:800}});
+  p.context=context;await context.route('**/*',route=>{
+    const u=new URL(route.request().url());return ['127.0.0.1','localhost'].includes(u.hostname)||['data:','blob:'].includes(u.protocol)?route.continue():route.abort();
+  });
+  const page=await context.newPage();p.page=page;
+  page.on('pageerror',()=>errors.push('Chromium page error'));page.on('crash',()=>errors.push('Chromium crash'));
+  page.on('websocket',ws=>{
+    const u=new URL(ws.url());if(u.pathname!=='/hubs/board-rt01'||u.hostname!=='127.0.0.1'||u.search||u.hash){errors.push('Unexpected websocket endpoint');return;}
+    opened(wires.browser);ws.on('close',()=>closed(wires.browser));
+    ws.on('framesent',({payload})=>meter(wires.browser,'sent',payload));ws.on('framereceived',({payload})=>meter(wires.browser,'received',payload));
+  });
+  await page.exposeFunction('__BOARD_SESSION_TOKEN',()=>token(p));
+  await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:api,transport:'signalr',metrics:true,sessionProvider:true,session:{apiBase:api,accessToken:await token(p),role:p.role,lessonId:r.lesson}});
+  await page.goto('http://127.0.0.1:8768',{timeout:90000});
+  await page.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:90000});
+  if(count)connectCount(1);timing.join.push(stamp()-t);
+}
+async function closePage(p,count=true){if(!p.context)return;await p.context.close();p.context=null;p.page=null;if(count)connectCount(-1);}
+async function convergeBrowser(r,members=r.members){
+  const t=stamp(),deadline=t+30000;let last=null;
+  do{
+    const v=await Promise.all(members.map(p=>p.page.evaluate(editorSnapshot)));
+    const same=v.every(x=>x.status==='Сохранено'&&x.hash&&x.hash===v[0].hash&&x.active===r.head&&x.deleted===0);
+    if(same&&last===v[0].hash){r.hash=v[0].hash;timing.browserConvergence.push(stamp()-t);return;}
+    last=same?v[0].hash:null;await wait(150);
+  }while(stamp()<deadline);
+  throw Error('Chromium room did not converge');
+}
+async function browserStroke(r,members=r.members){
+  const writer=members[r.cycle%members.length],peers=members.filter(p=>p!==writer);
+  r.cycle++;r.writers.add(writer.subject);const color=r.index===0?'#242631':'#dc2626',label=r.index===0?'Чёрное перо':'Красное перо';
+  await writer.page.getByRole('button',{name:label,exact:true}).click();
+  await writer.page.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
+  const selector='[data-testid=board-preview-overlay] path';
+  await Promise.all(members.map(p=>p.page.locator(selector).first().waitFor({state:'detached',timeout:10000})));
+  await Promise.all(peers.map(p=>p.page.evaluate(({selector,color})=>{
+    const state={updates:0,first:null,last:null,foreign:false,observer:null};
+    const target=document.querySelector('[data-testid=board-preview-overlay]');if(!target)throw Error('Missing real preview overlay');
+    state.observer=new MutationObserver(()=>{for(const path of document.querySelectorAll(selector)){if(path.getAttribute('stroke')!==color){state.foreign=true;continue;}const d=path.getAttribute('d');if(d?.includes('L')&&d!==state.last){state.last=d;state.updates++;state.first??=Date.now();}}});
+    state.observer.observe(target,{childList:true,subtree:true,attributes:true});window.__S06_INK=state;
+  },{selector,color})));
+  const x=300+(r.cycle%5)*70,y=320+(r.cycle%3)*60;
+  await writer.page.mouse.move(x,y);await writer.page.mouse.down();const first=Date.now();
+  try{
+    for(let i=1;i<=16;i++){await writer.page.mouse.move(x+i*7,y+(i%3)*9);await wait(50);}
+    await Promise.all(peers.map(p=>p.page.waitForFunction(()=>window.__S06_INK?.updates>=2,null,{timeout:5000})));
+    const observed=await Promise.all(peers.map(p=>p.page.evaluate(()=>{const s=window.__S06_INK;s.observer.disconnect();return {updates:s.updates,first:s.first,foreign:s.foreign};})));
+    for(const v of observed){assert.ok(!v.foreign&&v.updates>=2&&v.first>=first);counts.browserPeerUpdates+=v.updates;timing.browserVisible.push(v.first-first);}
+  }finally{await writer.page.mouse.up();}
+  r.head++;counts.commits++;await convergeBrowser(r,members);
+}
+async function createRooms(){
+  for(const [sideIndex,side] of ['north','south'].entries()){
+    const workspace='tas-calendar-'+side,teacher={role:'teacher',workspace,email:'calendar-'+side+'@example.invalid'};
+    await login(teacher);participants.push(teacher);
+    const [program]=await request('teacher/programs',teacher.token);
+    const students=[];
+    for(let i=0;i<19;i++){
+      const s=await request('teacher/students',teacher.token,{requestId:randomUUID(),programId:program.id,studentName:'Scale06 synthetic '+side+' '+i},201);
+      const p={role:'student',workspace,code:s.inviteCode,membershipId:s.membershipId,after:0,seen:new Map()};
+      await login(p);students.push(p);participants.push(p);
+    }
+    for(let j=0;j<5;j++){
+      const members=j===0?[teacher,...students.slice(0,3)]:students.slice(3+(j-1)*4,3+j*4);
+      assert.equal(members.length,4);
+      const pupils=members.filter(p=>p.role==='student'),group=await request('teacher/groups',teacher.token,{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,memberIds:pupils.map(p=>p.membershipId),durationMinutes:60},201);
+      const lesson=await request('teacher/lessons',teacher.token,{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,lessonAt:'2026-11-17T'+String(6+j).padStart(2,'0')+':00:00Z',groupClassId:group.id,participants:pupils.map(p=>({membershipId:p.membershipId,durationMinutes:60,attendanceStatus:'Unknown'}))},201);
+      const id=lesson.id??lesson.lessonId;assert.match(id,/^[0-9a-f-]{36}$/i);
+      const v=await request('teacher/board-prototype/lessons/'+id+'/permit',teacher.token,{});
+      rooms.push({index:rooms.length,workspaceIndex:sideIndex,kind:j===0?'browser':'protocol',lesson:id,scope:{workspace:v.workspace,board:v.board},members,expected:new Map(),head:0,cycle:0,writers:new Set()});
+    }
+  }
+  assert.equal(participants.length,40);assert.equal(new Set(participants.map(p=>p.subject)).size,40);
+  assert.equal(rooms.length,10);assert.equal(new Set(rooms.map(r=>r.scope.workspace+'/'+r.scope.board)).size,10);
+  assert.equal(rooms.filter(r=>r.kind==='browser').length,2);
+}
+let status='FAIL',failure=null;
+try{
+  await phase('40 unique authenticated identities and ten distinct four-person rooms',createRooms);
+  await phase('same-workspace and cross-workspace permit isolation',async()=>{
+    for(const r of rooms){
+      const student=r.members.find(p=>p.role==='student');
+      const local=rooms.find(x=>x!==r&&x.workspaceIndex===r.workspaceIndex),foreign=rooms.find(x=>x.workspaceIndex!==r.workspaceIndex);
+      await deny(student,local);await deny(student,foreign);
+    }
+  });
+  const cwd=process.cwd();process.chdir(new URL('.',import.meta.url).pathname);
+  try{await build({logLevel:'warn'});site=await preview({logLevel:'warn',preview:{host:'127.0.0.1',port:8768,strictPort:true}});}finally{process.chdir(cwd);}
+  browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+  await phase('join 32 real protocol clients and eight Chromium editors',async()=>{
+    for(const r of rooms){
+      if(r.kind==='protocol'){await Promise.all(r.members.map(p=>connectProtocol(p,r)));await convergeProtocol(r);}
+      else{for(const p of r.members)await openPage(p,r);await convergeBrowser(r);}
+    }
+    assert.equal(activeParticipants,40);assert.equal(browser.contexts().length,8);
+  });
+  await sample();
+  await phase('mixed active and idle rooms with simultaneous real drawing',async()=>{
+    const began=stamp(),deadline=began+240000;
+    while(stamp()-began<180000||rounds<8){
+      assert.ok(stamp()<deadline,'First-profile workload exceeded bounded time');
+      const cycleStart=stamp();rounds++;
+      const active=rooms.filter(r=>r.kind==='browser'||(r.index%2===rounds%2));
+      await Promise.all(rooms.map(r=>r.kind==='browser'?browserStroke(r):active.includes(r)?protocolStroke(r):idleProtocol(r)));
+      counts.activeRounds+=active.length;assert.equal(activeParticipants,40);
+      if(rounds%3===0)await sample();
+      await wait(Math.max(0,10000-(stamp()-cycleStart)));
+    }
+    steadyMs=stamp()-began;
+    assert.ok(steadyMs>=180000&&rounds>=8);
+    assert.ok(rooms.every(r=>r.writers.size===4),'Every room participant must have acted as writer');
+    const control=rooms.filter(r=>r.kind==='browser');assert.notEqual(control[0].hash,control[1].hash);
+    assert.deepEqual(errors,[]);
+  });
+  await phase('leave, writes while absent, reconnect and exact durable catch-up',async()=>{
+    const lost=rooms.map(r=>({r,p:r.members.at(-1),others:r.members.slice(0,-1),old:r.head}));
+    await Promise.all(lost.map(async({r,p})=>{if(r.kind==='browser')await closePage(p);else await closeProtocol(p);counts.leaves++;}));
+    assert.equal(activeParticipants,30);
+    await Promise.all(lost.map(({r,others})=>r.kind==='browser'?browserStroke(r,others):protocolStroke(r,others)));
+    await Promise.all(lost.map(async({r,p,old})=>{
+      const t=stamp();assert.equal(r.head,old+1);
+      if(r.kind==='browser'){await openPage(p,r);await convergeBrowser(r);}
+      else{assert.equal(p.after,old);await connectProtocol(p,r);await convergeProtocol(r);assert.equal(p.after,r.head);}
+      counts.rejoins++;timing.rejoin.push(stamp()-t);
+    }));
+    assert.equal(activeParticipants,40);assert.equal(counts.leaves,10);assert.equal(counts.rejoins,10);
+    assert.deepEqual(errors,[]);
+  });
+  await sample();
+  await phase('orderly participant exit and bounded socket cleanup',async()=>{
+    await Promise.all(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p):closeProtocol(p))));
+    assert.equal(activeParticipants,0);assert.equal(browser.contexts().length,0);
+    const deadline=stamp()+10000;while(wires.protocol.live>0&&stamp()<deadline)await wait(100);
+    assert.equal(wires.protocol.live,0);
+  });
+  await sample();status='PASS_FIRST_PROFILE';
+}catch(e){failure={name:e.name,message:String(e.message).slice(0,240)};throw e;}
+finally{
+  await Promise.allSettled(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p,false):closeProtocol(p,false))));
+  await browser?.close().catch(()=>{});await new Promise(resolve=>{if(site?.httpServer)site.httpServer.close(()=>resolve());else resolve();});
+  eventLoop.disable();
+  const result={status,scope:'SCALE-06 first 40 only; no SCALE-05 or release acceptance',production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:8,protocolParticipants:32,rounds,steadyMs,activeIdlePolicy:'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  await mkdir('test-results',{recursive:true});await writeFile('test-results/r207-scale06-first-result.json',JSON.stringify(result,null,2));
+  console.log('SCALE06 first result: '+JSON.stringify({status,profile:result.profile,counts,phases,timings:result.timings,failure}));
+}
