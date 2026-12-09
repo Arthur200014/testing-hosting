@@ -106,13 +106,13 @@ cleanup() {
   if [[ "${TAS_SCALE05_SERVER_ONLY:-0}" == 1 && "${GITHUB_ACTIONS:-}" == true && "${POSTGRES_DB:-}" == platform_tests && "${TAS_SCALE05_PROFILE:-}" =~ ^scale06-(500|1000)$ ]]; then
     mkdir -p test-results
     local report=test-results/scale05-api-errors.json
-    if timeout 30s "${compose[@]}" logs --no-color --no-log-prefix --timestamps --tail=50000 api 2>&1 | python3 platform/scripts/r207-scale-api-errors.py > "$report.tmp"; then
+    if timeout 90s "${compose[@]}" logs --no-color --no-log-prefix --timestamps --tail=all api 2>&1 | python3 platform/scripts/r207-scale-api-errors.py > "$report.tmp"; then
       mv "$report.tmp" "$report"
-      python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["exceptions"]=d["exceptions"][:20]; print("SCALE06 API exception evidence: "+json.dumps(d))' "$report" || true
+      python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["events"]=d["events"][:20]; print("SCALE06 correlated API failure evidence: "+json.dumps(d))' "$report" || true
     else
       rm -f "$report.tmp"
-      printf '%s\n' '{"source":"isolated-api-log-tail","collectionFailed":true}' > "$report"
-      echo 'SCALE06 API exception evidence unavailable'
+      printf '%s\n' '{"source":"structured-api-failures","collectionFailed":true}' > "$report"
+      echo 'SCALE06 correlated API failure evidence unavailable'
     fi
   elif (( code != 0 )); then "${compose[@]}" logs --tail=25 api migrate || true; fi
   "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
