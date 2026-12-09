@@ -3,14 +3,14 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/tas/release-02-r2-07-board-navigation ]] || exit 1
-[[ "${TAS_SCALE05_PROFILE:-}" =~ ^(smoke|21|40|scale06-40)$ ]] || exit 1
+[[ "${TAS_SCALE05_PROFILE:-}" =~ ^(smoke|21|40|scale06-40|scale06-100)$ ]] || exit 1
 export TAS_SCALE05_SPLIT=1 TAS_REAL_API=http://127.0.0.1:18081 TAS_REAL_SITE=http://127.0.0.1:8767
 export TAS_BOARD_TEST_ONLY=1 TAS_SIGNALR_RT02_TEST_ONLY=1 TAS_SIGNALR_RT03_LOAD=1 TAS_R207_PREVIEW_LOAD=1 TAS_R207_SCALE_DIAGNOSTICS=true
 export TAS_BOARD_SOAK_GROUP_ONLY=0 TAS_BOARD_PARALLEL_TEST_ONLY=0
-if [[ "$TAS_SCALE05_PROFILE" == 40 || "$TAS_SCALE05_PROFILE" == scale06-40 ]]; then export TAS_BOARD_PARALLEL_TEST_ONLY=1; else export TAS_BOARD_SOAK_GROUP_ONLY=1; fi
+if [[ "$TAS_SCALE05_PROFILE" == 40 || "$TAS_SCALE05_PROFILE" == scale06-40 || "$TAS_SCALE05_PROFILE" == scale06-100 ]]; then export TAS_BOARD_PARALLEL_TEST_ONLY=1; else export TAS_BOARD_SOAK_GROUP_ONLY=1; fi
 unset POSTGRES_PASSWORD BOARD_TEST_DATABASE_URL JWT_SIGNING_KEY STUDENT_CODE_PEPPER TAS_BOARD_SCENE_ROOT_KEY TAS_BOARD_SIGNING_KEY
 key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${TAS_SCALE05_PROFILE}"
-[[ "$key" =~ ^[0-9]+-[0-9]+-(smoke|21|40|scale06-40)$ ]] || exit 1
+[[ "$key" =~ ^[0-9]+-[0-9]+-(smoke|21|40|scale06-40|scale06-100)$ ]] || exit 1
 base="$TAS_REAL_API/__tas_scale05"
 relay=''
 ready=0
@@ -47,7 +47,7 @@ export TAS_REAL_TEST_PASSWORD TAS_REAL_COMPOSE_PROJECT
 [[ "$TAS_REAL_TEST_PASSWORD" =~ ^[a-f0-9]{48}$ && "$TAS_REAL_COMPOSE_PROJECT" =~ ^tas-calendar-browser-[a-zA-Z0-9-]+$ ]] || exit 1
 curl --silent --fail --max-time 10 "$TAS_REAL_API/health/ready" >/dev/null
 echo 'PASS: remote isolated API readiness and synthetic fixture received'
-if [[ "$TAS_SCALE05_PROFILE" == scale06-40 ]]; then
+if [[ "$TAS_SCALE05_PROFILE" == scale06-40 || "$TAS_SCALE05_PROFILE" == scale06-100 ]]; then
   node platform/board-prototype/r207-scale06-first.mjs
 else
   node platform/calendar-real-browser.mjs

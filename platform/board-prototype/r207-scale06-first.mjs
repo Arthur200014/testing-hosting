@@ -1,4 +1,4 @@
-// First SCALE-06 step only. Real authorized isolated API/PG + SignalR + Chromium.
+// Bounded SCALE-06 profiles (40 and 100 only). Real authorized isolated API/PG + SignalR + Chromium.
 // This is NOT a repetition or acceptance of SCALE-05.
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
@@ -16,7 +16,12 @@ assert.equal(api,'http://127.0.0.1:18081');
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.GITHUB_EVENT_NAME,'push');
 assert.equal(process.env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
-assert.equal(process.env.TAS_SCALE05_PROFILE,'scale06-40');
+const profile=process.env.TAS_SCALE05_PROFILE;
+assert.ok(profile==='scale06-40'||profile==='scale06-100','Only explicitly bounded SCALE-06 profiles are permitted');
+const roomCounts=profile==='scale06-40'?[5,5]:[12,13];
+const roomCount=roomCounts.reduce((a,b)=>a+b,0),participantCount=roomCount*4;
+const browserCount=8,protocolCount=participantCount-browserCount;
+const resultPath=profile==='scale06-40'?'test-results/r207-scale06-first-result.json':'test-results/r207-scale06-100-result.json';
 assert.equal(process.env.TAS_SCALE05_SPLIT,'1');
 assert.equal(process.env.TAS_BOARD_TEST_ONLY,'1');
 assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
@@ -86,7 +91,7 @@ function trackServer(result){
     if(Number.isFinite(t[key]))serverTiming[name]=Math.max(serverTiming[name]??0,t[key]);
   }
 }
-function connectCount(delta){activeParticipants+=delta;assert.ok(activeParticipants>=0&&activeParticipants<=40);peakParticipants=Math.max(peakParticipants,activeParticipants);}
+function connectCount(delta){activeParticipants+=delta;assert.ok(activeParticipants>=0&&activeParticipants<=participantCount);peakParticipants=Math.max(peakParticipants,activeParticipants);}
 async function connectProtocol(p,r,initial=true){
   const t=stamp();
   if(p.links)await closeProtocol(p,false);
@@ -229,12 +234,12 @@ async function createRooms(){
     await login(teacher);participants.push(teacher);
     const [program]=await request('teacher/programs',teacher.token);
     const students=[];
-    for(let i=0;i<19;i++){
+    for(let i=0;i<roomCounts[sideIndex]*4-1;i++){
       const s=await request('teacher/students',teacher.token,{requestId:randomUUID(),programId:program.id,studentName:'Scale06 synthetic '+side+' '+i},201);
       const p={role:'student',workspace,code:s.inviteCode,membershipId:s.membershipId,after:0,seen:new Map()};
       await login(p);students.push(p);participants.push(p);
     }
-    for(let j=0;j<5;j++){
+    for(let j=0;j<roomCounts[sideIndex];j++){
       const members=j===0?[teacher,...students.slice(0,3)]:students.slice(3+(j-1)*4,3+j*4);
       assert.equal(members.length,4);
       const pupils=members.filter(p=>p.role==='student'),group=await request('teacher/groups',teacher.token,{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,memberIds:pupils.map(p=>p.membershipId),durationMinutes:60},201);
@@ -244,13 +249,13 @@ async function createRooms(){
       rooms.push({index:rooms.length,workspaceIndex:sideIndex,kind:j===0?'browser':'protocol',lesson:id,scope:{workspace:v.workspace,board:v.board},members,expected:new Map(),head:0,cycle:0,writers:new Set()});
     }
   }
-  assert.equal(participants.length,40);assert.equal(new Set(participants.map(p=>p.subject)).size,40);
-  assert.equal(rooms.length,10);assert.equal(new Set(rooms.map(r=>r.scope.workspace+'/'+r.scope.board)).size,10);
+  assert.equal(participants.length,participantCount);assert.equal(new Set(participants.map(p=>p.subject)).size,participantCount);
+  assert.equal(rooms.length,roomCount);assert.equal(new Set(rooms.map(r=>r.scope.workspace+'/'+r.scope.board)).size,roomCount);
   assert.equal(rooms.filter(r=>r.kind==='browser').length,2);
 }
 let status='FAIL',failure=null;
 try{
-  await phase('40 unique authenticated identities and ten distinct four-person rooms',createRooms);
+  await phase(`${participantCount} unique authenticated identities and ${roomCount} distinct four-person rooms`,createRooms);
   await phase('same-workspace and cross-workspace permit isolation',async()=>{
     for(const r of rooms){
       const student=r.members.find(p=>p.role==='student');
@@ -261,12 +266,12 @@ try{
   const cwd=process.cwd();process.chdir(new URL('.',import.meta.url).pathname);
   try{await build({logLevel:'warn'});site=await preview({logLevel:'warn',preview:{host:'127.0.0.1',port:8768,strictPort:true}});}finally{process.chdir(cwd);}
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-  await phase('join 32 real protocol clients and eight Chromium editors',async()=>{
+  await phase(`join ${protocolCount} real protocol clients and ${browserCount} Chromium editors`,async()=>{
     for(const r of rooms){
       if(r.kind==='protocol'){await Promise.all(r.members.map(p=>connectProtocol(p,r)));await convergeProtocol(r);}
       else{for(const p of r.members)await openPage(p,r);await convergeBrowser(r);}
     }
-    assert.equal(activeParticipants,40);assert.equal(browser.contexts().length,8);
+    assert.equal(activeParticipants,participantCount);assert.equal(browser.contexts().length,browserCount);
   });
   await sample();
   await phase('mixed active and idle rooms with simultaneous real drawing',async()=>{
@@ -276,7 +281,7 @@ try{
       const cycleStart=stamp();rounds++;
       const active=rooms.filter(r=>r.kind==='browser'||(r.index%2===rounds%2));
       await Promise.all(rooms.map(r=>r.kind==='browser'?browserStroke(r):active.includes(r)?protocolStroke(r):idleProtocol(r)));
-      counts.activeRounds+=active.length;assert.equal(activeParticipants,40);
+      counts.activeRounds+=active.length;assert.equal(activeParticipants,participantCount);
       if(rounds%3===0)await sample();
       await wait(Math.max(0,10000-(stamp()-cycleStart)));
     }
@@ -289,7 +294,7 @@ try{
   await phase('leave, writes while absent, reconnect and exact durable catch-up',async()=>{
     const lost=rooms.map(r=>({r,p:r.members.at(-1),others:r.members.slice(0,-1),old:r.head}));
     await Promise.all(lost.map(async({r,p})=>{if(r.kind==='browser')await closePage(p);else await closeProtocol(p);counts.leaves++;}));
-    assert.equal(activeParticipants,30);
+    assert.equal(activeParticipants,participantCount-roomCount);
     await Promise.all(lost.map(({r,others})=>r.kind==='browser'?browserStroke(r,others):protocolStroke(r,others)));
     await Promise.all(lost.map(async({r,p,old})=>{
       const t=stamp();assert.equal(r.head,old+1);
@@ -297,7 +302,7 @@ try{
       else{assert.equal(p.after,old);await connectProtocol(p,r);await convergeProtocol(r);assert.equal(p.after,r.head);}
       counts.rejoins++;timing.rejoin.push(stamp()-t);
     }));
-    assert.equal(activeParticipants,40);assert.equal(counts.leaves,10);assert.equal(counts.rejoins,10);
+    assert.equal(activeParticipants,participantCount);assert.equal(counts.leaves,roomCount);assert.equal(counts.rejoins,roomCount);
     assert.deepEqual(errors,[]);
   });
   await sample();
@@ -307,13 +312,13 @@ try{
     const deadline=stamp()+10000;while(wires.protocol.live>0&&stamp()<deadline)await wait(100);
     assert.equal(wires.protocol.live,0);
   });
-  await sample();status='PASS_FIRST_PROFILE';
+  await sample();status=profile==='scale06-40'?'PASS_FIRST_PROFILE':'PASS_100_PROFILE';
 }catch(e){failure={name:e.name,message:String(e.message).slice(0,240)};throw e;}
 finally{
   await Promise.allSettled(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p,false):closeProtocol(p,false))));
   await browser?.close().catch(()=>{});await new Promise(resolve=>{if(site?.httpServer)site.httpServer.close(()=>resolve());else resolve();});
   eventLoop.disable();
-  const result={status,scope:'SCALE-06 first 40 only; no SCALE-05 or release acceptance',production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:8,protocolParticipants:32,rounds,steadyMs,activeIdlePolicy:'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
-  await mkdir('test-results',{recursive:true});await writeFile('test-results/r207-scale06-first-result.json',JSON.stringify(result,null,2));
-  console.log('SCALE06 first result: '+JSON.stringify({status,profile:result.profile,counts,phases,timings:result.timings,failure}));
+  const result={status,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  await mkdir('test-results',{recursive:true});await writeFile(resultPath,JSON.stringify(result,null,2));
+  console.log('SCALE06 '+profile+' result: '+JSON.stringify({status,profile:result.profile,counts,phases,timings:result.timings,wires:result.wires,serverTiming:result.serverTiming,nodeEventLoopP95Ms:result.nodeEventLoopP95Ms,failure}));
 }
