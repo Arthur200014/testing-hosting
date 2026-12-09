@@ -101,7 +101,9 @@ async function sample(){
 function trackServer(result,kind='other'){
   const t=result?.timing;
   if(!t)return;
-  if(diagnostic){
+  // Retain bounded numeric pool/authorization telemetry during the full 500
+  // profile too, without enabling per-browser diagnostic tracing or changing workload.
+  if(profile==='scale06-500'){
     const row=Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued','threadPoolPending'].filter(k=>Number.isFinite(t[k])).map(k=>[k,t[k]]));
     const a=authSamples[kind]??authSamples.other;if(a.length<12000)a.push({phase:currentPhase,at:Date.now(),...row});
     const d=t.db;
