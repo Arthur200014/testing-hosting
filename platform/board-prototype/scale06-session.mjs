@@ -22,12 +22,23 @@ export async function settleAll(promises){
   if(failed)throw failed.reason;
   return settled.map(x=>x.value);
 }
-export function createScale06Session({open,now=Date.now,onEvent=()=>{}}){
-  let active=false,busy=false,terminal=null,bundle=null,lastPermit=null,controller=null,generation=0;
+export function createScale06Session({acquireIdentity,issuePermit,openTransport,now=Date.now,onEvent=()=>{}}){
+  let active=false,busy=false,terminal=null,bundle=null,lastPermit=null,lastSubject=null,controller=null,generation=0;
+  let identityState='idle',permitState='empty',transportState='closed';
+  const state=()=>Object.freeze({active,busy,terminal:!!terminal,identity:identityState,permit:permitState,transport:transportState,generation});
   const readyFor=(minimum=PERMIT_HEADROOM_MS)=>active&&!terminal&&!!bundle&&
+    identityState==='ready'&&permitState==='ready'&&transportState==='ready'&&
     lanes.every(name=>bundle.links?.[name]?.connected)&&ttl(bundle,now())>=minimum;
-  function retire(){const old=bundle;bundle=null;generation++;closeBundle(old);}
-  function stop(){active=false;controller?.abort();retire();}
+  function retire(){const old=bundle;bundle=null;generation++;closeBundle(old);transportState='closed';}
+  function stop(){active=false;controller?.abort();retire();identityState='idle';permitState='empty';}
+  function failClosed(error,stage){
+    if(error?.denied===true)terminal=error;
+    retire();
+    if(!active)return;
+    if(stage==='identity')identityState='failed';
+    permitState=terminal?'denied':stage==='permit'?'failed':'empty';
+    transportState=stage==='transport'||stage==='dispatch'?'failed':'closed';
+  }
   async function exclusive(fn){
     if(terminal)throw terminal;
     if(busy)throw Error('Concurrent protocol session operation');
@@ -39,26 +50,45 @@ export function createScale06Session({open,now=Date.now,onEvent=()=>{}}){
     if(!active)throw Error('Protocol session is not open');
     signal.throwIfAborted();
     if(readyFor(minimum))return false;
-    const began=now();retire();
-    let next;
+    const began=now();let stage='identity',next;
+    const identityMinimum=Math.max(30000,minimum+PERMIT_HEADROOM_MS);
     try{
-      next=await open(minimum,signal);
+      // Do not tear down the old bundle just to obtain credentials. No RPC
+      // can dispatch while the exclusive transition is in progress.
+      identityState='acquiring';
+      const identity=await acquireIdentity(identityMinimum,signal);
       signal.throwIfAborted();
-      if(!active)throw Error('Protocol session closed during renewal');
-      const p=next?.permit;
+      if(!identity||typeof identity.token!=='string'||!identity.token||typeof identity.subject!=='string'||!identity.subject||
+          (lastSubject!==null&&identity.subject!==lastSubject)){
+        terminal=Error('Protocol identity changed or unavailable');throw terminal;
+      }
+      if(!Number.isSafeInteger(identity.expiresAt)||identity.expiresAt-now()<=identityMinimum)
+        throw Error('Authenticated session has insufficient remaining lifetime');
+      lastSubject=identity.subject;identityState='ready';
+      stage='permit';permitState='issuing';
+      const p=await issuePermit(identity,signal);
+      signal.throwIfAborted();
       if(!p||typeof p.token!=='string'||!p.token||p.keyVersion!==1||!p.sceneKey||!p.workspace||!p.board||p.role!=='editor'||
           (lastPermit&&['workspace','board','role','keyVersion','sceneKey'].some(k=>p[k]!==lastPermit[k]))){
         terminal=Error('Protocol permit scope, role or key changed');throw terminal;
       }
-      if(!lanes.every(name=>next.links?.[name]?.connected)||ttl(next,now())<minimum||ttl(next,now())===null)
+      if(!Number.isSafeInteger(p.expiresAt)||p.expiresAt*1000>identity.expiresAt||p.expiresAt*1000-now()<minimum)
         throw Error('Fresh protocol permit or connection unavailable');
-      bundle=next;lastPermit=p;generation++;
+      permitState='ready';
+      // The current protocol binds the permit at join. Keep exactly three
+      // lanes and close the previous generation before opening its replacement.
+      stage='transport';retire();transportState='connecting';
+      next=await openTransport(p,signal);
+      signal.throwIfAborted();
+      if(!active)throw Error('Protocol session closed during renewal');
+      if(!lanes.every(name=>next?.links?.[name]?.connected)||p.expiresAt*1000-now()<minimum)
+        throw Error('Fresh protocol permit or connection unavailable');
+      bundle={...next,permit:p};lastPermit=p;generation++;transportState='ready';
       onEvent({operation:'renew',ok:true,elapsedMs:now()-began,remainingTtlMs:ttl(bundle,now()),generation});
       return true;
     }catch(error){
-      closeBundle(next);retire();
-      if(error?.denied===true)terminal=error;
-      onEvent({operation:'renew',ok:false,stage:'renewal',kind:kind(error),elapsedMs:now()-began,generation});
+      closeBundle(next);failClosed(error,stage);
+      onEvent({operation:'renew',ok:false,stage,kind:kind(error),elapsedMs:now()-began,generation});
       throw error;
     }
   }
@@ -78,13 +108,13 @@ export function createScale06Session({open,now=Date.now,onEvent=()=>{}}){
     if(!spec)throw Error('Unsupported protocol session operation');
     return exclusive(async signal=>{
       const started=now(),initialTtlMs=ttl(bundle,started);
-      let stage='readiness',dispatchAt=null,dispatchTtlMs=null,renewed=false;
+      let stage='readiness',dispatchAt=null,dispatchTtlMs=null,renewed=false,preparing=false;
       try{
         if(lease!==undefined){
-          // A prepared drawing burst must never tear down a publisher while
-          // peers are reading that frame. Fail rather than replaying a stroke.
           if(lease!==generation||!readyFor())throw Error('Prepared room lease expired or disconnected');
-        }else renewed=await ensure(PERMIT_HEADROOM_MS,signal);
+        }else{
+          preparing=true;renewed=await ensure(PERMIT_HEADROOM_MS,signal);preparing=false;
+        }
         signal.throwIfAborted();
         if(!readyFor())throw Error('Fresh protocol permit unavailable at dispatch');
         dispatchAt=now();dispatchTtlMs=ttl(bundle,dispatchAt);stage='dispatch';
@@ -96,14 +126,14 @@ export function createScale06Session({open,now=Date.now,onEvent=()=>{}}){
         const ended=now();
         onEvent({operation,ok:false,stage,kind:kind(error),initialTtlMs,dispatchTtlMs,remainingTtlMs:ttl(bundle,ended),
           elapsedMs:ended-started,requestMs:dispatchAt===null?null:ended-dispatchAt,renewed,generation});
-        if(error?.denied===true)terminal=error;
-        // Never retry a denied request or ambiguous write. The caller must
-        // fail the workload and preserve its last verified durable cursor.
-        retire();throw error;
+        // ensure() already retired its failed generation. Preserve the exact
+        // failed phase and never replay a dispatched operation automatically.
+        if(!preparing)failClosed(error,stage);
+        throw error;
       }
     });
   }
-  return {connect,prepare,request,disconnect:stop,readyFor,get generation(){return generation;},
+  return {connect,prepare,request,disconnect:stop,readyFor,get generation(){return generation;},get state(){return state();},
     get key(){if(!bundle)throw Error('Protocol session not ready');return bundle.key;}};
 }
 // Recheck all members after the slowest renewal. Only readiness is repeated,
