@@ -34,9 +34,32 @@ jobs:
             echo 'BLOCKED: owner-approved isolated tailnet, branch-scoped role-specific OIDC identities and TAS_SCALE05 variables required. No network or load started.' >> "$GITHUB_STEP_SUMMARY"
             echo '::notice::SCALE-05 BLOCKED; configuration is incomplete'
           fi
-  server:
+  oidc-subject-diagnostic:
     needs: configuration
     if: needs.configuration.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      id-token: write
+    steps:
+      - name: Report only non-secret repository OIDC claims
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, urllib.request, urllib.parse
+          url = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']
+          url += ('&' if '?' in url else '?') + urllib.parse.urlencode({'audience':'tas-scale05-subject-diagnostic'})
+          req = urllib.request.Request(url, headers={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
+          with urllib.request.urlopen(req, timeout=15) as response:
+              token = json.load(response)['value']
+          part = token.split('.')[1]
+          claims = json.loads(base64.urlsafe_b64decode(part + '=' * (-len(part) % 4)))
+          allowed = ('sub','repository','ref','workflow_ref','event_name','iss')
+          print(json.dumps({key:claims.get(key) for key in allowed}, ensure_ascii=True))
+          PY
+  server:
+    needs: configuration
+    # Diagnostic run only: do not retry failed federation until the subject is corrected.
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
@@ -95,7 +118,8 @@ jobs:
           PY
   browser:
     needs: configuration
-    if: needs.configuration.outputs.enabled == 'true'
+    # Diagnostic run only: do not retry failed federation until the subject is corrected.
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
