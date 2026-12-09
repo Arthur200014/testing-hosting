@@ -63,7 +63,19 @@ function cachedAsset(path,kind='text'){
 function jsonForScript(value){return JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')}
 async function loadChildHtml(type){
  const form=cachedAsset('forms/'+CHILDREN[type].file);
- if(type!=='ege')return form;
+ if(type==='oge'){
+   const [html,raw]=await Promise.all([form,cachedAsset('../../oge-bank-v1/catalog-data.js','text')]);
+   const prefix='window.OGE_BANK=';
+   if(!raw.startsWith(prefix)||!raw.trimEnd().endsWith(';'))throw new Error('Некорректный каталог ОГЭ');
+   const data=JSON.parse(raw.trimEnd().slice(prefix.length,-1)),manifest=data.manifest;
+   if(manifest?.version!==1||manifest.totalTasks!==3964||!Array.isArray(data.contexts)||data.contexts.length!==manifest.totalContexts||Array.from({length:25},(_,i)=>i+1).some(n=>!Array.isArray(data.banks?.[n])||data.banks[n].length!==manifest.banks[n]?.count||data.banks[n].some(q=>q.task!==n||!q.conditionRef||!q.id)))throw new Error('Некорректный банк ОГЭ');
+   const open='<scr'+'ipt>',close='</scr'+'ipt>';
+   const bootstrap=open+'window.OGE_BANK='+jsonForScript(data)+';window.__OGE_BANK_BASE__='+jsonForScript(new URL('oge-bank-v1/',RESOURCE_SHELL_URL).href)+';'+close;
+   const marker='<scr'+'ipt src="../../../oge-bank-v1/catalog-data.js"></scr'+'ipt>';
+   if(!html.includes(marker))throw new Error('Несовместимая версия формы ОГЭ');
+   return html.replace(marker,()=>bootstrap);
+  }
+  if(type!=='ege')return form;
  const manifest=await cachedAsset('manifest.json','json');
  if(manifest.version!==1||!manifest.banks||Array.from({length:19},(_,i)=>manifest.banks[i+1]).some(x=>!x||!Number.isInteger(x.count)||x.count<1||!/^[a-f0-9]{64}$/.test(x.sha256)))throw new Error('Некорректный список банков');
  const firstCounts=Array.from({length:12},(_,i)=>manifest.banks[i+1].count);
