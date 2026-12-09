@@ -1,3 +1,4 @@
+# Owner confirmed SCALE-05 OIDC variables configured; run private network preflight only.
 name: R2-07 SCALE-05 separated runner network preflight
 on:
   push:
