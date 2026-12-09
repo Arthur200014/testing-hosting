@@ -3,23 +3,37 @@ import assert from 'node:assert/strict';
 import {createScale06Session,prepareScale06Room,settleAll,OPERATIONS,BURST_LEASE_MS} from './scale06-session.mjs';
 
 function fixture(clock={at:100000}){
-  const calls=[],events=[],bundles=[];
-  const ctl={ttl:120000,delay:0,patch:{},error:null,requestError:null,hold:null};
-  const open=async(minimum,signal)=>{
+  const calls=[],events=[],bundles=[],transitions=[];
+  const ctl={ttl:120000,delay:0,patch:{},error:null,requestError:null,hold:null,identityHold:null,identityPatch:{},identityError:null,transportError:null,transportHold:null};
+  const acquireIdentity=async(minimum,signal)=>{
+    transitions.push({stage:'identity',minimum});
+    if(ctl.identityHold)await ctl.identityHold;
+    signal.throwIfAborted();
+    if(ctl.identityError)throw ctl.identityError;
+    return {token:'access',subject:'subject',expiresAt:clock.at+600000,...ctl.identityPatch};
+  };
+  const issuePermit=async(identity,signal)=>{
+    transitions.push({stage:'permit'});
     if(ctl.hold)await ctl.hold;
     clock.at+=ctl.delay;
     signal.throwIfAborted();
     if(ctl.error)throw ctl.error;
-    const permit={token:'synthetic',workspace:'w',board:'b',role:'editor',keyVersion:1,sceneKey:'key',
+    return {token:'synthetic',workspace:'w',board:'b',role:'editor',keyVersion:1,sceneKey:'key',
       expiresAt:Math.floor((clock.at+ctl.ttl)/1000),...ctl.patch};
+  };
+  const openTransport=async(permit,signal)=>{
+    transitions.push({stage:'transport',priorOpen:bundles.some(b=>Object.values(b.links).some(x=>x.connected))});
+    if(ctl.transportHold)await ctl.transportHold;
+    signal.throwIfAborted();
+    if(ctl.transportError)throw ctl.transportError;
     const links=Object.fromEntries(['durable','reader','writer'].map(lane=>[lane,{
       connected:true,close(){this.connected=false;},
       async request(operation,payload,timeout){calls.push({lane,operation,payload,timeout});if(ctl.requestError)throw ctl.requestError;return {ok:true};}
     }]));
     const b={permit,links,key:'key-object'};bundles.push(b);return b;
   };
-  const session=createScale06Session({open,now:()=>clock.at,onEvent:x=>events.push(x)});
-  return {session,clock,ctl,calls,events,bundles,advance:ms=>{clock.at+=ms;}};
+  const session=createScale06Session({acquireIdentity,issuePermit,openTransport,now:()=>clock.at,onEvent:x=>events.push(x)});
+  return {session,clock,ctl,calls,events,bundles,transitions,advance:ms=>{clock.at+=ms;}};
 }
 for(const [operation,spec] of Object.entries(OPERATIONS)){
   test(operation+' renews at dispatch after permit expiry; exact payload and timeout',async()=>{
@@ -83,13 +97,13 @@ test('renewal denial never dispatches, including a durable write',async()=>{
 test('insufficient lifetime after a slow open is rejected without sending',async()=>{
   const f=fixture();await f.session.connect();f.advance(121000);f.ctl.ttl=14000;
   await assert.rejects(f.session.request('preview:wait',{}),/Fresh protocol permit/);
-  assert.equal(f.calls.length,0);assert.ok(Object.values(f.bundles[1].links).every(x=>!x.connected));
+  assert.equal(f.calls.length,0);assert.equal(f.bundles.length,1);assert.ok(Object.values(f.bundles[0].links).every(x=>!x.connected));
 });
 test('changed room, role or key never becomes ready',async()=>{
   for(const patch of [{workspace:'other'},{board:'other'},{role:'viewer'},{sceneKey:'other'},{keyVersion:2}]){
     const f=fixture();await f.session.connect();f.advance(121000);f.ctl.patch=patch;
     await assert.rejects(f.session.request('replay',{}),/scope, role or key changed/);
-    assert.equal(f.calls.length,0);assert.ok(Object.values(f.bundles[1].links).every(x=>!x.connected));
+    assert.equal(f.calls.length,0);assert.equal(f.bundles.length,1);assert.ok(Object.values(f.bundles[0].links).every(x=>!x.connected));
   }
 });
 test('network loss before dispatch renews; ambiguous in-flight submit is never retried',async()=>{
@@ -115,4 +129,58 @@ test('failure drains the rest of the bounded batch before teardown',async()=>{
   const other=new Promise(resolve=>{release=()=>{settled=true;resolve();};});
   const batch=settleAll([Promise.reject(Error('failure')),other]);const check=assert.rejects(batch,/failure/);
   await Promise.resolve();assert.equal(settled,false);release();await check;assert.equal(settled,true);
+});
+
+test('identity, permit and transport transition independently; valid old transport remains until permit is ready',async()=>{
+  const f=fixture();assert.deepEqual(f.session.state,{active:false,busy:false,terminal:false,identity:'idle',permit:'empty',transport:'closed',generation:0});
+  await f.session.connect();
+  assert.deepEqual(f.transitions.map(x=>x.stage),['identity','permit','transport']);
+  assert.equal(f.transitions[0].minimum,30000);
+  assert.equal(f.session.state.transport,'ready');
+  f.advance(70000);
+  let release;f.ctl.hold=new Promise(resolve=>{release=resolve;});
+  const pending=f.session.prepare(BURST_LEASE_MS);
+  await Promise.resolve();
+  assert.equal(f.session.state.identity,'ready');assert.equal(f.session.state.permit,'issuing');
+  assert.equal(f.session.state.transport,'ready');assert.equal(f.session.readyFor(),false);
+  assert.ok(Object.values(f.bundles[0].links).every(x=>x.connected));
+  release();await pending;
+  assert.equal(f.transitions[3].minimum,80000);
+  assert.equal(f.transitions[5].priorOpen,false);
+  assert.ok(f.session.readyFor(BURST_LEASE_MS));
+  assert.equal(f.session.state.permit,'ready');
+});
+test('identity failure stops before permit issuance or transport; subject cannot change',async()=>{
+  const f=fixture();await f.session.connect();f.advance(121000);
+  f.ctl.identityError=Error('identity unavailable');
+  await assert.rejects(f.session.prepare(),/identity unavailable/);
+  assert.equal(f.session.state.identity,'failed');assert.equal(f.session.state.transport,'closed');
+  assert.equal(f.events.at(-1).stage,'identity');
+  assert.deepEqual(f.transitions.map(x=>x.stage),['identity','permit','transport','identity']);
+  f.ctl.identityError=null;f.ctl.identityPatch={subject:'different'};
+  await assert.rejects(f.session.prepare(),/identity changed/);assert.equal(f.session.state.terminal,true);
+  assert.equal(f.bundles.length,1);
+});
+test('board permit cannot outlive identity; no transport is opened with invalid candidate',async()=>{
+  const f=fixture();await f.session.connect();f.advance(121000);
+  f.ctl.identityPatch={expiresAt:f.clock.at+100000};
+  await assert.rejects(f.session.prepare(),/Fresh protocol permit/);
+  assert.equal(f.session.state.identity,'ready');assert.equal(f.session.state.permit,'failed');
+  assert.equal(f.session.state.transport,'closed');assert.equal(f.bundles.length,1);
+});
+test('transport failure is distinct from permit failure and dispatch never occurs',async()=>{
+  const f=fixture();await f.session.connect();f.advance(121000);
+  f.ctl.transportError=Error('transport unavailable');
+  await assert.rejects(f.session.request('submit',{messageId:'retained'}),/transport unavailable/);
+  assert.equal(f.session.state.identity,'ready');assert.equal(f.session.state.transport,'failed');
+  assert.equal(f.session.state.permit,'empty');assert.equal(f.calls.length,0);
+  assert.equal(f.events.findLast(e=>e.operation==='renew').stage,'transport');
+});
+test('disconnect during credential acquisition never resurrects transport',async()=>{
+  const f=fixture();await f.session.connect();f.advance(121000);
+  let release;f.ctl.identityHold=new Promise(resolve=>{release=resolve;});
+  const pending=f.session.prepare();assert.equal(f.session.state.identity,'acquiring');
+  f.session.disconnect();release();await assert.rejects(pending,/abort/i);
+  assert.equal(f.session.state.identity,'idle');assert.equal(f.session.state.transport,'closed');
+  assert.equal(f.session.state.active,false);assert.equal(f.bundles.length,1);
 });
