@@ -258,12 +258,9 @@ app.Use(async (context, next) =>
         });
     await next(context);
 });
-app.UseExceptionHandler(exceptionHandlerApp => exceptionHandlerApp.Run(async context =>
-{
-    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-    context.Response.ContentType = "application/problem+json";
-    await context.Response.WriteAsJsonAsync(new { title = "An unexpected error occurred.", status = 500 });
-}));
+app.Use(TestingHosting.Platform.Observability.ApiFailureDiagnostics.ObserveAsync);
+app.UseExceptionHandler(exceptionHandlerApp => exceptionHandlerApp.Run(
+    TestingHosting.Platform.Observability.ApiFailureDiagnostics.HandleAsync));
 app.UseCors("browser");
 app.UseRateLimiter();
 app.UseAuthentication();
