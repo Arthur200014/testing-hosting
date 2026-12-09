@@ -1,6 +1,6 @@
 # R2-07 / SCALE-06 — 100-participant multi-room profile (09.12.2026)
 
-Status: planned/NOT_RUN at authoring; only the 100 step is authorized following the owner's instruction to continue. Overall SCALE-06 IN_PROGRESS; 500+ NOT_RUN. The original 40-participant run [48303101480](https://github.com/Arthur200014/testing-hosting/actions/runs/48303101480) remains PASS_FIRST_PROFILE on `7f1beb5`, 189.989 s, 40 participants / 10 rooms / 124 commits / 10 of 10 recoveries. See [first profile](r207-scale06-first-profile.md). SCALE-05 21-editor PASS and separate 40-editor reference FAIL (83 ms against unchanged 30–50 ms) remain independent; remediation deferred, mandatory before release.
+Status: IN_PROGRESS — exact run 48327399607 scheduled; acceptance pending; only the 100 step is authorized following the owner's instruction to continue. Overall SCALE-06 IN_PROGRESS; 500+ NOT_RUN. The original 40-participant run [48303101480](https://github.com/Arthur200014/testing-hosting/actions/runs/48303101480) remains PASS_FIRST_PROFILE on `7f1beb5`, 189.989 s, 40 participants / 10 rooms / 124 commits / 10 of 10 recoveries. See [first profile](r207-scale06-first-profile.md). SCALE-05 21-editor PASS and separate 40-editor reference FAIL (83 ms against unchanged 30–50 ms) remain independent; remediation deferred, mandatory before release.
 
 ## Bounded second profile
 
@@ -11,4 +11,4 @@ Status: planned/NOT_RUN at authoring; only the 100 step is authorized following 
 
 ## Execution evidence
 
-Pending exact-SHA workflow run. Record link, job status, results and artifacts when available; do not infer PASS from workflow configuration or scheduling. Stop at 100; no 500/1000/5000/10000 or SCALE-07/08 without further authorization.
+Exact 100-participant run [48327399607](https://github.com/Arthur200014/testing-hosting/actions/runs/48327399607), scenario SHA `b3518552b3d60d0a0355172253621784952ade7a`: configuration job 148386171541 SUCCESS; server 148386255721 and browser 148386255747 queued at verification. Profile status IN_PROGRESS (acceptance pending); no PASS or measured workload results asserted. Only scale06-100 is selected by the dedicated load workflow. Other existing path-triggered CI runs were observed on this push (Isolated board prototype, Homework import integration, RT-01 SignalR isolated, TAS task CI); not separately requested or launched. No second load run, no 500+. Record the completed job results and artifacts before acceptance; do not infer PASS from scheduling. Stop at 100; no 500/1000/5000/10000 or SCALE-07/08 without further authorization.
