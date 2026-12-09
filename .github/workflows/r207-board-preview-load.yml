@@ -16,7 +16,8 @@ permissions:
   contents: read
 jobs:
   browser-load:
-    if: github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation'
+    # The owner froze shared-runner results; do not repeat them for split-harness-only pushes.
+    if: github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && !contains(github.event.head_commit.message, '[scale05-split]')
     strategy:
       fail-fast: false
       matrix:

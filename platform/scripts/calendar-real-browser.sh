@@ -163,6 +163,12 @@ YAML
   done
   [[ "$ready" == true ]] || exit 1
 fi
+if [[ "${TAS_SCALE05_SERVER_ONLY:-0}" == 1 ]]; then
+  # Reuse the exact disposable startup/bootstrap; browser and DB credentials never share a runner.
+  [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_EVENT_NAME:-}" == push && "${TAS_BOARD_TEST_ONLY:-0}" == 1 && "${TAS_SIGNALR_RT02_TEST_ONLY:-0}" == 1 && "${TAS_SIGNALR_RT03_LOAD:-0}" == 1 && "$POSTGRES_DB" == platform_tests && "$POSTGRES_USER" == platform_tests ]] || exit 1
+  env -u JWT_SIGNING_KEY -u STUDENT_CODE_PEPPER -u TAS_BOARD_SCENE_ROOT_KEY -u TAS_BOARD_SIGNING_KEY node platform/board-prototype/r207-scale05-network.mjs server
+  exit 0
+fi
 if [[ "${TAS_BOARD_TEST_ONLY:-0}" == 1 || "${TAS_INTERACTIVE_TEST_ONLY:-0}" == 1 ]]; then
   env -u JWT_SIGNING_KEY -u STUDENT_CODE_PEPPER -u TAS_BOARD_SCENE_ROOT_KEY node platform/calendar-real-browser.mjs
   exit 0
