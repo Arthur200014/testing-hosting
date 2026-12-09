@@ -1,13 +1,18 @@
 const { chromium } = require('playwright');
 (async () => {
- const b = await chromium.launch({args:['--no-sandbox']});
- for (const [name,url] of [['direct','http://127.0.0.1:8765/EGA/config/probnic-assets/v1/forms/oge.html'],['shell','http://127.0.0.1:8765/EGA/config/probnic.html?program=oge']]) {
-  const page=await b.newPage(); const errors=[];page.on('pageerror', e=>errors.push(e.message));await page.goto(url);
-  if(name==='shell') await page.waitForFunction(()=>document.querySelector('#frame').contentWindow?.__OGE2027_MOCK_DIAGNOSTICS__,{timeout:30000}); else await page.waitForFunction(()=>window.__OGE2027_MOCK_DIAGNOSTICS__,{timeout:30000});
+ const b=await chromium.launch({args:['--no-sandbox']});
+ for(const [name,url] of [['direct','http://127.0.0.1:8765/EGA/config/probnic-assets/v1/forms/oge.html'],['shell','http://127.0.0.1:8765/EGA/config/probnic.html?program=oge']]){
+  const page=await b.newPage(),errors=[],archiveRequests=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().includes('oge-legacy-bank'))archiveRequests.push(r.url())});await page.goto(url);
+  if(name==='shell')await page.waitForFunction(()=>document.querySelector('#frame').contentWindow?.__OGE2027_MOCK_DIAGNOSTICS__);else await page.waitForFunction(()=>window.__OGE2027_MOCK_DIAGNOSTICS__);
   const body=name==='shell'?page.frameLocator('#frame').locator('body'):page.locator('body');
-  const result=await body.evaluate(()=>{const old=window.OGE_LEGACY_BANK,id=old.tasks[0].id,got=fillVariant({questionIds:[id,...Array(18).fill('')],practiceGroup:old.groups[0].group});return {tasks:old.tasks.length,groups:old.groups.length,catalog:window.__OGE2027_MOCK_DIAGNOSTICS__.bankStats.tasks,id,restored:got.questions[0].prototypeId,context:!!currentPracticeContext(got),selectableOld:BANK_BY_TASK[1].some(q=>q.id===id)}});
-  console.log(name,JSON.stringify(result),JSON.stringify(errors));
-  if(result.tasks!==403||result.groups!==8||result.catalog!==3964||result.id!==result.restored||!result.context||result.selectableOld||errors.length)throw Error('OGE regression');
+  const result=await body.evaluate(()=>{
+   randomizeFromBank(); const v=window.__OGE2027_MOCK_DIAGNOSTICS__.getState().variant;
+   let legacyError='';try{fillVariant({questionIds:['OGE-BANK-01-001',...Array(18).fill('')]})}catch(e){legacyError=e.message}
+   const ids=[...v.questions,...v.secondPart].map(q=>q.prototypeId);
+   return {catalog:window.__OGE2027_MOCK_DIAGNOSTICS__.bankStats.tasks,contexts:window.__OGE2027_MOCK_DIAGNOSTICS__.bankStats.contexts,allNew:ids.length===25&&ids.every(id=>!!BANK_BY_ID[id]&&!id.startsWith('OGE-BANK-')),consistent:v.questions.slice(0,5).every(q=>BANK_BY_ID[q.prototypeId].contextId===BANK_BY_ID[v.questions[0].prototypeId].contextId),legacyError,hasArchive:!!window.OGE_LEGACY_BANK}
+  });
+  console.log(name,JSON.stringify(result),JSON.stringify({errors,archiveRequests}));
+  if(result.catalog!==3964||result.contexts!==73||!result.allNew||!result.consistent||!result.legacyError.includes('удалённого старого банка')||result.hasArchive||errors.length||archiveRequests.length)throw Error('OGE regression');
   await page.close();
  }
  await b.close();
