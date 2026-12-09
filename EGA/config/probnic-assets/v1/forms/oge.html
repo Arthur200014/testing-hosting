@@ -123,7 +123,54 @@ const OGE_BANK_TOTAL=OGE_BANK.length;
 const BANK_BY_TASK=Object.fromEntries(Array.from({length:25},(_,i)=>[i+1,OGE_BANK.filter(x=>x.task===i+1)]));
 const PRACTICE_BY_GROUP=Object.fromEntries(PRACTICE_GROUPS.map(x=>[x.group,x]));
 function bankAnswerList(item){if(item==null||item.answer==null)return[];return Array.isArray(item.answer)?item.answer.map(String):[String(item.answer)]}
-function practiceSolution(item,accepted){return accepted.length?'<p><b>Ответ по ключу:</b> '+esc(accepted.join(' или '))+'</p>':''}
+function practiceSolution(item,accepted){
+  const key=Number(String(accepted[0]||'').replace(',','.')), text=String(item.text||'').normalize('NFKC').replace(/−/g,'-');
+  const decimal=value=>String(value).replace('.',',');
+  if(item.prototypeId==='OGE-6.1'){
+    const m=text.match(/^Найдите значение выражения\s+(\d+,\d)\s*\+\s*(\d+,\d)\.$/);
+    if(!m)return '';
+    const a=Number(m[1].replace(',','.')),b=Number(m[2].replace(',','.')),tenths=Math.round(a*10)+Math.round(b*10),result=tenths/10;
+    if(!Number.isFinite(key)||Math.abs(result-key)>1e-9)return '';
+    return '<p><b>Теория.</b> Десятые складываются как обычные числа: одна целая равна десяти десятым.</p>'+
+      '<ol><li>Представим числа в десятых: '+esc(m[1])+' = '+Math.round(a*10)+'/10, '+esc(m[2])+' = '+Math.round(b*10)+'/10.</li>'+
+      '<li>Сложим числители: ('+Math.round(a*10)+' + '+Math.round(b*10)+')/10 = '+tenths+'/10.</li>'+
+      '<li>Переведём результат в десятичную дробь: '+tenths+'/10 = '+decimal(result)+'.</li></ol><p><b>Ответ:</b> '+decimal(result)+'.</p>';
+  }
+  if(item.prototypeId==='OGE-6.2' || item.prototypeId==='OGE-6.3'){
+    const multiply=item.prototypeId==='OGE-6.3';
+    const m=text.match(/^Найдите значение выражения\s+(\d+,\d)\s*([-·])\s*(\d+,\d)\.$/);
+    if(!m || (multiply?m[2]!=='·':m[2]!=='-'))return '';
+    const a=Number(m[1].replace(',','.')),b=Number(m[3].replace(',','.')),at=Math.round(a*10),bt=Math.round(b*10);
+    const numerator=multiply?at*bt:at-bt,denominator=multiply?100:10,result=numerator/denominator;
+    if(!Number.isFinite(key)||Math.abs(result-key)>1e-9)return '';
+    const theory=multiply?'При умножении десятичных дробей можно умножить их числители после перевода в десятые. Десятые на десятые дают сотые.':'При вычитании десятичных дробей удобно перевести оба числа в десятые и вычесть числители.';
+    return '<p><b>Теория.</b> '+theory+'</p><ol><li>Представим числа в десятых: '+esc(m[1])+' = '+at+'/10, '+esc(m[3])+' = '+bt+'/10.</li>'+
+      '<li>'+ (multiply?'Перемножим числители и знаменатели: ('+at+' · '+bt+') / (10 · 10)':'Вычтем числители: ('+at+' − '+bt+') / 10')+' = '+numerator+'/'+denominator+'.</li>'+
+      '<li>Запишем результат десятичной дробью: '+decimal(result)+'.</li></ol><p><b>Ответ:</b> '+decimal(result)+'.</p>';
+  }
+  if(item.prototypeId==='OGE-9.1'){
+    const m=text.replace(/\s/g,'').match(/уравнения([+-]?\d*)x([+-]\d+)=([+-]?\d*)x\.$/);
+    if(!m)return '';
+    const coeff=v=>v===''||v==='+'?1:v==='-'?-1:Number(v);
+    const a=coeff(m[1]),b=Number(m[2]),c=coeff(m[3]),d=a-c, rhs=-b;
+    if(!d||!Number.isFinite(key)||Math.abs(rhs/d-key)>1e-9)return '';
+    return '<p><b>Теория.</b> К обеим частям уравнения можно прибавить одно и то же число или выражение. Затем делим обе части на ненулевой коэффициент при x.</p>'+
+      '<ol><li>Перенесём члены с x влево, а число — вправо: ('+a+' − ('+c+'))x = −('+b+').</li>'+
+      '<li>Упростим: '+d+'x = '+rhs+'.</li><li>Разделим обе части на '+d+': x = '+decimal(rhs/d)+'.</li></ol>'+
+      '<p><b>Ответ:</b> '+decimal(rhs/d)+'.</p>';
+  }
+  if(item.prototypeId==='OGE-10.1'){
+    const m=text.match(/N\s*=\s*(\d+)\s+равновозможных[\s\S]*?N\(A\)\s*=\s*(\d+)/);
+    if(!m)return '';
+    const total=Number(m[1]),good=Number(m[2]);
+    if(!total||good>total||!Number.isFinite(key)||Math.abs(good/total-key)>1e-9)return '';
+    return '<p><b>Теория.</b> Если все исходы равновозможны, вероятность равна отношению числа благоприятных исходов к общему числу исходов: P(A) = m / n.</p>'+
+      '<table><tbody><tr><th>Все исходы n</th><th>Благоприятные исходы m</th></tr><tr><td>'+total+'</td><td>'+good+'</td></tr></tbody></table>'+
+      '<ol><li>Всего исходов: n = '+total+'. Событию A благоприятствуют m = '+good+'.</li>'+
+      '<li>Подставим в формулу: P(A) = '+good+' / '+total+' = '+decimal(good/total)+'.</li></ol><p><b>Ответ:</b> '+decimal(good/total)+'.</p>';
+  }
+  return '';
+}
 function bankQuestion(item){if(!item)return null;const accepted=bankAnswerList(item),first=accepted[0]||'';return{task:item.task,topic:item.topic,text:item.html||'',bankFigure:item.figure||'',answer:accepted.join(' или '),accepted,numeric:Number(norm(first)),explain:accepted.length?practiceSolution(item,accepted):'',prototypeId:item.id,prototypeLabel:item.sourceId?'Задание '+item.sourceId:'Прототип '+item.task+'.'+item.prototype,bankPrototype:item.prototype}}
 function bankPart2(item){if(!item)return null;return{task:item.task,topic:item.topic,text:item.html||'',bankFigure:item.figure||'',prototypeId:item.id,prototypeLabel:item.sourceId?'Задание '+item.sourceId:'Прототип '+item.task+'.'+item.prototype,bankPrototype:item.prototype}}
 const OGE_BANK_SOURCE_PREFIX='oge-bank:',OGE_PRACTICE_SOURCE_PREFIX='oge-practice:';
