@@ -2,6 +2,7 @@ import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW} from './signalr-transport
 
 const MAX_POINTS=96,MAX_BYTES=8192,MAX_COORD=1e7;
 export const ACTIVE_PREVIEW_MS=40,IDLE_PREVIEW_MS=80;
+export function shouldPrewarmPreviewPublisher(canDraw,role){return canDraw===true&&role==='editor';}
 // A skipped stationary sample must not postpone newly arriving geometry.
 export const publishDueAt=(now,lastSend,interval,backoff=ACTIVE_PREVIEW_MS)=>Math.max(now,lastSend+Math.max(interval,backoff));
 // An accepted pointer batch can consume an already-due slot without a second
@@ -95,10 +96,11 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   const net=createSignalRTransport(url,{hosted,previewOnly:true,onDisconnect:clearRemote});
   const publisher=createSignalRTransport(url,{hosted,previewOnly:true,previewPublisher:true});
   function eventDriven(){return net.connected&&net.previewWaitVersion===1;}
-  // Prepare only the selected pen's existing dedicated lane, without
-  // sending preview frames or creating an admitted room entry before ink.
-  // JoinPreview and every subsequent publish still use server authorization.
-  function wantsPublisher(){return canDraw()&&api.getAppState().activeTool?.type==='freedraw'&&permitSource()?.role==='editor';}
+  // Prewarm each authorized editor's dedicated transient publisher as soon as
+  // the receive lane is ready. This removes the one-time SignalR/JoinPreview
+  // handshake from the first held stroke. JoinPreview validates the permit but
+  // does not reserve a preview-store entry; only a real PublishPreview does.
+  function wantsPublisher(){return shouldPrewarmPreviewPublisher(canDraw(),permitSource()?.role);}
   function publisherNeeded(){return wantsPublisher()&&(!publisher.connected||pubToken!==permitSource().token);}
   function stopPublisher(){
     clearTimeout(publishTimer);publishTimer=undefined;publishDue=Infinity;

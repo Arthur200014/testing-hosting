@@ -513,7 +513,25 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await phase('cold reload, durable scene and file recovery',async()=>{
     await Promise.all(rooms.map(async r=>{const p=r.pages.at(-1);await p.reload();await p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});await converge(r,r.active,0);await showBoardFiles(p);const waiting=p.waitForEvent('download');await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click();const chunks=[];for await(const chunk of await(await waiting).createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),pdf);}));
     });
-    if(previewLoad){assert.ok(previewRounds>=(smoke?2:5),'Insufficient preview rounds under sustained load');assert.equal(previewSamples.length,previewRounds*roomCount*(editorsPerRoom-1));assert.equal(localFrames.length,previewRounds*roomCount);assert.ok(wire.sentFrames>0&&wire.receivedFrames>0,'Missing measured WebSocket activity');assert.ok(previewGaps.length>0,'Missing visible geometry update intervals');assert.ok(stages.sendIntervals.length>0&&stages.sendToReceipt.length>0&&stages.receiptToDom.length>0,'Missing measured preview stages');assert.ok(previewUpdates.every(n=>n>=2),'Every peer must see multiple moving-ink updates before pointerup');if(!smoke){assert.ok(percentile(stages.sendIntervals)>=30&&percentile(stages.sendIntervals)<=50,'p95 measured send interval outside 30–50ms');assert.ok(percentile(previewSamples)<=150,'p95 remote ink first-visible exceeds 150ms target');}}
+    if(previewLoad){
+      assert.ok(previewRounds>=(smoke?2:5),'Insufficient preview rounds under sustained load');
+      assert.equal(previewSamples.length,previewRounds*roomCount*(editorsPerRoom-1));
+      assert.equal(localFrames.length,previewRounds*roomCount);
+      assert.ok(wire.sentFrames>0&&wire.receivedFrames>0,'Missing measured WebSocket activity');
+      assert.ok(previewGaps.length>0,'Missing visible geometry update intervals');
+      assert.ok(stages.sendIntervals.length>0&&stages.sendToReceipt.length>0&&stages.receiptToDom.length>0,'Missing measured preview stages');
+      assert.ok(previewUpdates.every(n=>n>=2),'Every peer must see multiple moving-ink updates before pointerup');
+      if(split)assert.ok(stages.cadence.every(x=>x.publisherReadyAtStart),'Every editor publisher must be prewarmed before pointerdown');
+      // The short four-editor target smoke enforces the same transient-ink
+      // cadence and first-visible gates as the sustained profiles.
+      if(!smoke||split){
+        assert.ok(percentile(stages.sendIntervals)>=30&&percentile(stages.sendIntervals)<=50,'p95 measured send interval outside 30–50ms');
+        assert.ok(percentile(previewSamples)<=150,'p95 remote ink first-visible exceeds 150ms target');
+      }
+      if(split&&smoke){
+        assert.equal(new Set(stages.cadence.map(x=>x.round%editorsPerRoom)).size,editorsPerRoom,'Target smoke must exercise each editor as a moving-ink publisher');
+      }
+    }
     await save(smoke?'SMOKE_PASS':'PASS');console.log((smoke?'SMOKE_PASS ':'PASS ')+label+': '+roomCount+' rooms, '+workspaceCount+' workspaces, '+targetContexts+' actual editors, '+subjects.size+' identities; '+(smoke?'3min fixture smoke; not a capacity or performance PASS.':'15min mixed workload, strict convergence, isolation/recovery, delivery and durable-ack budgets PASS.'));
   }catch(e){await save(e instanceof RunnerBlocked?'BLOCKED':'FAIL',e);throw e;}
   finally{eventLoop.disable();clearInterval(authTimer);clearInterval(sampler);if(browser)await browser.close();if(site)await new Promise(r=>site.httpServer.close(r));if(journal)await journal.close();}

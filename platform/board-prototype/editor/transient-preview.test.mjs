@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendPreviewPoint,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt,publishWakeAction} from './transient-preview.mjs';
+import {appendPreviewPoint,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt,publishWakeAction,shouldPrewarmPreviewPublisher} from './transient-preview.mjs';
 import {classifyPreviewCadence} from '../preview-cadence-metrics.mjs';
 test('preview points are bounded, finite and preserve endpoints',()=>{
  const points=[];for(let i=0;i<1000;i++)appendPreviewPoint(points,i,i/2);
@@ -54,3 +54,10 @@ test('cadence distinguishes held stationary leases, late input, and stalled acti
  assert.equal(decide(165,100,Infinity,true,500),'schedule');
  assert.equal(decide(600,100,600,true,500),'dispatch');
  });
+
+test('authorized editors prewarm the isolated publisher before the first pointer gesture',()=>{
+ assert.equal(shouldPrewarmPreviewPublisher(true,'editor'),true);
+ assert.equal(shouldPrewarmPreviewPublisher(false,'editor'),false);
+ assert.equal(shouldPrewarmPreviewPublisher(true,'viewer'),false);
+ assert.equal(shouldPrewarmPreviewPublisher(true,'student'),false);
+});
