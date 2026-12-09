@@ -17,23 +17,6 @@ public static class WorkspaceAccessModeReader
         public long Revision { get; set; }
     }
 
-    // Compose with the resource predicate in the same fresh SQL statement.
-    // The database enforces valid mode/revision rows. Unexpected state is
-    // denied, never interpreted as an implicit legacy workspace.
-    private static IQueryable<Row> Rows(PlatformDbContext db, Guid workspace) =>
-        db.Database.SqlQuery<Row>($"""
-            SELECT COALESCE(m.mode,'legacy') AS "Mode",
-                   COALESCE(m.revision,0::bigint) AS "Revision"
-            FROM platform."Workspaces" w
-            LEFT JOIN platform."WorkspaceAccessModes" m ON m.workspace_id=w."Id"
-            WHERE w."Id"={workspace} AND w."IsActive"
-            """);
-
-    internal static IQueryable<long> MatchingRevision(PlatformDbContext db, Guid workspace, long revision) =>
-        Rows(db,workspace).Where(x=>x.Revision==revision &&
-            ((x.Mode=="legacy" && x.Revision>=0) || (x.Mode=="restricted" && x.Revision>0)))
-            .Select(x=>x.Revision);
-
     public static async Task<WorkspaceAccessModeState> ReadAsync(
         PlatformDbContext db, Guid workspace, CancellationToken ct)
         => await TryReadAsync(db,workspace,ct)
@@ -46,7 +29,13 @@ public static class WorkspaceAccessModeReader
     {
         // No cache and no exception-to-legacy fallback. Only an existing
         // workspace with no explicit row receives the legacy default.
-        var row = await Rows(db,workspace).SingleOrDefaultAsync(ct);
+        var row = await db.Database.SqlQuery<Row>($"""
+            SELECT COALESCE(m.mode,'legacy') AS "Mode",
+                   COALESCE(m.revision,0::bigint) AS "Revision"
+            FROM platform."Workspaces" w
+            LEFT JOIN platform."WorkspaceAccessModes" m ON m.workspace_id=w."Id"
+            WHERE w."Id"={workspace} AND w."IsActive"
+            """).SingleOrDefaultAsync(ct);
 
         return row switch
         {

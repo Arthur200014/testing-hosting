@@ -33,7 +33,7 @@ internal sealed class SignalRBoardHub(
         if (++budget.Count > 30) throw new HubException("RATE_LIMIT");
     }
 
-    private async Task<BoardPrototypeEndpoints.Permit> Check(string? token, bool editor, Action<double,double?,double>? measureStages = null)
+    private async Task<BoardPrototypeEndpoints.Permit> Check(string? token, bool editor, Action<double,double,double>? measureStages = null)
     {
         var permit = BoardPrototypeEndpoints.ReadPermit(
             Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),
@@ -179,7 +179,7 @@ internal sealed class SignalRBoardHub(
             if(after>=0)await previews.WaitForChangeAsync(scope,after,Context.ConnectionAborted);
             var checking=measure?Stopwatch.GetTimestamp():0;
             double? policyMs=null,modeMs=null,resourceMs=null;
-            Action<double,double?,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
+            Action<double,double,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
             var permit=await Check(token,false,stages);
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             var result=previews.Exchange(Context.ConnectionId,permit,null,measure);
@@ -204,7 +204,7 @@ internal sealed class SignalRBoardHub(
         {
             var checking=measure?Stopwatch.GetTimestamp():0;
             double? policyMs=null,modeMs=null,resourceMs=null;
-            Action<double,double?,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
+            Action<double,double,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
             var permit=await Check(Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null,update is not null,stages);
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
