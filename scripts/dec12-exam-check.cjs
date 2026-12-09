@@ -47,7 +47,7 @@ async function launchAttempt(browser,type,active,mode){
  const browser=await chromium.launch({args:['--no-sandbox']});
  try{
   for(const type of ['ege','oge']){
-   const active=read(type),pack=read(type,'-solutions'),tasks=[...active.questions,...active.secondPart];
+   const active=read(type),pack=read(type,'-solutions'),tasks=active.questions;
    assert.equal(pack.variantId,active.id);assert.equal(pack.programId,active.programId);assert.equal(pack.entries.length,tasks.length);
    for(const [i,q] of tasks.entries()){const e=pack.entries[i];assert.equal(q.task,i+1);assert.equal(e.task,q.task);assert.equal(e.key,q.prototypeId||(type==='ege'?String(q.task):q.source.replace(/^oge-bank:/,'')));assert.ok(e.steps.length>=3&&e.steps.every(x=>typeof x==='string'&&x.trim()))}
    const x=await launchAttempt(browser,type,active,'active'),{frame}=x;
@@ -70,12 +70,14 @@ async function launchAttempt(browser,type,active,mode){
     const panels=[...root.querySelectorAll(e?'.review-solution-panel':'.solution-box')];
     return {count:panels.length,all:panels.every(p=>!p.textContent.includes('изменилось после подготовки')&&!p.textContent.includes('пока не добавлено')&&p.textContent.trim().length>80),tables:root.querySelectorAll('table').length,figures:root.querySelectorAll('svg').length,manual:[...root.querySelectorAll(e?'.solution-exam-card':'.review-card')].filter(c=>c.textContent.includes('Проверяет учитель')).length,hidden:panels.every(p=>e?p.classList.contains('hidden'):!p.classList.contains('open'))};
    },type);
-   assert.equal(report.count,tasks.length);assert.equal(report.all,true);assert.ok(report.tables>=1);assert.ok(report.figures>=1);assert.equal(report.manual,active.secondPart.length);assert.equal(report.hidden,true);
+   assert.equal(report.count,tasks.length);assert.equal(report.all,true);assert.ok(report.tables>=1);assert.ok(report.figures>=1);assert.equal(report.manual,0);assert.equal(report.hidden,true);
    await frame.locator(type==='ege'?'[data-v15-solution="0"]':'[data-sol="1"]').click();
    await frame.locator(type==='ege'?'#reviewSolutionV15-0':'#solution-1').waitFor({state:'visible'});
    await frame.locator(type==='ege'?'[data-v15-solution="0"]':'[data-sol="1"]').click();
-   await frame.locator(type==='ege'?'[data-v15-solution="18"]':'[data-sol="25"]').click();
-   await frame.locator(type==='ege'?'#reviewSolutionV15-18':'#solution-25').waitFor({state:'visible'});
+   assert.equal(await frame.locator(type==='ege'?'[data-v15-solution="12"]':'[data-sol="20"]').count(),0);
+   assert.equal(await frame.locator(type==='ege'?'#reviewSolutionV15-12':'#solution-20').count(),0);
+   await frame.locator(type==='ege'?'[data-v15-solution="11"]':'[data-sol="19"]').click();
+   await frame.locator(type==='ege'?'#reviewSolutionV15-11':'#solution-19').waitFor({state:'visible'});
    assert.equal(x.reviewRequests.length,1);assert.deepEqual(x.errors,[]);
    console.log(type,JSON.stringify(report),'post count',x.posts.length);
    await x.context.close();

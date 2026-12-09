@@ -62,7 +62,7 @@ function cachedAsset(path,kind='text'){
 }
 function jsonForScript(value){return JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')}
 async function loadChildHtml(type){
- const form=cachedAsset('forms/'+CHILDREN[type].file);
+ const form=cachedAsset('forms/'+CHILDREN[type].file+'?v=dec12-first-part-only');
  const active=await cachedAsset('active/'+type+'-2026-12-12.json','json');
  const expected=type==='ege'?{program:'EGE_MATH',first:12,total:19}:{program:'OGE_MATH',first:19,total:25};
  if(active.programId!==expected.program||!active.id||!Number.isFinite(active.durationSeconds)||active.durationSeconds<=0||active.questions?.length!==expected.first||active.secondPart?.length!==expected.total-expected.first||[...active.questions,...active.secondPart].some((q,i)=>q.task!==i+1))throw new Error('Некорректный встроенный вариант '+type);
@@ -96,8 +96,8 @@ window.__PROBNIC_LOAD_REVIEW__=async function(type,variantId){
  if(!Object.prototype.hasOwnProperty.call(CHILDREN,type))throw new Error('Неизвестная программа');
  const active=await cachedAsset('active/'+type+'-2026-12-12.json','json');
  if(active.id!==variantId)return null;
- const pack=await cachedAsset('active/'+type+'-2026-12-12-solutions.json','json');
- const tasks=[...active.questions,...active.secondPart];
+ const pack=await cachedAsset('active/'+type+'-2026-12-12-solutions.json?v=first-part-only','json');
+ const tasks=active.questions;
  if(pack.variantId!==active.id||pack.programId!==active.programId||!Array.isArray(pack.entries)||pack.entries.length!==tasks.length||pack.entries.some((e,i)=>e.task!==tasks[i].task||e.key!==(tasks[i].prototypeId||(type==='ege'?String(tasks[i].task):String(tasks[i].source||'').replace(/^oge-bank:/,'')))||!Array.isArray(e.steps)||e.steps.length<3||e.steps.some(x=>typeof x!=='string'||!x.trim())))throw new Error('Неполный комплект решений');
  return pack;
 };
