@@ -18,34 +18,28 @@ public sealed class ApiFailureDiagnosticsTests
     public async Task CorrelatesThrownAndExplicitFailuresWithoutDisclosingDetails()
     {
         using var provider = new CaptureProvider();
-        using var server = new TestServer(new WebHostBuilder()
-            .ConfigureServices(services =>
-            {
-                services.AddRouting();
-                services.AddLogging(logging => logging.ClearProviders().AddProvider(provider));
-            })
-            .Configure(app =>
-            {
-                app.UseRouting();
-                app.Use(ApiFailureDiagnostics.ObserveAsync);
-                app.UseExceptionHandler(handler => handler.Run(ApiFailureDiagnostics.HandleAsync));
-                app.UseEndpoints(endpoints =>
-                {
-                    endpoints.MapGet("/failure/{id}", (HttpContext _) => Task.FromException(
-                        new InvalidOperationException("private-message", new TimeoutException("private-db-message"))));
-                    endpoints.MapGet("/explicit", (HttpContext context) =>
-                    {
-                        context.Response.StatusCode = 503;
-                        return Task.CompletedTask;
-                    });
-                    endpoints.MapGet("/status/{code:int}", (HttpContext context) =>
-                    {
-                        context.Response.StatusCode = int.Parse((string)context.Request.RouteValues["code"]!);
-                        return Task.CompletedTask;
-                    });
-                });
-            }));
-        using var client = server.CreateClient();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddRouting();
+        builder.Logging.ClearProviders().AddProvider(provider);
+        await using var app = builder.Build();
+        app.UseRouting();
+        app.Use(ApiFailureDiagnostics.ObserveAsync);
+        app.UseExceptionHandler(handler => handler.Run(ApiFailureDiagnostics.HandleAsync));
+        app.MapGet("/failure/{id}", (HttpContext _) => Task.FromException(
+            new InvalidOperationException("private-message", new TimeoutException("private-db-message"))));
+        app.MapGet("/explicit", (HttpContext context) =>
+        {
+            context.Response.StatusCode = 503;
+            return Task.CompletedTask;
+        });
+        app.MapGet("/status/{code:int}", (HttpContext context) =>
+        {
+            context.Response.StatusCode = int.Parse((string)context.Request.RouteValues["code"]!);
+            return Task.CompletedTask;
+        });
+        await app.StartAsync();
+        using var client = app.GetTestClient();
         using var failed = await client.GetAsync("/failure/private-resource?secret=private-query");
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         var trace = Assert.Single(failed.Headers.GetValues(ApiFailureDiagnostics.TraceHeader));
