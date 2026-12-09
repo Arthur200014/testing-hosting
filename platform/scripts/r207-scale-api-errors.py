@@ -1,85 +1,91 @@
-"""Sanitize disposable API exception logs before the split fixture is destroyed.
-
-Only exception classes, SQLSTATE, static application stack symbols and time
-are retained. Never persist messages, request URLs, headers, SQL or values.
-"""
+"""Export source-level API failure events; never retain raw Docker log lines."""
 import json
 import re
 import sys
-from collections import Counter
 
-STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?Z\s+")
-EXCEPTION = re.compile(
-    r"^\s*(?:--->\s*)?((?:System|Npgsql|Microsoft|TestingHosting)\."
-    r"[A-Za-z0-9_.]{1,160}(?:Exception|Error))(?::|\s*$)"
-)
-SQLSTATE = re.compile(r"^\s*SqlState:\s*([0-9A-Z]{5})\s*$", re.I)
-PGSTATE = re.compile(r"^\s*(?:--->\s*)?Npgsql\.PostgresException:\s*([0-9A-Z]{5}):")
-FRAME = re.compile(r"^\s*at\s+(TestingHosting\.Platform\.[A-Za-z0-9_.+<>|]{1,240})\(")
-HANDLER = re.compile(r"^\s*fail:\s*Microsoft\.AspNetCore\.Diagnostics\.ExceptionHandlerMiddleware\b")
+STAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\s+")
+AT = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$")
+TRACE = re.compile(r"^[0-9a-f]{32}$")
+SYMBOL = re.compile(r"^[A-Za-z0-9_.+<>\x60|]{1,250}$")
+ROUTE = re.compile(r"^/?[A-Za-z0-9_./{}:?-]{1,250}$")
+SQLSTATE = re.compile(r"^[0-9A-Z]{5}$")
+MARKER = "TAS_API_FAILURE "
 LIMIT = 256
-TAIL = 50000
+
+def matches(pattern, value):
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+def validate(data):
+    if not isinstance(data, dict) or data.get("schema") != 1:
+        return None
+    status, trace, at = data.get("status"), data.get("traceId"), data.get("at")
+    kind, aborted, route = data.get("kind"), data.get("aborted"), data.get("route")
+    chain = data.get("exceptions")
+    if (type(status) is not int or not 500 <= status <= 599 or
+        not matches(TRACE, trace) or not matches(AT, at) or
+        kind not in ("exception", "status-only") or type(aborted) is not bool or
+        not isinstance(chain, list) or len(chain) > 8 or
+        (kind == "exception") != bool(chain)):
+        return None
+    exceptions = []
+    for item in chain:
+        if not isinstance(item, dict) or not matches(SYMBOL, item.get("type")):
+            return None
+        state = item.get("sqlState")
+        if state is not None and not matches(SQLSTATE, state):
+            return None
+        frames = item.get("frames")
+        if not isinstance(frames, list) or len(frames) > 8:
+            return None
+        exceptions.append({"type": item["type"], "sqlState": state,
+            "frames": [frame for frame in frames
+                       if matches(SYMBOL, frame) and frame.startswith("TestingHosting.Platform.")]})
+    return {"schema": 1, "at": at, "traceId": trace, "status": status,
+            "kind": kind, "aborted": aborted,
+            "route": route if matches(ROUTE, route) else None, "exceptions": exceptions}
 
 def collect(lines):
-    rows, counts = [], Counter()
-    current = None
-    handler_count = 0
-    scanned = 0
+    events = []
+    scanned = total = malformed = 0
     for line in lines:
         scanned += 1
-        match = STAMP.match(line)
-        when = match.group(1) + "Z" if match else None
-        body = line[match.end():] if match else line
-        if HANDLER.match(body):
-            handler_count += 1
-            current = None
-        if re.match(r"^\s*(?:info|warn|dbug|trce|crit|fail):", body):
-            current = None
-        exc = EXCEPTION.match(body)
-        if exc:
-            name = exc.group(1)
-            counts[name] += 1
-            current = None
-            if len(rows) < LIMIT:
-                current = {"at": when, "type": name, "sqlState": None, "frames": []}
-                rows.append(current)
-                pg = PGSTATE.match(body)
-                if pg:
-                    current["sqlState"] = pg.group(1)
+        body = STAMP.sub("", line, count=1).lstrip()
+        if not body.startswith(MARKER):
             continue
-        if current is not None:
-            sql = SQLSTATE.match(body)
-            if sql:
-                current["sqlState"] = sql.group(1).upper()
-            frame = FRAME.match(body)
-            if frame and len(current["frames"]) < 8:
-                current["frames"].append(frame.group(1))
-    return {"source": "isolated-api-log-tail", "lines": scanned,
-            "tailLimit": TAIL, "tailMayBeTruncated": scanned >= TAIL,
-            "handlerErrors": handler_count, "exceptionCounts": dict(counts),
-            "samplesTruncated": sum(counts.values()) > len(rows), "exceptions": rows}
+        if len(body) > 32768:
+            malformed += 1
+            continue
+        try:
+            event = validate(json.loads(body[len(MARKER):]))
+        except (ValueError, RecursionError):
+            event = None
+        if event is None:
+            malformed += 1
+            continue
+        total += 1
+        if len(events) < LIMIT:
+            events.append(event)
+    return {"source": "structured-api-failures", "lines": scanned,
+            "eventCount": total, "malformed": malformed,
+            "samplesTruncated": total > len(events), "events": events}
 
 def self_test():
-    sample = [
-        "2026-12-09T22:22:57.123Z fail: Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware[1]\n",
-        "2026-12-09T22:22:57.124Z System.InvalidOperationException: sensitive-token\n",
-        "2026-12-09T22:22:57.124Z    at TestingHosting.Platform.Boards.BoardPrototypeEndpoints.Issue(secret-value)\n",
-        "2026-12-09T22:22:57.124Z  ---> Npgsql.PostgresException: 40001: sensitive SQL text\n",
-        "2026-12-09T22:22:57.124Z    SqlState: 40001\n",
-        "2026-12-09T22:22:57.125Z info: Other\n",
-        "2026-12-09T22:22:57.125Z    at TestingHosting.Platform.Other.Unrelated(secret-value)\n",
-    ]
-    got = collect(sample)
-    assert got["handlerErrors"] == 1
-    assert got["exceptionCounts"] == {"System.InvalidOperationException": 1, "Npgsql.PostgresException": 1}
-    assert got["exceptions"][0]["frames"] == ["TestingHosting.Platform.Boards.BoardPrototypeEndpoints.Issue"]
-    assert got["exceptions"][1]["sqlState"] == "40001"
-    assert got["exceptions"][1]["frames"] == []
-    assert "secret" not in json.dumps(got) and "sensitive" not in json.dumps(got)
-    capped = collect(["System.TimeoutException: omitted\n"] * (LIMIT + 1))
-    assert capped["samplesTruncated"] and len(capped["exceptions"]) == LIMIT
-    assert collect([])["handlerErrors"] == 0
-    print("PASS sanitized API error collector")
+    sample = {"schema": 1, "at": "2026-12-09T22:22:57.124+00:00",
+              "traceId": "a" * 32, "status": 500, "kind": "exception",
+              "aborted": False, "route": "/api/v1/student/lessons/{id:guid}/permit",
+              "exceptions": [{"type": "Npgsql.PostgresException", "sqlState": "40001",
+                              "frames": ["TestingHosting.Platform.Boards.Issue"],
+                              "message": "sensitive-value"}], "secret": "sensitive-token"}
+    event = "2026-12-09T22:22:57.124Z       " + MARKER + json.dumps(sample) + "\n"
+    got = collect(["System.Exception: sensitive-message\n", event, MARKER + "invalid\n"])
+    assert got["eventCount"] == 1 and got["malformed"] == 1
+    assert got["events"][0]["traceId"] == sample["traceId"]
+    assert got["events"][0]["exceptions"][0]["sqlState"] == "40001"
+    assert "sensitive" not in json.dumps(got)
+    capped = collect([event] * (LIMIT + 1))
+    assert capped["samplesTruncated"] and len(capped["events"]) == LIMIT
+    assert collect([])["eventCount"] == 0
+    print("PASS structured API failure export")
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
