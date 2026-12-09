@@ -66,7 +66,12 @@ class CountedSocket extends WebSocket {
 async function request(path,token,body,expected=200,signal){
   const res=await fetch(api+'/api/v1/'+path,{method:body===undefined?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)});
   if(res.status!==expected&&[401,403,404].includes(res.status)){await res.body?.cancel();throw Object.assign(Error('Isolated API access denied'),{denied:true,status:res.status});}
-  assert.equal(res.status,expected,'Unexpected isolated API status for '+path.split('/')[0]);
+  if(res.status!==expected){
+    const trace=res.headers.get('x-tas-trace-id');
+    const traceId=typeof trace==='string'&&/^[0-9a-f]{32}$/.test(trace)?trace:'unavailable';
+    await res.body?.cancel();
+    assert.equal(res.status,expected,'Unexpected isolated API status for '+path.split('/')[0]+'; traceId='+traceId);
+  }
   const s=await res.text();return s?JSON.parse(s):null;
 }
 async function login(p,signal){
