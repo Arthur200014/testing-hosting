@@ -1,4 +1,4 @@
-# Exact workflow path retained for the owner-approved, immutable-subject OIDC identities.
+# Exact OIDC workflow path retained; four-editor split smoke passed in 48256841444. Full 21/40 profiles authorized.
 name: R2-07 SCALE-05 separated runner fixture and browser
 on:
   push:
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['smoke']
+        profile: ['21', '40']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -71,7 +71,8 @@ jobs:
           TAS_SIGNALR_RT02_TEST_ONLY: '1'
           TAS_SIGNALR_RT03_LOAD: '1'
           TAS_R207_SCALE_DIAGNOSTICS: 'true'
-          TAS_BOARD_SOAK_GROUP_ONLY: '1'
+          TAS_BOARD_SOAK_GROUP_ONLY: ${{ matrix.profile == '21' && '1' || '0' }}
+          TAS_BOARD_PARALLEL_TEST_ONLY: ${{ matrix.profile == '40' && '1' || '0' }}
         run: bash platform/scripts/calendar-real-browser.sh
       - name: Preserve server-side measurements
         if: always()
@@ -87,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['smoke']
+        profile: ['21', '40']
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
