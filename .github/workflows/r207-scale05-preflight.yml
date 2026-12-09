@@ -1,3 +1,4 @@
+# Owner-authorized repeat after centralized protocol lifecycle regression PASS.
 # Exact OIDC path retained; next explicitly authorized bounded 1000 profile.
 name: R2-07 SCALE-06 full 1000 bounded profile
 on:
