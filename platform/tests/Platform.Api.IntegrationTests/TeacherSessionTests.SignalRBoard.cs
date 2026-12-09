@@ -416,6 +416,51 @@ public sealed partial class TeacherSessionTests
         Assert.True((await RtCall(socket, "GetLegacyFile", fileId)).TryGetProperty("error", out _));
         await RtCall(socket, "Leave");
         Assert.True((await RtCall(socket, "GetLegacyFile", fileId)).TryGetProperty("error", out _));
+
+        // Short-lived permits are already supported by the isolated fixture.
+        // Reproduce expiry on an otherwise valid connected reader, then renew
+        // through the normal authenticated endpoint and catch up from cursor 4.
+        // Neither the runtime permit lifetime nor access checks are relaxed.
+        using var shortHost=host.WithWebHostBuilder(builder=>builder.ConfigureAppConfiguration((_,cfg)=>
+            cfg.AddInMemoryCollection(new Dictionary<string,string?>{["BoardPrototype:PermitLifetimeSeconds"]="5"})));
+        using var shortClient=shortHost.CreateClient();
+        using var shortLogin=await LoginAsync(shortClient,"rt02-owner","rt02-owner@example.invalid",Password);
+        Assert.Equal(HttpStatusCode.OK,shortLogin.StatusCode);
+        var shortJwt=(await shortLogin.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+        async Task<(string Token,long ExpiresAt)> IssueRecoveryPermit()
+        {
+            using var request=new HttpRequestMessage(HttpMethod.Post,$"/api/v1/teacher/board-prototype/lessons/{lesson}/permit");
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",shortJwt);
+            using var reply=await shortClient.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK,reply.StatusCode);
+            var body=await reply.Content.ReadFromJsonAsync<JsonElement>();
+            return (body.GetProperty("token").GetString()!,body.GetProperty("expiresAt").GetInt64());
+        }
+        var original=await IssueRecoveryPermit();
+        using var remainingReader=await RtConnect(shortHost);
+        Assert.False((await RtCall(remainingReader,"Join",original.Token)).TryGetProperty("error",out _));
+        var before=await RtCall(remainingReader,"ReplayLegacy",5);
+        Assert.Equal(5,before.GetProperty("result").GetProperty("head").GetInt32());
+        var waitMs=Math.Max(0,original.ExpiresAt*1000-DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+200);
+        Assert.InRange(waitMs,0L,6000L);
+        await Task.Delay(TimeSpan.FromMilliseconds(waitMs));
+        var expired=await RtCall(remainingReader,"ReplayLegacy",4);
+        Assert.Contains("ACCESS_DENIED",expired.GetProperty("error").GetString());
+        Assert.False(expired.TryGetProperty("result",out _));
+        var renewed=await IssueRecoveryPermit();
+        Assert.True(renewed.ExpiresAt>original.ExpiresAt);
+        using var reconnected=await RtConnect(shortHost);
+        Assert.False((await RtCall(reconnected,"Join",renewed.Token)).TryGetProperty("error",out _));
+        var restored=(await RtCall(reconnected,"ReplayLegacy",4)).GetProperty("result");
+        Assert.Equal(5,restored.GetProperty("head").GetInt32());
+        Assert.Equal(5,restored.GetProperty("next").GetInt32());
+        Assert.False(restored.GetProperty("more").GetBoolean());
+        var restoredFrames=restored.GetProperty("frames");
+        Assert.Equal(1,restoredFrames.GetArrayLength());
+        Assert.Equal(5,restoredFrames[0].GetProperty("seq").GetInt32());
+        Assert.Equal(newTail.messageId,restoredFrames[0].GetProperty("messageId").GetString());
+        // Refreshing one connection must not revive another expired binding.
+        Assert.Contains("ACCESS_DENIED",(await RtCall(remainingReader,"ReplayLegacy",4)).GetProperty("error").GetString());
     }
 
     // Exercise a live student's signed lesson permit through the combined

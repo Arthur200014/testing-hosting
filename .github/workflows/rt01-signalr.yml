@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: '22'
       - name: SignalR wire adapter unit tests
-        run: node --test platform/board-prototype/signalr-transport.test.mjs
+        run: node --test platform/board-prototype/signalr-transport.test.mjs platform/board-prototype/scale06-replay.test.mjs
       - run: docker compose --env-file .env.example --profile test build tests
       - name: Run focused SignalR and existing permit regressions
         if: "!contains(github.event.head_commit.message, '[scale06-pool-profile]')"
