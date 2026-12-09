@@ -63,6 +63,10 @@ function cachedAsset(path,kind='text'){
 function jsonForScript(value){return JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')}
 async function loadChildHtml(type){
  const form=cachedAsset('forms/'+CHILDREN[type].file);
+ const active=await cachedAsset('active/'+type+'-2026-12-12.json','json');
+ const expected=type==='ege'?{program:'EGE_MATH',first:12,total:19}:{program:'OGE_MATH',first:19,total:25};
+ if(active.programId!==expected.program||!active.id||!Number.isFinite(active.durationSeconds)||active.durationSeconds<=0||active.questions?.length!==expected.first||active.secondPart?.length!==expected.total-expected.first||[...active.questions,...active.secondPart].some((q,i)=>q.task!==i+1))throw new Error('Некорректный встроенный вариант '+type);
+ const bundled='window.__PROBNIC_ACTIVE__='+jsonForScript(active)+';';
  if(type==='oge'){
    const [html,raw]=await Promise.all([form,cachedAsset('../../oge-bank-v1/catalog-data.js','text')]);
    const prefix='window.OGE_BANK=';
@@ -70,7 +74,7 @@ async function loadChildHtml(type){
    const data=JSON.parse(raw.trimEnd().slice(prefix.length,-1)),manifest=data.manifest;
    if(manifest?.version!==1||manifest.totalTasks!==3964||!Array.isArray(data.contexts)||data.contexts.length!==manifest.totalContexts||Array.from({length:25},(_,i)=>i+1).some(n=>!Array.isArray(data.banks?.[n])||data.banks[n].length!==manifest.banks[n]?.count||data.banks[n].some(q=>q.task!==n||!q.conditionRef||!q.id)))throw new Error('Некорректный банк ОГЭ');
    const open='<scr'+'ipt>',close='</scr'+'ipt>';
-   const bootstrap=open+'window.OGE_BANK='+jsonForScript(data)+';window.__OGE_BANK_BASE__='+jsonForScript(new URL('oge-bank-v1/',RESOURCE_SHELL_URL).href)+';'+close;
+   const bootstrap=open+bundled+'window.OGE_BANK='+jsonForScript(data)+';window.__OGE_BANK_BASE__='+jsonForScript(new URL('oge-bank-v1/',RESOURCE_SHELL_URL).href)+';'+close;
    const marker='<scr'+'ipt src="../../../oge-bank-v1/catalog-data.js"></scr'+'ipt>';
    if(!html.includes(marker))throw new Error('Несовместимая версия формы ОГЭ');
    return html.replace(marker,()=>bootstrap);
@@ -84,10 +88,19 @@ async function loadChildHtml(type){
  }))]);
  const data=Object.fromEntries(banks.map((items,i)=>[i+1,items]));
  const open='<scr'+'ipt>',close='</scr'+'ipt>';
- const bootstrap=open+'window.__PROBNIC_BANKS__='+jsonForScript(data)+';window.__PROBNIC_MANIFEST__='+jsonForScript(manifest)+';window.__PROBNIC_ASSET_BASE__='+jsonForScript(ASSET_BASE)+';window.__PROBNIC_FETCH__=window.parent.__PROBNIC_FETCH__;'+close;
+ const bootstrap=open+bundled+'window.__PROBNIC_BANKS__='+jsonForScript(data)+';window.__PROBNIC_MANIFEST__='+jsonForScript(manifest)+';window.__PROBNIC_ASSET_BASE__='+jsonForScript(ASSET_BASE)+';window.__PROBNIC_FETCH__=window.parent.__PROBNIC_FETCH__;'+close;
  return html.replace('<head>',()=>'<head>'+bootstrap);
 }
 window.__PROBNIC_FETCH__=fetchAsset;
+window.__PROBNIC_LOAD_REVIEW__=async function(type,variantId){
+ if(!Object.prototype.hasOwnProperty.call(CHILDREN,type))throw new Error('Неизвестная программа');
+ const active=await cachedAsset('active/'+type+'-2026-12-12.json','json');
+ if(active.id!==variantId)return null;
+ const pack=await cachedAsset('active/'+type+'-2026-12-12-solutions.json','json');
+ const tasks=[...active.questions,...active.secondPart];
+ if(pack.variantId!==active.id||pack.programId!==active.programId||!Array.isArray(pack.entries)||pack.entries.length!==tasks.length||pack.entries.some((e,i)=>e.task!==tasks[i].task||e.key!==(tasks[i].prototypeId||(type==='ege'?String(tasks[i].task):String(tasks[i].source||'').replace(/^oge-bank:/,'')))||!Array.isArray(e.steps)||e.steps.length<3||e.steps.some(x=>typeof x!=='string'||!x.trim())))throw new Error('Неполный комплект решений');
+ return pack;
+};
 function prepareChildHtml(type,html){if(type!=='ege'&&type!=='oge')return html;const moduleUrl=MOCK_PERSISTENCE_URL,installer=type==='ege'?'installEgeMockPersistenceBridge':'installOgeMockPersistenceBridge',readyKey=type==='ege'?'__EGE_MOCK_PERSISTENCE_READY__':'__OGE_MOCK_PERSISTENCE_READY__';const open='<scr'+'ipt>',close='</scr'+'ipt>';const bootstrap=`${open}(function(){const button=document.getElementById('loginBtn');if(button)button.disabled=true;window[${JSON.stringify(readyKey)}]=import(${JSON.stringify(moduleUrl)}).then(m=>m[${JSON.stringify(installer)}]()).then(api=>{if(!api?.ready)throw new Error('mock persistence unavailable');if(button)button.disabled=false;return api}).catch(error=>{console.error(${JSON.stringify(type.toUpperCase()+' mock persistence bridge')},error);const message=document.getElementById('loginError');if(message)message.textContent='Форма временно недоступна. Обновите страницу позже.';return null})})()${close}`;return html.replace('</body>',bootstrap+'</body>')}
 function normalizeCode(value){return String(value||'').trim().toUpperCase()}
 function readStudentSession(){try{const value=JSON.parse(sessionStorage.getItem(STUDENT_SESSION_KEY)||'null');if(!value||!normalizeCode(value.code)||!['EGE_MATH','OGE_MATH'].includes(value.programId))return null;return {...value,code:normalizeCode(value.code)}}catch(_){return null}}

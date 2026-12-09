@@ -1,0 +1,44 @@
+name: December 12 exam browser check
+on:
+  push:
+    branches: ['codex/dec12-exam-solutions']
+    paths:
+      - '.github/workflows/dec12-exam-check.yml'
+      - 'scripts/dec12-apply-integration.cjs'
+      - 'scripts/dec12-exam-check.cjs'
+      - 'EGA/config/probnic.html'
+      - 'EGA/config/probnic-assets/v1/active/**'
+      - 'EGA/config/probnic-assets/v1/forms/ege.html'
+      - 'EGA/config/probnic-assets/v1/forms/oge.html'
+permissions:
+  contents: write
+concurrency:
+  group: dec12-exam-integration
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply exact source edits
+        run: |
+          node scripts/dec12-apply-integration.cjs
+          git diff --stat
+          git diff --check
+      - name: Persist integration on working branch only
+        run: |
+          if ! git diff --quiet -- EGA/config/probnic-assets/v1/forms/ege.html EGA/config/probnic-assets/v1/forms/oge.html; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add EGA/config/probnic-assets/v1/forms/ege.html EGA/config/probnic-assets/v1/forms/oge.html
+            git commit -m "Apply December 12 packaged variant and full review integration"
+            git push origin HEAD:refs/heads/codex/dec12-exam-solutions
+          fi
+      - run: npm install --no-save --no-package-lock playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/exam-http.log 2>&1 &
+      - run: node scripts/dec12-exam-check.cjs
