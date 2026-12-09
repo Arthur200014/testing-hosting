@@ -10,7 +10,11 @@ namespace TestingHosting.Platform.Boards;
 internal sealed class SignalRBoardPreviewStore : IDisposable
 {
     internal const int MaxCiphertext = 8192;
-    private const int GlobalLimit = 512;
+    private const int GlobalRoomLimit = 512;
+    internal const int DefaultConnectionLimit = 512;
+    internal const int Scale1000ConnectionLimit = 2048;
+    internal const string Scale1000FixtureFlag = "BoardSignalR:Scale1000Fixture";
+    private readonly int connectionLimit;
     private const int RoomLimit = 64;
     private static readonly TimeSpan Lifetime = TimeSpan.FromMilliseconds(1200);
     private static readonly TimeSpan SweepInterval = TimeSpan.FromMilliseconds(250);
@@ -22,14 +26,37 @@ internal sealed class SignalRBoardPreviewStore : IDisposable
     // registry -> room. The existing-entry hot path never takes this gate.
     private readonly object registry = new();
     private int admitted;
+    private int peakConnections,peakRooms;
     private int sweeping;
     private long revision;
 
-    public SignalRBoardPreviewStore(TimeProvider clock)
+    public SignalRBoardPreviewStore(TimeProvider clock):this(clock,DefaultConnectionLimit){}
+
+    internal SignalRBoardPreviewStore(TimeProvider clock,int connectionLimit)
     {
+        if(connectionLimit is not (DefaultConnectionLimit or Scale1000ConnectionLimit))
+            throw new ArgumentOutOfRangeException(nameof(connectionLimit));
+        this.connectionLimit=connectionLimit;
         this.clock=clock;
         cleanup=clock.CreateTimer(_=>SweepExpired(),null,SweepInterval,SweepInterval);
     }
+
+    internal static SignalRBoardPreviewStore ForHost(TimeProvider clock,IConfiguration config,IWebHostEnvironment environment)
+    {
+        if(!config.GetValue<bool>(Scale1000FixtureFlag))return new(clock);
+        SignalRBoardPilot.ValidateTestDatabase(config,environment);
+        if(!config.GetValue<bool>(SignalRBoardPilot.Flag)||
+            !config.GetValue<bool>(SignalRBoardAdmission.TestFlag)||
+            !config.GetValue<bool>(SignalRBoardPilot.PreviewDiagnosticsFlag))
+            throw new InvalidOperationException("SCALE-06 1000 fixture requires isolated admission and diagnostics.");
+        return new(clock,Scale1000ConnectionLimit);
+    }
+
+    // Peak counters updated under the existing registry lock; diagnostics
+    // read them without acquiring that global lock on the hot path.
+    internal int ConnectionLimit=>connectionLimit;
+    internal int PeakConnections=>Volatile.Read(ref peakConnections);
+    internal int PeakRooms=>Volatile.Read(ref peakRooms);
 
     private sealed class Room((string Workspace,string Board) key)
     {
@@ -60,6 +87,12 @@ internal sealed class SignalRBoardPreviewStore : IDisposable
         public double? AdmissionMs { get; init; }
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
         public long? AdmissionQueued { get; init; }
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public int? PreviewConnectionLimit { get; init; }
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public int? PreviewPeakConnections { get; init; }
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public int? PreviewPeakRooms { get; init; }
     }
     public sealed record Reply(bool Ok,Frame[] Previews,Participants Participants,long Revision)
     {
@@ -84,9 +117,10 @@ internal sealed class SignalRBoardPreviewStore : IDisposable
         {
             if(rooms.TryGetValue(key,out room))return room;
             // Bound even empty, in-construction rooms under concurrent admission.
-            if(rooms.Count>=GlobalLimit)return null;
+            if(rooms.Count>=GlobalRoomLimit)return null;
             room=new Room(key);
             rooms[key]=room;
+            Volatile.Write(ref peakRooms,Math.Max(peakRooms,rooms.Count));
             return room;
         }
     }
@@ -108,8 +142,9 @@ internal sealed class SignalRBoardPreviewStore : IDisposable
         if(room.Entries.Count>=RoomLimit)return false;
         lock(registry)
         {
-            if(admitted>=GlobalLimit||!bindings.TryAdd(connection,room))return false;
+            if(admitted>=connectionLimit||!bindings.TryAdd(connection,room))return false;
             admitted++;
+            Volatile.Write(ref peakConnections,Math.Max(peakConnections,admitted));
             return true;
         }
     }

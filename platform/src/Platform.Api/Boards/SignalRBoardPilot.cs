@@ -20,7 +20,7 @@ internal static class SignalRBoardPilot
         builder.Services.AddSingleton<SignalRBoardJournal>();
         builder.Services.AddSingleton<SignalRLegacyBoardReader>();
         builder.Services.AddSingleton<SignalRLegacyBoardWriter>();
-        builder.Services.AddSingleton<SignalRBoardPreviewStore>();
+        builder.Services.AddSingleton<SignalRBoardPreviewStore>(sp=>SignalRBoardPreviewStore.ForHost(sp.GetRequiredService<TimeProvider>(),sp.GetRequiredService<IConfiguration>(),sp.GetRequiredService<IWebHostEnvironment>()));
         builder.Services.AddSingleton<SignalRScaleDbMetrics>();
         builder.Services.AddSingleton<SignalRBoardAdmission>();
         builder.Services.AddSignalR(options =>
@@ -45,6 +45,8 @@ internal static class SignalRBoardPilot
 
     internal static void Map(WebApplication app)
     {
+        if(app.Configuration.GetValue<bool>(SignalRBoardPreviewStore.Scale1000FixtureFlag))
+            _=app.Services.GetRequiredService<SignalRBoardPreviewStore>();
         if(app.Configuration.GetValue<bool>(SignalRBoardAdmission.TestFlag))
             _=app.Services.GetRequiredService<SignalRBoardAdmission>();
         if(app.Configuration.GetValue<bool>(PreviewDiagnosticsFlag))

@@ -30,6 +30,20 @@ public sealed partial class TeacherSessionTests
         })));
 
     [Fact]
+    public void SignalRBoardRt01Scale1000FixtureSelectsOnlyExplicitTestBudget()
+    {
+        using var normal=SignalRHost();
+        Assert.Equal(512,normal.Services.GetRequiredService<SignalRBoardPreviewStore>().ConnectionLimit);
+        using var scaled=normal.WithWebHostBuilder(builder=>builder.ConfigureAppConfiguration((_,c)=>
+            c.AddInMemoryCollection(new Dictionary<string,string?>
+            {
+                ["BoardSignalR:Scale1000Fixture"]="true",
+                ["BoardSignalR:PreviewDiagnostics"]="true"
+            })));
+        Assert.Equal(2048,scaled.Services.GetRequiredService<SignalRBoardPreviewStore>().ConnectionLimit);
+    }
+
+    [Fact]
     public async Task SignalRBoardRt01IsOffByDefault()
     {
         using var client = factory.CreateClient();

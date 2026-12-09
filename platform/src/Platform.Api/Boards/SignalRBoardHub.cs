@@ -17,9 +17,10 @@ internal sealed class SignalRBoardHub(
     private const string RateKey = "rt01-rate";
     private const string PreviewPermitKey = "preview-permit";
     private bool MeasurePreview => environment.IsEnvironment("IntegrationTests") && config.GetValue<bool>(SignalRBoardPilot.PreviewDiagnosticsFlag);
-    private static SignalRBoardPreviewStore.PreviewTiming CompleteTiming(SignalRBoardPreviewStore.PreviewTiming timing,long entered,double authorizationMs,double waitMs) =>
+    private SignalRBoardPreviewStore.PreviewTiming CompleteTiming(SignalRBoardPreviewStore.PreviewTiming timing,long entered,double authorizationMs,double waitMs) =>
         timing with { EnteredAt=entered,CompletedAt=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),AuthorizationMs=authorizationMs,WaitMs=waitMs,
-            Gen0=GC.CollectionCount(0),Gen1=GC.CollectionCount(1),Gen2=GC.CollectionCount(2),ManagedBytes=GC.GetTotalMemory(false),ThreadPoolPending=ThreadPool.PendingWorkItemCount };
+            Gen0=GC.CollectionCount(0),Gen1=GC.CollectionCount(1),Gen2=GC.CollectionCount(2),ManagedBytes=GC.GetTotalMemory(false),ThreadPoolPending=ThreadPool.PendingWorkItemCount,
+            PreviewConnectionLimit=previews.ConnectionLimit,PreviewPeakConnections=previews.PeakConnections,PreviewPeakRooms=previews.PeakRooms };
     private sealed class Budget { public long Window; public int Count; }
     public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role, int PreviewVersion = 1, int PreviewWaitVersion = 1);
     public sealed record Submission(int ProtocolVersion, Guid OperationId, byte[] Ciphertext, byte[] Iv);

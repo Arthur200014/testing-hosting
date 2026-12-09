@@ -1,4 +1,4 @@
-// Bounded SCALE-06 profiles (40, 100 and 500 only). Real authorized isolated API/PG + SignalR + Chromium.
+// Bounded SCALE-06 profiles (40, 100, 500 and 1000 only). Real authorized isolated API/PG + SignalR + Chromium.
 // This is NOT a repetition or acceptance of SCALE-05.
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
@@ -18,15 +18,16 @@ assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.GITHUB_EVENT_NAME,'push');
 assert.equal(process.env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
 const profile=process.env.TAS_SCALE05_PROFILE;
-assert.ok(['scale06-40','scale06-100','scale06-500'].includes(profile),'Only explicitly bounded SCALE-06 profiles are permitted');
-const roomCounts=profile==='scale06-40'?[5,5]:profile==='scale06-100'?[12,13]:[62,63];
+assert.ok(['scale06-40','scale06-100','scale06-500','scale06-1000'].includes(profile),'Only explicitly bounded SCALE-06 profiles are permitted');
+const roomCounts=profile==='scale06-40'?[5,5]:profile==='scale06-100'?[12,13]:profile==='scale06-500'?[62,63]:[125,125];
+const largeProfile=profile==='scale06-500'||profile==='scale06-1000';
 const roomCount=roomCounts.reduce((a,b)=>a+b,0),participantCount=roomCount*4;
 const browserCount=8,protocolCount=participantCount-browserCount;
 const diagnostic=process.env.TAS_SCALE06_DIAGNOSTIC==='1';
 assert.ok(!diagnostic||profile==='scale06-500','Diagnostic is scoped to the failed 500 profile');
 const inkDiagnostics=[],diagnosticErrors=[],replayFailures=[],dbSnapshots=new Map(),authSamples={publish:[],wait:[],other:[]};
 let diagnosticBurstMs=null;
-const resultPath=diagnostic?'test-results/r207-scale06-500-diagnostic.json':profile==='scale06-40'?'test-results/r207-scale06-first-result.json':profile==='scale06-100'?'test-results/r207-scale06-100-result.json':'test-results/r207-scale06-500-result.json';
+const resultPath=diagnostic?'test-results/r207-scale06-500-diagnostic.json':profile==='scale06-40'?'test-results/r207-scale06-first-result.json':profile==='scale06-100'?'test-results/r207-scale06-100-result.json':profile==='scale06-500'?'test-results/r207-scale06-500-result.json':'test-results/r207-scale06-1000-result.json';
 assert.equal(process.env.TAS_SCALE05_SPLIT,'1');
 assert.equal(process.env.TAS_BOARD_TEST_ONLY,'1');
 assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
@@ -42,13 +43,13 @@ const start=stamp(),rooms=[],participants=[],errors=[],resourceSamples=[],phases
 const wires={protocol:{sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0,opened:0,closed:0,live:0,peak:0},browser:{sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0,opened:0,closed:0,live:0,peak:0}};
 const timing={join:[],preview:[],durableAck:[],replay:[],browserVisible:[],browserConvergence:[],rejoin:[]};
 const counts={activeRounds:0,idleRoomChecks:0,denied:0,leaves:0,rejoins:0,previewObservations:0,durableObservations:0,browserPeerUpdates:0,commits:0};
-const serverTiming={maxThreadPoolPending:null,maxManagedBytes:null,maxGen0:null,maxGen1:null,maxGen2:null};
+const serverTiming={maxThreadPoolPending:null,maxManagedBytes:null,maxGen0:null,maxGen1:null,maxGen2:null,maxPreviewConnectionLimit:null,maxPreviewConnections:null,maxPreviewRooms:null};
 const pendingBySecond=new Map(), browserAccounting={contextsClosed:0,closeEventsBeforeContextRetirement:0,retiredWithoutCloseEvent:0,lateCloseEvents:0};
 let currentPhase='setup',lastStudentLogin=-Infinity,loginTail=Promise.resolve(),relayCleanup=null;
 // Setup uses the existing test-session policy; it is not an authentication stress test.
 // Serialize synthetic student logins conservatively; do not retry rejected authentication.
 function studentLogin(fn){
-  if(profile!=='scale06-500')return fn();
+  if(!largeProfile)return fn();
   const next=loginTail.then(async()=>{await wait(Math.max(0,800-(stamp()-lastStudentLogin)));lastStudentLogin=stamp();return fn();});
   loginTail=next.catch(()=>{});return next;
 }
@@ -102,9 +103,9 @@ async function sample(){
 function trackServer(result,kind='other'){
   const t=result?.timing;
   if(!t)return;
-  // Retain bounded numeric pool/authorization telemetry during the full 500
-  // profile too, without enabling per-browser diagnostic tracing or changing workload.
-  if(profile==='scale06-500'){
+  // Retain bounded numeric pool/authorization telemetry during the larger
+  // profiles without enabling per-browser diagnostic tracing or changing workload.
+  if(largeProfile){
     const row=Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued','threadPoolPending'].filter(k=>Number.isFinite(t[k])).map(k=>[k,t[k]]));
     const a=authSamples[kind]??authSamples.other;if(a.length<12000)a.push({phase:currentPhase,at:Date.now(),...row});
     const d=t.db;
@@ -119,7 +120,7 @@ function trackServer(result,kind='other'){
     const b=pendingBySecond.get(key)??{phase:currentPhase,second,samples:0,nonzero:0,sum:0,max:0};
     b.samples++;b.nonzero+=Number(t.threadPoolPending>0);b.sum+=t.threadPoolPending;b.max=Math.max(b.max,t.threadPoolPending);pendingBySecond.set(key,b);
   }
-  for(const [key,name] of [['threadPoolPending','maxThreadPoolPending'],['managedBytes','maxManagedBytes'],['gen0','maxGen0'],['gen1','maxGen1'],['gen2','maxGen2']]){
+  for(const [key,name] of [['threadPoolPending','maxThreadPoolPending'],['managedBytes','maxManagedBytes'],['gen0','maxGen0'],['gen1','maxGen1'],['gen2','maxGen2'],['previewConnectionLimit','maxPreviewConnectionLimit'],['previewPeakConnections','maxPreviewConnections'],['previewPeakRooms','maxPreviewRooms']]){
     if(Number.isFinite(t[key]))serverTiming[name]=Math.max(serverTiming[name]??0,t[key]);
   }
 }
@@ -318,20 +319,20 @@ async function createRooms(){
   for(const [sideIndex,side] of ['north','south'].entries()){
     const workspace='tas-calendar-'+side,teacher={role:'teacher',workspace,email:'calendar-'+side+'@example.invalid'};
     await login(teacher);participants.push(teacher);
-    const [program]=await request('teacher/programs',teacher.token);
+    const [program]=await request('teacher/programs',await token(teacher));
     const students=[];
     for(let i=0;i<roomCounts[sideIndex]*4-1;i++){
-      const s=await request('teacher/students',teacher.token,{requestId:randomUUID(),programId:program.id,studentName:'Scale06 synthetic '+side+' '+i},201);
+      const s=await request('teacher/students',await token(teacher),{requestId:randomUUID(),programId:program.id,studentName:'Scale06 synthetic '+side+' '+i},201);
       const p={role:'student',workspace,code:s.inviteCode,membershipId:s.membershipId,after:0,seen:new Map()};
       await login(p);students.push(p);participants.push(p);
     }
     for(let j=0;j<roomCounts[sideIndex];j++){
       const members=j===0?[teacher,...students.slice(0,3)]:students.slice(3+(j-1)*4,3+j*4);
       assert.equal(members.length,4);
-      const pupils=members.filter(p=>p.role==='student'),group=await request('teacher/groups',teacher.token,{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,memberIds:pupils.map(p=>p.membershipId),durationMinutes:60},201);
-      const lesson=await request('teacher/lessons',teacher.token,{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,lessonAt:new Date(Date.UTC(2026,10,17,6+j)).toISOString(),groupClassId:group.id,participants:pupils.map(p=>({membershipId:p.membershipId,durationMinutes:60,attendanceStatus:'Unknown'}))},201);
+      const pupils=members.filter(p=>p.role==='student'),group=await request('teacher/groups',await token(teacher),{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,memberIds:pupils.map(p=>p.membershipId),durationMinutes:60},201);
+      const lesson=await request('teacher/lessons',await token(teacher),{requestId:randomUUID(),title:'Scale06 room '+side+' '+j,lessonAt:new Date(Date.UTC(2026,10,17,6+j)).toISOString(),groupClassId:group.id,participants:pupils.map(p=>({membershipId:p.membershipId,durationMinutes:60,attendanceStatus:'Unknown'}))},201);
       const id=lesson.id??lesson.lessonId;assert.match(id,/^[0-9a-f-]{36}$/i);
-      const v=await request('teacher/board-prototype/lessons/'+id+'/permit',teacher.token,{});
+      const v=await request('teacher/board-prototype/lessons/'+id+'/permit',await token(teacher),{});
       rooms.push({index:rooms.length,workspaceIndex:sideIndex,kind:j===0?'browser':'protocol',lesson:id,scope:{workspace:v.workspace,board:v.board},members,expected:new Map(),head:0,cycle:0,writers:new Set()});
     }
   }
@@ -415,7 +416,7 @@ try{
     assert.equal(activeParticipants,0);assert.equal(browser.contexts().length,0);
     const deadline=stamp()+10000;while(wires.protocol.live>0&&stamp()<deadline)await wait(100);
     assert.equal(wires.protocol.live,0);
-    if(profile==='scale06-500'){
+    if(largeProfile){
       const end=stamp()+10000;
       do{const m=await splitRequest('metrics');relayCleanup=m.relay;if(relayCleanup?.live===0)break;await wait(250);}while(stamp()<end);
       assert.ok(relayCleanup&&relayCleanup.opened>0,'Missing server relay socket evidence');
@@ -423,7 +424,14 @@ try{
       assert.equal(relayCleanup.opened,relayCleanup.closed,'Server relay connection accounting differs');
     }
   });
-  await sample();if(diagnostic)assert.deepEqual(diagnosticErrors,[],'Required diagnostic evidence incomplete');status=diagnostic?'PASS_TARGETED_REPRO_ONLY':profile==='scale06-40'?'PASS_FIRST_PROFILE':profile==='scale06-100'?'PASS_100_PROFILE':'PASS_500_PROFILE';
+  await sample();if(diagnostic)assert.deepEqual(diagnosticErrors,[],'Required diagnostic evidence incomplete');
+  if(profile==='scale06-1000'){
+    assert.equal(serverTiming.maxPreviewConnectionLimit,2048,'Expected explicit isolated 1000 fixture capacity');
+    assert.ok(serverTiming.maxPreviewConnections>0&&serverTiming.maxPreviewConnections<=2048,'Missing or out-of-bound preview peak');
+    assert.ok(serverTiming.maxPreviewRooms>0&&serverTiming.maxPreviewRooms<=512,'Missing or out-of-bound room peak');
+    assert.ok(dbSnapshots.size>0,'Missing required DB pool observations');
+  }
+  status=diagnostic?'PASS_TARGETED_REPRO_ONLY':profile==='scale06-40'?'PASS_FIRST_PROFILE':profile==='scale06-100'?'PASS_100_PROFILE':profile==='scale06-500'?'PASS_500_PROFILE':'PASS_1000_PROFILE';
 }catch(e){failure={name:e.name,message:String(e.message).slice(0,240)};throw e;}
 finally{
   await Promise.allSettled(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p,false):closeProtocol(p,false))));
@@ -431,7 +439,7 @@ finally{
   if(diagnostic){const end=stamp()+10000;while(wires.protocol.live>0&&stamp()<end)await wait(100);try{const m=await splitRequest('metrics');relayCleanup=m.relay;}catch(e){diagnosticErrors.push('failure-path relay snapshot unavailable: '+String(e.message).slice(0,200));}}
   await new Promise(resolve=>{if(site?.httpServer)site.httpServer.close(()=>resolve());else resolve();});
   eventLoop.disable();
-  const result={status,diagnostic,diagnosticBurstMs,inkDiagnostics,diagnosticErrors,replayFailures,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  const result={status,diagnostic,diagnosticBurstMs,inkDiagnostics,diagnosticErrors,replayFailures,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
   await mkdir('test-results',{recursive:true});await writeFile(resultPath,JSON.stringify(result,null,2));
   console.log('SCALE06 '+profile+' diagnostic: '+JSON.stringify({browserAccounting,relayCleanup,pendingBySecond:[...pendingBySecond.values()],resourceSamples:resourceSamples.map(x=>({elapsedMs:x.elapsedMs,participants:x.participants,browserContexts:x.browserContexts,node:x.node,host:x.host,server:{host:x.server.host,pg:x.server.pg,stats:x.server.stats.map(y=>({CPUPerc:y.CPUPerc,MemUsage:y.MemUsage,PIDs:y.PIDs}))}}))}));
   if(diagnostic)console.log('SCALE06 authorization stages: '+JSON.stringify({dbSnapshots:[...dbSnapshots.values()],authStages:Object.fromEntries(Object.entries(authSamples).map(([kind,rows])=>[kind,Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued'].map(k=>[k,summary(rows.filter(x=>x.phase==='single targeted reproduction of original first mixed round'&&Number.isFinite(x[k])).map(x=>x[k]))]))]))}));

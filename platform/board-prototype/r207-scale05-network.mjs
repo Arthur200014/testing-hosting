@@ -19,7 +19,7 @@ function assertCI(){
   assert.equal(process.env.GITHUB_EVENT_NAME,'push');
   assert.equal(process.env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
   assert.equal(process.env.GITHUB_WORKFLOW_REF,'Arthur200014/testing-hosting/.github/workflows/r207-scale05-preflight.yml@refs/heads/tas/release-02-r2-07-board-navigation');
-  assert.match(runKey(),/^\d+-\d+-(smoke|21|40|scale06-40|scale06-100|scale06-500)$/);
+  assert.match(runKey(),/^\d+-\d+-(smoke|21|40|scale06-40|scale06-100|scale06-500|scale06-1000)$/);
 }
 async function status(){return JSON.parse((await command('tailscale',['status','--json'],{timeout:5000})).stdout);}
 async function peer(role){

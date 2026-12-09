@@ -185,6 +185,34 @@ public sealed class SignalRBoardRt01RoomStoreTests
     }
 
     [Fact]
+    public void Scale1000FixtureBudgetIsBoundedAndExpiryReclaimsEveryEntry()
+    {
+        var clock=new ManualClock();
+        using var store=new SignalRBoardPreviewStore(clock,SignalRBoardPreviewStore.Scale1000ConnectionLimit);
+        for(int room=0;room<250;room++)
+        for(int lane=0;lane<8;lane++)
+            Assert.False(store.Publish($"room-{room}-lane-{lane}",Permit("w","r-"+room),Ink()).Limited);
+        Assert.Equal((250,2000),store.Counts);
+        var extra=Permit("w","extra");
+        for(int i=0;i<48;i++)Assert.False(store.Publish("extra-"+i,extra,Ink()).Limited);
+        Assert.Equal((251,2048),store.Counts);
+        Assert.True(store.Publish("overflow",Permit("w","overflow"),Ink()).Limited);
+        Assert.Equal((251,2048),store.Counts);
+        Assert.Equal(2048,store.PeakConnections);
+        Assert.InRange(store.PeakRooms,251,512);
+        clock.Advance(1200);store.SweepExpired();
+        Assert.Equal((0,0),store.Counts);
+        Assert.Equal(2048,store.PeakConnections);
+        for(int i=0;i<512;i++)Assert.False(store.Publish("many-"+i,Permit("w","many-"+i),Ink()).Limited);
+        Assert.True(store.Publish("too-many",Permit("w","too-many"),Ink()).Limited);
+        for(int i=0;i<63;i++)Assert.False(store.Publish("same-"+i,Permit("w","many-0"),Ink()).Limited);
+        Assert.True(store.Publish("same-overflow",Permit("w","many-0"),Ink()).Limited);
+        Assert.Equal((512,575),store.Counts);
+        clock.Advance(1200);store.SweepExpired();
+        Assert.Equal((0,0),store.Counts);
+    }
+
+    [Fact]
     public async Task RealTimerReclaimsInactiveRoomWithoutRequestTraffic()
     {
         using var store=new SignalRBoardPreviewStore(TimeProvider.System);

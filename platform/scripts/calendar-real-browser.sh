@@ -3,6 +3,16 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 for tool in docker openssl python3 node curl; do command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }; done
+if [[ "${TAS_R207_SCALE1000_FIXTURE:-false}" == true ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == Arthur200014/testing-hosting && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/tas/release-02-r2-07-board-navigation && "${GITHUB_WORKFLOW_REF:-}" == Arthur200014/testing-hosting/.github/workflows/r207-scale05-preflight.yml@refs/heads/tas/release-02-r2-07-board-navigation && "${TAS_SCALE05_PROFILE:-}" == scale06-1000 && "${TAS_SCALE05_SERVER_ONLY:-0}" == 1 && "${TAS_BOARD_TEST_ONLY:-0}" == 1 && "${TAS_SIGNALR_RT02_TEST_ONLY:-0}" == 1 && "${TAS_R207_ADMISSION_TEST:-false}" == true && "${TAS_R207_SCALE_DIAGNOSTICS:-false}" == true ]] || exit 1
+  # The existing 100/min fixture auth limit and 800ms login pacing are unchanged.
+  # 1000 serial logins need >=13.3 minutes, longer than the default 10-minute JWT.
+  # Use only the already supported 15-minute fixture JWT; board permits stay 120s.
+  export JWT_LIFETIME_MINUTES=15
+  fd_limit="$(ulimit -Sn)"
+  [[ "$fd_limit" == unlimited || ( "$fd_limit" =~ ^[0-9]+$ && "$fd_limit" -ge 8192 ) ]] || { echo 'BLOCKED: insufficient runner file-descriptor budget' >&2; exit 1; }
+  echo 'SCALE06 1000 isolated fixture selected; JWT lifetime 15min; FD budget verified'
+fi
 task_dir="$(mktemp -d)"
 project="tas-calendar-browser-${GITHUB_RUN_ID:-local}-$(openssl rand -hex 4)"
 export POSTGRES_DB=calendar_browser_test POSTGRES_USER=calendar_browser_test
@@ -59,6 +69,7 @@ services:
       BoardSignalR__Enabled: "true"
       BoardSignalR__PreviewDiagnostics: "${TAS_R207_SCALE_DIAGNOSTICS:-false}"
       BoardSignalR__AdmissionTest: "${TAS_R207_ADMISSION_TEST:-false}"
+      BoardSignalR__Scale1000Fixture: "${TAS_R207_SCALE1000_FIXTURE:-false}"
 YAML
     compose+=(-f "$task_dir/signalr.yaml")
     if [[ "${TAS_SIGNALR_HOSTED_TEST_ONLY:-0}" == 1 ]]; then

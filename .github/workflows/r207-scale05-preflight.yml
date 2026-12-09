@@ -1,5 +1,5 @@
-# Exact OIDC path retained; full original 500 profile after the targeted replay lifecycle regression passed.
-name: R2-07 SCALE-06 full 500 replay lifecycle acceptance
+# Exact OIDC path retained; next explicitly authorized bounded 1000 profile.
+name: R2-07 SCALE-06 full 1000 bounded profile
 on:
   push:
     branches: ['tas/release-02-r2-07-board-navigation']
@@ -32,13 +32,38 @@ jobs:
             echo 'enabled=false' >> "$GITHUB_OUTPUT"
             echo 'BLOCKED: isolated tailnet and exact role-specific OIDC identities required.' >> "$GITHUB_STEP_SUMMARY"
           fi
-  server:
+  capacity-preflight:
     needs: configuration
+    if: needs.configuration.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n platform/scripts/calendar-real-browser.sh
+          bash -n platform/scripts/r207-scale05-browser.sh
+          node --check platform/board-prototype/r207-scale06-first.mjs
+          node --check platform/board-prototype/r207-scale05-network.mjs
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Verify default and disposable capacity limits and cleanup
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~SignalRBoardRt01RoomStoreTests|FullyQualifiedName~SignalRBoardRt01Scale1000FixtureSelectsOnlyExplicitTestBudget'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
+  server:
+    needs: [configuration,capacity-preflight]
     if: needs.configuration.outputs.enabled == 'true'
     strategy:
       fail-fast: false
       matrix:
-        profile: ['scale06-500']
+        profile: ['scale06-1000']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -72,6 +97,7 @@ jobs:
           TAS_SIGNALR_RT03_LOAD: '1'
           TAS_R207_SCALE_DIAGNOSTICS: 'true'
           TAS_R207_ADMISSION_TEST: 'true'
+          TAS_R207_SCALE1000_FIXTURE: 'true'
           TAS_BOARD_SOAK_GROUP_ONLY: '0'
           TAS_BOARD_PARALLEL_TEST_ONLY: '1'
         run: bash platform/scripts/calendar-real-browser.sh
@@ -79,17 +105,17 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-server-500-replay-lifecycle
+          name: r207-scale06-server-1000
           path: test-results/scale05-server.json
           if-no-files-found: warn
           retention-days: 7
   browser:
-    needs: configuration
+    needs: [configuration,capacity-preflight]
     if: needs.configuration.outputs.enabled == 'true'
     strategy:
       fail-fast: false
       matrix:
-        profile: ['scale06-500']
+        profile: ['scale06-1000']
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -118,7 +144,7 @@ jobs:
           audience: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
           tags: tag:tas-scale05-browser
           hostname: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
-      - name: Full original 500 profile with fresh permit before each replay page
+      - name: Full 1000 profile with original moving-ink and recovery gates
         env:
           TAS_SCALE06_DIAGNOSTIC: '0'
         run: bash platform/scripts/r207-scale05-browser.sh
@@ -126,7 +152,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-browser-500-replay-lifecycle
-          path: test-results/r207-scale06-500-result.json
+          name: r207-scale06-browser-1000
+          path: test-results/r207-scale06-1000-result.json
           if-no-files-found: warn
           retention-days: 7
