@@ -64,22 +64,16 @@ function jsonForScript(value){return JSON.stringify(value).replace(/</g,'\\u003c
 async function loadChildHtml(type){
  const form=cachedAsset('forms/'+CHILDREN[type].file);
  if(type==='oge'){
-   const [html,raw,legacyRaw]=await Promise.all([form,cachedAsset('../../oge-bank-v1/catalog-data.js','text'),cachedAsset('forms/oge-legacy-bank.js','text')]);
+   const [html,raw]=await Promise.all([form,cachedAsset('../../oge-bank-v1/catalog-data.js','text')]);
    const prefix='window.OGE_BANK=';
    if(!raw.startsWith(prefix)||!raw.trimEnd().endsWith(';'))throw new Error('Некорректный каталог ОГЭ');
    const data=JSON.parse(raw.trimEnd().slice(prefix.length,-1)),manifest=data.manifest;
    if(manifest?.version!==1||manifest.totalTasks!==3964||!Array.isArray(data.contexts)||data.contexts.length!==manifest.totalContexts||Array.from({length:25},(_,i)=>i+1).some(n=>!Array.isArray(data.banks?.[n])||data.banks[n].length!==manifest.banks[n]?.count||data.banks[n].some(q=>q.task!==n||!q.conditionRef||!q.id)))throw new Error('Некорректный банк ОГЭ');
    const open='<scr'+'ipt>',close='</scr'+'ipt>';
-   const legacyPrefix='window.OGE_LEGACY_BANK=';
-   if(!legacyRaw.startsWith(legacyPrefix)||!legacyRaw.trimEnd().endsWith(';'))throw new Error('Некорректный архив старых вариантов ОГЭ');
-   const legacy=JSON.parse(legacyRaw.trimEnd().slice(legacyPrefix.length,-1));
-   if(!Array.isArray(legacy.tasks)||!Array.isArray(legacy.groups))throw new Error('Некорректный архив старых вариантов ОГЭ');
-   const legacyMarker='<scr'+'ipt src="oge-legacy-bank.js"></scr'+'ipt>';
-   if(!html.includes(legacyMarker))throw new Error('Несовместимая версия архива ОГЭ');
-   const bootstrap=open+'window.OGE_LEGACY_BANK='+jsonForScript(legacy)+';window.OGE_BANK='+jsonForScript(data)+';window.__OGE_BANK_BASE__='+jsonForScript(new URL('oge-bank-v1/',RESOURCE_SHELL_URL).href)+';'+close;
+   const bootstrap=open+'window.OGE_BANK='+jsonForScript(data)+';window.__OGE_BANK_BASE__='+jsonForScript(new URL('oge-bank-v1/',RESOURCE_SHELL_URL).href)+';'+close;
    const marker='<scr'+'ipt src="../../../oge-bank-v1/catalog-data.js"></scr'+'ipt>';
    if(!html.includes(marker))throw new Error('Несовместимая версия формы ОГЭ');
-   return html.replace(legacyMarker,'').replace(marker,()=>bootstrap);
+   return html.replace(marker,()=>bootstrap);
   }
   if(type!=='ege')return form;
  const manifest=await cachedAsset('manifest.json','json');

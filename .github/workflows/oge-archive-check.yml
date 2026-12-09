@@ -1,7 +1,7 @@
-name: OGE archive browser check
+name: OGE new bank browser check
 on:
   push:
-    branches: ['codex/oge-legacy-archive']
+    branches: ['codex/oge-remove-legacy']
 permissions:
   contents: read
 jobs:
