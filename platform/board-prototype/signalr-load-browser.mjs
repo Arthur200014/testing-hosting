@@ -12,6 +12,7 @@ import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs
 import {png,pdf} from './file-fixtures.mjs';
 import {classifyPreviewCadence} from './preview-cadence-metrics.mjs';
 import {SplitClock,splitRequest} from './r207-scale05-network.mjs';
+import {revisionBase,inRevisionWindow,completeRevisionWindow} from './r207-scale05-revision-window.mjs';
 const command=promisify(execFile),wait=ms=>new Promise(r=>setTimeout(r,ms));
 class RunnerBlocked extends Error {name='RunnerBlocked';}
 const percentile=(a,p=.95)=>a.length?[...a].sort((x,y)=>x-y)[Math.ceil(a.length*p)-1]:null;
@@ -65,8 +66,8 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     diagnosticsMeta.pressure.push({at,...Object.fromEntries(await Promise.all(paths.map(async p=>[p,await readFile(p,'utf8').catch(()=>null)])))});
   }
 
-  // Both browser and API run on the same isolated host. Match by server-assigned
-  // room/revision, not by event order or browser wall-clock receipt of the ack.
+  // Match by server-assigned room/revision. In split mode the workload boundary
+  // is the converged revision watermark, not an uncertain cross-host timestamp.
   async function collectDelivery(){
     await Promise.all(rooms.flatMap(r=>r.pages.map(async(p,i)=>{
       const m=await p.evaluate(()=>{const m=window.__BOARD_METRICS;return m?{startedAt:m.startedAt,applied:m.applied.splice(0),acks:m.acks.splice(0),dropped:m.dropped}:null;});if(!m)return;
@@ -77,22 +78,20 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
         if(!steadyStarted)continue;
         if(split){
           clockFresh();
-          const earliest=ack.committedAt-clockUpper(),latest=ack.committedAt-clockLower();
-          if(latest<steadyWallStart||steadyWallEnd&&earliest>steadyWallEnd)continue;
-          if(earliest<steadyWallStart||steadyWallEnd&&latest>steadyWallEnd)throw new RunnerBlocked('Commit overlaps uncertain cross-host measurement boundary');
+          if(!inRevisionWindow(ack.seq,r.revisionBase))continue;
         }else if(ack.committedAt<steadyWallStart||steadyWallEnd&&ack.committedAt>steadyWallEnd)continue;
         const id=scope+ack.seq;
         if(!commits.has(id)){
-          commits.set(id,{at:ack.committedAt,room:r.number});
+          commits.set(id,{at:ack.committedAt,room:r.number,seq:ack.seq});
           const op=operations.submit??={count:0,nacks:0,sumMs:0,maxMs:0,samples:[]};
           op.count++;op.sumMs+=ack.serverAckMs;op.maxMs=Math.max(op.maxMs,ack.serverAckMs);op.samples.push(ack.serverAckMs);
           clientAcks.push(ack.clientAckMs);
         }
       }
       for(const e of m.applied){
-        if(!steadyStarted||e.at<steadyWallStart)continue;
+        if(!steadyStarted||(split?!inRevisionWindow(e.seq,r.revisionBase):e.at<steadyWallStart))continue;
         const id=scope+e.seq,key=id+'/'+i;
-        if(!applied.has(key))applied.set(key,{id,receiver:r.number+'/'+i,at:e.at});
+        if(!applied.has(key))applied.set(key,{id,receiver:r.number+'/'+i,at:e.at,seq:e.seq});
       }
     })));
     for(const [key,e] of applied){
@@ -454,12 +453,15 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       if(split){
         while(busy)await wait(100);
         await clockSample();
-        await wait(Math.max(100,clockUpper()-clockLower()+100));
-        // Drain pre-measurement events only after convergence; keep truncation evidence.
-        await Promise.all(rooms.flatMap(r=>r.pages.map(async p=>{
-          const m=await p.evaluate(()=>{const m=window.__BOARD_METRICS;return m?{dropped:m.dropped,applied:m.applied.splice(0).length,acks:m.acks.splice(0).length}:null;});
-          assert.ok(m,'Missing editor metrics');droppedMetrics=Math.max(droppedMetrics,m.dropped);
-        })));
+        // No workload writers are active here. Capture each editor's latest
+        // authoritative applied revision after scene convergence; drain setup samples.
+        for(const r of rooms){
+          const observed=await Promise.all(r.pages.map(async p=>{
+            const m=await p.evaluate(()=>{const m=window.__BOARD_METRICS;return m?{dropped:m.dropped,applied:m.applied.splice(0).map(e=>e.seq),acks:m.acks.splice(0).length}:null;});
+            assert.ok(m,'Missing editor metrics');droppedMetrics=Math.max(droppedMetrics,m.dropped);return m.applied;
+          }));
+          r.revisionBase=revisionBase(observed);
+        }
       }
       const began=performance.now();steadyStarted=began;steadyWallStart=Date.now();let cycle=0;
       while(performance.now()-began<steadyBudget){
@@ -480,12 +482,17 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
         await wait(Math.max(0,10000-(performance.now()-tick)));
       }
       steadyDurationMs=performance.now()-began;assert.ok(steadyDurationMs>=steadyBudget);await Promise.all(rooms.map(r=>converge(r,r.active,0)));
-      if(split){while(busy)await wait(100);await clockSample();await wait(Math.max(100,clockUpper()-clockLower()+100));}
+      if(split){clearInterval(sampler);while(busy)await wait(100);await clockSample();}
       steadyWallEnd=Date.now();await collectDelivery();
     });
     clearInterval(sampler);while(busy)await wait(100);await sample();if(authError)throw authError;if(metricsError)throw metricsError;assert.ok(samples.some(s=>s.contexts===targetContexts),'Full-profile metrics missing');
     assert.ok(deliveries.length>=targetContexts*10&&deliveryReceivers.size===targetContexts&&droppedMetrics===0,'Delivery samples missing or truncated');
     assert.equal(deliveries.length,commits.size*editorsPerRoom,'Every steady committed revision must reach every editor in its room');
+    if(split)for(const r of rooms){
+      const acks=[...commits.values()].filter(c=>c.room===r.number).map(c=>c.seq);
+      const perEditor=r.pages.map((_,i)=>[...applied.values()].filter(e=>e.receiver===r.number+'/'+i).map(e=>e.seq));
+      r.revisionWindow=completeRevisionWindow(r.revisionBase,acks,perEditor);
+    }
     assert.deepEqual(errors,[],'Browser errors during steady load');
     assert.equal(browser.contexts().length,targetContexts);
     if(split){clockFresh();assert.ok(deliveryUpper().every(x=>x>=0),'Invalid upper-bound delivery sample');}
@@ -512,7 +519,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   finally{eventLoop.disable();clearInterval(authTimer);clearInterval(sampler);if(browser)await browser.close();if(site)await new Promise(r=>site.httpServer.close(r));if(journal)await journal.close();}
   async function save(status,error){
     await mkdir(new URL('.',output),{recursive:true});const measuredSteadyMs=steadyDurationMs||(steadyStarted?performance.now()-steadyStarted:0);const counts=Object.fromEntries(Object.entries(operations).map(([k,v])=>[k,{count:v.count,nacks:v.nacks,meanMs:v.count?v.sumMs/v.count:0,maxMs:v.maxMs,p50Ms:percentile(v.samples,.5),p95Ms:percentile(v.samples),p99Ms:percentile(v.samples,.99),sampleCount:v.samples.length}]));
-    const result={status,topology:split?{mode:'separated-github-hosted',serverHost,clock:splitClock.samples.length?{...splitClock.summary(),guardMs:10}:null,performanceAcceptance:!smoke}: {mode:'shared-runner'},profile:{targetRooms:roomCount,rooms:rooms.length,readyEditors:rooms.reduce((n,r)=>n+r.pages.length,0),perRoomReadyEditors:rooms.map(r=>r.pages.length),contexts:browser?.contexts().length??0,authenticatedIdentities:subjects.size,targetEditors:targetContexts,identitiesPerRoom:editorsPerRoom,workspaces:workspaceCount,sessionReuse:'one independent authorized identity per editor; one lesson room per workspace'},host,phases,durationMs:Math.round(performance.now()-start),scenarioSeed:previewLoad?'grid-mixed-preview-v3':'grid-mixed-v1',preview:previewLoad?{definition:'first actual pointermove to first peer SVG path containing a line, while pointer held; browser wall-clock same runner; local pointer to next RAF is a proxy, not paint latency',rounds:previewRounds,samples:previewSamples.length,p50Ms:percentile(previewSamples,.5),p95Ms:percentile(previewSamples),p99Ms:percentile(previewSamples,.99),updateGapSamples:previewGaps.length,updateGapP50Ms:percentile(previewGaps,.5),updateGapP95Ms:percentile(previewGaps),updateGapP99Ms:percentile(previewGaps,.99),visibleUpdates:previewUpdates.reduce((a,b)=>a+b,0),firstVisibleTargetMs:150,minVisibleUpdates:previewUpdates.length?Math.min(...previewUpdates):null,stages:{definition:'browser-clock publish send to matching peer wait reply; last matching reply to changed SVG is a render proxy, not physical paint; no network or CPU attribution from aggregate latency alone',metrics:Object.fromEntries(['sendIntervals','sendToAck','sendToReceipt','receiptToDom','pointerToSend'].map(k=>[k,{samples:stages[k].length,p50Ms:percentile(stages[k],.5),p95Ms:percentile(stages[k]),p99Ms:percentile(stages[k],.99)}])),unmatchedDom:stages.unmatchedDom,unmatchedReceipt:stages.unmatchedReceipt,rounds:stages.rounds,cadence:stages.cadence},localFrameSamples:localFrames.length,localNextFrameP95Ms:percentile(localFrames),wire,wireNote:'aggregate WebSocket payload bytes during steady phase, not TCP/TLS overhead',status:status==='PASS'?'MEASURED':status}:null,versions:{node:process.version,chromium:browser?.version(),excalidraw:'0.18.1',react:'18.3.1',transport:'ASP.NET Core SignalR JSON/WebSocket'},steadyDurationMs:measuredSteadyMs,delivery:{definition:split?'durable COMMIT to browser ordered application, conservative upper clock bound including 10ms guard; lower bound also recorded':'durable COMMIT completion to client ordered frame application, live steady phase only; local clock',samples:deliveries.length,receivers:deliveryReceivers.size,droppedMetrics,p50Ms:percentile(deliveryUpper(),.5),p95Ms:percentile(deliveryUpper()),...(split?{lowerP95Ms:percentile(deliveryLower()),rawP95Ms:percentile(deliveries)}:{}),expectedSamples:commits.size*editorsPerRoom},clientAck:{definition:'browser invocation including reconnect to completion',samples:clientAcks.length,p95Ms:percentile(clientAcks),p99Ms:percentile(clientAcks,.99)},connections,authentication,peakPendingOperations:peakPending,finalScenes:rooms.map(r=>({active:r.active,deleted:r.deleted})),convergenceP95Ms:percentile(latencies),operations:counts,negativeAcknowledgementsByReason:failures,
+    const result={status,topology:split?{mode:'separated-github-hosted',serverHost,clock:splitClock.samples.length?{...splitClock.summary(),guardMs:10}:null,performanceAcceptance:!smoke,revisionWindows:rooms.map(r=>({room:r.number,base:r.revisionBase??null,complete:r.revisionWindow??null}))}: {mode:'shared-runner'},profile:{targetRooms:roomCount,rooms:rooms.length,readyEditors:rooms.reduce((n,r)=>n+r.pages.length,0),perRoomReadyEditors:rooms.map(r=>r.pages.length),contexts:browser?.contexts().length??0,authenticatedIdentities:subjects.size,targetEditors:targetContexts,identitiesPerRoom:editorsPerRoom,workspaces:workspaceCount,sessionReuse:'one independent authorized identity per editor; one lesson room per workspace'},host,phases,durationMs:Math.round(performance.now()-start),scenarioSeed:previewLoad?'grid-mixed-preview-v3':'grid-mixed-v1',preview:previewLoad?{definition:'first actual pointermove to first peer SVG path containing a line, while pointer held; browser wall-clock same runner; local pointer to next RAF is a proxy, not paint latency',rounds:previewRounds,samples:previewSamples.length,p50Ms:percentile(previewSamples,.5),p95Ms:percentile(previewSamples),p99Ms:percentile(previewSamples,.99),updateGapSamples:previewGaps.length,updateGapP50Ms:percentile(previewGaps,.5),updateGapP95Ms:percentile(previewGaps),updateGapP99Ms:percentile(previewGaps,.99),visibleUpdates:previewUpdates.reduce((a,b)=>a+b,0),firstVisibleTargetMs:150,minVisibleUpdates:previewUpdates.length?Math.min(...previewUpdates):null,stages:{definition:'browser-clock publish send to matching peer wait reply; last matching reply to changed SVG is a render proxy, not physical paint; no network or CPU attribution from aggregate latency alone',metrics:Object.fromEntries(['sendIntervals','sendToAck','sendToReceipt','receiptToDom','pointerToSend'].map(k=>[k,{samples:stages[k].length,p50Ms:percentile(stages[k],.5),p95Ms:percentile(stages[k]),p99Ms:percentile(stages[k],.99)}])),unmatchedDom:stages.unmatchedDom,unmatchedReceipt:stages.unmatchedReceipt,rounds:stages.rounds,cadence:stages.cadence},localFrameSamples:localFrames.length,localNextFrameP95Ms:percentile(localFrames),wire,wireNote:'aggregate WebSocket payload bytes during steady phase, not TCP/TLS overhead',status:status==='PASS'?'MEASURED':status}:null,versions:{node:process.version,chromium:browser?.version(),excalidraw:'0.18.1',react:'18.3.1',transport:'ASP.NET Core SignalR JSON/WebSocket'},steadyDurationMs:measuredSteadyMs,delivery:{definition:split?'durable COMMIT to browser ordered application, conservative upper clock bound including 10ms guard; lower bound also recorded':'durable COMMIT completion to client ordered frame application, live steady phase only; local clock',samples:deliveries.length,receivers:deliveryReceivers.size,droppedMetrics,p50Ms:percentile(deliveryUpper(),.5),p95Ms:percentile(deliveryUpper()),...(split?{lowerP95Ms:percentile(deliveryLower()),rawP95Ms:percentile(deliveries)}:{}),expectedSamples:commits.size*editorsPerRoom},clientAck:{definition:'browser invocation including reconnect to completion',samples:clientAcks.length,p95Ms:percentile(clientAcks),p99Ms:percentile(clientAcks,.99)},connections,authentication,peakPendingOperations:peakPending,finalScenes:rooms.map(r=>({active:r.active,deleted:r.deleted})),convergenceP95Ms:percentile(latencies),operations:counts,negativeAcknowledgementsByReason:failures,
       diagnostics:diagnostics?{definition:'Isolated diagnostics; same-browser-host wall timestamps for wire/DOM; monotonic local durations; split-host dispatch/return use conservative offset bounds; dispatch/return are mixed proxies, receiveWait includes intentional long wait; PG counters are aggregate; Npgsql operation histogram and pool snapshots have fixed bins and cumulative process counters (pool pending is a count, not wait duration); RSS includes shared mappings',metrics:Object.fromEntries(timingKeys.map(k=>[k,{samples:detailed[k].length,p50:percentile(detailed[k],.5),p95:percentile(detailed[k]),p99:percentile(detailed[k],.99)}])),nodeEventLoopMs:{p50:eventLoop.percentile(50)/1e6,p95:eventLoop.percentile(95)/1e6,p99:eventLoop.percentile(99)/1e6},...diagnosticsMeta}:null,
       resources:{peakBrowserRssSumBytes:peakBrowserRss,peakBrowserCpuPercentOfOneCore:peakBrowserCpu,peakNodeCpuPercentOfOneCore:peakNodeCpu,peakCgroupBytes:peakCgroup,containerPeaks,samples,notes:'RSS is a sum of process RSS and includes shared mappings; cgroup memory is recorded separately. CPU percent uses one core=100%.'},errors:errors.slice(0,10),error:error?{name:error.name,message:String(error.message).slice(0,180)}:null,production:'NOT_RUN'};
     await writeFile(output,JSON.stringify(result,null,2));console.log('RT03 result: '+JSON.stringify({status,contexts:result.profile.contexts,identities:subjects.size,steadyDurationMs:measuredSteadyMs,deliveryP95Ms:result.delivery.p95Ms,previewP95Ms:result.preview?.p95Ms,previewUpdateGapP95Ms:result.preview?.updateGapP95Ms,previewStages:result.preview?.stages?.metrics,ackP95Ms:counts.submit?.p95Ms,convergenceP95Ms:result.convergenceP95Ms,peakBrowserRssSumBytes:peakBrowserRss,error:result.error}));

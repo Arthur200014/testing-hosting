@@ -1,4 +1,4 @@
-# Exact OIDC workflow path retained; four-editor split smoke passed in 48256841444. Full 21/40 profiles authorized.
+# Exact OIDC path retained; retry only 21 after revision-window instrumentation fix. Preserve completed 40 evidence.
 name: R2-07 SCALE-05 separated runner fixture and browser
 on:
   push:
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['21', '40']
+        profile: ['21']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -88,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['21', '40']
+        profile: ['21']
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -107,6 +107,7 @@ jobs:
           bash -n platform/scripts/r207-scale05-browser.sh
           node --check platform/board-prototype/r207-scale05-network.mjs
           node --check platform/board-prototype/signalr-load-browser.mjs
+          node --test platform/board-prototype/r207-scale05-revision-window.test.mjs
           npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
           npm install --no-save --no-package-lock playwright@1.56.1
           cd platform/board-prototype && npx playwright install --with-deps chromium
