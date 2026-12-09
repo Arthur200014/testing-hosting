@@ -1,5 +1,5 @@
-# Exact OIDC path retained; owner-authorized 500-participant SCALE-06 profile only. No completed profile repeat.
-name: R2-07 SCALE-06 500-participant multi-room profile
+# Exact OIDC path retained; one short 500-participant diagnostic, not full profile acceptance.
+name: R2-07 SCALE-06 500 targeted moving-ink diagnosis
 on:
   push:
     branches: ['tas/release-02-r2-07-board-navigation']
@@ -78,7 +78,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-server-500
+          name: r207-scale06-server-500-diagnostic
           path: test-results/scale05-server.json
           if-no-files-found: warn
           retention-days: 7
@@ -117,13 +117,15 @@ jobs:
           audience: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
           tags: tag:tas-scale05-browser
           hostname: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
-      - name: Mixed real SignalR and Chromium on separate runner
+      - name: One targeted first mixed round with unchanged moving-ink gate
+        env:
+          TAS_SCALE06_DIAGNOSTIC: '1'
         run: bash platform/scripts/r207-scale05-browser.sh
       - name: Preserve Chromium measurements
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-browser-500
-          path: test-results/r207-scale06-500-result.json
+          name: r207-scale06-browser-500-diagnostic
+          path: test-results/r207-scale06-500-diagnostic.json
           if-no-files-found: warn
           retention-days: 7

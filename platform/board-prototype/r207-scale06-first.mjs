@@ -21,7 +21,11 @@ assert.ok(['scale06-40','scale06-100','scale06-500'].includes(profile),'Only exp
 const roomCounts=profile==='scale06-40'?[5,5]:profile==='scale06-100'?[12,13]:[62,63];
 const roomCount=roomCounts.reduce((a,b)=>a+b,0),participantCount=roomCount*4;
 const browserCount=8,protocolCount=participantCount-browserCount;
-const resultPath=profile==='scale06-40'?'test-results/r207-scale06-first-result.json':profile==='scale06-100'?'test-results/r207-scale06-100-result.json':'test-results/r207-scale06-500-result.json';
+const diagnostic=process.env.TAS_SCALE06_DIAGNOSTIC==='1';
+assert.ok(!diagnostic||profile==='scale06-500','Diagnostic is scoped to the failed 500 profile');
+const inkDiagnostics=[],diagnosticErrors=[];
+let diagnosticBurstMs=null;
+const resultPath=diagnostic?'test-results/r207-scale06-500-diagnostic.json':profile==='scale06-40'?'test-results/r207-scale06-first-result.json':profile==='scale06-100'?'test-results/r207-scale06-100-result.json':'test-results/r207-scale06-500-result.json';
 assert.equal(process.env.TAS_SCALE05_SPLIT,'1');
 assert.equal(process.env.TAS_BOARD_TEST_ONLY,'1');
 assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
@@ -191,9 +195,29 @@ async function idleProtocol(r){
   await Promise.all(r.members.map(p=>previewRead(p,r,null)));
   await convergeProtocol(r);counts.idleRoomChecks++;
 }
+// Test-only Playwright frame metadata. Do not retain tokens, raw messages, ciphertext or user IDs.
+function previewWireProbe(p,ws){
+  const inflight=new Map();
+  const rows=p.previewWire;
+  const record=entry=>{if(rows.length<4096)rows.push({at:Date.now(),...entry});};
+  function frames(payload,fn){if(typeof payload!=='string')return;for(const raw of payload.split(String.fromCharCode(30))){if(!raw)continue;try{fn(JSON.parse(raw));}catch{}}}
+  ws.on('framesent',({payload})=>frames(payload,m=>{
+    if(m.type!==1||!['PublishPreview','WaitPreview','JoinPreview','ExchangePreview'].includes(m.target))return;
+    const a=m.arguments?.[0],entry={target:m.target,stroke:m.target==='PublishPreview'?a?.strokeId??null:null,seq:m.target==='PublishPreview'?a?.sequence??null:null};
+    inflight.set(m.invocationId,{...entry,start:Date.now()});record({kind:'send',...entry});
+  }));
+  ws.on('framereceived',({payload})=>frames(payload,m=>{
+    if(m.type!==3)return;
+    const q=inflight.get(m.invocationId);if(!q)return;inflight.delete(m.invocationId);
+    const v=m.result,timing=Object.fromEntries(Object.entries(v?.timing??{}).filter(([,n])=>typeof n==='number'&&Number.isFinite(n)));
+    record({kind:'completion',target:q.target,stroke:q.stroke,seq:q.seq,rttMs:Date.now()-q.start,error:!!m.error,limited:v?.limited===true,timing,previews:Array.isArray(v?.previews)?v.previews.map(x=>({stroke:x.strokeId,seq:x.sequence})):[]});
+    trackServer(v);
+  }));
+  ws.on('close',()=>record({kind:'close',pending:inflight.size,targets:[...inflight.values()].map(q=>q.target)}));
+}
 async function openPage(p,r,count=true){
   const t=stamp();const context=await browser.newContext({viewport:{width:1100,height:800}});
-  p.context=context;const observedSockets=new Set();p.observedSockets=observedSockets;await context.route('**/*',route=>{
+  p.context=context;p.previewWire=[];const observedSockets=new Set();p.observedSockets=observedSockets;await context.route('**/*',route=>{
     const u=new URL(route.request().url());return ['127.0.0.1','localhost'].includes(u.hostname)||['data:','blob:'].includes(u.protocol)?route.continue():route.abort();
   });
   const page=await context.newPage();p.page=page;
@@ -202,10 +226,20 @@ async function openPage(p,r,count=true){
     const u=new URL(ws.url());if(u.pathname!=='/hubs/board-rt01'||u.hostname!=='127.0.0.1'||u.search||u.hash){errors.push('Unexpected websocket endpoint');return;}
     opened(wires.browser);const record={closed:false,retired:false};observedSockets.add(record);
     ws.on('close',()=>{if(record.closed)return;record.closed=true;closed(wires.browser);if(record.retired)browserAccounting.lateCloseEvents++;});
+    if(diagnostic)previewWireProbe(p,ws);
     ws.on('framesent',({payload})=>meter(wires.browser,'sent',payload));ws.on('framereceived',({payload})=>meter(wires.browser,'received',payload));
   });
   await page.exposeFunction('__BOARD_SESSION_TOKEN',()=>token(p));
   await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:api,transport:'signalr',metrics:true,sessionProvider:true,session:{apiBase:api,accessToken:await token(p),role:p.role,lessonId:r.lesson}});
+  if(diagnostic)await page.addInitScript(()=>{
+    window.__TAS_LOAD_WIRE=[];
+    window.__S06_POINTER=[];
+    for(const kind of ['pointerdown','pointermove','pointerup','pointercancel']){
+      window.addEventListener(kind,e=>{
+        if(window.__S06_POINTER.length<2048)window.__S06_POINTER.push({kind,at:Date.now(),eventAgeMs:Math.max(0,performance.now()-e.timeStamp),buttons:e.buttons});
+      },{capture:true,passive:true});
+    }
+  });
   await page.goto('http://127.0.0.1:8768',{timeout:90000});
   await page.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:90000});
   if(count)connectCount(1);timing.join.push(stamp()-t);
@@ -231,19 +265,38 @@ async function browserStroke(r,members=r.members){
   const selector='[data-testid=board-preview-overlay] path';
   await Promise.all(members.map(p=>p.page.locator(selector).first().waitFor({state:'detached',timeout:10000})));
   await Promise.all(peers.map(p=>p.page.evaluate(({selector,color})=>{
-    const state={updates:0,first:null,last:null,foreign:false,observer:null};
+    const state={updates:0,first:null,last:null,foreign:false,observer:null,updatesAt:[]};
     const target=document.querySelector('[data-testid=board-preview-overlay]');if(!target)throw Error('Missing real preview overlay');
-    state.observer=new MutationObserver(()=>{for(const path of document.querySelectorAll(selector)){if(path.getAttribute('stroke')!==color){state.foreign=true;continue;}const d=path.getAttribute('d');if(d?.includes('L')&&d!==state.last){state.last=d;state.updates++;state.first??=Date.now();}}});
+    state.observer=new MutationObserver(()=>{for(const path of document.querySelectorAll(selector)){if(path.getAttribute('stroke')!==color){state.foreign=true;continue;}const d=path.getAttribute('d');if(d?.includes('L')&&d!==state.last){state.last=d;state.updates++;state.first??=Date.now();if(state.updatesAt.length<256)state.updatesAt.push(Date.now());}}});
     state.observer.observe(target,{childList:true,subtree:true,attributes:true});window.__S06_INK=state;
   },{selector,color})));
   const x=300+(r.cycle%5)*70,y=320+(r.cycle%3)*60;
+  const driver=[];let gateStarted=null,gateFinished=null,gatePassed=false;
   await writer.page.mouse.move(x,y);await writer.page.mouse.down();const first=Date.now();
   try{
-    for(let i=1;i<=16;i++){await writer.page.mouse.move(x+i*7,y+(i%3)*9);await wait(50);}
-    await Promise.all(peers.map(p=>p.page.waitForFunction(()=>window.__S06_INK?.updates>=2,null,{timeout:5000})));
+    for(let i=1;i<=16;i++){const at=Date.now();await writer.page.mouse.move(x+i*7,y+(i%3)*9);if(diagnostic)driver.push({at,done:Date.now(),index:i});await wait(50);}
+    gateStarted=Date.now();
+    // Preserve the original real moving-ink criterion and deadline. Wait for all
+    // three independent outcomes in diagnostic mode rather than losing two on rejection.
+    if(diagnostic){
+      const checks=await Promise.allSettled(peers.map(p=>p.page.waitForFunction(()=>window.__S06_INK?.updates>=2,null,{timeout:5000})));
+      gateFinished=Date.now();
+      const failed=checks.find(q=>q.status==='rejected');if(failed)throw failed.reason;
+    }else await Promise.all(peers.map(p=>p.page.waitForFunction(()=>window.__S06_INK?.updates>=2,null,{timeout:5000})));
+    gateFinished=Date.now();gatePassed=true;
     const observed=await Promise.all(peers.map(p=>p.page.evaluate(()=>{const s=window.__S06_INK;s.observer.disconnect();return {updates:s.updates,first:s.first,foreign:s.foreign};})));
     for(const v of observed){assert.ok(!v.foreign&&v.updates>=2&&v.first>=first);counts.browserPeerUpdates+=v.updates;timing.browserVisible.push(v.first-first);}
-  }finally{await writer.page.mouse.up();}
+  }finally{
+    try{
+      if(diagnostic){
+        const observations=await Promise.allSettled(members.map(async(p,i)=>({member:i,writer:p===writer,wire:p.previewWire.slice(),page:await p.page.evaluate(()=>{
+          const q=window.__S06_INK;
+          return {at:Date.now(),visibility:document.visibilityState,hasFocus:document.hasFocus(),ink:q?{updates:q.updates,first:q.first,foreign:q.foreign,updatesAt:q.updatesAt}:null,trace:window.__TAS_LOAD_WIRE??[],pointer:window.__S06_POINTER??[]};
+        })})));
+        inkDiagnostics.push({room:r.index,cycle:r.cycle,first,gateStarted,gateFinished,gatePassed,driver,observations:observations.map((q,i)=>q.status==='fulfilled'?q.value:{member:i,error:'probe unavailable'})});
+      }
+    }finally{await writer.page.mouse.up();}
+  }
   r.head++;counts.commits++;await convergeBrowser(r,members);
 }
 async function createRooms(){
@@ -292,6 +345,23 @@ try{
     assert.equal(activeParticipants,participantCount);assert.equal(browser.contexts().length,browserCount);
   });
   await sample();
+  if(diagnostic){
+    await phase('single targeted reproduction of original first mixed round',async()=>{
+      const began=stamp();rounds=1;
+      const active=rooms.filter(r=>r.kind==='browser'||(r.index%2===rounds%2));
+      // One snapshot during the burst; its instrumentation overhead is recorded.
+      const resourceProbe=(async()=>{await wait(1000);try{await sample();}catch{diagnosticErrors.push('during-burst resource snapshot unavailable');}})();
+      const settled=await Promise.allSettled(rooms.map(r=>r.kind==='browser'?browserStroke(r):active.includes(r)?protocolStroke(r):idleProtocol(r)));
+      diagnosticBurstMs=stamp()-began;
+      await resourceProbe;
+      const failed=settled.map((q,i)=>q.status==='rejected'?{room:rooms[i].index,name:q.reason?.name??'Error',message:String(q.reason?.message??'').slice(0,160)}:null).filter(Boolean);
+      diagnosticErrors.push(...failed);
+      assert.equal(activeParticipants,participantCount);
+      assert.deepEqual(errors,[]);
+      if(failed.length)throw Error('Targeted first-round failure: '+failed.map(x=>x.room).join(','));
+      counts.activeRounds+=active.length;
+    });
+  }else{
   await phase('mixed active and idle rooms with simultaneous real drawing',async()=>{
     const began=stamp(),deadline=began+240000;
     while(stamp()-began<180000||rounds<8){
@@ -323,6 +393,7 @@ try{
     assert.equal(activeParticipants,participantCount);assert.equal(counts.leaves,roomCount);assert.equal(counts.rejoins,roomCount);
     assert.deepEqual(errors,[]);
   });
+  }
   await sample();
   await phase('orderly participant exit and bounded socket cleanup',async()=>{
     await Promise.all(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p):closeProtocol(p))));
@@ -337,14 +408,17 @@ try{
       assert.equal(relayCleanup.opened,relayCleanup.closed,'Server relay connection accounting differs');
     }
   });
-  await sample();status=profile==='scale06-40'?'PASS_FIRST_PROFILE':profile==='scale06-100'?'PASS_100_PROFILE':'PASS_500_PROFILE';
+  await sample();status=diagnostic?'PASS_TARGETED_REPRO_ONLY':profile==='scale06-40'?'PASS_FIRST_PROFILE':profile==='scale06-100'?'PASS_100_PROFILE':'PASS_500_PROFILE';
 }catch(e){failure={name:e.name,message:String(e.message).slice(0,240)};throw e;}
 finally{
   await Promise.allSettled(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p,false):closeProtocol(p,false))));
-  await browser?.close().catch(()=>{});await new Promise(resolve=>{if(site?.httpServer)site.httpServer.close(()=>resolve());else resolve();});
+  await browser?.close().catch(()=>{});
+  if(diagnostic){const end=stamp()+10000;while(wires.protocol.live>0&&stamp()<end)await wait(100);try{const m=await splitRequest('metrics');relayCleanup=m.relay;}catch{diagnosticErrors.push('failure-path relay snapshot unavailable');}}
+  await new Promise(resolve=>{if(site?.httpServer)site.httpServer.close(()=>resolve());else resolve();});
   eventLoop.disable();
-  const result={status,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  const result={status,diagnostic,diagnosticBurstMs,inkDiagnostics,diagnosticErrors,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
   await mkdir('test-results',{recursive:true});await writeFile(resultPath,JSON.stringify(result,null,2));
   console.log('SCALE06 '+profile+' diagnostic: '+JSON.stringify({browserAccounting,relayCleanup,pendingBySecond:[...pendingBySecond.values()],resourceSamples:resourceSamples.map(x=>({elapsedMs:x.elapsedMs,participants:x.participants,browserContexts:x.browserContexts,node:x.node,host:x.host,server:{host:x.server.host,pg:x.server.pg,stats:x.server.stats.map(y=>({CPUPerc:y.CPUPerc,MemUsage:y.MemUsage,PIDs:y.PIDs}))}}))}));
+  if(diagnostic)console.log('SCALE06 targeted summary: '+JSON.stringify({diagnosticBurstMs,diagnosticErrors,inkDiagnostics:inkDiagnostics.map(q=>({room:q.room,gatePassed:q.gatePassed,first:q.first,gateStarted:q.gateStarted,gateFinished:q.gateFinished,driver:q.driver,observations:q.observations.map(v=>({member:v.member,writer:v.writer,ink:v.page?.ink,visibility:v.page?.visibility,traceKinds:v.page?.trace?.reduce((a,e)=>(a[e.kind]=(a[e.kind]??0)+1,a),{}),wireCompletions:v.wire?.filter(e=>e.kind==='completion'&&(e.stroke||e.previews?.length)).length,error:v.error}))}))}));
   console.log('SCALE06 '+profile+' result: '+JSON.stringify({status,profile:result.profile,counts,phases,timings:result.timings,wires:result.wires,serverTiming:result.serverTiming,nodeEventLoopP95Ms:result.nodeEventLoopP95Ms,failure}));
 }
