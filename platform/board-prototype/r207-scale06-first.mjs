@@ -102,7 +102,7 @@ function trackServer(result,kind='other'){
   const t=result?.timing;
   if(!t)return;
   if(diagnostic){
-    const row=Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','threadPoolPending'].filter(k=>Number.isFinite(t[k])).map(k=>[k,t[k]]));
+    const row=Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued','threadPoolPending'].filter(k=>Number.isFinite(t[k])).map(k=>[k,t[k]]));
     const a=authSamples[kind]??authSamples.other;if(a.length<12000)a.push({phase:currentPhase,at:Date.now(),...row});
     const d=t.db;
     if(Number.isFinite(d?.at)&&dbSnapshots.size<1200&&!dbSnapshots.has(d.at)){
@@ -171,7 +171,7 @@ async function convergeProtocol(r,members=r.members){
 }
 async function previewRead(p,r,stroke,sequence,geometry){
   const t=stamp();const v=await p.links.reader.request('preview:wait',{after:-1},5000);trackServer(v,'wait');
-  assert.equal(v.limited??false,false);
+  assert.equal(v.participants?.limited,false,'Reader admission limited');
   const frames=v.previews??[];assert.equal(frames.length,stroke?1:0,'Unexpected or missing room preview');
   if(stroke){const f=frames[0];assert.equal(f.strokeId,stroke);assert.equal(f.sequence,sequence);
     const aad='tas-board-preview:v1:'+r.scope.workspace+':'+r.scope.board+':'+stroke+':'+sequence;
@@ -429,7 +429,7 @@ finally{
   const result={status,diagnostic,diagnosticBurstMs,inkDiagnostics,diagnosticErrors,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
   await mkdir('test-results',{recursive:true});await writeFile(resultPath,JSON.stringify(result,null,2));
   console.log('SCALE06 '+profile+' diagnostic: '+JSON.stringify({browserAccounting,relayCleanup,pendingBySecond:[...pendingBySecond.values()],resourceSamples:resourceSamples.map(x=>({elapsedMs:x.elapsedMs,participants:x.participants,browserContexts:x.browserContexts,node:x.node,host:x.host,server:{host:x.server.host,pg:x.server.pg,stats:x.server.stats.map(y=>({CPUPerc:y.CPUPerc,MemUsage:y.MemUsage,PIDs:y.PIDs}))}}))}));
-  if(diagnostic)console.log('SCALE06 authorization stages: '+JSON.stringify({dbSnapshots:[...dbSnapshots.values()],authStages:Object.fromEntries(Object.entries(authSamples).map(([kind,rows])=>[kind,Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs'].map(k=>[k,summary(rows.filter(x=>x.phase==='single targeted reproduction of original first mixed round'&&Number.isFinite(x[k])).map(x=>x[k]))]))]))}));
+  if(diagnostic)console.log('SCALE06 authorization stages: '+JSON.stringify({dbSnapshots:[...dbSnapshots.values()],authStages:Object.fromEntries(Object.entries(authSamples).map(([kind,rows])=>[kind,Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued'].map(k=>[k,summary(rows.filter(x=>x.phase==='single targeted reproduction of original first mixed round'&&Number.isFinite(x[k])).map(x=>x[k]))]))]))}));
   if(diagnostic)console.log('SCALE06 targeted summary: '+JSON.stringify({diagnosticBurstMs,diagnosticErrors,inkDiagnostics:inkDiagnostics.map(q=>({room:q.room,gatePassed:q.gatePassed,first:q.first,gateStarted:q.gateStarted,gateFinished:q.gateFinished,driver:q.driver,observations:q.observations.map(v=>({member:v.member,writer:v.writer,ink:v.page?.ink,visibility:v.page?.visibility,traceKinds:v.page?.trace?.reduce((a,e)=>(a[e.kind]=(a[e.kind]??0)+1,a),{}),wireCompletions:v.wire?.filter(e=>e.kind==='completion'&&(e.stroke||e.previews?.length)).length,error:v.error}))}))}));
   console.log('SCALE06 '+profile+' result: '+JSON.stringify({status,profile:result.profile,counts,phases,timings:result.timings,wires:result.wires,serverTiming:result.serverTiming,nodeEventLoopP95Ms:result.nodeEventLoopP95Ms,failure}));
 }

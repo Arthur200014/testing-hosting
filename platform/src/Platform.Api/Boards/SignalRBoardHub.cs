@@ -11,7 +11,7 @@ namespace TestingHosting.Platform.Boards;
 internal sealed class SignalRBoardHub(
     IConfiguration config, IWebHostEnvironment environment, PlatformDbContext db, IAuthorizationService authorization,
     TimeProvider clock, SignalRBoardJournal journal, SignalRLegacyBoardReader legacy, SignalRLegacyBoardWriter writer,
-    SignalRBoardPreviewStore previews, SignalRScaleDbMetrics scaleDbMetrics) : Hub
+    SignalRBoardPreviewStore previews, SignalRScaleDbMetrics scaleDbMetrics, SignalRBoardAdmission admission) : Hub
 {
     private const string PermitKey = "rt01-permit";
     private const string RateKey = "rt01-rate";
@@ -33,13 +33,32 @@ internal sealed class SignalRBoardHub(
         if (++budget.Count > 30) throw new HubException("RATE_LIMIT");
     }
 
+    private BoardPrototypeEndpoints.Permit ParsePermit(string? token,bool editor)
+    {
+        var permit=BoardPrototypeEndpoints.ReadPermit(
+            Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),
+            token,clock.GetUtcNow().ToUnixTimeSeconds());
+        if(permit is null||(editor&&permit.role!="editor"))throw new HubException("ACCESS_DENIED");
+        return permit;
+    }
+
+    private async ValueTask<IDisposable?> Admit(string? token,bool previewLane,bool editor=false)
+    {
+        if(!admission.Enabled)return null;
+        // Reject invalid signatures/roles before consuming a bounded queue slot.
+        // Check repeats signature, expiry, live policy and resource after waiting.
+        ParsePermit(token,editor);
+        return await admission.EnterAsync(previewLane,Context.ConnectionAborted);
+    }
+
+    private ValueTask<IDisposable?> AdmitBound(bool editor=false)=>
+        Admit(Context.Items.TryGetValue(PermitKey,out var value)?value as string:null,false,editor);
+
     private async Task<BoardPrototypeEndpoints.Permit> Check(string? token, bool editor, Action<double,double,double>? measureStages = null)
     {
-        var permit = BoardPrototypeEndpoints.ReadPermit(
-            Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),
-            token, clock.GetUtcNow().ToUnixTimeSeconds());
-        if (permit is null || (editor && permit.role != "editor") ||
-            !await BoardPrototypeEndpoints.CanUsePermitAsync(permit, db, authorization, Context.ConnectionAborted, measureStages))
+        var permit=ParsePermit(token,editor);
+        if(!await BoardPrototypeEndpoints.CanUsePermitAsync(permit,db,authorization,Context.ConnectionAborted,measureStages) ||
+            permit.exp<=clock.GetUtcNow().ToUnixTimeSeconds())
             throw new HubException("ACCESS_DENIED");
         return permit;
     }
@@ -54,6 +73,7 @@ internal sealed class SignalRBoardHub(
         Context.Items.Remove(PermitKey);
         Context.Items.Remove(PreviewPermitKey);
         previews.Remove(Context.ConnectionId);
+        using var slot=await Admit(token,false);
         var permit = await Check(token, false);
         Context.Items[PermitKey] = token;
         return new(1, permit.workspace, permit.board, permit.role);
@@ -63,6 +83,7 @@ internal sealed class SignalRBoardHub(
     {
         if (HostedSignalRBoard.Enabled(config, environment)) throw new HubException("UNSUPPORTED_PROTOCOL");
         Limit();
+        using var slot=await AdmitBound(true);
         var permit = await Bound(true);
         if (request is null || request.ProtocolVersion != 1 || request.OperationId == Guid.Empty ||
             request.Ciphertext is not { Length: >= 16 and <= 262144 } || request.Iv is not { Length: 12 })
@@ -76,6 +97,7 @@ internal sealed class SignalRBoardHub(
     {
         if (HostedSignalRBoard.Enabled(config, environment)) throw new HubException("UNSUPPORTED_PROTOCOL");
         Limit();
+        using var slot=await AdmitBound();
         var permit = await Bound();
         if (after is < 0 or > 10000) throw new HubException("INVALID_CURSOR");
         var page = await journal.Read(permit, after, Context.ConnectionAborted);
@@ -87,6 +109,7 @@ internal sealed class SignalRBoardHub(
     public async Task<SignalRLegacyBoardReader.Page> ReplayLegacy(int after)
     {
         Limit();
+        using var slot=await AdmitBound();
         var permit = await Bound();
         var page = await legacy.Replay(permit, after, Context.ConnectionAborted);
         await Bound();
@@ -96,6 +119,7 @@ internal sealed class SignalRBoardHub(
     public async Task<SignalRLegacyBoardReader.FileReply> GetLegacyFile(string id)
     {
         Limit();
+        using var slot=await AdmitBound();
         var permit = await Bound();
         var file = await legacy.GetFile(permit, id, Context.ConnectionAborted);
         await Bound();
@@ -106,6 +130,7 @@ internal sealed class SignalRBoardHub(
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         Limit();
+        using var slot=await AdmitBound(true);
         var permit = await Bound(true);
         var ack = await writer.Append(permit, request, Context.ConnectionAborted);
         await Bound(true);
@@ -115,6 +140,7 @@ internal sealed class SignalRBoardHub(
     public async Task<SignalRLegacyBoardWriter.CheckpointAck> CheckpointLegacy(SignalRLegacyBoardWriter.CheckpointSubmission request)
     {
         Limit();
+        using var slot=await AdmitBound(true);
         var permit = await Bound(true);
         var ack = await writer.Checkpoint(permit, request, Context.ConnectionAborted);
         await Bound(true);
@@ -124,6 +150,7 @@ internal sealed class SignalRBoardHub(
     public async Task<SignalRLegacyBoardWriter.FileAck> PutLegacyFile(SignalRLegacyBoardWriter.FileSubmission request)
     {
         Limit();
+        using var slot=await AdmitBound(true);
         var permit = await Bound(true);
         var ack = await writer.PutFile(permit, request, Context.ConnectionAborted);
         await Bound(true);
@@ -138,6 +165,7 @@ internal sealed class SignalRBoardHub(
         Context.Items.Remove(PermitKey);
         Context.Items.Remove(PreviewPermitKey);
         previews.Remove(Context.ConnectionId);
+        using var slot=await Admit(token,true);
         var permit=await Check(token,false);
         Context.Items[PreviewPermitKey]=token;
         return new(1,permit.workspace,permit.board,permit.role);
@@ -148,7 +176,9 @@ internal sealed class SignalRBoardHub(
         Limit();
         try
         {
-            var permit=await Check(Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null,update is not null);
+            var token=Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null;
+            using var slot=await Admit(token,true,update is not null);
+            var permit=await Check(token,update is not null);
             if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
             return previews.Exchange(Context.ConnectionId,permit,update);
         }
@@ -178,13 +208,15 @@ internal sealed class SignalRBoardHub(
             var waiting=measure?Stopwatch.GetTimestamp():0;
             if(after>=0)await previews.WaitForChangeAsync(scope,after,Context.ConnectionAborted);
             var checking=measure?Stopwatch.GetTimestamp():0;
+            using var slot=await Admit(token,true);
+            var admissionMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             double? policyMs=null,modeMs=null,resourceMs=null;
             Action<double,double,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
             var permit=await Check(token,false,stages);
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             var result=previews.Exchange(Context.ConnectionId,permit,null,measure);
             return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,Stopwatch.GetElapsedTime(waiting,checking).TotalMilliseconds) with
-                {PolicyMs=policyMs,ModeRevisionMs=modeMs,ResourceAccessMs=resourceMs}}:result;
+                {Db=scaleDbMetrics.Read(),PolicyMs=policyMs,ModeRevisionMs=modeMs,ResourceAccessMs=resourceMs,AdmissionMs=admissionMs,AdmissionQueued=admission.Queued(true)}}:result;
         }
         catch
         {
@@ -203,13 +235,16 @@ internal sealed class SignalRBoardHub(
         try
         {
             var checking=measure?Stopwatch.GetTimestamp():0;
+            var token=Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null;
+            using var slot=await Admit(token,true,update is not null);
+            var admissionMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             double? policyMs=null,modeMs=null,resourceMs=null;
             Action<double,double,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
-            var permit=await Check(Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null,update is not null,stages);
+            var permit=await Check(token,update is not null,stages);
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
             var result=previews.Publish(Context.ConnectionId,permit,update,measure);
-            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,0) with {Db=scaleDbMetrics.Read(),PolicyMs=policyMs,ModeRevisionMs=modeMs,ResourceAccessMs=resourceMs}}:result;
+            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,0) with {Db=scaleDbMetrics.Read(),PolicyMs=policyMs,ModeRevisionMs=modeMs,ResourceAccessMs=resourceMs,AdmissionMs=admissionMs,AdmissionQueued=admission.Queued(true)}}:result;
         }
         catch
         {

@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Boards;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.StudentSessions;
 using TestingHosting.Platform.Students;
@@ -22,6 +23,7 @@ public sealed partial class TeacherSessionTests
         builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["BoardSignalR:Enabled"] = "true",
+            ["BoardSignalR:AdmissionTest"] = "true",
             ["BoardPrototype:Enabled"] = "true",
             ["BoardPrototype:SigningKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x79, 32).ToArray()),
             ["BoardPrototype:SceneRootKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x7a, 32).ToArray())
@@ -487,16 +489,34 @@ public sealed partial class TeacherSessionTests
         var current=await Permit();
         await AssertAccess(current,true);
         Assert.False((await RtCall(reader,"JoinPreview",current)).TryGetProperty("error",out _));
-        await using(var scope=factory.Services.CreateAsyncScope())
+        // Force a real preview invocation to wait in the admission lane.
+        // The fresh session check must run after, not before, the queue.
+        var admission=host.Services.GetRequiredService<SignalRBoardAdmission>();
+        Assert.True(admission.Enabled);
+        var slots=new List<IDisposable>();
+        Task<JsonElement>? queued=null;
+        using var queueDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
         {
+            for(int i=0;i<SignalRBoardAdmission.PreviewSlots;i++)
+                slots.Add((await admission.EnterAsync(true,queueDeadline.Token))!);
+            queued=RtCall(reader,"WaitPreview",-1L);
+            while(admission.Queued(true)==0)
+            {
+                Assert.False(queued.IsCompleted,"Queued preview completed before admission");
+                await Task.Delay(10,queueDeadline.Token);
+            }
+            await using var scope=factory.Services.CreateAsyncScope();
             var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             Assert.Equal(1,await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE platform."StudentBrowserSessions" SET "RevokedAt"=now()
                 WHERE "MembershipId"={pupil} AND "RevokedAt" IS NULL
                 """));
         }
+        finally{foreach(var slot in slots)slot.Dispose();}
+        Assert.True((await queued!.WaitAsync(TimeSpan.FromSeconds(5))).TryGetProperty("error",out _));
         await AssertAccess(current,false);
-        Assert.True((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        Assert.Equal(0,admission.Queued(true));
     }
 
     private static async Task<WebSocket> RtConnect(WebApplicationFactory<Program> host)

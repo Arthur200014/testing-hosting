@@ -56,6 +56,10 @@ internal sealed class SignalRBoardPreviewStore : IDisposable
         public double? ModeRevisionMs { get; init; }
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
         public double? ResourceAccessMs { get; init; }
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public double? AdmissionMs { get; init; }
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public long? AdmissionQueued { get; init; }
     }
     public sealed record Reply(bool Ok,Frame[] Previews,Participants Participants,long Revision)
     {

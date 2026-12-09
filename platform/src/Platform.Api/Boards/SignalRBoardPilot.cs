@@ -22,6 +22,7 @@ internal static class SignalRBoardPilot
         builder.Services.AddSingleton<SignalRLegacyBoardWriter>();
         builder.Services.AddSingleton<SignalRBoardPreviewStore>();
         builder.Services.AddSingleton<SignalRScaleDbMetrics>();
+        builder.Services.AddSingleton<SignalRBoardAdmission>();
         builder.Services.AddSignalR(options =>
         {
             // 2 MiB file/checkpoint plus base64 JSON overhead, bounded before deserialization.
@@ -44,6 +45,8 @@ internal static class SignalRBoardPilot
 
     internal static void Map(WebApplication app)
     {
+        if(app.Configuration.GetValue<bool>(SignalRBoardAdmission.TestFlag))
+            _=app.Services.GetRequiredService<SignalRBoardAdmission>();
         if(app.Configuration.GetValue<bool>(PreviewDiagnosticsFlag))
         {
             ValidateTestDatabase(app.Configuration,app.Environment);
