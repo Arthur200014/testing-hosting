@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -140,11 +141,24 @@ public static class BoardPrototypeEndpoints
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "board-permit"));
     }
 
-    internal static async Task<bool> CanUsePermitAsync(Permit permit, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct)
+    internal static async Task<bool> CanUsePermitAsync(Permit permit, PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct,
+        Action<double,double,double>? measureStages = null)
     {
         var principal=PermitPrincipal(permit);
-        return (await authorization.AuthorizeAsync(principal,null,permit.authRole)).Succeeded &&
-            await ModeRevisionMatchesAsync(permit,db,ct) && await CanUseResourceAsync(permit,principal,db,ct);
+        // Keep the normal path and the exact short-circuit authorization predicates.
+        if (measureStages is null)
+            return (await authorization.AuthorizeAsync(principal,null,permit.authRole)).Succeeded &&
+                await ModeRevisionMatchesAsync(permit,db,ct) && await CanUseResourceAsync(permit,principal,db,ct);
+        var started=Stopwatch.GetTimestamp();
+        if (!(await authorization.AuthorizeAsync(principal,null,permit.authRole)).Succeeded) return false;
+        var policyMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        started=Stopwatch.GetTimestamp();
+        if (!await ModeRevisionMatchesAsync(permit,db,ct)) return false;
+        var modeMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        started=Stopwatch.GetTimestamp();
+        var allowed=await CanUseResourceAsync(permit,principal,db,ct);
+        measureStages(policyMs,modeMs,Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        return allowed;
     }
 
     // Old signed permits (no revision field) remain compatible only with

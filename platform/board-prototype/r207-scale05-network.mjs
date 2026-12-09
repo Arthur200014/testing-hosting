@@ -95,14 +95,29 @@ async function server(){
   assert.match(db,/^[a-f0-9]{12,64}$/);assert.ok(ids.length>=2&&ids.includes(db)&&ids.every(id=>/^[a-f0-9]{12,64}$/.test(id)));
   const {local,remote}=await peer('server');let done=false,metricBusy=false;
   const host={cores:os.availableParallelism(),totalMemoryBytes:os.totalmem(),arch:os.arch(),platform:os.platform()};
-  const snapshots=[],relay={opened:0,closed:0,live:0,peak:0};
+  const snapshots=[],metricFailures=[],relay={opened:0,closed:0,live:0,peak:0};
   async function metrics(){
-    const [stats,pg,pressure]=await Promise.all([
-      command('docker',['stats','--no-stream','--format','{{json .}}',...ids],{timeout:8000}),
-      command('docker',['exec',db,'psql','-X','-At','-v','ON_ERROR_STOP=1','-U','platform_tests','-d','platform_tests','-c',pgSql],{timeout:4000}),
-      files()
-    ]);
-    const result={host,at:Date.now(),stats:stats.stdout.trim().split('\n').filter(Boolean).map(JSON.parse),pg:JSON.parse(pg.stdout),pressure,relay:{...relay}};
+    // Wait for every bounded subprocess to settle before releasing metricBusy.
+    // Preserve stage and duration only, never raw subprocess stderr/arguments.
+    const begun=performance.now();
+    const stages=[
+      ['docker-stats',async()=>{const x=await command('docker',['stats','--no-stream','--format','{{json .}}',...ids],{timeout:8000});const rows=x.stdout.trim().split('\n').filter(Boolean).map(JSON.parse);assert.ok(rows.length>=2);return rows;}],
+      ['postgres',async()=>{const x=await command('docker',['exec',db,'psql','-X','-At','-v','ON_ERROR_STOP=1','-U','platform_tests','-d','platform_tests','-c',pgSql],{timeout:4000});const row=JSON.parse(x.stdout);assert.ok(row&&typeof row==='object');return row;}],
+      ['host-pressure',files]
+    ];
+    const settled=await Promise.all(stages.map(async([stage,fn])=>{
+      const started=performance.now();
+      try{const value=await fn();return {stage,ok:true,ms:Math.round(performance.now()-started),value};}
+      catch(e){return {stage,ok:false,ms:Math.round(performance.now()-started),reason:e?.killed?'subprocess-timeout':e instanceof SyntaxError?'invalid-json':e?.name==='AssertionError'?'invalid-sample':typeof e?.code==='number'?'subprocess-exit':'collector-error'};}
+    }));
+    const failed=settled.filter(x=>!x.ok).map(({stage,reason,ms})=>({stage,reason,ms}));
+    if(failed.length){
+      const evidence={at:Date.now(),elapsedMs:Math.round(performance.now()-begun),failed,relay:{...relay}};
+      if(metricFailures.length<1200)metricFailures.push(evidence);
+      console.log('SCALE05 METRICS FAILED '+JSON.stringify(evidence));
+      return {error:'isolated metrics unavailable',failed};
+    }
+    const result={host,at:Date.now(),stats:settled[0].value,pg:settled[1].value,pressure:settled[2].value,relay:{...relay}};
     if(snapshots.length<1200)snapshots.push(result);
     return result;
   }
@@ -117,7 +132,7 @@ async function server(){
       if(endpoint==='clock'){json(res,{run:runKey(),receivedAt,serverMono,sentAt:Date.now()});return;}
       if(endpoint==='metrics'){
         if(metricBusy){json(res,{error:'metrics busy'},429);return;}
-        metricBusy=true;try{json(res,await metrics());}finally{metricBusy=false;}return;
+        metricBusy=true;try{const result=await metrics();json(res,result,result.error?503:200);}finally{metricBusy=false;}return;
       }
       if(endpoint==='done'){json(res,{run:runKey(),done:true});done=true;return;}
       res.writeHead(404);res.end();
@@ -143,7 +158,7 @@ async function server(){
     console.log('PASS: private fixture teardown requested');
   }finally{
     await mkdir('test-results',{recursive:true});
-    await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,relay:{...relay},finalResources:await files()},null,2));
+    await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,metricFailures,relay:{...relay},finalResources:await files()},null,2));
     srv.closeAllConnections();srv.close();
   }
 }
@@ -161,6 +176,7 @@ async function browser(){
 export async function splitRequest(endpoint){
   assertCI();assert.equal(process.env.TAS_SCALE05_SPLIT,'1');assert.ok(['fixture','clock','metrics','done'].includes(endpoint));
   const r=await fetch('http://127.0.0.1:18081'+control+endpoint+'/'+runKey(),{signal:AbortSignal.timeout(endpoint==='metrics'?15000:10000),cache:'no-store'});
+  if(endpoint==='metrics'&&r.status===503){const body=await r.json().catch(()=>null);const failed=Array.isArray(body?.failed)?body.failed.filter(x=>['docker-stats','postgres','host-pressure'].includes(x.stage)&&['subprocess-timeout','invalid-json','invalid-sample','subprocess-exit','collector-error'].includes(x.reason)).map(x=>x.stage+':'+x.reason):[];assert.fail('Private fixture metrics 503'+(failed.length?' '+failed.join(','):''));}
   assert.equal(r.status,200,'Private fixture '+endpoint+' status');return r.json();
 }
 export class SplitClock {

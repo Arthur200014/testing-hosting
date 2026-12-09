@@ -1,5 +1,5 @@
 # Exact OIDC path retained; one short 500-participant diagnostic, not full profile acceptance.
-name: R2-07 SCALE-06 500 targeted moving-ink diagnosis
+name: R2-07 SCALE-06 500 targeted authorization-stage diagnosis
 on:
   push:
     branches: ['tas/release-02-r2-07-board-navigation']
@@ -78,7 +78,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-server-500-diagnostic
+          name: r207-scale06-server-500-auth-stages
           path: test-results/scale05-server.json
           if-no-files-found: warn
           retention-days: 7
@@ -125,7 +125,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-browser-500-diagnostic
+          name: r207-scale06-browser-500-auth-stages
           path: test-results/r207-scale06-500-diagnostic.json
           if-no-files-found: warn
           retention-days: 7

@@ -33,13 +33,13 @@ internal sealed class SignalRBoardHub(
         if (++budget.Count > 30) throw new HubException("RATE_LIMIT");
     }
 
-    private async Task<BoardPrototypeEndpoints.Permit> Check(string? token, bool editor)
+    private async Task<BoardPrototypeEndpoints.Permit> Check(string? token, bool editor, Action<double,double,double>? measureStages = null)
     {
         var permit = BoardPrototypeEndpoints.ReadPermit(
             Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),
             token, clock.GetUtcNow().ToUnixTimeSeconds());
         if (permit is null || (editor && permit.role != "editor") ||
-            !await BoardPrototypeEndpoints.CanUsePermitAsync(permit, db, authorization, Context.ConnectionAborted))
+            !await BoardPrototypeEndpoints.CanUsePermitAsync(permit, db, authorization, Context.ConnectionAborted, measureStages))
             throw new HubException("ACCESS_DENIED");
         return permit;
     }
@@ -178,10 +178,13 @@ internal sealed class SignalRBoardHub(
             var waiting=measure?Stopwatch.GetTimestamp():0;
             if(after>=0)await previews.WaitForChangeAsync(scope,after,Context.ConnectionAborted);
             var checking=measure?Stopwatch.GetTimestamp():0;
-            var permit=await Check(token,false);
+            double? policyMs=null,modeMs=null,resourceMs=null;
+            Action<double,double,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
+            var permit=await Check(token,false,stages);
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             var result=previews.Exchange(Context.ConnectionId,permit,null,measure);
-            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,Stopwatch.GetElapsedTime(waiting,checking).TotalMilliseconds)}:result;
+            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,Stopwatch.GetElapsedTime(waiting,checking).TotalMilliseconds) with
+                {PolicyMs=policyMs,ModeRevisionMs=modeMs,ResourceAccessMs=resourceMs}}:result;
         }
         catch
         {
@@ -200,11 +203,13 @@ internal sealed class SignalRBoardHub(
         try
         {
             var checking=measure?Stopwatch.GetTimestamp():0;
-            var permit=await Check(Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null,update is not null);
+            double? policyMs=null,modeMs=null,resourceMs=null;
+            Action<double,double,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
+            var permit=await Check(Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null,update is not null,stages);
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
             var result=previews.Publish(Context.ConnectionId,permit,update,measure);
-            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,0) with {Db=scaleDbMetrics.Read()}}:result;
+            return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,0) with {Db=scaleDbMetrics.Read(),PolicyMs=policyMs,ModeRevisionMs=modeMs,ResourceAccessMs=resourceMs}}:result;
         }
         catch
         {
