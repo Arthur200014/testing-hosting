@@ -1,0 +1,19 @@
+name: OGE first part solutions browser check
+on:
+  push:
+    branches: ['codex/oge-first-solutions']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/oge-http.log 2>&1 &
+      - run: node scripts/oge-solutions-check.cjs
