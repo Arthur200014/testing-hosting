@@ -1,0 +1,154 @@
+{
+  "summary": {
+    "uniqueTaskIds": 3964,
+    "prototypeGroups": 403,
+    "practicalSets": 73,
+    "shortAnswerRecords": 3035,
+    "sourceAnswerLabels": 3904,
+    "proofTasks": 60,
+    "answerKeyCorrections": 1,
+    "answerLinkPageMatches": 3904,
+    "answerLinkPageMismatches": 0,
+    "mathematicalValidation": "not performed for all tasks"
+  },
+  "answerNotes": [
+    {
+      "id": "3.5",
+      "type": "multiple-source-answers",
+      "accepted": [
+        "1250",
+        "1247.4"
+      ]
+    },
+    {
+      "id": "3.5.1",
+      "type": "multiple-source-answers",
+      "accepted": [
+        "312.5",
+        "310.8"
+      ]
+    },
+    {
+      "id": "3.6.1",
+      "type": "thousands-separator",
+      "original": "4 500",
+      "normalized": "4500"
+    },
+    {
+      "id": "4.6",
+      "type": "thousands-separator",
+      "original": "16 200",
+      "normalized": "16200"
+    },
+    {
+      "id": "4.6.1",
+      "type": "thousands-separator",
+      "original": "17 550",
+      "normalized": "17550"
+    },
+    {
+      "id": "5.7",
+      "type": "thousands-separator",
+      "original": "29 700",
+      "normalized": "29700"
+    },
+    {
+      "id": "5.7.1",
+      "type": "thousands-separator",
+      "original": "28 800",
+      "normalized": "28800"
+    },
+    {
+      "id": "5.7.3",
+      "type": "thousands-separator",
+      "original": "28 800",
+      "normalized": "28800"
+    },
+    {
+      "id": "5.7.4",
+      "type": "thousands-separator",
+      "original": "29 300",
+      "normalized": "29300"
+    },
+    {
+      "id": "12.1",
+      "type": "thousands-separator",
+      "original": "22 400",
+      "normalized": "22400"
+    },
+    {
+      "id": "12.1.1",
+      "type": "thousands-separator",
+      "original": "26 500",
+      "normalized": "26500"
+    },
+    {
+      "id": "12.1.2",
+      "type": "thousands-separator",
+      "original": "30 600",
+      "normalized": "30600"
+    },
+    {
+      "id": "12.1.3",
+      "type": "thousands-separator",
+      "original": "34 700",
+      "normalized": "34700"
+    },
+    {
+      "id": "12.1.4",
+      "type": "thousands-separator",
+      "original": "38 800",
+      "normalized": "38800"
+    },
+    {
+      "id": "12.1.5",
+      "type": "thousands-separator",
+      "original": "42 900",
+      "normalized": "42900"
+    },
+    {
+      "id": "12.1.6",
+      "type": "thousands-separator",
+      "original": "47 000",
+      "normalized": "47000"
+    },
+    {
+      "id": "12.1.7",
+      "type": "thousands-separator",
+      "original": "88 000",
+      "normalized": "88000"
+    },
+    {
+      "id": "12.2",
+      "type": "thousands-separator",
+      "original": "50 500",
+      "normalized": "50500"
+    },
+    {
+      "id": "12.2.1",
+      "type": "thousands-separator",
+      "original": "54 500",
+      "normalized": "54500"
+    },
+    {
+      "id": "12.2.2",
+      "type": "thousands-separator",
+      "original": "58 500",
+      "normalized": "58500"
+    },
+    {
+      "id": "12.2.3",
+      "type": "thousands-separator",
+      "original": "62 500",
+      "normalized": "62500"
+    },
+    {
+      "id": "13.4.9",
+      "type": "source-blank-resolved",
+      "original": "-",
+      "corrected": "2",
+      "reason": "8x−x²=x(8−x)>0 при 0<x<8; на исходном рисунке это вариант 2. В ключе PDF прочерк."
+    }
+  ],
+  "unmatchedAnswerLinks": []
+}

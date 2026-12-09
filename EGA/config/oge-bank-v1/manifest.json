@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "exam": "OGE",
+  "source": "Остромогильский А. Д., MathStart, Открытый банк задач ФИПИ, обновление 26.02.2026",
+  "sourcePages": 1258,
+  "totalTasks": 3964,
+  "totalPrototypes": 403,
+  "totalAnalogues": 3561,
+  "totalContexts": 73,
+  "totalSourceAnswers": 3904,
+  "proofTasks": 60,
+  "conditionFormat": "webp-lossless",
+  "banks": {
+    "1": {
+      "path": "bank/task01.json",
+      "title": "Практические задачи",
+      "count": 73,
+      "prototypes": 8,
+      "analogues": 65,
+      "bytes": 86376,
+      "sha256": "8e032f5f9dd0c8f773c7be050a42ded79040bb6b699e361fe325b0b33cc60b58"
+    },
+    "2": {
+      "path": "bank/task02.json",
+      "title": "Практические задачи",
+      "count": 73,
+      "prototypes": 8,
+      "analogues": 65,
+      "bytes": 58388,
+      "sha256": "78f23a9d426e901bbe2d01ab19d7b3c184236233bd283af2008681342ac4a8fb"
+    },
+    "3": {
+      "path": "bank/task03.json",
+      "title": "Практические задачи",
+      "count": 73,
+      "prototypes": 8,
+      "analogues": 65,
+      "bytes": 60158,
+      "sha256": "c52647e3122b58e7fa85b84560381c96b938d43833b77d63bae85bccae21f5cd"
+    },
+    "4": {
+      "path": "bank/task04.json",
+      "title": "Практические задачи",
+      "count": 73,
+      "prototypes": 8,
+      "analogues": 65,
+      "bytes": 60987,
+      "sha256": "99224570579d29991baf8c1b169ae20ad64208609109a5496bfd7972f65cb370"
+    },
+    "5": {
+      "path": "bank/task05.json",
+      "title": "Практические задачи",
+      "count": 73,
+      "prototypes": 8,
+      "analogues": 65,
+      "bytes": 106712,
+      "sha256": "dda1a6d9032a8fdda507105c1b80264a5fc285e65dcc5e3ad068b4ee38ed66a4"
+    },
+    "6": {
+      "path": "bank/task06.json",
+      "title": "Дроби",
+      "count": 95,
+      "prototypes": 10,
+      "analogues": 85,
+      "bytes": 60187,
+      "sha256": "5ea2c20816b512961836d084600ef3163425a2f17bcc03f7b1e09c81876733eb"
+    },
+    "7": {
+      "path": "bank/task07.json",
+      "title": "Координатная прямая",
+      "count": 181,
+      "prototypes": 17,
+      "analogues": 164,
+      "bytes": 142086,
+      "sha256": "5c38fa640e7d86a0ed9457999f7af609dc7307fdb37d8662b6d84bd97b43e7b2"
+    },
+    "8": {
+      "path": "bank/task08.json",
+      "title": "Степени и корни",
+      "count": 332,
+      "prototypes": 35,
+      "analogues": 297,
+      "bytes": 220906,
+      "sha256": "2d61c7e9a053c751d72632e809b5ae4b148637f3289de11e6c600fba85597686"
+    },
+    "9": {
+      "path": "bank/task09.json",
+      "title": "Уравнения",
+      "count": 123,
+      "prototypes": 14,
+      "analogues": 109,
+      "bytes": 84173,
+      "sha256": "5c007604a810f0f3aa5a8910a9483e213da4f72ce6f8ba67aa9d5bbd7fdaf890"
+    },
+    "10": {
+      "path": "bank/task10.json",
+      "title": "Вероятности",
+      "count": 216,
+      "prototypes": 18,
+      "analogues": 198,
+      "bytes": 205021,
+      "sha256": "cc235c65fe18e7c613a0f0b02fb47795cf52271f6eb7eea5b248ef016864b5b2"
+    },
+    "11": {
+      "path": "bank/task11.json",
+      "title": "Графики функций",
+      "count": 101,
+      "prototypes": 10,
+      "analogues": 91,
+      "bytes": 105458,
+      "sha256": "3482791060cb480c907ce63674b4d9d2a20b4c3632f11071eb1cbfef5064c3df"
+    },
+    "12": {
+      "path": "bank/task12.json",
+      "title": "Расчёты по формулам",
+      "count": 182,
+      "prototypes": 11,
+      "analogues": 171,
+      "bytes": 201583,
+      "sha256": "6b72e16adcb2b9fb9c8ff2416a3e5b1408459379d90a2a8175b20f0529527266"
+    },
+    "13": {
+      "path": "bank/task13.json",
+      "title": "Неравенства",
+      "count": 129,
+      "prototypes": 10,
+      "analogues": 119,
+      "bytes": 95845,
+      "sha256": "ebcef11ad6600eee3366082636147e76486b613fa94d63c53676a245292129cd"
+    },
+    "14": {
+      "path": "bank/task14.json",
+      "title": "Прогрессии",
+      "count": 117,
+      "prototypes": 11,
+      "analogues": 106,
+      "bytes": 113477,
+      "sha256": "40ca01c0883c5ccd39b2af566984ff9540f0c012b15fbda1b191e94120298852"
+    },
+    "15": {
+      "path": "bank/task15.json",
+      "title": "Треугольники и их элементы",
+      "count": 254,
+      "prototypes": 28,
+      "analogues": 226,
+      "bytes": 196426,
+      "sha256": "67f6a9c0f677cb10953a3468957552961c687091bc774194b2d2abca7d2112d7"
+    },
+    "16": {
+      "path": "bank/task16.json",
+      "title": "Окружность, круг и их элементы",
+      "count": 322,
+      "prototypes": 34,
+      "analogues": 288,
+      "bytes": 261273,
+      "sha256": "4a446e35b88faa8fb11c425410d3933fe41fa30ca49d196ed3a6bc1949ee5bfb"
+    },
+    "17": {
+      "path": "bank/task17.json",
+      "title": "Четырёхугольники",
+      "count": 318,
+      "prototypes": 40,
+      "analogues": 278,
+      "bytes": 247169,
+      "sha256": "57254790719339eeb340eef4bd51504c870d67c8143a80b984bc482009fcfb20"
+    },
+    "18": {
+      "path": "bank/task18.json",
+      "title": "Задачи на клетчатой бумаге",
+      "count": 152,
+      "prototypes": 13,
+      "analogues": 139,
+      "bytes": 115980,
+      "sha256": "5ea3ede8024dae9a4342317ed87c83d766a235b1aa93cfcad75fd140b05c40f8"
+    },
+    "19": {
+      "path": "bank/task19.json",
+      "title": "Анализ геометрических высказываний",
+      "count": 148,
+      "prototypes": 2,
+      "analogues": 146,
+      "bytes": 179764,
+      "sha256": "7d6e36dd83452bff0fcf048fd8a50672c7d6f5084bd178f9979d4e74085d3cbf"
+    },
+    "20": {
+      "path": "bank/task20.json",
+      "title": "Выражения, уравнения и неравенства",
+      "count": 208,
+      "prototypes": 24,
+      "analogues": 184,
+      "bytes": 141651,
+      "sha256": "8c8ab88bdbdbb6927d725528b1320bd581a585b7b7928681235c6095688e19db"
+    },
+    "21": {
+      "path": "bank/task21.json",
+      "title": "Текстовые задачи",
+      "count": 190,
+      "prototypes": 21,
+      "analogues": 169,
+      "bytes": 200966,
+      "sha256": "af1189412921d9ccda087b61a5a6b62277c5b5cace08a82f5f5cd6edc2bc4412"
+    },
+    "22": {
+      "path": "bank/task22.json",
+      "title": "Построение графиков функций",
+      "count": 161,
+      "prototypes": 15,
+      "analogues": 146,
+      "bytes": 144659,
+      "sha256": "2a6e180e11337610f902feaad1ed5003c159e042cd80f96502e4286220013e4f"
+    },
+    "23": {
+      "path": "bank/task23.json",
+      "title": "Геометрические задачи на вычисление",
+      "count": 154,
+      "prototypes": 19,
+      "analogues": 135,
+      "bytes": 132264,
+      "sha256": "5d5e70606bc1cad393479a290c09f19617f9002e4ee2cbc881ea0f6d1d1a7606"
+    },
+    "24": {
+      "path": "bank/task24.json",
+      "title": "Геометрические задачи на доказательство",
+      "count": 60,
+      "prototypes": 15,
+      "analogues": 45,
+      "bytes": 49988,
+      "sha256": "c692bb627d6ce3a7e40d09295c25f8b08a37e917f55c5ae62ea5494f0c2ad36e"
+    },
+    "25": {
+      "path": "bank/task25.json",
+      "title": "Геометрические задачи повышенной сложности",
+      "count": 156,
+      "prototypes": 16,
+      "analogues": 140,
+      "bytes": 150711,
+      "sha256": "d90b7f018e70bb9214c50473b07a8dde13c7ce19754488317bd200a3bd4f62b2"
+    }
+  },
+  "contextPath": "contexts.json",
+  "validation": {
+    "uniqueTaskIds": 3964,
+    "prototypeGroups": 403,
+    "practicalSets": 73,
+    "shortAnswerRecords": 3035,
+    "sourceAnswerLabels": 3904,
+    "proofTasks": 60,
+    "answerKeyCorrections": 1,
+    "answerLinkPageMatches": 3904,
+    "answerLinkPageMismatches": 0,
+    "mathematicalValidation": "not performed for all tasks"
+  }
+}
