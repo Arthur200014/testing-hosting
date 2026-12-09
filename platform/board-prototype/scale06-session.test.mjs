@@ -41,15 +41,21 @@ test('each replay page preserves its caller cursor; fresh session does not churn
 test('a slower peer renewal cannot leave a stale prepared room lease',async()=>{
   const clock={at:100000},a=fixture(clock),b=fixture(clock);
   await a.session.connect();await b.session.connect();clock.at+=70000;
-  b.ctl.delay=60000;
-  // Simulate only one delayed renewal; later passes complete normally.
-  const original=b.session.prepare;let first=true;
+  // Advance the shared clock only AFTER A's first renewal has actually
+  // completed. Otherwise the fake clock expires A during its own opening,
+  // which exercises the separate short-renewal rejection, not the room barrier.
+  let release,first=true;
+  const firstReady=new Promise(resolve=>{release=resolve;});
+  const fast={get generation(){return a.session.generation;},readyFor:a.session.readyFor,
+    async prepare(ms){const value=await a.session.prepare(ms);release();return value;}};
   const delayed={get generation(){return b.session.generation;},readyFor:b.session.readyFor,
-    async prepare(ms){if(!first)b.ctl.delay=0;first=false;return original(ms);}};
-  const lease=await prepareScale06Room([a.session,delayed]);
+    async prepare(ms){if(first){first=false;await firstReady;clock.at+=60000;}return b.session.prepare(ms);}};
+  const lease=await prepareScale06Room([fast,delayed]);
   assert.ok(a.session.readyFor(BURST_LEASE_MS)&&b.session.readyFor(BURST_LEASE_MS));
-  assert.equal(lease.get(a.session),a.session.generation);
-  await a.session.request('preview:publish',{sequence:1},{lease:lease.get(a.session)});
+  assert.equal(a.bundles.length,3,'A was renewed again after the slowest peer');
+  assert.equal(b.bundles.length,2,'B did not churn a fresh permit');
+  assert.equal(lease.get(fast),a.session.generation);
+  await a.session.request('preview:publish',{sequence:1},{lease:lease.get(fast)});
   assert.equal(a.calls.length,1);
 });
 test('expired or replaced pinned generation does not interrupt an active burst with renewal',async()=>{
