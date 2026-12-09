@@ -1,0 +1,174 @@
+name: R2-07 SCALE-05 separated runner network preflight
+on:
+  push:
+    branches: ['tas/release-02-r2-07-board-navigation']
+    paths:
+      - '.github/workflows/r207-scale05-preflight.yml'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: r207-scale05-preflight
+  cancel-in-progress: false
+jobs:
+  configuration:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      enabled: ${{ steps.config.outputs.enabled }}
+    steps:
+      - id: config
+        env:
+          ENABLED: ${{ vars.TAS_SCALE05_ENABLED }}
+          CLIENT_ID: ${{ vars.TAS_SCALE05_OIDC_CLIENT_ID }}
+          AUDIENCE: ${{ vars.TAS_SCALE05_OIDC_AUDIENCE }}
+        run: |
+          if [[ "$ENABLED" == true && -n "$CLIENT_ID" && -n "$AUDIENCE" ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+            echo 'Private network preflight configured; connectivity not yet proven.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'BLOCKED: owner-approved isolated tailnet, branch-scoped OIDC identity and TAS_SCALE05 variables required. No network or load started.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::notice::SCALE-05 BLOCKED; configuration is incomplete'
+          fi
+  server:
+    needs: configuration
+    if: needs.configuration.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      id-token: write
+    steps:
+      - name: Join isolated test-only tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
+        with:
+          oauth-client-id: ${{ vars.TAS_SCALE05_OIDC_CLIENT_ID }}
+          audience: ${{ vars.TAS_SCALE05_OIDC_AUDIENCE }}
+          tags: tag:tas-scale05-server
+          hostname: tas-s05-server-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Serve bounded private-only test response
+        env:
+          EXPECTED_PEER: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          python3 - <<'PY'
+          import http.server, ipaddress, json, os, subprocess, time
+          def status():
+              return json.loads(subprocess.check_output(['tailscale','status','--json'], timeout=5))
+          self_node = status()['Self']
+          assert 'tag:tas-scale05-server' in self_node.get('Tags', [])
+          ip = subprocess.check_output(['tailscale','ip','-4'], text=True).strip()
+          assert ipaddress.ip_address(ip) in ipaddress.ip_network('100.64.0.0/10')
+          expected = os.environ['EXPECTED_PEER']
+          run_key = os.environ['RUN_KEY']
+          class Handler(http.server.BaseHTTPRequestHandler):
+              def log_message(self, *args): pass
+              def do_GET(self):
+                  # Only the peer of this workflow attempt; no generic proxy or shell.
+                  peers = status().get('Peer') or {}
+                  matched = [p for p in peers.values() if p.get('HostName') == expected
+                             and 'tag:tas-scale05-browser' in p.get('Tags', [])
+                             and self.client_address[0] in p.get('TailscaleIPs', [])]
+                  if len(matched) != 1 or self.path not in ('/probe/'+run_key, '/done/'+run_key):
+                      self.send_error(403)
+                      return
+                  received = time.time_ns()
+                  payload = json.dumps({'run': run_key, 'serverReceivedNs': received,
+                                        'serverSentNs': time.time_ns()}).encode()
+                  self.send_response(200)
+                  self.send_header('Content-Type','application/json')
+                  self.send_header('Content-Length',str(len(payload)))
+                  self.end_headers()
+                  self.wfile.write(payload)
+                  if self.path.startswith('/done/'): self.server.finished = True
+          with http.server.HTTPServer((ip, 18705), Handler) as server:
+              server.timeout = 1
+              server.finished = False
+              end = time.monotonic() + 540
+              while not server.finished and time.monotonic() < end:
+                  server.handle_request()
+              if not server.finished: raise SystemExit('BLOCKED: authorized test peer did not complete preflight')
+          print('PASS: private-only preflight peer completed handshake; application load NOT_RUN')
+          PY
+  browser:
+    needs: configuration
+    if: needs.configuration.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      id-token: write
+    steps:
+      - name: Join isolated test-only tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
+        with:
+          oauth-client-id: ${{ vars.TAS_SCALE05_OIDC_CLIENT_ID }}
+          audience: ${{ vars.TAS_SCALE05_OIDC_AUDIENCE }}
+          tags: tag:tas-scale05-browser
+          hostname: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify peer identity, network RTT and clock offset bounds
+        env:
+          EXPECTED_PEER: tas-s05-server-${{ github.run_id }}-${{ github.run_attempt }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          python3 - <<'PY'
+          import http.client, ipaddress, json, os, statistics, subprocess, time
+          expected = os.environ['EXPECTED_PEER']
+          run_key = os.environ['RUN_KEY']
+          def status():
+              return json.loads(subprocess.check_output(['tailscale','status','--json'], timeout=5))
+          self_node = status()['Self']
+          assert 'tag:tas-scale05-browser' in self_node.get('Tags', [])
+          own_ips = set(self_node.get('TailscaleIPs', []))
+          def peer_ip():
+              peers = status().get('Peer') or {}
+              nodes = [p for p in peers.values() if p.get('HostName') == expected
+                       and 'tag:tas-scale05-server' in p.get('Tags', [])]
+              if len(nodes) != 1: return None
+              ips = [ip for ip in nodes[0].get('TailscaleIPs', [])
+                     if ipaddress.ip_address(ip) in ipaddress.ip_network('100.64.0.0/10')]
+              if len(ips) != 1 or ips[0] in own_ips: return None
+              return ips[0]
+          def probe(ip, path):
+              c = http.client.HTTPConnection(ip, 18705, timeout=5)
+              t0 = time.time_ns()
+              m0 = time.monotonic_ns()
+              try:
+                  c.request('GET', path+'/'+run_key)
+                  r = c.getresponse()
+                  if r.status != 200: raise RuntimeError('Private probe rejected')
+                  body = json.loads(r.read(4096))
+                  t3 = time.time_ns()
+                  elapsed = time.monotonic_ns()-m0
+              finally: c.close()
+              assert body['run'] == run_key
+              t1,t2 = body['serverReceivedNs'],body['serverSentNs']
+              assert t2 >= t1 and t3 >= t0
+              return {'rttMs': elapsed/1e6,
+                      'offsetLowerMs': (t2-t3)/1e6,
+                      'offsetUpperMs': (t1-t0)/1e6}
+          end = time.monotonic()+420
+          ready = None
+          while time.monotonic()<end:
+              try:
+                  ip = peer_ip()
+                  if ip:
+                      ready = probe(ip,'/probe')
+                      break
+              except (OSError, RuntimeError, http.client.HTTPException, subprocess.SubprocessError): pass
+              time.sleep(3)
+          if ready is None: raise SystemExit('BLOCKED: isolated peer or port 18705 unavailable')
+          rows = [ready]
+          for _ in range(19):
+              time.sleep(.2)
+              rows.append(probe(ip,'/probe'))
+          assert all(r['offsetLowerMs'] <= r['offsetUpperMs'] for r in rows)
+          probe(ip,'/done')
+          result = {'status':'PASS_NETWORK_ONLY','samples':len(rows),
+                    'rttMedianMs':statistics.median(r['rttMs'] for r in rows),
+                    'rttMaxMs':max(r['rttMs'] for r in rows),
+                    'clockOffsetBoundsMs':min(rows,key=lambda r:r['offsetUpperMs']-r['offsetLowerMs']),
+                    'applicationLoad':'NOT_RUN'}
+          print(json.dumps(result))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('Private connectivity only: '+json.dumps(result)+'\n')
+          PY
