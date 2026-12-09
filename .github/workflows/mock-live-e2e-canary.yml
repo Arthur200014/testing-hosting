@@ -1,0 +1,22 @@
+name: Live mock test canary
+on:
+  push:
+    branches: [codex/mock-live-e2e-canary]
+permissions:
+  contents: read
+jobs:
+  canary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Run real end-to-end canary with unique test variants
+        env:
+          MOCK_ALLOW_PRODUCTION_WRITES: '1'
+          MOCK_CANARY: '1'
+        run: EGE_CHROMIUM_PATH="$(node -e "console.log(require('playwright').chromium.executablePath())")" node scripts/mock-real-test-cycle.mjs
