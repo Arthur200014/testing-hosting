@@ -92,6 +92,15 @@ async function loadChildHtml(type){
  return html.replace('<head>',()=>'<head>'+bootstrap);
 }
 window.__PROBNIC_FETCH__=fetchAsset;
+window.__PROBNIC_LOAD_REVIEW__=async function(type,variantId){
+ if(!Object.prototype.hasOwnProperty.call(CHILDREN,type))throw new Error('Неизвестная программа');
+ const active=await cachedAsset('active/'+type+'-2026-12-12.json','json');
+ if(active.id!==variantId)return null;
+ const pack=await cachedAsset('active/'+type+'-2026-12-12-solutions.json','json');
+ const tasks=[...active.questions,...active.secondPart];
+ if(pack.variantId!==active.id||pack.programId!==active.programId||!Array.isArray(pack.entries)||pack.entries.length!==tasks.length||pack.entries.some((e,i)=>e.task!==tasks[i].task||e.key!==(tasks[i].prototypeId||(type==='ege'?String(tasks[i].task):String(tasks[i].source||'').replace(/^oge-bank:/,'')))||!Array.isArray(e.steps)||e.steps.length<3||e.steps.some(x=>typeof x!=='string'||!x.trim())))throw new Error('Неполный комплект решений');
+ return pack;
+};
 function prepareChildHtml(type,html){if(type!=='ege'&&type!=='oge')return html;const moduleUrl=MOCK_PERSISTENCE_URL,installer=type==='ege'?'installEgeMockPersistenceBridge':'installOgeMockPersistenceBridge',readyKey=type==='ege'?'__EGE_MOCK_PERSISTENCE_READY__':'__OGE_MOCK_PERSISTENCE_READY__';const open='<scr'+'ipt>',close='</scr'+'ipt>';const bootstrap=`${open}(function(){const button=document.getElementById('loginBtn');if(button)button.disabled=true;window[${JSON.stringify(readyKey)}]=import(${JSON.stringify(moduleUrl)}).then(m=>m[${JSON.stringify(installer)}]()).then(api=>{if(!api?.ready)throw new Error('mock persistence unavailable');if(button)button.disabled=false;return api}).catch(error=>{console.error(${JSON.stringify(type.toUpperCase()+' mock persistence bridge')},error);const message=document.getElementById('loginError');if(message)message.textContent='Форма временно недоступна. Обновите страницу позже.';return null})})()${close}`;return html.replace('</body>',bootstrap+'</body>')}
 function normalizeCode(value){return String(value||'').trim().toUpperCase()}
 function readStudentSession(){try{const value=JSON.parse(sessionStorage.getItem(STUDENT_SESSION_KEY)||'null');if(!value||!normalizeCode(value.code)||!['EGE_MATH','OGE_MATH'].includes(value.programId))return null;return {...value,code:normalizeCode(value.code)}}catch(_){return null}}
