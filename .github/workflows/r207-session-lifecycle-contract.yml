@@ -1,0 +1,27 @@
+name: R2-07 deterministic session lifecycle
+on:
+  push:
+    branches: ['tas/release-02-r2-07-board-navigation']
+    paths:
+      - '.github/workflows/r207-session-lifecycle-contract.yml'
+      - 'platform/board-prototype/scale06-session.mjs'
+      - 'platform/board-prototype/scale06-session.test.mjs'
+      - 'platform/board-prototype/r207-scale06-first.mjs'
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    if: github.repository == 'Arthur200014/testing-hosting'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate affected synthetic adapter syntax
+        run: node --check platform/board-prototype/r207-scale06-first.mjs
+      - name: Verify deterministic lifecycle transition contract
+        run: node --test platform/board-prototype/scale06-session.test.mjs
