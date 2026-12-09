@@ -13,3 +13,8 @@ Status: first profile authored; acceptance pending exact-SHA run. No SCALE-05 ov
 ## Historical acceptance retained
 
 21-editor separated profile: PASS, exact `541abdc`, [48275731944](https://github.com/Arthur200014/testing-hosting/actions/runs/48275731944), ~910 s, send/first/durable p95 50/66/330 ms. 40-editor SCALE-05: separate reference FAIL on send cadence, exact `417286b`, [48259893792](https://github.com/Arthur200014/testing-hosting/actions/runs/48259893792), 909.955 s, send/first/durable p95 83/147/337 ms. The owner deferred correction, not the gate or release obligation. No threshold change or retroactive PASS.
+
+
+## Exact execution
+
+[Run 48303101480](https://github.com/Arthur200014/testing-hosting/actions/runs/48303101480), exact scenario SHA `7f1beb528d6c2a5fb0ba0638b3adb965978df21c`: configuration job 148300322271 SUCCESS; server job 148300368916 and browser job 148300368871 scheduled. Status at recording: queued; assertions, artifacts and profile conclusion pending. No SCALE-05 rerun and no 100+ profile selected. This documentation update is not a new test execution.
