@@ -63,6 +63,10 @@ function cachedAsset(path,kind='text'){
 function jsonForScript(value){return JSON.stringify(value).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')}
 async function loadChildHtml(type){
  const form=cachedAsset('forms/'+CHILDREN[type].file);
+ const active=await cachedAsset('active/'+type+'-2026-12-12.json','json');
+ const expected=type==='ege'?{program:'EGE_MATH',first:12,total:19}:{program:'OGE_MATH',first:19,total:25};
+ if(active.programId!==expected.program||!active.id||!Number.isFinite(active.durationSeconds)||active.durationSeconds<=0||active.questions?.length!==expected.first||active.secondPart?.length!==expected.total-expected.first||[...active.questions,...active.secondPart].some((q,i)=>q.task!==i+1))throw new Error('Некорректный встроенный вариант '+type);
+ const bundled='window.__PROBNIC_ACTIVE__='+jsonForScript(active)+';';
  if(type==='oge'){
    const [html,raw]=await Promise.all([form,cachedAsset('../../oge-bank-v1/catalog-data.js','text')]);
    const prefix='window.OGE_BANK=';
@@ -70,7 +74,7 @@ async function loadChildHtml(type){
    const data=JSON.parse(raw.trimEnd().slice(prefix.length,-1)),manifest=data.manifest;
    if(manifest?.version!==1||manifest.totalTasks!==3964||!Array.isArray(data.contexts)||data.contexts.length!==manifest.totalContexts||Array.from({length:25},(_,i)=>i+1).some(n=>!Array.isArray(data.banks?.[n])||data.banks[n].length!==manifest.banks[n]?.count||data.banks[n].some(q=>q.task!==n||!q.conditionRef||!q.id)))throw new Error('Некорректный банк ОГЭ');
    const open='<scr'+'ipt>',close='</scr'+'ipt>';
-   const bootstrap=open+'window.OGE_BANK='+jsonForScript(data)+';window.__OGE_BANK_BASE__='+jsonForScript(new URL('oge-bank-v1/',RESOURCE_SHELL_URL).href)+';'+close;
+   const bootstrap=open+bundled+'window.OGE_BANK='+jsonForScript(data)+';window.__OGE_BANK_BASE__='+jsonForScript(new URL('oge-bank-v1/',RESOURCE_SHELL_URL).href)+';'+close;
    const marker='<scr'+'ipt src="../../../oge-bank-v1/catalog-data.js"></scr'+'ipt>';
    if(!html.includes(marker))throw new Error('Несовместимая версия формы ОГЭ');
    return html.replace(marker,()=>bootstrap);
@@ -84,7 +88,7 @@ async function loadChildHtml(type){
  }))]);
  const data=Object.fromEntries(banks.map((items,i)=>[i+1,items]));
  const open='<scr'+'ipt>',close='</scr'+'ipt>';
- const bootstrap=open+'window.__PROBNIC_BANKS__='+jsonForScript(data)+';window.__PROBNIC_MANIFEST__='+jsonForScript(manifest)+';window.__PROBNIC_ASSET_BASE__='+jsonForScript(ASSET_BASE)+';window.__PROBNIC_FETCH__=window.parent.__PROBNIC_FETCH__;'+close;
+ const bootstrap=open+bundled+'window.__PROBNIC_BANKS__='+jsonForScript(data)+';window.__PROBNIC_MANIFEST__='+jsonForScript(manifest)+';window.__PROBNIC_ASSET_BASE__='+jsonForScript(ASSET_BASE)+';window.__PROBNIC_FETCH__=window.parent.__PROBNIC_FETCH__;'+close;
  return html.replace('<head>',()=>'<head>'+bootstrap);
 }
 window.__PROBNIC_FETCH__=fetchAsset;
