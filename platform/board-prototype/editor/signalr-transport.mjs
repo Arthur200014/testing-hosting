@@ -1,6 +1,7 @@
 // A narrow adapter for ASP.NET Core SignalR JSON Hub Protocol over WebSocket.
 // No second server/bridge; the existing scene client owns retry, permit renewal,
 // encryption and durable replay. The RT-02 endpoint is test-only.
+import {readRoomRoute,requireStableRoute,requireJoinRoute} from './room-route.mjs';
 const separator = '\u001e';
 // Only the dedicated transient publisher may have a small window of
 // outstanding ordered invocations. Durable and receive lanes stay single-flight.
@@ -26,6 +27,8 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
   if (!['http:','https:'].includes(target.protocol) || target.username || target.password ||
       target.pathname!=='/' || target.search || target.hash) throw new Error('Invalid SignalR origin');
   if(hosted && target.protocol!=='https:' && target.origin!=='http://127.0.0.1:18081')throw new Error('Hosted SignalR requires HTTPS');
+  const originalOrigin=target.origin;
+  let initialRoute,routeBound=false;
   target.protocol=target.protocol==='https:'?'wss:':'ws:';
   target.pathname=hosted?'/board-pilot/hubs/board':'/hubs/board-rt01';
   let active, joined=false, disposed=false, nextId=0, previewVersion=0, previewWaitVersion=0;
@@ -86,6 +89,9 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
   async function connect(permit){
     if(disposed)throw new Error('SignalR transport closed');
     stop(new Error('SignalR reconnect'),false);
+    const route=routeBound?requireStableRoute(initialRoute,permit):readRoomRoute(permit);
+    if(route&&(hosted||route.origin!==originalOrigin)){const e=new Error('Room route mismatch');e.denied=true;throw e;}
+    initialRoute=route;routeBound=true;
     const socket=new WebSocketImpl(target.href);
     active=socket;
     try{
@@ -100,6 +106,7 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
       const result=await invoke(previewOnly?'JoinPreview':'Join',[permit.token],5000);
       if(socket!==active||result?.protocolVersion!==1||result.workspace!==permit.workspace||
         result.board!==permit.board||result.role!==(permit.role??'editor'))throw new Error('SignalR room identity mismatch');
+      requireJoinRoute(route,result);
       previewVersion=result.previewVersion===1?1:0;
       previewWaitVersion=previewVersion===1&&result.previewWaitVersion===1?1:0;
       if(previewOnly&&!previewVersion)throw new Error('Unsupported preview capability');

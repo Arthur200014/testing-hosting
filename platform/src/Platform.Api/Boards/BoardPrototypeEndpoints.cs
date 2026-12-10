@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -15,11 +16,14 @@ public static class BoardPrototypeEndpoints
 {
     public sealed record AccessRequest(string? Token);
     internal sealed record Permit(string workspace, string board, string user, string role, string aud,
-        long iat, long exp, string jti, string member, string authRole, string session, string workspaceRole, Guid lesson, Guid? independentBoard = null, Guid? grant = null, Guid? classId = null, string? classKind = null, string? credentialStamp = null, long modeRevision = 0);
+        long iat, long exp, string jti, string member, string authRole, string session, string workspaceRole, Guid lesson, Guid? independentBoard = null, Guid? grant = null, Guid? classId = null, string? classKind = null, string? credentialStamp = null, long modeRevision = 0,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? routeOwner = null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? routeRevision = null);
 
     public static void Map(WebApplication app)
     {
         if (!app.Configuration.GetValue<bool>("BoardPrototype:Enabled")) return;
+        var routing = app.Services.GetRequiredService<StaticBoardRoomRouting>();
         var pilot = app.Services.GetRequiredService<HostedBoardPilot>();
         var hostedPilot = pilot.Enabled ? pilot : null;
         Guid? stagingWorkspace = null;
@@ -106,15 +110,20 @@ public static class BoardPrototypeEndpoints
             if(mode is null)return Results.NotFound();
             var user = Guid.Parse(principal.FindFirstValue("sub")!);
             var room = classId.HasValue ? "class-" + classKind + "-" + classId.Value.ToString("N") : boardId.HasValue ? "board-" + boardId.Value.ToString("N") : "lesson-" + lessonId.ToString("N");
+            var route = routing.Resolve(workspace.ToString("N"),room);
+            if (routing.Enabled && route is null) return Results.NotFound();
             var claims = new Permit(workspace.ToString("N"), room, user.ToString("N"),
                 role, "tas-board-prototype", now, Math.Min(now + lifetime, authExpiry), Guid.NewGuid().ToString("N"),
                 principal.FindFirstValue("membership_id")!, policy, principal.FindFirstValue("jti") ?? "",
                 principal.FindFirstValue("workspace_role") ?? "", lessonId, boardId, grant, classId, classKind,
-                policy == "student" ? principal.FindFirstValue("credential_stamp") : null, mode.Revision);
+                policy == "student" ? principal.FindFirstValue("credential_stamp") : null, mode.Revision, route?.owner, route?.revision);
             var body = Base64Url(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(claims)));
             var token = body + "." + Base64Url(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(body)));
+            if (route is not null && token.Length > 2048) return Results.NotFound();
             var context = Encoding.UTF8.GetBytes("tas-board-scene:v1\n" + claims.workspace + "\n" + claims.board);
             var sceneKey = Convert.ToBase64String(HMACSHA256.HashData(sceneRoot, context));
+            if (route is not null)
+                return Results.Ok(new { token, claims.workspace, claims.board, expiresAt = claims.exp, sceneKey, keyVersion = 1, role, route });
             return Results.Ok(new { token, claims.workspace, claims.board, expiresAt = claims.exp, sceneKey, keyVersion = 1, role });
         }
         // A valid room permit is the credential here, never an API JWT or a key in a URL.
@@ -123,9 +132,10 @@ public static class BoardPrototypeEndpoints
             TimeProvider clock, IAuthorizationService authorization, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            if (hostedPilot is not null) return Results.NotFound();
+            // The isolated static route has only the SignalR legacy journal path.
+            if (hostedPilot is not null || routing.Enabled) return Results.NotFound();
             var permit = ReadPermit(key, request.Token, clock.GetUtcNow().ToUnixTimeSeconds());
-            if (permit is null || !WorkspaceAllowed(permit.workspace)) return Results.NotFound();
+            if (permit is null || !WorkspaceAllowed(permit.workspace) || !routing.Allows(permit)) return Results.NotFound();
             if (!await CanUsePermitAsync(permit, db, authorization, ct)) return Results.NotFound();
             return Results.NoContent();
         });
@@ -192,7 +202,7 @@ public static class BoardPrototypeEndpoints
             var expected = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(parts[0]));
             if (!CryptographicOperations.FixedTimeEquals(expected, Base64UrlEncoder.DecodeBytes(parts[1]))) return null;
             var c = JsonSerializer.Deserialize<Permit>(Base64UrlEncoder.DecodeBytes(parts[0]));
-            if (c is null || c.modeRevision<0 || c.aud != "tas-board-prototype" || c.role is not ("editor" or "viewer")
+            if (c is null || !StaticBoardRoomRouting.ValidClaims(c.routeOwner,c.routeRevision) || c.modeRevision<0 || c.aud != "tas-board-prototype" || c.role is not ("editor" or "viewer")
                 || c.session is null || c.workspaceRole is null
                 || c.authRole is not ("teacher" or "student") || c.iat > now || c.exp <= now || c.exp <= c.iat || c.exp - c.iat > 120
                 || !Guid.TryParse(c.workspace, out _) || !Guid.TryParse(c.user, out _) || !Guid.TryParse(c.member, out _)

@@ -6,6 +6,7 @@ import '@excalidraw/excalidraw/index.css';
 import './board-shell.css';
 import {BoardChrome,BoardIcon,BoardStatus} from './board-shell.jsx';
 import { connectScene, lessonPermit } from './scene-client.mjs';
+import { bindRoomRoute } from './room-route.mjs';
 import { hostedBoardPrefix, boardDisplayContext } from '../../lesson-board-ui.mjs';
 // Local fonts only; no vendor/CDN subscription or remote asset dependency.
 window.EXCALIDRAW_ASSET_PATH = new URL('./excalidraw-assets/', document.baseURI).href;
@@ -65,7 +66,9 @@ function App() {
       if (config.session && permit.keyVersion !== 1) throw new Error('Unsupported scene key version');
       setReadOnly(permit.role === 'viewer');
       const sceneKey = config.session ? permit.sceneKey : config.sceneKey;
-      client = connectScene({ ...config, permit, sceneKey, renewPermit:config.session?getPermit:undefined, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, previewOverlay:previewOverlay.current,onPresence:setPresence, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
+      const isolated=Boolean(config.session&&config.transport==='signalr'&&!hostedBoardPrefix()&&location.protocol==='http:'&&location.hostname==='127.0.0.1');
+      const routeBinding=bindRoomRoute(permit,config.url,isolated,config.session?getPermit:undefined);
+      client = connectScene({ ...config, ...routeBinding, permit, sceneKey, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, previewOverlay:previewOverlay.current,onPresence:setPresence, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
     };
     start().catch(() => setStatus('Нет доступа к занятию'));
   }} onChange={(elements,appState,files) => client?.changed(elements,files)} initialData={{appState:{currentItemFontFamily:1,viewBackgroundColor:'transparent'}}}

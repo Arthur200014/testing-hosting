@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using TestingHosting.Platform.Persistence;
@@ -11,7 +12,8 @@ namespace TestingHosting.Platform.Boards;
 internal sealed class SignalRBoardHub(
     IConfiguration config, IWebHostEnvironment environment, PlatformDbContext db, IAuthorizationService authorization,
     TimeProvider clock, SignalRBoardJournal journal, SignalRLegacyBoardReader legacy, SignalRLegacyBoardWriter writer,
-    SignalRBoardPreviewStore previews, SignalRScaleDbMetrics scaleDbMetrics, SignalRBoardAdmission admission) : Hub
+    SignalRBoardPreviewStore previews, SignalRScaleDbMetrics scaleDbMetrics, SignalRBoardAdmission admission,
+    StaticBoardRoomRouting routing) : Hub
 {
     private const string PermitKey = "rt01-permit";
     private const string RateKey = "rt01-rate";
@@ -22,7 +24,9 @@ internal sealed class SignalRBoardHub(
             Gen0=GC.CollectionCount(0),Gen1=GC.CollectionCount(1),Gen2=GC.CollectionCount(2),ManagedBytes=GC.GetTotalMemory(false),ThreadPoolPending=ThreadPool.PendingWorkItemCount,
             PreviewConnectionLimit=previews.ConnectionLimit,PreviewPeakConnections=previews.PeakConnections,PreviewPeakRooms=previews.PeakRooms };
     private sealed class Budget { public long Window; public int Count; }
-    public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role, int PreviewVersion = 1, int PreviewWaitVersion = 1);
+    public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role, int PreviewVersion = 1, int PreviewWaitVersion = 1,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? RouteOwner = null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? RouteRevision = null);
     public sealed record Submission(int ProtocolVersion, Guid OperationId, byte[] Ciphertext, byte[] Iv);
 
     private void Limit()
@@ -39,7 +43,7 @@ internal sealed class SignalRBoardHub(
         var permit=BoardPrototypeEndpoints.ReadPermit(
             Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),
             token,clock.GetUtcNow().ToUnixTimeSeconds());
-        if(permit is null||(editor&&permit.role!="editor"))throw new HubException("ACCESS_DENIED");
+        if(permit is null||!routing.Allows(permit)||(editor&&permit.role!="editor"))throw new HubException("ACCESS_DENIED");
         return permit;
     }
 
@@ -77,12 +81,12 @@ internal sealed class SignalRBoardHub(
         using var slot=await Admit(token,false);
         var permit = await Check(token, false);
         Context.Items[PermitKey] = token;
-        return new(1, permit.workspace, permit.board, permit.role);
+        return new(1, permit.workspace, permit.board, permit.role, RouteOwner:permit.routeOwner, RouteRevision:permit.routeRevision);
     }
 
     public async Task<SignalRBoardJournal.Ack> Submit(Submission request)
     {
-        if (HostedSignalRBoard.Enabled(config, environment)) throw new HubException("UNSUPPORTED_PROTOCOL");
+        if (routing.Enabled || HostedSignalRBoard.Enabled(config, environment)) throw new HubException("UNSUPPORTED_PROTOCOL");
         Limit();
         using var slot=await AdmitBound(true);
         var permit = await Bound(true);
@@ -96,7 +100,7 @@ internal sealed class SignalRBoardHub(
 
     public async Task<SignalRBoardJournal.Page> Replay(int after)
     {
-        if (HostedSignalRBoard.Enabled(config, environment)) throw new HubException("UNSUPPORTED_PROTOCOL");
+        if (routing.Enabled || HostedSignalRBoard.Enabled(config, environment)) throw new HubException("UNSUPPORTED_PROTOCOL");
         Limit();
         using var slot=await AdmitBound();
         var permit = await Bound();
@@ -169,7 +173,7 @@ internal sealed class SignalRBoardHub(
         using var slot=await Admit(token,true);
         var permit=await Check(token,false);
         Context.Items[PreviewPermitKey]=token;
-        return new(1,permit.workspace,permit.board,permit.role);
+        return new(1,permit.workspace,permit.board,permit.role,RouteOwner:permit.routeOwner,RouteRevision:permit.routeRevision);
     }
 
     public async Task<SignalRBoardPreviewStore.Reply> ExchangePreview(SignalRBoardPreviewStore.Update? update)
@@ -203,9 +207,7 @@ internal sealed class SignalRBoardHub(
         {
             if(after < -1 || after > 9_007_199_254_740_991L)throw new HubException("INVALID_CURSOR");
             var token=Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null;
-            var scope=BoardPrototypeEndpoints.ReadPermit(
-                Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),token,clock.GetUtcNow().ToUnixTimeSeconds());
-            if(scope is null)throw new HubException("ACCESS_DENIED");
+            var scope=ParsePermit(token,false); // owner checked before touching the local wait state
             var waiting=measure?Stopwatch.GetTimestamp():0;
             if(after>=0)await previews.WaitForChangeAsync(scope,after,Context.ConnectionAborted);
             var checking=measure?Stopwatch.GetTimestamp():0;

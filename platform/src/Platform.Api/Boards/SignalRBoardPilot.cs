@@ -17,6 +17,7 @@ internal static class SignalRBoardPilot
     {
         // Register inert DI services before WebApplicationFactory applies its final configuration.
         // The only network entry point and database guard remain in Map.
+        builder.Services.AddSingleton(sp=>StaticBoardRoomRouting.FromHost(sp.GetRequiredService<IConfiguration>(),sp.GetRequiredService<IWebHostEnvironment>()));
         builder.Services.AddSingleton<SignalRBoardJournal>();
         builder.Services.AddSingleton<SignalRLegacyBoardReader>();
         builder.Services.AddSingleton<SignalRLegacyBoardWriter>();
@@ -45,6 +46,8 @@ internal static class SignalRBoardPilot
 
     internal static void Map(WebApplication app)
     {
+        // Reject partial or non-isolated static configuration before mapping any hub.
+        _=app.Services.GetRequiredService<StaticBoardRoomRouting>();
         if(app.Configuration.GetValue<bool>(SignalRBoardPreviewStore.Scale1000FixtureFlag))
             _=app.Services.GetRequiredService<SignalRBoardPreviewStore>();
         if(app.Configuration.GetValue<bool>(SignalRBoardAdmission.TestFlag))
