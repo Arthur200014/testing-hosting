@@ -8,6 +8,7 @@ import {promisify} from 'node:util';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {performance} from 'node:perf_hooks';
 import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter,openSignalRScaleMetricsReader} from './postgres.mjs';
+import {budget40Mode,createBudgetGuard} from './scale06-budget40.mjs';
 
 const command=promisify(execFile),wait=ms=>new Promise(r=>setTimeout(r,ms));
 const port=18705, apiPort=18081, control='/__tas_scale05/';
@@ -20,6 +21,7 @@ function assertCI(){
   assert.equal(process.env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
   assert.equal(process.env.GITHUB_WORKFLOW_REF,'Arthur200014/testing-hosting/.github/workflows/r207-scale05-preflight.yml@refs/heads/tas/release-02-r2-07-board-navigation');
   assert.match(runKey(),/^\d+-\d+-(smoke|21|40|scale06-40|scale06-100|scale06-500|scale06-1000)$/);
+  budget40Mode(process.env);
 }
 async function status(){return JSON.parse((await command('tailscale',['status','--json'],{timeout:5000})).stdout);}
 async function peer(role){
@@ -97,12 +99,13 @@ async function server(){
   const host={cores:os.availableParallelism(),totalMemoryBytes:os.totalmem(),arch:os.arch(),platform:os.platform()};
   const snapshots=[],metricFailures=[],relay={opened:0,closed:0,live:0,peak:0};
   const budget={intervalMs:1000,limit:3000,observed:0,omitted:0,samples:[],failures:[]};
+  const smallBudget=budget40Mode(process.env),guard=createBudgetGuard();
   async function measureBudget(){
     budget.observed++;
-    if(budget.samples.length+budget.failures.length>=budget.limit){budget.omitted++;return;}
+    if(budget.samples.length+budget.failures.length>=budget.limit){budget.omitted++;if(smallBudget)guard.fail('sample-cap');return;}
     const startedAt=Date.now();
-    try{const pg=await metricsDb.sampleBudget();budget.samples.push({startedAt,finishedAt:Date.now(),pg});}
-    catch(e){budget.failures.push({startedAt,finishedAt:Date.now(),sqlState:typeof e?.code==='string'&&/^[0-9A-Z]{5}$/.test(e.code)?e.code:null});}
+    try{const pg=await metricsDb.sampleBudget();const row={startedAt,finishedAt:Date.now(),pg};budget.samples.push(row);if(smallBudget)guard.observe(row,row.finishedAt);}
+    catch(e){budget.failures.push({startedAt,finishedAt:Date.now(),sqlState:typeof e?.code==='string'&&/^[0-9A-Z]{5}$/.test(e.code)?e.code:null});if(smallBudget)guard.fail('sample-failure');}
   }
   async function metrics(){
     // Wait for every bounded subprocess to settle before releasing metricBusy.
@@ -138,6 +141,7 @@ async function server(){
     try{
       if(endpoint==='fixture'){json(res,{run:runKey(),password,project});return;}
       if(endpoint==='clock'){json(res,{run:runKey(),receivedAt,serverMono,sentAt:Date.now()});return;}
+      if(endpoint==='budget'&&smallBudget){const latest=budget.samples.at(-1)??null,serverAt=Date.now();guard.observe(latest,serverAt);json(res,{serverAt,stop:guard.stop,latest});return;}
       if(endpoint==='metrics'){
         if(metricBusy){json(res,{error:'metrics busy'},429);return;}
         metricBusy=true;try{const result=await metrics();json(res,result,result.error?503:200);}finally{metricBusy=false;}return;
@@ -172,7 +176,7 @@ async function server(){
   }finally{
     try{
       await mkdir('test-results',{recursive:true});
-      await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,metricFailures,connectionBudget:budget,relay:{...relay},finalResources:await files()},null,2));
+      await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,metricFailures,connectionBudget:smallBudget?{...budget,stop:guard.stop}:budget,relay:{...relay},finalResources:await files()},null,2));
     }finally{
       srv.closeAllConnections();srv.close();await metricsDb.close().catch(()=>{});
     }
@@ -190,8 +194,8 @@ async function browser(){
   console.log('PASS: browser runner loopback connected only to expected private server peer');
 }
 export async function splitRequest(endpoint){
-  assertCI();assert.equal(process.env.TAS_SCALE05_SPLIT,'1');assert.ok(['fixture','clock','metrics','done'].includes(endpoint));
-  const r=await fetch('http://127.0.0.1:18081'+control+endpoint+'/'+runKey(),{signal:AbortSignal.timeout(endpoint==='metrics'?15000:10000),cache:'no-store'});
+  assertCI();assert.equal(process.env.TAS_SCALE05_SPLIT,'1');assert.ok(['fixture','clock','metrics','done'].includes(endpoint)||(endpoint==='budget'&&budget40Mode(process.env)));
+  const r=await fetch('http://127.0.0.1:18081'+control+endpoint+'/'+runKey(),{signal:AbortSignal.timeout(endpoint==='metrics'?15000:endpoint==='budget'?4000:10000),cache:'no-store'});
   if(endpoint==='metrics'&&r.status===503){const body=await r.json().catch(()=>null);const failed=Array.isArray(body?.failed)?body.failed.filter(x=>['docker-stats','postgres','host-pressure'].includes(x.stage)&&['subprocess-timeout','invalid-json','invalid-sample','subprocess-exit','collector-error'].includes(x.reason)).map(x=>x.stage+':'+x.reason+(typeof x.sqlState==='string'&&/^[0-9A-Z]{5}$/.test(x.sqlState)?':'+x.sqlState:'')):[];assert.fail('Private fixture metrics 503'+(failed.length?' '+failed.join(','):''));}
   assert.equal(r.status,200,'Private fixture '+endpoint+' status');return r.json();
 }

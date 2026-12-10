@@ -11,6 +11,7 @@ import {createSignalRTransport} from './editor/signalr-transport.mjs';
 import {createScale06Session,prepareScale06Room,settleAll} from './scale06-session.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {splitRequest} from './r207-scale05-network.mjs';
+import {budget40Mode,createBudgetGuard,pairSamples,poolValid,ROUND_COUNT} from './scale06-budget40.mjs';
 import {createFailureEvidence,observeHttpRequest,apiRoute} from './scale06-failure-evidence.mjs';
 import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep,writeInkReport,finishInkStep} from './scale06-ink-evidence.mjs';
 
@@ -25,13 +26,13 @@ const roomCounts=profile==='scale06-40'?[5,5]:profile==='scale06-100'?[12,13]:pr
 const largeProfile=profile==='scale06-500'||profile==='scale06-1000';
 const roomCount=roomCounts.reduce((a,b)=>a+b,0),participantCount=roomCount*4;
 const browserCount=8,protocolCount=participantCount-browserCount;
-const diagnostic=process.env.TAS_SCALE06_DIAGNOSTIC==='1';
+const diagnostic=process.env.TAS_SCALE06_DIAGNOSTIC==='1',smallBudget=budget40Mode(process.env);
 assert.ok(!diagnostic||profile==='scale06-500','Diagnostic is scoped to the failed 500 profile');
 const inkDiagnostics=[],diagnosticErrors=[],sessionStats={},dbSnapshots=new Map(),authSamples={publish:[],wait:[],other:[]};
 const failureEvidence=createFailureEvidence();
 let diagnosticBurstMs=null,inkEvidenceObserved=0,inkEvidenceOmitted=0,inkCheckpointTail=Promise.resolve();
 const inkEvidenceLimit=16;
-const resultPath=diagnostic?'test-results/r207-scale06-500-diagnostic.json':profile==='scale06-40'?'test-results/r207-scale06-first-result.json':profile==='scale06-100'?'test-results/r207-scale06-100-result.json':profile==='scale06-500'?'test-results/r207-scale06-500-result.json':'test-results/r207-scale06-1000-result.json';
+const resultPath=smallBudget?'test-results/r207-scale06-40-budget.json':diagnostic?'test-results/r207-scale06-500-diagnostic.json':profile==='scale06-40'?'test-results/r207-scale06-first-result.json':profile==='scale06-100'?'test-results/r207-scale06-100-result.json':profile==='scale06-500'?'test-results/r207-scale06-500-result.json':'test-results/r207-scale06-1000-result.json';
 assert.equal(process.env.TAS_SCALE05_SPLIT,'1');
 assert.equal(process.env.TAS_BOARD_TEST_ONLY,'1');
 assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
@@ -58,6 +59,37 @@ function studentLogin(fn,signal){
   loginTail=next.catch(()=>{});return next;
 }
 let browser,site,rounds=0,steadyMs=0,peakParticipants=0,activeParticipants=0;
+const budgetGuard=createBudgetGuard(),budgetEvidence={stop:null,baseline:null,rounds:[],after:null,afterExit:null,polls:[],pollOmitted:0};
+const pgBudgetSamples=new Map();let budgetPollPromise=null,budgetMonitor=null,budgetMonitorDone=false,lastPoolAt=null;
+function requireBudget(){if(smallBudget)budgetGuard.check();}
+async function budgetRead(){
+  if(!smallBudget)return null;
+  if(!budgetPollPromise)budgetPollPromise=(async()=>{
+    try{
+      const v=await splitRequest('budget');budgetGuard.observe(v.latest,v.serverAt);
+      if(v.stop)budgetGuard.fail(v.stop);
+      const p=v.latest?.pg;
+      if(p&&Number.isSafeInteger(p.sampleAt))pgBudgetSamples.set(p.sampleAt,p);
+      if(budgetEvidence.polls.length<1000)budgetEvidence.polls.push({serverAt:v.serverAt,pgAt:p?.sampleAt??null,stop:v.stop});
+      else{budgetEvidence.pollOmitted++;budgetGuard.fail('poll-cap');}
+      return {serverAt:v.serverAt,pgAt:p?.sampleAt??null};
+    }catch{budgetGuard.fail('budget-observation-unavailable');return null;}
+  })().finally(()=>{budgetPollPromise=null;});
+  const result=await budgetPollPromise;requireBudget();return result;
+}
+async function budgetBoundary(){
+  const r=rooms.find(x=>x.kind==='protocol');
+  await previewRead(r.members[0],r,null);
+  const at=lastPoolAt,observed=await budgetRead();
+  const pairs=pairSamples([...dbSnapshots.values()],[...pgBudgetSamples.values()],at,at);
+  if(!observed||!pairs.length){budgetGuard.fail('unpaired-boundary');requireBudget();}
+  return {...pairs[0],serverAt:observed.serverAt};
+}
+function verifyRoundBudget(mark){
+  const pairs=pairSamples([...dbSnapshots.values()],[...pgBudgetSamples.values()],mark.startAt,mark.endAt);
+  if(!pairs.length){budgetGuard.fail('unpaired-round');requireBudget();}
+  return pairs;
+}
 const eventLoop=monitorEventLoopDelay({resolution:20});eventLoop.enable();
 const encoder=new TextEncoder(),decoder=new TextDecoder();
 function meter(w,dir,payload){const n=typeof payload==='string'?Buffer.byteLength(payload):payload?.byteLength??payload?.size??0;w[dir+'Frames']++;w[dir+'Bytes']+=n;}
@@ -69,6 +101,7 @@ class CountedSocket extends WebSocket {
 }
 const failureScope=(p,r)=>({phase:currentPhase,room:r?.index,member:r?.members.indexOf(p),after:p?.after});
 async function request(path,token,body,expected=200,signal,context=failureScope()){
+  requireBudget();
   return observeHttpRequest({evidence:failureEvidence,context,route:apiRoute(path),expected:[expected],
     fetchResponse:()=>fetch(api+'/api/v1/'+path,{method:body===undefined?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)}),
     consume:async res=>{const s=await res.text();return s?JSON.parse(s):null;}});
@@ -100,13 +133,14 @@ async function issueProtocolPermit(p,r,identity,signal){
   return v;
 }
 async function deny(p,r){
+  requireBudget();
   const value=await token(p);
   await observeHttpRequest({evidence:failureEvidence,context:failureScope(p,r),route:apiRoute(permitPath(p,r)),expected:[403,404],
     fetchResponse:()=>fetch(api+'/api/v1/'+permitPath(p,r),{method:'POST',headers:{Authorization:'Bearer '+value,'Content-Type':'application/json'},body:'{}',redirect:'error',signal:AbortSignal.timeout(10000)}),
     consume:res=>res.body?.cancel()});
   counts.denied++;
 }
-async function phase(name,fn){currentPhase=name;const t=stamp();await fn();phases.push({name,ms:Math.round(stamp()-t),status:'PASS'});console.log('PASS SCALE06: '+name);}
+async function phase(name,fn){if(smallBudget&&name!=='orderly participant exit and bounded socket cleanup')await budgetRead();currentPhase=name;const t=stamp();await fn();phases.push({name,ms:Math.round(stamp()-t),status:'PASS'});console.log('PASS SCALE06: '+name);}
 async function sample(){
   const server=await splitRequest('metrics');
   assert.ok(server.host?.cores&&Array.isArray(server.stats)&&server.stats.length>=2&&server.pg);
@@ -118,12 +152,12 @@ function trackServer(result,kind='other'){
   if(!t)return;
   // Retain bounded numeric pool/authorization telemetry during the larger
   // profiles without enabling per-browser diagnostic tracing or changing workload.
-  if(largeProfile){
+  if(largeProfile||smallBudget){
     const row=Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued','threadPoolPending'].filter(k=>Number.isFinite(t[k])).map(k=>[k,t[k]]));
     const a=authSamples[kind]??authSamples.other;if(a.length<12000)a.push({phase:currentPhase,at:Date.now(),...row});
-    const d=t.db;
+    const d=t.db;if(smallBudget&&poolValid(d))lastPoolAt=d.at;
     if(Number.isFinite(d?.at)&&dbSnapshots.size<1200&&!dbSnapshots.has(d.at)){
-      const sample=Object.fromEntries(['at','operationCount','failed','pending','pendingPeak','timeouts','executing','poolUsed','poolIdle','poolMax'].filter(k=>Number.isFinite(d[k])).map(k=>[k,d[k]]));
+      const sample=Object.fromEntries(['at','operationCount','failed','pending','pendingPeak','timeouts','executing','poolUsed','poolIdle','poolMax','poolUsedMeasurements','poolIdleMeasurements','poolMaxMeasurements'].filter(k=>Number.isFinite(d[k])).map(k=>[k,d[k]]));
       for(const k of ['bucketUpperMs','bucketCounts'])if(Array.isArray(d[k])&&d[k].length<=32&&d[k].every(Number.isFinite))sample[k]=d[k];
       dbSnapshots.set(d.at,sample);
     }
@@ -166,6 +200,7 @@ async function openProtocolTransport(v,signal){
   finally{signal.removeEventListener('abort',close);}
 }
 async function connectProtocol(p,r){
+  requireBudget();
   if(!p.session){
     let renewalStarted=0;
     p.session=createScale06Session({
@@ -229,17 +264,20 @@ function geometry(r,stroke){
   return {id:stroke,type:'freedraw',x:200+r.index*3,y:200+r.cycle*5,width:90,height:25,angle:0,strokeColor:'#15803d',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:2,strokeStyle:'solid',roughness:0,opacity:100,groupIds:[],frameId:null,roundness:null,seed:r.cycle+1,version:1,versionNonce:r.cycle+1,isDeleted:false,boundElements:null,updated:Date.now(),link:null,locked:false,points:[[0,0],[30,10],[60,5],[90,25]],pressures:[],simulatePressure:true,lastCommittedPoint:null,index:null};
 }
 async function protocolStroke(r,members=r.members){
+  requireBudget();
   const lease=await prepareScale06Room(members.map(p=>p.session));
   const writer=members[r.cycle%members.length],peers=members.filter(p=>p!==writer);
   r.cycle++;r.writers.add(writer.subject);
   const stroke=randomUUID(),element=geometry(r,stroke);
   for(let seq=1;seq<=3;seq++){
+    requireBudget();
     const body={points:element.points.slice(0,seq+1),color:element.strokeColor,width:2,opacity:100,elementId:element.id};
     const aad='tas-board-preview:v1:'+r.scope.workspace+':'+r.scope.board+':'+stroke+':'+seq;
     const frame={strokeId:stroke,sequence:seq,...await encrypt(writer,body,aad)};
     const reply=await writer.session.request('preview:publish',frame,{lease:lease.get(writer.session)});assert.equal(reply.limited??false,false);trackServer(reply,'publish');
     await settleAll(peers.map(p=>previewRead(p,r,stroke,seq,body,lease.get(p.session))));
   }
+  requireBudget();
   const messageId=randomUUID(),payload={messageId,...await encrypt(writer,{elements:[element],attachments:[]}),fileIds:[]};
   const t=stamp(),ack=await writer.session.request('submit',payload,{lease:lease.get(writer.session)});
   assert.equal(ack.messageId,messageId);assert.equal(ack.seq,r.head+1);timing.durableAck.push(stamp()-t);
@@ -249,10 +287,12 @@ async function protocolStroke(r,members=r.members){
   await convergeProtocol(r,members);
 }
 async function idleProtocol(r){
+  requireBudget();
   await settleAll(r.members.map(p=>previewRead(p,r,null)));
   await convergeProtocol(r);counts.idleRoomChecks++;
 }
 async function openPage(p,r,count=true){
+  requireBudget();
   const t=stamp();const context=await browser.newContext({viewport:{width:1100,height:800}});
   p.context=context;p.previewWire=createPreviewWire();const observedSockets=new Set();p.observedSockets=observedSockets;await context.route('**/*',route=>{
     const u=new URL(route.request().url());return ['127.0.0.1','localhost'].includes(u.hostname)||['data:','blob:'].includes(u.protocol)?route.continue():route.abort();
@@ -271,7 +311,7 @@ async function openPage(p,r,count=true){
     const u=new URL(ws.url());if(u.pathname!=='/hubs/board-rt01'||u.hostname!=='127.0.0.1'||u.search||u.hash){errors.push('Unexpected websocket endpoint');return;}
     opened(wires.browser);const record={closed:false,retired:false};observedSockets.add(record);
     ws.on('close',()=>{if(record.closed)return;record.closed=true;closed(wires.browser);if(record.retired)browserAccounting.lateCloseEvents++;});
-    p.previewWire.attach(ws,(v,target)=>{if(diagnostic)trackServer(v,target==='PublishPreview'?'publish':target==='WaitPreview'?'wait':'other');});
+    p.previewWire.attach(ws,(v,target)=>{if(diagnostic||smallBudget)trackServer(v,target==='PublishPreview'?'publish':target==='WaitPreview'?'wait':'other');});
     ws.on('framesent',({payload})=>meter(wires.browser,'sent',payload));ws.on('framereceived',({payload})=>meter(wires.browser,'received',payload));
   });
   await page.exposeFunction('__BOARD_SESSION_TOKEN',()=>token(p));
@@ -295,6 +335,7 @@ async function convergeBrowser(r,members=r.members){
   throw Error('Chromium room did not converge');
 }
 async function browserStroke(r,members=r.members){
+  requireBudget();
   const writer=members[r.cycle%members.length],peers=members.filter(p=>p!==writer);
   r.cycle++;r.writers.add(writer.subject);const color=r.index===0?'#242631':'#dc2626',label=r.index===0?'Чёрное перо':'Красное перо';
   await writer.page.getByRole('button',{name:label,exact:true}).click();
@@ -306,7 +347,7 @@ async function browserStroke(r,members=r.members){
   const driver=[];let gateStarted=null,gateFinished=null,gatePassed=false,checks=[],strokeFailed=false;
   await writer.page.mouse.move(x,y);const windowStart=Date.now();await writer.page.mouse.down();const first=Date.now();
   try{
-    for(let i=1;i<=16;i++){const at=Date.now();await writer.page.mouse.move(x+i*7,y+(i%3)*9);driver.push({at,done:Date.now(),index:i});await wait(50);}
+    for(let i=1;i<=16;i++){requireBudget();const at=Date.now();await writer.page.mouse.move(x+i*7,y+(i%3)*9);driver.push({at,done:Date.now(),index:i});await wait(50);}
     gateStarted=Date.now();
     const gate=await waitForInkGate(peers);checks=gate.checks;
     gateFinished=Date.now();
@@ -362,6 +403,7 @@ async function createRooms(){
 }
 let status='FAIL',failure=null;
 try{
+  if(smallBudget){await budgetRead();budgetMonitor=(async()=>{while(!budgetMonitorDone){await wait(1000);if(budgetMonitorDone)break;try{await budgetRead();}catch{break;}}})();}
   await phase(`${participantCount} unique authenticated identities and ${roomCount} distinct four-person rooms`,createRooms);
   await phase('same-workspace and cross-workspace permit isolation',async()=>{
     for(const r of rooms){
@@ -381,7 +423,30 @@ try{
     assert.equal(activeParticipants,participantCount);assert.equal(browser.contexts().length,browserCount);
   });
   await sample();
-  if(diagnostic){
+  if(smallBudget){
+    await phase('mixed active and idle rooms with simultaneous real drawing',async()=>{
+      budgetEvidence.baseline=await budgetBoundary();
+      const began=stamp(),deadline=began+120000;
+      // Original 40 topology and ten-second cadence. Short observation, not
+      // full capacity acceptance. No forced permit expiry or retries.
+      for(let index=0;index<ROUND_COUNT;index++){
+        requireBudget();assert.ok(stamp()<deadline,'Short budget scenario exceeded bound');
+        const cycleStart=stamp(),before=await budgetRead();rounds++;
+        const mark={round:rounds,startAt:before.serverAt};budgetEvidence.rounds.push(mark);
+        const active=rooms.filter(r=>r.kind==='browser'||(r.index%2===rounds%2));
+        await settleAll(rooms.map(r=>r.kind==='browser'?browserStroke(r):active.includes(r)?protocolStroke(r):idleProtocol(r)));
+        counts.activeRounds+=active.length;assert.equal(activeParticipants,participantCount);
+        const end=await budgetRead();mark.endAt=end.serverAt;mark.pairs=verifyRoundBudget(mark);
+        assert.deepEqual(errors,[]);assert.equal(failureEvidence.snapshot().http.observed,0,'Unexpected HTTP failure');
+        await wait(Math.max(0,10000-(stamp()-cycleStart)));
+      }
+      steadyMs=stamp()-began;requireBudget();
+      assert.ok(rooms.every(r=>r.writers.size===4),'Every room participant must have acted as writer');
+      assert.notEqual(rooms.filter(r=>r.kind==='browser')[0].hash,rooms.filter(r=>r.kind==='browser')[1].hash);
+      assert.ok(sessionStats['mixed active and idle rooms with simultaneous real drawing|renew']?.ok>0,'No normal permit renewal observed');
+      budgetEvidence.after=await budgetBoundary();
+    });
+  }else if(diagnostic){
     await phase('single targeted reproduction of original first mixed round',async()=>{
       const began=stamp();rounds=1;
       const active=rooms.filter(r=>r.kind==='browser'||(r.index%2===rounds%2));
@@ -436,7 +501,7 @@ try{
     assert.equal(activeParticipants,0);assert.equal(browser.contexts().length,0);
     const deadline=stamp()+10000;while(wires.protocol.live>0&&stamp()<deadline)await wait(100);
     assert.equal(wires.protocol.live,0);
-    if(largeProfile){
+    if(largeProfile||smallBudget){
       const end=stamp()+10000;
       do{const m=await splitRequest('metrics');relayCleanup=m.relay;if(relayCleanup?.live===0)break;await wait(250);}while(stamp()<end);
       assert.ok(relayCleanup&&relayCleanup.opened>0,'Missing server relay socket evidence');
@@ -444,16 +509,23 @@ try{
       assert.equal(relayCleanup.opened,relayCleanup.closed,'Server relay connection accounting differs');
     }
   });
-  await sample();if(diagnostic)assert.deepEqual(diagnosticErrors,[],'Required diagnostic evidence incomplete');
+  await sample();if(smallBudget){await wait(1100);budgetEvidence.afterExit=await budgetRead();requireBudget();assert.equal(budgetEvidence.pollOmitted,0);}
+  if(diagnostic)assert.deepEqual(diagnosticErrors,[],'Required diagnostic evidence incomplete');
   if(profile==='scale06-1000'){
     assert.equal(serverTiming.maxPreviewConnectionLimit,2048,'Expected explicit isolated 1000 fixture capacity');
     assert.ok(serverTiming.maxPreviewConnections>0&&serverTiming.maxPreviewConnections<=2048,'Missing or out-of-bound preview peak');
     assert.ok(serverTiming.maxPreviewRooms>0&&serverTiming.maxPreviewRooms<=512,'Missing or out-of-bound room peak');
     assert.ok(dbSnapshots.size>0,'Missing required DB pool observations');
   }
-  status=diagnostic?'PASS_TARGETED_REPRO_ONLY':profile==='scale06-40'?'PASS_FIRST_PROFILE':profile==='scale06-100'?'PASS_100_PROFILE':profile==='scale06-500'?'PASS_500_PROFILE':'PASS_1000_PROFILE';
+  status=smallBudget?'PASS_BUDGET_40':diagnostic?'PASS_TARGETED_REPRO_ONLY':profile==='scale06-40'?'PASS_FIRST_PROFILE':profile==='scale06-100'?'PASS_100_PROFILE':profile==='scale06-500'?'PASS_500_PROFILE':'PASS_1000_PROFILE';
 }catch(e){failure={name:e.name,message:String(e.message).slice(0,240)};throw e;}
 finally{
+  budgetMonitorDone=true;await budgetMonitor;
+  if(smallBudget){
+    budgetEvidence.stop=budgetGuard.stop;
+    // Keep an explicit incomplete checkpoint before context teardown.
+    await writeInkReport(resultPath,{status:'FAIL',partial:true,smallBudget:true,budgetEvidence,dbSnapshots:[...dbSnapshots.values()],failureEvidence:failureEvidence.snapshot(),failure,inkDiagnostics});
+  }
   await Promise.allSettled(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p,false):closeProtocol(p,false))));
   await browser?.close().catch(()=>{});
   if(diagnostic){const end=stamp()+10000;while(wires.protocol.live>0&&stamp()<end)await wait(100);try{const m=await splitRequest('metrics');relayCleanup=m.relay;}catch(e){diagnosticErrors.push('failure-path relay snapshot unavailable: '+String(e.message).slice(0,200));}}
@@ -461,7 +533,7 @@ finally{
   eventLoop.disable();
   const evidence=failureEvidence.snapshot();
   const operationFailures=evidence.operations.records,replayFailures=evidence.replay.records;
-  const result={status,diagnostic,diagnosticBurstMs,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},diagnosticErrors,replayFailures,operationFailures,failureEvidence:evidence,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  const result={status,diagnostic,smallBudget,budgetEvidence:smallBudget?budgetEvidence:null,diagnosticBurstMs,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},diagnosticErrors,replayFailures,operationFailures,failureEvidence:evidence,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
   await writeInkReport(resultPath,result);
   console.log('SCALE06 '+profile+' diagnostic: '+JSON.stringify({browserAccounting,relayCleanup,pendingBySecond:[...pendingBySecond.values()],resourceSamples:resourceSamples.map(x=>({elapsedMs:x.elapsedMs,participants:x.participants,browserContexts:x.browserContexts,node:x.node,host:x.host,server:{host:x.server.host,pg:x.server.pg,stats:x.server.stats.map(y=>({CPUPerc:y.CPUPerc,MemUsage:y.MemUsage,PIDs:y.PIDs}))}}))}));
   if(diagnostic)console.log('SCALE06 authorization stages: '+JSON.stringify({dbSnapshots:[...dbSnapshots.values()],authStages:Object.fromEntries(Object.entries(authSamples).map(([kind,rows])=>[kind,Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued'].map(k=>[k,summary(rows.filter(x=>x.phase==='single targeted reproduction of original first mixed round'&&Number.isFinite(x[k])).map(x=>x[k]))]))]))}));

@@ -2,6 +2,10 @@
 # Browser half of the isolated SCALE-05 profile. Never receives DB or JWT signing credentials.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+if [[ "${TAS_SCALE06_BUDGET:-0}" == 1 ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REPOSITORY:-}" == Arthur200014/testing-hosting && "${GITHUB_REF:-}" == refs/heads/tas/release-02-r2-07-board-navigation && "${GITHUB_WORKFLOW_REF:-}" == Arthur200014/testing-hosting/.github/workflows/r207-scale05-preflight.yml@refs/heads/tas/release-02-r2-07-board-navigation && "${GITHUB_RUN_ATTEMPT:-}" == 1 && "${TAS_SCALE05_PROFILE:-}" == scale06-40 && "${TAS_SCALE06_DIAGNOSTIC:-}" == 0 ]] || exit 1
+fi
+
 [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/tas/release-02-r2-07-board-navigation ]] || exit 1
 [[ "${TAS_SCALE05_PROFILE:-}" =~ ^(smoke|21|40|scale06-40|scale06-100|scale06-500|scale06-1000)$ ]] || exit 1
 if [[ "$TAS_SCALE05_PROFILE" == scale06-1000 ]]; then

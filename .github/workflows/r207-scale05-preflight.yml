@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   configuration:
-    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.event_name == 'push' && contains(github.event.head_commit.message, '[scale06-500-approved]')
+    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.event_name == 'push' && contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]')
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
@@ -204,5 +204,255 @@ jobs:
         with:
           name: r207-scale06-500-report-correlation
           path: test-results/r207-scale06-report-correlation.json
+          if-no-files-found: error
+          retention-days: 7
+
+  budget40-validate:
+    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[scale06-500-approved]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check actual shell and module syntax
+        run: |
+          bash -n platform/scripts/calendar-real-browser.sh
+          bash -n platform/scripts/r207-scale05-browser.sh
+          node --check platform/board-prototype/r207-scale06-first.mjs
+          node --check platform/board-prototype/r207-scale05-network.mjs
+          node --check platform/board-prototype/scale06-budget40.mjs
+      - name: Verify fixed profile selection and separate approval in actual YAML
+        run: |
+          python3 - <<'PY'
+          import yaml
+          from pathlib import Path
+          jobs=yaml.load(Path('.github/workflows/r207-scale05-preflight.yml').read_text(),Loader=yaml.BaseLoader)['jobs']
+          for role in ('server','browser'):
+              assert jobs[role]['strategy']['matrix']['profile']==['scale06-500']
+              b=jobs['budget40-'+role]
+              assert b['strategy']['matrix']['profile']==['scale06-40']
+              assert b['env']['TAS_SCALE06_BUDGET']=='1' and b['env']['TAS_SCALE06_DIAGNOSTIC']=='0'
+              assert b['needs']==['budget40-configuration','budget40-preflight']
+          old=jobs['configuration']['if'];new=jobs['budget40-configuration']['if']
+          assert "[scale06-500-approved]" in old and "!contains(github.event.head_commit.message, '[scale06-budget40-approved]')" in old
+          assert "contains(github.event.head_commit.message, '[scale06-budget40-approved]')" in new and "!contains(github.event.head_commit.message, '[scale06-500-approved]')" in new and "github.run_attempt == 1" in new
+          assert jobs['budget40-configuration']['needs']=='budget40-validate'
+          print('PASS_BUDGET40_FIXED_PROFILE_AND_SEPARATE_APPROVAL')
+          PY
+      - name: Verify offline stop and artifact contract
+        run: |
+          sha256sum platform/board-prototype/scale06-budget40{,.test}.mjs
+          node --test platform/board-prototype/scale06-budget40.test.mjs
+          python3 platform/scripts/r207-scale-api-errors.py --self-test
+
+  budget40-configuration:
+    needs: budget40-validate
+    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.event_name == 'push' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[scale06-budget40-approved]') && !contains(github.event.head_commit.message, '[scale06-500-approved]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      enabled: ${{ steps.config.outputs.enabled }}
+    steps:
+      - id: config
+        env:
+          ENABLED: ${{ vars.TAS_SCALE05_ENABLED }}
+          SERVER_ID: ${{ vars.TAS_SCALE05_SERVER_CLIENT_ID }}
+          SERVER_AUD: ${{ vars.TAS_SCALE05_SERVER_AUDIENCE }}
+          BROWSER_ID: ${{ vars.TAS_SCALE05_BROWSER_CLIENT_ID }}
+          BROWSER_AUD: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
+        run: |
+          if [[ "$ENABLED" == true && -n "$SERVER_ID" && -n "$SERVER_AUD" && -n "$BROWSER_ID" && -n "$BROWSER_AUD" && "$SERVER_ID" != "$BROWSER_ID" ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+            echo 'Configured private split profile. This is not a performance result.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'BLOCKED: isolated tailnet and exact role-specific OIDC identities required.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  budget40-preflight:
+    needs: budget40-configuration
+    if: needs.budget40-configuration.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n platform/scripts/calendar-real-browser.sh
+          bash -n platform/scripts/r207-scale05-browser.sh
+          node --check platform/board-prototype/r207-scale06-first.mjs
+          node --check platform/board-prototype/r207-scale05-network.mjs
+      - name: Verify bounded sanitized API exception collector
+        run: python3 platform/scripts/r207-scale-api-errors.py --self-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify report correlation contract without application
+        run: python3 platform/scripts/r207-scale-report-check-test.py
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Verify default and disposable capacity limits and cleanup
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~SignalRBoardRt01RoomStoreTests|FullyQualifiedName~SignalRBoardRt01Scale1000FixtureSelectsOnlyExplicitTestBudget'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
+
+  budget40-server:
+    needs: [budget40-configuration,budget40-preflight]
+    if: needs.budget40-configuration.outputs.enabled == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ['scale06-40']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAS_SCALE05_PROFILE: ${{ matrix.profile }}
+      TAS_SCALE06_BUDGET: '1'
+      TAS_SCALE06_DIAGNOSTIC: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          bash -n platform/scripts/calendar-real-browser.sh
+          node --check platform/board-prototype/r207-scale05-network.mjs
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+      - name: Join isolated server peer
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
+        with:
+          oauth-client-id: ${{ vars.TAS_SCALE05_SERVER_CLIENT_ID }}
+          audience: ${{ vars.TAS_SCALE05_SERVER_AUDIENCE }}
+          tags: tag:tas-scale05-server
+          hostname: tas-s05-server-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
+      - name: Start exact isolated API and PostgreSQL fixture
+        env:
+          TAS_SCALE05_SERVER_ONLY: '1'
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_SIGNALR_RT03_LOAD: '1'
+          TAS_R207_SCALE_DIAGNOSTICS: 'true'
+          TAS_R207_ADMISSION_TEST: 'true'
+          TAS_BOARD_SOAK_GROUP_ONLY: '0'
+          TAS_BOARD_PARALLEL_TEST_ONLY: '1'
+        run: bash platform/scripts/calendar-real-browser.sh
+      - name: Preserve server-side measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r207-scale06-server-40-budget
+          path: |
+            test-results/scale05-server.json
+            test-results/scale05-api-errors.json
+            test-results/scale06-budget40-cleanup.json
+          if-no-files-found: error
+          retention-days: 7
+
+  budget40-browser:
+    needs: [budget40-configuration,budget40-preflight]
+    if: needs.budget40-configuration.outputs.enabled == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ['scale06-40']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAS_SCALE05_PROFILE: ${{ matrix.profile }}
+      TAS_SCALE06_BUDGET: '1'
+      TAS_SCALE06_DIAGNOSTIC: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          bash -n platform/scripts/r207-scale05-browser.sh
+          node --check platform/board-prototype/r207-scale05-network.mjs
+          node --check platform/board-prototype/r207-scale06-first.mjs
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          npm install --no-save --no-package-lock playwright@1.56.1
+          cd platform/board-prototype && npx playwright install --with-deps chromium
+      - name: Join isolated browser peer
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
+        with:
+          oauth-client-id: ${{ vars.TAS_SCALE05_BROWSER_CLIENT_ID }}
+          audience: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
+          tags: tag:tas-scale05-browser
+          hostname: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
+      - name: Short ordinary 40 profile with connection-budget stop
+        env:
+          TAS_SCALE06_DIAGNOSTIC: '0'
+        run: bash platform/scripts/r207-scale05-browser.sh
+      - name: Preserve Chromium measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r207-scale06-browser-40-budget
+          path: test-results/r207-scale06-40-budget.json
+          if-no-files-found: error
+          retention-days: 7
+
+
+  budget40-report:
+    needs: [budget40-configuration, budget40-server, budget40-browser]
+    if: always() && needs.budget40-configuration.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: r207-scale06-browser-40-budget
+          path: evidence/client
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: r207-scale06-server-40-budget
+          path: evidence/server
+      - name: Verify budget evidence after fixture cleanup
+        if: always()
+        run: >-
+          node platform/board-prototype/scale06-budget40.mjs
+          evidence/client/r207-scale06-40-budget.json
+          evidence/server/scale05-server.json
+          evidence/server/scale05-api-errors.json
+          evidence/server/scale06-budget40-cleanup.json
+          test-results/r207-scale06-40-budget-summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r207-scale06-40-budget-report
+          path: test-results/r207-scale06-40-budget-summary.json
           if-no-files-found: error
           retention-days: 7
