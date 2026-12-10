@@ -7,13 +7,14 @@ import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {isDeepStrictEqual} from 'node:util';
 import {verifyFixture,verifyOwnerTopology,verifySourcePins} from './scale07-two-instance-offline.mjs';
+import {observeOrdinary} from './scale07-runtime-evidence.mjs';
 const exec=promisify(execFile), socket='/var/run/docker.sock';
 const need=(ok,code)=>{if(!ok)throw Error(code);};
 const id=/^[a-f0-9]{64}$/, projectPattern=/^tas-scale07-[a-f0-9]{24}$/;
 const services=['db','migrate','api_a','api_b'];
 const label='com.docker.compose.';
 const sql="SELECT json_build_object('database',current_database(),'user',current_user,'capacity',current_setting('max_connections')::int,'superuserReserved',current_setting('superuser_reserved_connections')::int,'reserved',current_setting('reserved_connections')::int,'otherClientBackends',(SELECT count(*) FROM pg_stat_activity WHERE backend_type='client backend' AND pid<>pg_backend_pid()))";
-export const timeouts=Object.freeze({version:5000,config:15000,list:5000,inspect:5000,db:5000});
+export const timeouts=Object.freeze({version:5000,config:15000,list:5000,inspect:5000,top:5000,db:5000});
 // No environment Docker host/context overrides, no shell, and no remote daemon.
 export function commandSpec(kind,{project,root,file,type,resource}={}){
   const base=['--host','unix:///var/run/docker.sock'];
@@ -24,10 +25,14 @@ export function commandSpec(kind,{project,root,file,type,resource}={}){
     return {args:[...base,'compose','--project-name',project,'--project-directory',root,'--env-file','/dev/null','--file',file,'--profile','scale07-offline','config','--format','json'],timeout:timeouts.config};
   }
   need(['container','network','volume'].includes(type),'RESOURCE_TYPE_INVALID');
-  if(kind==='list'||kind==='list-names')return {args:[...base,type,'ls',...(type==='container'?['--all']:[]),'--filter',kind==='list'?'label='+label+'project='+project:'name='+project,'--quiet'],timeout:timeouts.list};
+  if(kind==='list'||kind==='list-names')return {args:[...base,type,'ls',...(type==='container'?['--all','--no-trunc']:[]),'--filter',kind==='list'?'label='+label+'project='+project:'name='+project,'--quiet'],timeout:timeouts.list};
   if(kind==='inspect'){
     need(type==='volume'?resource===project+'_postgres-data':id.test(resource),'RESOURCE_ID_INVALID');
     return {args:[...base,type,'inspect',resource],timeout:timeouts.inspect};
+  }
+  if(kind==='top'){
+    need(type==='container'&&id.test(resource),'RESOURCE_ID_INVALID');
+    return {args:[...base,'container','top',resource,'-eo','pid,ppid,args'],timeout:timeouts.top};
   }
   if(kind==='db'){
     need(type==='container'&&id.test(resource),'DB_ID_INVALID');
@@ -113,6 +118,12 @@ export function createLocalComposeAdapter({runner=localRunner}={}){
           declaredBudget:{scope:'DECLARED_ONLY',safetyMargin:20,phases:declared.phases},effectiveDbSettings:'NOT_RUN',
           execution:runner===localRunner?'LOCAL_READ_ONLY':'SIMULATED_COMMANDS',runtimeAdmission:'BLOCKED',reason:'LIVE_PROCESS_AND_OWNERSHIP_PROOF_NOT_IMPLEMENTED'};
       }finally{rmSync(file,{force:true});rmdirSync(dir);}
+    },
+    async observeOrdinary(fixture,receipts,root){
+      verifyFixture(fixture);
+      const sourceAudit=runner===localRunner?verifySourcePins(root):{status:'NOT_RUN_SIMULATED'};
+      const evidence=await observeOrdinary(fixture,receipts,{execute,verifyOwned,parseDbSettings});
+      return {...evidence,sourceAudit,execution:runner===localRunner?'LOCAL_READ_ONLY':'SIMULATED_COMMANDS'};
     },
     async readDatabase(project,receipt){
       const result=JSON.parse(await execute('inspect',{project,type:'container',resource:receipt.id}));
