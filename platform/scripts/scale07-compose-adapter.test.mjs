@@ -3,7 +3,7 @@ import test from 'node:test';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createFixture} from './scale07-two-instance-offline.mjs';
+import {createFixture,verifyFixture,verifySourcePins} from './scale07-two-instance-offline.mjs';
 import {checkLocalSequence} from './scale07-sequence.mjs';
 import {commandSpec,verifyOwned,parseDbSettings,verifyResolved,createLocalComposeAdapter,timeouts} from './scale07-compose-adapter.mjs';
 const f=createFixture(),project=f.compose.name,id='a'.repeat(64),label='com.docker.compose.';
@@ -21,3 +21,34 @@ test('controller uses real adapter contract but never admits runtime on simulate
 test('project collision stops before further actions',async t=>{const root=rootFixture(t);let calls=0;const a=createLocalComposeAdapter({runner:async s=>{calls++;return s.args.includes('version')?'27.0.1':s.args.includes('config')?JSON.stringify(normalized(f,root)):id;}});const r=await checkLocalSequence(f,a,root);assert.equal(r.reason,'PROJECT_COLLISION');assert.equal(calls,3);});
 test('timeout or missing socket stops controller before config',async()=>{for(const reason of ['DOCKER_COMMAND_TIMEOUT','LOCAL_DOCKER_SOCKET_MISSING']){let calls=0;const a=createLocalComposeAdapter({runner:async()=>{calls++;throw Error(reason);}});const r=await checkLocalSequence(f,a,'/unused');assert.equal(r.reason,reason);assert.equal(calls,1);}});
 test('DB command only follows exact DB ownership and running check',async()=>{const calls=[];const a=createLocalComposeAdapter({runner:async s=>{calls.push(s.args);return s.args.includes('inspect')?JSON.stringify([actual]):JSON.stringify(db);}});assert.equal((await a.readDatabase(project,receipt)).execution,'SIMULATED_COMMANDS');assert.equal(calls.length,2);await assert.rejects(a.readDatabase(project,{...receipt,service:'api_a'}));assert.equal(calls.length,3);});
+const routing='BoardSignalR__StaticRoomRouting__',localOwner=routing+'LocalOwner';
+function routingMap(env){return [0,1].map(i=>Object.fromEntries(['Workspace','Board','Owner'].map(k=>[k.toLowerCase(),env[routing+'Rooms__'+i+'__'+k]])));}
+test('fixture configures both actual server owner names, identical map, shared DB and no migration owner',()=>{
+  const one=createFixture(),two=createFixture(),s=one.compose.services,a=s.api_a.environment,b=s.api_b.environment,m=s.migrate.environment;
+  assert.equal(a[localOwner],'a');assert.equal(b[localOwner],'b');assert.deepEqual(routingMap(a),one.rooms);assert.deepEqual(routingMap(b),one.rooms);
+  assert.equal(a.Database__ConnectionString,b.Database__ConnectionString);assert.equal(a.Database__ConnectionString,m.Database__ConnectionString);
+  assert.equal(Object.keys(m).filter(k=>k.startsWith(routing)).length,0);assert.notDeepEqual(one.rooms,two.rooms);
+  const r=verifyFixture(one);assert.deepEqual(r.topology.declaredOwnerServices,{a:1,b:1});assert.equal(r.topology.databaseServices,1);assert.equal(r.topology.liveOwnerProcesses,'NOT_OBSERVED');assert.equal(r.topology.syntheticRooms,'PLANNED_NOT_SEEDED');
+  assert.match(r.topology.mapRevision,/^[a-f0-9]{64}$/);assert.notEqual(r.topology.mapRevision,verifyFixture(two).topology.mapRevision);
+  assert.deepEqual(r.phases.map(p=>p.allocated),[49,49,76,88,88,88]);assert.ok(r.phases.every(p=>p.ordinary===97));
+});
+test('raw candidate rejects duplicate owner, divergent or missing assignment, migration routing and altered common config',()=>{
+  for(const mutate of [x=>x.compose.services.api_b.environment[localOwner]='a',x=>delete x.compose.services.api_a.environment[localOwner],x=>x.compose.services.api_b.environment[routing+'Rooms__0__Board']='board-'+'9'.repeat(32),x=>x.compose.services.migrate.environment[localOwner]='a',x=>x.compose.services.api_b.environment.Database__ConnectionString+=';Maximum Pool Size=13',x=>x.compose.services.api_b.scale=2,x=>x.rooms[1].owner=x.rooms[0].owner,x=>x.rooms[1].board=x.rooms[0].board]){
+    const v=structuredClone(f);mutate(v);assert.throws(()=>verifyFixture(v));
+  }
+});
+test('resolved config rejects same-owner replicas, map divergence, DB divergence, image overrides and invalid raw input',t=>{
+  const root=rootFixture(t),c=normalized(f,root);assert.ok(verifyResolved(f,c,root));
+  for(const mutate of [x=>x.services.api_b.environment[localOwner]='a',x=>delete x.services.api_a.environment[routing+'Rooms__1__Owner'],x=>x.services.api_b.environment[routing+'Rooms__0__Workspace']='9'.repeat(32),x=>x.services.api_b.scale=2,x=>x.services.api_a.environment.Database__ConnectionString='different',x=>x.services.api_a.image='unexpected',x=>x.services.db.build={context:root}]){
+    const v=structuredClone(c);mutate(v);assert.throws(()=>verifyResolved(f,v,root));
+  }
+  const invalid=structuredClone(f);invalid.compose.services.api_b.environment[localOwner]='a';assert.throws(()=>verifyResolved(invalid,normalized(invalid,root),root));
+});
+test('preflight result separates configuration, simulated source evidence, planned budget and runtime evidence',async t=>{
+  const root=rootFixture(t),a=createLocalComposeAdapter({runner:async s=>s.args.includes('version')?'27.0.1':s.args.includes('config')?JSON.stringify(normalized(f,root)):''});
+  const r=await checkLocalSequence(f,a,root),p=r.preflight;
+  assert.equal(p.sourceAudit.status,'NOT_RUN_SIMULATED');assert.equal(p.topology.mapRevision,verifyFixture(f).topology.mapRevision);assert.equal(p.topology.liveOwnerProcesses,'NOT_OBSERVED');assert.equal(p.effectiveDbSettings,'NOT_RUN');assert.equal(p.declaredBudget.scope,'DECLARED_ONLY');assert.equal(p.declaredBudget.safetyMargin,20);assert.equal(r.runtimeAdmission,'BLOCKED');assert.equal(r.productRouting,'SOURCE_IMPLEMENTED_RUNTIME_NOT_RUN');
+});
+test('missing checkout cannot satisfy real source pins',t=>{
+  const root=rootFixture(t);assert.throws(()=>verifySourcePins(root),/SOURCE_PINS_UNPROVEN/);
+});

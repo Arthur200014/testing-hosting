@@ -6,7 +6,7 @@ import {realpathSync, statSync, mkdtempSync, writeFileSync, rmSync, rmdirSync} f
 import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {isDeepStrictEqual} from 'node:util';
-import {verifyFixture} from './scale07-two-instance-offline.mjs';
+import {verifyFixture,verifyOwnerTopology,verifySourcePins} from './scale07-two-instance-offline.mjs';
 const exec=promisify(execFile), socket='/var/run/docker.sock';
 const need=(ok,code)=>{if(!ok)throw Error(code);};
 const id=/^[a-f0-9]{64}$/, projectPattern=/^tas-scale07-[a-f0-9]{24}$/;
@@ -63,6 +63,7 @@ export function parseDbSettings(stdout){
 // Compare critical effective Compose fields against the already validated input.
 // Unknown normalized fields fail closed rather than silently permitting launch.
 export function verifyResolved(fixture,c,root){
+  verifyFixture(fixture);
   const f=fixture.compose;
   const only=(o,keys)=>o&&Object.keys(o).every(k=>keys.includes(k));
   need(only(c,['name','services','networks','volumes']),'RESOLVED_EXTRA_FIELD');
@@ -76,8 +77,8 @@ export function verifyResolved(fixture,c,root){
     const ports=p=>(p??[]).map(x=>[x.host_ip,String(x.published),Number(x.target),x.protocol]);
     need(isDeepStrictEqual(ports(got.ports),ports(want.ports)),'RESOLVED_PORT');
     need(isDeepStrictEqual(got.command??null,want.command??null)&&!got.entrypoint&&!got.privileged&&!got.network_mode&&!got.container_name&&!got.deploy&&!got.volumes_from&&!got.devices&&!got.cap_add,'RESOLVED_PROCESS_POLICY');
-    if(want.build)need(only(got.build,['context','target','dockerfile'])&&got.build?.context===resolve(root,'platform')&&got.build.target==='runtime'&&(!got.build.dockerfile||got.build.dockerfile==='Dockerfile'),'RESOLVED_BUILD');
-    else need(got.image===want.image,'RESOLVED_IMAGE');
+    if(want.build)need(!Object.hasOwn(got,'image')&&only(got.build,['context','target','dockerfile'])&&got.build?.context===resolve(root,'platform')&&got.build.target==='runtime'&&(!got.build.dockerfile||got.build.dockerfile==='Dockerfile'),'RESOLVED_BUILD');
+    else need(!Object.hasOwn(got,'build')&&got.image===want.image,'RESOLVED_IMAGE');
     need(isDeepStrictEqual(Object.keys(got.networks??{}),['default']),'RESOLVED_SERVICE_NETWORK');
     if(name==='db'){
       need(only(got.networks.default,['aliases'])&&isDeepStrictEqual(got.networks.default?.aliases,['test-db']),'RESOLVED_DB_ALIAS');
@@ -85,6 +86,7 @@ export function verifyResolved(fixture,c,root){
       const v=got.volumes;need(v?.length===1&&v[0].type==='volume'&&v[0].source==='postgres-data'&&v[0].target==='/var/lib/postgresql/data'&&!v[0].read_only,'RESOLVED_DB_MOUNT');
     }else need(!got.volumes?.length&&!got.healthcheck&&(!got.networks.default||Object.keys(got.networks.default).length===0),'RESOLVED_EXTRA_MOUNT');
   }
+  verifyOwnerTopology(fixture,c.services);
   return true;
 }
 async function localRunner(spec){
@@ -99,14 +101,17 @@ export function createLocalComposeAdapter({runner=localRunner}={}){
   const execute=(kind,params)=>runner(commandSpec(kind,params));
   return Object.freeze({kind:'local-compose-readonly',
     async preflight(fixture,root){
-      verifyFixture(fixture);const project=fixture.compose.name;
+      const declared=verifyFixture(fixture);const project=fixture.compose.name;
+      const sourceAudit=runner===localRunner?verifySourcePins(root):{status:'NOT_RUN_SIMULATED'};
       const version=(await execute('version')).trim();need(/^\d+\.\d+/.test(version),'DOCKER_VERSION_UNPROVEN');
       root=realpathSync(root);need(statSync(join(root,'platform','Dockerfile')).isFile(),'REPO_ROOT_INVALID');
       const dir=mkdtempSync(join(tmpdir(),'scale07-config-'));const file=join(dir,'compose.json');
       try{writeFileSync(file,JSON.stringify(fixture.compose),{mode:0o600});
         const normalized=JSON.parse(await execute('config',{project,root,file}));verifyResolved(fixture,normalized,root);
         for(const type of ['container','network','volume'])for(const kind of ['list','list-names'])need(!(await execute(kind,{project,type})).trim(),'PROJECT_COLLISION');
-        return {configuration:'RESOLVED_MATCH',projectEmpty:true,execution:runner===localRunner?'LOCAL_READ_ONLY':'SIMULATED_COMMANDS',runtimeAdmission:'BLOCKED',reason:'LIVE_PROCESS_AND_OWNERSHIP_PROOF_NOT_IMPLEMENTED'};
+        return {configuration:'RESOLVED_MATCH',sourceAudit,projectEmpty:true,topology:verifyOwnerTopology(fixture,normalized.services),
+          declaredBudget:{scope:'DECLARED_ONLY',safetyMargin:20,phases:declared.phases},effectiveDbSettings:'NOT_RUN',
+          execution:runner===localRunner?'LOCAL_READ_ONLY':'SIMULATED_COMMANDS',runtimeAdmission:'BLOCKED',reason:'LIVE_PROCESS_AND_OWNERSHIP_PROOF_NOT_IMPLEMENTED'};
       }finally{rmSync(file,{force:true});rmdirSync(dir);}
     },
     async readDatabase(project,receipt){

@@ -22,7 +22,7 @@ function fake(f,{fault}={}){
 }
 async function run(fault){const f=createFixture(),a=fake(f,{fault});return {a,r:await runOfflineSequence(f,a)};}
 test('normal sequence checks migration, both readiness gates and reverse stop',async()=>{
-  const {a,r}=await run();assert.equal(r.status,'PASS_OFFLINE_SEQUENCE');assert.equal(r.cleanup,'PASS');assert.equal(r.servicesStarted,0);assert.equal(r.runtimeAdmission,'BLOCKED');assert.equal(r.productRouting,'NOT_IMPLEMENTED');
+  const {a,r}=await run();assert.equal(r.status,'PASS_OFFLINE_SEQUENCE');assert.equal(r.cleanup,'PASS');assert.equal(r.servicesStarted,0);assert.equal(r.runtimeAdmission,'BLOCKED');assert.equal(r.productRouting,'SOURCE_IMPLEMENTED_RUNTIME_NOT_RUN');
   assert.deepEqual(a.calls.filter(x=>x!=='inspect'),['preflight','claim','start:db','ready:db','start:migrate','finish:migrate','start:api_a','ready:api_a','start:api_b','ready:api_b','stop:api_b','stop:api_a','stop:db','cleanup:api_b,api_a,migrate,db']);
   assert.deepEqual(r.events.map(x=>x.allocated),[22,22,49,49,49,49,76,76,88,88,61,34,22]);assert.ok(r.events.every(x=>x.ordinary===97));
 });
@@ -37,3 +37,8 @@ test('partial start is registered before call and cleaned',async()=>{const {a,r}
 test('cleanup failure cannot be reported PASS',async()=>{const {r}=await run('cleanup');assert.equal(r.cleanup,'FAILED');assert.deepEqual(r.failure,{phase:'cleanup',reason:'CLEANUP_FAILED'});});
 test('non-offline adapter cannot be used',async()=>{const f=createFixture(),a=fake(f);a.kind='live';const r=await runOfflineSequence(f,a);assert.equal(r.failure.reason,'ADAPTER_NOT_OFFLINE');assert.deepEqual(a.calls,[]);});
 test('invalid generated config does not claim a scope',async()=>{const f=createFixture(),a=fake(f);f.compose.services.api_a.ports[0].host_ip='0.0.0.0';const r=await runOfflineSequence(f,a);assert.equal(r.failure.reason,'PREFLIGHT_ERROR');assert.deepEqual(a.calls,[]);});
+test('duplicate web process for a single owner prevents second owner start',async()=>{
+  const f=createFixture(),a=fake(f),inspect=a.inspect;
+  a.inspect=async s=>{const snap=await inspect(s);if(snap.processes.includes('a:web'))snap.processes.push('a:web');return snap;};
+  const r=await runOfflineSequence(f,a);assert.deepEqual(r.failure,{phase:'before-b',reason:'UNEXPECTED_PROCESS_SET'});assert.ok(!a.calls.includes('start:api_b'));assert.equal(r.cleanup,'PASS');
+});
