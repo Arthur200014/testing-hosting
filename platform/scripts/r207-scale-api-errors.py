@@ -2,6 +2,9 @@
 import json
 import re
 import sys
+import hashlib
+from collections import deque
+from datetime import datetime
 
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\s+")
 AT = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$")
@@ -11,6 +14,87 @@ ROUTE = re.compile(r"^/?[A-Za-z0-9_./{}:?-]{1,250}$")
 SQLSTATE = re.compile(r"^[0-9A-Z]{5}$")
 MARKER = "TAS_API_FAILURE "
 LIMIT = 256
+# Only sanitized SignalR framework events from the disposable fixture.
+# Never export message text, arguments, close description, exception text,
+# tokens, raw connection ids, or arbitrary logging scopes.
+PREVIEW_LIMIT = 32768
+DISPATCH = "Microsoft.AspNetCore.SignalR.Internal.DefaultHubDispatcher"
+HUB_CONTEXT = "Microsoft.AspNetCore.SignalR.HubConnectionContext"
+WS_TRANSPORT = "Microsoft.AspNetCore.Http.Connections.Internal.Transports.WebSocketsServerTransport"
+PUBLISH_REPLY = "TestingHosting.Platform.Boards.SignalRBoardPreviewStore+PublishReply"
+INVOCATION_ID = re.compile(r"^\d{1,15}$")
+CONNECTION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+STROKE = re.compile(r"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+PUBLISH_CALL = re.compile(r'^InvocationMessage\s*\{\s*InvocationId:\s*"(\d{1,15})",\s*Target:\s*"PublishPreview",\s*Arguments:\s*\[\s*Update\s*\{\s*StrokeId\s*=\s*([0-9a-fA-F-]{36}),\s*Sequence\s*=\s*(\d{1,10})\b')
+PUBLISH_TARGET = re.compile(r'^InvocationMessage\s*\{\s*InvocationId:.*?,\s*Target:\s*"PublishPreview",')
+WS_EVENTS = {2: "socket-closed", 3: "client-close-frame", 5: "application-send-failed",
+             6: "application-finished-sending", 8: "close-timed-out", 12: "frame-write-error",
+             14: "socket-closed-prematurely", 15: "websocket-close-failed", 16: "send-loop-error"}
+HUB_EVENTS = {6: "hub-write-failed", 9: "hub-client-timeout"}
+CLOSE_STATUS = {"NormalClosure": 1000, "EndpointUnavailable": 1001, "ProtocolError": 1002,
+                "InvalidMessageType": 1003, "Empty": 1005, "InvalidPayloadData": 1007,
+                "PolicyViolation": 1008, "MessageTooBig": 1009, "MandatoryExtension": 1010,
+                "InternalServerError": 1011}
+
+def preview_event(log, stamp):
+    """Project exact framework event semantics; missing scope is NOT a failed RPC."""
+    if not isinstance(log, dict):
+        return None, None
+    category, event_id = log.get("Category"), log.get("EventId")
+    state = log.get("State")
+    state = state if isinstance(state, dict) else {}
+    row = None
+    if isinstance(category, str) and (category == DISPATCH or category.startswith(DISPATCH + "<")):
+        if event_id == 1:
+            raw = state.get("InvocationMessage")
+            if not isinstance(raw, str):
+                message = log.get("Message")
+                prefix = "Received hub invocation: "
+                raw = message[len(prefix):] if isinstance(message, str) and message.startswith(prefix) else ""
+            if not PUBLISH_TARGET.match(raw):
+                return None, None
+            match = PUBLISH_CALL.match(raw)
+            # A null update closes the stroke and has no stroke/seq identity.
+            if not match:
+                if re.search(r'Arguments:\s*\[\s*(?:null|\(null\)|)\s*\]', raw, re.I):
+                    return None, None
+                return None, "invalid"
+            invocation, stroke, seq = match.groups()
+            if not matches(STROKE, stroke) or not 1 <= int(seq) <= 1_000_000_000:
+                return None, "invalid"
+            row = {"kind": "publish-dispatched", "invocation": invocation, "stroke": stroke.lower(), "seq": int(seq)}
+        elif event_id == 7 and state.get("ResultType") == PUBLISH_REPLY:
+            invocation = state.get("InvocationId")
+            if not matches(INVOCATION_ID, invocation):
+                return None, "invalid"
+            # SendingResult is logged AFTER the method returns, BEFORE WriteAsync.
+            # It proves a returned result, not ok/limited or successful delivery.
+            row = {"kind": "publish-method-returned", "invocation": invocation}
+        elif event_id in (5, 8, 22) and state.get("HubMethod") == "PublishPreview":
+            # Framework failure events lack invocationId. Do not guess its owner.
+            row = {"kind": "publish-failed-unassigned", "eventId": event_id}
+    elif category == HUB_CONTEXT and event_id in HUB_EVENTS:
+        row = {"kind": HUB_EVENTS[event_id]}
+    elif category == WS_TRANSPORT and event_id in WS_EVENTS:
+        row = {"kind": WS_EVENTS[event_id]}
+        if event_id == 3:
+            status = state.get("Status")
+            row["closeCode"] = CLOSE_STATUS.get(status) if isinstance(status, str) else status if type(status) is int and 1000 <= status <= 4999 else None
+    if row is None:
+        return None, None
+    scopes = log.get("Scopes")
+    ids = {x.get("TransportConnectionId") for x in scopes
+           if isinstance(x, dict) and matches(CONNECTION, x.get("TransportConnectionId"))} if isinstance(scopes, list) else set()
+    if len(ids) != 1:
+        return None, "missingScope"
+    if not isinstance(stamp, str):
+        return None, "invalid"
+    try:
+        at = int(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() * 1000)
+    except (ValueError, OverflowError):
+        return None, "invalid"
+    return {"at": at, "connection": hashlib.sha256(next(iter(ids)).encode()).hexdigest(), **row}, None
+
 # Only a known static route from the server-generated completion event.
 PERMIT_HTTP = re.compile(r"^TAS HTTP ([0-9a-f]{32}) POST /api/v1/student/board-prototype/lessons/\{lessonId:guid\}/permit ([1-5][0-9]{2}) ([0-9]+[.,][0-9])ms (completed|aborted)\s*$")
 
@@ -51,9 +135,33 @@ def validate(data):
 def collect(lines):
     events, permit_http, failed_permit_http = [], [], []
     scanned = total = malformed = permit_count = failed_permit_count = 0
+    preview = deque(maxlen=PREVIEW_LIMIT)
+    preview_observed = preview_invalid = preview_missing_scope = preview_json_errors = 0
     for line in lines:
         scanned += 1
+        stamp_match = STAMP.match(line)
+        stamp = stamp_match.group(0).strip() if stamp_match else None
         body = STAMP.sub("", line, count=1).lstrip()
+        # JSON console is enabled ONLY in the isolated test fixture. Keep the
+        # original plain-text API/permit collector compatible with both formats.
+        if body.startswith("{") and ("Microsoft.AspNetCore.SignalR" in body or "WebSocketsServerTransport" in body or MARKER in body or "TAS HTTP " in body):
+            try:
+                log = json.loads(body)
+            except (ValueError, RecursionError):
+                log = None
+                preview_json_errors += 1
+            if isinstance(log, dict):
+                event, problem = preview_event(log, stamp)
+                if event is not None:
+                    preview_observed += 1
+                    preview.append(event)
+                elif problem == "missingScope":
+                    preview_missing_scope += 1
+                elif problem == "invalid":
+                    preview_invalid += 1
+                message = log.get("Message")
+                if isinstance(message, str) and (message.startswith(MARKER) or message.startswith("TAS HTTP ")):
+                    body = message
         match = PERMIT_HTTP.fullmatch(body)
         if match:
             request_id, status, elapsed, outcome = match.groups()
@@ -88,7 +196,14 @@ def collect(lines):
             "permitHttpTruncated": permit_count > len(permit_http),
             "permitHttp": permit_http, "failedPermitHttpCount": failed_permit_count,
             "failedPermitHttpTruncated": failed_permit_count > len(failed_permit_http),
-            "failedPermitHttp": failed_permit_http}
+            "failedPermitHttp": failed_permit_http,
+            "previewTransport": {"schema": 1, "scope": "disposable SignalR framework events; dispatch and method return are not wire delivery",
+                                 "limit": PREVIEW_LIMIT, "observed": preview_observed,
+                                 "dropped": preview_observed - len(preview), "invalid": preview_invalid,
+                                 "missingScope": preview_missing_scope, "jsonErrors": preview_json_errors,
+                                 "oldestAt": preview[0]["at"] if preview else None,
+                                 "newestAt": preview[-1]["at"] if preview else None,
+                                 "records": list(preview)}}
 
 def self_test():
     sample = {"schema": 1, "at": "2026-12-09T22:22:57.124+00:00",
@@ -111,7 +226,32 @@ def self_test():
     capped = collect([event] * (LIMIT + 1))
     assert capped["samplesTruncated"] and len(capped["events"]) == LIMIT
     assert collect([])["eventCount"] == 0
-    print("PASS structured API failure export")
+    # Match the .NET 10 DefaultHubDispatcherLog and WebSocketsServerTransport
+    # event IDs, with the JSON console's TransportConnectionId scope.
+    stamp = "2026-12-10T15:47:32.200Z "
+    scope = [{"TransportConnectionId": "PRIVATE_CONNECTION", "secret": "PRIVATE_SCOPE"}]
+    stroke = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    def log(category, event_id, state, scopes=scope):
+        return stamp + json.dumps({"Category": category, "EventId": event_id, "State": state,
+                                   "Scopes": scopes, "Message": "PRIVATE_MESSAGE", "Exception": "PRIVATE_ERROR"}) + "\n"
+    preview_lines = [log(DISPATCH, 1, {"InvocationMessage":
+        f'InvocationMessage {{ InvocationId: "28", Target: "PublishPreview", Arguments: [ Update {{ StrokeId = {stroke}, Sequence = 2, Ciphertext = PRIVATE_BODY }} ], StreamIds: [ ] }}'}),
+        log(DISPATCH, 7, {"InvocationId": "28", "ResultType": PUBLISH_REPLY}),
+        log(DISPATCH, 8, {"HubMethod": "PublishPreview"}),
+        log(WS_TRANSPORT, 3, {"Status": "NormalClosure", "Description": "PRIVATE_REASON"}),
+        log(WS_TRANSPORT, 2, {}),
+        log(HUB_CONTEXT, 9, {}, [])]
+    ledger = collect(preview_lines)["previewTransport"]
+    assert [r["kind"] for r in ledger["records"]] == ["publish-dispatched", "publish-method-returned",
+        "publish-failed-unassigned", "client-close-frame", "socket-closed"]
+    assert ledger["records"][0]["invocation"] == ledger["records"][1]["invocation"] == "28"
+    assert ledger["records"][0]["seq"] == 2 and ledger["records"][0]["stroke"] == stroke
+    assert ledger["records"][0]["connection"] == ledger["records"][4]["connection"]
+    assert ledger["records"][3]["closeCode"] == 1000
+    assert "invocation" not in ledger["records"][2]
+    assert ledger["missingScope"] == 1 and ledger["invalid"] == 0
+    assert "PRIVATE" not in json.dumps(ledger)
+    print("PASS structured API failure export and bounded SignalR metadata")
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:

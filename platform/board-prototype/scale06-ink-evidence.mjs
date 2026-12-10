@@ -27,6 +27,7 @@ export function createPreviewWire({limit=512,now=Date.now}={}){
       record({kind:'send',socket,invocation,...entry});
     }));
     ws.on('framereceived',({payload})=>frames(payload,m=>{
+      if(m?.type===7){record({kind:'signalr-close',socket,hasError:typeof m.error==='string'&&m.error.length>0,allowReconnect:typeof m.allowReconnect==='boolean'?m.allowReconnect:null});return;}
       if(m?.type!==3)return;
       const q=inflight.get(m.invocationId);
       // Durable and other calls are deliberately not in this preview ledger.
@@ -39,12 +40,19 @@ export function createPreviewWire({limit=512,now=Date.now}={}){
         rttMs:now()-q.start,error:!!m.error,ok:v?.ok===true,limited:v?.limited===true||v?.participants?.limited===true,previews});
       onResult(v,q.target);
     }));
-    ws.on('close',()=>{record({kind:'close',socket,pending:inflight.size});inflight.clear();});
+    // A close is NOT evidence that the server rejected or failed to execute an invocation.
+    // Preserve the exact pending metadata before clearing; never retain error text.
+    ws.on('socketerror',()=>record({kind:'socket-error',socket}));
+    ws.on('close',()=>{
+      const pendingCalls=[...inflight].map(([invocation,q])=>({invocation,target:q.target,stroke:q.stroke,seq:q.seq,sentAt:q.start,outcome:'completion-not-observed'}));
+      record({kind:'close',socket,pending:inflight.size,pendingCalls});
+      inflight.clear();
+    });
   }
   function snapshot(first,last){
     return {observed,dropped,parseErrors,unmatchedOrUntrackedCompletions:unmatched,pendingOmitted,projectionOmitted,oldestAt:rows[0]?.at??null,
       windowMayBeTruncated:dropped>0&&(rows[0]?.at??Infinity)>first,
-      records:rows.filter(r=>r.at>=first&&r.at<=last).map(r=>({...r,previews:r.previews?.map(x=>({...x}))}))};
+      records:rows.filter(r=>r.at>=first&&r.at<=last).map(r=>({...r,previews:r.previews?.map(x=>({...x})),pendingCalls:r.pendingCalls?.map(x=>({...x}))}))};
   }
   return {attach,snapshot};
 }

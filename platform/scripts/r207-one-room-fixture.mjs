@@ -93,13 +93,19 @@ writeFileSync(override,JSON.stringify({services:{
     BoardPrototype__Enabled:'true',BoardPrototype__PermitLifetimeSeconds:'120',
     BoardPrototype__SigningKey:childEnv.TAS_BOARD_SIGNING_KEY,BoardPrototype__SceneRootKey:childEnv.TAS_BOARD_SCENE_ROOT_KEY,
     Cors__AllowedOrigins__1:'http://127.0.0.1:8768',BoardSignalR__Enabled:'true',
-    BoardSignalR__PreviewDiagnostics:'true',BoardSignalR__AdmissionTest:'true',BoardSignalR__Scale1000Fixture:large?'true':'false'}}
+    BoardSignalR__PreviewDiagnostics:'true',BoardSignalR__AdmissionTest:'true',BoardSignalR__Scale1000Fixture:large?'true':'false',
+    // Disposable fixture only: scoped structured framework events. No product
+    // hook, permission, timeout or transport change. Raw logs are never uploaded.
+    Logging__Console__FormatterName:'json',Logging__Console__FormatterOptions__IncludeScopes:'true',
+    'Logging__LogLevel__Microsoft.AspNetCore.SignalR.Internal.DefaultHubDispatcher':'Trace',
+    'Logging__LogLevel__Microsoft.AspNetCore.SignalR.HubConnectionContext':'Debug',
+    'Logging__LogLevel__Microsoft.AspNetCore.Http.Connections.Internal.Transports.WebSocketsServerTransport':'Debug'}}
 }}),{mode:0o600});
 const prefix=['compose','--env-file','.env.example','-p',project,'-f','compose.yaml','-f',override,'--profile','admin'];
 const capture=(...args)=>execFileSync('docker',[...prefix,...args],{env:childEnv,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
 const run=(...args)=>execFileSync('docker',[...prefix,...args],{env:childEnv,stdio:'inherit'});
 const reportPath=split?'test-results/scale05-server.json':'test-results/r207-one-room-smoke.json';
-let phase='config',dbStarted=false,workStarted=false,smokeStarted=false,cleanup=false,decision=null,settings=null,fail=null;
+let phase='config',dbStarted=false,workStarted=false,smokeStarted=false,cleanup=false,decision=null,settings=null,fail=null,previewTransport=null;
 function oneLoopbackPort(ports,published,target){
   assert.equal(ports?.length,1);const p=ports[0];
   assert.ok(p.host_ip==='127.0.0.1'&&Number(p.published)===published&&Number(p.target)===target,'Fixture port not loopback');
@@ -212,12 +218,15 @@ try{
   assert.equal(decision.startInvocations,1);
 }catch(e){fail={phase,type:e?.name??'Error',message:e?.message?.startsWith('Unclassified')?e.message:'See failing step and bounded evidence'};console.error('ONE_ROOM_FAILED '+JSON.stringify(fail));}
 finally{
-  if(split){
+  if(split||smokeStarted){
     mkdirSync('test-results',{recursive:true});
     // Preserve the original collector's merged stdout/stderr and pipeline
     // failure semantics; never print raw API logs or credentials.
     const filtered=spawnSync('bash',['-c','set -o pipefail; "$@" 2>&1 | python3 platform/scripts/r207-scale-api-errors.py','fixture-log-collector','docker',...prefix,'logs','--no-color','--no-log-prefix','--timestamps','--tail=all','api'],{env:childEnv,timeout:90000,maxBuffer:16*1024*1024});
-    writeFileSync('test-results/scale05-api-errors.json',filtered?.status===0?filtered.stdout:JSON.stringify({source:'structured-api-failures',collectionFailed:true}));
+    let collected={source:'structured-api-failures',collectionFailed:true};
+    if(filtered?.status===0)try{collected=JSON.parse(filtered.stdout);}catch{}
+    previewTransport=collected.previewTransport??{collectionFailed:true};
+    if(split)writeFileSync('test-results/scale05-api-errors.json',JSON.stringify(collected));
   }
   try{
     run('down','-v','--remove-orphans');
@@ -231,6 +240,7 @@ finally{
   let report={status:smokeStarted?'FAIL':'BLOCKED',partial:false,phases:[]};
   if(existsSync(reportPath))try{report=JSON.parse(readFileSync(reportPath,'utf8'));}catch{}
   report.fixture={mode,sourceAudit:audit.sourceAudit,settings,decision,workStarted,smokeStarted,cleanup,failure:fail};
+  if(!split&&smokeStarted)report.previewTransport=previewTransport??{collectionFailed:true};
   if(split){
     const good=!!decision&&decision.status==='PASS_DECLARED_SPLIT_FIXTURE_BUDGET'&&decision.startInvocations===1&&!fail&&cleanup&&Array.isArray(report.connectionBudget?.samples)&&report.connectionBudget.samples.length>0&&report.connectionBudget.omitted===0&&Array.isArray(report.connectionBudget.failures)&&report.connectionBudget.failures.length===0&&report.connectionBudget.samples.every(x=>x.pg.clientBackends+margin<=x.pg.maxConnections-x.pg.superuserReserved-x.pg.reserved);
     report.fixture.status=good?'PASS_SPLIT_FIXTURE_ONLY':'FAIL_OR_BLOCKED_SPLIT_FIXTURE';

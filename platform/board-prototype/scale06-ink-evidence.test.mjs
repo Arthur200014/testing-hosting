@@ -57,3 +57,21 @@ test('unavailable page probe retains wire and explicit missing links',async()=>{
   assert.ok(r.observations.every(x=>x.probe==='unavailable'&&x.wire));
   assert.deepEqual([r.observations[1].chain.input,r.observations[1].chain.send,r.observations[1].chain.receive,r.observations[1].chain.render],['missing','missing','missing','missing']);
 });
+
+test('closed publisher preserves exact four pending calls, not a guessed server outcome',()=>{
+  let t=1000;const w=wire(()=>t);
+  const send=(i)=>frame(w.ws,'framesent',{type:1,invocationId:String(i),target:'PublishPreview',arguments:[{strokeId:stroke,sequence:i,ciphertext:'PRIVATE_BODY'}]});
+  send(1);t+=10;frame(w.ws,'framereceived',{type:3,invocationId:'1',result:{ok:true}});
+  for(let i=2;i<=5;i++){t+=10;send(i);}
+  t+=10;frame(w.ws,'framereceived',{type:7,error:'PRIVATE_REASON',allowReconnect:false});
+  w.ws.emit('socketerror','PRIVATE_SOCKET_ERROR');t+=10;w.ws.emit('close');
+  const snapshot=w.trace.snapshot(1000,t),close=snapshot.records.find(r=>r.kind==='close');
+  assert.equal(close.pending,4);
+  assert.deepEqual(close.pendingCalls.map(r=>[r.invocation,r.seq,r.outcome]),[2,3,4,5].map(i=>[String(i),i,'completion-not-observed']));
+  assert.ok(close.pendingCalls.every(r=>r.stroke===stroke&&r.target==='PublishPreview'&&r.sentAt<close.at));
+  assert.equal(snapshot.records.find(r=>r.kind==='signalr-close').hasError,true);
+  assert.equal(snapshot.records.find(r=>r.kind==='signalr-close').allowReconnect,false);
+  assert.equal(snapshot.records.filter(r=>r.kind==='socket-error').length,1);
+  assert.equal(snapshot.records.filter(r=>r.kind==='completion').length,1);
+  assert.doesNotMatch(JSON.stringify(snapshot),/PRIVATE/);
+});
