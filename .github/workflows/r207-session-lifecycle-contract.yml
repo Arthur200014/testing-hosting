@@ -9,6 +9,8 @@ on:
       - 'platform/board-prototype/r207-scale06-first.mjs'
       - 'platform/board-prototype/scale06-failure-evidence.mjs'
       - 'platform/board-prototype/scale06-failure-evidence.test.mjs'
+      - 'platform/scripts/r207-scale-report-check.py'
+      - 'platform/scripts/r207-scale-report-check-test.py'
 permissions:
   contents: read
 jobs:
@@ -29,3 +31,6 @@ jobs:
         run: node --test platform/board-prototype/scale06-session.test.mjs platform/board-prototype/scale06-failure-evidence.test.mjs
       - name: Verify server export parser on fictitious events
         run: python3 platform/scripts/r207-scale-api-errors.py --self-test
+
+      - name: Verify exact split-artifact correlation CLI using fictional artifacts
+        run: python3 platform/scripts/r207-scale-report-check-test.py
