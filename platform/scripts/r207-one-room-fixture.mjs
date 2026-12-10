@@ -92,7 +92,7 @@ const loggingTarget='/app/appsettings.IntegrationTests.json';
 const loggingConfig={Logging:{Console:{FormatterName:'json',FormatterOptions:{IncludeScopes:true}},
   LogLevel:{'Microsoft.AspNetCore.SignalR.Internal.DefaultHubDispatcher':'Trace',
     'Microsoft.AspNetCore.SignalR.HubConnectionContext':'Debug',
-    'Microsoft.AspNetCore.Http.Connections.Internal.Transports.WebSocketsServerTransport':'Debug'}}};
+    'Microsoft.AspNetCore.Http.Connections.Internal.Transports.WebSocketsTransport':'Debug'}}};
 writeFileSync(loggingPath,JSON.stringify(loggingConfig),{mode:0o644});
 const override=join(dir,'fixture.json');
 writeFileSync(override,JSON.stringify({services:{

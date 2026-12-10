@@ -20,7 +20,8 @@ LIMIT = 256
 PREVIEW_LIMIT = 32768
 DISPATCH = "Microsoft.AspNetCore.SignalR.Internal.DefaultHubDispatcher"
 HUB_CONTEXT = "Microsoft.AspNetCore.SignalR.HubConnectionContext"
-WS_TRANSPORT = "Microsoft.AspNetCore.Http.Connections.Internal.Transports.WebSocketsServerTransport"
+# ASP.NET Core 10 deliberately preserves the old logger category (not the class name).
+WS_TRANSPORT = "Microsoft.AspNetCore.Http.Connections.Internal.Transports.WebSocketsTransport"
 PUBLISH_REPLY = "TestingHosting.Platform.Boards.SignalRBoardPreviewStore+PublishReply"
 INVOCATION_ID = re.compile(r"^\d{1,15}$")
 CONNECTION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -149,7 +150,7 @@ def collect(lines):
         # original plain-text API/permit collector compatible with both formats.
         if body.startswith("{"):
             json_lines += 1
-        if body.startswith("{") and ("Microsoft.AspNetCore.SignalR" in body or "WebSocketsServerTransport" in body or MARKER in body or "TAS HTTP " in body):
+        if body.startswith("{") and ("Microsoft.AspNetCore.SignalR" in body or WS_TRANSPORT in body or MARKER in body or "TAS HTTP " in body):
             preview_candidates += 1
             try:
                 log = json.loads(body)
@@ -275,6 +276,39 @@ def self_test():
     assert ledger["categoryCounts"] == {"dispatcher": 3, "hubContext": 1, "websocket": 2}
     assert ledger["dispatcherEventCounts"] == {"dispatch": 1, "return": 1, "failure": 1}
     assert "PRIVATE" not in json.dumps(ledger)
+    # Independent regression: literal category and JSON console shape from
+    # WebSocketsServerTransport.cs:34, .Log.cs:14-18, ConnectionLogScope.cs,
+    # JsonConsoleFormatter.cs. Do not construct the category from WS_TRANSPORT.
+    literal_category = "Microsoft.AspNetCore.Http.Connections.Internal.Transports.WebSocketsTransport"
+    lines = []
+    expected = []
+    for number in (1, 2):
+        cid = f"PRIVATE_OLD_CONNECTION_{number}"
+        scopes = [{"Message": "PRIVATE_HTTP_SCOPE"},
+                  {"Message": f"TransportConnectionId:{cid}", "TransportConnectionId": cid}]
+        # Same scope key used by the already verified dispatcher events.
+        lines.append(log(DISPATCH, 7, {"InvocationId": "28", "ResultType": PUBLISH_REPLY}, scopes))
+        for event_id, message, fields, kind in (
+            (3, "Client closed connection with status code 'NormalClosure' (PRIVATE_REASON). Signaling end-of-input to application.",
+             {"Status": "NormalClosure", "Description": "PRIVATE_REASON", "{OriginalFormat}": "Client closed connection with status code '{Status}' ({Description}). Signaling end-of-input to application."}, "client-close-frame"),
+            (2, "Socket closed.", {"{OriginalFormat}": "Socket closed."}, "socket-closed"),
+        ):
+            lines.append(stamp + json.dumps({"EventId": event_id, "LogLevel": "Debug",
+                "Category": literal_category, "Message": message, "State": {"Message": message, **fields},
+                "Scopes": scopes}) + "\n")
+        connection = hashlib.sha256(cid.encode()).hexdigest()
+        expected.extend([{"kind": "publish-method-returned", "connection": connection, "invocation": "28"},
+                         {"kind": "client-close-frame", "connection": connection, "closeCode": 1000},
+                         {"kind": "socket-closed", "connection": connection}])
+    # Wrong class-name category and absent scope must not manufacture a closure.
+    wrong = lines[-1].replace(literal_category, literal_category.replace("WebSocketsTransport", "WebSocketsServerTransport"))
+    missing = log(literal_category, 2, {"{OriginalFormat}": "Socket closed."}, [])
+    actual = collect(lines + [wrong, missing])["previewTransport"]
+    assert [{k: v for k, v in r.items() if k != "at"} for r in actual["records"]] == expected
+    assert actual["categoryCounts"]["websocket"] == 5
+    assert actual["missingScope"] == 1 and actual["invalid"] == actual["dropped"] == actual["jsonErrors"] == 0
+    assert "PRIVATE" not in json.dumps(actual)
+    print("PASS literal WebSocketsTransport category: two exact scoped closes, wrong category and absent scope rejected")
     print("PASS structured API failure export and bounded SignalR metadata")
 
 if __name__ == "__main__":
