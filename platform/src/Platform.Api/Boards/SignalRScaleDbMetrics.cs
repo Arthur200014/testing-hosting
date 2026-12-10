@@ -13,12 +13,18 @@ internal sealed class SignalRScaleDbMetrics : IDisposable
     private readonly MeterListener listener = new();
     private readonly object sampleGate = new();
     private long failed,pending,pendingPeak,timeouts,executing;
-    private long used,idle,max;
+    private long used,idle,max,usedMeasurements,idleMeasurements,maxMeasurements;
     private long lastSample;
     private Snapshot? cached;
 
     public sealed record Snapshot(long At,long OperationCount,long Failed,long Pending,long PendingPeak,long Timeouts,long Executing,
-        long PoolUsed,long PoolIdle,long PoolMax,double[] BucketUpperMs,long[] BucketCounts);
+        long PoolUsed,long PoolIdle,long PoolMax,double[] BucketUpperMs,long[] BucketCounts)
+    {
+        // Number of observable gauge measurements, not inferred distinct pool names.
+        public long PoolUsedMeasurements { get; init; }
+        public long PoolIdleMeasurements { get; init; }
+        public long PoolMaxMeasurements { get; init; }
+    }
 
     internal void Start()
     {
@@ -49,13 +55,13 @@ internal sealed class SignalRScaleDbMetrics : IDisposable
                     long peak;
                     while(current>(peak=Interlocked.Read(ref pendingPeak))&&Interlocked.CompareExchange(ref pendingPeak,current,peak)!=peak){}
                     break;
-                case "db.client.connection.max":Interlocked.Add(ref max,value);break;
+                case "db.client.connection.max":Interlocked.Add(ref max,value);Interlocked.Increment(ref maxMeasurements);break;
                 case "db.client.connection.count":
                     foreach(var tag in tags)
                     {
                         if(tag.Key!="db.client.connection.state")continue;
-                        if(tag.Value is "used")Interlocked.Add(ref used,value);
-                        else if(tag.Value is "idle")Interlocked.Add(ref idle,value);
+                        if(tag.Value is "used"){Interlocked.Add(ref used,value);Interlocked.Increment(ref usedMeasurements);}
+                        else if(tag.Value is "idle"){Interlocked.Add(ref idle,value);Interlocked.Increment(ref idleMeasurements);}
                     }
                     break;
             }
@@ -72,12 +78,14 @@ internal sealed class SignalRScaleDbMetrics : IDisposable
             existing=cached;
             if(existing is not null&&Stopwatch.GetElapsedTime(lastSample)<TimeSpan.FromSeconds(1))return existing;
             Interlocked.Exchange(ref used,0);Interlocked.Exchange(ref idle,0);Interlocked.Exchange(ref max,0);
+            Interlocked.Exchange(ref usedMeasurements,0);Interlocked.Exchange(ref idleMeasurements,0);Interlocked.Exchange(ref maxMeasurements,0);
             listener.RecordObservableInstruments();
             var counts=new long[buckets.Length];
             for(var i=0;i<counts.Length;i++)counts[i]=Interlocked.Read(ref buckets[i]);
             var result=new Snapshot(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),counts.Sum(),
                 Interlocked.Read(ref failed),Interlocked.Read(ref pending),Interlocked.Read(ref pendingPeak),Interlocked.Read(ref timeouts),
-                Interlocked.Read(ref executing),Interlocked.Read(ref used),Interlocked.Read(ref idle),Interlocked.Read(ref max),UpperMs,counts);
+                Interlocked.Read(ref executing),Interlocked.Read(ref used),Interlocked.Read(ref idle),Interlocked.Read(ref max),UpperMs,counts)
+            { PoolUsedMeasurements=Interlocked.Read(ref usedMeasurements),PoolIdleMeasurements=Interlocked.Read(ref idleMeasurements),PoolMaxMeasurements=Interlocked.Read(ref maxMeasurements) };
             Interlocked.Exchange(ref lastSample,Stopwatch.GetTimestamp());
             Volatile.Write(ref cached,result);
             return result;

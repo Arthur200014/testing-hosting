@@ -4,7 +4,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {build,preview} from 'vite';
 import {chromium} from '@playwright/test';
-import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
+import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter,openSignalRScaleMetricsReader} from './postgres.mjs';
 import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import {reconcileScene,sceneFingerprint} from './editor/reconcile.mjs';
 import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep,finishInkStep,writeInkReport} from './scale06-ink-evidence.mjs';
@@ -25,7 +25,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const digest=elements=>createHash('sha256').update(sceneFingerprint(elements)).digest('hex');
 const result={status:'FAIL',contexts:2,strokes:0,phases:[],observedUpdates:[],comparisons:[],disconnects:0,inkDiagnostics:[],inkEvidenceErrors:[],ordinaryObserver:true};
 const reportPath='test-results/r207-browser-recovery.json',membersByPage=new Map();let pendingInk=null;
-let journal,site,browser,phase='setup';
+let journal,site,browser,budgetReader,phase='setup';
+const budgetChecks=[],poolChecks=new Map();result.connectionBudget=budgetChecks;
 const errors=[];
 async function step(name,fn){phase=name;const started=performance.now();await fn();result.phases.push({name,ms:Math.round(performance.now()-started),status:'PASS'});console.log('PASS RECOVERY: '+name);}
 async function call(path,token,body,expected=200){
@@ -95,6 +96,7 @@ async function compare(pages,n,label){
   for(const old of lastElements)assert.ok(oldById.has(old.id)&&digest([oldById.get(old.id)])===digest([old]),'Previously confirmed stroke changed or disappeared');
   lastElements=structuredClone(snapshot.elements);
   result.comparisons.push({label,active:n,head:snapshot.head,checkpoint:snapshot.checkpoint,frames:snapshot.frames,hash:snapshot.hash,browsers:pages.length});
+  budgetChecks.push({label,pg:await budgetReader.sampleBudget()});
   return snapshot;
 }
 async function openPage(auth,role,lesson){
@@ -113,7 +115,9 @@ async function openPage(auth,role,lesson){
   page.on('websocket',ws=>{
     const u=new URL(ws.url());
     if(u.hostname!=='127.0.0.1'||u.pathname!=='/hubs/board-rt01'||u.search||u.hash){errors.push('Unexpected WebSocket endpoint');return;}
-    control.sockets++;member.previewWire.attach(ws);
+    control.sockets++;member.previewWire.attach(ws,(v)=>{
+      const d=v?.timing?.db;if(d&&Number.isSafeInteger(d.at)&&poolChecks.size<64)poolChecks.set(d.at,d);
+    });
     ws.on('close',()=>control.closed++);
     ws.on('framesent',({payload})=>{
       if(typeof payload!=='string')return;
@@ -190,6 +194,8 @@ try{
   journal=await openSignalRCompatibilityFixture(db);await journal.close();journal=null;
   await switchSignalRFixtureWriter(db,'socketio','signalr');
   journal=await openSignalRCompatibilityFixture(db);
+  budgetReader=await openSignalRScaleMetricsReader(db);
+  budgetChecks.push({label:'baseline',pg:await budgetReader.sampleBudget()});
   const cwd=process.cwd();process.chdir(new URL('.',import.meta.url).pathname);
   try{await build({logLevel:'warn'});site=await preview({logLevel:'warn',preview:{host:'127.0.0.1',port:8768,strictPort:true}});}finally{process.chdir(cwd);}
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});
@@ -255,6 +261,11 @@ try{
     q.strokeStarts.length===1&&q.exactFrames.filter(f=>f.stroke===q.strokeStarts[0]).length>=2&&q.sameElement);
   result.observerStatus=linked?'PASS_REAL_INK_OBSERVER':'INCOMPLETE_REAL_INK_OBSERVER';
   assert.ok(linked,'Real recovery passed but diagnostic observer linkage incomplete');
+  result.poolGaugeSamples=[...poolChecks.values()];
+  assert.equal(budgetChecks.length,9,'Missing budget checks');
+  assert.ok(budgetChecks.every(x=>x.pg.groups.filter(g=>g.owner==='observer').reduce((n,g)=>n+g.count,0)===1),'Expected one existing read-only observer');
+  assert.ok(result.poolGaugeSamples.some(x=>x.poolMax>0&&x.poolMaxMeasurements>0&&x.poolUsedMeasurements>0&&x.poolIdleMeasurements>0),'Missing Npgsql gauge observations');
+  result.budgetStatus='PASS_BUDGET_MEASUREMENT';
   result.status='PASS_BROWSER_RECOVERY';
   console.log('SCALE06 recovery result: '+JSON.stringify({...result,inkDiagnostics:undefined}));
 }catch(error){
@@ -267,7 +278,7 @@ try{
   // Save before teardown even for successful observations; verify exact bytes
   // survive closing Chromium, Vite and the journal.
   await writeInkReport(reportPath,{...result,partial:true});
-  try{await browser?.close();}finally{try{await site?.httpServer?.close();}finally{await journal?.close();}}
+  try{await browser?.close();}finally{try{await site?.httpServer?.close();}finally{try{await journal?.close();}finally{await budgetReader?.close();}}}
   const savedReport=JSON.parse(await readFile(reportPath,'utf8'));
   assert.equal(JSON.stringify(savedReport.inkDiagnostics),JSON.stringify(result.inkDiagnostics));
   result.readableAfterCleanup=true;

@@ -96,6 +96,14 @@ async function server(){
   const metricsDb=await openSignalRScaleMetricsReader(process.env.BOARD_TEST_DATABASE_URL);
   const host={cores:os.availableParallelism(),totalMemoryBytes:os.totalmem(),arch:os.arch(),platform:os.platform()};
   const snapshots=[],metricFailures=[],relay={opened:0,closed:0,live:0,peak:0};
+  const budget={intervalMs:1000,limit:3000,observed:0,omitted:0,samples:[],failures:[]};
+  async function measureBudget(){
+    budget.observed++;
+    if(budget.samples.length+budget.failures.length>=budget.limit){budget.omitted++;return;}
+    const startedAt=Date.now();
+    try{const pg=await metricsDb.sampleBudget();budget.samples.push({startedAt,finishedAt:Date.now(),pg});}
+    catch(e){budget.failures.push({startedAt,finishedAt:Date.now(),sqlState:typeof e?.code==='string'&&/^[0-9A-Z]{5}$/.test(e.code)?e.code:null});}
+  }
   async function metrics(){
     // Wait for every bounded subprocess to settle before releasing metricBusy.
     // Preserve stage and duration only, never raw subprocess stderr/arguments.
@@ -143,11 +151,14 @@ async function server(){
   try{
     const baseline=await metricsDb.sample().catch(()=>{throw new Error('BLOCKED: initial read-only PostgreSQL metrics unavailable');});
     console.log('PASS: read-only metrics session established before workload; PostgreSQL max_connections='+baseline.maxConnections);
+    await measureBudget();
     await listen(srv,local,port);console.log('PASS: isolated API and disposable PostgreSQL ready; private peer validated');
     const deadline=performance.now()+48*60*1000;
     let nextPeerCheck=performance.now()+15000,absent=0;
     while(!done&&performance.now()<deadline){
       await wait(1000);
+      // Independent from slow docker-stats snapshots; never open a second observer.
+      await measureBudget();
       if(performance.now()>=nextPeerCheck){
         nextPeerCheck=performance.now()+15000;
         const s=await status();
@@ -161,7 +172,7 @@ async function server(){
   }finally{
     try{
       await mkdir('test-results',{recursive:true});
-      await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,metricFailures,relay:{...relay},finalResources:await files()},null,2));
+      await writeFile('test-results/scale05-server.json',JSON.stringify({profile:process.env.TAS_SCALE05_PROFILE,host,metrics:snapshots,metricFailures,connectionBudget:budget,relay:{...relay},finalResources:await files()},null,2));
     }finally{
       srv.closeAllConnections();srv.close();await metricsDb.close().catch(()=>{});
     }
