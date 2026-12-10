@@ -246,7 +246,7 @@ jobs:
           assert jobs['budget40-configuration']['needs']=='budget40-validate'
           print('PASS_BUDGET40_FIXED_PROFILE_AND_SEPARATE_APPROVAL')
           PY
-      - name: Verify offline stop and artifact contract
+      - name: Verify offline stop, anonymized accounting and artifact contract
         run: |
           sha256sum platform/board-prototype/scale06-budget40{,.test}.mjs
           node --test platform/board-prototype/scale06-budget40.test.mjs
