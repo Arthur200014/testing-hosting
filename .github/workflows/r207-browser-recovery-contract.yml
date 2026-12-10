@@ -1,0 +1,48 @@
+name: R2-07 two-browser recovery contract
+on:
+  push:
+    branches: ['tas/release-02-r2-07-board-navigation']
+    paths:
+      - '.github/workflows/r207-browser-recovery-contract.yml'
+      - 'platform/board-prototype/scale06-browser-recovery-contract.mjs'
+permissions:
+  contents: read
+jobs:
+  recovery:
+    if: github.repository == 'Arthur200014/testing-hosting'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate recovery runner
+        run: |
+          bash -n platform/scripts/calendar-real-browser.sh
+          node --check platform/board-prototype/scale06-browser-recovery-contract.mjs
+          python3 platform/scripts/r207-scale-api-errors.py --self-test
+      - name: Install existing editor and Chromium dependencies
+        run: |
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          cd platform/board-prototype && npx playwright install --with-deps chromium
+      - name: Verify two real browsers reconnect and recover exact persisted scene
+        env:
+          TAS_R207_RECOVERY_CONTRACT_ONLY: '1'
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_BOARD_PARALLEL_TEST_ONLY: '1'
+          TAS_R207_ADMISSION_TEST: 'true'
+        run: bash platform/scripts/calendar-real-browser.sh
+      - name: Preserve bounded recovery evidence and structured API errors
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r207-two-browser-recovery
+          path: |
+            test-results/r207-browser-recovery.json
+            test-results/scale05-api-errors.json
+          if-no-files-found: warn
+          retention-days: 7
