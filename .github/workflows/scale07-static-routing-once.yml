@@ -1,0 +1,59 @@
+name: SCALE-07 static routing exact b6874a5
+on:
+  push:
+    branches: ['ci/scale07-static-routing-b6874a5-once-20261210']
+    paths: ['.github/workflows/scale07-static-routing-once.yml']
+permissions:
+  contents: read
+jobs:
+  static-room-routing:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && github.ref == 'refs/heads/ci/scale07-static-routing-b6874a5-once-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Checkout exact authorized source
+        uses: actions/checkout@v4
+        with:
+          ref: 'b6874a5721232689bff7682f5e9efde663c56d9e'
+          persist-credentials: false
+      - name: Assert source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'b6874a5721232689bff7682f5e9efde663c56d9e'
+          git log -1 --format='TESTED_SOURCE_SHA=%H'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore public NuGet dependencies
+        run: dotnet restore platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj --source https://api.nuget.org/v3/index.json
+      - name: Build CSharp API and test project
+        run: dotnet build platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj --configuration Release --no-restore
+      - name: Run exactly four static routing facts
+        shell: bash
+        run: |
+          set -euo pipefail
+          class=TestingHosting.Platform.IntegrationTests.StaticBoardRoomRoutingTests
+          filter="FullyQualifiedName=$class.SameMapOnBothInstancesHasStableOwnerAndRevision|FullyQualifiedName=$class.DisabledModeOmitsNewFieldsAndRejectsRoutedPermits|FullyQualifiedName=$class.SignedPermitRetainsExistingExpiryAndChecksRouteClaimShape|FullyQualifiedName=$class.PartialDuplicateAndUnknownConfigurationIsRejected"
+          dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj --configuration Release --no-build --no-restore --filter "$filter" --logger 'console;verbosity=detailed' --logger 'trx;LogFileName=static-routing.trx' --results-directory "$RUNNER_TEMP/scale07-results"
+      - name: Assert four and only four passing test results
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "scale07-results" / "static-routing.trx"
+          results = ET.parse(path).findall(".//{*}UnitTestResult")
+          expected = {
+              "SameMapOnBothInstancesHasStableOwnerAndRevision",
+              "DisabledModeOmitsNewFieldsAndRejectsRoutedPermits",
+              "SignedPermitRetainsExistingExpiryAndChecksRouteClaimShape",
+              "PartialDuplicateAndUnknownConfigurationIsRejected",
+          }
+          actual = {r.attrib["testName"].rsplit(".", 1)[-1] for r in results}
+          assert len(results) == 4 and actual == expected, (len(results), actual)
+          assert all(r.attrib["outcome"] == "Passed" for r in results)
+          print("PASS_EXACT_FOUR_STATIC_ROUTING_FACTS")
+          PY
