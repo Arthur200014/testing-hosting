@@ -64,6 +64,10 @@ internal static class ApiFailureDiagnostics
             schema = 1,
             at = DateTimeOffset.UtcNow,
             traceId,
+            // Join with the existing server-generated RequestTelemetry
+            // completion event. Do not copy any inbound correlation header.
+            requestId = Guid.TryParseExact(context.TraceIdentifier, "N", out var requestId)
+                ? requestId.ToString("N") : null,
             status = context.Response.StatusCode,
             route = (endpoint as RouteEndpoint)?.RoutePattern.RawText,
             kind = error is null ? "status-only" : "exception",
