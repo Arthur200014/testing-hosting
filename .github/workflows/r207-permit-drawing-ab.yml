@@ -65,7 +65,7 @@ jobs:
           ids=[r['requestId'] for r in all_requests if r['requestId']]
           extra=set(by_id)-set(ids)
           complete = not (missing or mismatched or missing_failure or extra or len(ids)!=len(set(ids)) or len(http)!=len(by_id) or server['permitHttpTruncated'] or server['samplesTruncated'] or server['malformed'] or server['permitHttpCount']!=len(all_requests))
-          report={'status':client['status'],'matched':len(all_requests)-len(missing),'clientRequests':len(all_requests),'measuredRequests':len(requests),'browserSetupRequests':len(browser),'serverRequests':server['permitHttpCount'],'missing':len(missing),'mismatched':len(mismatched),'extra':len(extra),'missingFailureTrace':len(missing_failure),'failureEvents':server['eventCount'],'correlationComplete':complete,'arms':arms,'comparisons':client['comparisons'],'observedUpdates':client['observedUpdates'],'sceneWrites':client['sceneWrites']}
+          report={'status':client['status'],'matched':len(all_requests)-len(missing),'clientRequests':len(all_requests),'measuredRequests':len(requests),'browserSetupRequests':len(browser),'serverRequests':server['permitHttpCount'],'missing':len(missing),'mismatched':len(mismatched),'extra':len(extra),'missingFailureTrace':len(missing_failure),'failureEvents':server['eventCount'],'correlationComplete':complete,'arms':arms,'comparisons':client['comparisons'],'observedUpdates':client['observedUpdates'],'sceneWrites':client['sceneWrites'],'preparation':client.get('preparation'),'waitTrace':client.get('waitTrace',[]),'sceneDiagnostics':client.get('sceneDiagnostics',[])}
           (base/'r207-permit-drawing-ab-correlation.json').write_text(json.dumps(report,indent=2))
           print('DRAWING_AB_CORRELATION '+json.dumps(report))
           assert complete, 'Incomplete request-level A/B evidence'
@@ -73,7 +73,9 @@ jobs:
           assert len(requests)==128 and all(r['status']==200 for r in all_requests) and server['eventCount']==0, 'Unexpected diagnostic result'
           assert len(browser)>0 and all(r['round'] is None for r in browser), 'Extra measured browser requests'
           assert all(arms[a]['http200']==64 for a in ('A','B')), 'Unmatched measured volume'
-          assert len(client['comparisons'])==6 and client['sceneWrites']==4, 'Incomplete stored scene comparisons'
+          assert len(client['comparisons'])==7 and client['sceneWrites']==4, 'Incomplete stored scene comparisons'
+          assert client['preparation']['status']=='PASS' and client['preparation']['head']==2, 'Preparation not confirmed'
+          assert [c['head'] for c in client['comparisons'][:3]]==[0,1,2], 'Missing sequential warmup commit barrier'
           assert all(r['overlap']['requestsDuringInk']==32 and r['overlap']['pathUpdatesDuringRequests']>0 for r in client['rounds'] if r['arm']=='B'), 'Unproven drawing overlap'
           PY
       - name: Preserve bounded A/B and correlation evidence
