@@ -1,0 +1,89 @@
+name: R2-07 ordinary drawing permit A/B
+on:
+  push:
+    branches: ['tas/release-02-r2-07-board-navigation']
+    paths:
+      - '.github/workflows/r207-permit-drawing-ab.yml'
+      - 'platform/board-prototype/scale06-permit-drawing-ab.mjs'
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.repository == 'Arthur200014/testing-hosting'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate diagnostic and install existing fixture dependencies
+        run: |
+          bash -n platform/scripts/calendar-real-browser.sh
+          node --check platform/board-prototype/scale06-permit-drawing-ab.mjs
+          python3 platform/scripts/r207-scale-api-errors.py --self-test
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          cd platform/board-prototype && npx playwright install --with-deps chromium
+      - name: Same 32 scopes and real browsers, idle vs drawing, ABBA
+        env:
+          TAS_R207_DRAWING_AB_ONLY: '1'
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_BOARD_PARALLEL_TEST_ONLY: '1'
+          TAS_SIGNALR_RT03_LOAD: '1'
+          TAS_R207_ADMISSION_TEST: 'true'
+        run: bash platform/scripts/calendar-real-browser.sh
+      - name: Match per-request server and client evidence
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, math
+          from pathlib import Path
+          base = Path('test-results')
+          client = json.loads((base/'r207-permit-drawing-ab.json').read_text())
+          server = json.loads((base/'scale05-api-errors.json').read_text())
+          requests = client['requests']
+          browser = client['browserPermitRequests']
+          all_requests = requests + browser
+          events = server['events']
+          http = server['permitHttp']
+          by_id = {r['requestId']: r for r in http}
+          errors = {r['requestId']: r for r in events if r.get('requestId')}
+          missing = [r for r in all_requests if r['requestId'] not in by_id]
+          mismatched = [r for r in all_requests if r['requestId'] in by_id and r['status'] != by_id[r['requestId']]['status']]
+          missing_failure = [r for r in all_requests if isinstance(r['status'], int) and r['status'] >= 500 and (not r['traceId'] or r['requestId'] not in errors or errors[r['requestId']]['traceId'] != r['traceId'] or errors[r['requestId']]['status'] != r['status'])]
+          def summary(values):
+              a=sorted(values)
+              return {'n':len(a), 'p50Ms':round(a[math.ceil(.5*len(a))-1],3) if a else None,'p95Ms':round(a[math.ceil(.95*len(a))-1],3) if a else None,'maxMs':round(a[-1],3) if a else None}
+          arms = {}
+          for arm in ('A','B'):
+              rows=[r for r in requests if r['arm']==arm]
+              matched=[by_id[r['requestId']] for r in rows if r['requestId'] in by_id]
+              arms[arm]={'client':summary([r['elapsedMs'] for r in rows]),'server':summary([r['elapsedMs'] for r in matched]),'http200':sum(r['status']==200 for r in rows),'http5xx':sum(isinstance(r['status'],int) and r['status']>=500 for r in rows),'transportFailures':sum(r['status'] is None for r in rows),'rounds':[r for r in client['rounds'] if r['arm']==arm]}
+          ids=[r['requestId'] for r in all_requests if r['requestId']]
+          extra=set(by_id)-set(ids)
+          complete = not (missing or mismatched or missing_failure or extra or len(ids)!=len(set(ids)) or len(http)!=len(by_id) or server['permitHttpTruncated'] or server['samplesTruncated'] or server['malformed'] or server['permitHttpCount']!=len(all_requests))
+          report={'status':client['status'],'matched':len(all_requests)-len(missing),'clientRequests':len(all_requests),'measuredRequests':len(requests),'browserSetupRequests':len(browser),'serverRequests':server['permitHttpCount'],'missing':len(missing),'mismatched':len(mismatched),'extra':len(extra),'missingFailureTrace':len(missing_failure),'failureEvents':server['eventCount'],'correlationComplete':complete,'arms':arms,'comparisons':client['comparisons'],'observedUpdates':client['observedUpdates'],'sceneWrites':client['sceneWrites']}
+          (base/'r207-permit-drawing-ab-correlation.json').write_text(json.dumps(report,indent=2))
+          print('DRAWING_AB_CORRELATION '+json.dumps(report))
+          assert complete, 'Incomplete request-level A/B evidence'
+          assert client['status']=='PASS_AB_NO_FAILURE', 'A/B did not complete without failures; inspect evidence'
+          assert len(requests)==128 and all(r['status']==200 for r in all_requests) and server['eventCount']==0, 'Unexpected diagnostic result'
+          assert len(browser)>0 and all(r['round'] is None for r in browser), 'Extra measured browser requests'
+          assert all(arms[a]['http200']==64 for a in ('A','B')), 'Unmatched measured volume'
+          assert len(client['comparisons'])==6 and client['sceneWrites']==4, 'Incomplete stored scene comparisons'
+          assert all(r['overlap']['requestsDuringInk']==32 and r['overlap']['pathUpdatesDuringRequests']>0 for r in client['rounds'] if r['arm']=='B'), 'Unproven drawing overlap'
+          PY
+      - name: Preserve bounded A/B and correlation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r207-permit-drawing-ab
+          path: |
+            test-results/r207-permit-drawing-ab.json
+            test-results/r207-permit-drawing-ab-correlation.json
+            test-results/scale05-api-errors.json
+          if-no-files-found: warn
+          retention-days: 7
