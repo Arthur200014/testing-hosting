@@ -205,8 +205,9 @@ try{
 finally{
   if(split){
     mkdirSync('test-results',{recursive:true});
-    const output=spawnSync('docker',[...prefix,'logs','--no-color','--no-log-prefix','--timestamps','--tail=all','api'],{env:childEnv,timeout:90000,maxBuffer:32*1024*1024});
-    const filtered=output.status===0?spawnSync('python3',['platform/scripts/r207-scale-api-errors.py'],{input:output.stdout,timeout:90000,maxBuffer:16*1024*1024}):null;
+    // Preserve the original collector's merged stdout/stderr and pipeline
+    // failure semantics; never print raw API logs or credentials.
+    const filtered=spawnSync('bash',['-c','set -o pipefail; "$@" 2>&1 | python3 platform/scripts/r207-scale-api-errors.py','fixture-log-collector','docker',...prefix,'logs','--no-color','--no-log-prefix','--timestamps','--tail=all','api'],{env:childEnv,timeout:90000,maxBuffer:16*1024*1024});
     writeFileSync('test-results/scale05-api-errors.json',filtered?.status===0?filtered.stdout:JSON.stringify({source:'structured-api-failures',collectionFailed:true}));
   }
   try{

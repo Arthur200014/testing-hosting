@@ -1,3 +1,4 @@
+# 2026-12-10: owner approved one full isolated 500 profile after candidate fixture PASS 48558248083; original gates, no 1000 or automatic retry.
 # 2026-12-10: one owner-approved short 40 connection-budget observation; offline CI 48508403097 PASS; no 500 or 1000 selection.
 # 2026-12-10: one owner-approved instrumented diagnostic-only 500 run on fad9f69 / real observer d8f38c2; ordinary scenario, no acceptance or automatic repeat.
 # 2026-12-10: owner approved one diagnostic-only synthetic 500 run on reviewed baseline 4c666bd; no capacity acceptance or escalation.
