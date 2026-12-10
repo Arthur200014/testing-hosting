@@ -5,11 +5,13 @@ on:
     paths:
       - '.github/workflows/r207-browser-recovery-contract.yml'
       - 'platform/board-prototype/scale06-browser-recovery-contract.mjs'
+      - 'platform/board-prototype/scale06-one-room-smoke.mjs'
+      - 'platform/scripts/r207-one-room-fixture.mjs'
 permissions:
   contents: read
 jobs:
   recovery:
-    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
+    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]') && !contains(github.event.head_commit.message, '[r207-one-room-smoke]')
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -89,4 +91,39 @@ jobs:
           name: r207-one-room-budget-preflight
           path: test-results/r207-one-room-budget-preflight.json
           if-no-files-found: error
+          retention-days: 7
+
+  one-room-smoke:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[r207-one-room-smoke]') && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate targeted one-room route
+        run: |
+          node --check platform/scripts/r207-one-room-fixture.mjs
+          node --check platform/board-prototype/scale06-one-room-smoke.mjs
+      - name: Install existing Chromium dependencies
+        run: |
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          cd platform/board-prototype && npx playwright install --with-deps chromium
+      - name: One disposable room, two real browsers, ordinary renewal
+        env:
+          TAS_R207_ONE_ROOM_SMOKE: '1'
+        run: node platform/scripts/r207-one-room-fixture.mjs
+      - name: Verify completed one-room result
+        run: |
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const r=JSON.parse(readFileSync("test-results/r207-one-room-smoke.json","utf8"));assert.equal(r.status,"PASS_ONE_ROOM_SMOKE");assert.equal(r.partial,false);assert.equal(r.fixture.cleanup,true);assert.equal(r.fixture.decision.startInvocations,1);assert.equal(r.renewalStatus,"PASS_ORDINARY_RENEWAL");assert.equal(r.renewal.length,2);assert.equal(r.forcedDisconnects,0);assert.equal(r.observerStatus,"PASS_REAL_INK_OBSERVER");assert.equal(r.observedUpdates.length,4);assert.equal(r.comparisons.at(-1).active,4);'
+      - name: Preserve single smoke result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r207-one-room-smoke
+          path: test-results/r207-one-room-smoke.json
+          if-no-files-found: warn
           retention-days: 7

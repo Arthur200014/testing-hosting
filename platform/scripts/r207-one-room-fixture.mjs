@@ -1,0 +1,169 @@
+// One closed fixture only. No product, shared compose, PostgreSQL setting, role or TTL change.
+import assert from 'node:assert/strict';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {mkdtempSync,writeFileSync,readFileSync,existsSync,mkdirSync,rmSync,renameSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {auditCurrentOneRoom,guardedOneRoomPreflight,PHASES,PROOFS} from '../board-prototype/scale06-one-room-budget-preflight.mjs';
+
+const env=process.env,wait=ms=>new Promise(r=>setTimeout(r,ms));
+assert.equal(env.GITHUB_ACTIONS,'true');
+assert.equal(env.GITHUB_REPOSITORY,'Arthur200014/testing-hosting');
+assert.equal(env.GITHUB_EVENT_NAME,'push');
+assert.equal(env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
+assert.equal(env.GITHUB_WORKFLOW_REF,'Arthur200014/testing-hosting/.github/workflows/r207-browser-recovery-contract.yml@refs/heads/tas/release-02-r2-07-board-navigation');
+assert.equal(env.GITHUB_RUN_ATTEMPT,'1');
+assert.equal(env.TAS_R207_ONE_ROOM_SMOKE,'1');
+assert.ok(execFileSync('git',['log','-1','--format=%B'],{encoding:'utf8'}).includes('[r207-one-room-smoke]'));
+const audit=await auditCurrentOneRoom();
+assert.equal(audit.sourceAudit.status,'MATCHED','Existing fixture source fingerprints changed');
+assert.equal(execFileSync('git',['rev-parse','HEAD:platform/src/Platform.Api'],{encoding:'utf8'}).trim(),'aa94420078573517da8da42075ee08c54658426a','Reaudit changed API connection factories');
+const tree=execFileSync('git',['ls-files','platform/src/Platform.Api'],{encoding:'utf8'}).trim().split('\n').filter(p=>p.endsWith('.cs'));
+assert.ok(tree.length>100);
+for(const path of tree){
+  const source=readFileSync(path,'utf8');
+  // One configured connection string in Program, direct raw callers of that
+  // same string, and EF contexts borrowing existing raw connections.
+  // The only alternate nonpooled strings are the maintenance admission and
+  // explicitly selected offline/admin commands, not ordinary API endpoints.
+  const allowedOffline=/\/(?:WorkspaceMaintenanceAdmission|WorkspaceOfflineActivation|DatabaseRoleReport)\.cs$/.test(path);
+  const simplified=source.replace(/\s+/g,'');
+  for(const match of simplified.matchAll(/newNpgsqlConnection\(/g)){
+    const tail=simplified.slice(match.index,match.index+130);
+    assert.ok(allowedOffline||tail.startsWith('newNpgsqlConnection(StartupConfiguration.GetConnectionString('),'Unclassified Npgsql constructor: '+path);
+  }
+  assert.ok(!/\b(?:new\s+NpgsqlDataSourceBuilder|NpgsqlDataSource\.Create|AddNpgsqlDataSource)\b/.test(source),'Independent data source requires inventory: '+path);
+  if(/\bUseNpgsql\s*\(/.test(source))assert.ok(/\/(?:Program|ScopedBoardWriteFence|WorkspaceOfflineActivation)\.cs$/.test(path),'Unclassified EF connection source: '+path);
+}
+const dir=mkdtempSync(join(tmpdir(),'tas-one-room-'));
+const project='tas-calendar-browser-'+env.GITHUB_RUN_ID+'-'+randomBytes(4).toString('hex');
+const hex=()=>randomBytes(24).toString('hex'),b64=n=>randomBytes(n).toString('base64');
+const password=hex(),poolMax=12,margin=20;
+const childEnv={...env,POSTGRES_DB:'platform_tests',POSTGRES_USER:'platform_tests',POSTGRES_PASSWORD:password,
+  JWT_SIGNING_KEY:b64(48),STUDENT_CODE_PEPPER:b64(48),TAS_REAL_TEST_PASSWORD:hex(),
+  TAS_BOARD_SIGNING_KEY:b64(32),TAS_BOARD_SCENE_ROOT_KEY:b64(32),
+  API_PORT:'18081',CORS_ALLOWED_ORIGIN:'http://127.0.0.1:8767',
+  TAS_REAL_COMPOSE_PROJECT:project,TAS_REAL_API:'http://127.0.0.1:18081',TAS_REAL_SITE:'http://127.0.0.1:8767',
+  TAS_SIGNALR_RT02_TEST_ONLY:'1',TAS_BOARD_PERMIT_LIFETIME_SECONDS:'120',
+  BOARD_TEST_DATABASE_URL:'postgres://platform_tests:'+password+'@127.0.0.1:15439/platform_tests'};
+const connection='Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password='+password+';Maximum Pool Size='+poolMax+';Minimum Pool Size=0';
+const override=join(dir,'fixture.json');
+writeFileSync(override,JSON.stringify({services:{
+  db:{restart:'no',ports:['127.0.0.1:15439:5432'],networks:{default:{aliases:['test-db']}}},
+  migrate:{environment:{Database__ConnectionString:connection}},
+  'teacher-bootstrap':{environment:{Database__ConnectionString:connection}},
+  api:{restart:'no',environment:{Database__ConnectionString:connection,ASPNETCORE_ENVIRONMENT:'IntegrationTests',
+    BoardPrototype__Enabled:'true',BoardPrototype__PermitLifetimeSeconds:'120',
+    BoardPrototype__SigningKey:childEnv.TAS_BOARD_SIGNING_KEY,BoardPrototype__SceneRootKey:childEnv.TAS_BOARD_SCENE_ROOT_KEY,
+    Cors__AllowedOrigins__1:'http://127.0.0.1:8768',BoardSignalR__Enabled:'true',
+    BoardSignalR__PreviewDiagnostics:'true',BoardSignalR__AdmissionTest:'true',BoardSignalR__Scale1000Fixture:'false'}}
+}}),{mode:0o600});
+const prefix=['compose','--env-file','.env.example','-p',project,'-f','compose.yaml','-f',override,'--profile','admin'];
+const capture=(...args)=>execFileSync('docker',[...prefix,...args],{env:childEnv,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+const run=(...args)=>execFileSync('docker',[...prefix,...args],{env:childEnv,stdio:'inherit'});
+const reportPath='test-results/r207-one-room-smoke.json';
+let phase='config',dbStarted=false,workStarted=false,smokeStarted=false,cleanup=false,decision=null,settings=null,fail=null;
+function oneLoopbackPort(ports,published,target){
+  assert.equal(ports?.length,1);const p=ports[0];
+  assert.ok(p.host_ip==='127.0.0.1'&&Number(p.published)===published&&Number(p.target)===target,'Fixture port not loopback');
+}
+try{
+  const cfg=JSON.parse(capture('config','--format','json'));
+  assert.equal(cfg.name,project);
+  for(const name of ['api','migrate','teacher-bootstrap'])assert.ok(cfg.services[name].environment.Database__ConnectionString===connection,'Pool cap missing in '+name);
+  oneLoopbackPort(cfg.services.db.ports,15439,5432);oneLoopbackPort(cfg.services.api.ports,18081,8080);
+  assert.ok(!cfg.networks.default.external&&!cfg.volumes['postgres-data'].external);
+  for(const name of ['db','api','migrate','teacher-bootstrap'])assert.ok(!cfg.services[name].network_mode&&!cfg.services[name].privileged&&!cfg.services[name].container_name);
+  phase='build';
+  run('build','migrate','teacher-bootstrap','api');
+  // Read the actual resolved dependency from the built disposable image, with
+  // no DB or API running. EF PG v10.0.0 ExistsAsync uses the configured
+  // relational connection; CreateAdminConnection is nonpooled, DataSourceManager
+  // has at most one configured data source. Count EF and raw pools separately
+  // even where Npgsql canonicalizes them into the same shared pool.
+  const deps=JSON.parse(capture('run','--rm','--no-deps','--entrypoint','cat','migrate','/app/Platform.Api.deps.json'));
+  assert.ok(Object.hasOwn(deps.libraries,'Npgsql.EntityFrameworkCore.PostgreSQL/10.0.0')&&Object.hasOwn(deps.libraries,'Npgsql/10.0.0'),'Resolved Npgsql version not audited');
+  phase='db-only';
+  dbStarted=true;run('up','-d','--wait','db');
+  const dbId=capture('ps','-q','db');assert.match(dbId,/^[a-f0-9]{12,64}$/);
+  assert.equal(execFileSync('docker',['inspect','--format','{{index .Config.Labels "com.docker.compose.project"}}',dbId],{encoding:'utf8'}).trim(),project);
+  let ready=false;
+  for(let n=0;n<30;n++){
+    const check=spawnSync('docker',[...prefix,'exec','-T','db','pg_isready','-h','127.0.0.1','-U','platform_tests','-d','platform_tests'],{env:childEnv,stdio:'ignore'});
+    if(check.status===0){ready=true;break;}await wait(1000);
+  }
+  assert.ok(ready,'Disposable PostgreSQL TCP startup incomplete');
+  const sql="SELECT current_setting('max_connections'),current_setting('superuser_reserved_connections'),current_setting('reserved_connections'),current_database(),current_user,(SELECT count(*) FROM pg_stat_activity WHERE backend_type='client backend' AND pid<>pg_backend_pid())";
+  const values=capture('exec','-T','db','psql','-v','ON_ERROR_STOP=1','-At','-F','|','-U','platform_tests','-d','platform_tests','-c',sql).split('|');
+  assert.equal(values.length,6);assert.equal(values[3],'platform_tests');assert.equal(values[4],'platform_tests');
+  assert.ok(values.slice(0,3).every(v=>/^\d+$/.test(v))&&/^\d+$/.test(values[5])&&Number(values[5])<=1,'Unexpected client before admission');
+  settings={capacity:Number(values[0]),superuserReserved:Number(values[1]),reserved:Number(values[2]),safetyMargin:margin};
+  // Separate processes by phase. Each .NET process has at most the two
+  // conservative independently counted EF/raw pools at 12 each. Migration
+  // and bootstrap retain one unpooled admission connection; charge an extra
+  // unpooled EF admin/psql slot. In ordinary/cleanup charge Node journal 12,
+  // observer 1 and two conservative transient slots. One periodic DB health
+  // client remains in every phase. No other workload or external DB client.
+  const plans=PHASES.map(name=>{
+    const ordinary=name==='ordinary'||name==='cleanup';
+    const processGroups=[{processCount:1,processSlots:[1],pools:[{allocation:1,maxConnections:poolMax},{allocation:2,maxConnections:poolMax}]}];
+    if(ordinary)processGroups.push({processCount:1,processSlots:[2],pools:[{allocation:3,maxConnections:12}]});
+    const unpooled=ordinary?3:2;
+    return {phase:name,plan:{...settings,processGroups,
+      nonPool:{maxConnections:unpooled,allocations:[{allocation:4,maxConnections:unpooled}]},
+      otherClients:{maxConnections:1,allocations:[{allocation:5,maxConnections:1}]}}};
+  });
+  phase='budget';
+  const verified=Object.fromEntries(PROOFS.map(k=>[k,true]));
+  decision=await guardedOneRoomPreflight({plans,verified},async()=>{
+    workStarted=true;
+    console.log('ONE_ROOM_BUDGET_ADMITTED '+JSON.stringify({settings,perNpgsqlPool:poolMax,phaseClientCeilings:{migration:27,bootstrap:27,ordinary:40,cleanup:40},nodeJournal:12,margin}));
+    phase='migration';run('run','--rm','--no-deps','migrate');
+    phase='bootstrap';
+    for(const side of ['north','south']){
+      childEnv.TEACHER_BOOTSTRAP_WORKSPACE='tas-calendar-'+side;
+      childEnv.TEACHER_BOOTSTRAP_EMAIL='calendar-'+side+'@example.invalid';
+      childEnv.TEACHER_BOOTSTRAP_PASSWORD=childEnv.TAS_REAL_TEST_PASSWORD;
+      run('run','--rm','--no-deps','teacher-bootstrap');
+    }
+    run('exec','-T','db','psql','-v','ON_ERROR_STOP=1','-U','platform_tests','-d','platform_tests','-c',
+      "INSERT INTO platform.\"Programs\" (\"Id\",\"WorkspaceId\",\"Code\",\"DisplayName\",\"IsActive\",\"CreatedAt\") SELECT gen_random_uuid(),\"Id\",'TEST-MATH','Учебная математика',true,NOW() FROM platform.\"Workspaces\" WHERE \"Slug\" IN ('tas-calendar-north','tas-calendar-south')");
+    assert.equal(capture('ps','--status','running','--services'),'db','Administrative processes must finish before API');
+    phase='api';
+    run('up','-d','--no-deps','api');
+    ready=false;
+    for(let n=0;n<45;n++){
+      try{const response=await fetch(childEnv.TAS_REAL_API+'/health/ready',{signal:AbortSignal.timeout(3000),redirect:'error'});if(response.ok){ready=true;await response.body?.cancel();break;}await response.body?.cancel();}catch{}
+      await wait(2000);
+    }
+    assert.ok(ready,'Isolated API readiness failed');
+    assert.equal(capture('ps','-q','db'),dbId,'Database instance changed');
+    assert.deepEqual(capture('ps','--status','running','--services').split('\n').sort(),['api','db']);
+    phase='ordinary-smoke';smokeStarted=true;
+    const browserEnv={...childEnv,TAS_ONE_ROOM_MAX_CLIENTS:'40'};
+    for(const key of ['JWT_SIGNING_KEY','STUDENT_CODE_PEPPER','TAS_BOARD_SIGNING_KEY','TAS_BOARD_SCENE_ROOT_KEY'])delete browserEnv[key];
+    const smoke=spawnSync(process.execPath,['platform/board-prototype/scale06-one-room-smoke.mjs'],{env:browserEnv,stdio:'inherit'});
+    assert.equal(smoke.status,0,'Ordinary browser smoke failed');
+  });
+  assert.equal(decision.status,'PASS_DECLARED_ONE_ROOM_PREFLIGHT','One-room budget or continuation rejected');
+  assert.equal(decision.startInvocations,1);
+}catch(e){fail={phase,type:e?.name??'Error',message:e?.message?.startsWith('Unclassified')?e.message:'See failing step and bounded evidence'};console.error('ONE_ROOM_FAILED '+JSON.stringify(fail));}
+finally{
+  try{
+    run('down','-v','--remove-orphans');
+    const remaining=(args)=>execFileSync('docker',args,{encoding:'utf8'}).trim();
+    cleanup=!remaining(['ps','-aq','--filter','label=com.docker.compose.project='+project])&&
+      !remaining(['volume','ls','-q','--filter','label=com.docker.compose.project='+project])&&
+      !remaining(['network','ls','-q','--filter','label=com.docker.compose.project='+project]);
+  }catch{cleanup=false;}
+  rmSync(dir,{recursive:true,force:true});
+  mkdirSync('test-results',{recursive:true});
+  let report={status:smokeStarted?'FAIL':'BLOCKED',partial:false,phases:[]};
+  if(existsSync(reportPath))try{report=JSON.parse(readFileSync(reportPath,'utf8'));}catch{}
+  report.fixture={sourceAudit:audit.sourceAudit,settings,decision,workStarted,smokeStarted,cleanup,failure:fail};
+  if(fail||!cleanup||report.partial||report.status!=='PASS_ONE_ROOM_SMOKE')report.status=smokeStarted?'FAIL':'BLOCKED';
+  writeFileSync(reportPath+'.tmp',JSON.stringify(report,null,2));renameSync(reportPath+'.tmp',reportPath);
+  console.log('ONE_ROOM_FINAL '+JSON.stringify({status:report.status,cleanup,workStarted,smokeStarted,phase:fail?.phase??null,renewal:report.renewal??null,ink:report.observedUpdates??null}));
+  if(report.status!=='PASS_ONE_ROOM_SMOKE')process.exitCode=1;
+}
