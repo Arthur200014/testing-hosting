@@ -1,4 +1,4 @@
-// Shared closed fixture for one-room and explicitly approved split 500 runs. No product, shared compose, PostgreSQL setting, role or TTL change.
+// Shared closed fixture for one-room and explicitly approved split 500/1000 runs. No product, shared compose, PostgreSQL setting, role or TTL change.
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
@@ -15,9 +15,9 @@ assert.equal(env.GITHUB_EVENT_NAME,'push');
 assert.equal(env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
 assert.equal(env.GITHUB_RUN_ATTEMPT,'1');
 const mode=env.TAS_R207_BUDGETED_SERVER??'one-room';
-assert.ok(['one-room','check','split-500'].includes(mode));
-const split=mode==='split-500',check=mode==='check';
-const marker=split?'[scale06-500-approved]':check?'[scale06-budgeted-fixture-check]':'[r207-one-room-smoke]';
+assert.ok(['one-room','check','split-500','split-1000'].includes(mode));
+const large=mode==='split-1000',split=mode==='split-500'||large,check=mode==='check';
+const marker=large?'[scale06-1000-approved]':split?'[scale06-500-approved]':check?'[scale06-budgeted-fixture-check]':'[r207-one-room-smoke]';
 const wf=mode==='one-room'?'r207-browser-recovery-contract.yml':'r207-scale05-preflight.yml';
 assert.equal(env.GITHUB_WORKFLOW_REF,'Arthur200014/testing-hosting/.github/workflows/'+wf+'@refs/heads/tas/release-02-r2-07-board-navigation');
 const message=execFileSync('git',['log','-1','--format=%B'],{encoding:'utf8'});
@@ -26,7 +26,13 @@ if(mode==='one-room')assert.equal(env.TAS_R207_ONE_ROOM_SMOKE,'1');
 else{
   assert.ok(!message.includes('[scale06-budget40-approved]')&&!message.includes('[r207-one-room-smoke]'));
   if(split){
-    assert.equal(env.TAS_SCALE05_PROFILE,'scale06-500');
+    assert.equal(env.TAS_SCALE05_PROFILE,large?'scale06-1000':'scale06-500');
+    assert.ok(!message.includes(large?'[scale06-500-approved]':'[scale06-1000-approved]'));
+    if(large){
+      const fd=execFileSync('bash',['-c','ulimit -Sn'],{encoding:'utf8'}).trim();
+      assert.ok(fd==='unlimited'||(/^\d+$/.test(fd)&&Number(fd)>=8192),'BLOCKED: insufficient runner file-descriptor budget');
+      console.log('SCALE06 1000 isolated fixture selected; JWT lifetime 15min; FD budget verified');
+    }
     assert.equal(env.TAS_SCALE05_SERVER_ONLY,'1');
     assert.equal(env.TAS_BOARD_TEST_ONLY,'1');
     assert.equal(env.TAS_SIGNALR_RT02_TEST_ONLY,'1');
@@ -36,7 +42,7 @@ else{
     assert.equal(env.TAS_BOARD_PARALLEL_TEST_ONLY,'1');
     assert.ok(!message.includes('[scale06-budgeted-fixture-check]'));
   }else{
-    assert.ok(!message.includes('[scale06-500-approved]'));
+    assert.ok(!message.includes('[scale06-500-approved]')&&!message.includes('[scale06-1000-approved]'));
     assert.notEqual(env.TAS_SCALE05_SERVER_ONLY,'1');
   }
   assert.equal(execFileSync('git',['rev-parse','HEAD:platform/board-prototype/r207-scale05-network.mjs'],{encoding:'utf8'}).trim(),'96925cb022b2640c34089b9fb310c38317d396b8','Reaudit changed split journal/observer lifecycle');
@@ -75,6 +81,7 @@ const childEnv={...env,POSTGRES_DB:'platform_tests',POSTGRES_USER:'platform_test
   TAS_REAL_COMPOSE_PROJECT:project,TAS_REAL_API:'http://127.0.0.1:18081',TAS_REAL_SITE:'http://127.0.0.1:8767',
   TAS_SIGNALR_RT02_TEST_ONLY:'1',TAS_BOARD_PERMIT_LIFETIME_SECONDS:'120',
   ...(mode==='one-room'?{}:{STUDENT_SESSION_RATE_LIMIT:'100',STUDENT_SESSION_RATE_WINDOW_SECONDS:'60'}),
+  ...(large?{JWT_LIFETIME_MINUTES:'15'}:{}),
   BOARD_TEST_DATABASE_URL:'postgres://platform_tests:'+password+'@127.0.0.1:15439/platform_tests'};
 const connection='Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password='+password+';Maximum Pool Size='+poolMax+';Minimum Pool Size=0';
 const override=join(dir,'fixture.json');
@@ -86,7 +93,7 @@ writeFileSync(override,JSON.stringify({services:{
     BoardPrototype__Enabled:'true',BoardPrototype__PermitLifetimeSeconds:'120',
     BoardPrototype__SigningKey:childEnv.TAS_BOARD_SIGNING_KEY,BoardPrototype__SceneRootKey:childEnv.TAS_BOARD_SCENE_ROOT_KEY,
     Cors__AllowedOrigins__1:'http://127.0.0.1:8768',BoardSignalR__Enabled:'true',
-    BoardSignalR__PreviewDiagnostics:'true',BoardSignalR__AdmissionTest:'true',BoardSignalR__Scale1000Fixture:'false'}}
+    BoardSignalR__PreviewDiagnostics:'true',BoardSignalR__AdmissionTest:'true',BoardSignalR__Scale1000Fixture:large?'true':'false'}}
 }}),{mode:0o600});
 const prefix=['compose','--env-file','.env.example','-p',project,'-f','compose.yaml','-f',override,'--profile','admin'];
 const capture=(...args)=>execFileSync('docker',[...prefix,...args],{env:childEnv,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
@@ -100,6 +107,8 @@ function oneLoopbackPort(ports,published,target){
 try{
   const cfg=JSON.parse(capture('config','--format','json'));
   assert.equal(cfg.name,project);
+  assert.equal(String(cfg.services.api.environment.BoardSignalR__Scale1000Fixture),large?'true':'false');
+  if(large)assert.equal(String(cfg.services.api.environment.Jwt__LifetimeMinutes),'15');
   for(const name of ['api','migrate','teacher-bootstrap'])assert.ok(cfg.services[name].environment.Database__ConnectionString===connection,'Pool cap missing in '+name);
   oneLoopbackPort(cfg.services.db.ports,15439,5432);oneLoopbackPort(cfg.services.api.ports,18081,8080);
   assert.ok(!cfg.networks.default.external&&!cfg.volumes['postgres-data'].external);
@@ -190,7 +199,7 @@ try{
     }
   };
   if(split){
-    decision={scope:'SPLIT_500_FIXTURE_ONLY',status:'BLOCKED',startInvocations:0,phases:candidateSplit};
+    decision={scope:large?'SPLIT_1000_FIXTURE_ONLY':'SPLIT_500_FIXTURE_ONLY',status:'BLOCKED',startInvocations:0,phases:candidateSplit};
     assert.ok(candidateSplit.every(x=>x.budget.status==='PASS_DECLARED_BUDGET_PLAN'));
     decision.startInvocations++;
     await start();
@@ -223,10 +232,10 @@ finally{
   if(existsSync(reportPath))try{report=JSON.parse(readFileSync(reportPath,'utf8'));}catch{}
   report.fixture={mode,sourceAudit:audit.sourceAudit,settings,decision,workStarted,smokeStarted,cleanup,failure:fail};
   if(split){
-    const good=!!decision&&decision.status==='PASS_DECLARED_SPLIT_FIXTURE_BUDGET'&&decision.startInvocations===1&&!fail&&cleanup&&Array.isArray(report.connectionBudget?.samples)&&report.connectionBudget.samples.length>0&&report.connectionBudget.samples.every(x=>x.pg.clientBackends+margin<=x.pg.maxConnections-x.pg.superuserReserved-x.pg.reserved);
+    const good=!!decision&&decision.status==='PASS_DECLARED_SPLIT_FIXTURE_BUDGET'&&decision.startInvocations===1&&!fail&&cleanup&&Array.isArray(report.connectionBudget?.samples)&&report.connectionBudget.samples.length>0&&report.connectionBudget.omitted===0&&Array.isArray(report.connectionBudget.failures)&&report.connectionBudget.failures.length===0&&report.connectionBudget.samples.every(x=>x.pg.clientBackends+margin<=x.pg.maxConnections-x.pg.superuserReserved-x.pg.reserved);
     report.fixture.status=good?'PASS_SPLIT_FIXTURE_ONLY':'FAIL_OR_BLOCKED_SPLIT_FIXTURE';
   }else if(fail||!cleanup||report.partial||report.status!=='PASS_ONE_ROOM_SMOKE')report.status=smokeStarted?'FAIL':'BLOCKED';
   writeFileSync(reportPath+'.tmp',JSON.stringify(report,null,2));renameSync(reportPath+'.tmp',reportPath);
-  console.log('ONE_ROOM_FINAL '+JSON.stringify({status:report.status,cleanup,workStarted,smokeStarted,phase:fail?.phase??null,renewal:report.renewal??null,ink:report.observedUpdates??null}));
+  console.log('ONE_ROOM_FINAL '+JSON.stringify({status:split?report.fixture.status:report.status,cleanup,workStarted,smokeStarted,phase:fail?.phase??null,renewal:report.renewal??null,ink:report.observedUpdates??null}));
   if(split?report.fixture.status!=='PASS_SPLIT_FIXTURE_ONLY':report.status!=='PASS_ONE_ROOM_SMOKE')process.exitCode=1;
 }

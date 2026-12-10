@@ -46,7 +46,7 @@ console.log(JSON.stringify({status:'FAIL',scope:'SCALE-06 500 participants only;
                 f"TAS HTTP {ident(n)} POST {ROUTE} {s} 12.3ms completed\n"]
         cls.export = COLLECT(cls.lines)
 
-    def invoke(self, mutation=None, missing=None):
+    def invoke(self, mutation=None, missing=None, participants=500):
         data = {"client": copy.deepcopy(self.client), "server": copy.deepcopy(self.server),
                 "export": copy.deepcopy(self.export)}
         if mutation:
@@ -60,7 +60,7 @@ console.log(JSON.stringify({status:'FAIL',scope:'SCALE-06 500 participants only;
             args = [sys.executable, str(CHECK)]
             for name in data:
                 args += ["--" + name, str(root / f"{name}.json")]
-            run = subprocess.run(args + ["--output", str(output)], capture_output=True, text=True)
+            run = subprocess.run(args + ["--participants", str(participants), "--output", str(output)], capture_output=True, text=True)
             self.assertTrue(output.exists())
             report = json.loads(output.read_text())
             self.assertNotIn("PRIVATE", output.read_text() + run.stdout + run.stderr)
@@ -82,6 +82,18 @@ console.log(JSON.stringify({status:'FAIL',scope:'SCALE-06 500 participants only;
         self.assertEqual(report["verdict"], "FAILURE_LINKS_COMPLETE")
         self.assertEqual(report["matched"], 2)
         self.assertEqual([r["requestId"] for r in report["links"]], [ident(1), ident(2)])
+
+    def test_explicit_1000_profile_and_cross_profile_rejection(self):
+        def mutate(d):
+            d["client"]["scope"] = "SCALE-06 1000 participants only; no SCALE-05 or release acceptance"
+            d["server"]["profile"] = "scale06-1000"
+        rc, report = self.invoke(mutate, participants=1000)
+        self.assertEqual(rc, 0)
+        self.assertEqual(report["matched"], 2)
+        rc, report = self.invoke(participants=1000)
+        self.assertEqual(rc, 2)
+        self.assertIn("wrong-client-profile", report["reasons"])
+        self.assertIn("invalid-server-measurement-artifact", report["reasons"])
 
     def test_missing_request_id(self):
         def mutate(d):

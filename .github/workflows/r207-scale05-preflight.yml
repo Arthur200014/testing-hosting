@@ -1,9 +1,10 @@
+# 2026-12-10: owner approved one full 1000 profile after verified 500 PASS; exact mutually exclusive selectors, no automatic retry.
 # 2026-12-10: owner approved one full isolated 500 profile after candidate fixture PASS 48558248083; original gates, no 1000 or automatic retry.
 # 2026-12-10: one owner-approved short 40 connection-budget observation; offline CI 48508403097 PASS; no 500 or 1000 selection.
 # 2026-12-10: one owner-approved instrumented diagnostic-only 500 run on fad9f69 / real observer d8f38c2; ordinary scenario, no acceptance or automatic repeat.
 # 2026-12-10: owner approved one diagnostic-only synthetic 500 run on reviewed baseline 4c666bd; no capacity acceptance or escalation.
 # Owner-authorized 500 evidence-gathering repeat; bounded sanitized API exceptions.
-name: R2-07 SCALE-06 500 API failure diagnostics
+name: R2-07 SCALE-06 bounded 500 or 1000 profile
 on:
   push:
     branches: ['tas/release-02-r2-07-board-navigation']
@@ -15,21 +16,27 @@ concurrency:
   cancel-in-progress: false
 jobs:
   configuration:
-    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.event_name == 'push' && contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]') && github.run_attempt == 1 && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]')
+    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.event_name == 'push' && ((contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-1000-approved]')) || (contains(github.event.head_commit.message, '[scale06-1000-approved]') && !contains(github.event.head_commit.message, '[scale06-500-approved]'))) && !contains(github.event.head_commit.message, '[scale06-budget40-approved]') && github.run_attempt == 1 && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]')
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
       enabled: ${{ steps.config.outputs.enabled }}
+      size: ${{ steps.config.outputs.size }}
+      profile: ${{ steps.config.outputs.profile }}
     steps:
       - id: config
         env:
           ENABLED: ${{ vars.TAS_SCALE05_ENABLED }}
+          SIZE: ${{ contains(github.event.head_commit.message, '[scale06-1000-approved]') && '1000' || '500' }}
           SERVER_ID: ${{ vars.TAS_SCALE05_SERVER_CLIENT_ID }}
           SERVER_AUD: ${{ vars.TAS_SCALE05_SERVER_AUDIENCE }}
           BROWSER_ID: ${{ vars.TAS_SCALE05_BROWSER_CLIENT_ID }}
           BROWSER_AUD: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
         run: |
           if [[ "$ENABLED" == true && -n "$SERVER_ID" && -n "$SERVER_AUD" && -n "$BROWSER_ID" && -n "$BROWSER_AUD" && "$SERVER_ID" != "$BROWSER_ID" ]]; then
+            [[ "$SIZE" == 500 || "$SIZE" == 1000 ]] || exit 1
+            echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+            echo "profile=scale06-$SIZE" >> "$GITHUB_OUTPUT"
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
             echo 'Configured private split profile. This is not a performance result.' >> "$GITHUB_STEP_SUMMARY"
           else
@@ -52,6 +59,7 @@ jobs:
           bash -n platform/scripts/r207-scale05-browser.sh
           node --check platform/board-prototype/r207-scale06-first.mjs
           node --check platform/board-prototype/r207-scale05-network.mjs
+          node --check platform/scripts/r207-one-room-fixture.mjs
       - name: Verify bounded sanitized API exception collector
         run: python3 platform/scripts/r207-scale-api-errors.py --self-test
       - uses: actions/setup-node@v4
@@ -74,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['scale06-500']
+        profile: ['${{ needs.configuration.outputs.profile }}']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -110,13 +118,13 @@ jobs:
           TAS_R207_ADMISSION_TEST: 'true'
           TAS_BOARD_SOAK_GROUP_ONLY: '0'
           TAS_BOARD_PARALLEL_TEST_ONLY: '1'
-          TAS_R207_BUDGETED_SERVER: 'split-500'
+          TAS_R207_BUDGETED_SERVER: ${{ matrix.profile == 'scale06-1000' && 'split-1000' || 'split-500' }}
         run: node platform/scripts/r207-one-room-fixture.mjs
       - name: Preserve server-side measurements
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-server-500-api-diagnostics
+          name: r207-scale06-server-${{ needs.configuration.outputs.size }}-api-diagnostics
           path: |
             test-results/scale05-server.json
             test-results/scale05-api-errors.json
@@ -128,7 +136,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ['scale06-500']
+        profile: ['${{ needs.configuration.outputs.profile }}']
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -157,7 +165,7 @@ jobs:
           audience: ${{ vars.TAS_SCALE05_BROWSER_AUDIENCE }}
           tags: tag:tas-scale05-browser
           hostname: tas-s05-browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
-      - name: Full 500 profile with original moving-ink and recovery gates
+      - name: Full selected profile with original moving-ink and recovery gates
         env:
           TAS_SCALE06_DIAGNOSTIC: '0'
         run: bash platform/scripts/r207-scale05-browser.sh
@@ -165,8 +173,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-browser-500-api-diagnostics
-          path: test-results/r207-scale06-500-result.json
+          name: r207-scale06-browser-${{ needs.configuration.outputs.size }}-api-diagnostics
+          path: test-results/r207-scale06-${{ needs.configuration.outputs.size }}-result.json
           if-no-files-found: error
           retention-days: 7
 
@@ -185,19 +193,20 @@ jobs:
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: r207-scale06-browser-500-api-diagnostics
+          name: r207-scale06-browser-${{ needs.configuration.outputs.size }}-api-diagnostics
           path: evidence/client
       - name: Read existing server artifact from this run
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: r207-scale06-server-500-api-diagnostics
+          name: r207-scale06-server-${{ needs.configuration.outputs.size }}-api-diagnostics
           path: evidence/server
       - name: Correlate failure evidence only; never capacity acceptance
         if: always()
         run: >-
           python3 platform/scripts/r207-scale-report-check.py
-          --client evidence/client/r207-scale06-500-result.json
+          --participants ${{ needs.configuration.outputs.size }}
+          --client evidence/client/r207-scale06-${{ needs.configuration.outputs.size }}-result.json
           --server evidence/server/scale05-server.json
           --export evidence/server/scale05-api-errors.json
           --output test-results/r207-scale06-report-correlation.json
@@ -205,13 +214,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r207-scale06-500-report-correlation
+          name: r207-scale06-${{ needs.configuration.outputs.size }}-report-correlation
           path: test-results/r207-scale06-report-correlation.json
           if-no-files-found: error
           retention-days: 7
 
   budget40-validate:
-    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]')
+    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]') && !contains(github.event.head_commit.message, '[scale06-1000-approved]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -237,7 +246,7 @@ jobs:
           from pathlib import Path
           jobs=yaml.load(Path('.github/workflows/r207-scale05-preflight.yml').read_text(),Loader=yaml.BaseLoader)['jobs']
           for role in ('server','browser'):
-              assert jobs[role]['strategy']['matrix']['profile']==['scale06-500']
+              assert jobs[role]['strategy']['matrix']['profile']==['${{ needs.configuration.outputs.profile }}']
               b=jobs['budget40-'+role]
               assert b['strategy']['matrix']['profile']==['scale06-40']
               assert b['env']['TAS_SCALE06_BUDGET']=='1' and b['env']['TAS_SCALE06_DIAGNOSTIC']=='0'
@@ -256,7 +265,7 @@ jobs:
 
   budget40-configuration:
     needs: budget40-validate
-    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.event_name == 'push' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[scale06-budget40-approved]') && !contains(github.event.head_commit.message, '[scale06-500-approved]')
+    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.event_name == 'push' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[scale06-budget40-approved]') && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-1000-approved]')
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
@@ -461,7 +470,7 @@ jobs:
           retention-days: 7
 
   connection-budget-plan-offline:
-    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]') && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]')
+    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]') && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]') && !contains(github.event.head_commit.message, '[scale06-1000-approved]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -479,7 +488,7 @@ jobs:
           node --test platform/board-prototype/scale06-connection-budget-plan.test.mjs
 
   budgeted-fixture-check:
-    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]') && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]')
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]') && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]') && !contains(github.event.head_commit.message, '[scale06-1000-approved]')
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     permissions:

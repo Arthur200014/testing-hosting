@@ -24,7 +24,10 @@ def integer(v):
 def status(v):
     return type(v) is int and 100 <= v <= 599
 
-def verify(client, server, export):
+def verify(client, server, export, participants=500):
+    if participants not in (500, 1000):
+        raise ValueError('unsupported explicit profile')
+    pass_status = f'PASS_{participants}_PROFILE'
     reasons = set()
     links = []
     def need(ok, reason):
@@ -84,11 +87,11 @@ def verify(client, server, export):
             result[rid] = row
         return result
 
-    need(client.get("status") in ("FAIL", "PASS_500_PROFILE"), "invalid-client-workload-status")
+    need(client.get("status") in ("FAIL", pass_status), "invalid-client-workload-status")
     need(client.get("partial") is not True, "partial-client-artifact")
-    need(client.get("scope") == "SCALE-06 500 participants only; no SCALE-05 or release acceptance",
+    need(client.get("scope") == f"SCALE-06 {participants} participants only; no SCALE-05 or release acceptance",
          "wrong-client-profile")
-    need(server.get("profile") == "scale06-500" and isinstance(server.get("metrics"), list) and
+    need(server.get("profile") == f"scale06-{participants}" and isinstance(server.get("metrics"), list) and
          isinstance(server.get("metricFailures"), list) and isinstance(server.get("relay"), dict),
          "invalid-server-measurement-artifact")
     evidence = client.get("failureEvidence")
@@ -182,7 +185,7 @@ def verify(client, server, export):
                           "outcome": completion["outcome"]})
     need(set(by_event) <= set(by_client), "unmatched-server-failure-event")
     need(set(by_failed) <= set(by_client), "unmatched-server-failed-completion")
-    if client.get("status") == "PASS_500_PROFILE":
+    if client.get("status") == pass_status:
         need(not http and not events and not failed and evidence.get("operations", {}).get("observed") == 0,
              "workload-pass-conflicts-with-failures")
     complete = not reasons
@@ -198,6 +201,7 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ("client", "server", "export", "output"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument('--participants', type=int, choices=(500, 1000), default=500)
     args = parser.parse_args()
     docs, missing = [], []
     for name in ("client", "server", "export"):
@@ -214,7 +218,7 @@ def main():
                   "matched": 0, "links": [], "reasons": missing}
     else:
         try:
-            result = verify(*docs)
+            result = verify(*docs, participants=args.participants)
         except (TypeError, KeyError, AttributeError, ValueError, OverflowError):
             # Malformed schema must not expose arbitrary input or turn green.
             result = {"schema": 1, "verdict": "INCOMPLETE", "failureCorrelationComplete": False,
