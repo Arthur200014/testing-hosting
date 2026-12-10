@@ -23,6 +23,7 @@ const api=process.env.TAS_REAL_API+'/api/v1/',password=process.env.TAS_REAL_TEST
 const result={status:'INCOMPLETE',variable:'ordinary moving ink during fixed HTTP permit fanout',students:32,teachers:2,boards:8,order:['A','B','B','A'],rounds:[],requests:[],contexts:2,browserPermitRequests:[],comparisons:[],observedUpdates:[],sceneWrites:0};
 let round=null,inflight=0,metrics,journal,site,browser,scope,sceneKey;
 let activeRound=null,activeWait=null;
+const publishObservers=new WeakMap();
 result.waitTrace=[];result.sceneDiagnostics=[];
 const errors=[];
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -193,7 +194,12 @@ async function openPage(auth,role,lesson){
     ws.on('framesent',({payload})=>{
       if(typeof payload!=='string')return;
       for(const line of payload.split(String.fromCharCode(30)).filter(Boolean)){
-        try{const msg=JSON.parse(line);if(msg.type===1&&msg.target==='Join')control.joinCount++;}catch{errors.push('Invalid SignalR test frame');}
+        let msg;
+        try{msg=JSON.parse(line);}catch{errors.push('Invalid SignalR test frame');continue;}
+        if(msg.type===1&&msg.target==='Join')control.joinCount++;
+        // Passive Playwright event on an actual outbound publisher invocation.
+        // Never intercept, delay or replace network traffic or inspect ink payload.
+        if(msg.type===1&&msg.target==='PublishPreview')publishObservers.get(page)?.();
       }
     });
   });
@@ -204,7 +210,7 @@ async function openPage(auth,role,lesson){
 }
 
 async function stroke(writer,peer,x,y,onDrawing){
-  let renewal=null;
+  let renewal=null,trigger=null,armed=false;
   const color='#242631',selector='[data-testid=board-preview-overlay] path';
   await writer.getByRole('button',{name:'Чёрное перо',exact:true}).click();
   await writer.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
@@ -218,12 +224,20 @@ async function stroke(writer,peer,x,y,onDrawing){
   await writer.mouse.move(x,y);await writer.mouse.down();const started=Date.now();
   try{
     for(let i=1;i<=16;i++){
-      await writer.mouse.move(x+i*7,y+(i%3)*9);await wait(50);
-      if(i===4&&onDrawing){
+      if(i===5&&onDrawing){
         await peer.waitForFunction(()=>window.__RECOVERY_INK?.updates>=2,null,{timeout:5000});
-        // Start after real remote ink is visible; continue ordinary pointer moves.
-        renewal=onDrawing();
+        armed=true;
+        // Arm before the next ordinary move. Launch the same batch exactly
+        // once when the writer really sends its next PublishPreview frame.
+        // No artificial HTTP delay, extra moves, retries or changed cadence.
+        publishObservers.set(writer,()=>{
+          if(!armed||renewal)return;
+          armed=false;publishObservers.delete(writer);
+          trigger={event:'PublishPreview.framesent',at:Date.now(),move:i};
+          renewal=onDrawing();
+        });
       }
+      await writer.mouse.move(x+i*7,y+(i%3)*9);await wait(50);
     }
     if(peer){
       // Original SCALE-06 predicate: >=2 distinct paths before pointerup, 5s.
@@ -231,9 +245,9 @@ async function stroke(writer,peer,x,y,onDrawing){
       const v=await peer.evaluate(()=>{const s=window.__RECOVERY_INK;s.observer.disconnect();return {updates:s.updates,first:s.first,foreign:s.foreign,times:s.times};});
       assert.ok(!v.foreign&&v.updates>=2&&v.first>=started,'Moving ink not observed before release');
       result.observedUpdates.push({round:activeRound?.index??null,updates:v.updates,firstVisibleMs:v.first-started});
-      if(activeRound){activeRound.ink={startedAt:started,checkedAt:Date.now(),updates:v.updates,times:v.times};}
+      if(activeRound){activeRound.ink={startedAt:started,checkedAt:Date.now(),updates:v.updates,times:v.times,trigger};}
     }
-  }finally{await writer.mouse.up();if(activeRound?.ink)activeRound.ink.releasedAt=Date.now();if(peer)await peer.evaluate(()=>window.__RECOVERY_INK?.observer.disconnect()).catch(()=>{});if(renewal)await renewal;}
+  }finally{armed=false;publishObservers.delete(writer);await writer.mouse.up();if(activeRound?.ink)activeRound.ink.releasedAt=Date.now();if(peer)await peer.evaluate(()=>window.__RECOVERY_INK?.observer.disconnect()).catch(()=>{});if(renewal)await renewal;}
   // Counts finished pointer strokes; durable confirmation is separate in comparisons.
   result.sceneWrites++;
 }
@@ -272,6 +286,7 @@ try{
   const initialBrowserPermitCount=result.browserPermitRequests.length;
   assert.ok(initialBrowserPermitCount>0&&result.browserPermitRequests.every(q=>q.status===200&&q.requestId&&q.round===null),'Missing initial authorized browser permit');
   const initialSockets=controls.map(c=>({sockets:c.sockets,closed:c.closed,joinCount:c.joinCount}));
+  const exposureLimits=[];
   for(const [index,arm] of result.order.entries()){
     phase='wave '+index+' '+arm;
     round={index,arm,width:32,peakInflight:0,completed:0,failed:0,dbBefore:await metrics.sample(),dbAfter:null,ink:null,sceneBefore:{head:before.head,hash:before.hash,active:count},sceneAfter:null};
@@ -301,16 +316,28 @@ try{
     round.elapsedMs=performance.now()-started;round.dbAfter=await metrics.sample();
     const rows=result.requests.slice(offset);
     assert.equal(inflight,0);
+    // If the passive event never fired, preserve the scene and stop: there
+    // is no matched HTTP series to compare and no reason to inject traffic.
+    if(arm==='B'&&!round.ink?.trigger){
+      const after=await compare([t.page,s.page],count,'wave-'+index+'-'+arm);
+      round.sceneAfter={head:after.head,hash:after.hash,active:count};
+      assert.equal(after.head,before.head+1,'Unexpected durable revision change');
+      result.exposureLimits=[...exposureLimits,{round:index,reason:'no-publish-event'}];
+      throw Error('No observed publisher frame to synchronize issuance');
+    }
     assert.equal(rows.length,32);assert.equal(round.peakInflight,32);
     if(round.failed){result.status='OBSERVED_FAILURE';break;}
     assert.equal(round.completed,32);
     if(arm==='B'){
       assert.ok(round.ink&&round.ink.updates>=2,'Missing moving-ink evidence');
       const lo=Math.min(...rows.map(q=>q.startedAt)),hi=Math.max(...rows.map(q=>q.endedAt));
+      // Strict per-request overlap, not just the envelope of the batch.
+      // Equal millisecond timestamps are ambiguous and do not count.
+      const hits=round.ink.times.filter(at=>at>round.ink.trigger.at&&rows.some(q=>q.startedAt<at&&at<q.endedAt));
       round.overlap={firstRequestAt:lo,lastResponseAt:hi,requestsDuringInk:rows.filter(q=>q.startedAt>=round.ink.startedAt&&q.endedAt<=round.ink.checkedAt).length,
-        pathUpdatesDuringRequests:round.ink.times.filter(at=>at>=lo&&at<=hi).length};
-      assert.equal(round.overlap.requestsDuringInk,32,'Not all permits occurred during ordinary pointer-down window');
-      assert.ok(round.overlap.pathUpdatesDuringRequests>0,'No observed remote path update during HTTP issuance; diagnostic exposure incomplete');
+        pathUpdatesDuringRequests:hits.length,overlapTimes:hits,
+        overlappedRequestIds:rows.filter(q=>hits.some(at=>q.startedAt<at&&at<q.endedAt)).map(q=>q.requestId)};
+      if(round.overlap.requestsDuringInk!==32||!hits.length)exposureLimits.push({round:index,reason:'strict-overlap-not-observed',...round.overlap});
     }
     const after=await compare([t.page,s.page],count,'wave-'+index+'-'+arm);
     round.sceneAfter={head:after.head,hash:after.hash,active:count};
@@ -325,7 +352,8 @@ try{
     assert.equal(result.requests.length,128);assert.equal(result.rounds.length,4);assert.equal(count,4);
     assert.equal(errors.length,0,'Unexpected browser errors');
     assert.equal(result.browserPermitRequests.length,initialBrowserPermitCount,'Unexpected independent browser permit issuance');
-    result.status='PASS_AB_NO_FAILURE';
+    result.exposureLimits=exposureLimits;
+    result.status=exposureLimits.length?'INCOMPLETE_EXPOSURE':'PASS_AB_NO_FAILURE';
   }
 }catch(e){
   result.status='INCOMPLETE';result.failure={phase,type:e?.name??'Error',wait:activeWait};
@@ -341,4 +369,5 @@ try{
   console.log('DRAWING_AB_RESULT '+JSON.stringify({...result,requests:undefined}));
 }
 assert.notEqual(result.status,'INCOMPLETE','A/B diagnostic exposure or scene comparison incomplete');
+assert.notEqual(result.status,'INCOMPLETE_EXPOSURE','All matched waves measured, but strict observed overlap was not established');
 assert.notEqual(result.status,'OBSERVED_FAILURE','A/B observed a real failed permit flight; inspect request evidence');
