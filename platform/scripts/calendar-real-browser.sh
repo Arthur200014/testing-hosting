@@ -19,6 +19,9 @@ fi
 if [[ "${TAS_R207_RECOVERY_CONTRACT_ONLY:-0}" == 1 ]]; then
   [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == Arthur200014/testing-hosting && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/tas/release-02-r2-07-board-navigation && "${GITHUB_WORKFLOW_REF:-}" == Arthur200014/testing-hosting/.github/workflows/r207-browser-recovery-contract.yml@refs/heads/tas/release-02-r2-07-board-navigation && "${TAS_BOARD_TEST_ONLY:-0}" == 1 && "${TAS_SIGNALR_RT02_TEST_ONLY:-0}" == 1 && "${TAS_BOARD_PARALLEL_TEST_ONLY:-0}" == 1 && "${TAS_R207_PERMIT_CONTRACT_ONLY:-0}" != 1 && "${TAS_SCALE05_SERVER_ONLY:-0}" != 1 && "${TAS_R207_SCALE1000_FIXTURE:-false}" == false ]] || exit 1
 fi
+if [[ "${TAS_R207_PERMIT_AB_ONLY:-0}" == 1 ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == Arthur200014/testing-hosting && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/tas/release-02-r2-07-board-navigation && "${GITHUB_WORKFLOW_REF:-}" == Arthur200014/testing-hosting/.github/workflows/r207-permit-fanout-ab.yml@refs/heads/tas/release-02-r2-07-board-navigation && "${TAS_BOARD_TEST_ONLY:-0}" == 1 && "${TAS_SIGNALR_RT02_TEST_ONLY:-0}" == 1 && "${TAS_BOARD_PARALLEL_TEST_ONLY:-0}" == 1 && "${TAS_SIGNALR_RT03_LOAD:-0}" == 1 && "${TAS_R207_PERMIT_CONTRACT_ONLY:-0}" != 1 && "${TAS_R207_RECOVERY_CONTRACT_ONLY:-0}" != 1 && "${TAS_SCALE05_SERVER_ONLY:-0}" != 1 && "${TAS_R207_SCALE1000_FIXTURE:-false}" == false ]] || exit 1
+fi
 task_dir="$(mktemp -d)"
 project="tas-calendar-browser-${GITHUB_RUN_ID:-local}-$(openssl rand -hex 4)"
 export POSTGRES_DB=calendar_browser_test POSTGRES_USER=calendar_browser_test
@@ -109,7 +112,7 @@ cleanup() {
   [[ -z "$site_pid" ]] || kill "$site_pid" 2>/dev/null || true
   # Browser failure can still yield a successful server relay exit. Preserve
   # bounded, sanitized exception evidence before destroying disposable containers.
-  if [[ "${GITHUB_ACTIONS:-}" == true && "${POSTGRES_DB:-}" == platform_tests ]] && { [[ "${TAS_R207_PERMIT_CONTRACT_ONLY:-0}" == 1 || "${TAS_R207_RECOVERY_CONTRACT_ONLY:-0}" == 1 ]] || [[ "${TAS_SCALE05_SERVER_ONLY:-0}" == 1 && "${TAS_SCALE05_PROFILE:-}" =~ ^scale06-(500|1000)$ ]]; }; then
+  if [[ "${GITHUB_ACTIONS:-}" == true && "${POSTGRES_DB:-}" == platform_tests ]] && { [[ "${TAS_R207_PERMIT_CONTRACT_ONLY:-0}" == 1 || "${TAS_R207_RECOVERY_CONTRACT_ONLY:-0}" == 1 || "${TAS_R207_PERMIT_AB_ONLY:-0}" == 1 ]] || [[ "${TAS_SCALE05_SERVER_ONLY:-0}" == 1 && "${TAS_SCALE05_PROFILE:-}" =~ ^scale06-(500|1000)$ ]]; }; then
     mkdir -p test-results
     local report=test-results/scale05-api-errors.json
     if timeout 90s "${compose[@]}" logs --no-color --no-log-prefix --timestamps --tail=all api 2>&1 | python3 platform/scripts/r207-scale-api-errors.py > "$report.tmp"; then
@@ -202,6 +205,11 @@ fi
 if [[ "${TAS_R207_RECOVERY_CONTRACT_ONLY:-0}" == 1 ]]; then
   [[ "$POSTGRES_DB" == platform_tests && "$POSTGRES_USER" == platform_tests && "$TAS_BOARD_PERMIT_LIFETIME_SECONDS" == 120 ]] || exit 1
   env -u JWT_SIGNING_KEY -u STUDENT_CODE_PEPPER -u TAS_BOARD_SCENE_ROOT_KEY -u TAS_BOARD_SIGNING_KEY node platform/board-prototype/scale06-browser-recovery-contract.mjs
+  exit 0
+fi
+if [[ "${TAS_R207_PERMIT_AB_ONLY:-0}" == 1 ]]; then
+  [[ "$POSTGRES_DB" == platform_tests && "$POSTGRES_USER" == platform_tests && "$TAS_BOARD_PERMIT_LIFETIME_SECONDS" == 120 ]] || exit 1
+  env -u JWT_SIGNING_KEY -u STUDENT_CODE_PEPPER -u TAS_BOARD_SCENE_ROOT_KEY -u TAS_BOARD_SIGNING_KEY node platform/board-prototype/scale06-permit-fanout-ab.mjs
   exit 0
 fi
 if [[ "${TAS_SCALE05_SERVER_ONLY:-0}" == 1 ]]; then
