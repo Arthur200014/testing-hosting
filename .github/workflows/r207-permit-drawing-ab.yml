@@ -1,4 +1,4 @@
-name: R2-07 ordinary drawing permit A/B
+name: R2-07 durable save permit A/B
 on:
   push:
     branches: ['tas/release-02-r2-07-board-navigation']
@@ -26,9 +26,10 @@ jobs:
           python3 platform/scripts/r207-scale-api-errors.py --self-test
           npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
           cd platform/board-prototype && npx playwright install --with-deps chromium
-      - name: Same 32 scopes and real browsers, idle vs drawing, ABBA
+      - name: Same 32 scopes and real browsers, idle vs normal durable save, ABBA
         env:
           TAS_R207_DRAWING_AB_ONLY: '1'
+          TAS_R207_AB_EXPOSURE: 'durable-save'
           TAS_BOARD_TEST_ONLY: '1'
           TAS_SIGNALR_RT02_TEST_ONLY: '1'
           TAS_BOARD_PARALLEL_TEST_ONLY: '1'
@@ -76,7 +77,8 @@ jobs:
           assert len(client['comparisons'])==7 and client['sceneWrites']==4, 'Incomplete stored scene comparisons'
           assert client['preparation']['status']=='PASS' and client['preparation']['head']==2, 'Preparation not confirmed'
           assert [c['head'] for c in client['comparisons'][:3]]==[0,1,2], 'Missing sequential warmup commit barrier'
-          assert all(r['overlap']['requestsDuringInk']==32 and r['overlap']['pathUpdatesDuringRequests']>0 for r in client['rounds'] if r['arm']=='B'), 'Unproven drawing overlap'
+          assert client['exposure']=='durable-save', 'Wrong diagnostic exposure'
+          assert all(r['overlap']['requestsDuringSave']>0 and r['save']['invocation']['ackOk'] is True and r['ink']['updates']>=2 for r in client['rounds'] if r['arm']=='B'), 'Unproven durable save overlap'
           PY
       - name: Preserve bounded A/B and correlation evidence
         if: always()

@@ -23,7 +23,10 @@ const api=process.env.TAS_REAL_API+'/api/v1/',password=process.env.TAS_REAL_TEST
 const result={status:'INCOMPLETE',variable:'ordinary moving ink during fixed HTTP permit fanout',students:32,teachers:2,boards:8,order:['A','B','B','A'],rounds:[],requests:[],contexts:2,browserPermitRequests:[],comparisons:[],observedUpdates:[],sceneWrites:0};
 let round=null,inflight=0,metrics,journal,site,browser,scope,sceneKey;
 let activeRound=null,activeWait=null;
-const publishObservers=new WeakMap();
+const publishObservers=new WeakMap(),submitObservers=new WeakMap();
+const exposure=process.env.TAS_R207_AB_EXPOSURE??'moving-ink';
+assert.ok(['moving-ink','durable-save'].includes(exposure),'Unknown fixture exposure');
+result.exposure=exposure;
 result.waitTrace=[];result.sceneDiagnostics=[];
 const errors=[];
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -191,6 +194,7 @@ async function openPage(auth,role,lesson){
     if(u.hostname!=='127.0.0.1'||u.pathname!=='/hubs/board-rt01'||u.search||u.hash){errors.push('Unexpected WebSocket endpoint');return;}
     control.sockets++;
     ws.on('close',()=>control.closed++);
+    const submissions=new Map();
     ws.on('framesent',({payload})=>{
       if(typeof payload!=='string')return;
       for(const line of payload.split(String.fromCharCode(30)).filter(Boolean)){
@@ -200,6 +204,21 @@ async function openPage(auth,role,lesson){
         // Passive Playwright event on an actual outbound publisher invocation.
         // Never intercept, delay or replace network traffic or inspect ink payload.
         if(msg.type===1&&msg.target==='PublishPreview')publishObservers.get(page)?.();
+        if(msg.type===1&&msg.target==='SubmitLegacy'&&typeof msg.invocationId==='string'){
+          const event={sentAt:Date.now(),completedAt:null,ackOk:null};
+          submissions.set(msg.invocationId,event);
+          submitObservers.get(page)?.(event);
+        }
+      }
+    });
+    ws.on('framereceived',({payload})=>{
+      if(typeof payload!=='string')return;
+      for(const line of payload.split(String.fromCharCode(30)).filter(Boolean)){
+        let msg;try{msg=JSON.parse(line);}catch{continue;}
+        if(msg.type!==3)continue;
+        const event=submissions.get(msg.invocationId);if(!event)continue;
+        event.completedAt=Date.now();event.ackOk=!msg.error&&msg.result?.ok===true;
+        submissions.delete(msg.invocationId);
       }
     });
   });
@@ -210,7 +229,8 @@ async function openPage(auth,role,lesson){
 }
 
 async function stroke(writer,peer,x,y,onDrawing){
-  let renewal=null,trigger=null,armed=false;
+  let renewal=null,trigger=null,armed=false,saveEvent=null,releasedAt=null,resolveEvent;
+  const saveSignal=new Promise(resolve=>{resolveEvent=resolve;});
   const color='#242631',selector='[data-testid=board-preview-overlay] path';
   await writer.getByRole('button',{name:'Чёрное перо',exact:true}).click();
   await writer.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
@@ -224,7 +244,7 @@ async function stroke(writer,peer,x,y,onDrawing){
   await writer.mouse.move(x,y);await writer.mouse.down();const started=Date.now();
   try{
     for(let i=1;i<=16;i++){
-      if(i===5&&onDrawing){
+      if(i===5&&onDrawing&&exposure==='moving-ink'){
         await peer.waitForFunction(()=>window.__RECOVERY_INK?.updates>=2,null,{timeout:5000});
         armed=true;
         // Arm before the next ordinary move. Launch the same batch exactly
@@ -247,7 +267,30 @@ async function stroke(writer,peer,x,y,onDrawing){
       result.observedUpdates.push({round:activeRound?.index??null,updates:v.updates,firstVisibleMs:v.first-started});
       if(activeRound){activeRound.ink={startedAt:started,checkedAt:Date.now(),updates:v.updates,times:v.times,trigger};}
     }
-  }finally{armed=false;publishObservers.delete(writer);await writer.mouse.up();if(activeRound?.ink)activeRound.ink.releasedAt=Date.now();if(peer)await peer.evaluate(()=>window.__RECOVERY_INK?.observer.disconnect()).catch(()=>{});if(renewal)await renewal;}
+  }finally{
+    armed=false;publishObservers.delete(writer);
+    if(onDrawing&&exposure==='durable-save'&&activeRound?.ink){
+      await writer.evaluate(()=>{window.__AB_POINTER_UP_AT=null;window.addEventListener('pointerup',()=>{window.__AB_POINTER_UP_AT=Date.now();},{capture:true,once:true});});
+      releasedAt=Date.now();
+      submitObservers.set(writer,event=>{
+        if(saveEvent)return;
+        saveEvent=event;submitObservers.delete(writer);
+        trigger={event:'SubmitLegacy.framesent',at:event.sentAt};
+        renewal=onDrawing();resolveEvent();
+      });
+    }
+    await writer.mouse.up();
+    if(activeRound?.ink)activeRound.ink.releasedAt=Date.now();
+    if(peer)await peer.evaluate(()=>window.__RECOVERY_INK?.observer.disconnect()).catch(()=>{});
+    if(onDrawing&&exposure==='durable-save'&&releasedAt!==null){
+      let timer;
+      try{await Promise.race([saveSignal,new Promise(resolve=>{timer=setTimeout(resolve,30000);})]);}
+      finally{clearTimeout(timer);submitObservers.delete(writer);}
+      activeRound.save={releaseDispatchAt:releasedAt,pointerUpAt:await writer.evaluate(()=>window.__AB_POINTER_UP_AT),trigger,invocation:saveEvent};
+      if(renewal)await renewal;
+      if(saveEvent)await until(()=>saveEvent.completedAt!==null,'Missing durable completion');
+    }else if(renewal)await renewal;
+  }
   // Counts finished pointer strokes; durable confirmation is separate in comparisons.
   result.sceneWrites++;
 }
@@ -318,12 +361,12 @@ try{
     assert.equal(inflight,0);
     // If the passive event never fired, preserve the scene and stop: there
     // is no matched HTTP series to compare and no reason to inject traffic.
-    if(arm==='B'&&!round.ink?.trigger){
+    if(arm==='B'&&!(exposure==='durable-save'?round.save?.trigger:round.ink?.trigger)){
       const after=await compare([t.page,s.page],count,'wave-'+index+'-'+arm);
       round.sceneAfter={head:after.head,hash:after.hash,active:count};
       assert.equal(after.head,before.head+1,'Unexpected durable revision change');
-      result.exposureLimits=[...exposureLimits,{round:index,reason:'no-publish-event'}];
-      throw Error('No observed publisher frame to synchronize issuance');
+      result.exposureLimits=[...exposureLimits,{round:index,reason:'no-observed-exposure-event'}];
+      throw Error('No observed exposure frame to synchronize issuance');
     }
     assert.equal(rows.length,32);assert.equal(round.peakInflight,32);
     if(round.failed){result.status='OBSERVED_FAILURE';break;}
@@ -331,6 +374,13 @@ try{
     if(arm==='B'){
       assert.ok(round.ink&&round.ink.updates>=2,'Missing moving-ink evidence');
       const lo=Math.min(...rows.map(q=>q.startedAt)),hi=Math.max(...rows.map(q=>q.endedAt));
+      if(exposure==='durable-save'){
+        const v=round.save?.invocation;
+        assert.ok(v&&v.ackOk===true&&v.completedAt>=v.sentAt&&Number.isFinite(round.save.pointerUpAt)&&v.sentAt>=round.save.pointerUpAt,'Missing successful post-pointerup durable ACK');
+        const hits=rows.filter(q=>Math.max(v.sentAt,q.startedAt)<Math.min(v.completedAt,q.endedAt));
+        round.overlap={firstRequestAt:lo,lastResponseAt:hi,submitSentAt:v.sentAt,submitCompletedAt:v.completedAt,submitAckMs:v.completedAt-v.sentAt,overlappedRequestIds:hits.map(q=>q.requestId),requestsDuringSave:hits.length};
+        if(!hits.length)exposureLimits.push({round:index,reason:'strict-save-overlap-not-observed',...round.overlap});
+      }else{
       // Strict per-request overlap, not just the envelope of the batch.
       // Equal millisecond timestamps are ambiguous and do not count.
       const hits=round.ink.times.filter(at=>at>round.ink.trigger.at&&rows.some(q=>q.startedAt<at&&at<q.endedAt));
@@ -338,6 +388,7 @@ try{
         pathUpdatesDuringRequests:hits.length,overlapTimes:hits,
         overlappedRequestIds:rows.filter(q=>hits.some(at=>q.startedAt<at&&at<q.endedAt)).map(q=>q.requestId)};
       if(round.overlap.requestsDuringInk!==32||!hits.length)exposureLimits.push({round:index,reason:'strict-overlap-not-observed',...round.overlap});
+      }
     }
     const after=await compare([t.page,s.page],count,'wave-'+index+'-'+arm);
     round.sceneAfter={head:after.head,hash:after.hash,active:count};
