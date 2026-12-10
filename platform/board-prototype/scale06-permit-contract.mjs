@@ -21,6 +21,16 @@ async function request(path,token,body,expected=200,signal){
     body:body===undefined?undefined:JSON.stringify(body),redirect:'error',
     signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)
   });
+  const permitRequest=/^student\/board-prototype\/lessons\/[0-9a-f-]{36}\/permit$/i.test(path);
+  const requestId=res.headers.get('x-request-id');
+  const traceId=res.headers.get('x-tas-trace-id');
+  const safeId=value=>/^[0-9a-f]{32}$/.test(value??'')?value:null;
+  if(permitRequest){
+    console.log('PERMIT_HTTP_CLIENT '+JSON.stringify({requestId:safeId(requestId),traceId:safeId(traceId),status:res.status}));
+    // Normal success must carry the server-generated completion ID; no
+    // fabricated response, retry, or extra permit request.
+    if(res.status===expected)assert.ok(safeId(requestId),'Missing server HTTP correlation ID');
+  }
   if(res.status!==expected){
     const value=res.headers.get('x-tas-trace-id');
     const trace=typeof value==='string'&&/^[0-9a-f]{32}$/.test(value)?value:'unavailable';
