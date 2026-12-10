@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createScale06Session,prepareScale06Room,settleAll,OPERATIONS,BURST_LEASE_MS} from './scale06-session.mjs';
+import {createScale06Session,createScale06PermitFlight,prepareScale06Room,settleAll,OPERATIONS,BURST_LEASE_MS,MAX_SESSION_WAITERS} from './scale06-session.mjs';
 
-function fixture(clock={at:100000}){
+function fixture(clock={at:100000},waitSignal){
   const calls=[],events=[],bundles=[],transitions=[];
   const ctl={ttl:120000,delay:0,patch:{},error:null,requestError:null,hold:null,identityHold:null,identityPatch:{},identityError:null,transportError:null,transportHold:null};
   const acquireIdentity=async(minimum,signal)=>{
@@ -32,7 +32,7 @@ function fixture(clock={at:100000}){
     }]));
     const b={permit,links,key:'key-object'};bundles.push(b);return b;
   };
-  const session=createScale06Session({acquireIdentity,issuePermit,openTransport,now:()=>clock.at,onEvent:x=>events.push(x)});
+  const session=createScale06Session({acquireIdentity,issuePermit,openTransport,now:()=>clock.at,onEvent:x=>events.push(x),waitSignal});
   return {session,clock,ctl,calls,events,bundles,transitions,advance:ms=>{clock.at+=ms;}};
 }
 for(const [operation,spec] of Object.entries(OPERATIONS)){
@@ -114,12 +114,13 @@ test('network loss before dispatch renews; ambiguous in-flight submit is never r
   assert.equal(f.calls.filter(x=>x.operation==='submit').length,1);
   assert.equal(f.events.at(-1).kind,'timeout');
 });
-test('close cancels a renewal and rejects concurrent work; explicit rejoin succeeds later',async()=>{
+test('close cancels a renewal and queued work; explicit rejoin succeeds later',async()=>{
   const f=fixture();await f.session.connect();f.advance(121000);let release;
   f.ctl.hold=new Promise(resolve=>{release=resolve;});
   const pending=f.session.request('replay',{after:8});
-  await assert.rejects(f.session.request('submit',{}),/Concurrent protocol/);
-  f.session.disconnect();release();await assert.rejects(pending,/abort/i);
+  const queued=f.session.request('submit',{});
+  const queuedCheck=assert.rejects(queued,/disconnect|abort/i);
+  f.session.disconnect();release();await assert.rejects(pending,/abort/i);await queuedCheck;
   assert.equal(f.calls.length,0);f.ctl.hold=null;
   await f.session.connect();await f.session.request('replay',{after:8});
   assert.equal(f.calls.length,1);
@@ -183,4 +184,77 @@ test('disconnect during credential acquisition never resurrects transport',async
   f.session.disconnect();release();await assert.rejects(pending,/abort/i);
   assert.equal(f.session.state.identity,'idle');assert.equal(f.session.state.transport,'closed');
   assert.equal(f.session.state.active,false);assert.equal(f.bundles.length,1);
+});
+
+test('simultaneous prepare and requests share one generation, each distinct write dispatches once',async()=>{
+  const f=fixture();await f.session.connect();f.advance(121000);
+  let release;f.ctl.hold=new Promise(resolve=>{release=resolve;});
+  const first=f.session.prepare(),second=f.session.prepare(),write1=f.session.request('submit',{messageId:'one'}),write2=f.session.request('submit',{messageId:'two'});
+  await Promise.resolve();
+  assert.equal(f.calls.length,0);release();
+  assert.deepEqual((await Promise.all([first,second,write1,write2])).slice(0,2),[true,false]);
+  assert.equal(f.transitions.filter(x=>x.stage==='permit').length,2);
+  assert.deepEqual(f.calls.map(x=>x.payload.messageId),['one','two']);
+  assert.equal(f.bundles.length,2);
+});
+test('failed permit renewal rejects whole waiting batch, without new issuance or write',async()=>{
+  const f=fixture();await f.session.connect();f.advance(121000);
+  let release;f.ctl.hold=new Promise(resolve=>{release=resolve;});
+  const first=f.session.prepare(),queued=f.session.request('submit',{messageId:'never'});
+  const both=Promise.allSettled([first,queued]);f.ctl.error=Error('HTTP dependency failure');release();
+  assert.ok((await both).every(x=>x.status==='rejected'&&x.reason===f.ctl.error));
+  assert.equal(f.transitions.filter(x=>x.stage==='permit').length,2);assert.equal(f.calls.length,0);
+});
+test('waiting work expires and never dispatches, queue capacity is bounded',async()=>{
+  const deadlines=[];const f=fixture(undefined,()=>{const c=new AbortController();deadlines.push(c);return c.signal;});
+  await f.session.connect();f.advance(121000);
+  let release;f.ctl.hold=new Promise(resolve=>{release=resolve;});
+  const first=f.session.prepare(),queued=Array.from({length:MAX_SESSION_WAITERS},(_,i)=>f.session.request('submit',{messageId:String(i)}));
+  const settled=Promise.allSettled(queued);
+  await assert.rejects(f.session.request('submit',{messageId:'overflow'}),/queue full/);
+  for(const c of deadlines)c.abort(new DOMException('Wait budget expired','TimeoutError'));
+  assert.ok((await settled).every(x=>x.status==='rejected'&&x.reason.name==='TimeoutError'));
+  release();await first;assert.equal(f.calls.length,0);
+});
+test('ambiguous dispatched write is not retried and waiting writes are not sent',async()=>{
+  const f=fixture();await f.session.connect();f.ctl.requestError=Error('SignalR invocation timed out');
+  const results=await Promise.allSettled([f.session.request('submit',{messageId:'unknown'}),f.session.request('submit',{messageId:'waiting'})]);
+  assert.ok(results.every(x=>x.status==='rejected'));assert.deepEqual(f.calls.map(x=>x.payload.messageId),['unknown']);
+});
+function flightFixture(){
+  let issued=0,identities=0,release,hold=null;
+  const deadlines=[],ctl={error:null,ttl:120000};
+  const clock={at:100000};
+  const make=()=>createScale06PermitFlight({
+    now:()=>clock.at,waitSignal:()=>{const c=new AbortController();deadlines.push(c);return c.signal;},
+    acquireIdentity:async()=>{identities++;return {subject:'subject',token:'access',expiresAt:clock.at+600000};},
+    issuePermit:async()=>{issued++;if(hold)await hold;if(ctl.error)throw ctl.error;return {token:'permit',workspace:'w',board:'b',role:'editor',keyVersion:1,sceneKey:'key',expiresAt:Math.floor((clock.at+ctl.ttl)/1000)};}
+  });
+  return {make,ctl,deadlines,hold(){hold=new Promise(r=>{release=r;});},release(){release();hold=null;},get issued(){return issued;},get identities(){return identities;}};
+}
+test('permit-only single flight coalesces callers, never caches completed authorization, isolates scopes',async()=>{
+  const f=flightFixture(),a=f.make(),b=f.make();f.hold();
+  const callers=[a.renew(15000),a.renew(65000),a.renew(15000),b.renew(15000)];
+  await Promise.resolve();assert.equal(f.issued,2);assert.equal(f.identities,2);
+  f.release();const values=await Promise.all(callers);
+  assert.equal(values[0],values[1]);assert.equal(values[0],values[2]);assert.notEqual(values[0],values[3]);
+  await a.renew(15000);assert.equal(f.issued,3);
+});
+test('permit-only waiting timeout does not cancel owner or trigger another HTTP call',async()=>{
+  const f=flightFixture(),a=f.make();f.hold();
+  const owner=a.renew(15000),waiter=a.renew(15000),check=assert.rejects(waiter,e=>e.name==='TimeoutError');
+  f.deadlines[0].abort(new DOMException('Wait budget expired','TimeoutError'));await check;
+  f.release();await owner;assert.equal(f.issued,1);
+});
+test('permit-only denial shared by all waiters and terminal for the scope',async()=>{
+  const f=flightFixture(),a=f.make();f.hold();
+  const results=Promise.allSettled([a.renew(15000),a.renew(15000)]);
+  f.ctl.error=Object.assign(Error('denied'),{denied:true});f.release();
+  assert.ok((await results).every(x=>x.status==='rejected'&&x.reason===f.ctl.error));
+  await assert.rejects(a.renew(15000),e=>e===f.ctl.error);assert.equal(f.issued,1);
+});
+test('larger minimum cannot trigger a second permit issuance in the same flight',async()=>{
+  const f=flightFixture(),a=f.make();f.hold();f.ctl.ttl=40000;
+  const owner=a.renew(15000),waiter=a.renew(65000),check=assert.rejects(waiter,/insufficient/);
+  f.release();await owner;await check;assert.equal(f.issued,1);
 });
