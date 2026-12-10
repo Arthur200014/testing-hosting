@@ -1,4 +1,4 @@
-import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW} from './signalr-transport.mjs';
+import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW,SignalRTransportInterrupted} from './signalr-transport.mjs';
 
 const MAX_POINTS=96,MAX_BYTES=8192,MAX_COORD=1e7;
 export const ACTIVE_PREVIEW_MS=40,IDLE_PREVIEW_MS=80;
@@ -68,6 +68,9 @@ function presenceShape(p){
 export function createTransientPreview({api,overlay,url,hosted,permitSource,enabled,canDraw=enabled,key,onPresence=()=>{}}){
   let closed=false,timer,raf,local=null,remote=[],boundToken,delay=IDLE_PREVIEW_MS,serial=0,lastPresence='';
   let busy=false,lastStart=-Infinity,group=null;
+  // Negotiated event capability belongs to the current checked permit, not
+  // the liveness of a particular receive socket.
+  let scopeToken,waitCapable=false;
   const paths=new Map();
   let decoded=new Map(),cursor=-1;
   let publishTimer,publishDue=Infinity,publishBusy=false,publishStart=-Infinity,publishDelay=ACTIVE_PREVIEW_MS,pubToken;
@@ -95,7 +98,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   }
   const net=createSignalRTransport(url,{hosted,previewOnly:true,onDisconnect:clearRemote});
   const publisher=createSignalRTransport(url,{hosted,previewOnly:true,previewPublisher:true});
-  function eventDriven(){return net.connected&&net.previewWaitVersion===1;}
+  function eventDriven(){return waitCapable&&scopeToken===permitSource()?.token;}
   // Prewarm each authorized editor's dedicated transient publisher as soon as
   // the receive lane is ready. This removes the one-time SignalR/JoinPreview
   // handshake from the first held stroke. JoinPreview validates the permit but
@@ -137,8 +140,12 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   // A socket/permit renewal is not the end of a physical pointer gesture.
   // Keep the bounded local geometry while no preview can be sent. A new
   // exchange still requires the same checked permit and ordinary server auth.
+  function resetReceiver(){boundToken=undefined;cursor=-1;net.disconnect();clearRemote();}
+  // Only session/role/identity changes or non-transport failures invalidate
+  // both lanes. An ordinary receive interruption must not discard the
+  // authorized publisher's pending window or its held local geometry.
   function reset(){
-    serial++;boundToken=undefined;cursor=-1;net.disconnect();stopPublisher();clearRemote();
+    serial++;scopeToken=undefined;waitCapable=false;resetReceiver();stopPublisher();publishDelay=ACTIVE_PREVIEW_MS;
   }
   function sample(event){
     if(!local||event.pointerId!==local.pointerId)return;
@@ -325,10 +332,13 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       };
       publisher.request('preview:publish',update,1500).then(
         response=>settle(response.limited===true),
-        ()=>settle(true)
+        error=>{
+          if(error?.denied&&publishPending.has(ticket)&&!closed&&generation===serial&&epoch===publishEpoch)reset();
+          else settle(true);
+        }
       );
-    }catch{
-      if(!closed&&generation===serial&&epoch===publishEpoch)failPublisher();
+    }catch(error){
+      if(!closed&&generation===serial&&epoch===publishEpoch){if(error?.denied)reset();else failPublisher();}
     }finally{
       publishBusy=false;
       if(!closed)schedulePublish(publishInterval());
@@ -340,13 +350,17 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     let generation=serial;
     try{
       if(!canDraw())local=null;
-      if(!enabled()){if(boundToken||remote.length||net.connected)reset();return;}
+      if(!enabled()){if(scopeToken||boundToken||remote.length||net.connected||publisher.connected)reset();return;}
       const scope=permitSource();
+      if(scopeToken!==scope.token){reset();generation=serial;scopeToken=scope.token;}
       if(!net.connected||boundToken!==scope.token){
-        reset();generation=serial;
+        resetReceiver();
         await net.connect(scope);
-        if(closed||generation!==serial||!enabled()){net.disconnect();return;}
-        boundToken=scope.token;publishDelay=ACTIVE_PREVIEW_MS;
+        if(closed||generation!==serial||!enabled()||scope.token!==permitSource()?.token){net.disconnect();return;}
+        boundToken=scope.token;
+        const negotiated=net.previewWaitVersion===1;
+        if(waitCapable&&!negotiated)stopPublisher();
+        waitCapable=negotiated;
       }
       const eventMode=eventDriven();
       if(eventMode&&(local||publisherNeeded())&&!publishBusy&&publishTimer===undefined)schedulePublish();
@@ -374,8 +388,12 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       // A long wait is already its own idle throttle. Cap fast wakeups at
       // the same 40ms cadence, even with multiple concurrent publishers.
       delay=eventMode||local||remote.length?ACTIVE_PREVIEW_MS:IDLE_PREVIEW_MS;
-    }catch{
-      if(!closed&&generation===serial){reset();delay=Math.min(2000,Math.max(500,delay*2));}
+    }catch(error){
+      if(!closed&&generation===serial){
+        if(error instanceof SignalRTransportInterrupted&&eventDriven()&&enabled())resetReceiver();
+        else reset();
+        delay=Math.min(2000,Math.max(500,delay*2));
+      }
     }finally{busy=false;if(!closed)schedule(delay);}
   }
   tick();

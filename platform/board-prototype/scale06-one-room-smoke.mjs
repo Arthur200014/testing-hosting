@@ -23,6 +23,7 @@ const api=process.env.TAS_REAL_API,db=process.env.BOARD_TEST_DATABASE_URL;
 const password=process.env.TAS_REAL_TEST_PASSWORD,workspace='tas-calendar-north';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const digest=elements=>createHash('sha256').update(sceneFingerprint(elements)).digest('hex');
+const laneTest=process.env.TAS_R207_PREVIEW_LANE_TEST==='1';
 const result={status:'FAIL',contexts:2,strokes:0,phases:[],observedUpdates:[],comparisons:[],forcedDisconnects:0,inkDiagnostics:[],inkEvidenceErrors:[],ordinaryObserver:true};
 const reportPath='test-results/r207-one-room-smoke.json',membersByPage=new Map();let pendingInk=null;
 let journal,site,browser,budgetReader,phase='setup';
@@ -146,13 +147,35 @@ async function openPage(auth,role,lesson){
       }
     });
   });
+  if(laneTest)await page.addInitScript(()=>{
+    // Only the disposable test page. Keep all signed requests and actual
+    // responses unchanged; interrupt exactly the writer's receive socket.
+    const Native=window.WebSocket;let serial=0,receiver,publisher;
+    class ObservedSocket extends Native{
+      constructor(...args){super(...args);this.fixtureId=++serial;this.fixtureSent=0;}
+      send(raw){
+        if(typeof raw==='string')for(const line of raw.split(String.fromCharCode(30)).filter(Boolean)){
+          const msg=JSON.parse(line);
+          if(msg.type===1&&msg.target==='WaitPreview')receiver=this;
+          if(msg.type===1&&msg.target==='PublishPreview'){publisher=this;this.fixtureSent++;}
+        }
+        return super.send(raw);
+      }
+    }
+    window.WebSocket=ObservedSocket;
+    const info=ws=>ws?{id:ws.fixtureId,sent:ws.fixtureSent,open:ws.readyState===Native.OPEN}:null;
+    window.__PREVIEW_LANE_FIXTURE={
+      snapshot:()=>({receiver:info(receiver),publisher:info(publisher)}),
+      interrupt:()=>{if(!receiver||receiver.readyState!==Native.OPEN||!publisher||publisher.readyState!==Native.OPEN)throw Error('Both lanes must be open');const before={receiver:info(receiver),publisher:info(publisher)};receiver.close();return before;}
+    };
+  });
   await page.addInitScript(installPointerProbe);
   await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:api,transport:'signalr',metrics:true,session:{apiBase:api,accessToken:auth,role,lessonId:lesson}});
   await page.goto('http://127.0.0.1:8768',{timeout:90000});await saved(page,0);
   assert.ok(control.sockets>0);
   return {page,context,control};
 }
-async function stroke(writer,peer,x,y){
+async function stroke(writer,peer,x,y,interruptReader=false){
   const color='#242631',selector='[data-testid=board-preview-overlay] path';
   await writer.getByRole('button',{name:'Чёрное перо',exact:true}).click();
   await writer.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
@@ -165,10 +188,16 @@ async function stroke(writer,peer,x,y){
   },{selector,color});
   if(peer)await peer.evaluate(installInkObserver,{selector,color});
   const writerMember=membersByPage.get(writer),peerMember=membersByPage.get(peer),members=[writerMember,peerMember].filter(Boolean);
-  const driver=[];let checks=[],gateStarted=null,gateFinished=null,gatePassed=false,failed=false,observed=null;
+  const driver=[];let checks=[],gateStarted=null,gateFinished=null,gatePassed=false,failed=false,observed=null,fault=null,peerBeforeFault=null;
   await writer.mouse.move(x,y);const windowStart=Date.now();await writer.mouse.down();const started=Date.now();
   try{
-    for(let i=1;i<=16;i++){const at=Date.now();await writer.mouse.move(x+i*7,y+(i%3)*9);driver.push({at,done:Date.now(),index:i});await wait(50);}
+    for(let i=1;i<=16;i++){
+      const at=Date.now();await writer.mouse.move(x+i*7,y+(i%3)*9);driver.push({at,done:Date.now(),index:i});await wait(50);
+      if(interruptReader&&i===4){
+        peerBeforeFault=await peer.evaluate(()=>window.__RECOVERY_INK.updates);
+        fault=await writer.evaluate(()=>window.__PREVIEW_LANE_FIXTURE.interrupt());
+      }
+    }
     if(peer){
       // Original SCALE-06 predicate: >=2 distinct paths before pointerup, 5s.
       gateStarted=Date.now();
@@ -181,6 +210,13 @@ async function stroke(writer,peer,x,y){
       observed=v;
       assert.ok(!v.foreign&&v.updates>=2&&v.first>=started,'Moving ink not observed before release');
       result.observedUpdates.push({updates:v.updates,firstVisibleMs:v.first-started});
+      if(interruptReader){
+        assert.ok(fault&&v.updates-peerBeforeFault>=2,'Peer must see at least two geometry changes after reader interruption');
+        await until(async()=>{const q=await writer.evaluate(()=>window.__PREVIEW_LANE_FIXTURE.snapshot());return q.receiver?.open&&q.receiver.id!==fault.receiver.id;},'Receive lane did not reconnect',5000);
+        const after=await writer.evaluate(()=>window.__PREVIEW_LANE_FIXTURE.snapshot());
+        assert.ok(after.publisher?.open&&after.publisher.id===fault.publisher.id&&after.publisher.sent>fault.publisher.sent,'Receive failure restarted or stalled the publisher');
+        result.laneRecovery={status:'PASS_INDEPENDENT_PREVIEW_LANES',receiverBefore:fault.receiver.id,receiverAfter:after.receiver.id,publisherBefore:fault.publisher.id,publisherAfter:after.publisher.id,postFaultSends:after.publisher.sent-fault.publisher.sent,postFaultGeometryChanges:v.updates-peerBeforeFault};
+      }
     }
   }catch(error){failed=true;throw error;}
   finally{
@@ -273,6 +309,10 @@ try{
     assert.equal(result.observedUpdates.length,4);assert.ok(result.observedUpdates.every(v=>v.updates>=2));
     assert.equal(errors.length,0,'Unexpected browser errors');
   });
+  if(laneTest)await step('receive-only interruption during held real stroke preserves publisher and durable scene',async()=>{
+    await stroke(t.page,s.page,360,470,true);await compare([t.page,s.page],5,'reader-interrupted');
+    assert.equal(result.laneRecovery?.status,'PASS_INDEPENDENT_PREVIEW_LANES');assert.equal(errors.length,0);
+  });
   result.renewalStatus='PASS_ORDINARY_RENEWAL';
   const checks=result.inkDiagnostics.map(q=>{
     const peer=q.observations.find(o=>!o.writer),source=q.observations.find(o=>o.writer),c=peer?.chain;
@@ -289,12 +329,12 @@ try{
       durable:q.durable??null};
   });
   result.observerChecks=checks;
-  const linked=checks.length===4&&!result.inkEvidenceErrors.length&&checks.every(q=>q.sameObservers&&q.coverage&&q.gate==='passed'&&q.input==='observed'&&
+  const linked=checks.length===(laneTest?5:4)&&!result.inkEvidenceErrors.length&&checks.every(q=>q.sameObservers&&q.coverage&&q.gate==='passed'&&q.input==='observed'&&
     q.strokeStarts.length===1&&q.exactFrames.filter(f=>f.stroke===q.strokeStarts[0]).length>=2&&q.sameElement);
   result.observerStatus=linked?'PASS_REAL_INK_OBSERVER':'INCOMPLETE_REAL_INK_OBSERVER';
   assert.ok(linked,'Real recovery passed but diagnostic observer linkage incomplete');
   result.poolGaugeSamples=[...poolChecks.values()];
-  assert.equal(budgetChecks.length,7,'Missing budget checks');
+  assert.equal(budgetChecks.length,laneTest?8:7,'Missing budget checks');
   assert.ok(budgetChecks.every(x=>x.pg.groups.filter(g=>g.owner==='observer').reduce((n,g)=>n+g.count,0)===1),'Expected one existing read-only observer');
   const ceiling=Number(process.env.TAS_ONE_ROOM_MAX_CLIENTS);assert.ok(Number.isSafeInteger(ceiling)&&ceiling>0);
   assert.ok(budgetChecks.every(x=>x.pg.clientBackends<=ceiling&&x.pg.clientBackends+20<=x.pg.maxConnections-x.pg.superuserReserved-x.pg.reserved),'Fixture exceeded declared ordinary budget or reserve');

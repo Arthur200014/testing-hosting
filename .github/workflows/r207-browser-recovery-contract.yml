@@ -108,6 +108,9 @@ jobs:
         run: |
           node --check platform/scripts/r207-one-room-fixture.mjs
           node --check platform/board-prototype/scale06-one-room-smoke.mjs
+      - name: Verify changed transport and preview contracts
+        if: contains(github.event.head_commit.message, '[r207-preview-lane-recovery]')
+        run: node --test platform/board-prototype/signalr-transport.test.mjs platform/board-prototype/editor/transient-preview.test.mjs
       - name: Install existing Chromium dependencies
         run: |
           npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
@@ -115,10 +118,13 @@ jobs:
       - name: One disposable room, two real browsers, ordinary renewal
         env:
           TAS_R207_ONE_ROOM_SMOKE: '1'
+          TAS_R207_PREVIEW_LANE_TEST: ${{ contains(github.event.head_commit.message, '[r207-preview-lane-recovery]') && '1' || '0' }}
         run: node platform/scripts/r207-one-room-fixture.mjs
       - name: Verify completed one-room result
+        env:
+          TAS_R207_PREVIEW_LANE_TEST: ${{ contains(github.event.head_commit.message, '[r207-preview-lane-recovery]') && '1' || '0' }}
         run: |
-          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const r=JSON.parse(readFileSync("test-results/r207-one-room-smoke.json","utf8"));assert.equal(r.status,"PASS_ONE_ROOM_SMOKE");assert.equal(r.partial,false);assert.equal(r.fixture.cleanup,true);assert.equal(r.fixture.decision.startInvocations,1);assert.equal(r.renewalStatus,"PASS_ORDINARY_RENEWAL");assert.equal(r.renewal.length,2);assert.equal(r.forcedDisconnects,0);assert.equal(r.observerStatus,"PASS_REAL_INK_OBSERVER");assert.equal(r.observedUpdates.length,4);assert.equal(r.comparisons.at(-1).active,4);'
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const r=JSON.parse(readFileSync("test-results/r207-one-room-smoke.json","utf8"));assert.equal(r.status,"PASS_ONE_ROOM_SMOKE");assert.equal(r.partial,false);assert.equal(r.fixture.cleanup,true);assert.equal(r.fixture.decision.startInvocations,1);assert.equal(r.renewalStatus,"PASS_ORDINARY_RENEWAL");assert.equal(r.renewal.length,2);assert.equal(r.forcedDisconnects,0);assert.equal(r.observerStatus,"PASS_REAL_INK_OBSERVER");const fault=process.env.TAS_R207_PREVIEW_LANE_TEST==="1";assert.equal(r.observedUpdates.length,fault?5:4);assert.equal(r.comparisons.at(-1).active,fault?5:4);if(fault){assert.equal(r.laneRecovery.status,"PASS_INDEPENDENT_PREVIEW_LANES");assert.equal(r.laneRecovery.publisherBefore,r.laneRecovery.publisherAfter);assert.notEqual(r.laneRecovery.receiverBefore,r.laneRecovery.receiverAfter);assert.ok(r.laneRecovery.postFaultSends>0&&r.laneRecovery.postFaultGeometryChanges>=2);}'
       - name: Preserve single smoke result
         if: always()
         uses: actions/upload-artifact@v4

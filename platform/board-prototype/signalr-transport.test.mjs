@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW} from './editor/signalr-transport.mjs';
+import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW,SignalRTransportInterrupted} from './editor/signalr-transport.mjs';
 const RS='\u001e';
 class FakeSocket {
   static latest;
@@ -56,7 +56,7 @@ test('SignalR rejects room mismatch and pending call on disconnect',async t=>{
 test('SignalR timeout closes the connection before retry, preventing overlapping writes',async t=>{
   const net=createSignalRTransport('http://localhost',{WebSocketImpl:FakeSocket});t.after(()=>net.close());
   await net.connect(permit);FakeSocket.latest.send=()=>{};
-  await assert.rejects(net.request('submit',data,5),/timed out/);
+  await assert.rejects(net.request('submit',data,5),error=>error instanceof SignalRTransportInterrupted&&/timed out/.test(error.message));
   assert.equal(net.connected,false);
 });
 
@@ -149,4 +149,11 @@ test('disconnect settles every outstanding transient publication without replay'
   net.disconnect();
   assert.ok((await settled).every(x=>x.status==='rejected'));
   await net.connect(permit);assert.equal(FakeSocket.latest.sent.filter(x=>x.target==='PublishPreview').length,0);
+});
+
+ test('server denial is not classified as a locally interrupted connection',async t=>{
+  const net=createSignalRTransport('http://localhost',{WebSocketImpl:FakeSocket});t.after(()=>net.close());
+  await net.connect(permit);const ws=FakeSocket.latest;
+  ws.send=raw=>{const v=JSON.parse(raw.slice(0,-1));queueMicrotask(()=>ws.onmessage({data:JSON.stringify({type:3,invocationId:v.invocationId,error:'ACCESS_DENIED'})+RS}));};
+  await assert.rejects(net.request('replay',{after:0}),e=>e.denied===true&&!(e instanceof SignalRTransportInterrupted));
 });

@@ -5,6 +5,9 @@ const separator = '\u001e';
 // Only the dedicated transient publisher may have a small window of
 // outstanding ordered invocations. Durable and receive lanes stay single-flight.
 export const PREVIEW_PUBLISH_WINDOW=4;
+// Only locally detected transport loss is recoverable independently. Server
+// denial and malformed/identity-mismatched replies are never this type.
+export class SignalRTransportInterrupted extends Error {}
 const encode = value => {
   const b = value instanceof Uint8Array ? value : new Uint8Array(value);
   let s = '';
@@ -49,7 +52,7 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
       return Promise.reject(new Error('SignalR invocation already pending'));
     const invocationId=String(++nextId);
     return new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>stop(new Error('SignalR invocation timed out')),timeout);
+      const timer=setTimeout(()=>stop(new SignalRTransportInterrupted('SignalR invocation timed out')),timeout);
       pending.set(invocationId,{resolve,reject,timer,target});
       try{send(socket,{type:1,invocationId,target,arguments:args});}
       catch(e){stop(e);}
@@ -87,12 +90,12 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
     active=socket;
     try{
       await new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>stop(new Error('SignalR handshake timed out'),false),5000);
+        const timer=setTimeout(()=>stop(new SignalRTransportInterrupted('SignalR handshake timed out'),false),5000);
         handshake={resolve,reject:e=>{clearTimeout(timer);reject(e);},timer};
         socket.onopen=()=>{if(socket===active)try{send(socket,{protocol:'json',version:1});}catch(e){stop(e);}};
         socket.onmessage=event=>{if(socket===active)try{receive(socket,event.data);}catch(e){stop(e);}};
-        socket.onerror=()=>{if(socket===active)stop(new Error('SignalR network error'));};
-        socket.onclose=()=>{if(socket===active)stop(new Error('SignalR connection closed'));};
+        socket.onerror=()=>{if(socket===active)stop(new SignalRTransportInterrupted('SignalR network error'));};
+        socket.onclose=()=>{if(socket===active)stop(new SignalRTransportInterrupted('SignalR connection closed'));};
       });
       const result=await invoke(previewOnly?'JoinPreview':'Join',[permit.token],5000);
       if(socket!==active||result?.protocolVersion!==1||result.workspace!==permit.workspace||
