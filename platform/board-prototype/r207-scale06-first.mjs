@@ -12,6 +12,7 @@ import {createScale06Session,prepareScale06Room,settleAll} from './scale06-sessi
 import {editorSnapshot} from './browser-probes.mjs';
 import {splitRequest} from './r207-scale05-network.mjs';
 import {createFailureEvidence,observeHttpRequest,apiRoute} from './scale06-failure-evidence.mjs';
+import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep,writeInkReport} from './scale06-ink-evidence.mjs';
 
 const api=process.env.TAS_REAL_API;
 assert.equal(api,'http://127.0.0.1:18081');
@@ -28,7 +29,8 @@ const diagnostic=process.env.TAS_SCALE06_DIAGNOSTIC==='1';
 assert.ok(!diagnostic||profile==='scale06-500','Diagnostic is scoped to the failed 500 profile');
 const inkDiagnostics=[],diagnosticErrors=[],sessionStats={},dbSnapshots=new Map(),authSamples={publish:[],wait:[],other:[]};
 const failureEvidence=createFailureEvidence();
-let diagnosticBurstMs=null;
+let diagnosticBurstMs=null,inkEvidenceObserved=0,inkEvidenceOmitted=0,inkCheckpointTail=Promise.resolve();
+const inkEvidenceLimit=16;
 const resultPath=diagnostic?'test-results/r207-scale06-500-diagnostic.json':profile==='scale06-40'?'test-results/r207-scale06-first-result.json':profile==='scale06-100'?'test-results/r207-scale06-100-result.json':profile==='scale06-500'?'test-results/r207-scale06-500-result.json':'test-results/r207-scale06-1000-result.json';
 assert.equal(process.env.TAS_SCALE05_SPLIT,'1');
 assert.equal(process.env.TAS_BOARD_TEST_ONLY,'1');
@@ -250,29 +252,9 @@ async function idleProtocol(r){
   await settleAll(r.members.map(p=>previewRead(p,r,null)));
   await convergeProtocol(r);counts.idleRoomChecks++;
 }
-// Test-only Playwright frame metadata. Do not retain tokens, raw messages, ciphertext or user IDs.
-function previewWireProbe(p,ws){
-  const inflight=new Map();
-  const rows=p.previewWire;
-  const record=entry=>{if(rows.length<4096)rows.push({at:Date.now(),...entry});};
-  function frames(payload,fn){if(typeof payload!=='string')return;for(const raw of payload.split(String.fromCharCode(30))){if(!raw)continue;try{fn(JSON.parse(raw));}catch{}}}
-  ws.on('framesent',({payload})=>frames(payload,m=>{
-    if(m.type!==1||!['PublishPreview','WaitPreview','JoinPreview','ExchangePreview'].includes(m.target))return;
-    const a=m.arguments?.[0],entry={target:m.target,stroke:m.target==='PublishPreview'?a?.strokeId??null:null,seq:m.target==='PublishPreview'?a?.sequence??null:null};
-    inflight.set(m.invocationId,{...entry,start:Date.now()});record({kind:'send',...entry});
-  }));
-  ws.on('framereceived',({payload})=>frames(payload,m=>{
-    if(m.type!==3)return;
-    const q=inflight.get(m.invocationId);if(!q)return;inflight.delete(m.invocationId);
-    const v=m.result,timing=Object.fromEntries(Object.entries(v?.timing??{}).filter(([,n])=>typeof n==='number'&&Number.isFinite(n)));
-    record({kind:'completion',target:q.target,stroke:q.stroke,seq:q.seq,rttMs:Date.now()-q.start,error:!!m.error,limited:v?.limited===true,timing,previews:Array.isArray(v?.previews)?v.previews.map(x=>({stroke:x.strokeId,seq:x.sequence})):[]});
-    trackServer(v,q.target==='PublishPreview'?'publish':q.target==='WaitPreview'?'wait':'other');
-  }));
-  ws.on('close',()=>record({kind:'close',pending:inflight.size,targets:[...inflight.values()].map(q=>q.target)}));
-}
 async function openPage(p,r,count=true){
   const t=stamp();const context=await browser.newContext({viewport:{width:1100,height:800}});
-  p.context=context;p.previewWire=[];const observedSockets=new Set();p.observedSockets=observedSockets;await context.route('**/*',route=>{
+  p.context=context;p.previewWire=createPreviewWire();const observedSockets=new Set();p.observedSockets=observedSockets;await context.route('**/*',route=>{
     const u=new URL(route.request().url());return ['127.0.0.1','localhost'].includes(u.hostname)||['data:','blob:'].includes(u.protocol)?route.continue():route.abort();
   });
   const page=await context.newPage();p.page=page;
@@ -289,20 +271,12 @@ async function openPage(p,r,count=true){
     const u=new URL(ws.url());if(u.pathname!=='/hubs/board-rt01'||u.hostname!=='127.0.0.1'||u.search||u.hash){errors.push('Unexpected websocket endpoint');return;}
     opened(wires.browser);const record={closed:false,retired:false};observedSockets.add(record);
     ws.on('close',()=>{if(record.closed)return;record.closed=true;closed(wires.browser);if(record.retired)browserAccounting.lateCloseEvents++;});
-    if(diagnostic)previewWireProbe(p,ws);
+    p.previewWire.attach(ws,(v,target)=>{if(diagnostic)trackServer(v,target==='PublishPreview'?'publish':target==='WaitPreview'?'wait':'other');});
     ws.on('framesent',({payload})=>meter(wires.browser,'sent',payload));ws.on('framereceived',({payload})=>meter(wires.browser,'received',payload));
   });
   await page.exposeFunction('__BOARD_SESSION_TOKEN',()=>token(p));
   await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:api,transport:'signalr',metrics:true,sessionProvider:true,session:{apiBase:api,accessToken:await token(p),role:p.role,lessonId:r.lesson}});
-  if(diagnostic)await page.addInitScript(()=>{
-    window.__TAS_LOAD_WIRE=[];
-    window.__S06_POINTER=[];
-    for(const kind of ['pointerdown','pointermove','pointerup','pointercancel']){
-      window.addEventListener(kind,e=>{
-        if(window.__S06_POINTER.length<2048)window.__S06_POINTER.push({kind,at:Date.now(),eventAgeMs:Math.max(0,performance.now()-e.timeStamp),buttons:e.buttons});
-      },{capture:true,passive:true});
-    }
-  });
+  await page.addInitScript(installPointerProbe);
   await page.goto('http://127.0.0.1:8768',{timeout:90000});
   await page.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:90000});
   if(count)connectCount(1);timing.join.push(stamp()-t);
@@ -327,38 +301,43 @@ async function browserStroke(r,members=r.members){
   await writer.page.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
   const selector='[data-testid=board-preview-overlay] path';
   await Promise.all(members.map(p=>p.page.locator(selector).first().waitFor({state:'detached',timeout:10000})));
-  await Promise.all(peers.map(p=>p.page.evaluate(({selector,color})=>{
-    const state={updates:0,first:null,last:null,foreign:false,observer:null,updatesAt:[]};
-    const target=document.querySelector('[data-testid=board-preview-overlay]');if(!target)throw Error('Missing real preview overlay');
-    state.observer=new MutationObserver(()=>{for(const path of document.querySelectorAll(selector)){if(path.getAttribute('stroke')!==color){state.foreign=true;continue;}const d=path.getAttribute('d');if(d?.includes('L')&&d!==state.last){state.last=d;state.updates++;state.first??=Date.now();if(state.updatesAt.length<256)state.updatesAt.push(Date.now());}}});
-    state.observer.observe(target,{childList:true,subtree:true,attributes:true});window.__S06_INK=state;
-  },{selector,color})));
+  await Promise.all(peers.map(p=>p.page.evaluate(installInkObserver,{selector,color})));
   const x=300+(r.cycle%5)*70,y=320+(r.cycle%3)*60;
-  const driver=[];let gateStarted=null,gateFinished=null,gatePassed=false;
+  const driver=[];let gateStarted=null,gateFinished=null,gatePassed=false,checks=[],strokeFailed=false;
   await writer.page.mouse.move(x,y);await writer.page.mouse.down();const first=Date.now();
   try{
-    for(let i=1;i<=16;i++){const at=Date.now();await writer.page.mouse.move(x+i*7,y+(i%3)*9);if(diagnostic)driver.push({at,done:Date.now(),index:i});await wait(50);}
+    for(let i=1;i<=16;i++){const at=Date.now();await writer.page.mouse.move(x+i*7,y+(i%3)*9);driver.push({at,done:Date.now(),index:i});await wait(50);}
     gateStarted=Date.now();
-    // Preserve the original real moving-ink criterion and deadline. Wait for all
-    // three independent outcomes in diagnostic mode rather than losing two on rejection.
-    if(diagnostic){
-      const checks=await Promise.allSettled(peers.map(p=>p.page.waitForFunction(()=>window.__S06_INK?.updates>=2,null,{timeout:5000})));
-      gateFinished=Date.now();
-      const failed=checks.find(q=>q.status==='rejected');if(failed)throw failed.reason;
-    }else await Promise.all(peers.map(p=>p.page.waitForFunction(()=>window.__S06_INK?.updates>=2,null,{timeout:5000})));
-    gateFinished=Date.now();gatePassed=true;
+    const gate=await waitForInkGate(peers);checks=gate.checks;
+    gateFinished=Date.now();
+    if(gate.failed)throw gate.failed.error;
+    gatePassed=true;
     const observed=await Promise.all(peers.map(p=>p.page.evaluate(()=>{const s=window.__S06_INK;s.observer.disconnect();return {updates:s.updates,first:s.first,foreign:s.foreign};})));
     for(const v of observed){assert.ok(!v.foreign&&v.updates>=2&&v.first>=first);counts.browserPeerUpdates+=v.updates;timing.browserVisible.push(v.first-first);}
-  }finally{
+  }catch(error){strokeFailed=true;throw error;}
+  finally{
+    let captured=null;
     try{
-      if(diagnostic){
-        const observations=await Promise.allSettled(members.map(async(p,i)=>({member:i,writer:p===writer,wire:p.previewWire.slice(),page:await p.page.evaluate(()=>{
-          const q=window.__S06_INK;
-          return {at:Date.now(),visibility:document.visibilityState,hasFocus:document.hasFocus(),ink:q?{updates:q.updates,first:q.first,foreign:q.foreign,updatesAt:q.updatesAt}:null,trace:window.__TAS_LOAD_WIRE??[],pointer:window.__S06_POINTER??[]};
-        })})));
-        inkDiagnostics.push({room:r.index,cycle:r.cycle,first,gateStarted,gateFinished,gatePassed,driver,observations:observations.map((q,i)=>q.status==='fulfilled'?q.value:{member:i,error:'probe unavailable'})});
+      // Ordinary workload records failures independently of scenario selection.
+      if(strokeFailed||diagnostic){
+        inkEvidenceObserved++;
+        if(inkDiagnostics.length<inkEvidenceLimit){
+          captured=await captureInkStep({members,writer,checks,first,gateStarted,gateFinished,gatePassed,driver,room:r.index,cycle:r.cycle,round:rounds,phase:currentPhase,memberIndex:p=>r.members.indexOf(p)});
+          inkDiagnostics.push(captured);
+        }else inkEvidenceOmitted++;
       }
-    }finally{await writer.page.mouse.up();}
+    }finally{
+      try{await writer.page.mouse.up();}
+      finally{
+        if(strokeFailed){
+          // Preserve before outer browser/context teardown; serialize simultaneous
+          // rooms. A partial checkpoint never masquerades as a final PASS.
+          const checkpoint=()=>writeInkReport(resultPath,{status:'FAIL',partial:true,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,diagnostic,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},failureEvidence:failureEvidence.snapshot(),failure:{name:'InkStepFailure',message:'See per-recipient gate evidence'}});
+          const pending=inkCheckpointTail.then(checkpoint);inkCheckpointTail=pending.catch(()=>{});
+          try{await pending;}catch{diagnosticErrors.push('Pre-cleanup ink evidence checkpoint unavailable');}
+        }
+      }
+    }
   }
   r.head++;counts.commits++;await convergeBrowser(r,members);
 }
@@ -488,11 +467,11 @@ finally{
   eventLoop.disable();
   const evidence=failureEvidence.snapshot();
   const operationFailures=evidence.operations.records,replayFailures=evidence.replay.records;
-  const result={status,diagnostic,diagnosticBurstMs,inkDiagnostics,diagnosticErrors,replayFailures,operationFailures,failureEvidence:evidence,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
-  await mkdir('test-results',{recursive:true});await writeFile(resultPath,JSON.stringify(result,null,2));
+  const result={status,diagnostic,diagnosticBurstMs,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},diagnosticErrors,replayFailures,operationFailures,failureEvidence:evidence,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  await writeInkReport(resultPath,result);
   console.log('SCALE06 '+profile+' diagnostic: '+JSON.stringify({browserAccounting,relayCleanup,pendingBySecond:[...pendingBySecond.values()],resourceSamples:resourceSamples.map(x=>({elapsedMs:x.elapsedMs,participants:x.participants,browserContexts:x.browserContexts,node:x.node,host:x.host,server:{host:x.server.host,pg:x.server.pg,stats:x.server.stats.map(y=>({CPUPerc:y.CPUPerc,MemUsage:y.MemUsage,PIDs:y.PIDs}))}}))}));
   if(diagnostic)console.log('SCALE06 authorization stages: '+JSON.stringify({dbSnapshots:[...dbSnapshots.values()],authStages:Object.fromEntries(Object.entries(authSamples).map(([kind,rows])=>[kind,Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued'].map(k=>[k,summary(rows.filter(x=>x.phase==='single targeted reproduction of original first mixed round'&&Number.isFinite(x[k])).map(x=>x[k]))]))]))}));
-  if(diagnostic)console.log('SCALE06 targeted summary: '+JSON.stringify({diagnosticBurstMs,diagnosticErrors,inkDiagnostics:inkDiagnostics.map(q=>({room:q.room,gatePassed:q.gatePassed,first:q.first,gateStarted:q.gateStarted,gateFinished:q.gateFinished,driver:q.driver,observations:q.observations.map(v=>({member:v.member,writer:v.writer,ink:v.page?.ink,visibility:v.page?.visibility,traceKinds:v.page?.trace?.reduce((a,e)=>(a[e.kind]=(a[e.kind]??0)+1,a),{}),wireCompletions:v.wire?.filter(e=>e.kind==='completion'&&(e.stroke||e.previews?.length)).length,error:v.error}))}))}));
+  if(inkDiagnostics.length)console.log('SCALE06 ink evidence summary: '+JSON.stringify({observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,rooms:inkDiagnostics.map(q=>({room:q.room,cycle:q.cycle,round:q.round,gatePassed:q.gatePassed,observations:q.observations.map(v=>({member:v.member,writer:v.writer,gate:v.gate,probe:v.probe,chain:v.chain?{...v.chain,received:v.chain.received.length}:null}))}))}));
   if(operationFailures.length)console.log('SCALE06 operation failures: '+JSON.stringify(operationFailures));
   console.log('SCALE06 failure evidence: '+JSON.stringify(evidence));
   console.log('SCALE06 protocol session lifecycle: '+JSON.stringify(sessionStats));

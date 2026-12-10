@@ -9,6 +9,8 @@ on:
       - 'platform/board-prototype/r207-scale06-first.mjs'
       - 'platform/board-prototype/scale06-failure-evidence.mjs'
       - 'platform/board-prototype/scale06-failure-evidence.test.mjs'
+      - 'platform/board-prototype/scale06-ink-evidence.mjs'
+      - 'platform/board-prototype/scale06-ink-evidence.test.mjs'
       - 'platform/scripts/r207-scale-report-check.py'
       - 'platform/scripts/r207-scale-report-check-test.py'
 permissions:
@@ -28,7 +30,7 @@ jobs:
       - name: Validate affected synthetic adapter syntax
         run: node --check platform/board-prototype/r207-scale06-first.mjs
       - name: Verify deterministic lifecycle transition contract
-        run: node --test platform/board-prototype/scale06-session.test.mjs platform/board-prototype/scale06-failure-evidence.test.mjs
+        run: node --test platform/board-prototype/scale06-session.test.mjs platform/board-prototype/scale06-failure-evidence.test.mjs platform/board-prototype/scale06-ink-evidence.test.mjs
       - name: Verify server export parser on fictitious events
         run: python3 platform/scripts/r207-scale-api-errors.py --self-test
 
