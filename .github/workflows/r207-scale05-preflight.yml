@@ -1,3 +1,4 @@
+# 2026-12-10: owner-authorized single final ordinary 1000 profile after fd1c7d5 diagnostic review; existing preflight and all gates unchanged.
 # 2026-12-10: one owner-approved full 1000 retest after verified independent preview-lane recovery PASS 48574232541; same bounded fixture and original gates.
 # 2026-12-10: owner approved one full 1000 profile after verified 500 PASS; exact mutually exclusive selectors, no automatic retry.
 # 2026-12-10: owner approved one full isolated 500 profile after candidate fixture PASS 48558248083; original gates, no 1000 or automatic retry.
