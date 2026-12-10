@@ -1,3 +1,4 @@
+# 2026-12-10: owner approved one diagnostic-only synthetic 500 run on reviewed baseline 4c666bd; no capacity acceptance or escalation.
 # Owner-authorized 500 evidence-gathering repeat; bounded sanitized API exceptions.
 name: R2-07 SCALE-06 500 API failure diagnostics
 on:
