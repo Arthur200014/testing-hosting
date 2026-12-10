@@ -304,7 +304,7 @@ async function browserStroke(r,members=r.members){
   await Promise.all(peers.map(p=>p.page.evaluate(installInkObserver,{selector,color})));
   const x=300+(r.cycle%5)*70,y=320+(r.cycle%3)*60;
   const driver=[];let gateStarted=null,gateFinished=null,gatePassed=false,checks=[],strokeFailed=false;
-  await writer.page.mouse.move(x,y);await writer.page.mouse.down();const first=Date.now();
+  await writer.page.mouse.move(x,y);const windowStart=Date.now();await writer.page.mouse.down();const first=Date.now();
   try{
     for(let i=1;i<=16;i++){const at=Date.now();await writer.page.mouse.move(x+i*7,y+(i%3)*9);driver.push({at,done:Date.now(),index:i});await wait(50);}
     gateStarted=Date.now();
@@ -320,7 +320,7 @@ async function browserStroke(r,members=r.members){
       capture:async()=>{
         inkEvidenceObserved++;
         if(inkDiagnostics.length>=inkEvidenceLimit){inkEvidenceOmitted++;return;}
-        try{inkDiagnostics.push(await captureInkStep({members,writer,checks,first,gateStarted,gateFinished,gatePassed,driver,room:r.index,cycle:r.cycle,round:rounds,phase:currentPhase,memberIndex:p=>r.members.indexOf(p)}));}
+        try{inkDiagnostics.push(await captureInkStep({members,writer,checks,first,windowStart,gateStarted,gateFinished,gatePassed,driver,room:r.index,cycle:r.cycle,round:rounds,phase:currentPhase,memberIndex:p=>r.members.indexOf(p)}));}
         catch(error){inkEvidenceOmitted++;throw error;}
       },
       checkpoint:async()=>{

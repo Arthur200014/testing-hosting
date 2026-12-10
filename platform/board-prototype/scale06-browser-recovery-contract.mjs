@@ -7,6 +7,8 @@ import {chromium} from '@playwright/test';
 import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
 import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import {reconcileScene,sceneFingerprint} from './editor/reconcile.mjs';
+import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep,finishInkStep,writeInkReport} from './scale06-ink-evidence.mjs';
+import {readFile} from 'node:fs/promises';
 
 assert.equal(process.env.TAS_R207_RECOVERY_CONTRACT_ONLY,'1');
 assert.equal(process.env.TAS_REAL_API,'http://127.0.0.1:18081');
@@ -21,7 +23,8 @@ const api=process.env.TAS_REAL_API,db=process.env.BOARD_TEST_DATABASE_URL;
 const password=process.env.TAS_REAL_TEST_PASSWORD,workspace='tas-calendar-north';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const digest=elements=>createHash('sha256').update(sceneFingerprint(elements)).digest('hex');
-const result={status:'FAIL',contexts:2,strokes:0,phases:[],observedUpdates:[],comparisons:[],disconnects:0};
+const result={status:'FAIL',contexts:2,strokes:0,phases:[],observedUpdates:[],comparisons:[],disconnects:0,inkDiagnostics:[],inkEvidenceErrors:[],ordinaryObserver:true};
+const reportPath='test-results/r207-browser-recovery.json',membersByPage=new Map();let pendingInk=null;
 let journal,site,browser,phase='setup';
 const errors=[];
 async function step(name,fn){phase=name;const started=performance.now();await fn();result.phases.push({name,ms:Math.round(performance.now()-started),status:'PASS'});console.log('PASS RECOVERY: '+name);}
@@ -77,6 +80,17 @@ async function compare(pages,n,label){
     prior=same?dbState:null;
     if(stable){snapshot=dbState;return true;}return false;
   },'Browser scene differs from durable PostgreSQL scene: '+label);
+  if(pendingInk){
+    const previous=new Set(lastElements.map(e=>e.id)),added=snapshot.elements.filter(e=>!previous.has(e.id));
+    const source=pendingInk.observations.find(o=>o.writer);
+    const hash=added.length===1?createHash('sha256').update(added[0].id).digest('hex'):null;
+    pendingInk.durable={label,head:snapshot.head,sceneHash:snapshot.hash,added:added.length,elementIdHash:hash,
+      heldElementIdHash:source?.page?.activeElementHash??null,sameElement:!!hash&&hash===source?.page?.activeElementHash,
+      comparedBrowsers:pages.length};
+    pendingInk=null;
+    // Do not change recovery acceptance; record the separate observer verdict
+    // and finish the original scene/reconnect checks before judging coverage.
+  }
   const oldById=new Map(snapshot.elements.map(e=>[e.id,e]));
   for(const old of lastElements)assert.ok(oldById.has(old.id)&&digest([oldById.get(old.id)])===digest([old]),'Previously confirmed stroke changed or disappeared');
   lastElements=structuredClone(snapshot.elements);
@@ -94,12 +108,12 @@ async function openPage(auth,role,lesson){
     if(control.offline){control.blocked++;void route.close({code:1001,reason:'isolated connection interruption'});return;}
     const server=route.connectToServer();control.routes.push({route,server});
   });
-  const page=await context.newPage();
+  const page=await context.newPage(),member={page,previewWire:createPreviewWire(),role};membersByPage.set(page,member);
   page.on('pageerror',()=>errors.push('Chromium page error'));page.on('crash',()=>errors.push('Chromium crash'));
   page.on('websocket',ws=>{
     const u=new URL(ws.url());
     if(u.hostname!=='127.0.0.1'||u.pathname!=='/hubs/board-rt01'||u.search||u.hash){errors.push('Unexpected WebSocket endpoint');return;}
-    control.sockets++;
+    control.sockets++;member.previewWire.attach(ws);
     ws.on('close',()=>control.closed++);
     ws.on('framesent',({payload})=>{
       if(typeof payload!=='string')return;
@@ -108,7 +122,8 @@ async function openPage(auth,role,lesson){
       }
     });
   });
-  await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:api,transport:'signalr',session:{apiBase:api,accessToken:auth,role,lessonId:lesson}});
+  await page.addInitScript(installPointerProbe);
+  await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:api,transport:'signalr',metrics:true,session:{apiBase:api,accessToken:auth,role,lessonId:lesson}});
   await page.goto('http://127.0.0.1:8768',{timeout:90000});await saved(page,0);
   assert.ok(control.sockets>0);
   return {page,context,control};
@@ -124,17 +139,38 @@ async function stroke(writer,peer,x,y){
     s.observer=new MutationObserver(()=>{for(const path of document.querySelectorAll(selector)){if(path.getAttribute('stroke')!==color){s.foreign=true;continue;}const d=path.getAttribute('d');if(d?.includes('L')&&d!==s.last){s.last=d;s.updates++;s.first??=Date.now();}}});
     s.observer.observe(target,{childList:true,subtree:true,attributes:true});window.__RECOVERY_INK=s;
   },{selector,color});
-  await writer.mouse.move(x,y);await writer.mouse.down();const started=Date.now();
+  if(peer)await peer.evaluate(installInkObserver,{selector,color});
+  const writerMember=membersByPage.get(writer),peerMember=membersByPage.get(peer),members=[writerMember,peerMember].filter(Boolean);
+  const driver=[];let checks=[],gateStarted=null,gateFinished=null,gatePassed=false,failed=false,observed=null;
+  await writer.mouse.move(x,y);const windowStart=Date.now();await writer.mouse.down();const started=Date.now();
   try{
-    for(let i=1;i<=16;i++){await writer.mouse.move(x+i*7,y+(i%3)*9);await wait(50);}
+    for(let i=1;i<=16;i++){const at=Date.now();await writer.mouse.move(x+i*7,y+(i%3)*9);driver.push({at,done:Date.now(),index:i});await wait(50);}
     if(peer){
       // Original SCALE-06 predicate: >=2 distinct paths before pointerup, 5s.
-      await peer.waitForFunction(()=>window.__RECOVERY_INK?.updates>=2,null,{timeout:5000});
-      const v=await peer.evaluate(()=>{const s=window.__RECOVERY_INK;s.observer.disconnect();return {updates:s.updates,first:s.first,foreign:s.foreign};});
+      gateStarted=Date.now();
+      const original=peer.waitForFunction(()=>window.__RECOVERY_INK?.updates>=2,null,{timeout:5000});
+      const [oldGate,newGate]=await Promise.allSettled([original,waitForInkGate([peerMember])]);
+      gateFinished=Date.now();if(newGate.status==='fulfilled')checks=newGate.value.checks;
+      if(oldGate.status==='rejected')throw oldGate.reason;
+      gatePassed=true;
+      const v=await peer.evaluate(()=>{const s=window.__RECOVERY_INK,q=window.__S06_INK;s.observer.disconnect();q.observer.disconnect();return {updates:s.updates,first:s.first,foreign:s.foreign,sharedUpdates:q.updates,sharedForeign:q.foreign};});
+      observed=v;
       assert.ok(!v.foreign&&v.updates>=2&&v.first>=started,'Moving ink not observed before release');
       result.observedUpdates.push({updates:v.updates,firstVisibleMs:v.first-started});
     }
-  }finally{await writer.mouse.up();if(peer)await peer.evaluate(()=>window.__RECOVERY_INK?.observer.disconnect()).catch(()=>{});}
+  }catch(error){failed=true;throw error;}
+  finally{
+    await finishInkStep({failed,captureSuccess:!!peer,
+      capture:async()=>{
+        const item=await captureInkStep({members,writer:writerMember,checks,first:started,windowStart,gateStarted,gateFinished,gatePassed,driver,room:0,cycle:result.strokes+1,round:result.strokes+1,phase});
+        item.originalObserver=observed;item.roles=members.map(p=>p.role);
+        result.inkDiagnostics.push(item);pendingInk=item;
+      },
+      checkpoint:()=>writeInkReport(reportPath,{...result,partial:true}),
+      release:async()=>{await writer.mouse.up();if(peer)await peer.evaluate(()=>{window.__RECOVERY_INK?.observer.disconnect();window.__S06_INK?.observer.disconnect();}).catch(()=>{});},
+      onEvidenceError:kind=>result.inkEvidenceErrors.push(kind)
+    });
+  }
   result.strokes++;
 }
 try{
@@ -199,8 +235,28 @@ try{
     assert.equal(result.observedUpdates.length,4);assert.ok(result.observedUpdates.every(v=>v.updates>=2));
     assert.equal(errors.length,0,'Unexpected browser errors');
   });
+  result.recoveryStatus='PASS_BROWSER_RECOVERY';
+  const checks=result.inkDiagnostics.map(q=>{
+    const peer=q.observations.find(o=>!o.writer),source=q.observations.find(o=>o.writer),c=peer?.chain;
+    const original=q.originalObserver;
+    const coverage=source?.probe==='captured'&&peer?.probe==='captured'&&
+      [source,peer].every(o=>o.wire&&!o.wire.windowMayBeTruncated&&!o.wire.parseErrors&&!o.wire.pendingOmitted&&!o.wire.projectionOmitted&&
+        o.page?.editorTrace&&!o.page.editorTrace.windowMayBeTruncated&&!o.page.editorTrace.invalid)&&
+      source.page?.pointer&&!source.page.pointer.windowMayBeTruncated&&!peer.page?.ink?.truncated;
+    return {cycle:q.cycle,roles:q.roles,originalUpdates:original?.updates??null,sharedUpdates:original?.sharedUpdates??null,
+      sameObservers:!!original&&original.updates===original.sharedUpdates&&original.foreign===original.sharedForeign,
+      gate:peer?.gate?.outcome??'missing',coverage:!!coverage,input:c?.input??'missing',
+      exactFrames:c?.exactEditorFrames??[],strokeStarts:c?.editorStrokeStarts??[],
+      sameElement:q.durable?.sameElement===true,head:q.durable?.head??null,
+      durable:q.durable??null};
+  });
+  result.observerChecks=checks;
+  const linked=checks.length===4&&!result.inkEvidenceErrors.length&&checks.every(q=>q.sameObservers&&q.coverage&&q.gate==='passed'&&q.input==='observed'&&
+    q.strokeStarts.length===1&&q.exactFrames.filter(f=>f.stroke===q.strokeStarts[0]).length>=2&&q.sameElement);
+  result.observerStatus=linked?'PASS_REAL_INK_OBSERVER':'INCOMPLETE_REAL_INK_OBSERVER';
+  assert.ok(linked,'Real recovery passed but diagnostic observer linkage incomplete');
   result.status='PASS_BROWSER_RECOVERY';
-  console.log('SCALE06 recovery result: '+JSON.stringify(result));
+  console.log('SCALE06 recovery result: '+JSON.stringify({...result,inkDiagnostics:undefined}));
 }catch(error){
   // Report only a bounded static phase and exception class, not raw credentials or scene.
   result.failure={phase,type:error?.name??'Error'};
@@ -208,6 +264,12 @@ try{
   // Expected assertion/timeout diagnostics originate in this synthetic fixture.
   throw error;
 }finally{
+  // Save before teardown even for successful observations; verify exact bytes
+  // survive closing Chromium, Vite and the journal.
+  await writeInkReport(reportPath,{...result,partial:true});
   try{await browser?.close();}finally{try{await site?.httpServer?.close();}finally{await journal?.close();}}
-  await mkdir('test-results',{recursive:true});await writeFile('test-results/r207-browser-recovery.json',JSON.stringify(result,null,2));
+  const savedReport=JSON.parse(await readFile(reportPath,'utf8'));
+  assert.equal(JSON.stringify(savedReport.inkDiagnostics),JSON.stringify(result.inkDiagnostics));
+  result.readableAfterCleanup=true;
+  await writeInkReport(reportPath,{...result,partial:false});
 }

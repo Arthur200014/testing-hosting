@@ -51,6 +51,21 @@ export function createPreviewWire({limit=512,now=Date.now}={}){
 // Passed directly to Playwright addInitScript; bounded rolling metadata only.
 export function installPointerProbe(){
   const state={observed:0,dropped:0,records:[]};window.__S06_POINTER=state;
+  // Existing isolated editor trace (metrics:true). Keep its expected Array
+  // interface and length below its own 4096 guard; bound only test metadata.
+  const trace=[],meta={observed:0,dropped:0,invalid:0};
+  Object.defineProperty(trace,'push',{value(...items){
+    for(const v of items){
+      meta.observed++;
+      if(!['strokeStart','sample','scheduler','encode','dispatch','decode','dom','publisherConnect'].includes(v?.kind)||!Number.isFinite(v.at)){meta.invalid++;continue;}
+      const id=typeof v.id==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v.id)?v.id.toLowerCase():null;
+      const seq=Number.isSafeInteger(v.seq)&&v.seq>=0?v.seq:null;
+      if(trace.length===512){trace.shift();meta.dropped++;}
+      Array.prototype.push.call(trace,{kind:v.kind,id,seq,at:v.at});
+    }
+    return trace.length;
+  }});
+  window.__TAS_LOAD_WIRE=trace;window.__S06_TRACE_META=meta;
   for(const kind of ['pointerdown','pointermove','pointerup','pointercancel'])window.addEventListener(kind,e=>{
     state.observed++;if(state.records.length===128){state.records.shift();state.dropped++;}
     state.records.push({kind,at:Date.now(),eventAgeMs:Math.max(0,performance.now()-e.timeStamp),buttons:e.buttons});
@@ -74,9 +89,14 @@ export async function waitForInkGate(peers,{now=Date.now}={}){
   }));
   return {checks,failed:checks.find(q=>q.outcome!=='passed')};
 }
-function pageEvidence({first,last,writer}){
-  const q=window.__S06_INK,p=window.__S06_POINTER;
-  return {at:Date.now(),visibility:document.visibilityState,hasFocus:document.hasFocus(),
+async function pageEvidence({first,last,writer}){
+  const q=window.__S06_INK,p=window.__S06_POINTER,t=window.__TAS_LOAD_WIRE,m=window.__S06_TRACE_META;
+  const element=writer?window.__BOARD_EDITOR?.getAppState()?.newElement:null;
+  const activeElementHash=element?.type==='freedraw'&&typeof element.id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(element.id)?
+    Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(element.id))),x=>x.toString(16).padStart(2,'0')).join(''):null;
+  return {at:Date.now(),visibility:document.visibilityState,hasFocus:document.hasFocus(),activeElementHash,
+    editorTrace:Array.isArray(t)&&m?{...m,windowMayBeTruncated:m.dropped>0&&(t[0]?.at??Infinity)>first,
+      records:t.filter(v=>v.at>=first&&v.at<=last)}:null,
     ink:!writer&&q?{updates:q.updates,first:q.first,foreign:q.foreign,updatesAt:q.updatesAt.filter(at=>at>=first&&at<=last),
       updatesAfterCutoff:q.updatesAt.filter(at=>at>last).length,truncated:q.updates>q.updatesAt.length}:null,
     pointer:p?{observed:p.observed,dropped:p.dropped,windowMayBeTruncated:p.dropped>0&&(p.records[0]?.at??Infinity)>first,
@@ -87,14 +107,14 @@ async function bounded(fn,timeout){
   try{return await Promise.race([Promise.resolve().then(fn),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Observation deadline')),timeout);})]);}
   finally{clearTimeout(timer);}
 }
-export async function captureInkStep({members,writer,checks=[],first,gateStarted,gateFinished,gatePassed,driver,room,cycle,round,phase,memberIndex=p=>members.indexOf(p),now=Date.now,probeTimeout=2000}){
+export async function captureInkStep({members,writer,checks=[],first,windowStart=first,gateStarted,gateFinished,gatePassed,driver,room,cycle,round,phase,memberIndex=p=>members.indexOf(p),now=Date.now,probeTimeout=2000}){
   const cutoff=gateFinished??now();
   // Freeze wire observations before any asynchronous page probe or release.
   const observations=await Promise.all(members.map(async p=>{
     const check=checks.find(q=>q.p===p),last=check?.finishedAt??cutoff,isWriter=p===writer;
-    const wire=p.previewWire?.snapshot(first,last)??null;
+    const wire=p.previewWire?.snapshot(windowStart,last)??null;
     let page=null,probe='captured';
-    try{page=await bounded(()=>p.page.evaluate(pageEvidence,{first,last,writer:isWriter}),probeTimeout);}
+    try{page=await bounded(()=>p.page.evaluate(pageEvidence,{first:windowStart,last,writer:isWriter}),probeTimeout);}
     catch{probe='unavailable';}
     return {member:memberIndex(p),writer:isWriter,gate:isWriter?null:check?{outcome:check.outcome,startedAt:check.startedAt,finishedAt:check.finishedAt}:{outcome:'not-started'},
       cutoff:last,probe,wire,page};
@@ -113,17 +133,26 @@ export async function captureInkStep({members,writer,checks=[],first,gateStarted
     }
     const inputs=source?.page?.pointer?.records.filter(x=>x.kind==='pointermove'&&x.buttons>0&&x.at<=o.cutoff)??[];
     const input=inputs.length>0,dom=o.page?.ink?.updatesAt??[],rendered=dom.length;
+    const sourceTrace=source?.page?.editorTrace?.records??[],peerTrace=o.page?.editorTrace?.records??[];
+    const same=(a,b)=>a.id===b.stroke&&a.seq===b.seq;
+    const linked=received.filter(f=>sourceTrace.some(x=>x.kind==='strokeStart'&&x.id===f.stroke)&&
+      sourceTrace.some(x=>x.kind==='dispatch'&&same(x,f))&&
+      peerTrace.some(x=>x.kind==='decode'&&same(x,f))&&peerTrace.some(x=>x.kind==='dom'&&same(x,f)));
+    const distinct=[...new Map(linked.map(f=>[f.stroke+'/'+f.seq,{stroke:f.stroke,seq:f.seq}])).values()];
+    const strokeStarts=[...new Set(sourceTrace.filter(x=>x.kind==='strokeStart'&&x.id).map(x=>x.id))];
     const inputBeforeSend=eligible.some(x=>inputs.some(i=>i.at<=x.at));
     const receiveBeforeDom=dom.some(at=>received.some(x=>x.receivedAt<=at));
     o.chain={input:input?'observed':'missing',send:eligible.length?'observed':'missing',
       receive:received.length?'matched-stroke-sequence':'missing',render:rendered>=2?'two-or-more-observed':rendered?'one-observed':'missing',
       sent:eligible.length,received,renderedBeforeCutoff:rendered,
       inputToSend:inputBeforeSend?'time-order-observed':'missing',receiveToDom:receiveBeforeDom?'time-order-observed':'missing',
-      renderCorrelation:'DOM-time-only; no frame-sequence identity in original SVG predicate',
+      editorStrokeStarts:strokeStarts,exactEditorFrames:distinct,
+      editorLink:distinct.length?'stroke-sequence-matched':'missing',
+      renderCorrelation:distinct.length?'editor DOM trace matched by stroke and sequence; independent SVG count':'DOM-time-only; editor identity missing',
       limitedReplies:o.wire?.records.filter(x=>x.limited).length??null,
       writerLimitedReplies:source?.wire?.records.filter(x=>x.limited&&x.at<=o.cutoff).length??null};
   }
-  return {room,cycle,round,phase,first,gateStarted,gateFinished:cutoff,gatePassed,driver:driver.map(x=>({...x})),observations,
+  return {room,cycle,round,phase,first,windowStart,gateStarted,gateFinished:cutoff,gatePassed,driver:driver.map(x=>({...x})),observations,
     observationScope:'same runner wall-clock timestamps; Playwright frame callbacks and SVG mutation observations, not server execution or paint'};
 }
 export async function writeInkReport(path,report){

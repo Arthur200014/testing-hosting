@@ -36,6 +36,10 @@ jobs:
           TAS_BOARD_PARALLEL_TEST_ONLY: '1'
           TAS_R207_ADMISSION_TEST: 'true'
         run: bash platform/scripts/calendar-real-browser.sh
+      - name: Verify recovered artifact after complete fixture cleanup
+        if: always()
+        run: |
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const r=JSON.parse(readFileSync("test-results/r207-browser-recovery.json","utf8"));assert.equal(r.partial,false);assert.equal(r.readableAfterCleanup,true);assert.equal(r.status,"PASS_BROWSER_RECOVERY");assert.equal(r.observerStatus,"PASS_REAL_INK_OBSERVER");assert.equal(r.observerChecks.length,4);console.log("PASS_REAL_INK_OBSERVER_AFTER_FIXTURE_CLEANUP "+JSON.stringify(r.observerChecks));'
       - name: Preserve bounded recovery evidence and structured API errors
         if: always()
         uses: actions/upload-artifact@v4
