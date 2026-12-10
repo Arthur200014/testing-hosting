@@ -93,3 +93,12 @@ export async function runOfflineSequence(fixture,adapter){
   }
   return report();
 }
+
+// Local adapter handoff is deliberately read-only. Do not pass real Docker
+// evidence through the simulation's boolean proof or service-count report.
+export async function checkLocalSequence(fixture,adapter,root){
+  const base={runtimeAdmission:'BLOCKED',productRouting:'NOT_IMPLEMENTED',productAcceptance:'NOT_RUN',servicesStarted:0};
+  if(adapter?.kind!=='local-compose-readonly')return {...base,status:'BLOCKED_LOCAL_SEQUENCE',reason:'LOCAL_ADAPTER_REQUIRED'};
+  try{return {...base,status:'BLOCKED_LOCAL_SEQUENCE',preflight:await adapter.preflight(fixture,root)};}
+  catch(e){return {...base,status:'BLOCKED_LOCAL_SEQUENCE',reason:/^[A-Z_]+$/.test(e?.message??'')?e.message:'LOCAL_PREFLIGHT_FAILED'};}
+}
