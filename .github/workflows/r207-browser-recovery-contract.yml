@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   recovery:
-    if: github.repository == 'Arthur200014/testing-hosting'
+    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -50,4 +50,43 @@ jobs:
             test-results/r207-browser-recovery.json
             test-results/scale05-api-errors.json
           if-no-files-found: warn
+          retention-days: 7
+
+  one-room-budget-offline:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify rejected and admissible plans before any fixture launch
+        run: |
+          node --check platform/board-prototype/scale06-one-room-budget-preflight.mjs
+          node --test platform/board-prototype/scale06-connection-budget-plan.test.mjs platform/board-prototype/scale06-one-room-budget-preflight.test.mjs
+
+  one-room-budget-preflight:
+    needs: one-room-budget-offline
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check actual one-room fixture inventory before any container or DB access
+        run: node platform/board-prototype/scale06-one-room-budget-preflight.mjs
+      - name: Preserve prelaunch decision
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r207-one-room-budget-preflight
+          path: test-results/r207-one-room-budget-preflight.json
+          if-no-files-found: error
           retention-days: 7
