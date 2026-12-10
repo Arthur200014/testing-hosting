@@ -120,6 +120,39 @@ console.log(JSON.stringify({status:'FAIL',scope:'SCALE-06 500 participants only;
                 self.incomplete(lambda d:d["export"].update({count:257,trunc:True}),
                                 reason="truncated-server-events" if count=="eventCount" else "truncated-server-failed-completions")
 
+    def test_real_exporter_relevant_truncation(self):
+        lines = list(self.lines)
+        for n in range(1000, 1255):
+            lines += ["TAS_API_FAILURE " + json.dumps({
+                "schema": 1, "at": "2026-12-10T00:00:00Z", "requestId": ident(n),
+                "traceId": ident(n+1000), "status": 500, "route": ROUTE,
+                "kind": "status-only", "aborted": False, "exceptions": []}) + "\n",
+                f"TAS HTTP {ident(n)} POST {ROUTE} 500 1.0ms completed\n"]
+        e = COLLECT(lines)
+        self.assertEqual(e["eventCount"], 257)
+        self.assertEqual(len(e["events"]), 256)
+        self.assertTrue(e["samplesTruncated"] and e["failedPermitHttpTruncated"])
+        self.incomplete(lambda d:d.update(export=e), reason="truncated-server-events")
+
+    def test_zero_failure_observations_do_not_imply_capacity_pass(self):
+        def mutate(d):
+            h=d["client"]["failureEvidence"]["http"]
+            h.update(observed=0,retained=0,records=[])
+            d["client"]["status"]="PASS_500_PROFILE"
+            d["export"]=COLLECT([f"TAS HTTP {ident(1)} POST {ROUTE} 200 1.0ms completed\n"])
+        rc, report=self.invoke(mutate)
+        self.assertEqual(rc,0)
+        self.assertEqual(report["verdict"],"NO_HTTP_FAILURE_OBSERVED")
+        self.assertEqual(report["matched"],0)
+        self.assertFalse(report["allHttpRequestsCorrelated"])
+
+    def test_status_only_event_is_not_root_cause(self):
+        def mutate(d):
+            d["export"]["events"][0].update(kind="status-only",exceptions=[])
+        rc, report=self.invoke(mutate)
+        self.assertEqual(rc,0)
+        self.assertEqual(report["links"][0]["eventKind"],"status-only")
+
     def test_success_sample_cap_is_explicit_not_full_correlation(self):
         lines=[f"TAS HTTP {ident(n)} POST {ROUTE} 200 1.0ms completed\n" for n in range(1000,1257)] + self.lines
         rc, report=self.invoke(lambda d:d.update(export=COLLECT(lines)))

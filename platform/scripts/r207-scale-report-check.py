@@ -79,7 +79,7 @@ def verify(client, server, export):
                 need(row["status"] >= 500 and row.get("kind") in ("exception", "status-only") and
                      type(row.get("aborted")) is bool and isinstance(row.get("exceptions"), list) and
                      bool(row["exceptions"]) is (row.get("kind") == "exception"), "invalid-server-event")
-            else:
+            elif name != "client":
                 need(row.get("outcome") in ("completed", "aborted"), "invalid-server-completion-outcome")
             result[rid] = row
         return result
