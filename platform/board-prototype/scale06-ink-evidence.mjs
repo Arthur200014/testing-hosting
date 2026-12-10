@@ -42,7 +42,7 @@ export function createPreviewWire({limit=512,now=Date.now}={}){
     ws.on('close',()=>{record({kind:'close',socket,pending:inflight.size});inflight.clear();});
   }
   function snapshot(first,last){
-    return {observed,dropped,parseErrors,unmatched,pendingOmitted,projectionOmitted,oldestAt:rows[0]?.at??null,
+    return {observed,dropped,parseErrors,unmatchedOrUntrackedCompletions:unmatched,pendingOmitted,projectionOmitted,oldestAt:rows[0]?.at??null,
       windowMayBeTruncated:dropped>0&&(rows[0]?.at??Infinity)>first,
       records:rows.filter(r=>r.at>=first&&r.at<=last).map(r=>({...r,previews:r.previews?.map(x=>({...x}))}))};
   }
@@ -111,11 +111,14 @@ export async function captureInkStep({members,writer,checks=[],first,gateStarted
         if(send)received.push({stroke:f.stroke,seq:f.seq,sentAt:send.at,receivedAt:row.at});
       }
     }
-    const input=source?.page?.pointer?.records.some(x=>x.kind==='pointermove'&&x.buttons>0&&x.at<=o.cutoff)??false;
-    const rendered=o.page?.ink?.updatesAt?.length??0;
+    const inputs=source?.page?.pointer?.records.filter(x=>x.kind==='pointermove'&&x.buttons>0&&x.at<=o.cutoff)??[];
+    const input=inputs.length>0,dom=o.page?.ink?.updatesAt??[],rendered=dom.length;
+    const inputBeforeSend=eligible.some(x=>inputs.some(i=>i.at<=x.at));
+    const receiveBeforeDom=dom.some(at=>received.some(x=>x.receivedAt<=at));
     o.chain={input:input?'observed':'missing',send:eligible.length?'observed':'missing',
       receive:received.length?'matched-stroke-sequence':'missing',render:rendered>=2?'two-or-more-observed':rendered?'one-observed':'missing',
       sent:eligible.length,received,renderedBeforeCutoff:rendered,
+      inputToSend:inputBeforeSend?'time-order-observed':'missing',receiveToDom:receiveBeforeDom?'time-order-observed':'missing',
       renderCorrelation:'DOM-time-only; no frame-sequence identity in original SVG predicate',
       limitedReplies:o.wire?.records.filter(x=>x.limited).length??null,
       writerLimitedReplies:source?.wire?.records.filter(x=>x.limited&&x.at<=o.cutoff).length??null};
@@ -127,4 +130,22 @@ export async function writeInkReport(path,report){
   await mkdir(dirname(path),{recursive:true});
   // Atomic replace keeps a pre-cleanup checkpoint if final write is interrupted.
   const tmp=path+'.tmp';await writeFile(tmp,JSON.stringify(report,null,2));await rename(tmp,path);
+}
+
+// Capture and persist a failed ordinary gate before pointer release and context
+// teardown. Diagnostic I/O never changes a settled gate verdict.
+export async function finishInkStep({failed,captureSuccess=false,capture,checkpoint,release,onEvidenceError=()=>{}}){
+  try{
+    if(failed||captureSuccess){
+      try{await capture();}catch{onEvidenceError('capture-unavailable');}
+    }
+    if(failed){
+      try{await checkpoint();}catch{onEvidenceError('checkpoint-unavailable');}
+    }
+  }finally{
+    try{await release();}catch(error){
+      if(!failed)throw error;
+      onEvidenceError('release-failed-after-original-error');
+    }
+  }
 }

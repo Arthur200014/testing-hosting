@@ -85,6 +85,7 @@ def verify(client, server, export):
         return result
 
     need(client.get("status") in ("FAIL", "PASS_500_PROFILE"), "invalid-client-workload-status")
+    need(client.get("partial") is not True, "partial-client-artifact")
     need(client.get("scope") == "SCALE-06 500 participants only; no SCALE-05 or release acceptance",
          "wrong-client-profile")
     need(server.get("profile") == "scale06-500" and isinstance(server.get("metrics"), list) and

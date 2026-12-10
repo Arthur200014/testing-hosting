@@ -161,6 +161,9 @@ console.log(JSON.stringify({status:'FAIL',scope:'SCALE-06 500 participants only;
         self.assertFalse(report["allHttpRequestsCorrelated"])
         self.assertEqual(report["matched"],2)
 
+    def test_partial_client_checkpoint_never_claims_complete_correlation(self):
+        self.incomplete(lambda d:d["client"].update(partial=True), reason="partial-client-artifact")
+
     def test_missing_each_artifact(self):
         for name in ("client","server","export"):
             with self.subTest(name=name):

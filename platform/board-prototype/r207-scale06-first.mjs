@@ -12,7 +12,7 @@ import {createScale06Session,prepareScale06Room,settleAll} from './scale06-sessi
 import {editorSnapshot} from './browser-probes.mjs';
 import {splitRequest} from './r207-scale05-network.mjs';
 import {createFailureEvidence,observeHttpRequest,apiRoute} from './scale06-failure-evidence.mjs';
-import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep,writeInkReport} from './scale06-ink-evidence.mjs';
+import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep,writeInkReport,finishInkStep} from './scale06-ink-evidence.mjs';
 
 const api=process.env.TAS_REAL_API;
 assert.equal(api,'http://127.0.0.1:18081');
@@ -316,28 +316,22 @@ async function browserStroke(r,members=r.members){
     for(const v of observed){assert.ok(!v.foreign&&v.updates>=2&&v.first>=first);counts.browserPeerUpdates+=v.updates;timing.browserVisible.push(v.first-first);}
   }catch(error){strokeFailed=true;throw error;}
   finally{
-    let captured=null;
-    try{
-      // Ordinary workload records failures independently of scenario selection.
-      if(strokeFailed||diagnostic){
+    await finishInkStep({failed:strokeFailed,captureSuccess:diagnostic,
+      capture:async()=>{
         inkEvidenceObserved++;
-        if(inkDiagnostics.length<inkEvidenceLimit){
-          captured=await captureInkStep({members,writer,checks,first,gateStarted,gateFinished,gatePassed,driver,room:r.index,cycle:r.cycle,round:rounds,phase:currentPhase,memberIndex:p=>r.members.indexOf(p)});
-          inkDiagnostics.push(captured);
-        }else inkEvidenceOmitted++;
-      }
-    }finally{
-      try{await writer.page.mouse.up();}
-      finally{
-        if(strokeFailed){
-          // Preserve before outer browser/context teardown; serialize simultaneous
-          // rooms. A partial checkpoint never masquerades as a final PASS.
-          const checkpoint=()=>writeInkReport(resultPath,{status:'FAIL',partial:true,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,diagnostic,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},failureEvidence:failureEvidence.snapshot(),failure:{name:'InkStepFailure',message:'See per-recipient gate evidence'}});
-          const pending=inkCheckpointTail.then(checkpoint);inkCheckpointTail=pending.catch(()=>{});
-          try{await pending;}catch{diagnosticErrors.push('Pre-cleanup ink evidence checkpoint unavailable');}
-        }
-      }
-    }
+        if(inkDiagnostics.length>=inkEvidenceLimit){inkEvidenceOmitted++;return;}
+        try{inkDiagnostics.push(await captureInkStep({members,writer,checks,first,gateStarted,gateFinished,gatePassed,driver,room:r.index,cycle:r.cycle,round:rounds,phase:currentPhase,memberIndex:p=>r.members.indexOf(p)}));}
+        catch(error){inkEvidenceOmitted++;throw error;}
+      },
+      checkpoint:async()=>{
+        // Serialize simultaneous rooms. A partial checkpoint never masquerades
+        // as a final PASS, even when later cleanup cannot complete.
+        const checkpoint=()=>writeInkReport(resultPath,{status:'FAIL',partial:true,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,diagnostic,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},failureEvidence:failureEvidence.snapshot(),failure:{name:'InkStepFailure',message:'See per-recipient gate evidence'}});
+        const pending=inkCheckpointTail.then(checkpoint);inkCheckpointTail=pending.catch(()=>{});await pending;
+      },
+      release:()=>writer.page.mouse.up(),
+      onEvidenceError:kind=>diagnosticErrors.push('Ink evidence: '+kind)
+    });
   }
   r.head++;counts.commits++;await convergeBrowser(r,members);
 }
