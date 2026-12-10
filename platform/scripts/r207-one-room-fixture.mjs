@@ -1,4 +1,4 @@
-// One closed fixture only. No product, shared compose, PostgreSQL setting, role or TTL change.
+// Shared closed fixture for one-room and explicitly approved split 500 runs. No product, shared compose, PostgreSQL setting, role or TTL change.
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
@@ -6,16 +6,41 @@ import {mkdtempSync,writeFileSync,readFileSync,existsSync,mkdirSync,rmSync,renam
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {auditCurrentOneRoom,guardedOneRoomPreflight,PHASES,PROOFS} from '../board-prototype/scale06-one-room-budget-preflight.mjs';
+import {checkConnectionBudgetPlan} from '../board-prototype/scale06-connection-budget-plan.mjs';
 
 const env=process.env,wait=ms=>new Promise(r=>setTimeout(r,ms));
 assert.equal(env.GITHUB_ACTIONS,'true');
 assert.equal(env.GITHUB_REPOSITORY,'Arthur200014/testing-hosting');
 assert.equal(env.GITHUB_EVENT_NAME,'push');
 assert.equal(env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
-assert.equal(env.GITHUB_WORKFLOW_REF,'Arthur200014/testing-hosting/.github/workflows/r207-browser-recovery-contract.yml@refs/heads/tas/release-02-r2-07-board-navigation');
 assert.equal(env.GITHUB_RUN_ATTEMPT,'1');
-assert.equal(env.TAS_R207_ONE_ROOM_SMOKE,'1');
-assert.ok(execFileSync('git',['log','-1','--format=%B'],{encoding:'utf8'}).includes('[r207-one-room-smoke]'));
+const mode=env.TAS_R207_BUDGETED_SERVER??'one-room';
+assert.ok(['one-room','check','split-500'].includes(mode));
+const split=mode==='split-500',check=mode==='check';
+const marker=split?'[scale06-500-approved]':check?'[scale06-budgeted-fixture-check]':'[r207-one-room-smoke]';
+const wf=mode==='one-room'?'r207-browser-recovery-contract.yml':'r207-scale05-preflight.yml';
+assert.equal(env.GITHUB_WORKFLOW_REF,'Arthur200014/testing-hosting/.github/workflows/'+wf+'@refs/heads/tas/release-02-r2-07-board-navigation');
+const message=execFileSync('git',['log','-1','--format=%B'],{encoding:'utf8'});
+assert.ok(message.includes(marker));
+if(mode==='one-room')assert.equal(env.TAS_R207_ONE_ROOM_SMOKE,'1');
+else{
+  assert.ok(!message.includes('[scale06-budget40-approved]')&&!message.includes('[r207-one-room-smoke]'));
+  if(split){
+    assert.equal(env.TAS_SCALE05_PROFILE,'scale06-500');
+    assert.equal(env.TAS_SCALE05_SERVER_ONLY,'1');
+    assert.equal(env.TAS_BOARD_TEST_ONLY,'1');
+    assert.equal(env.TAS_SIGNALR_RT02_TEST_ONLY,'1');
+    assert.equal(env.TAS_SIGNALR_RT03_LOAD,'1');
+    assert.equal(env.TAS_R207_SCALE_DIAGNOSTICS,'true');
+    assert.equal(env.TAS_R207_ADMISSION_TEST,'true');
+    assert.equal(env.TAS_BOARD_PARALLEL_TEST_ONLY,'1');
+    assert.ok(!message.includes('[scale06-budgeted-fixture-check]'));
+  }else{
+    assert.ok(!message.includes('[scale06-500-approved]'));
+    assert.notEqual(env.TAS_SCALE05_SERVER_ONLY,'1');
+  }
+  assert.equal(execFileSync('git',['rev-parse','HEAD:platform/board-prototype/r207-scale05-network.mjs'],{encoding:'utf8'}).trim(),'96925cb022b2640c34089b9fb310c38317d396b8','Reaudit changed split journal/observer lifecycle');
+}
 const audit=await auditCurrentOneRoom();
 assert.equal(audit.sourceAudit.status,'MATCHED','Existing fixture source fingerprints changed');
 assert.equal(execFileSync('git',['rev-parse','HEAD:platform/src/Platform.Api'],{encoding:'utf8'}).trim(),'aa94420078573517da8da42075ee08c54658426a','Reaudit changed API connection factories');
@@ -39,13 +64,17 @@ for(const path of tree){
 const dir=mkdtempSync(join(tmpdir(),'tas-one-room-'));
 const project='tas-calendar-browser-'+env.GITHUB_RUN_ID+'-'+randomBytes(4).toString('hex');
 const hex=()=>randomBytes(24).toString('hex'),b64=n=>randomBytes(n).toString('base64');
-const password=hex(),poolMax=12,margin=20;
+// Test-only candidate 30 per pool: two conservative pools plus the journal/setup
+// overlap (12), three nonpool slots, health probe (1), and margin20 fit in 97.
+// This is an upper bound, not a throughput sizing recommendation. Check actual DB.
+const password=hex(),poolMax=mode==='one-room'?12:30,margin=20;
 const childEnv={...env,POSTGRES_DB:'platform_tests',POSTGRES_USER:'platform_tests',POSTGRES_PASSWORD:password,
   JWT_SIGNING_KEY:b64(48),STUDENT_CODE_PEPPER:b64(48),TAS_REAL_TEST_PASSWORD:hex(),
   TAS_BOARD_SIGNING_KEY:b64(32),TAS_BOARD_SCENE_ROOT_KEY:b64(32),
   API_PORT:'18081',CORS_ALLOWED_ORIGIN:'http://127.0.0.1:8767',
   TAS_REAL_COMPOSE_PROJECT:project,TAS_REAL_API:'http://127.0.0.1:18081',TAS_REAL_SITE:'http://127.0.0.1:8767',
   TAS_SIGNALR_RT02_TEST_ONLY:'1',TAS_BOARD_PERMIT_LIFETIME_SECONDS:'120',
+  ...(mode==='one-room'?{}:{STUDENT_SESSION_RATE_LIMIT:'100',STUDENT_SESSION_RATE_WINDOW_SECONDS:'60'}),
   BOARD_TEST_DATABASE_URL:'postgres://platform_tests:'+password+'@127.0.0.1:15439/platform_tests'};
 const connection='Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password='+password+';Maximum Pool Size='+poolMax+';Minimum Pool Size=0';
 const override=join(dir,'fixture.json');
@@ -62,7 +91,7 @@ writeFileSync(override,JSON.stringify({services:{
 const prefix=['compose','--env-file','.env.example','-p',project,'-f','compose.yaml','-f',override,'--profile','admin'];
 const capture=(...args)=>execFileSync('docker',[...prefix,...args],{env:childEnv,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
 const run=(...args)=>execFileSync('docker',[...prefix,...args],{env:childEnv,stdio:'inherit'});
-const reportPath='test-results/r207-one-room-smoke.json';
+const reportPath=split?'test-results/scale05-server.json':'test-results/r207-one-room-smoke.json';
 let phase='config',dbStarted=false,workStarted=false,smokeStarted=false,cleanup=false,decision=null,settings=null,fail=null;
 function oneLoopbackPort(ports,published,target){
   assert.equal(ports?.length,1);const p=ports[0];
@@ -99,26 +128,34 @@ try{
   assert.equal(values.length,6);assert.equal(values[3],'platform_tests');assert.equal(values[4],'platform_tests');
   assert.ok(values.slice(0,3).every(v=>/^\d+$/.test(v))&&/^\d+$/.test(values[5])&&Number(values[5])<=1,'Unexpected client before admission');
   settings={capacity:Number(values[0]),superuserReserved:Number(values[1]),reserved:Number(values[2]),safetyMargin:margin};
-  // Separate processes by phase. Each .NET process has at most the two
-  // conservative independently counted EF/raw pools at 12 each. Migration
-  // and bootstrap retain one unpooled admission connection; charge an extra
-  // unpooled EF admin/psql slot. In ordinary/cleanup charge Node journal 12,
-  // observer 1 and two conservative transient slots. One periodic DB health
-  // client remains in every phase. No other workload or external DB client.
-  const plans=PHASES.map(name=>{
-    const ordinary=name==='ordinary'||name==='cleanup';
+  // Migration/bootstrap never overlap the API. The split journal is closed
+  // before the relay/ordinary observer starts; charge it only in journal-setup.
+  // For the local browser check it remains alive through ordinary/cleanup.
+  const phaseNames=split?['migration','bootstrap','api-prepare','journal-setup','ordinary','cleanup']:PHASES;
+  const plans=phaseNames.map(name=>{
+    const journal=split?name==='journal-setup':name==='ordinary'||name==='cleanup';
+    const browserOrObserver=name==='ordinary'||name==='cleanup';
     const processGroups=[{processCount:1,processSlots:[1],pools:[{allocation:1,maxConnections:poolMax},{allocation:2,maxConnections:poolMax}]}];
-    if(ordinary)processGroups.push({processCount:1,processSlots:[2],pools:[{allocation:3,maxConnections:12}]});
-    const unpooled=ordinary?3:2;
+    if(journal)processGroups.push({processCount:1,processSlots:[2],pools:[{allocation:3,maxConnections:12}]});
+    // 3 conservatively covers observer plus transient clients during browser work;
+    // 2 covers maintenance/admin/psql during sequential preparation.
+    const unpooled=browserOrObserver?3:2;
     return {phase:name,plan:{...settings,processGroups,
       nonPool:{maxConnections:unpooled,allocations:[{allocation:4,maxConnections:unpooled}]},
       otherClients:{maxConnections:1,allocations:[{allocation:5,maxConnections:1}]}}};
   });
+  const splitPlans=['migration','bootstrap','api-prepare','journal-setup','ordinary','cleanup'].map(name=>{
+    const groups=[{processCount:1,processSlots:[1],pools:[{allocation:1,maxConnections:poolMax},{allocation:2,maxConnections:poolMax}]}];
+    if(name==='journal-setup')groups.push({processCount:1,processSlots:[2],pools:[{allocation:3,maxConnections:12}]});
+    return {phase:name,plan:{...settings,processGroups:groups,nonPool:{maxConnections:2,allocations:[{allocation:4,maxConnections:2}]},otherClients:{maxConnections:1,allocations:[{allocation:5,maxConnections:1}]}}};
+  });
+  const candidateSplit=mode==='one-room'?null:splitPlans.map(x=>({phase:x.phase,budget:checkConnectionBudgetPlan(x.plan)}));
+  if(candidateSplit)assert.ok(candidateSplit.every(x=>x.budget.status==='PASS_DECLARED_BUDGET_PLAN'),'Split budget exceeds actual ordinary slots');
   phase='budget';
   const verified=Object.fromEntries(PROOFS.map(k=>[k,true]));
-  decision=await guardedOneRoomPreflight({plans,verified},async()=>{
+  const start=async()=>{
     workStarted=true;
-    console.log('ONE_ROOM_BUDGET_ADMITTED '+JSON.stringify({settings,perNpgsqlPool:poolMax,phaseClientCeilings:{migration:27,bootstrap:27,ordinary:40,cleanup:40},nodeJournal:12,margin}));
+    console.log('FIXTURE_BUDGET_ADMITTED '+JSON.stringify({mode,settings,perNpgsqlPool:poolMax,phaseClientCeilings:Object.fromEntries(plans.map(x=>[x.phase,checkConnectionBudgetPlan(x.plan).allocatedOrdinarySlots-margin])),candidateSplit,margin}));
     phase='migration';run('run','--rm','--no-deps','migrate');
     phase='bootstrap';
     for(const side of ['north','south']){
@@ -140,16 +177,38 @@ try{
     assert.ok(ready,'Isolated API readiness failed');
     assert.equal(capture('ps','-q','db'),dbId,'Database instance changed');
     assert.deepEqual(capture('ps','--status','running','--services').split('\n').sort(),['api','db']);
-    phase='ordinary-smoke';smokeStarted=true;
-    const browserEnv={...childEnv,TAS_ONE_ROOM_MAX_CLIENTS:'40'};
+    phase=split?'split-server':'ordinary-smoke';smokeStarted=true;
+    const browserEnv={...childEnv,TAS_R207_ONE_ROOM_SMOKE:'1',TAS_ONE_ROOM_MAX_CLIENTS:String(2*poolMax+16)};
     for(const key of ['JWT_SIGNING_KEY','STUDENT_CODE_PEPPER','TAS_BOARD_SIGNING_KEY','TAS_BOARD_SCENE_ROOT_KEY'])delete browserEnv[key];
-    const smoke=spawnSync(process.execPath,['platform/board-prototype/scale06-one-room-smoke.mjs'],{env:browserEnv,stdio:'inherit'});
-    assert.equal(smoke.status,0,'Ordinary browser smoke failed');
-  });
-  assert.equal(decision.status,'PASS_DECLARED_ONE_ROOM_PREFLIGHT','One-room budget or continuation rejected');
+    if(split){
+      delete browserEnv.TAS_R207_ONE_ROOM_SMOKE;
+      const server=spawnSync(process.execPath,['platform/board-prototype/r207-scale05-network.mjs','server'],{env:browserEnv,stdio:'inherit'});
+      assert.equal(server.status,0,'Private server route failed');
+    }else{
+      const smoke=spawnSync(process.execPath,['platform/board-prototype/scale06-one-room-smoke.mjs'],{env:browserEnv,stdio:'inherit'});
+      assert.equal(smoke.status,0,'Ordinary browser smoke failed');
+    }
+  };
+  if(split){
+    decision={scope:'SPLIT_500_FIXTURE_ONLY',status:'BLOCKED',startInvocations:0,phases:candidateSplit};
+    assert.ok(candidateSplit.every(x=>x.budget.status==='PASS_DECLARED_BUDGET_PLAN'));
+    decision.startInvocations++;
+    await start();
+    decision.status='PASS_DECLARED_SPLIT_FIXTURE_BUDGET';
+  }else{
+    decision=await guardedOneRoomPreflight({plans,verified},start);
+    assert.equal(decision.status,'PASS_DECLARED_ONE_ROOM_PREFLIGHT','One-room budget or continuation rejected');
+    if(candidateSplit)decision.candidateSplit=candidateSplit;
+  }
   assert.equal(decision.startInvocations,1);
 }catch(e){fail={phase,type:e?.name??'Error',message:e?.message?.startsWith('Unclassified')?e.message:'See failing step and bounded evidence'};console.error('ONE_ROOM_FAILED '+JSON.stringify(fail));}
 finally{
+  if(split){
+    mkdirSync('test-results',{recursive:true});
+    const output=spawnSync('docker',[...prefix,'logs','--no-color','--no-log-prefix','--timestamps','--tail=all','api'],{env:childEnv,timeout:90000,maxBuffer:32*1024*1024});
+    const filtered=output.status===0?spawnSync('python3',['platform/scripts/r207-scale-api-errors.py'],{input:output.stdout,timeout:90000,maxBuffer:16*1024*1024}):null;
+    writeFileSync('test-results/scale05-api-errors.json',filtered?.status===0?filtered.stdout:JSON.stringify({source:'structured-api-failures',collectionFailed:true}));
+  }
   try{
     run('down','-v','--remove-orphans');
     const remaining=(args)=>execFileSync('docker',args,{encoding:'utf8'}).trim();
@@ -161,9 +220,12 @@ finally{
   mkdirSync('test-results',{recursive:true});
   let report={status:smokeStarted?'FAIL':'BLOCKED',partial:false,phases:[]};
   if(existsSync(reportPath))try{report=JSON.parse(readFileSync(reportPath,'utf8'));}catch{}
-  report.fixture={sourceAudit:audit.sourceAudit,settings,decision,workStarted,smokeStarted,cleanup,failure:fail};
-  if(fail||!cleanup||report.partial||report.status!=='PASS_ONE_ROOM_SMOKE')report.status=smokeStarted?'FAIL':'BLOCKED';
+  report.fixture={mode,sourceAudit:audit.sourceAudit,settings,decision,workStarted,smokeStarted,cleanup,failure:fail};
+  if(split){
+    const good=!!decision&&decision.status==='PASS_DECLARED_SPLIT_FIXTURE_BUDGET'&&decision.startInvocations===1&&!fail&&cleanup&&Array.isArray(report.connectionBudget?.samples)&&report.connectionBudget.samples.length>0&&report.connectionBudget.samples.every(x=>x.pg.clientBackends+margin<=x.pg.maxConnections-x.pg.superuserReserved-x.pg.reserved);
+    report.fixture.status=good?'PASS_SPLIT_FIXTURE_ONLY':'FAIL_OR_BLOCKED_SPLIT_FIXTURE';
+  }else if(fail||!cleanup||report.partial||report.status!=='PASS_ONE_ROOM_SMOKE')report.status=smokeStarted?'FAIL':'BLOCKED';
   writeFileSync(reportPath+'.tmp',JSON.stringify(report,null,2));renameSync(reportPath+'.tmp',reportPath);
   console.log('ONE_ROOM_FINAL '+JSON.stringify({status:report.status,cleanup,workStarted,smokeStarted,phase:fail?.phase??null,renewal:report.renewal??null,ink:report.observedUpdates??null}));
-  if(report.status!=='PASS_ONE_ROOM_SMOKE')process.exitCode=1;
+  if(split?report.fixture.status!=='PASS_SPLIT_FIXTURE_ONLY':report.status!=='PASS_ONE_ROOM_SMOKE')process.exitCode=1;
 }

@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   recovery:
-    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]') && !contains(github.event.head_commit.message, '[r207-one-room-smoke]')
+    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]') && !contains(github.event.head_commit.message, '[r207-one-room-smoke]') && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]') && !contains(github.event.head_commit.message, '[scale06-500-approved]')
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:

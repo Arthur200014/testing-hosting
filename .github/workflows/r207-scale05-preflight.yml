@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   configuration:
-    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.event_name == 'push' && contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]')
+    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.event_name == 'push' && contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]') && github.run_attempt == 1 && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]')
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
@@ -109,7 +109,8 @@ jobs:
           TAS_R207_ADMISSION_TEST: 'true'
           TAS_BOARD_SOAK_GROUP_ONLY: '0'
           TAS_BOARD_PARALLEL_TEST_ONLY: '1'
-        run: bash platform/scripts/calendar-real-browser.sh
+          TAS_R207_BUDGETED_SERVER: 'split-500'
+        run: node platform/scripts/r207-one-room-fixture.mjs
       - name: Preserve server-side measurements
         if: always()
         uses: actions/upload-artifact@v4
@@ -209,7 +210,7 @@ jobs:
           retention-days: 7
 
   budget40-validate:
-    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[scale06-500-approved]')
+    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -459,7 +460,7 @@ jobs:
           retention-days: 7
 
   connection-budget-plan-offline:
-    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]')
+    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]') && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -475,3 +476,38 @@ jobs:
         run: |
           node --check platform/board-prototype/scale06-connection-budget-plan.mjs
           node --test platform/board-prototype/scale06-connection-budget-plan.test.mjs
+
+  budgeted-fixture-check:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]') && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-budget40-approved]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate fixture and install Chromium
+        run: |
+          node --check platform/scripts/r207-one-room-fixture.mjs
+          node --check platform/board-prototype/scale06-one-room-smoke.mjs
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          cd platform/board-prototype && npx playwright install --with-deps chromium
+      - name: Check corrected test-only pool budget with two browsers
+        env:
+          TAS_R207_BUDGETED_SERVER: 'check'
+        run: node platform/scripts/r207-one-room-fixture.mjs
+      - name: Confirm exact candidate budget and functional result
+        run: |
+          node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const r=JSON.parse(readFileSync("test-results/r207-one-room-smoke.json","utf8"));assert.equal(r.status,"PASS_ONE_ROOM_SMOKE");assert.equal(r.fixture.mode,"check");assert.equal(r.fixture.cleanup,true);assert.equal(r.fixture.decision.startInvocations,1);const p=r.fixture.decision.candidateSplit;assert.equal(p.length,6);assert.ok(p.every(x=>x.budget.status==="PASS_DECLARED_BUDGET_PLAN"));assert.equal(p.find(x=>x.phase==="journal-setup").budget.aggregatePoolCeiling,72);assert.equal(p.find(x=>x.phase==="ordinary").budget.aggregatePoolCeiling,60);assert.equal(r.renewalStatus,"PASS_ORDINARY_RENEWAL");assert.equal(r.observerStatus,"PASS_REAL_INK_OBSERVER");'
+      - name: Preserve candidate check result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r207-budgeted-fixture-check
+          path: test-results/r207-one-room-smoke.json
+          if-no-files-found: warn
+          retention-days: 7
