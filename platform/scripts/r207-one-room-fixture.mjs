@@ -84,28 +84,32 @@ const childEnv={...env,POSTGRES_DB:'platform_tests',POSTGRES_USER:'platform_test
   ...(large?{JWT_LIFETIME_MINUTES:'15'}:{}),
   BOARD_TEST_DATABASE_URL:'postgres://platform_tests:'+password+'@127.0.0.1:15439/platform_tests'};
 const connection='Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password='+password+';Maximum Pool Size='+poolMax+';Minimum Pool Size=0';
+// The image enters via /bin/sh, which strips dotted environment names.
+// ASP.NET Core loads this environment-specific file in the disposable API only;
+// keep the ordinary entrypoint, automatic migration and all application settings.
+const loggingPath=join(dir,'appsettings.IntegrationTests.json');
+const loggingTarget='/app/appsettings.IntegrationTests.json';
+const loggingConfig={Logging:{Console:{FormatterName:'json',FormatterOptions:{IncludeScopes:true}},
+  LogLevel:{'Microsoft.AspNetCore.SignalR.Internal.DefaultHubDispatcher':'Trace',
+    'Microsoft.AspNetCore.SignalR.HubConnectionContext':'Debug',
+    'Microsoft.AspNetCore.Http.Connections.Internal.Transports.WebSocketsServerTransport':'Debug'}}};
+writeFileSync(loggingPath,JSON.stringify(loggingConfig),{mode:0o644});
 const override=join(dir,'fixture.json');
 writeFileSync(override,JSON.stringify({services:{
   db:{restart:'no',ports:['127.0.0.1:15439:5432'],networks:{default:{aliases:['test-db']}}},
   migrate:{environment:{Database__ConnectionString:connection}},
   'teacher-bootstrap':{environment:{Database__ConnectionString:connection}},
-  api:{restart:'no',environment:{Database__ConnectionString:connection,ASPNETCORE_ENVIRONMENT:'IntegrationTests',
+  api:{restart:'no',volumes:[{type:'bind',source:loggingPath,target:loggingTarget,read_only:true,bind:{create_host_path:false}}],environment:{Database__ConnectionString:connection,ASPNETCORE_ENVIRONMENT:'IntegrationTests',
     BoardPrototype__Enabled:'true',BoardPrototype__PermitLifetimeSeconds:'120',
     BoardPrototype__SigningKey:childEnv.TAS_BOARD_SIGNING_KEY,BoardPrototype__SceneRootKey:childEnv.TAS_BOARD_SCENE_ROOT_KEY,
     Cors__AllowedOrigins__1:'http://127.0.0.1:8768',BoardSignalR__Enabled:'true',
-    BoardSignalR__PreviewDiagnostics:'true',BoardSignalR__AdmissionTest:'true',BoardSignalR__Scale1000Fixture:large?'true':'false',
-    // Disposable fixture only: scoped structured framework events. No product
-    // hook, permission, timeout or transport change. Raw logs are never uploaded.
-    Logging__Console__FormatterName:'json',Logging__Console__FormatterOptions__IncludeScopes:'true',
-    'Logging__LogLevel__Microsoft.AspNetCore.SignalR.Internal.DefaultHubDispatcher':'Trace',
-    'Logging__LogLevel__Microsoft.AspNetCore.SignalR.HubConnectionContext':'Debug',
-    'Logging__LogLevel__Microsoft.AspNetCore.Http.Connections.Internal.Transports.WebSocketsServerTransport':'Debug'}}
+    BoardSignalR__PreviewDiagnostics:'true',BoardSignalR__AdmissionTest:'true',BoardSignalR__Scale1000Fixture:large?'true':'false'}}
 }}),{mode:0o600});
 const prefix=['compose','--env-file','.env.example','-p',project,'-f','compose.yaml','-f',override,'--profile','admin'];
 const capture=(...args)=>execFileSync('docker',[...prefix,...args],{env:childEnv,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
 const run=(...args)=>execFileSync('docker',[...prefix,...args],{env:childEnv,stdio:'inherit'});
 const reportPath=split?'test-results/scale05-server.json':'test-results/r207-one-room-smoke.json';
-let phase='config',dbStarted=false,workStarted=false,smokeStarted=false,cleanup=false,decision=null,settings=null,fail=null,previewTransport=null;
+let phase='config',dbStarted=false,workStarted=false,smokeStarted=false,cleanup=false,decision=null,settings=null,fail=null,previewTransport=null,fixtureLoggingVerified=false;
 function oneLoopbackPort(ports,published,target){
   assert.equal(ports?.length,1);const p=ports[0];
   assert.ok(p.host_ip==='127.0.0.1'&&Number(p.published)===published&&Number(p.target)===target,'Fixture port not loopback');
@@ -114,6 +118,11 @@ try{
   const cfg=JSON.parse(capture('config','--format','json'));
   assert.equal(cfg.name,project);
   assert.equal(String(cfg.services.api.environment.BoardSignalR__Scale1000Fixture),large?'true':'false');
+  assert.equal(cfg.services.api.environment.ASPNETCORE_ENVIRONMENT,'IntegrationTests');
+  const logMount=cfg.services.api.volumes?.filter(v=>v.target===loggingTarget)??[];
+  assert.equal(logMount.length,1);assert.equal(logMount[0].type,'bind');
+  assert.equal(logMount[0].source,loggingPath);assert.equal(logMount[0].read_only,true);
+  assert.ok(!cfg.services.api.command&&!cfg.services.api.entrypoint,'Ordinary entrypoint must remain unchanged');
   if(large)assert.equal(String(cfg.services.api.environment.Jwt__LifetimeMinutes),'15');
   for(const name of ['api','migrate','teacher-bootstrap'])assert.ok(cfg.services[name].environment.Database__ConnectionString===connection,'Pool cap missing in '+name);
   oneLoopbackPort(cfg.services.db.ports,15439,5432);oneLoopbackPort(cfg.services.api.ports,18081,8080);
@@ -190,6 +199,10 @@ try{
       await wait(2000);
     }
     assert.ok(ready,'Isolated API readiness failed');
+    // Read only the static non-secret fixture settings inside the running API
+    // container. Actual emitted dispatch/return events remain the final gate.
+    assert.deepEqual(JSON.parse(capture('exec','-T','api','cat',loggingTarget)),loggingConfig);
+    fixtureLoggingVerified=true;
     assert.equal(capture('ps','-q','db'),dbId,'Database instance changed');
     assert.deepEqual(capture('ps','--status','running','--services').split('\n').sort(),['api','db']);
     phase=split?'split-server':'ordinary-smoke';smokeStarted=true;
@@ -225,8 +238,8 @@ finally{
     const filtered=spawnSync('bash',['-c','set -o pipefail; "$@" 2>&1 | python3 platform/scripts/r207-scale-api-errors.py','fixture-log-collector','docker',...prefix,'logs','--no-color','--no-log-prefix','--timestamps','--tail=all','api'],{env:childEnv,timeout:90000,maxBuffer:16*1024*1024});
     let collected={source:'structured-api-failures',collectionFailed:true};
     if(filtered?.status===0)try{collected=JSON.parse(filtered.stdout);}catch{}
-    previewTransport=collected.previewTransport??{collectionFailed:true};
-    if(split)writeFileSync('test-results/scale05-api-errors.json',JSON.stringify(collected));
+    previewTransport={...(collected.previewTransport??{collectionFailed:true}),fixtureLoggingVerified};
+    if(split)writeFileSync('test-results/scale05-api-errors.json',JSON.stringify({...collected,previewTransport}));
   }
   try{
     run('down','-v','--remove-orphans');

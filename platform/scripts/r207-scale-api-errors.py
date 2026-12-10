@@ -137,6 +137,9 @@ def collect(lines):
     scanned = total = malformed = permit_count = failed_permit_count = 0
     preview = deque(maxlen=PREVIEW_LIMIT)
     preview_observed = preview_invalid = preview_missing_scope = preview_json_errors = 0
+    json_lines = preview_candidates = 0
+    category_counts = {"dispatcher": 0, "hubContext": 0, "websocket": 0}
+    dispatcher_counts = {"dispatch": 0, "return": 0, "failure": 0}
     for line in lines:
         scanned += 1
         stamp_match = STAMP.match(line)
@@ -144,13 +147,29 @@ def collect(lines):
         body = STAMP.sub("", line, count=1).lstrip()
         # JSON console is enabled ONLY in the isolated test fixture. Keep the
         # original plain-text API/permit collector compatible with both formats.
+        if body.startswith("{"):
+            json_lines += 1
         if body.startswith("{") and ("Microsoft.AspNetCore.SignalR" in body or "WebSocketsServerTransport" in body or MARKER in body or "TAS HTTP " in body):
+            preview_candidates += 1
             try:
                 log = json.loads(body)
             except (ValueError, RecursionError):
                 log = None
                 preview_json_errors += 1
             if isinstance(log, dict):
+                category, event_id = log.get("Category"), log.get("EventId")
+                if isinstance(category, str) and (category == DISPATCH or category.startswith(DISPATCH + "<")):
+                    category_counts["dispatcher"] += 1
+                    if event_id == 1:
+                        dispatcher_counts["dispatch"] += 1
+                    elif event_id == 7:
+                        dispatcher_counts["return"] += 1
+                    elif event_id in (5, 8, 22):
+                        dispatcher_counts["failure"] += 1
+                elif category == HUB_CONTEXT:
+                    category_counts["hubContext"] += 1
+                elif category == WS_TRANSPORT:
+                    category_counts["websocket"] += 1
                 event, problem = preview_event(log, stamp)
                 if event is not None:
                     preview_observed += 1
@@ -201,6 +220,8 @@ def collect(lines):
                                  "limit": PREVIEW_LIMIT, "observed": preview_observed,
                                  "dropped": preview_observed - len(preview), "invalid": preview_invalid,
                                  "missingScope": preview_missing_scope, "jsonErrors": preview_json_errors,
+                                 "sourceLines": scanned, "jsonLines": json_lines, "candidateLines": preview_candidates,
+                                 "categoryCounts": category_counts, "dispatcherEventCounts": dispatcher_counts,
                                  "oldestAt": preview[0]["at"] if preview else None,
                                  "newestAt": preview[-1]["at"] if preview else None,
                                  "records": list(preview)}}
@@ -250,6 +271,9 @@ def self_test():
     assert ledger["records"][3]["closeCode"] == 1000
     assert "invocation" not in ledger["records"][2]
     assert ledger["missingScope"] == 1 and ledger["invalid"] == 0
+    assert ledger["sourceLines"] == ledger["jsonLines"] == ledger["candidateLines"] == 6
+    assert ledger["categoryCounts"] == {"dispatcher": 3, "hubContext": 1, "websocket": 2}
+    assert ledger["dispatcherEventCounts"] == {"dispatch": 1, "return": 1, "failure": 1}
     assert "PRIVATE" not in json.dumps(ledger)
     print("PASS structured API failure export and bounded SignalR metadata")
 
