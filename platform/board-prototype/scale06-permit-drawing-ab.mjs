@@ -22,7 +22,8 @@ assert.ok(!process.env.JWT_SIGNING_KEY&&!process.env.TAS_BOARD_SCENE_ROOT_KEY&&!
 const api=process.env.TAS_REAL_API+'/api/v1/',password=process.env.TAS_REAL_TEST_PASSWORD;
 const result={status:'INCOMPLETE',variable:'ordinary moving ink during fixed HTTP permit fanout',students:32,teachers:2,boards:8,order:['A','B','B','A'],rounds:[],requests:[],contexts:2,browserPermitRequests:[],comparisons:[],observedUpdates:[],sceneWrites:0};
 let round=null,inflight=0,metrics,journal,site,browser,scope,sceneKey;
-let activeRound=null;
+let activeRound=null,activeWait=null;
+result.waitTrace=[];result.sceneDiagnostics=[];
 const errors=[];
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const digest=elements=>createHash('sha256').update(sceneFingerprint(elements)).digest('hex');
@@ -81,6 +82,44 @@ async function createScopes(side,offset){
 const until=async(fn,label,timeout=30000)=>{const end=Date.now()+timeout;do{if(await fn())return;await wait(150);}while(Date.now()<end);throw Error(label);};
 const saved=(page,n)=>page.waitForFunction(n=>document.querySelector('#status')?.textContent==='Сохранено'&&window.__BOARD_EDITOR?.getSceneElements().length===n,n,{timeout:30000});
 const full=page=>page.evaluate(()=>window.__BOARD_EDITOR.getSceneElementsIncludingDeleted());
+const safeStatus=status=>status==='Сохранено'?'saved':status==='Не сохранено'?'unsaved':status?.startsWith('Не сохранено:')?'save-error':status?.startsWith('Нет связи')?'disconnected':status?.startsWith('Нет доступа')?'access-or-connection-error':status==='Загрузка доски'?'loading':'other';
+const describeElements=elements=>({active:elements.filter(e=>!e.isDeleted).length,total:elements.length,deleted:elements.filter(e=>e.isDeleted).length,hash:digest(elements),
+  elements:elements.slice(0,16).map(e=>({idHash:createHash('sha256').update(e.id).digest('hex'),version:e.version,deleted:!!e.isDeleted,type:e.type,points:e.points?.length??null}))});
+async function observeScene(label,pages){
+  // Evidence only. A failed observer must not turn a failed gate into PASS.
+  // Never preserve raw element contents, auth tokens, or arbitrary error text.
+  const bounded=async(fn)=>{
+    let timer;
+    try{return await Promise.race([fn(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Observation deadline')),4000);})]);}
+    catch(e){return {unavailable:true,type:e?.name??'Error'};}
+    finally{clearTimeout(timer);}
+  };
+  const entry={label,at:Date.now(),wait:activeWait,
+    browsers:await Promise.all(pages.map(async(page,index)=>({role:index===0?'teacher':'student',...await bounded(async()=>{
+      const v=await page.evaluate(()=>{
+        const api=window.__BOARD_EDITOR,m=window.__BOARD_METRICS;
+        return {status:document.querySelector('#status')?.textContent??null,elements:api?.getSceneElementsIncludingDeleted()??[],
+          pending:window.__TAS_BOARD_HAS_PENDING?.()??null,
+          editing:!!api?.getAppState().newElement,
+          applied:m?.applied.slice(-16).map(x=>({seq:x.seq,at:x.at}))??[],
+          acks:m?.acks.slice(-16).map(x=>({seq:x.seq,clientAckMs:x.clientAckMs,serverAckMs:x.serverAckMs}))??[],dropped:m?.dropped??null};
+      });
+      return {status:safeStatus(v.status),pending:v.pending,editing:v.editing,applied:v.applied,acks:v.acks,dropped:v.dropped,...describeElements(v.elements)};
+    })}))),
+    durable:await bounded(async()=>{
+      const view=await stored();
+      return {head:view.head,checkpoint:view.checkpoint,frames:view.frames,...describeElements(view.elements)};
+    })};
+  result.sceneDiagnostics.push(entry);
+  console.log('DRAWING_AB_SCENE_DIAGNOSTIC '+JSON.stringify(entry));
+}
+async function trackedWait(label,stage,role,expected,fn){
+  const item={label,stage,role,expected,startedAt:Date.now(),outcome:'pending'};
+  result.waitTrace.push(item);activeWait=item;
+  try{const value=await fn();item.outcome='pass';activeWait=null;return value;}
+  catch(e){item.outcome='fail';item.type=e?.name??'Error';throw e;}
+  finally{item.elapsedMs=Date.now()-item.startedAt;}
+}
 async function stored(){
   let after=0,elements=[],head=null,checkpoint=0,frames=0;
   const ids=new Set();
@@ -109,9 +148,10 @@ async function stored(){
 }
 let lastElements=[];
 async function compare(pages,n,label){
-  for(const p of pages)await saved(p,n);
+  try{
+    for(const [index,p] of pages.entries())await trackedWait(label,'saved-status-and-active-count',index===0?'teacher':'student',n,()=>saved(p,n));
   let snapshot,prior=null;
-  await until(async()=>{
+  await trackedWait(label,'stable-full-scene-and-durable-hash','both',n,()=>until(async()=>{
     const dbState=await stored();
     const browserStates=await Promise.all(pages.map(async p=>({elements:await full(p),probe:await p.evaluate(editorSnapshot)})));
     const same=dbState.elements.length===n&&dbState.elements.every(e=>e.type==='freedraw'&&!e.isDeleted)&&
@@ -121,12 +161,13 @@ async function compare(pages,n,label){
     const stable=same&&prior?.head===dbState.head&&prior?.hash===dbState.hash;
     prior=same?dbState:null;
     if(stable){snapshot=dbState;return true;}return false;
-  },'Browser scene differs from durable PostgreSQL scene: '+label);
+  },'Browser scene differs from durable PostgreSQL scene: '+label));
   const oldById=new Map(snapshot.elements.map(e=>[e.id,e]));
   for(const old of lastElements)assert.ok(oldById.has(old.id)&&digest([oldById.get(old.id)])===digest([old]),'Previously confirmed stroke changed or disappeared');
   lastElements=structuredClone(snapshot.elements);
   result.comparisons.push({label,active:n,head:snapshot.head,checkpoint:snapshot.checkpoint,frames:snapshot.frames,hash:snapshot.hash,browsers:pages.length});
   return snapshot;
+  }catch(e){await observeScene(label,pages);throw e;}
 }
 
 async function openPage(auth,role,lesson){
@@ -156,7 +197,7 @@ async function openPage(auth,role,lesson){
       }
     });
   });
-  await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:process.env.TAS_REAL_API,transport:'signalr',session:{apiBase:process.env.TAS_REAL_API,accessToken:auth,role,lessonId:lesson}});
+  await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:process.env.TAS_REAL_API,transport:'signalr',metrics:true,session:{apiBase:process.env.TAS_REAL_API,accessToken:auth,role,lessonId:lesson}});
   await page.goto('http://127.0.0.1:8768',{timeout:90000});await saved(page,0);
   assert.ok(control.sockets>0);
   return {page,context,control};
@@ -193,6 +234,7 @@ async function stroke(writer,peer,x,y,onDrawing){
       if(activeRound){activeRound.ink={startedAt:started,checkedAt:Date.now(),updates:v.updates,times:v.times};}
     }
   }finally{await writer.mouse.up();if(activeRound?.ink)activeRound.ink.releasedAt=Date.now();if(peer)await peer.evaluate(()=>window.__RECOVERY_INK?.observer.disconnect()).catch(()=>{});if(renewal)await renewal;}
+  // Counts finished pointer strokes; durable confirmation is separate in comparisons.
   result.sceneWrites++;
 }
 
@@ -216,8 +258,16 @@ try{
   assert.equal(browser.contexts().length,2);
   await compare([t.page,s.page],0,'initial');
   // Same warmup, same connected clients for all measured waves.
-  await stroke(t.page,s.page,300,260);await stroke(s.page,t.page,450,320);
+  phase='warmup teacher';
+  await stroke(t.page,s.page,300,260);
+  const first=await compare([t.page,s.page],1,'warmup-teacher');
+  assert.equal(first.head,1,'Expected one durable warmup revision');
+  phase='warmup student';
+  await stroke(s.page,t.page,450,320);
   let count=2,before=await compare([t.page,s.page],count,'warmup');
+  assert.equal(before.head,2,'Expected two durable warmup revisions');
+  result.preparation={status:'PASS',strokes:2,head:before.head,hash:before.hash};
+  console.log('DRAWING_AB_PREPARATION '+JSON.stringify(result.preparation));
   const controls=[t.control,s.control];
   const initialBrowserPermitCount=result.browserPermitRequests.length;
   assert.ok(initialBrowserPermitCount>0&&result.browserPermitRequests.every(q=>q.status===200&&q.requestId&&q.round===null),'Missing initial authorized browser permit');
@@ -278,7 +328,7 @@ try{
     result.status='PASS_AB_NO_FAILURE';
   }
 }catch(e){
-  result.status='INCOMPLETE';result.failure={phase,type:e?.name??'Error'};
+  result.status='INCOMPLETE';result.failure={phase,type:e?.name??'Error',wait:activeWait};
   console.log('DRAWING_AB_INCOMPLETE '+JSON.stringify(result.failure));
   // Record only a static assertion label, never arbitrary dependency messages.
   const known=['Not all permits occurred during ordinary pointer-down window','No observed remote path update during HTTP issuance; diagnostic exposure incomplete','Unplanned transport lifecycle change','Unplanned browser permit during measured wave; exposure not matched','Unexpected durable revision change','Idle scene changed','Unexpected idle board write'];
