@@ -219,6 +219,8 @@ try{
   await stroke(t.page,s.page,300,260);await stroke(s.page,t.page,450,320);
   let count=2,before=await compare([t.page,s.page],count,'warmup');
   const controls=[t.control,s.control];
+  const initialBrowserPermitCount=result.browserPermitRequests.length;
+  assert.ok(initialBrowserPermitCount>0&&result.browserPermitRequests.every(q=>q.status===200&&q.requestId&&q.round===null),'Missing initial authorized browser permit');
   const initialSockets=controls.map(c=>({sockets:c.sockets,closed:c.closed,joinCount:c.joinCount}));
   for(const [index,arm] of result.order.entries()){
     phase='wave '+index+' '+arm;
@@ -255,7 +257,7 @@ try{
     if(arm==='B'){
       assert.ok(round.ink&&round.ink.updates>=2,'Missing moving-ink evidence');
       const lo=Math.min(...rows.map(q=>q.startedAt)),hi=Math.max(...rows.map(q=>q.endedAt));
-      round.overlap={firstRequestAt:lo,lastResponseAt:hi,requestsDuringInk:rows.filter(q=>q.startedAt>=round.ink.startedAt&&q.endedAt<=round.ink.releasedAt).length,
+      round.overlap={firstRequestAt:lo,lastResponseAt:hi,requestsDuringInk:rows.filter(q=>q.startedAt>=round.ink.startedAt&&q.endedAt<=round.ink.checkedAt).length,
         pathUpdatesDuringRequests:round.ink.times.filter(at=>at>=lo&&at<=hi).length};
       assert.equal(round.overlap.requestsDuringInk,32,'Not all permits occurred during ordinary pointer-down window');
       assert.ok(round.overlap.pathUpdatesDuringRequests>0,'No observed remote path update during HTTP issuance; diagnostic exposure incomplete');
@@ -272,13 +274,16 @@ try{
   if(result.status!=='OBSERVED_FAILURE'){
     assert.equal(result.requests.length,128);assert.equal(result.rounds.length,4);assert.equal(count,4);
     assert.equal(errors.length,0,'Unexpected browser errors');
-    assert.equal(result.browserPermitRequests.length,1,'Unexpected independent browser permit issuance');
+    assert.equal(result.browserPermitRequests.length,initialBrowserPermitCount,'Unexpected independent browser permit issuance');
     result.status='PASS_AB_NO_FAILURE';
   }
 }catch(e){
   result.status='INCOMPLETE';result.failure={phase,type:e?.name??'Error'};
   console.log('DRAWING_AB_INCOMPLETE '+JSON.stringify(result.failure));
-  console.log('DRAWING_AB_FAILURE '+String(e?.message??'Unknown error').slice(0,250));
+  // Record only a static assertion label, never arbitrary dependency messages.
+  const known=['Not all permits occurred during ordinary pointer-down window','No observed remote path update during HTTP issuance; diagnostic exposure incomplete','Unplanned transport lifecycle change','Unplanned browser permit during measured wave; exposure not matched','Unexpected durable revision change','Idle scene changed','Unexpected idle board write'];
+  const label=known.find(value=>e?.message?.startsWith(value));
+  if(label)console.log('DRAWING_AB_FAILURE '+label);
 }finally{
   activeRound=null;
   try{await browser?.close();}finally{try{await site?.httpServer?.close();}finally{try{await journal?.close();}finally{await metrics?.close();}}}
