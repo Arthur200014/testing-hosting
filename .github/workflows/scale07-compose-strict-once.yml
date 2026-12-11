@@ -1,0 +1,57 @@
+name: SCALE-07 strict read-only preflight exact c55e093
+on:
+  push:
+    branches: ['ci/scale07-compose-preflight-c55e093-once-20261211']
+    paths: ['.github/workflows/scale07-compose-strict-once.yml']
+permissions:
+  contents: read
+jobs:
+  compose-preflight:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && github.ref == 'refs/heads/ci/scale07-compose-preflight-c55e093-once-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout exact authorized source
+        uses: actions/checkout@v4
+        with:
+          ref: 'c55e09368ffb35be4865064aa0e68c2eacf962fc'
+          persist-credentials: false
+      - name: Assert source and exact Compose version
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'c55e09368ffb35be4865064aa0e68c2eacf962fc'
+          git log -1 --format='TESTED_SOURCE_SHA=%H'
+          version="$(docker --host unix:///var/run/docker.sock compose version --short 2>/dev/null)"
+          if [[ "$version" != "2.38.2" && "$version" != "v2.38.2" ]]; then
+            echo 'COMPOSE_VERSION_MISMATCH'
+            exit 1
+          fi
+          echo 'COMPOSE_VERSION=2.38.2'
+      - name: Run existing strict read-only preflight once
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          try {
+            const {createFixture} = await import('./platform/scripts/scale07-two-instance-offline.mjs');
+            const {createLocalComposeAdapter} = await import('./platform/scripts/scale07-compose-adapter.mjs');
+            const r = await createLocalComposeAdapter().preflight(createFixture(),process.cwd());
+            if(r.configuration!=='RESOLVED_MATCH'||r.sourceAudit?.status!=='MATCHED'||r.sourceAudit?.pins!==12||r.projectEmpty!==true||r.execution!=='LOCAL_READ_ONLY'||r.effectiveDbSettings!=='NOT_RUN'||r.runtimeAdmission!=='BLOCKED'||r.declaredBudget?.scope!=='DECLARED_ONLY'||r.topology?.liveOwnerProcesses!=='NOT_OBSERVED'||r.topology?.syntheticRooms!=='PLANNED_NOT_SEEDED')throw Error('PREFLIGHT_RESULT_UNPROVEN');
+            console.log('SOURCE_PINS=PASS_12');
+            console.log('FIXTURE=PASS');
+            console.log('DOCKER_LOCAL=PASS');
+            console.log('COMPOSE_CONFIG=PASS');
+            console.log('STRICT_VALIDATION=RESOLVED_MATCH');
+            console.log('PROJECT_EMPTY=PASS_6_READ_ONLY_LISTS');
+            console.log('DECLARED_BUDGET=PASS_DECLARED_ONLY');
+            console.log('RUNTIME_ADMISSION=BLOCKED');
+            console.log('DB_SETTINGS=NOT_RUN');
+            console.log('SERVICES_STARTED=0');
+            console.log('PASS_REAL_READ_ONLY_COMPOSE_PREFLIGHT');
+          }catch(e){
+            const allowed=new Set(['SOURCE_PINS_UNPROVEN','LOCAL_DOCKER_SOCKET_MISSING','LOCAL_DOCKER_SOCKET_INVALID','DOCKER_CLI_MISSING','DOCKER_COMMAND_TIMEOUT','DOCKER_COMMAND_FAILED','DOCKER_VERSION_UNPROVEN','REPO_ROOT_INVALID','PROJECT_COLLISION','PREFLIGHT_RESULT_UNPROVEN','RESOLVED_EXTRA_FIELD','RESOLVED_SERVICES','RESOLVED_NETWORK','RESOLVED_VOLUME','RESOLVED_EXTRA_SERVICE_FIELD','RESOLVED_ENV','RESOLVED_PORT','RESOLVED_PROCESS_POLICY','RESOLVED_BUILD','RESOLVED_IMAGE','RESOLVED_SERVICE_NETWORK','RESOLVED_DB_ALIAS','RESOLVED_DB_HEALTH','RESOLVED_DB_MOUNT','RESOLVED_EXTRA_MOUNT','RESOLVED_OWNER_TOPOLOGY']);
+            console.log('PREFLIGHT_FAIL='+(allowed.has(e?.message)?e.message:'REDACTED_UNEXPECTED_ERROR'));
+            process.exitCode=1;
+          }
+          JS
