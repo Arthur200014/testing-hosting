@@ -14,14 +14,14 @@ jobs:
       - name: Checkout exact prepared source
         uses: actions/checkout@v4
         with:
-          ref: '957c560cfbef53f9b9b691a80d79820be65ee604'
+          ref: 'e949970adcc087ec48e605aaf2c3fc20662080cd'
           persist-credentials: false
       - name: Verify native prerequisites and run one functional scenario
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = '957c560cfbef53f9b9b691a80d79820be65ee604'
-          echo 'TESTED_SOURCE_SHA=957c560cfbef53f9b9b691a80d79820be65ee604'
+          test "$(git rev-parse HEAD)" = 'e949970adcc087ec48e605aaf2c3fc20662080cd'
+          echo 'TESTED_SOURCE_SHA=e949970adcc087ec48e605aaf2c3fc20662080cd'
           test "$(id -u)" != 0
           test "${RUNNER_ENVIRONMENT}" = github-hosted
           test -x /usr/lib/postgresql/16/bin/initdb
@@ -37,5 +37,6 @@ jobs:
           export NPM_CONFIG_USERCONFIG=/dev/null
           npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
           (cd platform/board-prototype && npx --no-install playwright install chromium)
+          node platform/board-prototype/scale07-socket-interruption.real.mjs
           dotnet publish platform/src/Platform.Api/Platform.Api.csproj --disable-build-servers -c Release --artifacts-path "$publish/artifacts" -o "$publish/app" /p:UseAppHost=false --verbosity quiet
           node platform/board-prototype/scale07-native-functional.mjs
