@@ -82,3 +82,6 @@ export async function bindOfflineDaemonBackend(manifest,observe,backend){
     });}
   });
 }
+
+// Observation only: this does not supply an offline witness or open real admission.
+export {verifyObservedDaemonFacts,runObservedDaemonProbe} from './scale07-daemon-observation.mjs';
