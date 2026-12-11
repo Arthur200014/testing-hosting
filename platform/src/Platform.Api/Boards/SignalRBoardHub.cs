@@ -80,11 +80,13 @@ internal sealed class SignalRBoardHub(
         Context.Items.Remove(PermitKey);
         Context.Items.Remove(PreviewPermitKey);
         previews.Remove(Context.ConnectionId);
+        routing.TrackLeave(Context.ConnectionId);
         using var slot=await Admit(token,false);
         var permit = await Check(token, false);
         return await routing.CurrentAsync(permit,()=>
         {
             Context.Items[PermitKey]=token;
+            routing.TrackJoin(permit,Context.ConnectionId);
             return new Joined(1,permit.workspace,permit.board,permit.role,RouteOwner:permit.routeOwner,RouteRevision:permit.routeRevision,RouteGeneration:permit.routeGeneration);
         },Context.ConnectionAborted);
     }
@@ -175,11 +177,13 @@ internal sealed class SignalRBoardHub(
         Context.Items.Remove(PermitKey);
         Context.Items.Remove(PreviewPermitKey);
         previews.Remove(Context.ConnectionId);
+        routing.TrackLeave(Context.ConnectionId);
         using var slot=await Admit(token,true);
         var permit=await Check(token,false);
         return await routing.CurrentAsync(permit,()=>
         {
             Context.Items[PreviewPermitKey]=token;
+            routing.TrackJoin(permit,Context.ConnectionId);
             return new Joined(1,permit.workspace,permit.board,permit.role,RouteOwner:permit.routeOwner,RouteRevision:permit.routeRevision,RouteGeneration:permit.routeGeneration);
         },Context.ConnectionAborted);
     }
@@ -267,12 +271,13 @@ internal sealed class SignalRBoardHub(
 
     public void Leave()
     {
-        Limit();Context.Items.Remove(PermitKey);Context.Items.Remove(PreviewPermitKey);previews.Remove(Context.ConnectionId);
+        Limit();Context.Items.Remove(PermitKey);Context.Items.Remove(PreviewPermitKey);previews.Remove(Context.ConnectionId);routing.TrackLeave(Context.ConnectionId);
     }
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
         previews.Remove(Context.ConnectionId);
+        routing.TrackLeave(Context.ConnectionId);
         return base.OnDisconnectedAsync(exception);
     }
 }

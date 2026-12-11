@@ -19,6 +19,8 @@ internal sealed class StaticBoardRoomRouting
     private string? plannedConnection;
     internal bool Planned => plannedConnection is not null;
     internal const string PlannedFlag = "BoardSignalR:PlannedRoomHandoff";
+    private readonly object bindingGate=new();
+    private readonly Dictionary<string,(string Workspace,string Board,long Generation)> plannedBindings=new(StringComparer.Ordinal);
     internal sealed class RoomDrainingException : Exception { }
     private readonly Dictionary<(string Workspace,string Board),string> assignments;
     private readonly string? localOwner;
@@ -153,6 +155,30 @@ internal sealed class StaticBoardRoomRouting
             if(permit.exp<=DateTimeOffset.UtcNow.ToUnixTimeSeconds())throw new HubException("ACCESS_DENIED");
         }
         catch(InvalidOperationException e) when(e.Message=="ROOM_OWNERSHIP_CONFLICT"){throw new HubException("ROOM_OWNER_CHANGED");}
+    }
+
+    // Test-only drain evidence. The log contains only the synthetic room hash
+    // and binding count, not IDs, tokens, frames, or user information.
+    internal void TrackJoin(BoardPrototypeEndpoints.Permit permit,string connection)
+    {
+        if(!Planned)return;
+        lock(bindingGate)
+        {
+            plannedBindings[connection]=(permit.workspace,permit.board,permit.routeGeneration!.Value);
+            BindingEvidence(plannedBindings[connection],"join");
+        }
+    }
+    internal void TrackLeave(string connection)
+    {
+        if(!Planned)return;
+        lock(bindingGate)
+            if(plannedBindings.Remove(connection,out var scope))BindingEvidence(scope,"leave");
+    }
+    private void BindingEvidence((string Workspace,string Board,long Generation) scope,string action)
+    {
+        var digest=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope.Workspace+"|"+scope.Board))).ToLowerInvariant();
+        var count=plannedBindings.Values.Count(v=>v==scope);
+        Console.WriteLine("SCALE07_ROOM_BINDINGS "+digest+" "+scope.Generation+" "+action+" "+count);
     }
 
     // Keep the ownership row locked through a short local effect. Never hold

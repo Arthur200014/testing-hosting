@@ -21,6 +21,14 @@ using TestingHosting.Platform.TestAttempts;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// This command is a private synthetic fixture coordinator, not a hosted API.
+if (args.Contains(TestingHosting.Platform.Boards.PlannedRoomOwnershipFixture.CommandName,StringComparer.Ordinal))
+{
+    try{await TestingHosting.Platform.Boards.PlannedRoomOwnershipFixture.RunAsync(builder,args);}
+    catch(Exception){Console.Error.WriteLine("SCALE07_HANDOFF_FIXTURE_REJECTED");Environment.ExitCode=1;}
+    return;
+}
+
 // Private CLI only: no web host, migrations, bootstrap or arbitrary SQL.
 if (args.Contains("--db-role-readonly", StringComparer.Ordinal))
 {
