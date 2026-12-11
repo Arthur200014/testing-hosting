@@ -13,6 +13,10 @@ namespace TestingHosting.Platform.Boards;
 internal sealed class StaticBoardRoomRouting
 {
     internal const string Section = "BoardSignalR:StaticRoomRouting";
+    internal const string Split40Section = "BoardSignalR:Split40RoomRouting";
+    private readonly bool split40;
+    private string? split40Connection;
+    internal bool Split40 => split40;
     internal sealed record Route(string owner, string origin, string revision,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] long? generation=null,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? cutoverHead=null);
@@ -27,8 +31,9 @@ internal sealed class StaticBoardRoomRouting
     private readonly string? revision;
     internal bool Enabled => localOwner is not null;
 
-    private StaticBoardRoomRouting(string? owner, Dictionary<(string,string),string> rooms)
+    private StaticBoardRoomRouting(string? owner, Dictionary<(string,string),string> rooms, bool split40 = false)
     {
+        this.split40 = split40;
         localOwner = owner;
         assignments = rooms;
         if (owner is not null)
@@ -62,7 +67,9 @@ internal sealed class StaticBoardRoomRouting
     {
         var section=config.GetSection(Section);
         var planned=config.GetValue<bool>(PlannedFlag);
-        if (!section.Exists())
+        var split=config.GetSection(Split40Section);
+        Require(!split.Exists() || (!section.Exists() && !planned));
+        if (!section.Exists() && !split.Exists())
         {
             Require(!planned);return new(null,new());
         }
@@ -71,6 +78,17 @@ internal sealed class StaticBoardRoomRouting
             !HostedSignalRBoard.Enabled(config,environment) &&
             !config.GetValue<bool>(HostedSignalRBoard.TestFlag) &&
             !config.GetValue<bool>(SignalRBoardPreviewStore.Scale1000FixtureFlag));
+        if(split.Exists())
+        {
+            Require(!config.GetValue<bool>("BoardPrototype:HostedPilot") && !config.GetValue<bool>(HostedSignalRBoard.Flag));
+            var fixedMode=ParseSplit40(split);
+            var cs=StartupConfiguration.GetConnectionString(config);
+            PlannedRoomOwnership.RequireFixtureConnectionString(cs);
+            var settings=new NpgsqlConnectionStringBuilder(cs);
+            Require(settings.Host=="127.0.0.1" && settings.Port==15439 && config["urls"]==Origin(fixedMode.localOwner!));
+            fixedMode.split40Connection=cs;
+            return fixedMode;
+        }
         var result=Parse(section);
         if(planned)
         {
@@ -102,6 +120,35 @@ internal sealed class StaticBoardRoomRouting
         return new(owner,rooms);
     }
 
+    // Separate immutable profile: the original Parse and two-room handoff
+    // are intentionally untouched. The setup launcher must bind the ordinary
+    // lesson/participant census before either routed replica starts.
+    internal static StaticBoardRoomRouting ParseSplit40(IConfigurationSection section)
+    {
+        Require(Keys(section,"LocalOwner","Rooms"));
+        var owner=section["LocalOwner"];
+        Require(IsOwner(owner));
+        var entries=section.GetSection("Rooms");
+        Require(Keys(entries,"0","1","2","3","4","5","6","7","8","9"));
+        var rooms=new Dictionary<(string,string),string>();
+        var boards=new HashSet<string>(StringComparer.Ordinal);
+        string? north=null,south=null;
+        for(var i=0;i<10;i++)
+        {
+            var entry=entries.GetSection(i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Require(Keys(entry,"Workspace","Board","Owner"));
+            var workspace=entry["Workspace"];var board=entry["Board"];var target=entry["Owner"];
+            var expected=i<5?"a":"b";
+            Require(CanonicalId(workspace) && board is not null &&
+                board.StartsWith("lesson-",StringComparison.Ordinal) && CanonicalId(board[7..]) && target==expected);
+            if(i<5){north??=workspace;Require(workspace==north);}
+            else{south??=workspace;Require(workspace==south && workspace!=north);}
+            Require(boards.Add(board!) && rooms.TryAdd((workspace!,board!),expected));
+        }
+        Require(rooms.Count==10);
+        return new(owner,rooms,true);
+    }
+
     internal Route? Resolve(string workspace,string board) =>
         Enabled && assignments.TryGetValue((workspace,board),out var owner)
             ? new(owner,Origin(owner),revision!) : null;
@@ -125,6 +172,21 @@ internal sealed class StaticBoardRoomRouting
 
     internal async Task<Route?> ResolveAsync(string workspace,string board,CancellationToken ct)
     {
+        if(Split40)
+        {
+            var route=Resolve(workspace,board);
+            if(route is null)return null;
+            await using var fixedConnection=new NpgsqlConnection(split40Connection??throw new InvalidOperationException("Split40 fixture connection missing."));
+            await fixedConnection.OpenAsync(ct);
+            await using var fixedTx=await fixedConnection.BeginTransactionAsync(ct);
+            try
+            {
+                await PlannedRoomOwnership.RequireCurrentAsync(fixedConnection,fixedTx,workspace,board,route.owner,route.owner,1,
+                    PlannedRoomOwnership.RoomRevision(workspace,board,route.owner,1),ct);
+                return route;
+            }
+            catch(InvalidOperationException e) when(e.Message=="ROOM_OWNERSHIP_CONFLICT"){return null;}
+        }
         if(!Planned)return Resolve(workspace,board);
         if(!assignments.ContainsKey((workspace,board)))return null;
         await using var c=new NpgsqlConnection(plannedConnection!);
@@ -142,6 +204,20 @@ internal sealed class StaticBoardRoomRouting
 
     internal async Task RequireWriteAsync(NpgsqlConnection c,NpgsqlTransaction tx,BoardPrototypeEndpoints.Permit permit,CancellationToken ct)
     {
+        if(Split40)
+        {
+            // Fixed generation 1 in the DB; retain the ordinary immutable
+            // signed route claims, so the client never enables handoff.
+            if(!Allows(permit))throw new HubException("ACCESS_DENIED");
+            try
+            {
+                await PlannedRoomOwnership.RequireCurrentAsync(c,tx,permit.workspace,permit.board,localOwner!,permit.routeOwner!,1,
+                    PlannedRoomOwnership.RoomRevision(permit.workspace,permit.board,localOwner!,1),ct);
+                if(permit.exp<=DateTimeOffset.UtcNow.ToUnixTimeSeconds())throw new HubException("ACCESS_DENIED");
+            }
+            catch(InvalidOperationException e) when(e.Message=="ROOM_OWNERSHIP_CONFLICT"){throw new HubException("ROOM_OWNER_CHANGED");}
+            return;
+        }
         if(!Planned)
         {
             if(permit.routeGeneration is not null)throw new HubException("ACCESS_DENIED");
@@ -185,8 +261,8 @@ internal sealed class StaticBoardRoomRouting
     // it across an idle WaitPreview, HTTP call, or browser acknowledgement.
     internal async Task<T> CurrentAsync<T>(BoardPrototypeEndpoints.Permit permit,Func<T> effect,CancellationToken ct)
     {
-        if(!Planned)return effect();
-        await using var c=new NpgsqlConnection(plannedConnection!);
+        if(!Planned&&!Split40)return effect();
+        await using var c=new NpgsqlConnection(Split40?split40Connection??throw new InvalidOperationException("Split40 fixture connection missing."):plannedConnection!);
         await c.OpenAsync(ct);
         await using var tx=await c.BeginTransactionAsync(ct);
         await RequireWriteAsync(c,tx,permit,ct);
