@@ -267,8 +267,8 @@ try{
   // was built from the same exact checkout; no host or production database.
   const tests=await realpath(process.env.SCALE07_HANDOFF_TEST_DLL);
   need(tests.startsWith(publish.slice(0,publish.lastIndexOf('/'))+'/')&&tests.endsWith('/Platform.Api.IntegrationTests.dll'),'TEST_BINARY_UNPROVEN');
-  const result=await run('dotnet',['vstest',tests,'--TestCaseFilter:FullyQualifiedName~PlannedRoomOwnershipTests'],{...baseEnv(),TEST_DATABASE_CONNECTION_STRING:conn},'ROOM_TRANSACTION_CONTRACT_FAILED',90000);
-  need(/Passed:\s*2\b/.test(result)||/Total tests:\s*2\b[\s\S]*Passed:\s*2\b/.test(result),'ROOM_TRANSACTION_CONTRACT_UNPROVEN');
+  const contractResult=await run('dotnet',['vstest',tests,'--TestCaseFilter:FullyQualifiedName~PlannedRoomOwnershipTests'],{...baseEnv(),TEST_DATABASE_CONNECTION_STRING:conn},'ROOM_TRANSACTION_CONTRACT_FAILED',90000);
+  need(/Passed:\s*2\b/.test(contractResult)||/Total tests:\s*2\b[\s\S]*Passed:\s*2\b/.test(contractResult),'ROOM_TRANSACTION_CONTRACT_UNPROVEN');
   console.log('HANDOFF_TRANSACTION_CONTRACT=PASS 2/2');
   const seeded=await coordinator(['seed',seed.rooms[0].workspace,seed.rooms[0].board,seed.rooms[1].board]);
   need(seeded.status==='seeded'&&seeded.rooms===2,'OWNER_SEED_UNPROVEN');pass();
