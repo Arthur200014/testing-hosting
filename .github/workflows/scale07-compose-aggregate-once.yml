@@ -1,0 +1,94 @@
+name: SCALE-07 aggregate config-only exact 1f50935
+on:
+  push:
+    branches: ['ci/scale07-compose-aggregate-1f50935-once-20261211']
+    paths: ['.github/workflows/scale07-compose-aggregate-once.yml']
+permissions:
+  contents: read
+jobs:
+  compose-aggregate:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && github.ref == 'refs/heads/ci/scale07-compose-aggregate-1f50935-once-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout exact authorized source
+        uses: actions/checkout@v4
+        with:
+          ref: '1f5093584fc3c83c0067ec711e743a101fb5d88a'
+          persist-credentials: false
+      - name: Verify source and Compose version
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '1f5093584fc3c83c0067ec711e743a101fb5d88a'
+          git log -1 --format='TESTED_SOURCE_SHA=%H'
+          version="$(docker --host unix:///var/run/docker.sock compose version --short 2>/dev/null)"
+          if [[ "$version" != "2.38.2" && "$version" != "v2.38.2" ]]; then
+            echo 'COMPOSE_VERSION_MISMATCH'
+            exit 1
+          fi
+          echo 'COMPOSE_VERSION=2.38.2'
+      - name: Aggregate actual normalized fixture once
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {execFileSync} from 'node:child_process';
+          import {mkdtempSync,writeFileSync,rmSync,rmdirSync,realpathSync,statSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {tmpdir} from 'node:os';
+          let stage='IMPORT',dir,file;
+          try {
+            const {createFixture,verifyFixture,verifySourcePins} = await import('./platform/scripts/scale07-two-instance-offline.mjs');
+            const {commandSpec,diagnoseResolved} = await import('./platform/scripts/scale07-compose-adapter.mjs');
+            const root=realpathSync(process.cwd());
+            stage='SOURCE_PINS';
+            const pins=verifySourcePins(root);
+            if(pins.status!=='MATCHED'||pins.pins!==12)throw Error();
+            console.log('SOURCE_PINS=PASS_12');
+            stage='FIXTURE';
+            const f=createFixture();
+            if(verifyFixture(f).status!=='PASS_OFFLINE_CONFIG_AND_DECLARED_BUDGET')throw Error();
+            console.log('FIXTURE=PASS');
+            stage='LOCAL_PATH';
+            if(!statSync('/var/run/docker.sock').isSocket()||!statSync(join(root,'platform','Dockerfile')).isFile())throw Error();
+            dir=mkdtempSync(join(tmpdir(),'scale07-aggregate-'));
+            file=join(dir,'compose.json');
+            writeFileSync(file,JSON.stringify(f.compose),{mode:0o600});
+            stage='CONFIG';
+            const spec=commandSpec('config',{project:f.compose.name,root,file});
+            const normalized=JSON.parse(execFileSync('docker',spec.args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:spec.timeout,killSignal:'SIGKILL',maxBuffer:2*1024*1024,env:{PATH:process.env.PATH??'/usr/bin:/bin',HOME:process.env.HOME??'/nonexistent',LANG:'C'}}));
+            console.log('COMPOSE_CONFIG=PASS');
+            stage='AGGREGATE';
+            const report=diagnoseResolved(f,normalized,root);
+            if(report.status!=='DIAGNOSTIC_ONLY'||!Array.isArray(report.failures)||!Array.isArray(report.fields)||!Array.isArray(report.neutralShapes))throw Error();
+            console.log('AGGREGATE_REPORT='+JSON.stringify(report));
+            console.log(report.failures.length?'CONFIG_VALIDATION=FAIL_AGGREGATE':'CONFIG_VALIDATION=PASS_AGGREGATE');
+            if(report.failures.length)process.exitCode=1;
+          } catch {
+            console.log('CONFIG_DIAGNOSTIC_BLOCKED='+stage);
+            process.exitCode=1;
+          } finally {
+            try{if(file)rmSync(file,{force:true});if(dir)rmdirSync(dir);}
+            catch{console.log('TEMP_FILE_CLEANUP=FAIL');process.exitCode=1;}
+          }
+          JS
+      - name: Run only autonomous fixture diagnostic regression
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {spawnSync} from 'node:child_process';
+          try {
+            const name='real fixture aggregate rejects all original mismatches without further Docker calls or value leakage';
+            const result=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-name-pattern=^'+name+'$','platform/scripts/scale07-compose-adapter.test.mjs'],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:20000,maxBuffer:2*1024*1024});
+            const out=result.stdout??'';
+            if(result.status!==0||!/^# pass 1\s*$/m.test(out)||!/^# fail 0\s*$/m.test(out)||!out.split('\n').some(line=>/^ok \d+ - /.test(line)&&line.endsWith(name)))throw Error();
+            console.log('FIXTURE_DIAGNOSTIC_REGRESSION=PASS_1_OF_1');
+          }catch{
+            console.log('FIXTURE_DIAGNOSTIC_REGRESSION=FAIL_OR_UNPROVEN');
+            process.exitCode=1;
+          }
+          JS
