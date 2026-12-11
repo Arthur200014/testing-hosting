@@ -2,6 +2,14 @@ import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW,SignalRTransportInterrupte
 
 const MAX_POINTS=96,MAX_BYTES=8192,MAX_COORD=1e7;
 export const ACTIVE_PREVIEW_MS=40,IDLE_PREVIEW_MS=80;
+// A one-point preview can consume an active slot without drawing a line.
+// Give the next distinct input two normal 40ms slots to arrive. This is only
+// a minimum for the first idle publisher slot, never a rate/backoff override.
+const FIRST_DOT_GRACE_MS=2*ACTIVE_PREVIEW_MS;
+function firstDotNotBefore(stroke,replacingLivePreview){
+  return !replacingLivePreview&&stroke?.sequence===0&&stroke.points.length===1
+    ?stroke.beganAt+FIRST_DOT_GRACE_MS:-Infinity;
+}
 export function shouldPrewarmPreviewPublisher(canDraw,role){return canDraw===true&&role==='editor';}
 // A skipped stationary sample must not postpone newly arriving geometry.
 export const publishDueAt=(now,lastSend,interval,backoff=ACTIVE_PREVIEW_MS)=>Math.max(now,lastSend+Math.max(interval,backoff));
@@ -113,7 +121,9 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   }
   function schedulePublish(interval=ACTIVE_PREVIEW_MS,fromInput=false){
     if(closed||publishBusy||publishPending.size>=PREVIEW_PUBLISH_WINDOW||!enabled()||!eventDriven()||(!local&&!hasPublished&&!publisherNeeded()))return;
-    const now=performance.now(),due=publishDueAt(now,publishStart,interval,publishDelay);
+    const now=performance.now();
+    const due=Math.max(publishDueAt(now,publishStart,interval,publishDelay),
+      publisherNeeded()?-Infinity:firstDotNotBefore(local,hasPublished));
     const inputReady=fromInput&&!!local&&publisher.connected&&pubToken===permitSource()?.token;
     const action=publishWakeAction(now,due,publishTimer!==undefined?publishDue:Infinity,inputReady);
     if(action==='keep')return;
@@ -164,7 +174,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(closed||!canDraw()||permitSource().role==='viewer'||tool.type!=='freedraw'||event.button!==0||event.isPrimary===false)return;
     const app=api.getAppState(),color=app.currentItemStrokeColor,width=app.currentItemStrokeWidth,opacity=app.currentItemOpacity;
     if(!colorPattern.test(color)||!Number.isFinite(width)||width<.5||width>16||!Number.isFinite(opacity)||opacity<0||opacity>100)return;
-    local={id:crypto.randomUUID(),sequence:0,revision:0,encoded:null,pointerId:event.pointerId,points:[],color,width,opacity};
+    local={id:crypto.randomUUID(),sequence:0,revision:0,beganAt:performance.now(),encoded:null,pointerId:event.pointerId,points:[],color,width,opacity};
     trace('strokeStart',local.id,null,{publisherReady:publisher.connected&&pubToken===permitSource().token});
     rememberOwn(local.id);sample(event);
     if(eventDriven())wakePublisher();
@@ -315,6 +325,9 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
         pubToken=scope.token;
         trace('publisherConnect',local?.id??null,null,{ms:performance.now()-connectStarted,prewarming});
       }
+      // An old queued wake or an asynchronous publisher connect may now see a
+      // different gesture. Re-evaluate the *current* stroke before encoding.
+      if(performance.now()<firstDotNotBefore(local,hasPublished))return;
       const update=await encode(scope);
       if(closed||generation!==serial||epoch!==publishEpoch||!enabled()||!eventDriven()||pubToken!==permitSource().token)return;
       if(!update&&!hasPublished)return;
