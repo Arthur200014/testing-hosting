@@ -14,14 +14,14 @@ jobs:
       - name: Checkout exact prepared source
         uses: actions/checkout@v4
         with:
-          ref: 'c285aac218bc657ea536f1605f545b958690ebcf'
+          ref: '2fb9b8dcb51cb88d4b590da0698e55cde6b5a12e'
           persist-credentials: false
       - name: Verify native prerequisites and run one functional scenario
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 'c285aac218bc657ea536f1605f545b958690ebcf'
-          echo 'TESTED_SOURCE_SHA=c285aac218bc657ea536f1605f545b958690ebcf'
+          test "$(git rev-parse HEAD)" = '2fb9b8dcb51cb88d4b590da0698e55cde6b5a12e'
+          echo 'TESTED_SOURCE_SHA=2fb9b8dcb51cb88d4b590da0698e55cde6b5a12e'
           test "$(id -u)" != 0
           test "${RUNNER_ENVIRONMENT}" = github-hosted
           test -x /usr/lib/postgresql/16/bin/initdb
@@ -46,6 +46,6 @@ jobs:
           node --test platform/board-prototype/room-route.test.mjs platform/board-prototype/signalr-transport.test.mjs platform/board-prototype/editor/transient-preview.test.mjs
           dotnet publish platform/src/Platform.Api/Platform.Api.csproj --disable-build-servers -c Release --artifacts-path "$publish/artifacts" -o "$publish/app" /p:UseAppHost=false --verbosity quiet
           dotnet build platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj --disable-build-servers -c Release --artifacts-path "$publish/test-artifacts" -o "$publish/tests" --verbosity quiet
-          export SCALE07_HANDOFF_SHA='c285aac218bc657ea536f1605f545b958690ebcf'
+          export SCALE07_HANDOFF_SHA='2fb9b8dcb51cb88d4b590da0698e55cde6b5a12e'
           export SCALE07_HANDOFF_TEST_DLL="$publish/tests/Platform.Api.IntegrationTests.dll"
           node platform/board-prototype/scale07-native-handoff.mjs
