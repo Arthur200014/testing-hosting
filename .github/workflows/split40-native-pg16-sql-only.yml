@@ -1,0 +1,79 @@
+name: Split40 one-shot native PostgreSQL 16 SQL preflight
+on:
+  push:
+    branches: ['ci/split40-native-pg16-sql-only-20261211']
+    paths: ['.github/workflows/split40-native-pg16-sql-only.yml']
+permissions: {}
+jobs:
+  sql-preflight:
+    if: github.event.before == 'd857ba2c2e91f84f5ef9f94e2893447f546c540f' && github.event.repository.fork == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Read back disposable PostgreSQL 16 configuration privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, pwd, shutil, subprocess, tempfile
+          from datetime import datetime, timezone
+          
+          def require(test, name):
+              if not test: raise RuntimeError(name)
+          
+          require(os.getuid() != 0, 'non-root runner required')
+          user = pwd.getpwuid(os.getuid()).pw_name
+          require(user == 'runner', 'standard hosted runner required')
+          bindir = pathlib.Path('/usr/lib/postgresql/16/bin')
+          env = {k:v for k,v in os.environ.items() if not k.startswith('PG')}
+          env.update(LC_ALL='C', TZ='UTC', PGCONNECT_TIMEOUT='4')
+          def cmd(args):
+              p = subprocess.run([str(x) for x in args], env=env, text=True, capture_output=True, timeout=40)
+              if p.returncode: raise RuntimeError(str(args[0])+': '+p.stderr[-1200:]+' '+p.stdout[-500:])
+              return p.stdout.strip()
+          version = cmd([bindir/'postgres','--version'])
+          require(' 16.' in version, 'PostgreSQL 16 required')
+          root = pathlib.Path(tempfile.mkdtemp(prefix='split40-pg16-', dir=os.environ['RUNNER_TEMP'])).resolve()
+          data, sock, log = root/'data', root/'socket', root/'pg.log'
+          sock.mkdir(mode=0o700)
+          require(len(str(sock)) + 15 < 108, 'private socket path too long')
+          def sql(role, database, stmt):
+              return cmd([bindir/'psql','-X','--no-password','-A','-t','--set=ON_ERROR_STOP=1','-h',sock,'-p','15439','-U',role,'-d',database,'-c',stmt])
+          def ours(pid):
+              try:
+                  proc = pathlib.Path('/proc',str(pid))
+                  args = (proc/'cmdline').read_bytes().split(b'\0')
+                  return proc.stat().st_uid == os.getuid() and (proc/'exe').resolve() == (bindir/'postgres').resolve() and os.fsencode(data) in args
+              except (OSError,ValueError): return False
+          pid = None
+          try:
+              cmd([bindir/'initdb','-D',data,'--username='+user,'--auth-local=peer','--auth-host=reject','--no-locale','--encoding=UTF8'])
+              (data/'pg_hba.conf').write_text('local all all peer map=split40\n')
+              (data/'pg_ident.conf').write_text('split40 runner runner\nsplit40 runner platform_tests\n')
+              with (data/'postgresql.conf').open('a') as f:
+                  f.write("\nlisten_addresses = ''\nport = 15439\nunix_socket_directories = '"+str(sock)+"'\nunix_socket_permissions = 0700\nmax_connections = 100\nsuperuser_reserved_connections = 3\nreserved_connections = 0\n")
+              cmd([bindir/'pg_ctl','-D',data,'-l',log,'-w','-t','15','start'])
+              pid=int((data/'postmaster.pid').read_text().splitlines()[0])
+              require(ours(pid),'postmaster PID/uid/executable/datadir mismatch')
+              print('POSTMASTER_READY', version, 'pid='+str(pid),'scope=owned-unix-only',flush=True)
+              sql(user,'postgres','CREATE ROLE platform_tests LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 66')
+              sql(user,'postgres','CREATE DATABASE platform_tests OWNER platform_tests CONNECTION LIMIT 67')
+              role=json.loads(sql('platform_tests','platform_tests',"""select json_build_object('role',current_user,'database',current_database(),'unixSocket',(inet_server_addr() is null),'ordinary',not(r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls or pg_has_role(r.oid,'pg_use_reserved_connections','USAGE')),'roleLimit',r.rolconnlimit,'databaseLimit',d.datconnlimit)
+                  from pg_roles r join pg_database d on d.datname=current_database() where r.rolname=current_user"""))
+              require(role==dict(role='platform_tests',database='platform_tests',unixSocket=True,ordinary=True,roleLimit=66,databaseLimit=67),'fixture role/database mismatch')
+              gate=json.loads(sql(user,'platform_tests',"""select json_build_object('observedUtc',clock_timestamp(),'serverVersion',current_setting('server_version'),'capacity',current_setting('max_connections')::int,'superuserReserved',current_setting('superuser_reserved_connections')::int,'reserved',current_setting('reserved_connections')::int,'ordinarySlots',current_setting('max_connections')::int-current_setting('superuser_reserved_connections')::int-current_setting('reserved_connections')::int,'listenAddresses',current_setting('listen_addresses'),'unixSocket',(inet_server_addr() is null),'observerRole',current_user,'observerDb',current_database(),'roleLimit',(select rolconnlimit from pg_roles where rolname='platform_tests'),'databaseLimit',(select datconnlimit from pg_database where datname='platform_tests'),'otherClientBackends',(select count(*) from pg_stat_activity where backend_type='client backend' and pid<>pg_backend_pid()),'walSenders',(select count(*) from pg_stat_activity where backend_type='walsender'),'byType',(select json_object_agg(backend_type,n) from (select backend_type,count(*) as n from pg_stat_activity group by backend_type) s))"""))
+              print('SQL_PREFLIGHT '+json.dumps({'syntheticPrincipal':role,'observation':gate},sort_keys=True),flush=True)
+              require([gate[k] for k in ('capacity','superuserReserved','reserved','ordinarySlots','roleLimit','databaseLimit','otherClientBackends','walSenders','listenAddresses','unixSocket')]==[100,3,0,97,66,67,0,0,'',True],'SQL settings/census mismatch')
+          finally:
+              pf=data/'postmaster.pid'
+              if pf.exists():
+                  p=int(pf.read_text().splitlines()[0])
+                  require((pid is None or pid==p) and ours(p),'refuse to stop unverified owner')
+                  cmd([bindir/'pg_ctl','-D',data,'-m','fast','-w','-t','15','stop'])
+                  pid=p
+              require(not pf.exists() and not (sock/'.s.PGSQL.15439').exists() and (pid is None or not ours(pid)),'cleanup not proven')
+              require(root.parent==pathlib.Path(os.environ['RUNNER_TEMP']).resolve() and root.name.startswith('split40-pg16-') and root.stat().st_uid==os.getuid(),'refuse unscoped cleanup')
+              shutil.rmtree(root);require(not root.exists(),'temporary resources persist')
+              print('CLEANUP PASS owned process/socket/data removed',flush=True)
+          print('PASS_NATIVE_SQL_REFERENCE_ONLY; API, load and production NOT_RUN',flush=True)
+          PY
