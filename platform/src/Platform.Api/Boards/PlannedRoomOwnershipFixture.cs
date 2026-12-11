@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text;
+using Microsoft.AspNetCore.SignalR;
 using Npgsql;
 using TestingHosting.Platform.Configuration;
 
@@ -30,6 +32,28 @@ internal static class PlannedRoomOwnershipFixture
         Need(args.Length>=4&&args[0]==CommandName);
         var op=args[1];var w=args[2];var a=args[3];
         Need(routing.Resolve(w,a)?.owner=="a");
+        if(op=="probe-stale")
+        {
+            Need(args.Length==4);
+            var key=Convert.FromBase64String(builder.Configuration["BoardPrototype:SigningKey"]!);
+            var permit=BoardPrototypeEndpoints.ReadPermit(key,Environment.GetEnvironmentVariable("SCALE07_STALE_PERMIT"),DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            Need(permit is not null&&permit.workspace==w&&permit.board==a&&permit.routeOwner=="a"&&permit.routeGeneration==1&&permit.role=="editor"&&permit.authRole=="teacher");
+            // No pool and no parallel commands in this one-command probe.
+            builder.Configuration["Database:ConnectionString"]=settings.ConnectionString;
+            var writer=new SignalRLegacyBoardWriter(builder.Configuration,builder.Environment,TimeProvider.System,routing);
+            static async Task Denied(Func<Task> action)
+            {
+                try{await action();}
+                catch(HubException e) when(e.Message=="ROOM_OWNER_CHANGED"){return;}
+                throw new InvalidOperationException("ROOM_HANDOFF_STALE_WRITE_NOT_REJECTED");
+            }
+            var marker=Guid.NewGuid().ToString("N");
+            await Denied(()=>writer.Append(permit!,new(marker,new byte[16],new byte[12],[]),ct));
+            await Denied(()=>writer.Checkpoint(permit!,new(1,marker,new byte[16],new byte[12],[]),ct));
+            await Denied(()=>writer.PutFile(permit!,new(marker,"fixture.pdf","application/pdf",Encoding.UTF8.GetBytes("%PDF-1.4\\n%%EOF".Replace("\\n","\n"))),ct));
+            Console.WriteLine("SCALE07_HANDOFF_RECEIPT "+JsonSerializer.Serialize(new{status="stale-rejected",frame=true,checkpoint=true,file=true}));
+            return;
+        }
         await using var c=new NpgsqlConnection(settings.ConnectionString);
         await c.OpenAsync(ct);
         await using var tx=await c.BeginTransactionAsync(ct);
