@@ -1,0 +1,41 @@
+name: SCALE-07 native functional once
+on:
+  push:
+    branches: ['ci/scale07-native-functional-once-20261211']
+    paths: ['.github/workflows/scale07-native-functional-once.yml']
+permissions:
+  contents: read
+jobs:
+  native-functional:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && github.ref == 'refs/heads/ci/scale07-native-functional-once-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout exact prepared source
+        uses: actions/checkout@v4
+        with:
+          ref: 'f43a57da93e6a63fc4c58a0756064f440da2ea59'
+          persist-credentials: false
+      - name: Verify native prerequisites and run one functional scenario
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'f43a57da93e6a63fc4c58a0756064f440da2ea59'
+          echo 'TESTED_SOURCE_SHA=f43a57da93e6a63fc4c58a0756064f440da2ea59'
+          test "$(id -u)" != 0
+          test "${RUNNER_ENVIRONMENT}" = github-hosted
+          test -x /usr/lib/postgresql/16/bin/initdb
+          test -x /usr/lib/postgresql/16/bin/postgres
+          node --check platform/board-prototype/scale07-native-functional.mjs
+          node --check platform/board-prototype/scale07-two-room-inputs.mjs
+          publish="$(mktemp -d "$RUNNER_TEMP/scale07-publish-XXXXXX")"
+          trap 'rm -rf -- "$publish"' EXIT
+          export PLAYWRIGHT_BROWSERS_PATH="$publish/browser"
+          export SCALE07_NATIVE_PUBLISH="$publish/app"
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1
+          export DOTNET_NOLOGO=1
+          export NPM_CONFIG_USERCONFIG=/dev/null
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          (cd platform/board-prototype && npx --no-install playwright install chromium)
+          dotnet publish platform/src/Platform.Api/Platform.Api.csproj -c Release --artifacts-path "$publish/artifacts" -o "$publish/app" /p:UseAppHost=false --verbosity quiet
+          node platform/board-prototype/scale07-native-functional.mjs
