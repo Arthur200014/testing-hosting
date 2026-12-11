@@ -90,3 +90,27 @@ export function verifyPreparation(receipts){
   }
   return freeze({status:'PASS_DECLARED_PREPARATION_TRACE',rooms:10,participants:40,revision:a.revision,ownershipRows:owners,runtimeAdmission:'BLOCKED',poolCeiling:'NOT_PROVEN',authorization:'NOT_RUN',profile:'NOT_RUN'});
 }
+
+// Convert the full eight-column room_owners readback to preparation receipt
+// order. Pass all rows (no WHERE/LIMIT); absence of extra DB rows is only
+// established by a trusted full-table read. This function performs no I/O
+// and cannot attest beforeCount, transaction commit or client/process exit.
+export function projectOwnershipReadback(rosterRows, dbRows) {
+  const {rooms}=bindRoster(rosterRows);
+  need(Array.isArray(dbRows)&&dbRows.length===rooms.length,'READBACK_COUNT');
+  const columns=['workspace','board','owner','generation','state','target_owner','transfer_id','cutover_head'];
+  const slots=new Map(rooms.map(r=>[r.board,r]));
+  const ordered=Array(rooms.length);
+  for(const row of dbRows){
+    need(keys(row,columns),'READBACK_COLUMNS');
+    const slot=slots.get(row.board);
+    need(slot&&slot.workspace===row.workspace&&!ordered[slot.index],'READBACK_SCOPE');
+    // node-postgres returns int8 as text by default; accept only the exact
+    // initial value in that encoding, or as an already decoded number/bigint.
+    need(row.owner===slot.owner&&[1,'1',1n].includes(row.generation)&&row.state==='active'&&
+      row.target_owner===null&&row.transfer_id===null&&row.cutover_head===null,'READBACK_STATE');
+    ordered[slot.index]={workspace:row.workspace,board:row.board,owner:row.owner,
+      generation:1,state:row.state,targetOwner:row.target_owner,transferId:row.transfer_id,cutoverHead:row.cutover_head};
+  }
+  return freeze(ordered);
+}
