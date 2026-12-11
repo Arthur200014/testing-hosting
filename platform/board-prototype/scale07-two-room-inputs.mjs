@@ -1,6 +1,6 @@
 // Test-only adapter between the existing generated map and browser driver.
-// There is deliberately no live transport, DB opener, browser launcher or
-// admission switch here. Only the local-input path is reachable today.
+// Native functional input binding is separate from the unchanged offline gate.
+// This module opens no DB or sockets and cannot promote Compose admission.
 import {createHash,randomBytes,randomUUID,webcrypto} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {verifyFixture} from '../scripts/scale07-two-instance-offline.mjs';
@@ -88,6 +88,20 @@ export async function prepareLocalTwoRoomInputs(seed,backend){
   const p=plans.get(seed);
   need(p&&!p.used&&isDeepStrictEqual(p.fixture,p.snapshot),'SEED_SCOPE_UNPROVEN');
   need(backend?.kind==='offline-two-room-input'&&backend.seed===seed&&backend.runtimeAdmission==='BLOCKED'&&backend.journal?.kind==='offline-journal-input'&&backend.journal.seed===seed&&typeof backend.journal.read==='function'&&typeof backend.request==='function'&&typeof backend.newPage==='function','DISPOSABLE_ENVIRONMENT_UNPROVEN');
+  return prepareBoundTwoRoomInputs(seed,backend,p,false);
+}
+
+// Separate, explicitly native functional path. The offline entry and its
+// fail-closed checks remain unchanged. No promotion of Compose admission.
+export async function prepareNativeTwoRoomInputs(seed,backend){
+  const p=plans.get(seed);
+  need(p&&!p.used&&isDeepStrictEqual(p.fixture,p.snapshot),'SEED_SCOPE_UNPROVEN');
+  need(backend?.kind==='native-functional-input'&&backend.seed===seed&&backend.journal?.kind==='native-journal-input'&&backend.journal.seed===seed&&typeof backend.assertOwnedScope==='function'&&typeof backend.request==='function'&&typeof backend.newPage==='function'&&typeof backend.journal.read==='function','NATIVE_SCOPE_UNPROVEN');
+  await backend.assertOwnedScope();
+  need(!p.used&&isDeepStrictEqual(p.fixture,p.snapshot),'SEED_SCOPE_CHANGED');
+  return prepareBoundTwoRoomInputs(seed,backend,p,true);
+}
+async function prepareBoundTwoRoomInputs(seed,backend,p,native){
   p.used=true; // Never retry a partially created synthetic scope.
   const request=backend.request.bind(backend),read=backend.journal.read.bind(backend.journal),newPage=backend.newPage.bind(backend);
   let busy=false,valid=true;const contexts=[],rooms=[],sessions=[],keys=[];
@@ -152,6 +166,6 @@ export async function prepareLocalTwoRoomInputs(seed,backend){
       }
       rooms.push(Object.freeze({owner:room.owner,workspace:room.workspace,board:room.board,members:Object.freeze(members),stored}));
     }
-    stillBound();return Object.freeze({rooms:Object.freeze(rooms),site:'http://127.0.0.1:8768',runtimeAdmission:'BLOCKED',productAcceptance:'NOT_RUN',status:'LOCAL_INPUTS_READY'});
+    stillBound();return Object.freeze({rooms:Object.freeze(rooms),site:'http://127.0.0.1:8768',runtimeAdmission:'BLOCKED',productAcceptance:'NOT_RUN',status:native?'NATIVE_INPUTS_READY':'LOCAL_INPUTS_READY'});
   }catch(e){valid=false;for(const context of contexts)try{await context.close();}catch{}throw e;}
 }
