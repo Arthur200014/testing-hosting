@@ -8,7 +8,7 @@ cluster; don't rerun that in isolation or reuse its observations here.
 
 ## Exactly one future job
 1. Keep the workflow template here, outside .github/workflows; its presence does not register a job.
-   Review the source plus these five files. In the future use a source already present on a feature
+   Review the source plus the source files. In the future use a source already present on a feature
    branch, not main. Record that exact 40-hex source SHA and scan the then-current 71 workflow blobs
    and default-branch workflow_run/create filters. If competing triggers, duplicate run or a paid/nonstandard
    runner can't be excluded, don't schedule this route.
@@ -27,7 +27,7 @@ cluster; don't rerun that in isolation or reuse its observations here.
    repository Actions, not a guarantee about external GitHub Apps; recheck live before a future push.
 
 ## What the real provisioner does
-- Fresh 0700 RUNNER_TEMP root under non-root runner; compile reviewed Platform.Api with SDK 10
+- Fresh 0700 RUNNER_TEMP root under non-root runner; acquire the official Linux x64 SDK 10.0.405 archive from Microsoft into that root and verify its pinned SHA512 before extracting. Use only its absolute dotnet, explicit build DOTNET_ROOT/X64, and both private shared runtimes 10.0.16. Report the expected/actual SDK before restore or PG; reject any system SDK or runtime fallback. Compile reviewed Platform.Api
   from approved packages. Verify five exact 10.0.0 runtime assets via manifest, NuGet package
   archive SHA512 versus its raw pin/sidecar, separate logical NuGet contentHash versus assets/restore metadata/manifest, and byte-identical DLL from signed archive/cache/publish; verify Platform.Api binary vs separate
   Release output. Print elapsed build time separately. Digests bind the build, not all runtime DI.

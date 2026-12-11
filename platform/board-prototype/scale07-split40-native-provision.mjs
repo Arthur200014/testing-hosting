@@ -10,6 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {createFixture,verifyFixture} from '../scripts/scale07-two-instance-offline.mjs';
 import {terminateOwned,live} from './scale07-owned-lifecycle.mjs';
 import {runOwnedOrdinarySetup,inspectOwnedSplit40Postmaster,privateSplit40EndpointsAbsent} from './scale07-split40-native-setup.mjs';
+import {installVerifiedPrivateSdk,inspectVerifiedPrivateSdk} from './scale07-split40-native-setup-sdk.mjs';
 import {verifyNativeSetupPackageBytes} from './scale07-split40-native-setup-packages.mjs';
 const exec=promisify(execFile), repo=fileURLToPath(new URL('../..',import.meta.url)), pg='/usr/lib/postgresql/16/bin/', port=15439;
 const req=(ok,code)=>{if(!ok)throw Error(code);}, digest=(bytes,algo='sha256',enc='hex')=>createHash(algo).update(bytes).digest(enc);
@@ -20,9 +21,9 @@ async function matchFiles(dir,name,out=[]){for(const x of await readdir(dir,{wit
 const config='<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources><auditSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></auditSources></configuration>';
 async function buildReceipt(root,dotnet,command){
   const home=join(root,'home'),art=join(root,'build'),out=join(root,'app'),pkgs=join(root,'packages'),cfg=join(root,'nuget.config');
-  await mkdir(home,{mode:0o700});await writeFile(cfg,config,{mode:0o600,flag:'wx'});
-  const env={PATH:dirname(dotnet)+':/usr/bin:/bin',HOME:home,LANG:'C.UTF-8',TZ:'UTC',NUGET_PACKAGES:pkgs,DOTNET_CLI_HOME:home,DOTNET_NOLOGO:'1',DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE:'true',MSBUILDDISABLENODEREUSE:'1'};
-  req(/^10\./.test((await command(dotnet,['--version'],env,'SDK',30000)).trim()),'SDK_VERSION');
+  await writeFile(cfg,config,{mode:0o600,flag:'wx'});
+  const {env:sdkEnv}=await inspectVerifiedPrivateSdk({sdkRoot:dirname(dotnet),home,command});
+  const env={...sdkEnv,NUGET_PACKAGES:pkgs,MSBUILDDISABLENODEREUSE:'1'};
   const project=join(repo,'platform/src/Platform.Api/Platform.Api.csproj'),shared=[project,'--artifacts-path',art,'--disable-build-servers','-p:UseAppHost=false','-m:1'];
   await command(dotnet,['restore',...shared,'--configfile',cfg,'--packages',pkgs],env,'RESTORE',300000);
   await command(dotnet,['publish',...shared,'--no-restore','-c','Release','-o',out],env,'PUBLISH',240000);
@@ -42,8 +43,6 @@ export async function provisionOrdinarySetup(){
   req(await git(['diff','--name-status',sha,env.GITHUB_SHA])==='A\t.github/workflows/split40-native-ordinary-setup.yml','TRIGGER_DELTA');
   for(const p of ['initdb','postgres','psql'])await regular(pg+p);
   req(await privateSplit40EndpointsAbsent([15439,18081,18082]),'FOREIGN_LISTENER');
-  const dotnet=await realpath((await exec('/usr/bin/which',['dotnet'],{env:{PATH:env.PATH}})).stdout.trim());
-  req(basename(dotnet)==='dotnet','DOTNET_PATH');
   const rt=await realpath(env.RUNNER_TEMP);process.umask(0o077);const root=await mkdtemp(join(rt,'s40-')),identity=await lstat(root);
   req(identity.uid===process.getuid()&&identity.isDirectory()&&(identity.mode&0o077)===0&&dirname(root)===rt,'ROOT');
   const socket=join(root,'s'),data=join(root,'db'),ctl=new AbortController(),owned=[];let postmaster,receipt,stage='BUILD',failure,clean=false,buildMs;
@@ -58,7 +57,9 @@ export async function provisionOrdinarySetup(){
     child.stdin.on('error',()=>{});child.stdin.end(input+'\n');await close;return output.trim();
   }
   try{
-    const before=Date.now(),build=await buildReceipt(root,dotnet,command);buildMs=Date.now()-before;
+    const before=Date.now();stage='SDK_PROVISION';
+    const dotnet=await installVerifiedPrivateSdk({root,command});stage='BUILD';
+    const build=await buildReceipt(root,dotnet,command);buildMs=Date.now()-before;
     console.log('SPLIT40_SETUP_BUILD '+JSON.stringify({sourceSha:sha,buildMs,verifiedAssemblies:Object.keys(build.buildFiles).length}));
     stage='POSTMASTER';await mkdir(socket,{mode:0o700});await command(pg+'initdb',['-D',data,'--username=runner','--auth-local=peer','--auth-host=scram-sha-256','--no-locale','--encoding=UTF8'],{...base,HOME:root},'PG_INIT',60000);
     ctl.signal.throwIfAborted();postmaster=spawn(pg+'postgres',['-D',data,'-p',String(port),'-c','listen_addresses=127.0.0.1','-c','unix_socket_directories='+socket,'-c','unix_socket_permissions=0700','-c','max_connections=100','-c','superuser_reserved_connections=3','-c','reserved_connections=0','-c','password_encryption=scram-sha-256'],{cwd:root,env:{...base,HOME:root},stdio:'ignore'});owned.push(postmaster);

@@ -78,7 +78,7 @@ export async function runOwnedOrdinarySetup({root,pgData,pgSocket,pgChild,dotnet
   const rt=await realpath(process.env.RUNNER_TEMP);
   need(root===await realpath(root)&&dirname(root)===rt&&(await stat(root)).uid===process.getuid()&&((await stat(root)).mode&0o077)===0,'SETUP_ROOT');
   for(const p of [pgData,pgSocket,dll])need(p.startsWith(root+'/')&&p===await realpath(p),'SETUP_PATH');
-  need(dotnet===await realpath(dotnet)&&dotnet.endsWith('/dotnet')&&pgChild instanceof ChildProcess&&live(pgChild)&&
+  need(dotnet===join(root,'sdk','dotnet')&&dotnet===await realpath(dotnet)&&pgChild instanceof ChildProcess&&live(pgChild)&&
     (await proc(pgChild.pid)).ppid===process.pid&&(await realpath('/proc/'+pgChild.pid+'/exe'))===pg+'postgres','SETUP_PG_HANDLE');
   for(const name of [pg+'psql',pg+'postgres']){const f=await stat(name);need(f.isFile()&&f.uid===0&&!(f.mode&0o022)&&await realpath(name)===name,'PG_TOOL');}
   const ownEnv={PATH:'/usr/bin:/bin',HOME:root,LANG:'C',TZ:'UTC'};
@@ -160,6 +160,11 @@ export async function runOwnedOrdinarySetup({root,pgData,pgSocket,pgChild,dotnet
     need(!all.some(x=>x.port===18082)&&same(await membersOfGroup(api.pid),[api.pid]),'SETUP_PROCESS_SCOPE');
     if(allowUnbound&&setup.length===0)return false;
     need(setup.length===1&&setup[0].address==='0100007F'&&await ownedFD(api.pid,setup[0].inode),'SETUP_LISTENER');
+    // Keep the closed launch environment untouched. This muxer resolves frameworks relative to itself.
+    // Once the listener exists, corroborate the actual loaded CLR and reject foreign framework mappings.
+    const sdkRoot=dirname(file),shared=join(sdkRoot,'shared'),paths=(await text('/proc/'+api.pid+'/maps')).split('\n').map(l=>l.match(/\s(\/.*)$/)?.[1]).filter(Boolean);
+    need(paths.includes(join(shared,'Microsoft.NETCore.App','10.0.16','libcoreclr.so'))&&
+      paths.filter(p=>/\/shared\/Microsoft\.(?:NETCore|AspNetCore)\.App\//.test(p)).every(p=>['Microsoft.NETCore.App','Microsoft.AspNetCore.App'].some(n=>p.startsWith(join(shared,n,'10.0.16')+'/'))),'ACTUAL_RUNTIME_ORIGIN');
     return true;
   }
   try{
