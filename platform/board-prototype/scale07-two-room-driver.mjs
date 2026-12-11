@@ -123,7 +123,7 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
       await until(page,()=>{need(!error,'BROWSER_EVIDENCE_INVALID');return outageBefore.live.every(s=>s.closedAt!==null);},'OWNER_OLD_SOCKETS_NOT_CLOSED');
       await page.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено',null,{timeout:30000});
       need(await doc(page)===outageBefore.document,'DOCUMENT_RELOADED');
-      return {closed:outageBefore.live.length,closedAt:Math.max(...outageBefore.live.map(s=>s.closedAt))};
+      return {closed:outageBefore.live.length,firstClosedAt:Math.min(...outageBefore.live.map(s=>s.closedAt)),closedAt:Math.max(...outageBefore.live.map(s=>s.closedAt))};
     },
     async awaitOwnerRecovered(restartedAt){
       need(ownerOutage&&outageBefore,'OWNER_OBSERVATION_INVALID');
@@ -257,29 +257,32 @@ export async function runOwnerRestartScenario(rooms,lifecycle){
   const a0=await check(a,0,'initial-a'),b0=await check(b,0,'initial-b');
   const a1=await draw(a,b,a0,b0);const b1=await draw(b,a,b0,a1);
   console.log('OWNER_STAGE baseline=PASS');
-  const bConnections=await Promise.all(b.members.map(m=>m.captureConnections()));
-  const aIdentities=await Promise.all(a.members.map(m=>m.beginOwnerOutage()));
-  const stop=await lifecycle.stopA();
-  const stoppedAt=stop.stoppedAt;
-  const closed=await Promise.all(a.members.map(m=>m.awaitOwnerDisconnected()));
-  need(closed.every(x=>x.closed===3&&x.closedAt>=stop.issuedAt),'OWNER_OLD_SOCKETS_NOT_CLOSED');
-  await lifecycle.assertAStopped();
-  need(same(a1,await read(a)),'ACKNOWLEDGED_SCENE_LOST');
-  console.log('OWNER_STAGE stopped=PASS');
-  const b2=await draw(b,a,b1,a1,aIdentities);
-  await lifecycle.assertAStopped();
-  need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
-  console.log('OWNER_STAGE survivingRoom=PASS');
-  const restartedAt=await lifecycle.restartA();
-  need(restartedAt>=stoppedAt,'OWNER_GENERATION_INVALID');
-  const recovered=await Promise.all(a.members.map(m=>m.awaitOwnerRecovered(restartedAt)));
-  need(recovered.every(x=>x.newLanes===3),'OWNER_RECONNECT_MISSING');
-  need(same(a1,await check(a,1,'recovered-a'))&&same(b2,await check(b,2,'unchanged-b')),'OWNER_REPLAY_CHANGED');
-  need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
-  console.log('OWNER_STAGE replay=PASS');
-  const a2=await draw(a,b,a1,b2);
-  need(a2.elementIds.length===2&&same(b2,await check(b,2,'final-b')),'OWNER_FINAL_STATE_INVALID');
-  need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
-  console.log('OWNER_STAGE postRecoveryInk=PASS');
-  return {status:'OWNER_RESTART_MATCH',rooms:2,members:4,strokes:4,closedLanes:6,recoveredLanes:6,survivingLanes:6,ownerTransfer:'NOT_RUN'};
+  let aState=a1,bState=b1;
+  for(const mode of ['graceful','crash']){
+    const bConnections=await Promise.all(b.members.map(m=>m.captureConnections()));
+    const aIdentities=await Promise.all(a.members.map(m=>m.beginOwnerOutage()));
+    const stop=await lifecycle.stopA(mode);
+    const closed=await Promise.all(a.members.map(m=>m.awaitOwnerDisconnected()));
+    need(closed.every(x=>x.closed===3&&x.firstClosedAt>=stop.issuedAt),'OWNER_OLD_SOCKETS_NOT_CLOSED');
+    await lifecycle.assertAStopped();
+    need(same(aState,await read(a)),'ACKNOWLEDGED_SCENE_LOST');
+    console.log('OWNER_STAGE '+mode+'.stopped=PASS');
+    const nextB=await draw(b,a,bState,aState,aIdentities);
+    await lifecycle.assertAStopped();
+    need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
+    console.log('OWNER_STAGE '+mode+'.survivingRoom=PASS');
+    const restartedAt=await lifecycle.restartA();
+    need(restartedAt>=stop.stoppedAt,'OWNER_GENERATION_INVALID');
+    const recovered=await Promise.all(a.members.map(m=>m.awaitOwnerRecovered(restartedAt)));
+    need(recovered.every(x=>x.newLanes===3),'OWNER_RECONNECT_MISSING');
+    need(same(aState,await check(a,aState.elementIds.length,'recovered-a'))&&same(nextB,await check(b,nextB.elementIds.length,'unchanged-b')),'OWNER_REPLAY_CHANGED');
+    need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
+    console.log('OWNER_STAGE '+mode+'.replay=PASS');
+    const nextA=await draw(a,b,aState,nextB);
+    need(nextA.elementIds.length===aState.elementIds.length+1&&same(nextB,await check(b,nextB.elementIds.length,'final-b')),'OWNER_FINAL_STATE_INVALID');
+    need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
+    console.log('OWNER_STAGE '+mode+'.postRecoveryInk=PASS');
+    aState=nextA;bState=nextB;
+  }
+  return {status:'OWNER_RESTART_MATCH',rooms:2,members:4,strokes:6,closedLanes:12,recoveredLanes:12,survivingLanes:12,modes:['graceful','crash'],ownerTransfer:'NOT_RUN'};
 }

@@ -14,6 +14,7 @@ import {chromium} from '@playwright/test';
 import {createFixture,verifyFixture,verifySourcePins} from '../scripts/scale07-two-instance-offline.mjs';
 import {createTwoRoomSeed,prepareNativeTwoRoomInputs} from './scale07-two-room-inputs.mjs';
 import {runOwnerRestartScenario} from './scale07-two-room-driver.mjs';
+import {terminateOwned,live as ownLive,HOST_SHUTDOWN_MS,EXIT_OBSERVATION_MS} from './scale07-owned-lifecycle.mjs';
 import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
 
 const need=(x,code)=>{if(!x)throw Error(code);};
@@ -35,7 +36,8 @@ const conn=fixture.compose.services.migrate.environment.Database__ConnectionStri
 const uri='postgres://platform_tests:'+password+'@127.0.0.1:15439/platform_tests';
 const baseEnv=()=>({PATH:process.env.PATH,HOME:join(root,'home'),LANG:'C.UTF-8',DOTNET_CLI_HOME:join(root,'home'),DOTNET_NOLOGO:'1',DOTNET_CLI_TELEMETRY_OPTOUT:'1'});
 let data,socket,adminUser,pgStart,systemId,dll;
-const ownLive=c=>c&&c.exitCode===null&&c.signalCode===null&&!c.failed;
+const lifecycleRecords=new Map();
+const reportStop=(label,r)=>console.log('NATIVE_PROCESS_EXIT '+JSON.stringify({label,mode:r.mode,elapsedMs:r.elapsedMs,exitCode:r.exitCode,signal:r.signal,requested:r.requested,fallback:r.fallback,gone:r.gone,clean:r.clean,crash:r.crash}));
 async function run(command,args,env,code,timeout=90000){
   try{const r=await exec(command,args,{cwd:command==='dotnet'&&dll?dirname(dll):repo,env,timeout,maxBuffer:2*1024*1024,killSignal:'SIGTERM'});return r.stdout;}
   catch(e){if(e.killed||e.signal)cleanupUncertain=true;throw Error(code);}
@@ -50,15 +52,9 @@ async function child(command,args,env,name){
     return c;
   }finally{await out.close();}
 }
-async function stop(c,signal='SIGTERM'){
-  if(!ownLive(c))return !!c&&!c.failed&&c.exitCode===0&&!c.signalCode;
-  c.kill(signal);
-  for(let i=0;i<100&&ownLive(c);i++)await delay(100);
-  if(!ownLive(c))return c.exitCode===0&&!c.signalCode;
-  // Do not claim a clean lifecycle on an unclean stop. No PID sweep.
-  if(ownLive(c))c.kill('SIGKILL');
-  for(let i=0;i<50&&ownLive(c);i++)await delay(100);
-  return false;
+async function stop(c,mode='graceful',signal='SIGTERM'){
+  const r=await terminateOwned(c,children,mode,signal);
+  lifecycleRecords.set(c,r);return r;
 }
 async function free(p){
   const server=createServer();
@@ -120,7 +116,16 @@ async function closeResources(){
   if(browser)try{await browser.close();}catch{ok=false;}
   if(site)try{await new Promise((res,rej)=>site.httpServer.close(e=>e?rej(e):res()));}catch{ok=false;}
   if(journal)try{await journal.close();}catch{ok=false;}
-  for(const c of children.slice().reverse())try{if(!await stop(c,c===pgChild?'SIGINT':'SIGTERM'))ok=false;}catch{ok=false;}
+  for(const c of children.slice().reverse())try{
+    const previous=lifecycleRecords.get(c);
+    const r=previous?.gone&&!ownLive(c)?previous:await stop(c,'cleanup',c===pgChild?'SIGINT':'SIGTERM');
+    reportStop(c===pgChild?'postgres-cleanup':'api-cleanup',r);
+    if(!r.gone||(c===pgChild&&!r.clean))ok=false;
+  }catch{ok=false;}
+  // Disposal is independent of graceful-stop acceptance. A confirmed killed
+  // API no longer owns resources; DB still must stop cleanly.
+  if(children.some(c=>ownLive(c)))ok=false;
+  if(apiA||apiB)try{await free(18081);await free(18082);}catch{ok=false;}
   if(root&&ok){
     try{
       const s=await stat(root);need(s.dev===identity.dev&&s.ino===identity.ino&&s.uid===process.getuid()&&!(s.mode&0o077),'PRIVATE_ROOT_CHANGED');
@@ -153,6 +158,9 @@ try{
   dll=join(publish,'Platform.Api.dll');await stat(dll);
   const deps=JSON.parse(await readFile(join(publish,'Platform.Api.deps.json'),'utf8')).libraries;
   need(['Npgsql/10.0.0','Npgsql.EntityFrameworkCore.PostgreSQL/10.0.0','Microsoft.EntityFrameworkCore/10.0.0'].every(k=>Object.hasOwn(deps,k)),'DEPENDENCY_PINS_UNPROVEN');
+  const config=JSON.parse(await readFile(join(publish,'appsettings.json'),'utf8'));
+  need(!Object.keys(config).some(k=>/shutdown|hostoptions/i.test(k))&&!Object.values(fixture.compose.services).some(s=>Object.keys(s.environment??{}).some(k=>/shutdown|hostoptions/i.test(k))),'HOST_SHUTDOWN_OVERRIDE');
+  console.log('NATIVE_SHUTDOWN_POLICY '+JSON.stringify({hostDefaultMs:HOST_SHUTDOWN_MS,exitObservationMs:EXIT_OBSERVATION_MS,configurationChanged:false}));
   pass();
   step('sourcePins');need(verifySourcePins(repo).status==='MATCHED','SOURCE_PINS_UNPROVEN');pass();
   step('privateCluster');
@@ -210,28 +218,29 @@ try{
   for(const room of inputs.rooms)for(const m of room.members)await m.page.goto(inputs.site,{timeout:90000});
   pass();
   step('criterion');
-  let stoppedA=null,oldA=null,keptB=apiB;
+  let stoppedA=null,oldA=null,keptB=apiB,stopReceipt=null;
   const assertAStopped=async()=>{
-    need(stoppedA!==null&&oldA===apiA&&!ownLive(oldA)&&oldA.exitCode===0&&!oldA.signalCode&&keptB===apiB&&ownLive(keptB),'OWNER_STOP_UNPROVEN');
+    need(stoppedA!==null&&oldA===apiA&&!ownLive(oldA)&&stopReceipt?.gone&&(stopReceipt.mode==='graceful'?stopReceipt.clean:stopReceipt.crash)&&keptB===apiB&&ownLive(keptB),'OWNER_STOP_UNPROVEN');
     await free(18081);await binding();
   };
   const result=await runOwnerRestartScenario(inputs.rooms,{
-    async stopA(){
-      need(stoppedA===null&&ownLive(apiA)&&ownLive(apiB),'OWNER_STOP_INVALID');
-      oldA=apiA;const issuedAt=Date.now();
-      need(await stop(oldA),'OWNER_STOP_UNCLEAN');
-      stoppedA=Date.now();await assertAStopped();return {issuedAt,stoppedAt};
+    async stopA(mode){
+      need(stoppedA===null&&ownLive(apiA)&&ownLive(apiB)&&['graceful','crash'].includes(mode),'OWNER_STOP_INVALID');
+      oldA=apiA;stopReceipt=await stop(oldA,mode);
+      reportStop('owner-a',stopReceipt);
+      need(mode==='graceful'?stopReceipt.clean&&stopReceipt.requested&&!stopReceipt.fallback:stopReceipt.crash,'OWNER_'+mode.toUpperCase()+'_STOP_UNPROVEN');
+      stoppedA=stopReceipt.stoppedAt;await assertAStopped();return stopReceipt;
     },
     assertAStopped,
     async restartA(){
       await assertAStopped();await budget(1,true);
       const restartedAt=Date.now();
-      apiA=await child('dotnet',[dll],apiEnv('a'),'api-a-restarted');
+      apiA=await child('dotnet',[dll],apiEnv('a'),'api-a-restarted-'+children.length);
       need(apiA.pid!==oldA.pid&&apiA.pid!==apiB.pid&&ownLive(apiB),'OWNER_GENERATION_INVALID');
-      await ready(apiA,allowedOrigins[0]);await binding();return restartedAt;
+      await ready(apiA,allowedOrigins[0]);await binding();stoppedA=null;return restartedAt;
     }
   });
-  need(result.status==='OWNER_RESTART_MATCH'&&result.rooms===2&&result.members===4&&result.strokes===4&&result.closedLanes===6&&result.recoveredLanes===6&&result.survivingLanes===6,'OWNER_RESTART_UNPROVEN');
+  need(result.status==='OWNER_RESTART_MATCH'&&result.rooms===2&&result.members===4&&result.strokes===6&&result.closedLanes===12&&result.recoveredLanes===12&&result.survivingLanes===12&&result.modes.join(',')==='graceful,crash','OWNER_RESTART_UNPROVEN');
   console.log('NATIVE_OWNER_RESTART '+JSON.stringify(result));
   pass();
 }catch(e){
