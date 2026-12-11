@@ -5,7 +5,21 @@ const targets=['PublishPreview','WaitPreview','JoinPreview','ExchangePreview'];
 const guid=v=>typeof v==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v)?v.toLowerCase():null;
 const seq=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 const failureKind=e=>e?.name==='TimeoutError'?'timeout':'error';
-export function createPreviewWire({limit=512,now=Date.now}={}){
+export function createPreviewWire({limit=512,now=Date.now,monotonic=()=>performance.now()}={}){
+  // WaitPreview and PublishPreview already return this data on the isolated host.
+  // Only stopwatch durations + two queue gauges. Never retain a response object,
+  // wall-clock stamps, DB diagnostics, identities, keys or frame payloads here.
+  const duration=x=>Number.isFinite(x)&&x>=0;
+  function serverTiming(t){
+    if(!t||!['waitMs','authorizationMs','lockWaitMs','storeWorkMs'].every(k=>duration(t[k])))return null;
+    const out={};
+    for(const k of ['waitMs','authorizationMs','lockWaitMs','storeWorkMs','admissionMs','policyMs','modeRevisionMs','resourceAccessMs'])
+      if(duration(t[k]))out[k]=t[k];
+    for(const k of ['admissionQueued','threadPoolPending'])if(Number.isSafeInteger(t[k])&&t[k]>=0)out[k]=t[k];
+    // authorization includes admission + authorization stages. Wait is a long-poll
+    // hold which may start before the target stroke. Neither is a network metric.
+    return Object.freeze(out);
+  }
   const rows=[];let observed=0,dropped=0,parseErrors=0,unmatched=0,pendingOmitted=0,projectionOmitted=0,sockets=0;
   function record(row){observed++;if(rows.length===limit){rows.shift();dropped++;}rows.push({at:now(),...row});}
   function attach(ws,onResult=()=>{}){
@@ -23,7 +37,7 @@ export function createPreviewWire({limit=512,now=Date.now}={}){
       const invocation=typeof m.invocationId==='string'&&/^\d{1,15}$/.test(m.invocationId)?m.invocationId:null;
       const a=m.arguments?.[0],entry={target:m.target,stroke:m.target==='PublishPreview'?guid(a?.strokeId):null,
         seq:m.target==='PublishPreview'?seq(a?.sequence):null};
-      if(invocation!==null&&inflight.size<64)inflight.set(invocation,{...entry,start:now()});else pendingOmitted++;
+      if(invocation!==null&&inflight.size<64)inflight.set(invocation,{...entry,start:now(),monoStart:monotonic()});else pendingOmitted++;
       record({kind:'send',socket,invocation,...entry});
     }));
     ws.on('framereceived',({payload})=>frames(payload,m=>{
@@ -37,7 +51,9 @@ export function createPreviewWire({limit=512,now=Date.now}={}){
       projectionOmitted+=Math.max(0,frames.length-64);
       const previews=frames.slice(0,64).map(x=>({stroke:guid(x?.strokeId),seq:seq(x?.sequence)}));
       record({kind:'completion',socket,invocation:m.invocationId,target:q.target,stroke:q.stroke,seq:q.seq,
-        rttMs:now()-q.start,error:!!m.error,ok:v?.ok===true,limited:v?.limited===true||v?.participants?.limited===true,previews});
+        ...(v?.ok===true&&!m.error&&(q.target==='PublishPreview'||q.target==='WaitPreview')?{
+          serverTiming:serverTiming(v.timing),observerRoundTripMs:(end=>duration(end-q.monoStart)?end-q.monoStart:null)(monotonic())
+        }:{}),rttMs:now()-q.start,error:!!m.error,ok:v?.ok===true,limited:v?.limited===true||v?.participants?.limited===true,previews});
       onResult(v,q.target);
     }));
     // A close is NOT evidence that the server rejected or failed to execute an invocation.
@@ -59,6 +75,8 @@ export function createPreviewWire({limit=512,now=Date.now}={}){
 // Passed directly to Playwright addInitScript; bounded rolling metadata only.
 export function installPointerProbe(){
   const state={observed:0,dropped:0,records:[]};window.__S06_POINTER=state;
+  const marked=window.__SPLIT40_INPUT_LINKS=new WeakMap();
+  const counter=v=>Number.isSafeInteger(v)&&v>=0?v:null;
   // Existing isolated editor trace (metrics:true). Keep its expected Array
   // interface and length below its own 4096 guard; bound only test metadata.
   const trace=[],meta={observed:0,dropped:0,invalid:0};
@@ -69,14 +87,21 @@ export function installPointerProbe(){
       const id=typeof v.id==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v.id)?v.id.toLowerCase():null;
       const seq=Number.isSafeInteger(v.seq)&&v.seq>=0?v.seq:null;
       if(trace.length===512){trace.shift();meta.dropped++;}
-      Array.prototype.push.call(trace,{kind:v.kind,id,seq,at:v.at});
+      Array.prototype.push.call(trace,{kind:v.kind,id,seq,at:v.at,
+        revision:counter(v.revision),input:counter(v.input),inputAt:counter(v.inputAt),
+        inputPhase:['pointerdown','pointermove'].includes(v.inputPhase)?v.inputPhase:null,
+        wake:counter(v.wake),encodedWake:counter(v.encodedWake),startedAt:counter(v.startedAt),
+        cached:typeof v.cached==='boolean'?v.cached:null,lease:typeof v.lease==='boolean'?v.lease:null,
+        mode:['input','timer'].includes(v.mode)?v.mode:null});
     }
     return trace.length;
   }});
   window.__TAS_LOAD_WIRE=trace;window.__S06_TRACE_META=meta;
   for(const kind of ['pointerdown','pointermove','pointerup','pointercancel'])window.addEventListener(kind,e=>{
     state.observed++;if(state.records.length===128){state.records.shift();state.dropped++;}
-    state.records.push({kind,at:Date.now(),eventAgeMs:Math.max(0,performance.now()-e.timeStamp),buttons:e.buttons});
+    const at=Date.now(),id=state.observed;
+    marked.set(e,{id,at,phase:kind});
+    state.records.push({kind,id,at,eventAgeMs:Math.max(0,performance.now()-e.timeStamp),buttons:e.buttons});
   },{capture:true,passive:true});
 }
 // Original mutation predicate and counter, shared by runner and targeted tests.
@@ -105,7 +130,7 @@ async function pageEvidence({first,last,writer}){
   return {at:Date.now(),visibility:document.visibilityState,hasFocus:document.hasFocus(),activeElementHash,
     editorTrace:Array.isArray(t)&&m?{...m,windowMayBeTruncated:m.dropped>0&&(t[0]?.at??Infinity)>first,
       records:t.filter(v=>v.at>=first&&v.at<=last)}:null,
-    ink:!writer&&q?{updates:q.updates,first:q.first,foreign:q.foreign,updatesAt:q.updatesAt.filter(at=>at>=first&&at<=last),
+    ink:!writer&&q?{updates:q.updates,first:q.first,firstVisible:q.firstVisible??null,foreign:q.foreign,updatesAt:q.updatesAt.filter(at=>at>=first&&at<=last),
       updatesAfterCutoff:q.updatesAt.filter(at=>at>last).length,truncated:q.updates>q.updatesAt.length}:null,
     pointer:p?{observed:p.observed,dropped:p.dropped,windowMayBeTruncated:p.dropped>0&&(p.records[0]?.at??Infinity)>first,
       records:p.records.filter(r=>r.at>=first&&r.at<=last)}:null};

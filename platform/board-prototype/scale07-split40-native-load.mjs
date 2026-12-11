@@ -10,7 +10,10 @@ import {readRoomRoute} from './editor/room-route.mjs';
 import {createSignalRTransport} from './editor/signalr-transport.mjs';
 import {createScale06Session,prepareScale06Room,settleAll} from './scale06-session.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
-import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep} from './scale06-ink-evidence.mjs';
+import {createPreviewWire,installPointerProbe,waitForInkGate,captureInkStep} from './scale06-ink-evidence.mjs';
+import {installSplit40InkObserver} from './scale07-split40-first-visible.mjs';
+import {emitSplit40FirstFrame} from './scale07-split40-first-frame-report.mjs';
+import {createFirstFrameLedger} from './scale07-split40-first-frame.mjs';
 import {createSplit40InkLedger} from './scale07-split40-ink-chain.mjs';
 
 const origins={a:'http://127.0.0.1:18081',b:'http://127.0.0.1:18082'};
@@ -40,7 +43,7 @@ export async function runNativeSplit40Load({roster,lessons,revision,sessionFor,c
  const opened=w=>{w.opened++;w.live++;w.peak=Math.max(w.peak,w.live);};
  const closed=w=>{w.closed++;w.live--;};
  const meter=(w,dir,payload)=>{w[dir+'Frames']++;w[dir+'Bytes']+=typeof payload==='string'?Buffer.byteLength(payload):payload?.byteLength??0;};
- const inkChains=createSplit40InkLedger();
+ const inkChains=createSplit40InkLedger(),firstFrames=createFirstFrameLedger();
  const errors=[],timing={join:[],preview:[],durableAck:[],replay:[],browserVisible:[],browserConvergence:[],rejoin:[]};
  const browserAccounting={contextsClosed:0,closeEventsBeforeContextRetirement:0,retiredWithoutCloseEvent:0,lateCloseEvents:0};
  const counts={commits:0,previewObservations:0,durableObservations:0,browserPeerUpdates:0,idleRoomChecks:0,activeRounds:0,denied:0,leaves:0,rejoins:0,renewals:0};
@@ -250,7 +253,7 @@ async function browserStroke(r,members=r.members){
   await writer.page.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
   const selector='[data-testid=board-preview-overlay] path';
   await Promise.all(members.map(p=>p.page.locator(selector).first().waitFor({state:'detached',timeout:10000})));
-  await Promise.all(peers.map(p=>p.page.evaluate(installInkObserver,{selector,color})));
+  await Promise.all(peers.map(p=>p.page.evaluate(installSplit40InkObserver,{selector,color})));
   const x=300+(r.cycle%5)*70,y=320+(r.cycle%3)*60;
   await writer.page.mouse.move(x,y);const windowStart=Date.now();await writer.page.mouse.down();const first=Date.now();
   let gate,cutoff,observedInk,inkVerified=false;
@@ -269,7 +272,7 @@ async function browserStroke(r,members=r.members){
       observedInk=captureInkStep({members,writer,checks:gate.checks,first,windowStart,
         gateFinished:cutoff,gatePassed:!gate.failed,driver:[],room:r.index,cycle:r.cycle,round:rounds,
         phase:currentPhase,memberIndex:p=>p.slot,probeTimeout:1000})
-        .then(step=>inkChains.add(step)).catch(()=>inkChains.unavailable());
+        .then(step=>{inkChains.add(step);firstFrames.add(step);}).catch(()=>{inkChains.unavailable();firstFrames.unavailable();});
       if(!inkVerified)await observedInk;
     }
   }
@@ -327,7 +330,7 @@ async function browserStroke(r,members=r.members){
     await gate('clients-closed');
     return {status:'SPLIT40_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN',participants:participantCount,browserParticipants:PROFILE.browser,protocolParticipants:PROFILE.protocol,
       rooms:rooms.length,rounds,steadyMs:Math.round(steadyMs),peakParticipants,counts,wires,browserAccounting,serverPoolSampleCount,poolPeaks,
-      timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,{samples:a.length,p95Ms:pct(a)}])),inkChain:inkChains.snapshot()};
+      timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,{samples:a.length,p95Ms:pct(a)}])),inkChain:inkChains.snapshot(),firstVisibleFrame:emitSplit40FirstFrame(firstFrames.snapshot())};
   }catch(error){
     const known=['Non-contiguous durable replay','Durable geometry differs or room crossed','Chromium room did not converge',
       'Unexpected or missing room preview','Unexpected permit scope','Every room participant must have acted as writer',
@@ -336,7 +339,7 @@ async function browserStroke(r,members=r.members){
       known.includes(error?.message)?error.message.toUpperCase().replace(/ /g,'_'):
       error?.name==='TimeoutError'?'DEADLINE':error?.denied?'DENIED':'CRITERION_FAILED';
     console.log('SPLIT40_CLIENT_FAILURE '+JSON.stringify({phase:currentPhase,code,rounds,peakParticipants,online:activeParticipants,commits:counts.commits,rejoins:counts.rejoins,
-      browserContexts:browser.contexts().length,serverPoolSampleCount,poolPeaks,inkChain:inkChains.snapshot(),timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,{samples:a.length,p95Ms:pct(a)}]))}));
+      browserContexts:browser.contexts().length,serverPoolSampleCount,poolPeaks,inkChain:inkChains.snapshot(),firstVisibleFrame:emitSplit40FirstFrame(firstFrames.snapshot()),timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,{samples:a.length,p95Ms:pct(a)}]))}));
     throw Error('SPLIT40_'+currentPhase.toUpperCase().replace(/[^A-Z]+/g,'_')+'_'+code);
   }finally{
     await Promise.allSettled(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p,false):closeProtocol(p,false))));

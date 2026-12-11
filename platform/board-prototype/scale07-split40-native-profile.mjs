@@ -1,7 +1,7 @@
 // Single disposable native profile, no action on import. Site preparation happens
 // BEFORE the DB child starts; journal creation/ordinary identities occur only
 // after their respective same-generation gates. No Docker or external service.
-import {mkdir,cp,readFile,realpath} from 'node:fs/promises';
+import {mkdir,cp,readFile,writeFile,realpath} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
@@ -10,6 +10,7 @@ import {promisify} from 'node:util';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {runSplit40AB} from './scale07-split40-native-ab.mjs';
+import {instrumentSplit40Editor} from './scale07-split40-editor-probe.mjs';
 import {runNativeSplit40Load} from './scale07-split40-native-load.mjs';
 const exec=promisify(execFile),here=dirname(fileURLToPath(import.meta.url)),origin='http://127.0.0.1:8768';
 const need=(v,c)=>{if(!v)throw Error(c);};
@@ -22,6 +23,8 @@ export async function preparePrivateSplit40Driver({root,signal}){
  await mkdir(work,{recursive:true,mode:0o700});
  for(const f of ['package.json','package-lock.json','postgres.mjs','files.mjs','editor','vite.config.mjs','THIRD_PARTY_NOTICES.txt','FONT_NOTICES.txt'])
    await cp(join(here,f),join(work,f),{recursive:f==='editor'});
+ const preview=join(work,'editor/transient-preview.mjs');
+ await writeFile(preview,instrumentSplit40Editor(await readFile(preview,'utf8')));
  await cp(join(here,'../lesson-board-ui.mjs'),join(parent,'lesson-board-ui.mjs'));
  const lock=JSON.parse(await readFile(join(work,'package-lock.json'),'utf8'));
  need(lock.lockfileVersion===3&&Object.entries(lock.packages).every(([k,v])=>!k||(

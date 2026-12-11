@@ -75,3 +75,22 @@ test('closed publisher preserves exact four pending calls, not a guessed server 
   assert.equal(snapshot.records.filter(r=>r.kind==='completion').length,1);
   assert.doesNotMatch(JSON.stringify(snapshot),/PRIVATE/);
 });
+
+test('server timing is kept only for the exact successful per-socket completion',()=>{
+  let t=1000, mono=10;
+  const trace=createPreviewWire({now:()=>t,monotonic:()=>mono}), writer=new EventEmitter(), peer=new EventEmitter();
+  trace.attach(writer);trace.attach(peer);
+  frame(peer,'framesent',{type:1,target:'WaitPreview',invocationId:'1',arguments:[0]});
+  t+=10;mono+=10;
+  frame(writer,'framesent',{type:1,target:'PublishPreview',invocationId:'1',arguments:[{strokeId:stroke,sequence:3,ciphertext:'PRIVATE_BODY'}]});
+  t+=20;mono+=20;
+  const fields={authorizationMs:4,waitMs:18,lockWaitMs:1,storeWorkMs:2};
+  frame(peer,'framereceived',{type:3,invocationId:'1',result:{ok:true,timing:{...fields,admissionMs:-3,db:'PRIVATE_DB',completedAt:1},previews:[{strokeId:stroke,sequence:3}]}});
+  t+=3;mono+=3;
+  frame(writer,'framereceived',{type:3,invocationId:'1',result:{ok:true,timing:{...fields,waitMs:0,authorizationMs:7},previews:[]}});
+  const result=trace.snapshot(1000,t), replies=result.records.filter(r=>r.kind==='completion');
+  assert.deepEqual(replies.map(r=>[r.socket,r.target,r.observerRoundTripMs]),[[2,'WaitPreview',30],[1,'PublishPreview',23]]);
+  assert.deepEqual(replies[0].previews,[{stroke,seq:3}]);assert.deepEqual(replies[0].serverTiming,fields);
+  assert.equal(replies[1].serverTiming.waitMs,0);assert.equal(replies[1].serverTiming.authorizationMs,7);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|completedAt/);
+});
