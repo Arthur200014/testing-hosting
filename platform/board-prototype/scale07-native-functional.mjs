@@ -37,13 +37,13 @@ const baseEnv=()=>({PATH:process.env.PATH,HOME:join(root,'home'),LANG:'C.UTF-8',
 let data,socket,adminUser,pgStart,systemId,dll;
 const ownLive=c=>c&&c.exitCode===null&&c.signalCode===null&&!c.failed;
 async function run(command,args,env,code,timeout=90000){
-  try{const r=await exec(command,args,{cwd:repo,env,timeout,maxBuffer:2*1024*1024,killSignal:'SIGTERM'});return r.stdout;}
+  try{const r=await exec(command,args,{cwd:command==='dotnet'&&dll?dirname(dll):repo,env,timeout,maxBuffer:2*1024*1024,killSignal:'SIGTERM'});return r.stdout;}
   catch(e){if(e.killed||e.signal)cleanupUncertain=true;throw Error(code);}
 }
 async function child(command,args,env,name){
   const out=await open(join(root,name+'.log'),constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY,0o600);
   try{
-    const c=spawn(command,args,{cwd:repo,env,stdio:['ignore',out.fd,out.fd]});
+    const c=spawn(command,args,{cwd:command==='dotnet'&&dll?dirname(dll):repo,env,stdio:['ignore',out.fd,out.fd]});
     c.on('error',()=>{c.failed=true;});
     children.push(c);
     await new Promise((ok,bad)=>{c.once('spawn',ok);c.once('error',()=>bad(Error('PROCESS_SPAWN_FAILED')));});
@@ -51,7 +51,7 @@ async function child(command,args,env,name){
   }finally{await out.close();}
 }
 async function stop(c,signal='SIGTERM'){
-  if(!ownLive(c))return !c?.failed;
+  if(!ownLive(c))return !!c&&!c.failed&&c.exitCode===0&&!c.signalCode;
   c.kill(signal);
   for(let i=0;i<100&&ownLive(c);i++)await delay(100);
   if(!ownLive(c))return c.exitCode===0&&!c.signalCode;
@@ -120,7 +120,7 @@ async function closeResources(){
   if(root&&ok){
     try{
       const s=await stat(root);need(s.dev===identity.dev&&s.ino===identity.ino&&s.uid===process.getuid()&&!(s.mode&0o077),'PRIVATE_ROOT_CHANGED');
-      if(pgChild)need(!ownLive(pgChild),'PRIVATE_DB_STILL_RUNNING');
+      if(pgChild){need(!ownLive(pgChild)&&pgChild.exitCode===0,'PRIVATE_DB_STILL_RUNNING');try{await stat(join(data,'postmaster.pid'));throw Error('POSTMASTER_PID_REMAINS');}catch(e){if(e.code!=='ENOENT')throw e;}}
       await rm(root,{recursive:true,force:false});
       try{await stat(root);ok=false;}catch(e){if(e.code!=='ENOENT')ok=false;}
     }catch{ok=false;}
