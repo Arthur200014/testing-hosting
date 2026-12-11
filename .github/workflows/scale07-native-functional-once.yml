@@ -1,4 +1,4 @@
-name: SCALE-07 native owner restart once
+name: SCALE-07 native lifecycle resilience once
 on:
   push:
     branches: ['ci/scale07-native-functional-once-20261211']
@@ -14,14 +14,14 @@ jobs:
       - name: Checkout exact prepared source
         uses: actions/checkout@v4
         with:
-          ref: '531114356a0aa816c730239793876ae5d9604a62'
+          ref: '9b4c4eb200008d9242658577a302ecd41496682c'
           persist-credentials: false
       - name: Verify native prerequisites and run one functional scenario
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = '531114356a0aa816c730239793876ae5d9604a62'
-          echo 'TESTED_SOURCE_SHA=531114356a0aa816c730239793876ae5d9604a62'
+          test "$(git rev-parse HEAD)" = '9b4c4eb200008d9242658577a302ecd41496682c'
+          echo 'TESTED_SOURCE_SHA=9b4c4eb200008d9242658577a302ecd41496682c'
           test "$(id -u)" != 0
           test "${RUNNER_ENVIRONMENT}" = github-hosted
           test -x /usr/lib/postgresql/16/bin/initdb
@@ -38,5 +38,6 @@ jobs:
           npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
           (cd platform/board-prototype && npx --no-install playwright install chromium)
           node --check platform/board-prototype/scale07-two-room-driver.mjs
+          node --test platform/board-prototype/scale07-owned-lifecycle.test.mjs
           dotnet publish platform/src/Platform.Api/Platform.Api.csproj --disable-build-servers -c Release --artifacts-path "$publish/artifacts" -o "$publish/app" /p:UseAppHost=false --verbosity quiet
           node platform/board-prototype/scale07-native-functional.mjs
