@@ -218,9 +218,9 @@ try{
   const result=await runOwnerRestartScenario(inputs.rooms,{
     async stopA(){
       need(stoppedA===null&&ownLive(apiA)&&ownLive(apiB),'OWNER_STOP_INVALID');
-      oldA=apiA;
+      oldA=apiA;const issuedAt=Date.now();
       need(await stop(oldA),'OWNER_STOP_UNCLEAN');
-      stoppedA=Date.now();await assertAStopped();return stoppedA;
+      stoppedA=Date.now();await assertAStopped();return {issuedAt,stoppedAt};
     },
     assertAStopped,
     async restartA(){

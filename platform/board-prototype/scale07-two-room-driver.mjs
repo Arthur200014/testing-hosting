@@ -259,9 +259,10 @@ export async function runOwnerRestartScenario(rooms,lifecycle){
   console.log('OWNER_STAGE baseline=PASS');
   const bConnections=await Promise.all(b.members.map(m=>m.captureConnections()));
   const aIdentities=await Promise.all(a.members.map(m=>m.beginOwnerOutage()));
-  const stoppedAt=await lifecycle.stopA();
+  const stop=await lifecycle.stopA();
+  const stoppedAt=stop.stoppedAt;
   const closed=await Promise.all(a.members.map(m=>m.awaitOwnerDisconnected()));
-  need(closed.every(x=>x.closed===3),'OWNER_OLD_SOCKETS_NOT_CLOSED');
+  need(closed.every(x=>x.closed===3&&x.closedAt>=stop.issuedAt),'OWNER_OLD_SOCKETS_NOT_CLOSED');
   await lifecycle.assertAStopped();
   need(same(a1,await read(a)),'ACKNOWLEDGED_SCENE_LOST');
   console.log('OWNER_STAGE stopped=PASS');
