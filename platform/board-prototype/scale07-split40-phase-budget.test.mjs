@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PHASES} from './scale07-split40-preparation.mjs';
-import {checkSplit40Phases} from './scale07-split40-phase-budget.mjs';
+import {checkSplit40Phases,checkSplit40Plan,createSplit40PhaseGate} from './scale07-split40-phase-budget.mjs';
 
 // Deliberately small synthetic numbers, not capacity settings for a server.
 function fixture(){
@@ -56,4 +56,40 @@ test('Split40 reconciles separate role/database bounds, cluster margin and retir
   reject(m=>{m.phases[7].allocations[0].sharedPool.poolingEnabled=false;},'POOL_BINDING');
   reject(m=>{m.phases[3].allocations[0].id=m.phases[2].allocations[0].id;},'CHANGED_OR_OVERLAPPING');
   reject(m=>{m.phases[2].allocations[0].id=m.phases[0].allocations[0].id;},'REUSED_AFTER_CLOSE');
+});
+
+test('stepwise Split40 blocks the next callback until fresh closure observations pass',async()=>{
+  const all=fixture(),plan=structuredClone(all);
+  assert.equal(checkSplit40Phases(all).status,'PASS_DECLARED_PHASE_BUDGETS'); // original end-of-run interface
+  for(const p of plan.phases)delete p.closedBeforeNext;
+  assert.equal(checkSplit40Plan(plan).status,'PASS_DECLARED_PHASE_PLAN');
+  const observed=async({phase,challenge,retiring})=>({phase,challenge,observations:retiring.map(id=>({id,closed:true,remainingBackends:0}))});
+  assert.throws(()=>createSplit40PhaseGate(all,observed),{message:'PHASE_ORDER'}); // completed trace is not a plan
+  const over=structuredClone(plan);over.limits.capacity--;
+  assert.throws(()=>createSplit40PhaseGate(over,observed),{message:'CLUSTER_BUDGET'}); // later busy phase blocks ALL work
+  const calls=[],work=async({phase})=>{calls.push(phase);return {phase,completed:true};};
+  const gate=createSplit40PhaseGate(plan,async q=>{
+    const report=await observed(q);report.observations[0].remainingBackends=1;return report;
+  });
+  await assert.rejects(gate.advance('workspace-seed',work),{message:'NEXT_PHASE'});
+  assert.equal(calls.length,0);
+  await assert.rejects(gate.advance('migration',work),{message:'CLOSURE'});
+  assert.equal(gate.status().state,'BLOCKED');
+  await assert.rejects(gate.advance('workspace-seed',work),{message:'GATE_NOT_READY'});
+  assert.deepEqual(calls,['migration']);
+  const stale=createSplit40PhaseGate(plan,async q=>({...await observed(q),challenge:'old-run'}));
+  await assert.rejects(stale.advance('migration',work),{message:'OBSERVATION_MISMATCH'});
+  let release,inspectionStarted;const waiting=new Promise(r=>{inspectionStarted=r;});
+  const ready=createSplit40PhaseGate(plan,async q=>{
+    if(q.phase==='migration'){inspectionStarted();await new Promise(r=>{release=r;});}
+    return observed(q);
+  });
+  const first=ready.advance('migration',work);await waiting;
+  await assert.rejects(ready.advance('workspace-seed',work),{message:'GATE_NOT_READY'});
+  release();assert.equal((await first).next,'workspace-seed');
+  // Caller mutation cannot rewrite the already preflighted execution order.
+  plan.phases[1].name='changed';
+  for(const p of PHASES.slice(1))await ready.advance(p[0],work);
+  assert.deepEqual(ready.status(),{state:'COMPLETE',completed:15,next:null,runtimeAdmission:'BLOCKED',profile:'NOT_RUN'});
+  await assert.rejects(ready.advance('future-stop',work),{message:'GATE_NOT_READY'});
 });

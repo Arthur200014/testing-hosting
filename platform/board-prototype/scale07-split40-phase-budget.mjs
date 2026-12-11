@@ -1,6 +1,7 @@
 // Offline only. IDs are stable inventory ordinals, not PIDs or connection
 // strings. Input must independently establish all ceilings, targets, aliases,
 // role/DB caps, process exclusivity and backend closure. Never admits runtime.
+import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual as same} from 'node:util';
 import {PHASES} from './scale07-split40-preparation.mjs';
 import {checkConnectionBudgetPlan} from './scale06-connection-budget-plan.mjs';
@@ -22,7 +23,10 @@ function targeted(rows,key,limits,why){
   for(const [id,n] of used)need(n<=BigInt(limits.get(id)),why);
   return Object.fromEntries([...used].map(([id,n])=>[id,Number(n)]));
 }
-export function checkSplit40Phases(manifest){
+export function checkSplit40Phases(manifest){return budget(manifest,true);}
+// Plan input must NOT contain observed exit receipts, even empty arrays.
+export function checkSplit40Plan(manifest){return budget(manifest,false);}
+function budget(manifest,withReceipts){
   need(exact(manifest,['limits','background','phases']),'MANIFEST');
   const {limits,background,phases}=manifest;
   need(exact(limits,['capacity','superuserReserved','reserved','safetyMargin','roles','databases'])&&limits.safetyMargin>=20&&nat(limits.safetyMargin),'MARGIN');
@@ -36,7 +40,8 @@ export function checkSplit40Phases(manifest){
   let previous=new Map(),closure=[],priorPhase; const output=[];
   for(const [i,[name,labels]] of PHASES.entries()){
     const s=phases[i];
-    need(exact(s,['name','allocations','excluded','closedBeforeNext'])&&s.name===name&&list(s.allocations)&&list(s.excluded)&&list(s.closedBeforeNext),'PHASE_ORDER');
+    const keys=['name','allocations','excluded'];
+    need(exact(s,withReceipts?[...keys,'closedBeforeNext']:keys)&&s.name===name&&list(s.allocations)&&list(s.excluded)&&(!withReceipts||list(s.closedBeforeNext)),'PHASE_ORDER');
     const current=new Map(),covered=new Set(),excluded=new Set(),byProc=new Map(),non=[];
     for(const l of s.excluded){need(labels.includes(l)&&optional.has(l)&&!excluded.has(l),'EXCLUSION');excluded.add(l);}
     for(const r of s.allocations){
@@ -68,7 +73,7 @@ export function checkSplit40Phases(manifest){
     need(labels.every(l=>covered.has(l)||excluded.has(l)),'MISSING_CONSUMER');
     // Actual closure receipts must cover exactly the allocations that retire,
     // including the last phase. An omitted pool may not silently disappear.
-    checkClosure(closure,previous,current);
+    if(withReceipts)checkClosure(closure,previous,current);
     const all=[...s.allocations,...background];
     const budget=checkConnectionBudgetPlan({capacity:limits.capacity,superuserReserved:limits.superuserReserved,reserved:limits.reserved,safetyMargin:limits.safetyMargin,
       processGroups:[...byProc].map(([p,pools])=>({processCount:1,processSlots:[p],pools})),
@@ -79,8 +84,8 @@ export function checkSplit40Phases(manifest){
       roleDemand:targeted(all,'role',roles,'ROLE_BUDGET'),databaseDemand:targeted(all,'database',dbs,'DATABASE_BUDGET')});
     previous=current;closure=s.closedBeforeNext;priorPhase=name;
   }
-  checkClosure(closure,previous,new Map());
-  return {status:'PASS_DECLARED_PHASE_BUDGETS',runtimeAdmission:'BLOCKED',profile:'NOT_RUN',phases:output};
+  if(withReceipts)checkClosure(closure,previous,new Map());
+  return {status:withReceipts?'PASS_DECLARED_PHASE_BUDGETS':'PASS_DECLARED_PHASE_PLAN',runtimeAdmission:'BLOCKED',profile:'NOT_RUN',phases:output};
 }
 function checkClosure(receipts,previous,current){
   const remaining=new Set([...previous.keys()].filter(k=>!current.has(k)));
@@ -88,4 +93,38 @@ function checkClosure(receipts,previous,current){
     need(exact(r,['id','remainingBackends','closed'])&&remaining.delete(r.id)&&r.closed===true&&r.remainingBackends===0,'CLOSURE');
   }
   need(remaining.size===0,'CLOSURE');
+}
+
+// Offline seam for a future runner. Only this object's callback invocations are
+// sequenced. Never opens a connection. Caller must supply a trusted, independent
+// observer of the owned resources, not values copied from the work callback.
+export function createSplit40PhaseGate(input,observe){
+  need(typeof observe==='function','OBSERVER_REQUIRED');
+  const plan=structuredClone(input);
+  checkSplit40Plan(plan); // every phase must fit before any callback can run
+  let index=0,state='READY';
+  const status=()=>({state,completed:index,next:state==='READY'?plan.phases[index].name:null,
+    runtimeAdmission:'BLOCKED',profile:'NOT_RUN'});
+  const advance=async(name,execute)=>{
+    need(state==='READY','GATE_NOT_READY');
+    const phase=plan.phases[index];
+    need(name===phase.name&&typeof execute==='function','NEXT_PHASE');
+    state='BUSY';
+    try{
+      const done=await execute(Object.freeze({phase:name}));
+      need(exact(done,['phase','completed'])&&done.phase===name&&done.completed===true,'WORK_INCOMPLETE');
+      const current=new Map(phase.allocations.map(r=>[r.id,r]));
+      const next=new Map((plan.phases[index+1]?.allocations??[]).map(r=>[r.id,r]));
+      const retiring=Object.freeze([...current.keys()].filter(id=>!next.has(id)));
+      // Challenge is issued only AFTER the callback has completed. It binds the
+      // reply to this run's barrier; it is not proof of observer provenance.
+      const challenge=randomUUID();
+      const actual=await observe(Object.freeze({phase:name,challenge,retiring}));
+      need(exact(actual,['phase','challenge','observations'])&&actual.phase===name&&actual.challenge===challenge&&list(actual.observations),'OBSERVATION_MISMATCH');
+      checkClosure(actual.observations,current,next);
+      index++;state=index===plan.phases.length?'COMPLETE':'READY';
+      return status();
+    }catch(error){state='BLOCKED';throw error;}
+  };
+  return Object.freeze({status,advance});
 }
