@@ -65,6 +65,13 @@ export function parseDbSettings(stdout){
   need(r.capacity===100&&r.superuserReserved===3&&r.reserved===0,'DB_SETTINGS_MISMATCH');
   return {capacity:r.capacity,superuserReserved:r.superuserReserved,reserved:r.reserved,otherClientBackends:r.otherClientBackends,safetyMargin:20,source:'PSQL_OBSERVATION',phaseBound:'NOT_PROVEN'};
 }
+// Compose 2.38.2 / compose-go 2.7.1 serializes zero-valued IPAMConfig as {}.
+// Admit exactly that representation, not an IPAM configuration or extra network fields.
+export function verifyResolvedNetwork(networks,projectName){
+  const n=networks?.default;
+  need(isDeepStrictEqual(Object.keys(networks??{}),['default'])&&n&&typeof n==='object'&&!Array.isArray(n)&&n.name===projectName+'_default'&&Object.keys(n).every(k=>['name','driver','ipam'].includes(k))&&(!Object.hasOwn(n,'driver')||n.driver==='bridge')&&(!Object.hasOwn(n,'ipam')||isDeepStrictEqual(n.ipam,{})),'RESOLVED_NETWORK');
+  return true;
+}
 // Compare critical effective Compose fields against the already validated input.
 // Unknown normalized fields fail closed rather than silently permitting launch.
 export function verifyResolved(fixture,c,root){
@@ -73,7 +80,7 @@ export function verifyResolved(fixture,c,root){
   const only=(o,keys)=>o&&Object.keys(o).every(k=>keys.includes(k));
   need(only(c,['name','services','networks','volumes']),'RESOLVED_EXTRA_FIELD');
   need(c?.name===f.name&&isDeepStrictEqual(Object.keys(c.services??{}).sort(),Object.keys(f.services).sort()),'RESOLVED_SERVICES');
-  need(isDeepStrictEqual(Object.keys(c.networks??{}),['default'])&&c.networks.default.name===f.name+'_default'&&only(c.networks.default,['name','driver'])&&(!c.networks.default.driver||c.networks.default.driver==='bridge'),'RESOLVED_NETWORK');
+  verifyResolvedNetwork(c.networks,f.name);
   need(isDeepStrictEqual(Object.keys(c.volumes??{}),['postgres-data'])&&c.volumes['postgres-data'].name===f.name+'_postgres-data'&&only(c.volumes['postgres-data'],['name','driver'])&&(!c.volumes['postgres-data'].driver||c.volumes['postgres-data'].driver==='local'),'RESOLVED_VOLUME');
   for(const [name,want] of Object.entries(f.services)){
     const got=c.services[name];
