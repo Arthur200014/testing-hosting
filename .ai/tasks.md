@@ -1330,3 +1330,17 @@ No app/permission/TTL/criterion changes; no service, DB, CI, 40/500/1000, handof
 - Browser-visible updates: p95 **209 ms** (118 observations). PostgreSQL: **32** peak client connections observed across 388 samples, **97** usable slots (100 configured; 3 reserved). Role/database caps: 66/67. The experimental A/B pool cap of **16** produced a conservative planned bound of **66**, not a measured peak or a production sizing recommendation.
 - Teardown: the OS showed **0 established client connections on the API listeners before stopping A/B**; after shutdown **0 PostgreSQL client connections** remained and the job confirmed `cleanup=true`. Playwright recorded 24 close events before context retirement; another 30 browser sockets were retired without a close event (0 late events recorded). The server-side zero was independently observed, not inferred from browser events.
 - Scope: a 40-participant isolated workload, not evidence of automatic failover, a production deployment, an SLA, or capacity at 1,000 users.
+
+### 2026-12-11 · После Split40: условия SCALE-08 (чтение уже полученных результатов)
+
+**SCALE-08 — BLOCKED_BY_OPEN_GATES.** Это сверка условий приёмки, не её начало и не разрешение на релиз.
+
+| Проверка | Состояние | Что это доказывает / что осталось |
+| --- | --- | --- |
+| 2 API, 40 одновременных клиентов, 10 комнат | PASS в изоляции | [48845614823](https://github.com/Arthur200014/testing-hosting/actions/runs/48845614823/job/150197050177), `bb222e5`: 124 сохранения, 10/10 восстановлений, 0 подключений после остановки. Не повторять этот профиль. |
+| Задержка рисования — SCALE-03/05 | OPEN / прежний FAIL отложен | 83 мс — интервал отправки в прежнем 40-editor профиле (цель 30–50 мс); 209 мс — появление штриха у браузерного получателя в Split40. Это разные метрики на разных профилях. Split40 не закрывает ни старый FAIL, ни требование ≤150 мс к видимому штриху. |
+| Физический стилус — SCALE-04 | NOT_RUN | Chromium-функциональность подтверждена отдельно. Проверить на реальном устройстве перед полной пользовательской приёмкой, не повторяя весь нагрузочный профиль. |
+| Многокомнатная ёмкость — SCALE-06 | 500 PASS на прежнем exact SHA; 1000 FAIL по времени; 5000/10000 NOT_RUN | [500/125](https://github.com/Arthur200014/testing-hosting/actions/runs/48560388443) на `c65c202` и [1000/250](https://github.com/Arthur200014/testing-hosting/actions/runs/48626003276) на `d9d6415` не доказывают ёмкость Split40 или Timeweb. Повтор 1000 только после установленного недостающего условия и отдельного решения. |
+| Compose, рабочая среда и полная приёмка | Compose BLOCKED, production и итоговая приёмка NOT_RUN | Изолированный запуск и плановый перенос комнаты не доказывают Compose, автоматическое переключение при падении узла или готовность к продакшену. Условия выбранной топологии и допуска к развёртыванию согласовать отдельно. |
+
+**Следующий инженерный шаг:** без нового прогона разобрать уже сохранённые события Split40 и прежних измерений: сравнить границы метрик и проверить, можно ли связать одну и ту же точку штриха с отправкой, получением и отрисовкой. Если в этом следе есть повторяемый провал — исправлять его, а не снижать цифры наугад. Если связи нет — назвать одно недостающее измерение. 40 и 1000 не перезапускать в этой сверке; критерии, main, Timeweb и рабочие настройки не менять.
