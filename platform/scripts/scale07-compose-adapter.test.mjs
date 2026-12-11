@@ -23,10 +23,84 @@ test('Compose 2.38.2 empty IPAM is accepted without weakening network isolation'
   for(const n of [null,{...base,name:'foreign_default'},{...base,driver:'host'},{...base,driver:''},{...base,driver:null},{...base,ipam:null},{...base,ipam:[]},{...base,ipam:''},{...base,ipam:{driver:'default'}},{...base,ipam:{config:[]}},{...base,ipam:{options:{}}},{...base,ipam:{config:[{subnet:'192.0.2.0/24'}]}},{...base,external:true},{...base,external:false},{...base,driver_opts:{}},{...base,internal:true},{...base,attachable:true},{...base,labels:{}},{...base,enable_ipv6:true},{...base,unknown:{}}])assert.throws(()=>verifyResolvedNetwork({default:n},projectName),/^Error: RESOLVED_NETWORK$/);
   for(const networks of [null,{}, {other:base},{default:base,other:base}])assert.throws(()=>verifyResolvedNetwork(networks,projectName),/^Error: RESOLVED_NETWORK$/);
 });
+// Model only the exact neutral representations observed in real config-only
+// job 149668829503; this is a simulated normalization, not a Compose invocation.
+function reportedNormalized(f,root){
+  const c=normalized(f,root);
+  for(const s of Object.values(c.services)){
+    s.entrypoint=null;
+    s.command??=null;
+    if(s.build)s.build.dockerfile='Dockerfile';
+    for(const p of s.ports??[])p.mode='ingress';
+  }
+  c.services.db.volumes[0].volume={};
+  return c;
+}
+test('Compose 2.38.2 reported neutral entrypoint port and volume forms pass exactly',t=>{
+  const root=rootFixture(t);
+  const c=reportedNormalized(f,root);
+  assert.equal(verifyResolved(f,c,root),true);
+  assert.deepEqual(diagnoseResolved(f,c,root).failures,[]);
+  for(const s of Object.values(c.services)){
+    delete s.entrypoint;
+    for(const p of s.ports??[])delete p.mode;
+  }
+  delete c.services.db.volumes[0].volume;
+  assert.equal(verifyResolved(f,c,root),true);
+  c.services.db.volumes[0].read_only=false;
+  assert.equal(verifyResolved(f,c,root),true);
+});
+test('all four services reject non-null entrypoint overrides including empty forms',t=>{
+  const root=rootFixture(t),c=reportedNormalized(f,root);
+  for(const name of Object.keys(c.services)){
+    for(const value of ['',[],['unexpected'],'unexpected',false,0,{},undefined]){
+      const v=structuredClone(c);v.services[name].entrypoint=value;
+      assert.throws(()=>verifyResolved(f,v,root),/^Error: RESOLVED_PROCESS_POLICY$/);
+      assert.ok(diagnoseResolved(f,v,root).failures.some(x=>x.scope==='service.'+name&&x.category==='RESOLVED_PROCESS_POLICY'));
+    }
+  }
+});
+test('all published ports reject changed mode, extra fields and altered binding',t=>{
+  const root=rootFixture(t),c=reportedNormalized(f,root);
+  for(const name of ['db','api_a','api_b']){
+    const cases=[
+      ...['host','',null,false,[],{},undefined].map(mode=>p=>p.mode=mode),
+      p=>p.name='unexpected',p=>p.app_protocol='http',p=>p.extra=true,
+      p=>p.host_ip='0.0.0.0',p=>p.published='1',p=>p.target=1,p=>p.protocol='udp'
+    ];
+    for(const mutate of cases){
+      const v=structuredClone(c);mutate(v.services[name].ports[0]);
+      assert.throws(()=>verifyResolved(f,v,root),/^Error: RESOLVED_PORT$/);
+    }
+    for(const ports of [null,{},[],[null]]){
+      const v=structuredClone(c);v.services[name].ports=ports;
+      assert.throws(()=>verifyResolved(f,v,root),/^Error: RESOLVED_PORT$/);
+    }
+  }
+  const v=structuredClone(c);v.services.migrate.ports=[structuredClone(c.services.db.ports[0])];
+  assert.throws(()=>verifyResolved(f,v,root),/^Error: RESOLVED_PORT$/);
+});
+test('named database mount rejects nonempty options, other mount types and extra fields',t=>{
+  const root=rootFixture(t),c=reportedNormalized(f,root);
+  const cases=[
+    ...[null,[],false,'',undefined,{nocopy:true},{nocopy:false},{subpath:'unexpected'},{labels:{}},{unknown:{}}].map(volume=>m=>m.volume=volume),
+    m=>m.type='bind',m=>m.source='foreign',m=>m.target='/tmp',m=>m.read_only=true,m=>m.read_only=null,
+    m=>m.bind={},m=>m.tmpfs={},m=>m.image={},m=>m.consistency='cached',m=>m.extra=true
+  ];
+  for(const mutate of cases){
+    const v=structuredClone(c);mutate(v.services.db.volumes[0]);
+    assert.throws(()=>verifyResolved(f,v,root),/^Error: RESOLVED_DB_MOUNT$/);
+  }
+  for(const volumes of [null,{},[],[null],[c.services.db.volumes[0],c.services.db.volumes[0]]]){
+    const v=structuredClone(c);v.services.db.volumes=volumes;
+    assert.throws(()=>verifyResolved(f,v,root),/^Error: RESOLVED_DB_MOUNT$/);
+  }
+});
 test('real fixture aggregate rejects all original mismatches without further Docker calls or value leakage',async t=>{
   const root=rootFixture(t),c=normalized(f,root),marker='PRIVATE_SENTINEL_DO_NOT_LOG';
   assert.equal(verifyResolved(f,c,root),true);
   c.services.db.entrypoint=null;
+  c.services.db.hostname=marker;
   c.services.db.ports[0].host_ip=marker;
   c.services.db.healthcheck.interval=marker;
   c.services.db.volumes[0].source=marker;

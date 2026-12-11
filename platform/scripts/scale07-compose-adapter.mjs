@@ -84,18 +84,28 @@ function runResolvedChecks(fixture,c,root,check){
   check('volume.postgres-data','RESOLVED_VOLUME',()=>isDeepStrictEqual(Object.keys(c.volumes??{}),['postgres-data'])&&c.volumes['postgres-data'].name===f.name+'_postgres-data'&&only(c.volumes['postgres-data'],['name','driver'])&&(!c.volumes['postgres-data'].driver||c.volumes['postgres-data'].driver==='local'));
   for(const [name,want] of Object.entries(f.services)){
     const got=c?.services?.[name];
-    check('service.'+name,'RESOLVED_EXTRA_SERVICE_FIELD',()=>only(got,['build','image','profiles','restart','environment','command','ports','volumes','networks','healthcheck']));
+    check('service.'+name,'RESOLVED_EXTRA_SERVICE_FIELD',()=>only(got,['build','image','profiles','restart','environment','command','entrypoint','ports','volumes','networks','healthcheck']));
     check('service.'+name,'RESOLVED_ENV',()=>isDeepStrictEqual(got.environment,want.environment)&&got.restart==='no'&&isDeepStrictEqual(got.profiles,want.profiles));
     const ports=p=>(p??[]).map(x=>[x.host_ip,String(x.published),Number(x.target),x.protocol]);
-    check('service.'+name,'RESOLVED_PORT',()=>isDeepStrictEqual(ports(got.ports),ports(want.ports)));
-    check('service.'+name,'RESOLVED_PROCESS_POLICY',()=>isDeepStrictEqual(got.command??null,want.command??null)&&!got.entrypoint&&!got.privileged&&!got.network_mode&&!got.container_name&&!got.deploy&&!got.volumes_from&&!got.devices&&!got.cap_add);
+    // compose-go v2.7.1 portDefaults supplies ingress when omitted; the
+    // standalone Compose binding path uses host_ip/published/target/protocol.
+    const portFields=['host_ip','published','target','protocol','mode'];
+    check('service.'+name,'RESOLVED_PORT',()=>(!Object.hasOwn(got,'ports')||Array.isArray(got.ports)&&got.ports.every(p=>p&&typeof p==='object'&&!Array.isArray(p)&&only(p,portFields)&&(!Object.hasOwn(p,'mode')||p.mode==='ingress')))&&isDeepStrictEqual(ports(got.ports),ports(want.ports)));
+    check('service.'+name,'RESOLVED_PROCESS_POLICY',()=>isDeepStrictEqual(got.command??null,want.command??null)&&(!Object.hasOwn(got,'entrypoint')||got.entrypoint===null)&&!got.privileged&&!got.network_mode&&!got.container_name&&!got.deploy&&!got.volumes_from&&!got.devices&&!got.cap_add);
     if(want.build)check('service.'+name,'RESOLVED_BUILD',()=>!Object.hasOwn(got,'image')&&only(got.build,['context','target','dockerfile'])&&got.build?.context===resolve(root,'platform')&&got.build.target==='runtime'&&(!got.build.dockerfile||got.build.dockerfile==='Dockerfile'));
     else check('service.'+name,'RESOLVED_IMAGE',()=>!Object.hasOwn(got,'build')&&got.image===want.image);
     check('service.'+name,'RESOLVED_SERVICE_NETWORK',()=>isDeepStrictEqual(Object.keys(got.networks??{}),['default']));
     if(name==='db'){
       check('service.'+name,'RESOLVED_DB_ALIAS',()=>only(got.networks.default,['aliases'])&&isDeepStrictEqual(got.networks.default?.aliases,['test-db']));
       check('service.'+name,'RESOLVED_DB_HEALTH',()=>isDeepStrictEqual(got.healthcheck,want.healthcheck));
-      check('service.'+name,'RESOLVED_DB_MOUNT',()=>(()=>{const v=got.volumes;return v?.length===1&&v[0].type==='volume'&&v[0].source==='postgres-data'&&v[0].target==='/var/lib/postgresql/data'&&!v[0].read_only;})());
+      // Only the reported named-volume shape: no copy/subpath/driver options,
+      // alternate mount kind, or unrecognized nested properties.
+      check('service.'+name,'RESOLVED_DB_MOUNT',()=>{
+        const v=got.volumes;
+        if(!Array.isArray(v)||v.length!==1)return false;
+        const m=v[0];
+        return m&&typeof m==='object'&&!Array.isArray(m)&&only(m,['type','source','target','read_only','volume'])&&m.type==='volume'&&m.source==='postgres-data'&&m.target==='/var/lib/postgresql/data'&&(!Object.hasOwn(m,'read_only')||m.read_only===false)&&(!Object.hasOwn(m,'volume')||isDeepStrictEqual(m.volume,{}));
+      });
     }else check('service.'+name,'RESOLVED_EXTRA_MOUNT',()=>!got.volumes?.length&&!got.healthcheck&&(!got.networks.default||Object.keys(got.networks.default).length===0));
   }
   check('services','RESOLVED_OWNER_TOPOLOGY',()=>verifyOwnerTopology(fixture,c?.services));

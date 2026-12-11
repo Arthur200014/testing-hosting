@@ -28,7 +28,7 @@ export function resolvedFieldInventory(c){
   const out=[inventory('project',c,rootFields),inventory('services',c?.services,serviceNames),inventory('networks',c?.networks,['default']),inventory('network.default',c?.networks?.default,networkFields),inventory('network.default.ipam',c?.networks?.default?.ipam,names('driver config')),inventory('volumes',c?.volumes,['postgres-data']),inventory('volume.postgres-data',c?.volumes?.['postgres-data'],volumeFields)];
   for(const name of serviceNames){
     const s=c?.services?.[name],p='service.'+name;
-    out.push(inventory(p,s,serviceFields),inventory(p+'.build',s?.build,buildFields),inventory(p+'.networks',s?.networks,['default']),inventory(p+'.networks.default',s?.networks?.default,attachmentFields),inventory(p+'.healthcheck',s?.healthcheck,healthFields),entries(p+'.ports',s?.ports,portFields,names('host_ip target published protocol')),entries(p+'.volumes',s?.volumes,mountFields,names('type source target read_only')));
+    out.push(inventory(p,s,serviceFields),inventory(p+'.build',s?.build,buildFields),inventory(p+'.networks',s?.networks,['default']),inventory(p+'.networks.default',s?.networks?.default,attachmentFields),inventory(p+'.healthcheck',s?.healthcheck,healthFields),entries(p+'.ports',s?.ports,portFields,names('host_ip target published protocol mode')),entries(p+'.volumes',s?.volumes,mountFields,names('type source target read_only volume')));
   }
   return out;
 }

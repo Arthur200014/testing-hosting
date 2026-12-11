@@ -4,7 +4,7 @@ import {collectResolvedDiagnostics,neutralShapeCategories} from './scale07-compo
 
 test('aggregate report continues past failures and emits only fixed names and categories',()=>{
   const marker='PRIVATE_SENTINEL_DO_NOT_LOG';
-  const c={name:marker,services:{db:{entrypoint:null,environment:{[marker]:marker},ports:[{host_ip:marker,mode:marker,[marker]:marker}],volumes:[{source:marker,volume:{[marker]:marker}}],[marker]:marker},api_a:{build:{context:marker,args:{[marker]:marker}}},[marker]:{}},networks:{default:{name:marker,ipam:{config:[{subnet:marker}]}},[marker]:{}},volumes:{'postgres-data':{name:marker}}};
+  const c={name:marker,services:{db:{entrypoint:null,environment:{[marker]:marker},ports:[{host_ip:marker,mode:marker,app_protocol:marker,[marker]:marker}],volumes:[{source:marker,volume:{[marker]:marker},bind:{[marker]:marker}}],[marker]:marker},api_a:{build:{context:marker,args:{[marker]:marker}}},[marker]:{}},networks:{default:{name:marker,ipam:{config:[{subnet:marker}]}},[marker]:{}},volumes:{'postgres-data':{name:marker}}};
   const report=collectResolvedDiagnostics(c,check=>{
     check('project','RESOLVED_SERVICES',()=>false);
     check('network.default','RESOLVED_NETWORK',()=>{throw Error(marker);});
@@ -16,8 +16,8 @@ test('aggregate report continues past failures and emits only fixed names and ca
   assert.equal(report.status,'DIAGNOSTIC_ONLY');
   assert.equal(report.fields.find(x=>x.scope==='service.db').unrecognizedFieldCount,1);
   assert.ok(report.fields.find(x=>x.scope==='service.db').fields.includes('entrypoint'));
-  assert.deepEqual(report.fields.find(x=>x.scope==='service.db.ports').notComparedFields,['mode']);
-  assert.deepEqual(report.fields.find(x=>x.scope==='service.db.volumes').notComparedFields,['volume']);
+  assert.deepEqual(report.fields.find(x=>x.scope==='service.db.ports').notComparedFields,['app_protocol']);
+  assert.deepEqual(report.fields.find(x=>x.scope==='service.db.volumes').notComparedFields,['bind']);
   assert.ok(report.fields.find(x=>x.scope==='service.api_a.build').fields.includes('args'));
   assert.equal(report.fields.find(x=>x.scope==='service.migrate').shape,'MISSING');
   assert.equal(JSON.stringify(report).includes(marker),false);
