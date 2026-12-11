@@ -6,6 +6,7 @@ import {editorSnapshot} from './browser-probes.mjs';
 import {readRoomRoute,requireJoinRoute} from './editor/room-route.mjs';
 import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep} from './scale06-ink-evidence.mjs';
 import {installOtherRoomInkGuard,finishOtherRoomInkGuard,verifyTwoRoomCriterion} from './scale07-two-room-criterion.mjs';
+import {closeRoomRoutes,closeBlockedRoomRoute} from './scale07-socket-interruption.mjs';
 const need=(ok,code)=>{if(!ok)throw Error(code);};
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const origins=['http://127.0.0.1:18081','http://127.0.0.1:18082'];
@@ -77,7 +78,7 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId}){
   });
   // The same ordinary socket interruption used by the one-room recovery driver.
   if(role==='student')await context.routeWebSocket('**/hubs/board-rt01',route=>{
-    if(offline){void route.close({code:1001,reason:'isolated connection interruption'});return;}
+    if(offline){void closeBlockedRoomRoute(route).catch(()=>{error=true;});return;}
     routes.push({route,server:route.connectToServer()});
   });
   await page.addInitScript(()=>{window.__S07_DOCUMENT=crypto.randomUUID();});
@@ -110,7 +111,7 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId}){
     async interrupt(){
       need(role==='student'&&!offline,'INTERRUPTION_INVALID');const before=await ready();offline=true;
       need(routes.length>0,'SOCKET_CONTROL_MISSING');
-      const closing=routes.splice(0);await Promise.allSettled(closing.flatMap(({route,server})=>[route.close({code:1001,reason:'isolated connection interruption'}),server.close({code:1001})]));
+      const closing=routes.splice(0);await closeRoomRoutes(closing);
       await until(page,()=>before.live.every(s=>s.closedAt!==null),'OLD_SOCKETS_NOT_CLOSED');
       await page.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено',null,{timeout:30000});
       return {closedAt:Math.max(...before.live.map(s=>s.closedAt)),previousJoins:before.joinCount,document:before.document};
