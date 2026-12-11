@@ -1,5 +1,7 @@
 // SCALE-07 orchestration contract. Only an injected offline simulation is admitted.
 // No Docker, shell, network, or live adapter is provided by this module.
+import {isDeepStrictEqual} from 'node:util';
+import {bindPreApiBudget} from './scale07-pre-api-budget.mjs';
 import {verifyFixture} from './scale07-two-instance-offline.mjs';
 import {checkConnectionBudgetPlan} from '../board-prototype/scale06-connection-budget-plan.mjs';
 
@@ -27,7 +29,7 @@ function plannedBudget(dotnet,journal){
 export async function runOfflineSequence(fixture,adapter){
   let phase='preflight',failure=null,scope=null,cleanup='NOT_NEEDED';
   const events=[],attempted=[],active=new Set();
-  let admitted=false,configured=false;
+  let admitted=false,configured=false,completedMigration=null,preApiIdentity=null;
   const report=()=>({status:failure?'BLOCKED_OFFLINE_SEQUENCE':'PASS_OFFLINE_SEQUENCE',failure,cleanup,events,
     execution:'OFFLINE_ADAPTER_ONLY',runtimeAdmission:'BLOCKED',productRouting:'SOURCE_IMPLEMENTED_RUNTIME_NOT_RUN',productAcceptance:'NOT_RUN',servicesStarted:0});
   try{
@@ -51,7 +53,17 @@ export async function runOfflineSequence(fixture,adapter){
       if(db)require(snap.dbIdentity==='platform_tests'&&snap.dbFresh===true&&Object.entries(dbSettings).every(([k,v])=>snap.dbSettings?.[k]===v),'DB_SETTINGS_UNPROVEN');
       const b=plannedBudget(dotnet,journal);
       require(b.status==='PASS_DECLARED_BUDGET_PLAN'&&b.safetyMargin===20&&b.ordinarySlots===97,'BUDGET_REJECTED');
-      events.push({phase:stage,allocated:b.allocatedOrdinarySlots,ordinary:b.ordinarySlots});
+      let preApiBudget;
+      if(stage==='before-a'||stage==='before-b'){
+        const gate=bindPreApiBudget(fixture,scope,stage,snap,completedMigration);
+        require(typeof adapter.readDatabase==='function','PRE_API_DB_UNPROVEN');
+        if(stage==='before-b')require(isDeepStrictEqual(preApiIdentity,snap.preApi),'PRE_API_FACTS_CHANGED');
+        const observed=await adapter.readDatabase(project,gate.receipt);
+        preApiBudget=gate.evaluate(observed,await adapter.inspect(scope));
+        require(preApiBudget[stage==='before-a'?'startA':'startB'].allocated===b.allocatedOrdinarySlots&&preApiBudget.peak.allocated===plannedBudget(2,true).allocatedOrdinarySlots,'PRE_API_RESERVE_REJECTED');
+        if(stage==='before-a')preApiIdentity=structuredClone(snap.preApi);
+      }
+      events.push({phase:stage,allocated:b.allocatedOrdinarySlots,ordinary:b.ordinarySlots,...(preApiBudget?{preApiBudget}:{})});
     };
     const start=async(service)=>{
       require(services.includes(service)&&!attempted.includes(service),'INVALID_START');
@@ -66,7 +78,10 @@ export async function runOfflineSequence(fixture,adapter){
     await start('db');await check('db-started',[['db']],0);
     await ready('db');await check('before-migration',[['db']],1,false,true);
     await start('migrate');await check('migration-running',[['db','migrate']],1,false,true);
-    phase='migration-completion';require(await adapter.finishMigration(scope)===true,'MIGRATION_FAILED');active.delete('migrate');
+    phase='migration-completion';
+    const completed=await adapter.finishMigration(scope);
+    require(completed&&typeof completed==='object'&&!Array.isArray(completed),'MIGRATION_FAILED');
+    completedMigration=structuredClone(completed);active.delete('migrate');
     await check('before-a',[['db']],1,false,true);
     await start('api_a');await check('a-starting',[['db','a:migrate'],['db','a:web']],1,false,true);
     await ready('api_a');await check('before-b',[['db','a:web']],2,false,true);
@@ -77,7 +92,7 @@ export async function runOfflineSequence(fixture,adapter){
     await stop('api_a');await check('before-stop-db',[['db']],0,true,true);
     await stop('db');await check('after-stop',[[]],0);
   }catch(e){
-    const codes=new Set(['ADAPTER_NOT_OFFLINE','CONFIG_NOT_VALID','UNPROVEN_CONFIGURATION','SCOPE_NOT_PROVEN','INVENTORY_UNPROVEN','UNEXPECTED_PROCESS_SET','UNPROVEN_PHASE_BOUND','DB_SETTINGS_UNPROVEN','BUDGET_REJECTED','INVALID_START','START_FAILED','READINESS_FAILED','STOP_FAILED','MIGRATION_FAILED']);
+    const codes=new Set(['ADAPTER_NOT_OFFLINE','CONFIG_NOT_VALID','UNPROVEN_CONFIGURATION','SCOPE_NOT_PROVEN','INVENTORY_UNPROVEN','UNEXPECTED_PROCESS_SET','UNPROVEN_PHASE_BOUND','DB_SETTINGS_UNPROVEN','BUDGET_REJECTED','INVALID_START','START_FAILED','READINESS_FAILED','STOP_FAILED','MIGRATION_FAILED','PRE_API_SCOPE_UNPROVEN','PRE_API_INVENTORY_UNPROVEN','PRE_API_FACTS_MISSING','PRE_API_DB_UNPROVEN','PRE_API_MIGRATION_UNPROVEN','PRE_API_POOL_UNPROVEN','PRE_API_CLIENT_BOUND_UNPROVEN','PRE_API_FACTS_CHANGED','PRE_API_UNEXPLAINED_CLIENTS','PRE_API_RESERVE_REJECTED','DB_RESPONSE_INVALID','DB_IDENTITY_MISMATCH','DB_SETTINGS_MISMATCH']);
     failure={phase,reason:codes.has(e?.message)?e.message:configured?'ADAPTER_OR_CHECK_ERROR':'PREFLIGHT_ERROR'};
   }finally{
     // Emergency cleanup is not an admission transition. Never sweep unknown

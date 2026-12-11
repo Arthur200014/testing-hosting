@@ -8,6 +8,8 @@ import {tmpdir} from 'node:os';
 import {isDeepStrictEqual} from 'node:util';
 import {verifyFixture,verifyOwnerTopology,verifySourcePins} from './scale07-two-instance-offline.mjs';
 import {observeOrdinary} from './scale07-runtime-evidence.mjs';
+import {parseDbSettings} from './scale07-pre-api-budget.mjs';
+export {parseDbSettings} from './scale07-pre-api-budget.mjs';
 import {collectResolvedDiagnostics} from './scale07-compose-diagnostics.mjs';
 import {verifyOwned} from './scale07-ownership.mjs';
 export {verifyOwned} from './scale07-ownership.mjs';
@@ -41,13 +43,6 @@ export function commandSpec(kind,{project,root,file,type,resource}={}){
     return {args:[...base,'exec',resource,'psql','-X','-v','ON_ERROR_STOP=1','-At','-U','platform_tests','-d','platform_tests','-c',sql],timeout:timeouts.db};
   }
   throw Error('COMMAND_NOT_ALLOWED');
-}
-export function parseDbSettings(stdout){
-  let r;try{r=JSON.parse(stdout);}catch{throw Error('DB_RESPONSE_INVALID');}
-  need(r?.database==='platform_tests'&&r.user==='platform_tests','DB_IDENTITY_MISMATCH');
-  need([r.capacity,r.superuserReserved,r.reserved,r.otherClientBackends].every(x=>Number.isSafeInteger(x)&&x>=0),'DB_RESPONSE_INVALID');
-  need(r.capacity===100&&r.superuserReserved===3&&r.reserved===0,'DB_SETTINGS_MISMATCH');
-  return {capacity:r.capacity,superuserReserved:r.superuserReserved,reserved:r.reserved,otherClientBackends:r.otherClientBackends,safetyMargin:20,source:'PSQL_OBSERVATION',phaseBound:'NOT_PROVEN'};
 }
 // Compose 2.38.2 / compose-go 2.7.1 serializes zero-valued IPAMConfig as {}.
 // Admit exactly that representation, not an IPAM configuration or extra network fields.
