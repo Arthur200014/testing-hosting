@@ -14,14 +14,14 @@ jobs:
       - name: Checkout exact prepared source
         uses: actions/checkout@v4
         with:
-          ref: '59596633a8924237d1449f9d4445a87b4f8f738b'
+          ref: '6e385bc84f3d3f3eb5af3285c34e39e7728fb92a'
           persist-credentials: false
       - name: Verify native prerequisites and run one functional scenario
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = '59596633a8924237d1449f9d4445a87b4f8f738b'
-          echo 'TESTED_SOURCE_SHA=59596633a8924237d1449f9d4445a87b4f8f738b'
+          test "$(git rev-parse HEAD)" = '6e385bc84f3d3f3eb5af3285c34e39e7728fb92a'
+          echo 'TESTED_SOURCE_SHA=6e385bc84f3d3f3eb5af3285c34e39e7728fb92a'
           test "$(id -u)" != 0
           test "${RUNNER_ENVIRONMENT}" = github-hosted
           test -x /usr/lib/postgresql/16/bin/initdb
@@ -36,11 +36,13 @@ jobs:
           export DOTNET_NOLOGO=1
           export NPM_CONFIG_USERCONFIG=/dev/null
           npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          # Resolve actual modules and their transitive ESM imports before building or starting the fixture.
+          (cd platform/board-prototype && node --input-type=module -e "import './scale07-handoff-driver.mjs'; import './scale07-handoff-inputs.mjs'; import './scale07-owned-lifecycle.mjs'; import './postgres.mjs'; import '../scripts/scale07-two-instance-offline.mjs'; import 'pg'; import 'vite'; import '@playwright/test'; console.log('HANDOFF_IMPORT_GRAPH=PASS')")
           (cd platform/board-prototype && npx --no-install playwright install chromium)
           node --check platform/board-prototype/scale07-handoff-driver.mjs
           node --test platform/board-prototype/room-route.test.mjs platform/board-prototype/signalr-transport.test.mjs platform/board-prototype/editor/transient-preview.test.mjs
           dotnet publish platform/src/Platform.Api/Platform.Api.csproj --disable-build-servers -c Release --artifacts-path "$publish/artifacts" -o "$publish/app" /p:UseAppHost=false --verbosity quiet
           dotnet build platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj --disable-build-servers -c Release --artifacts-path "$publish/test-artifacts" -o "$publish/tests" --verbosity quiet
-          export SCALE07_HANDOFF_SHA='59596633a8924237d1449f9d4445a87b4f8f738b'
+          export SCALE07_HANDOFF_SHA='6e385bc84f3d3f3eb5af3285c34e39e7728fb92a'
           export SCALE07_HANDOFF_TEST_DLL="$publish/tests/Platform.Api.IntegrationTests.dll"
           node platform/board-prototype/scale07-native-handoff.mjs
