@@ -11,6 +11,7 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createSplit40LaunchBuilder} from './scale07-split40-launch.mjs';
 import {inspectSplit40PoolDependencies} from './scale07-split40-pool-deps.mjs';
+import {seedLiveOwners} from './scale07-split40-live-ownership.mjs';
 import {prepareOrdinarySplit40} from './scale07-split40-ordinary-setup.mjs';
 import {terminateOwned,live} from './scale07-owned-lifecycle.mjs';
 
@@ -69,10 +70,19 @@ export async function privateSplit40EndpointsAbsent(ports){return !(await listen
 // pgChild is the still-live child returned by native spawn(postgres), not a PID
 // or a pg_ctl daemon. pgData/pgSocket/dll are private real paths inside root.
 // approvedP has no default: it is a SETUP-ONLY input, never a workload ceiling.
-export async function runOwnedOrdinarySetup({root,pgData,pgSocket,pgChild,dotnet,dll,sourceSha,fixture,approvedP,buildFiles,signal}){
+export function runOwnedOrdinarySetup(input){return runOrdinaryCore(input,null);}
+// New route alone retains private live references. The ordinary-only interface does
+// not return them. Post-setup work is unreachable until the core's finally passed.
+export async function runOwnedIntegratedSplit40Setup(input,{prepareJournal,afterSeed}){
+  need(typeof prepareJournal==='function'&&typeof afterSeed==='function','INTEGRATED_CALLBACKS');
+  let resume;const setup=await runOrdinaryCore(input,fn=>{need(!resume,'DUPLICATE_HANDOFF');resume=fn;});
+  need(typeof resume==='function','MISSING_VERIFIED_HANDOFF');
+  return resume(setup,prepareJournal,afterSeed);
+}
+async function runOrdinaryCore({root,pgData,pgSocket,pgChild,dotnet,dll,sourceSha,fixture,approvedP,buildFiles,signal},capture){
   need(process.platform==='linux'&&process.arch==='x64'&&process.getuid()!==0&&process.env.GITHUB_ACTIONS==='true'&&
     process.env.RUNNER_ENVIRONMENT==='github-hosted'&&process.env.GITHUB_REPOSITORY==='Arthur200014/testing-hosting'&&
-    process.env.GITHUB_RUN_ATTEMPT==='1'&&process.env.GITHUB_REF==='refs/heads/ci/split40-native-setup-'+sourceSha&&
+    process.env.GITHUB_RUN_ATTEMPT==='1'&&process.env.GITHUB_REF==='refs/heads/ci/split40-native-'+(capture?'load-':'setup-')+sourceSha&&
     (await text('/etc/os-release')).includes('VERSION_ID="24.04"'),'SETUP_HOST');
   need(signal instanceof AbortSignal,'SUPERVISOR_SIGNAL');signal.throwIfAborted();
   const rt=await realpath(process.env.RUNNER_TEMP);
@@ -206,6 +216,25 @@ export async function runOwnedOrdinarySetup({root,pgData,pgSocket,pgChild,dotnet
         same(db.members,r.members.filter(m=>m.role==='student').map(m=>m.membership).sort()),'LESSON_READBACK');}
     await empty();
     const lessonDigest=createHash('sha256').update(result.lessons.slice().sort((a,b)=>a.index-b.index).map(x=>[x.index,x.workspace,x.group,x.lesson].join(':')).join('\n')+'\n').digest('hex');
+    if(capture)capture(async(setup,prepareJournal,afterSeed)=>{
+      const verifyDb=async()=>{await inspectOwnedSplit40Postmaster(pgChild,pgData,pgSocket);};
+      const ensureClosed=async()=>{need(!(await listeners()).some(r=>[18081,18082].includes(r.port)),'CAPTURED_API_REMAINS');await empty();};
+      const launchBase=Object.freeze({fixture,privateRoot:root,dotnet,dll});
+      // One independent administrative connection at a time; exclude only self.
+      let tail=Promise.resolve();
+      const census=()=>{const probe=tail.then(async()=>{signal.throwIfAborted();await verifyDb();const db=JSON.parse(await sql(false,`SELECT json_build_array(
+        pg_postmaster_start_time(),(pg_control_system()).system_identifier::text,current_setting('max_connections')::int,
+        current_setting('superuser_reserved_connections')::int,current_setting('reserved_connections')::int,
+        (SELECT rolconnlimit FROM pg_roles WHERE rolname='platform_tests'),(SELECT datconnlimit FROM pg_database WHERE datname='platform_tests'),
+        count(*),count(*) FILTER(WHERE backend_type='walsender' OR datname IS DISTINCT FROM 'platform_tests' OR usename IS DISTINCT FROM 'platform_tests' OR host(client_addr) IS DISTINCT FROM '127.0.0.1'))
+        FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND backend_type IN ('client backend','walsender')`));
+        need(same(db.slice(0,2),dbId)&&same(db.slice(2,7),[pgSettings.max,pgSettings.superuserReserved,pgSettings.reserved,gen[5],gen[6]])&&
+          Number.isSafeInteger(db[7])&&Number.isSafeInteger(db[8])&&db[7]>=db[8]&&db[8]>=0,'LIVE_CENSUS');
+        return {generation:setup.dbGenerationSha256,capacity:db[2],superuserReserved:db[3],reserved:db[4],roleLimit:db[5],databaseLimit:db[6],clients:db[7],foreign:db[8]};});
+        tail=probe.catch(()=>{});return probe;};
+      try{return await seedLiveOwners({result,teachers,launchBase,signal,dbId,setup,ensureClosed,observeSql:observer,writeSql:q=>sql(true,q),census,prepareJournal,afterSeed});}
+      finally{await tail;await ensureClosed();}
+    });
     return {status:'SETUP_READBACK_COMPLETE_AWAITING_OUTER_CLEANUP',sourceSha,run:process.env.GITHUB_RUN_ID,dbGenerationSha256:createHash('sha256').update(JSON.stringify(dbId)).digest('hex'),participants:40,lessons:10,dbRows:rows.length,orderedLessonSha256:lessonDigest,setupApiExit:0,remainingClientBackends:0,actual:{pg:pgSettings,roleLimit:gen[5],databaseLimit:gen[6],apiExit:stop.exitCode,leaseEnforced:spec.receipt.declaredMaintenanceLease},runtimeAdmission:'BLOCKED',profile:'NOT_RUN'};
   }finally{
     for(const c of owned.toReversed())if(live(c))await terminateOwned(c,owned,'cleanup');

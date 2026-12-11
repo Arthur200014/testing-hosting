@@ -34,19 +34,23 @@ async function buildReceipt(root,dotnet,command){
   req(binaries.length===1,'BUILD_BINARY_SOURCE');buildFiles['Platform.Api.dll']=digest(await readFile(binaries[0]));
   return {dll:join(out,'Platform.Api.dll'),buildFiles};
 }
-export async function provisionOrdinarySetup(){
+export const provisionOrdinarySetup=()=>provision(false);
+export const provisionSplit40Profile=()=>provision(true);
+async function provision(profile){
+  const prefix=profile?'ci/split40-native-load-':'ci/split40-native-setup-',
+    workflow=profile?'split40-native-workload':'split40-native-ordinary-setup';
   const env=process.env,sha=env.SPLIT40_INPUT_SHA,re=/^[0-9a-f]{40}$/;
-  req(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY==='Arthur200014/testing-hosting'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_EVENT_NAME==='push'&&re.test(sha??'')&&env.GITHUB_REF==='refs/heads/ci/split40-native-setup-'+sha&&
+  req(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY==='Arthur200014/testing-hosting'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_EVENT_NAME==='push'&&re.test(sha??'')&&env.GITHUB_REF==='refs/heads/'+prefix+sha&&
     process.platform==='linux'&&process.arch==='x64'&&process.getuid()!==0&&userInfo().username==='runner'&&(await read('/etc/os-release')).includes('VERSION_ID="24.04"'),'HOST');
   const base={PATH:'/usr/bin:/bin',LANG:'C',TZ:'UTC'},git=async args=>(await exec('/usr/bin/git',args,{cwd:repo,env:base,timeout:5000})).stdout.trim();
   req(await git(['rev-parse','HEAD'])===sha&&await git(['rev-parse',env.GITHUB_SHA+'^'])===sha&&await git(['status','--porcelain'])==='','SOURCE_PIN');
-  req(await git(['diff','--name-status',sha,env.GITHUB_SHA])==='A\t.github/workflows/split40-native-ordinary-setup.yml','TRIGGER_DELTA');
+  req(await git(['diff','--name-status',sha,env.GITHUB_SHA])==='A\t.github/workflows/'+workflow+'.yml','TRIGGER_DELTA');
   for(const p of ['initdb','postgres','psql'])await regular(pg+p);
   req(await privateSplit40EndpointsAbsent([15439,18081,18082]),'FOREIGN_LISTENER');
   const rt=await realpath(env.RUNNER_TEMP);process.umask(0o077);const root=await mkdtemp(join(rt,'s40-')),identity=await lstat(root);
   req(identity.uid===process.getuid()&&identity.isDirectory()&&(identity.mode&0o077)===0&&dirname(root)===rt,'ROOT');
-  const socket=join(root,'s'),data=join(root,'db'),ctl=new AbortController(),owned=[];let postmaster,receipt,stage='BUILD',failure,clean=false,buildMs;
-  const abort=()=>ctl.abort(Error('CANCELLED')),timer=setTimeout(abort,18*60*1000);process.once('SIGINT',abort);process.once('SIGTERM',abort);
+  const socket=join(root,'s'),data=join(root,'db'),ctl=new AbortController(),owned=[];let profileDriver,postmaster,receipt,stage='BUILD',failure,clean=false,buildMs;
+  const abort=()=>ctl.abort(Error('CANCELLED')),timer=setTimeout(abort,(profile?33:18)*60*1000);process.once('SIGINT',abort);process.once('SIGTERM',abort);
   const command=async(exe,args,environment,code,timeout)=>{try{return (await exec(exe,args,{cwd:repo,env:environment,signal:ctl.signal,timeout,maxBuffer:16*1024*1024})).stdout;}
     catch(e){const detail=(String(e.stdout??'')+' '+String(e.stderr??'')).match(/\b(?:NU|MSB|NETSDK|CS)\d{3,5}\b/)?.[0];throw Error(code+(detail?'_'+detail:''));}};
   async function admin(input){
@@ -61,6 +65,8 @@ export async function provisionOrdinarySetup(){
     const dotnet=await installVerifiedPrivateSdk({root,command});stage='BUILD';
     const build=await buildReceipt(root,dotnet,command);buildMs=Date.now()-before;
     console.log('SPLIT40_SETUP_BUILD '+JSON.stringify({sourceSha:sha,buildMs,verifiedAssemblies:Object.keys(build.buildFiles).length}));
+    if(profile){stage='BUILD_EDITOR';const {preparePrivateSplit40Driver}=await import('./scale07-split40-native-profile.mjs');
+      profileDriver=await preparePrivateSplit40Driver({root,signal:ctl.signal});}
     stage='POSTMASTER';await mkdir(socket,{mode:0o700});await command(pg+'initdb',['-D',data,'--username=runner','--auth-local=peer','--auth-host=scram-sha-256','--no-locale','--encoding=UTF8'],{...base,HOME:root},'PG_INIT',60000);
     ctl.signal.throwIfAborted();postmaster=spawn(pg+'postgres',['-D',data,'-p',String(port),'-c','listen_addresses=127.0.0.1','-c','unix_socket_directories='+socket,'-c','unix_socket_permissions=0700','-c','max_connections=100','-c','superuser_reserved_connections=3','-c','reserved_connections=0','-c','password_encryption=scram-sha-256'],{cwd:root,env:{...base,HOME:root},stdio:'ignore'});owned.push(postmaster);
     await new Promise((ok,bad)=>{postmaster.once('spawn',ok);postmaster.once('error',()=>{postmaster.failed=true;bad(Error('PG_SPAWN'));});});
@@ -76,7 +82,15 @@ export async function provisionOrdinarySetup(){
     await admin("CREATE ROLE platform_tests LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 66 PASSWORD '"+password+"';\nCREATE DATABASE platform_tests OWNER platform_tests CONNECTION LIMIT 67;");
     stage='ORDINARY_SETUP';
     // Explicit, synthetic setup-only cap. Never reuse this ceiling as workload sizing.
-    receipt=await runOwnedOrdinarySetup({root,pgData:data,pgSocket:socket,pgChild:postmaster,dotnet,...build,sourceSha:sha,fixture,approvedP:4,signal:ctl.signal});
+    const inputs={root,pgData:data,pgSocket:socket,pgChild:postmaster,dotnet,...build,sourceSha:sha,fixture,approvedP:4,signal:ctl.signal};
+    if(profile){
+      stage='INTEGRATED_PROFILE';
+      const {runOwnedIntegratedSplit40Setup}=await import('./scale07-split40-native-setup.mjs');
+      receipt=await runOwnedIntegratedSplit40Setup(inputs,profileDriver);
+      req(receipt.workload?.status==='AB_LOAD_RETURNED_AND_DRAINED'&&receipt.workload.census?.remaining===0&&
+        receipt.workload.load?.status==='SPLIT40_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN'&&
+        receipt.workload.load.participants===40&&receipt.workload.load.browserParticipants===8&&receipt.workload.load.protocolParticipants===32,'LOAD_RECEIPT');
+    }else receipt=await runOwnedOrdinarySetup(inputs);
   }catch(e){failure={stage,code:/^[A-Z][A-Z_0-9]{0,80}$/.test(e?.message)?e.message:'STAGE_FAILED'};}
   finally{
     try{
@@ -90,9 +104,12 @@ export async function provisionOrdinarySetup(){
       await rm(root,{recursive:true});req(!(await exists(root)),'ROOT_REMAINS');}catch{clean=false;failure={stage:'CLEANUP',code:'DIRECTORY_CLEANUP_FAILED',prior:failure??null};}}
     clearTimeout(timer);process.removeListener('SIGINT',abort);process.removeListener('SIGTERM',abort);
   }
-  if(failure||!clean||!receipt){console.log('SPLIT40_SETUP_RESULT '+JSON.stringify({status:'FAILED',failure,cleanup:clean,profile:'NOT_RUN'}));throw Error('NATIVE_SETUP_FAILED');}
+  if(failure||!clean||!receipt){console.log((profile?'SPLIT40_PROFILE_RESULT ':'SPLIT40_SETUP_RESULT ')+JSON.stringify({status:'FAILED',failure,cleanup:clean,profile:profile?'NOT_ACCEPTED':'NOT_RUN'}));throw Error('NATIVE_SETUP_FAILED');}
+  if(profile){console.log('SPLIT40_PROFILE_RESULT '+JSON.stringify({...receipt,status:'PASS_INTEGRATED_NATIVE_SPLIT40',sourceSha:sha,buildMs,cleanup:true,production:'NOT_RUN'}));return;}
   console.log('SPLIT40_SETUP_RESULT '+JSON.stringify({...receipt,status:'PASS_NATIVE_ORDINARY_SETUP_ONLY',buildMs,approvedSetupPoolMax:4,conservativePlannedCeiling:10,cleanup:true}));
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
-  provisionOrdinarySetup().catch(e=>{console.error(/^[A-Z][A-Z0-9_]{0,80}$/.test(e?.message)?e.message:'NATIVE_SETUP_FAILED');process.exitCode=1;});
+  const exact=process.argv.slice(2);
+  if(exact.length>1||exact.length===1&&exact[0]!=='--integrated-load')throw Error('UNEXPECTED_ARGUMENT');
+  (exact.length?provisionSplit40Profile():provisionOrdinarySetup()).catch(e=>{console.error(/^[A-Z][A-Z0-9_]{0,80}$/.test(e?.message)?e.message:'NATIVE_SETUP_FAILED');process.exitCode=1;});
 }
