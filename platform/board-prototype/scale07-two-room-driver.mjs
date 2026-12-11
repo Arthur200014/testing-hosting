@@ -22,10 +22,10 @@ const clock=()=>Date.now();
 async function until(page,fn,code){const end=clock()+30000;do{const value=await fn();if(value)return value;await page.waitForTimeout(100);}while(clock()<end);throw Error(code);}
 // All credentials are reduced to in-memory digests for correlation; no raw frames
 // or permits are returned. The permit comes from the actual ordinary HTTP reply.
-export async function attachRoomBrowser(page,{apiBase,role,boardId}){
+export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerOutage=false}){
   need(origins.includes(apiBase)&&['teacher','student'].includes(role)&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(boardId),'SESSION_INVALID');
   const context=page.context(),contextKey=contextId(context),permitURL=apiBase+'/api/v1/'+role+'/board-prototype/boards/'+boardId+'/permit';
-  const permits=new Map(),sockets=[],pending=new Set(),routes=[],wire=createPreviewWire();let error=false,offline=false,joinCount=0;const durableWrites=[];
+  const permits=new Map(),sockets=[],pending=new Set(),routes=[],wire=createPreviewWire();let error=false,offline=false,joinCount=0,ownerOutage=false;let outageBefore=null;const durableWrites=[];
   page.on('pageerror',()=>{error=true;});page.on('crash',()=>{error=true;});
   page.on('response',response=>{
     if(response.url()!==permitURL)return;
@@ -73,11 +73,11 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId}){
           if(!m.error&&m.result?.ok===true){if(target==='WaitPreview')s.receiver=true;else s.publisher=true;}
         }
       }));
-      ws.on('close',()=>{s.closedAt=clock();});ws.on('socketerror',()=>{if(!offline)error=true;});
+      ws.on('close',()=>{s.closedAt=clock();});ws.on('socketerror',()=>{if(!offline&&!ownerOutage)error=true;});
     }catch{error=true;}
   });
   // The same ordinary socket interruption used by the one-room recovery driver.
-  if(role==='student')await context.routeWebSocket('**/hubs/board-rt01',route=>{
+  if(role==='student'&&!observeOwnerOutage)await context.routeWebSocket('**/hubs/board-rt01',route=>{
     if(offline){void closeBlockedRoomRoute(route).catch(()=>{error=true;});return;}
     routes.push({route,server:route.connectToServer()});
   });
@@ -108,6 +108,29 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId}){
         need(rows.every(r=>r.sent>=up&&r.sent>=down),'DURABLE_DURING_HELD');
         return rows.length>0&&rows.every(r=>r.ack!==null)&&rows.at(-1).seq===head?rows:null;},'DURABLE_ACK_MISSING');
     },async evidence(){const {live,...r}=await ready();return r;},
+    // Real owner outage: observation only, never closes or blocks a browser socket.
+    async captureConnections(){
+      need(observeOwnerOutage&&!ownerOutage,'OWNER_OBSERVATION_INVALID');
+      const r=await ready();return Object.freeze({context:r.context,document:r.document,joinCount:r.joinCount,joinedAt:r.joinedAt,serials:r.live.map(s=>sockets.indexOf(s))});
+    },
+    async beginOwnerOutage(){
+      need(observeOwnerOutage&&!ownerOutage,'OWNER_OBSERVATION_INVALID');
+      outageBefore=await ready();ownerOutage=true;
+      return {context:outageBefore.context,document:outageBefore.document};
+    },
+    async awaitOwnerDisconnected(){
+      need(ownerOutage&&outageBefore,'OWNER_OBSERVATION_INVALID');
+      await until(page,()=>{need(!error,'BROWSER_EVIDENCE_INVALID');return outageBefore.live.every(s=>s.closedAt!==null);},'OWNER_OLD_SOCKETS_NOT_CLOSED');
+      await page.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено',null,{timeout:30000});
+      need(await doc(page)===outageBefore.document,'DOCUMENT_RELOADED');
+      return {closed:outageBefore.live.length,closedAt:Math.max(...outageBefore.live.map(s=>s.closedAt))};
+    },
+    async awaitOwnerRecovered(restartedAt){
+      need(ownerOutage&&outageBefore,'OWNER_OBSERVATION_INVALID');
+      const r=await until(page,async()=>{const v=await current();return v&&v.joinCount>outageBefore.joinCount&&v.live.every(s=>s.join.at>=restartedAt&&!outageBefore.live.includes(s))?v:null;},'OWNER_RECONNECT_MISSING');
+      need(r.document===outageBefore.document&&r.context===outageBefore.context&&isDeepStrictEqual(r.permit,outageBefore.permit),'OWNER_RECONNECT_SCOPE_CHANGED');
+      ownerOutage=false;outageBefore=null;return {newLanes:r.live.length,document:r.document,joinedAt:r.joinedAt};
+    },
     async interrupt(){
       need(role==='student'&&!offline,'INTERRUPTION_INVALID');const before=await ready();offline=true;
       need(routes.length>0,'SOCKET_CONTROL_MISSING');
@@ -125,12 +148,12 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId}){
   attached.add(member);return Object.freeze(member);
 }
 async function pointer(page){return page.evaluate(()=>{const p=window.__S06_POINTER;return p?{observed:p.observed,dropped:p.dropped,records:p.records}:null;});}
-async function observedStroke(writer,peer,other){
+async function observedStroke(writer,peer,other,offlineIdentities=null){
   const p=writer.page;
   await p.getByRole('button',{name:'Чёрное перо',exact:true}).click();
   await p.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
   for(const m of [writer,peer,...other].filter(Boolean))await m.page.locator(selector).first().waitFor({state:'detached',timeout:10000});
-  const identities=await Promise.all(other.map(m=>m.evidence()));const installed=[];let pressed=false,gate,guards,base,first;
+  const identities=offlineIdentities??await Promise.all(other.map(m=>m.evidence()));const installed=[];let pressed=false,gate,guards,base,first;
   try{
     for(const m of other){await m.page.evaluate(installOtherRoomInkGuard);installed.push(m);}
     if(peer)await peer.page.evaluate(installInkObserver,{selector,color});
@@ -204,4 +227,58 @@ export async function runTwoRoomBrowserDriver(rooms){
     rounds.push({owner:room.owner,online,offline,reconnect:{...rejoined,disconnectedScene,recovered,otherAfter}});
   }
   return verifyTwoRoomCriterion(evidence,rounds);
+}
+
+// Separate native stop/restart scenario. No room transfer or overlapping owners.
+// Lifecycle callbacks are supplied only by the owned-process runner.
+export async function runOwnerRestartScenario(rooms,lifecycle){
+  need(Array.isArray(rooms)&&rooms.length===2&&rooms[0].owner==='a'&&rooms[1].owner==='b'&&rooms.every(r=>r.members?.length===2&&r.members.every(m=>attached.has(m))),'OWNER_SCENARIO_INVALID');
+  const [a,b]=rooms,previous=new Map(),same=(x,y)=>isDeepStrictEqual(x,y);
+  const check=(r,n,label)=>compare(r,r.members,n,label,previous);
+  const read=async r=>{const s=await r.stored('owner-outage');need(s&&s.hash===digest(s.elements),'STORED_COMPARISON_MISSING');return {head:s.head,...scene(s.elements)};};
+  const guard=(g,identity,held)=>g.context===identity.context&&g.document===identity.document&&g.start<=held.down&&g.end>=held.up&&g.continuous===true&&g.initialPaths===0&&g.finalPaths===0&&g.mutations===0;
+  async function draw(r,other,before,otherBefore,otherIdentities=null){
+    const [teacher,student]=r.members;
+    const mark=teacher.writeMark(),held=await observedStroke(teacher,student,other.members,otherIdentities);
+    const after=await check(r,before.elementIds.length+1,'owner-stroke-saved');
+    const g=held.gate,added=after.elementIds.filter(x=>!before.elementIds.includes(x));
+    need(after.head>before.head&&added.length===1&&before.elementIds.every(x=>after.elementIds.includes(x))&&g?.heldElementIdHash===hash(added[0])&&g.outcome==='passed'&&g.foreign===false&&g.startedAt>=held.down&&g.finishedAt<held.up&&g.finishedAt-g.startedAt<=5000&&g.updatesAt.filter(t=>t>=held.down&&t<=g.finishedAt).length>=2,'OWNER_HELD_STROKE_INVALID');
+    const otherMembers=otherIdentities??await Promise.all(other.members.map(m=>m.evidence()));
+    need(held.otherGuards.length===2&&otherMembers.every(m=>held.otherGuards.filter(x=>guard(x,m,held)).length===1),'CROSS_ROOM_INK');
+    const otherAfter=otherIdentities?await read(other):await check(other,otherBefore.elementIds.length,'owner-other-unchanged');
+    need(same(otherBefore,otherAfter),'OTHER_ROOM_SCENE_CHANGED');
+    if(otherIdentities)for(const m of other.members)need(same(scene(await full(m.page)),{hash:otherBefore.hash,elementIds:otherBefore.elementIds}),'OFFLINE_SCENE_CHANGED');
+    await teacher.requireSaved(mark,held.down,held.up,after.head);
+    return after;
+  }
+  const initial=await Promise.all(rooms.map(r=>Promise.all(r.members.map(m=>m.evidence()))));
+  const all=initial.flat(),revision=hash('tas-static-room-routing:v1\n'+rooms.map(r=>r.workspace+'|'+r.board+'|'+r.owner).sort().join('\n'));
+  need(new Set(all.map(m=>m.context)).size===4&&new Set(all.map(m=>m.document)).size===4&&rooms.every((r,i)=>initial[i].every(m=>m.permit.workspace===r.workspace&&m.permit.board===r.board&&m.permit.route.owner===r.owner&&m.permit.route.revision===revision)),'INITIAL_ASSIGNMENT_UNPROVEN');
+  const a0=await check(a,0,'initial-a'),b0=await check(b,0,'initial-b');
+  const a1=await draw(a,b,a0,b0);const b1=await draw(b,a,b0,a1);
+  console.log('OWNER_STAGE baseline=PASS');
+  const bConnections=await Promise.all(b.members.map(m=>m.captureConnections()));
+  const aIdentities=await Promise.all(a.members.map(m=>m.beginOwnerOutage()));
+  const stoppedAt=await lifecycle.stopA();
+  const closed=await Promise.all(a.members.map(m=>m.awaitOwnerDisconnected()));
+  need(closed.every(x=>x.closed===3),'OWNER_OLD_SOCKETS_NOT_CLOSED');
+  await lifecycle.assertAStopped();
+  need(same(a1,await read(a)),'ACKNOWLEDGED_SCENE_LOST');
+  console.log('OWNER_STAGE stopped=PASS');
+  const b2=await draw(b,a,b1,a1,aIdentities);
+  await lifecycle.assertAStopped();
+  need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
+  console.log('OWNER_STAGE survivingRoom=PASS');
+  const restartedAt=await lifecycle.restartA();
+  need(restartedAt>=stoppedAt,'OWNER_GENERATION_INVALID');
+  const recovered=await Promise.all(a.members.map(m=>m.awaitOwnerRecovered(restartedAt)));
+  need(recovered.every(x=>x.newLanes===3),'OWNER_RECONNECT_MISSING');
+  need(same(a1,await check(a,1,'recovered-a'))&&same(b2,await check(b,2,'unchanged-b')),'OWNER_REPLAY_CHANGED');
+  need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
+  console.log('OWNER_STAGE replay=PASS');
+  const a2=await draw(a,b,a1,b2);
+  need(a2.elementIds.length===2&&same(b2,await check(b,2,'final-b')),'OWNER_FINAL_STATE_INVALID');
+  need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
+  console.log('OWNER_STAGE postRecoveryInk=PASS');
+  return {status:'OWNER_RESTART_MATCH',rooms:2,members:4,strokes:4,closedLanes:6,recoveredLanes:6,survivingLanes:6,ownerTransfer:'NOT_RUN'};
 }

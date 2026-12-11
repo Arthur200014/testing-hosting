@@ -13,7 +13,7 @@ import {build,preview} from 'vite';
 import {chromium} from '@playwright/test';
 import {createFixture,verifyFixture,verifySourcePins} from '../scripts/scale07-two-instance-offline.mjs';
 import {createTwoRoomSeed,prepareNativeTwoRoomInputs} from './scale07-two-room-inputs.mjs';
-import {runTwoRoomBrowserDriver} from './scale07-two-room-driver.mjs';
+import {runOwnerRestartScenario} from './scale07-two-room-driver.mjs';
 import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
 
 const need=(x,code)=>{if(!x)throw Error(code);};
@@ -88,11 +88,11 @@ async function binding(){
   const r=await query(app(),async c=>(await c.query("SELECT current_user AS role,current_database() AS db,host(inet_server_addr()) AS host,inet_server_port() AS port,pg_postmaster_start_time()::text AS started,rolsuper AS superuser,rolconnlimit AS rolelimit,datconnlimit AS dblimit FROM pg_roles CROSS JOIN pg_database WHERE rolname=current_user AND datname=current_database()")).rows[0]);
   need(r.role==='platform_tests'&&r.db==='platform_tests'&&r.host==='127.0.0.1'&&r.port===port&&r.started===pgStart&&!r.superuser&&r.rolelimit===66&&r.dblimit===67,'APPLICATION_DB_BINDING_UNPROVEN');
 }
-async function budget(existing){
+async function budget(existing,existingJournal=false){
   const r=await owned();
   await binding();
   const stats=await query(admin(),async c=>(await c.query("SELECT count(*) FILTER(WHERE pid<>pg_backend_pid() AND backend_type='client backend')::int AS others,count(*) FILTER(WHERE pid<>pg_backend_pid() AND backend_type='client backend' AND (usename IS DISTINCT FROM 'platform_tests' OR datname IS DISTINCT FROM 'platform_tests'))::int AS foreign_clients FROM pg_stat_activity")).rows[0]);
-  need(stats.foreign_clients===0&&stats.others<=existing*27,'UNEXPECTED_DB_CONSUMERS');
+  need(stats.foreign_clients===0&&stats.others<=existing*27+(existingJournal?12:0),'UNEXPECTED_DB_CONSUMERS');
   // Existing plan: 4 pools x 12 + journal 12 + 6 nonpool + observer 1 + health 1.
   // Non-superuser role and database caps are additionally enforced by this new cluster.
   const ceiling=68,ordinary=r.capacity-r.super-r.reserved;
@@ -196,7 +196,7 @@ try{
   try{await build({logLevel:'silent'});site=await preview({logLevel:'silent',preview:{host:'127.0.0.1',port:8768,strictPort:true}});}finally{process.chdir(cwd);}
   browser=await chromium.launch({headless:true});
   const inputs=await prepareNativeTwoRoomInputs(seed,{
-    kind:'native-functional-input',seed,
+    kind:'native-functional-input',seed,observeOwnerOutage:true,
     async assertOwnedScope(){await binding();need(ownLive(apiA)&&ownLive(apiB)&&apiA.pid!==apiB.pid,'API_TOPOLOGY_UNPROVEN');},
     journal:{kind:'native-journal-input',seed,read:(...args)=>journal.read(...args)},
     async request({origin,method,path,token,body}){
@@ -210,9 +210,29 @@ try{
   for(const room of inputs.rooms)for(const m of room.members)await m.page.goto(inputs.site,{timeout:90000});
   pass();
   step('criterion');
-  const result=await runTwoRoomBrowserDriver(inputs.rooms);
-  need(result.status==='CRITERION_MATCH'&&result.rooms===2&&result.members===4&&result.strokes===4&&result.reconnects===2,'TWO_ROOM_CRITERION_UNPROVEN');
-  console.log('NATIVE_REAL_CRITERION '+JSON.stringify({rooms:result.rooms,members:result.members,strokes:result.strokes,reconnects:result.reconnects}));
+  let stoppedA=null,oldA=null,keptB=apiB;
+  const assertAStopped=async()=>{
+    need(stoppedA!==null&&oldA===apiA&&!ownLive(oldA)&&oldA.exitCode===0&&!oldA.signalCode&&keptB===apiB&&ownLive(keptB),'OWNER_STOP_UNPROVEN');
+    await free(18081);await binding();
+  };
+  const result=await runOwnerRestartScenario(inputs.rooms,{
+    async stopA(){
+      need(stoppedA===null&&ownLive(apiA)&&ownLive(apiB),'OWNER_STOP_INVALID');
+      oldA=apiA;
+      need(await stop(oldA),'OWNER_STOP_UNCLEAN');
+      stoppedA=Date.now();await assertAStopped();return stoppedA;
+    },
+    assertAStopped,
+    async restartA(){
+      await assertAStopped();await budget(1,true);
+      const restartedAt=Date.now();
+      apiA=await child('dotnet',[dll],apiEnv('a'),'api-a-restarted');
+      need(apiA.pid!==oldA.pid&&apiA.pid!==apiB.pid&&ownLive(apiB),'OWNER_GENERATION_INVALID');
+      await ready(apiA,allowedOrigins[0]);await binding();return restartedAt;
+    }
+  });
+  need(result.status==='OWNER_RESTART_MATCH'&&result.rooms===2&&result.members===4&&result.strokes===4&&result.closedLanes===6&&result.recoveredLanes===6&&result.survivingLanes===6,'OWNER_RESTART_UNPROVEN');
+  console.log('NATIVE_OWNER_RESTART '+JSON.stringify(result));
   pass();
 }catch(e){
   const message=String(e?.message||'');
@@ -223,5 +243,5 @@ try{
   report.cleanup=await closeResources()?'PASS':'BLOCKED';
   console.log('NATIVE_STAGE cleanup='+report.cleanup);
 }
-console.log('NATIVE_RESULT '+JSON.stringify({status:!failure&&report.cleanup==='PASS'?'NATIVE_FUNCTIONAL_PASS':'BLOCKED',failure,stages:report,composeAcceptance:'NOT_RUN',scale08:'NOT_STARTED'}));
+console.log('NATIVE_RESULT '+JSON.stringify({status:!failure&&report.cleanup==='PASS'?'NATIVE_OWNER_RESTART_PASS':'BLOCKED',failure,stages:report,composeAcceptance:'NOT_RUN',scale08:'NOT_STARTED'}));
 process.exitCode=!failure&&report.cleanup==='PASS'?0:1;

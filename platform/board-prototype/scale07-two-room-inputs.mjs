@@ -160,7 +160,7 @@ async function prepareBoundTwoRoomInputs(seed,backend,p,native){
       for(const [i,role] of ['teacher','student'].entries()){
         stillBound();const page=await newPage();const context=page?.context();
         need(context&&page.url()==='about:blank'&&!contexts.includes(context),'BROWSER_CONTEXT_UNPROVEN');contexts.push(context);
-        const member=await attachRoomBrowser(page,{apiBase:room.origin,role,boardId:room.boardId});
+        const member=await attachRoomBrowser(page,{apiBase:room.origin,role,boardId:room.boardId,observeOwnerOutage:native&&backend.observeOwnerOutage===true});
         await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:room.origin,transport:'signalr',metrics:true,session:{apiBase:room.origin,role,boardId:room.boardId,accessToken:tokens[i]}});
         members.push(member);
       }
