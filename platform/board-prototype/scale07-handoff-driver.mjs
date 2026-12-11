@@ -7,6 +7,7 @@ import {readRoomRoute,requireJoinRoute} from './editor/room-route.mjs';
 import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep} from './scale06-ink-evidence.mjs';
 import {installOtherRoomInkGuard,finishOtherRoomInkGuard,verifyTwoRoomCriterion} from './scale07-two-room-criterion.mjs';
 import {closeRoomRoutes,closeBlockedRoomRoute} from './scale07-socket-interruption.mjs';
+import {installBrowserAckProbe,createAckLossObserver,lostAckEvidence,exactRetryEvidence} from './scale07-ack-evidence.mjs';
 const need=(ok,code)=>{if(!ok)throw Error(code);};
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const origins=['http://127.0.0.1:18081','http://127.0.0.1:18082'];
@@ -25,7 +26,10 @@ async function until(page,fn,code){const end=clock()+30000;do{const value=await 
 export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerOutage=false,plannedHandoff=false}){
   need(origins.includes(apiBase)&&['teacher','student'].includes(role)&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(boardId),'SESSION_INVALID');
   const context=page.context(),contextKey=contextId(context),permitURL=apiBase+'/api/v1/'+role+'/board-prototype/boards/'+boardId+'/permit';
-  const permits=new Map(),sockets=[],pending=new Set(),routes=[],wire=createPreviewWire();let error=false,offline=false,joinCount=0,ownerOutage=false;let outageBefore=null;const durableWrites=[];let withheld=null,withholdArmed=false;
+  const permits=new Map(),sockets=[],pending=new Set(),routes=[],wire=createPreviewWire();let error=false,offline=false,joinCount=0,ownerOutage=false;let outageBefore=null;const durableWrites=[];
+  const measureNative=plannedHandoff&&apiBase===origins[0]&&role==='teacher';
+  const ackObserver=measureNative?createAckLossObserver():null;
+  if(measureNative)await page.addInitScript(installBrowserAckProbe);
   const envelope=(id,ciphertext,iv,fileIds)=>hash(JSON.stringify([id,ciphertext,iv,fileIds??[]]));
   page.on('pageerror',()=>{error=true;});page.on('crash',()=>{error=true;});
   page.on('response',response=>{
@@ -49,7 +53,7 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
         if(['Join','JoinPreview'].includes(m.target)){
           need(!s.request&&!s.join&&typeof m.invocationId==='string'&&typeof m.arguments?.[0]==='string','JOIN_UNOBSERVED');
           s.request={target:m.target,id:m.invocationId,token:hash(m.arguments[0])};
-        }else if(m.target==='SubmitLegacy'){
+        }else if(m.target==='SubmitLegacy'&&!measureNative){
           const message=m.arguments?.[0]?.messageId;
           need(s.join?.target==='Join'&&typeof m.invocationId==='string'&&typeof message==='string'&&message.length>0&&durableWrites.length<32&&!s.submitPending.has(m.invocationId),'SUBMIT_UNOBSERVED');
           const f=m.arguments[0];const row={sent:clock(),message:hash(message),envelope:envelope(message,f.ciphertext,f.iv,f.fileIds),seq:null,ack:null};durableWrites.push(row);s.submitPending.set(m.invocationId,row);
@@ -77,37 +81,11 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
       ws.on('close',()=>{s.closedAt=clock();});ws.on('socketerror',()=>{if(!offline&&!ownerOutage)error=true;});
     }catch{error=true;}
   });
-  // One deliberate acknowledgement loss, restricted to the synthetic A teacher
-  // socket; forward everything else unchanged. Observe the actual server
-  // completion, never fabricate a commit or an acknowledgement.
-  if(plannedHandoff&&apiBase===origins[0]&&role==='teacher')await context.routeWebSocket('ws://127.0.0.1:18081/hubs/board-rt01',route=>{
-    const server=route.connectToServer(),rs=String.fromCharCode(30);
-    route.onMessage(message=>{
-      try{
-        if(withholdArmed&&typeof message==='string')for(const raw of message.split(rs).filter(Boolean)){
-          const m=JSON.parse(raw);
-          if(m.type===1&&m.target==='SubmitLegacy'){
-            const f=m.arguments[0];withholdArmed=false;
-            withheld={server,id:m.invocationId,message:hash(f.messageId),envelope:envelope(f.messageId,f.ciphertext,f.iv,f.fileIds),seq:null,ackAt:null};
-          }
-        }
-        server.send(message);
-      }catch{error=true;}
-    });
-    server.onMessage(message=>{
-      try{
-        if(!withheld||withheld.server!==server||withheld.ackAt!==null||typeof message!=='string'){route.send(message);return;}
-        const keep=[];let suppressed=false;
-        for(const raw of message.split(rs).filter(Boolean)){
-          const m=JSON.parse(raw);
-          if(m.type===3&&m.invocationId===withheld.id){
-            need(!m.error&&m.result?.ok===true&&hash(m.result.messageId)===withheld.message&&Number.isSafeInteger(m.result.seq),'WITHHELD_ACK_INVALID');
-            withheld.seq=m.result.seq;withheld.ackAt=clock();suppressed=true;
-          }else keep.push(raw);
-        }
-        if(!suppressed)route.send(message);else if(keep.length)route.send(keep.join(rs)+rs);
-      }catch{error=true;}
-    });
+  // Route observation is separate from native browser delivery.
+  if(measureNative)await context.routeWebSocket('ws://127.0.0.1:18081/hubs/board-rt01',route=>{
+    const server=route.connectToServer();
+    route.onMessage(message=>{try{ackObserver.browserMessage(server,message,origins[0]);server.send(message);}catch{error=true;}});
+    server.onMessage(message=>{try{const out=ackObserver.serverMessage(server,message);if(out!==null)route.send(out);}catch{error=true;}});
   });
   // The same ordinary socket interruption used by the one-room recovery driver.
   if(role==='student'&&!observeOwnerOutage&&!plannedHandoff)await context.routeWebSocket('**/hubs/board-rt01',route=>{
@@ -135,11 +113,25 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
     return {role,context:contextKey,document,permit,joins,joinCount,joinedAt:Math.max(...live.map(s=>s.join.at)),live};
   }
   const ready=()=>until(page,current,'JOIN_COVERAGE_MISSING');
-  const member={page,role,previewWire:wire,writeMark:()=>durableWrites.length,
+  async function measuredWrites(){
+    if(!measureNative)return durableWrites;
+    const r=await page.evaluate(()=>window.__S07_NATIVE_ACK_PROBE?.());
+    need(r&&Array.isArray(r.rows),'BROWSER_ACK_PROBE_MISSING');
+    need(r.fault===null,r.fault??'BROWSER_ACK_PROBE_INVALID');
+    return r.rows;
+  }
+  async function proveLostAck(phase){
+    const w=ackObserver?.observed();need(w?.ackAt,'SERVER_ACK_NOT_OBSERVED');
+    const verdict=lostAckEvidence(await measuredWrites(),w);
+    console.log('HANDOFF_ACK_EVIDENCE '+JSON.stringify({phase,...verdict.evidence,seq:w.seq,ok:verdict.ok,code:verdict.code??null}));
+    need(verdict.ok,verdict.code);
+    return {message:w.message,envelope:w.envelope,invocation:w.id,seq:w.seq,ackAt:w.ackAt};
+  }
+  const member={page,role,previewWire:wire,writeMark:async()=>(await measuredWrites()).length,
     async requireSaved(mark,down,up,head){
-      await until(page,()=>{need(!error,'BROWSER_EVIDENCE_INVALID');const rows=durableWrites.slice(mark);
+      await until(page,async()=>{need(!error,'BROWSER_EVIDENCE_INVALID');const rows=(await measuredWrites()).slice(mark);
         need(rows.every(r=>r.sent>=up&&r.sent>=down),'DURABLE_DURING_HELD');
-        return rows.length>0&&rows.every(r=>r.ack!==null)&&rows.at(-1).seq===head?rows:null;},'DURABLE_ACK_MISSING');
+        return rows.length>0&&rows.every(r=>r.ack!==null&&(!measureNative||r.completions===1&&r.ackMessage===r.message))&&rows.at(-1).seq===head?rows:null;},'DURABLE_ACK_MISSING');
     },async evidence(){const {live,...r}=await ready();return r;},
     // Real owner outage: observation only, never closes or blocks a browser socket.
     async captureConnections(){
@@ -165,21 +157,22 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
       ownerOutage=false;outageBefore=null;return {newLanes:r.live.length,document:r.document,joinedAt:r.joinedAt};
     },
     armLostAck(){
-      need(plannedHandoff&&apiBase===origins[0]&&role==='teacher'&&!withheld&&!withholdArmed,'ACK_LOSS_SCOPE_INVALID');
-      withholdArmed=true;
+      need(measureNative,'ACK_LOSS_SCOPE_INVALID');ackObserver.arm();
     },
     async awaitLostAck(){
-      const w=await until(page,()=>{need(!error,'BROWSER_EVIDENCE_INVALID');return withheld?.ackAt?withheld:null;},'SERVER_ACK_NOT_OBSERVED');
-      const rows=durableWrites.filter(x=>x.message===w.message);
-      need(rows.length===1&&rows[0].envelope===w.envelope&&rows[0].ack===null,'ACK_LOSS_NOT_PROVEN');
-      return {message:w.message,envelope:w.envelope,seq:w.seq,ackAt:w.ackAt};
+      await until(page,()=>{need(!error,'BROWSER_EVIDENCE_INVALID');return ackObserver?.observed()?.ackAt;},'SERVER_ACK_NOT_OBSERVED');
+      return proveLostAck('beforePause');
+    },
+    async confirmLostAck(lost){
+      const confirmed=await proveLostAck('oldLanesClosed');
+      need(isDeepStrictEqual(confirmed,lost),'ACK_LOSS_IDENTITY_CHANGED');
     },
     async requireExactRetry(lost){
-      await until(page,()=>{
+      await until(page,async()=>{
         need(!error,'BROWSER_EVIDENCE_INVALID');
-        const rows=durableWrites.filter(x=>x.message===lost.message);
-        return rows.length===2&&rows[0].ack===null&&rows[1].envelope===lost.envelope&&rows[1].ack!==null&&rows[1].seq===lost.seq;
+        return exactRetryEvidence(await measuredWrites(),lost);
       },'EXACT_RETRY_UNPROVEN');
+      console.log('HANDOFF_ACK_RETRY '+JSON.stringify({requests:2,browserCompletions:1,seq:lost.seq,exact:true}));
     },
     async prepareHandoff(){
       need(plannedHandoff&&ownerOutage&&outageBefore,'HANDOFF_SCOPE_INVALID');
@@ -280,7 +273,7 @@ export async function runTwoRoomBrowserDriver(rooms){
     const room=rooms[i],other=rooms[1-i],[teacher,student]=room.members;
     async function stroke(peer,label){
       const participants=peer?room.members:[teacher],before=await check(room,participants,counts[i],label+'-before'),otherBefore=await check(other,other.members,counts[1-i],label+'-other-before');
-      const mark=teacher.writeMark(),held=await observedStroke(teacher,peer,other.members);
+      const mark=await teacher.writeMark(),held=await observedStroke(teacher,peer,other.members);
       // The durable comparison is invoked only after observed pointerup.
       const after=await check(room,participants,++counts[i],label+'-saved'),otherAfter=await check(other,other.members,counts[1-i],label+'-other-after');
       await teacher.requireSaved(mark,held.down,held.up,after.head);
@@ -302,7 +295,7 @@ export async function runPlannedHandoffScenario(rooms,lifecycle){
   const guard=(g,identity,held)=>g.context===identity.context&&g.document===identity.document&&g.start<=held.down&&g.end>=held.up&&g.continuous===true&&g.initialPaths===0&&g.finalPaths===0&&g.mutations===0;
   async function draw(r,other,before,otherBefore,otherIdentities=null,offlineScenes=null){
     const [teacher,student]=r.members;
-    const mark=teacher.writeMark(),held=await observedStroke(teacher,student,other.members,otherIdentities);
+    const mark=await teacher.writeMark(),held=await observedStroke(teacher,student,other.members,otherIdentities);
     const after=await check(r,before.elementIds.length+1,'owner-stroke-saved');
     const g=held.gate,added=after.elementIds.filter(x=>!before.elementIds.includes(x));
     need(after.head>before.head&&added.length===1&&before.elementIds.every(x=>after.elementIds.includes(x))&&g?.heldElementIdHash===hash(added[0])&&g.outcome==='passed'&&g.foreign===false&&g.startedAt>=held.down&&g.finishedAt<held.up&&g.finishedAt-g.startedAt<=5000&&g.updatesAt.filter(t=>t>=held.down&&t<=g.finishedAt).length>=2,'OWNER_HELD_STROKE_INVALID');
@@ -331,10 +324,16 @@ export async function runPlannedHandoffScenario(rooms,lifecycle){
   need(paused.every(x=>x.generation===1)&&paused[0].pending===true,'PENDING_OPERATION_NOT_RETAINED');
   const closed=await Promise.all(a.members.map(m=>m.awaitOwnerDisconnected()));
   need(closed.every(x=>x.closed===3&&x.firstClosedAt>=prepareAt),'OLD_LANES_NOT_CLOSED');
+  await teacher.confirmLostAck(lost);
   const stored=await a.stored('lost-ack');
   const a2={head:stored.head,...scene(stored.elements)};
+  const matching=stored.operations.filter(x=>x.message===lost.message);
+  const exact=matching.filter(x=>x.seq===lost.seq&&x.envelope===lost.envelope);
+  console.log('HANDOFF_ACK_JOURNAL '+JSON.stringify({matching:matching.length,exact:exact.length,head:a2.head,seq:lost.seq}));
+  need(matching.length===1,'ACK_LOSS_JOURNAL_REQUEST_COUNT');
+  need(exact.length===1&&a2.head===lost.seq,'ACK_LOSS_JOURNAL_ENVELOPE_OR_SEQUENCE');
   const add=a2.elementIds.filter(x=>!a1.elementIds.includes(x));
-  need(a2.head===lost.seq&&a2.head>a1.head&&add.length===1&&a1.elementIds.every(x=>a2.elementIds.includes(x))&&held.gate?.heldElementIdHash===hash(add[0])&&held.gate?.outcome==='passed'&&held.gate.foreign===false&&held.gate.finishedAt<held.up&&held.gate.finishedAt-held.gate.startedAt<=5000&&held.gate.updatesAt.filter(t=>t>=held.down&&t<=held.gate.finishedAt).length>=2&&held.otherGuards.length===2&&initial[1].every(m=>held.otherGuards.filter(x=>guard(x,m,held)).length===1)&&stored.operations.filter(x=>x.seq===lost.seq&&x.message===lost.message&&x.envelope===lost.envelope).length===1&&same(b1,await read(b)),'LOST_ACK_COMMIT_UNPROVEN');
+  need(a2.head===lost.seq&&a2.head>a1.head&&add.length===1&&a1.elementIds.every(x=>a2.elementIds.includes(x))&&held.gate?.heldElementIdHash===hash(add[0])&&held.gate?.outcome==='passed'&&held.gate.foreign===false&&held.gate.finishedAt<held.up&&held.gate.finishedAt-held.gate.startedAt<=5000&&held.gate.updatesAt.filter(t=>t>=held.down&&t<=held.gate.finishedAt).length>=2&&held.otherGuards.length===2&&initial[1].every(m=>held.otherGuards.filter(x=>guard(x,m,held)).length===1)&&same(b1,await read(b)),'LOST_ACK_COMMIT_UNPROVEN');
   const offlineScenes=await Promise.all(a.members.map(async m=>scene(await full(m.page))));
   await lifecycle.requireDrained(a);
   const receipt=await lifecycle.drain(a,a2.head);
