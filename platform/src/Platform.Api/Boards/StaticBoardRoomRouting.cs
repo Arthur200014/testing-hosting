@@ -1,5 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.SignalR;
+using Npgsql;
+using TestingHosting.Platform.Configuration;
 
 namespace TestingHosting.Platform.Boards;
 
@@ -9,7 +13,12 @@ namespace TestingHosting.Platform.Boards;
 internal sealed class StaticBoardRoomRouting
 {
     internal const string Section = "BoardSignalR:StaticRoomRouting";
-    internal sealed record Route(string owner, string origin, string revision);
+    internal sealed record Route(string owner, string origin, string revision,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] long? generation=null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? cutoverHead=null);
+    private string? plannedConnection;
+    internal bool Planned => plannedConnection is not null;
+    internal const string PlannedFlag = "BoardSignalR:PlannedRoomHandoff";
     private readonly Dictionary<(string Workspace,string Board),string> assignments;
     private readonly string? localOwner;
     private readonly string? revision;
@@ -49,13 +58,23 @@ internal sealed class StaticBoardRoomRouting
     internal static StaticBoardRoomRouting FromHost(IConfiguration config,IWebHostEnvironment environment)
     {
         var section=config.GetSection(Section);
-        if (!section.Exists()) return new(null,new());
+        var planned=config.GetValue<bool>(PlannedFlag);
+        if (!section.Exists())
+        {
+            Require(!planned);return new(null,new());
+        }
         SignalRBoardPilot.ValidateTestDatabase(config,environment);
         Require(config.GetValue<bool>(SignalRBoardPilot.Flag) &&
             !HostedSignalRBoard.Enabled(config,environment) &&
             !config.GetValue<bool>(HostedSignalRBoard.TestFlag) &&
             !config.GetValue<bool>(SignalRBoardPreviewStore.Scale1000FixtureFlag));
-        return Parse(section);
+        var result=Parse(section);
+        if(planned)
+        {
+            result.plannedConnection=StartupConfiguration.GetConnectionString(config);
+            PlannedRoomOwnership.RequireFixtureConnectionString(result.plannedConnection);
+        }
+        return result;
     }
 
     // One static room per owner in this initial two-room contract. No
@@ -88,10 +107,62 @@ internal sealed class StaticBoardRoomRouting
         (owner is null && revision is null) ||
         (IsOwner(owner) && revision is {Length:64} && revision.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f'));
 
+    // Static mode never accepts a generation claim; planned mode never falls
+    // back to the immutable map. The map only allowlists the fixture room keys.
     internal bool Allows(BoardPrototypeEndpoints.Permit permit)
     {
+        if(Planned)return assignments.ContainsKey((permit.workspace,permit.board))&&
+            permit.routeOwner==localOwner&&permit.routeGeneration is >0 and <=PlannedRoomOwnership.MaxGeneration&&
+            ValidClaims(permit.routeOwner,permit.routeRevision);
+        if(permit.routeGeneration is not null)return false;
         if (!Enabled) return permit.routeOwner is null && permit.routeRevision is null;
         var route=Resolve(permit.workspace,permit.board);
         return route is not null && route.owner==localOwner && permit.routeOwner==route.owner && permit.routeRevision==route.revision;
+    }
+
+    internal async Task<Route?> ResolveAsync(string workspace,string board,CancellationToken ct)
+    {
+        if(!Planned)return Resolve(workspace,board);
+        if(!assignments.ContainsKey((workspace,board)))return null;
+        await using var c=new NpgsqlConnection(plannedConnection);
+        await c.OpenAsync(ct);
+        await using var tx=await c.BeginTransactionAsync(ct);
+        try
+        {
+            var room=await PlannedRoomOwnership.ReadAsync(c,tx,workspace,board,ct);
+            if(room.State!="active")return null;
+            return new(room.Owner,Origin(room.Owner),room.Revision,room.Generation,room.CutoverHead);
+        }
+        catch(InvalidOperationException e) when(e.Message=="ROOM_OWNERSHIP_CONFLICT"){return null;}
+    }
+
+    internal async Task RequireWriteAsync(NpgsqlConnection c,NpgsqlTransaction tx,BoardPrototypeEndpoints.Permit permit,CancellationToken ct)
+    {
+        if(!Planned)
+        {
+            if(permit.routeGeneration is not null)throw new HubException("ACCESS_DENIED");
+            return;
+        }
+        if(!Allows(permit))throw new HubException("ACCESS_DENIED");
+        try
+        {
+            await PlannedRoomOwnership.RequireCurrentAsync(c,tx,permit.workspace,permit.board,localOwner!,permit.routeOwner!,
+                permit.routeGeneration!.Value,permit.routeRevision!,ct);
+        }
+        catch(InvalidOperationException e) when(e.Message=="ROOM_OWNERSHIP_CONFLICT"){throw new HubException("ROOM_OWNER_CHANGED");}
+    }
+
+    // Keep the ownership row locked through a short local effect. Never hold
+    // it across an idle WaitPreview, HTTP call, or browser acknowledgement.
+    internal async Task<T> CurrentAsync<T>(BoardPrototypeEndpoints.Permit permit,Func<T> effect,CancellationToken ct)
+    {
+        if(!Planned)return effect();
+        await using var c=new NpgsqlConnection(plannedConnection);
+        await c.OpenAsync(ct);
+        await using var tx=await c.BeginTransactionAsync(ct);
+        await RequireWriteAsync(c,tx,permit,ct);
+        var result=effect();
+        await tx.CommitAsync(ct);
+        return result;
     }
 }

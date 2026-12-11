@@ -26,7 +26,8 @@ internal sealed class SignalRBoardHub(
     private sealed class Budget { public long Window; public int Count; }
     public sealed record Joined(int ProtocolVersion, string Workspace, string Board, string Role, int PreviewVersion = 1, int PreviewWaitVersion = 1,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? RouteOwner = null,
-        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? RouteRevision = null);
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? RouteRevision = null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] long? RouteGeneration = null);
     public sealed record Submission(int ProtocolVersion, Guid OperationId, byte[] Ciphertext, byte[] Iv);
 
     private void Limit()
@@ -65,6 +66,7 @@ internal sealed class SignalRBoardHub(
         if(!await BoardPrototypeEndpoints.CanUsePermitAsync(permit,db,authorization,Context.ConnectionAborted,measureStages) ||
             permit.exp<=clock.GetUtcNow().ToUnixTimeSeconds())
             throw new HubException("ACCESS_DENIED");
+        await routing.CurrentAsync(permit,()=>true,Context.ConnectionAborted);
         return permit;
     }
 
@@ -80,8 +82,11 @@ internal sealed class SignalRBoardHub(
         previews.Remove(Context.ConnectionId);
         using var slot=await Admit(token,false);
         var permit = await Check(token, false);
-        Context.Items[PermitKey] = token;
-        return new(1, permit.workspace, permit.board, permit.role, RouteOwner:permit.routeOwner, RouteRevision:permit.routeRevision);
+        return await routing.CurrentAsync(permit,()=>
+        {
+            Context.Items[PermitKey]=token;
+            return new Joined(1,permit.workspace,permit.board,permit.role,RouteOwner:permit.routeOwner,RouteRevision:permit.routeRevision,RouteGeneration:permit.routeGeneration);
+        },Context.ConnectionAborted);
     }
 
     public async Task<SignalRBoardJournal.Ack> Submit(Submission request)
@@ -172,8 +177,11 @@ internal sealed class SignalRBoardHub(
         previews.Remove(Context.ConnectionId);
         using var slot=await Admit(token,true);
         var permit=await Check(token,false);
-        Context.Items[PreviewPermitKey]=token;
-        return new(1,permit.workspace,permit.board,permit.role,RouteOwner:permit.routeOwner,RouteRevision:permit.routeRevision);
+        return await routing.CurrentAsync(permit,()=>
+        {
+            Context.Items[PreviewPermitKey]=token;
+            return new Joined(1,permit.workspace,permit.board,permit.role,RouteOwner:permit.routeOwner,RouteRevision:permit.routeRevision,RouteGeneration:permit.routeGeneration);
+        },Context.ConnectionAborted);
     }
 
     public async Task<SignalRBoardPreviewStore.Reply> ExchangePreview(SignalRBoardPreviewStore.Update? update)
@@ -185,7 +193,7 @@ internal sealed class SignalRBoardHub(
             using var slot=await Admit(token,true,update is not null);
             var permit=await Check(token,update is not null);
             if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
-            return previews.Exchange(Context.ConnectionId,permit,update);
+            return await routing.CurrentAsync(permit,()=>previews.Exchange(Context.ConnectionId,permit,update),Context.ConnectionAborted);
         }
         catch
         {
@@ -207,7 +215,8 @@ internal sealed class SignalRBoardHub(
         {
             if(after < -1 || after > 9_007_199_254_740_991L)throw new HubException("INVALID_CURSOR");
             var token=Context.Items.TryGetValue(PreviewPermitKey,out var value)?value as string:null;
-            var scope=ParsePermit(token,false); // owner checked before touching the local wait state
+            var scope=ParsePermit(token,false);
+            await routing.CurrentAsync(scope,()=>true,Context.ConnectionAborted);
             var waiting=measure?Stopwatch.GetTimestamp():0;
             if(after>=0)await previews.WaitForChangeAsync(scope,after,Context.ConnectionAborted);
             var checking=measure?Stopwatch.GetTimestamp():0;
@@ -217,7 +226,7 @@ internal sealed class SignalRBoardHub(
             Action<double,double,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
             var permit=await Check(token,false,stages);
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
-            var result=previews.Exchange(Context.ConnectionId,permit,null,measure);
+            var result=await routing.CurrentAsync(permit,()=>previews.Exchange(Context.ConnectionId,permit,null,measure),Context.ConnectionAborted);
             return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,Stopwatch.GetElapsedTime(waiting,checking).TotalMilliseconds) with
                 {Db=scaleDbMetrics.Read(),PolicyMs=policyMs,ModeRevisionMs=modeMs,ResourceAccessMs=resourceMs,AdmissionMs=admissionMs,AdmissionQueued=admission.Queued(true)}}:result;
         }
@@ -246,7 +255,7 @@ internal sealed class SignalRBoardHub(
             var permit=await Check(token,update is not null,stages);
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             if(update is not null&&!SignalRBoardPreviewStore.Valid(update))throw new HubException("INVALID_PREVIEW");
-            var result=previews.Publish(Context.ConnectionId,permit,update,measure);
+            var result=await routing.CurrentAsync(permit,()=>previews.Publish(Context.ConnectionId,permit,update,measure),Context.ConnectionAborted);
             return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,0) with {Db=scaleDbMetrics.Read(),PolicyMs=policyMs,ModeRevisionMs=modeMs,ResourceAccessMs=resourceMs,AdmissionMs=admissionMs,AdmissionQueued=admission.Queued(true)}}:result;
         }
         catch

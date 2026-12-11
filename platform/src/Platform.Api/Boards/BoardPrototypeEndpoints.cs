@@ -18,7 +18,8 @@ public static class BoardPrototypeEndpoints
     internal sealed record Permit(string workspace, string board, string user, string role, string aud,
         long iat, long exp, string jti, string member, string authRole, string session, string workspaceRole, Guid lesson, Guid? independentBoard = null, Guid? grant = null, Guid? classId = null, string? classKind = null, string? credentialStamp = null, long modeRevision = 0,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? routeOwner = null,
-        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? routeRevision = null);
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? routeRevision = null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] long? routeGeneration = null);
 
     public static void Map(WebApplication app)
     {
@@ -110,13 +111,13 @@ public static class BoardPrototypeEndpoints
             if(mode is null)return Results.NotFound();
             var user = Guid.Parse(principal.FindFirstValue("sub")!);
             var room = classId.HasValue ? "class-" + classKind + "-" + classId.Value.ToString("N") : boardId.HasValue ? "board-" + boardId.Value.ToString("N") : "lesson-" + lessonId.ToString("N");
-            var route = routing.Resolve(workspace.ToString("N"),room);
+            var route = await routing.ResolveAsync(workspace.ToString("N"),room,ct);
             if (routing.Enabled && route is null) return Results.NotFound();
             var claims = new Permit(workspace.ToString("N"), room, user.ToString("N"),
                 role, "tas-board-prototype", now, Math.Min(now + lifetime, authExpiry), Guid.NewGuid().ToString("N"),
                 principal.FindFirstValue("membership_id")!, policy, principal.FindFirstValue("jti") ?? "",
                 principal.FindFirstValue("workspace_role") ?? "", lessonId, boardId, grant, classId, classKind,
-                policy == "student" ? principal.FindFirstValue("credential_stamp") : null, mode.Revision, route?.owner, route?.revision);
+                policy == "student" ? principal.FindFirstValue("credential_stamp") : null, mode.Revision, route?.owner, route?.revision, route?.generation);
             var body = Base64Url(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(claims)));
             var token = body + "." + Base64Url(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(body)));
             if (route is not null && token.Length > 2048) return Results.NotFound();
@@ -202,7 +203,7 @@ public static class BoardPrototypeEndpoints
             var expected = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(parts[0]));
             if (!CryptographicOperations.FixedTimeEquals(expected, Base64UrlEncoder.DecodeBytes(parts[1]))) return null;
             var c = JsonSerializer.Deserialize<Permit>(Base64UrlEncoder.DecodeBytes(parts[0]));
-            if (c is null || !StaticBoardRoomRouting.ValidClaims(c.routeOwner,c.routeRevision) || c.modeRevision<0 || c.aud != "tas-board-prototype" || c.role is not ("editor" or "viewer")
+            if (c is null || !StaticBoardRoomRouting.ValidClaims(c.routeOwner,c.routeRevision) || (c.routeGeneration is not null && (c.routeOwner is null || c.routeGeneration is <1 or >PlannedRoomOwnership.MaxGeneration)) || c.modeRevision<0 || c.aud != "tas-board-prototype" || c.role is not ("editor" or "viewer")
                 || c.session is null || c.workspaceRole is null
                 || c.authRole is not ("teacher" or "student") || c.iat > now || c.exp <= now || c.exp <= c.iat || c.exp - c.iat > 120
                 || !Guid.TryParse(c.workspace, out _) || !Guid.TryParse(c.user, out _) || !Guid.TryParse(c.member, out _)
