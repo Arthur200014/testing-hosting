@@ -1,0 +1,52 @@
+name: Guide 17 common core isolated browser acceptance
+on:
+  push:
+    branches: ['ci/guide17-common-core-once-20261211']
+permissions:
+  contents: read
+jobs:
+  guide17:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && github.ref == 'refs/heads/ci/guide17-common-core-once-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@v4
+        with:
+          ref: '2a196b95958c56d9e9eb1c8441162bac264d0914'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and isolated common-core contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '2a196b95958c56d9e9eb1c8441162bac264d0914'
+          echo 'GUIDE17_TESTED_SHA=2a196b95958c56d9e9eb1c8441162bac264d0914'
+          test "${RUNNER_ENVIRONMENT}" = github-hosted
+          node --check shared/interactive/v1/lesson-services.mjs
+          node --check shared/interactive/v1/legacy-lesson-runtime.mjs
+          node --check platform/guide17-common-core-browser.test.mjs
+          python3 - <<'PY'
+          import pathlib, re, subprocess, tempfile
+          with tempfile.TemporaryDirectory() as work:
+              for name in ('formula', 'picture'):
+                  body = pathlib.Path('EGA/17', name+'.html').read_text()
+                  scripts = re.findall(r'<script\b([^>]*)>([\s\S]*?)</script>', body, re.I)
+                  assert scripts, name
+                  for i, (attrs, code) in enumerate(scripts):
+                      if 'src=' in attrs or not code.strip():
+                          continue
+                      dest = pathlib.Path(work, name+str(i)+('.mjs' if 'module' in attrs else '.js'))
+                      dest.write_text(code)
+                      subprocess.run(['node', '--check', str(dest)], check=True)
+          print('GUIDE17_INLINE_SYNTAX=PASS')
+          PY
+          node --test shared/interactive/v1/lesson-services.test.mjs
+      - name: Install pinned Chromium test dependency
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Real HTML pages with intercepted synthetic providers
+        run: node --test platform/rt05-formula-dual-browser.test.mjs platform/guide17-common-core-browser.test.mjs
