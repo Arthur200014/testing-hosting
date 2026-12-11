@@ -84,13 +84,14 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   async function ensureConnection(){
     if(stopped)throw new Error('Доска закрыта');
     if(terminal)throw terminal;
-    if(handoffPhase==='paused')throw new Error('Передача комнаты');
+    if(handoffPhase==='paused'||handoffPhase==='resolving')throw new Error('Передача комнаты');
     if(Date.now()<retryAt)throw new Error('Ожидание восстановления соединения');
     if(network.connected&&Date.now()<renewalAt)return;
     try{
       if(renewPermit&&(hasConnected||Date.now()>=renewalAt)){
         const next=await renewPermit();
         if(stopped)throw new Error('Доска закрыта');
+        if(handoffPhase==='paused'||handoffPhase==='resolving')throw new Error('Передача комнаты');
         if(next.workspace!==permit.workspace||next.board!==permit.board||next.keyVersion!==1||next.sceneKey!==sceneKey
           ||!Number.isSafeInteger(next.expiresAt)||next.expiresAt*1000<=Date.now()){
           terminal=new Error('Изменились область или ключ доски — требуется повторный вход');throw terminal;
@@ -103,7 +104,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
         currentPermit=next;renewalAt=renewAt(next);
       }
       await network.connect(currentPermit);
-      if(stopped){network.disconnect();throw new Error('Доска закрыта');}
+      if(stopped||handoffPhase==='paused'||handoffPhase==='resolving'){network.disconnect();throw new Error('Соединение остановлено');}
       hasConnected=true;backoff=500;retryAt=0;
     }catch(e){
       if(e.denied){terminal=e;invalidate();}
@@ -115,6 +116,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   function cancelReplay(){if(waitingReplay&&!cancelSent&&network.connected){cancelSent=true;network.cancelReplay();}}
   const request=(event,payload)=>{if(event!=='replay')cancelReplay();const result=rpc.catch(()=>{}).then(async()=>{
     await ensureConnection();
+    if(handoffPhase==='paused'||handoffPhase==='resolving')throw new Error('Передача комнаты');
     if(event==='replay'){
       waitingReplay=true;cancelSent=false;
       try{return await network.request(event,{...payload,wait:ready&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!checkpointTask});}
@@ -293,19 +295,22 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   // Controlled fixture boundary: no public command, no injected permit.
   async function prepareHandoff(){
     const a=api.getAppState();
-    if(!planned||!ready||terminal||stopped||handoffPhase||!preview||preview.drawing||
+    if(!planned||role!=='editor'||!ready||terminal||stopped||handoffPhase||!preview||preview.drawing||
       a.newElement||a.editingTextElement||a.resizingElement||a.draggingElement||attachmentActions)throw new Error('HANDOFF_NOT_QUIESCENT');
     changed(api.getSceneElementsIncludingDeleted(),api.getFiles());
-    handoffPhase='paused';onHandoffPaused(true);
+    handoffPhase='paused';onHandoffPaused(true);status('Передача комнаты — правки приостановлены');
     clearTimeout(loopTimer);preview.close();preview=undefined;network.disconnect();
     const deadline=performance.now()+10000;
-    while(loopBusy&&performance.now()<deadline)await new Promise(r=>setTimeout(r,25));
-    if(loopBusy||terminal||stopped)throw new Error('HANDOFF_DRAIN_UNPROVEN');
+    let rpcSettled=false;void rpc.then(()=>{rpcSettled=true;});
+    while((loopBusy||!rpcSettled)&&performance.now()<deadline)await new Promise(r=>setTimeout(r,25));
+    if(loopBusy||!rpcSettled||terminal||stopped)throw new Error('HANDOFF_DRAIN_UNPROVEN');
     return {generation:readRoomRoute(currentPermit).generation,after,pending:hasPendingChanges()||Boolean(checkpointTask)};
   }
   async function completeHandoff(){
     if(!planned||handoffPhase!=='paused'||loopBusy||terminal||stopped)throw new Error('HANDOFF_NOT_PAUSED');
-    const next=await requestHandoffPermit(currentPermit,after);
+    handoffPhase='resolving';let next;
+    try{next=await requestHandoffPermit(currentPermit,after);}
+    catch(e){handoffPhase='paused';if(e.denied){terminal=e;invalidate();}throw e;}
     if(stopped||terminal)throw new Error('HANDOFF_CANCELLED');
     const target=readRoomRoute(next);
     network.close();currentPermit=next;renewalAt=renewAt(next);retryAt=0;backoff=500;
@@ -313,7 +318,10 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
     startPreview(target.origin);scheduleLoop(0);
     const deadline=performance.now()+30000;
     while(handoffPhase==='recovering'&&!terminal&&!stopped&&performance.now()<deadline)await new Promise(r=>setTimeout(r,50));
-    if(handoffPhase||terminal||stopped)throw new Error('HANDOFF_RECOVERY_UNPROVEN');
+    if(handoffPhase||terminal||stopped){
+      terminal??=new Error('HANDOFF_RECOVERY_UNPROVEN');handoffPhase='paused';clearTimeout(loopTimer);
+      preview?.close();network.disconnect();status('Передача не подтверждена');throw terminal;
+    }
     return {generation:target.generation,head:after};
   }
   startPreview(url);

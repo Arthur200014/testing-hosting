@@ -35,6 +35,8 @@ export function requirePlannedHandoff(previous,next){
     after.owner===before.owner||after.revision===before.revision||!Number.isSafeInteger(after.cutoverHead)||
     previous.workspace!==next.workspace||previous.board!==next.board||(previous.role??'editor')!==(next.role??'editor')||
     previous.keyVersion!==1||next.keyVersion!==1||previous.sceneKey!==next.sceneKey||
+    typeof previous.actor!=='string'||!previous.actor||previous.actor!==next.actor||
+    typeof previous.membership!=='string'||!previous.membership||previous.membership!==next.membership||
     typeof next.token!=='string'||!next.token||next.token===previous.token||
     !Number.isSafeInteger(next.expiresAt)||next.expiresAt*1000<=Date.now())throw denied();
   return after;
@@ -47,7 +49,9 @@ export function bindRoomRoute(permit,fallback,isolated,renewPermit){
   if(route&&typeof renewPermit!=='function')throw denied();
   let active=route;
   return {url:origin,renewPermit:typeof renewPermit==='function'?async()=>{
-    const next=await renewPermit();requireStableRoute(active,next);return next;
+    const next=await renewPermit();requireStableRoute(active,next);
+    if(active?.generation&&(next.actor!==permit.actor||next.membership!==permit.membership))throw denied();
+    return next;
   }:renewPermit,...(route?.generation?{requestHandoffPermit:async(previous,minHead)=>{
     requireStableRoute(active,previous);
     const next=await renewPermit(),target=requirePlannedHandoff(previous,next);

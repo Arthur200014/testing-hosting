@@ -125,6 +125,8 @@ public static class BoardPrototypeEndpoints
             if (route is not null && token.Length > 2048) return Results.NotFound();
             var context = Encoding.UTF8.GetBytes("tas-board-scene:v1\n" + claims.workspace + "\n" + claims.board);
             var sceneKey = Convert.ToBase64String(HMACSHA256.HashData(sceneRoot, context));
+            if (route?.generation is not null)
+                return Results.Ok(new { token, claims.workspace, claims.board, expiresAt = claims.exp, sceneKey, keyVersion = 1, role, route, actor=claims.user, membership=claims.member });
             if (route is not null)
                 return Results.Ok(new { token, claims.workspace, claims.board, expiresAt = claims.exp, sceneKey, keyVersion = 1, role, route });
             return Results.Ok(new { token, claims.workspace, claims.board, expiresAt = claims.exp, sceneKey, keyVersion = 1, role });

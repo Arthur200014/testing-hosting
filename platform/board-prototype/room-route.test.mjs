@@ -57,13 +57,13 @@ test('scene binding rejects missing renewal and changed route before returning p
 });
 
 test('planned forward transition is explicit, ordinary renewal stays strict',async()=>{
-  const base={...permit('a'),keyVersion:1,sceneKey:'synthetic-same-key',expiresAt:Math.floor(Date.now()/1000)+100};
+  const base={...permit('a'),keyVersion:1,actor:'synthetic-actor',membership:'synthetic-member',sceneKey:'synthetic-same-key',expiresAt:Math.floor(Date.now()/1000)+100};
   const old={...base,route:{...base.route,generation:1}};
   const next={...base,token:'new-token',route:{owner:'b',origin:'http://127.0.0.1:18082',revision:'b'.repeat(64),generation:2,cutoverHead:4}};
   let reply=next;
   const bound=bindRoomRoute(old,fallback,true,async()=>reply);
   await assert.rejects(bound.renewPermit(),e=>e.denied);
-  for(const candidate of [{...next,board:'other'},{...next,sceneKey:'other'},
+  for(const candidate of [{...next,board:'other'},{...next,sceneKey:'other'},{...next,actor:'other'},{...next,membership:'other'},
     {...next,route:{...next.route,generation:3}},{...next,route:{...next.route,cutoverHead:null}},
     {...next,route:{...next.route,origin:'https://example.invalid'}}])
     assert.throws(()=>requirePlannedHandoff(old,candidate),e=>e.denied);
