@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {isDeepStrictEqual} from 'node:util';
 import {verifyFixture,verifyOwnerTopology,verifySourcePins} from './scale07-two-instance-offline.mjs';
 import {observeOrdinary} from './scale07-runtime-evidence.mjs';
+import {collectResolvedDiagnostics} from './scale07-compose-diagnostics.mjs';
 const exec=promisify(execFile), socket='/var/run/docker.sock';
 const need=(ok,code)=>{if(!ok)throw Error(code);};
 const id=/^[a-f0-9]{64}$/, projectPattern=/^tas-scale07-[a-f0-9]{24}$/;
@@ -74,32 +75,39 @@ export function verifyResolvedNetwork(networks,projectName){
 }
 // Compare critical effective Compose fields against the already validated input.
 // Unknown normalized fields fail closed rather than silently permitting launch.
-export function verifyResolved(fixture,c,root){
-  verifyFixture(fixture);
+function runResolvedChecks(fixture,c,root,check){
   const f=fixture.compose;
   const only=(o,keys)=>o&&Object.keys(o).every(k=>keys.includes(k));
-  need(only(c,['name','services','networks','volumes']),'RESOLVED_EXTRA_FIELD');
-  need(c?.name===f.name&&isDeepStrictEqual(Object.keys(c.services??{}).sort(),Object.keys(f.services).sort()),'RESOLVED_SERVICES');
-  verifyResolvedNetwork(c.networks,f.name);
-  need(isDeepStrictEqual(Object.keys(c.volumes??{}),['postgres-data'])&&c.volumes['postgres-data'].name===f.name+'_postgres-data'&&only(c.volumes['postgres-data'],['name','driver'])&&(!c.volumes['postgres-data'].driver||c.volumes['postgres-data'].driver==='local'),'RESOLVED_VOLUME');
+  check('project','RESOLVED_EXTRA_FIELD',()=>only(c,['name','services','networks','volumes']));
+  check('project','RESOLVED_SERVICES',()=>c?.name===f.name&&isDeepStrictEqual(Object.keys(c.services??{}).sort(),Object.keys(f.services).sort()));
+  check('network.default','RESOLVED_NETWORK',()=>verifyResolvedNetwork(c?.networks,f.name));
+  check('volume.postgres-data','RESOLVED_VOLUME',()=>isDeepStrictEqual(Object.keys(c.volumes??{}),['postgres-data'])&&c.volumes['postgres-data'].name===f.name+'_postgres-data'&&only(c.volumes['postgres-data'],['name','driver'])&&(!c.volumes['postgres-data'].driver||c.volumes['postgres-data'].driver==='local'));
   for(const [name,want] of Object.entries(f.services)){
-    const got=c.services[name];
-    need(only(got,['build','image','profiles','restart','environment','command','ports','volumes','networks','healthcheck']),'RESOLVED_EXTRA_SERVICE_FIELD');
-    need(isDeepStrictEqual(got.environment,want.environment)&&got.restart==='no'&&isDeepStrictEqual(got.profiles,want.profiles),'RESOLVED_ENV');
+    const got=c?.services?.[name];
+    check('service.'+name,'RESOLVED_EXTRA_SERVICE_FIELD',()=>only(got,['build','image','profiles','restart','environment','command','ports','volumes','networks','healthcheck']));
+    check('service.'+name,'RESOLVED_ENV',()=>isDeepStrictEqual(got.environment,want.environment)&&got.restart==='no'&&isDeepStrictEqual(got.profiles,want.profiles));
     const ports=p=>(p??[]).map(x=>[x.host_ip,String(x.published),Number(x.target),x.protocol]);
-    need(isDeepStrictEqual(ports(got.ports),ports(want.ports)),'RESOLVED_PORT');
-    need(isDeepStrictEqual(got.command??null,want.command??null)&&!got.entrypoint&&!got.privileged&&!got.network_mode&&!got.container_name&&!got.deploy&&!got.volumes_from&&!got.devices&&!got.cap_add,'RESOLVED_PROCESS_POLICY');
-    if(want.build)need(!Object.hasOwn(got,'image')&&only(got.build,['context','target','dockerfile'])&&got.build?.context===resolve(root,'platform')&&got.build.target==='runtime'&&(!got.build.dockerfile||got.build.dockerfile==='Dockerfile'),'RESOLVED_BUILD');
-    else need(!Object.hasOwn(got,'build')&&got.image===want.image,'RESOLVED_IMAGE');
-    need(isDeepStrictEqual(Object.keys(got.networks??{}),['default']),'RESOLVED_SERVICE_NETWORK');
+    check('service.'+name,'RESOLVED_PORT',()=>isDeepStrictEqual(ports(got.ports),ports(want.ports)));
+    check('service.'+name,'RESOLVED_PROCESS_POLICY',()=>isDeepStrictEqual(got.command??null,want.command??null)&&!got.entrypoint&&!got.privileged&&!got.network_mode&&!got.container_name&&!got.deploy&&!got.volumes_from&&!got.devices&&!got.cap_add);
+    if(want.build)check('service.'+name,'RESOLVED_BUILD',()=>!Object.hasOwn(got,'image')&&only(got.build,['context','target','dockerfile'])&&got.build?.context===resolve(root,'platform')&&got.build.target==='runtime'&&(!got.build.dockerfile||got.build.dockerfile==='Dockerfile'));
+    else check('service.'+name,'RESOLVED_IMAGE',()=>!Object.hasOwn(got,'build')&&got.image===want.image);
+    check('service.'+name,'RESOLVED_SERVICE_NETWORK',()=>isDeepStrictEqual(Object.keys(got.networks??{}),['default']));
     if(name==='db'){
-      need(only(got.networks.default,['aliases'])&&isDeepStrictEqual(got.networks.default?.aliases,['test-db']),'RESOLVED_DB_ALIAS');
-      need(isDeepStrictEqual(got.healthcheck,want.healthcheck),'RESOLVED_DB_HEALTH');
-      const v=got.volumes;need(v?.length===1&&v[0].type==='volume'&&v[0].source==='postgres-data'&&v[0].target==='/var/lib/postgresql/data'&&!v[0].read_only,'RESOLVED_DB_MOUNT');
-    }else need(!got.volumes?.length&&!got.healthcheck&&(!got.networks.default||Object.keys(got.networks.default).length===0),'RESOLVED_EXTRA_MOUNT');
+      check('service.'+name,'RESOLVED_DB_ALIAS',()=>only(got.networks.default,['aliases'])&&isDeepStrictEqual(got.networks.default?.aliases,['test-db']));
+      check('service.'+name,'RESOLVED_DB_HEALTH',()=>isDeepStrictEqual(got.healthcheck,want.healthcheck));
+      check('service.'+name,'RESOLVED_DB_MOUNT',()=>(()=>{const v=got.volumes;return v?.length===1&&v[0].type==='volume'&&v[0].source==='postgres-data'&&v[0].target==='/var/lib/postgresql/data'&&!v[0].read_only;})());
+    }else check('service.'+name,'RESOLVED_EXTRA_MOUNT',()=>!got.volumes?.length&&!got.healthcheck&&(!got.networks.default||Object.keys(got.networks.default).length===0));
   }
-  verifyOwnerTopology(fixture,c.services);
+  check('services','RESOLVED_OWNER_TOPOLOGY',()=>verifyOwnerTopology(fixture,c?.services));
+}
+export function verifyResolved(fixture,c,root){
+  verifyFixture(fixture);
+  runResolvedChecks(fixture,c,root,(_scope,category,predicate)=>need(predicate(),category));
   return true;
+}
+export function diagnoseResolved(fixture,c,root){
+  verifyFixture(fixture);
+  return collectResolvedDiagnostics(c,check=>runResolvedChecks(fixture,c,root,check));
 }
 async function localRunner(spec){
   // Use only the default local Unix socket. No install or fallback.
@@ -119,7 +127,13 @@ export function createLocalComposeAdapter({runner=localRunner}={}){
       root=realpathSync(root);need(statSync(join(root,'platform','Dockerfile')).isFile(),'REPO_ROOT_INVALID');
       const dir=mkdtempSync(join(tmpdir(),'scale07-config-'));const file=join(dir,'compose.json');
       try{writeFileSync(file,JSON.stringify(fixture.compose),{mode:0o600});
-        const normalized=JSON.parse(await execute('config',{project,root,file}));verifyResolved(fixture,normalized,root);
+        const normalized=JSON.parse(await execute('config',{project,root,file}));
+        try{verifyResolved(fixture,normalized,root);}catch(error){
+          // Attach only the safe aggregate, preserving the original failure.
+          try{error.resolvedDiagnostic=diagnoseResolved(fixture,normalized,root);}
+          catch{error.resolvedDiagnostic={status:'DIAGNOSTIC_UNAVAILABLE'};}
+          throw error;
+        }
         for(const type of ['container','network','volume'])for(const kind of ['list','list-names'])need(!(await execute(kind,{project,type})).trim(),'PROJECT_COLLISION');
         return {configuration:'RESOLVED_MATCH',sourceAudit,projectEmpty:true,topology:verifyOwnerTopology(fixture,normalized.services),
           declaredBudget:{scope:'DECLARED_ONLY',safetyMargin:20,phases:declared.phases},effectiveDbSettings:'NOT_RUN',
