@@ -96,7 +96,11 @@ async function budget(existing){
   // Existing plan: 4 pools x 12 + journal 12 + 6 nonpool + observer 1 + health 1.
   // Non-superuser role and database caps are additionally enforced by this new cluster.
   const ceiling=68,ordinary=r.capacity-r.super-r.reserved;
-  need(ordinary-ceiling>=20&&planned.phases.every(p=>p.remaining>=20),'CONNECTION_RESERVE_UNPROVEN');
+  // allocatedOrdinarySlots ALREADY includes safetyMargin (20); remaining is
+  // extra capacity AFTER that margin. Require the same exact planned peak.
+  const margin=20;
+  const phaseOk=planned.phases.every(p=>p.ordinary===ordinary&&p.remaining===ordinary-p.allocated&&p.remaining>=0);
+  need(ordinary-ceiling>=margin&&phaseOk&&Math.max(...planned.phases.map(p=>p.allocated))===ceiling+margin,'CONNECTION_RESERVE_UNPROVEN');
   console.log('NATIVE_BUDGET '+JSON.stringify({capacity:r.capacity,superuserReserved:r.super,reserved:r.reserved,roleLimit:66,databaseLimit:67,plannedPeak:ceiling,guaranteedReserve:ordinary-ceiling,otherClients:stats.others}));
 }
 const apiEnv=(owner,extra={})=>{
