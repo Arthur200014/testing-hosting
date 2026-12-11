@@ -9,10 +9,11 @@ import {isDeepStrictEqual} from 'node:util';
 import {verifyFixture,verifyOwnerTopology,verifySourcePins} from './scale07-two-instance-offline.mjs';
 import {observeOrdinary} from './scale07-runtime-evidence.mjs';
 import {collectResolvedDiagnostics} from './scale07-compose-diagnostics.mjs';
+import {verifyOwned} from './scale07-ownership.mjs';
+export {verifyOwned} from './scale07-ownership.mjs';
 const exec=promisify(execFile), socket='/var/run/docker.sock';
 const need=(ok,code)=>{if(!ok)throw Error(code);};
 const id=/^[a-f0-9]{64}$/, projectPattern=/^tas-scale07-[a-f0-9]{24}$/;
-const services=['db','migrate','api_a','api_b'];
 const label='com.docker.compose.';
 const sql="SELECT json_build_object('database',current_database(),'user',current_user,'capacity',current_setting('max_connections')::int,'superuserReserved',current_setting('superuser_reserved_connections')::int,'reserved',current_setting('reserved_connections')::int,'otherClientBackends',(SELECT count(*) FROM pg_stat_activity WHERE backend_type='client backend' AND pid<>pg_backend_pid()))";
 export const timeouts=Object.freeze({version:5000,config:15000,list:5000,inspect:5000,top:5000,db:5000});
@@ -40,24 +41,6 @@ export function commandSpec(kind,{project,root,file,type,resource}={}){
     return {args:[...base,'exec',resource,'psql','-X','-v','ON_ERROR_STOP=1','-At','-U','platform_tests','-d','platform_tests','-c',sql],timeout:timeouts.db};
   }
   throw Error('COMMAND_NOT_ALLOWED');
-}
-// Ownership requires both actual inspect metadata and a previously recorded
-// creation receipt. Matching a project label/name alone grants no authority.
-export function verifyOwned(project,type,actual,receipt){
-  need(projectPattern.test(project)&&receipt?.project===project&&receipt.type===type,'OWNERSHIP_UNPROVEN');
-  const labels=type==='container'?actual?.Config?.Labels:actual?.Labels;
-  need(labels?.[label+'project']===project,'FOREIGN_PROJECT');
-  if(type==='container'){
-    need(id.test(actual?.Id)&&actual.Id===receipt.id&&services.includes(receipt.service)&&labels[label+'service']===receipt.service,'CONTAINER_IDENTITY');
-    need(actual.Name==='/'+project+'-'+receipt.service+'-1'&&labels[label+'oneoff']==='False','CONTAINER_NAME');
-  }else if(type==='network'){
-    need(id.test(actual?.Id)&&actual.Id===receipt.id&&actual.Name===project+'_default'&&labels[label+'network']==='default','NETWORK_IDENTITY');
-  }else if(type==='volume'){
-    // Docker volumes have no immutable container-style ID. Do not treat name
-    // and labels as sufficient for deletion; require creation time as well.
-    need(actual.Name===project+'_postgres-data'&&receipt.name===actual.Name&&labels[label+'volume']==='postgres-data'&&typeof receipt.createdAt==='string'&&receipt.createdAt.length>0&&actual.CreatedAt===receipt.createdAt&&actual.Driver==='local'&&Object.keys(actual.Options??{}).length===0,'VOLUME_IDENTITY');
-  }else throw Error('RESOURCE_TYPE_INVALID');
-  return true;
 }
 export function parseDbSettings(stdout){
   let r;try{r=JSON.parse(stdout);}catch{throw Error('DB_RESPONSE_INVALID');}
