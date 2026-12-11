@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readRoomRoute,selectRoomRoute,requireStableRoute,bindRoomRoute} from './editor/room-route.mjs';
+import {readRoomRoute,selectRoomRoute,requireStableRoute,requirePlannedHandoff,bindRoomRoute} from './editor/room-route.mjs';
 import {createSignalRTransport} from './editor/signalr-transport.mjs';
 const RS='\u001e',revision='a'.repeat(64),fallback='http://127.0.0.1:8080';
 const permit=(owner,board='board-a')=>({token:'synthetic-'+board,workspace:'w',board,role:'editor',route:{owner,revision,origin:'http://127.0.0.1:'+({a:18081,b:18082}[owner])}});
@@ -54,4 +54,21 @@ test('scene binding rejects missing renewal and changed route before returning p
   q=permit('b');await assert.rejects(binding.renewPermit(),e=>e.denied===true);
   const legacy={token:'old'};q=legacy;const old=bindRoomRoute(legacy,fallback,false,async()=>q);assert.equal(old.url,fallback);assert.equal(await old.renewPermit(),legacy);
   q=p;await assert.rejects(old.renewPermit(),e=>e.denied===true);
+});
+
+test('planned forward transition is explicit, ordinary renewal stays strict',async()=>{
+  const base={...permit('a'),keyVersion:1,sceneKey:'synthetic-same-key',expiresAt:Math.floor(Date.now()/1000)+100};
+  const old={...base,route:{...base.route,generation:1}};
+  const next={...base,token:'new-token',route:{owner:'b',origin:'http://127.0.0.1:18082',revision:'b'.repeat(64),generation:2,cutoverHead:4}};
+  let reply=next;
+  const bound=bindRoomRoute(old,fallback,true,async()=>reply);
+  await assert.rejects(bound.renewPermit(),e=>e.denied);
+  for(const candidate of [{...next,board:'other'},{...next,sceneKey:'other'},
+    {...next,route:{...next.route,generation:3}},{...next,route:{...next.route,cutoverHead:null}},
+    {...next,route:{...next.route,origin:'https://example.invalid'}}])
+    assert.throws(()=>requirePlannedHandoff(old,candidate),e=>e.denied);
+  await assert.rejects(bound.requestHandoffPermit(old,5),e=>e.denied);
+  assert.equal(await bound.requestHandoffPermit(old,4),next);
+  assert.equal(await bound.renewPermit(),next);
+  reply=old;await assert.rejects(bound.renewPermit(),e=>e.denied);
 });

@@ -6,8 +6,8 @@ using Npgsql;
 
 namespace TestingHosting.Platform.Boards;
 
-// First isolated database contract only. No DI registration, HTTP endpoint,
-// permit issuance, routing switch or production migration. Future callers
+// Isolated database contract; no coordinator endpoint or production migration.
+// All real writer callers
 // must hold the existing transport-mode guard first, then this room guard,
 // then the board head and existing authorization locks, on one transaction.
 internal static class PlannedRoomOwnership

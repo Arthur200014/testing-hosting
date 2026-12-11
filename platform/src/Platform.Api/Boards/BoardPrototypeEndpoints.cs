@@ -111,7 +111,9 @@ public static class BoardPrototypeEndpoints
             if(mode is null)return Results.NotFound();
             var user = Guid.Parse(principal.FindFirstValue("sub")!);
             var room = classId.HasValue ? "class-" + classKind + "-" + classId.Value.ToString("N") : boardId.HasValue ? "board-" + boardId.Value.ToString("N") : "lesson-" + lessonId.ToString("N");
-            var route = await routing.ResolveAsync(workspace.ToString("N"),room,ct);
+            StaticBoardRoomRouting.Route? route;
+            try{route=await routing.ResolveAsync(workspace.ToString("N"),room,ct);}
+            catch(StaticBoardRoomRouting.RoomDrainingException){return Results.Conflict(new {error="ROOM_DRAINING"});}
             if (routing.Enabled && route is null) return Results.NotFound();
             var claims = new Permit(workspace.ToString("N"), room, user.ToString("N"),
                 role, "tas-board-prototype", now, Math.Min(now + lifetime, authExpiry), Guid.NewGuid().ToString("N"),

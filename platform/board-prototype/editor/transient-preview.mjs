@@ -65,7 +65,7 @@ function presenceShape(p){
 // Local optimistic ink comes from Excalidraw, never from this layer. The
 // overlay only shows authenticated, encrypted transient peer strokes. It is
 // not an Excalidraw element, is never replayed/acknowledged, and is never saved.
-export function createTransientPreview({api,overlay,url,hosted,permitSource,enabled,canDraw=enabled,key,onPresence=()=>{}}){
+export function createTransientPreview({api,overlay,url,hosted,permitSource,enabled,canDraw=enabled,allowPrewarm=()=>false,key,onPresence=()=>{}}){
   let closed=false,timer,raf,local=null,remote=[],boundToken,delay=IDLE_PREVIEW_MS,serial=0,lastPresence='';
   let busy=false,lastStart=-Infinity,group=null;
   // Negotiated event capability belongs to the current checked permit, not
@@ -103,7 +103,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   // the receive lane is ready. This removes the one-time SignalR/JoinPreview
   // handshake from the first held stroke. JoinPreview validates the permit but
   // does not reserve a preview-store entry; only a real PublishPreview does.
-  function wantsPublisher(){return shouldPrewarmPreviewPublisher(canDraw(),permitSource()?.role);}
+  function wantsPublisher(){return shouldPrewarmPreviewPublisher(canDraw()||allowPrewarm(),permitSource()?.role);}
   function publisherNeeded(){return wantsPublisher()&&(!publisher.connected||pubToken!==permitSource().token);}
   function stopPublisher(){
     clearTimeout(publishTimer);publishTimer=undefined;publishDue=Infinity;
@@ -399,6 +399,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   tick();
   return {
     get drawing(){return !!local&&canDraw();},
+    get lanesReady(){const token=permitSource()?.token;return !!token&&net.connected&&publisher.connected&&boundToken===token&&pubToken===token;},
     reset,
     close(){if(closed)return;closed=true;local=null;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);reset();net.close();publisher.close();ownStrokes.clear();offDown();offUp();offScroll();offChange();window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('blur',blur);window.removeEventListener('resize',resize);}
   };

@@ -19,6 +19,7 @@ internal sealed class StaticBoardRoomRouting
     private string? plannedConnection;
     internal bool Planned => plannedConnection is not null;
     internal const string PlannedFlag = "BoardSignalR:PlannedRoomHandoff";
+    internal sealed class RoomDrainingException : Exception { }
     private readonly Dictionary<(string Workspace,string Board),string> assignments;
     private readonly string? localOwner;
     private readonly string? revision;
@@ -124,12 +125,13 @@ internal sealed class StaticBoardRoomRouting
     {
         if(!Planned)return Resolve(workspace,board);
         if(!assignments.ContainsKey((workspace,board)))return null;
-        await using var c=new NpgsqlConnection(plannedConnection);
+        await using var c=new NpgsqlConnection(plannedConnection!);
         await c.OpenAsync(ct);
         await using var tx=await c.BeginTransactionAsync(ct);
         try
         {
             var room=await PlannedRoomOwnership.ReadAsync(c,tx,workspace,board,ct);
+            if(room.State=="draining")throw new RoomDrainingException();
             if(room.State!="active")return null;
             return new(room.Owner,Origin(room.Owner),room.Revision,room.Generation,room.CutoverHead);
         }
@@ -148,6 +150,7 @@ internal sealed class StaticBoardRoomRouting
         {
             await PlannedRoomOwnership.RequireCurrentAsync(c,tx,permit.workspace,permit.board,localOwner!,permit.routeOwner!,
                 permit.routeGeneration!.Value,permit.routeRevision!,ct);
+            if(permit.exp<=DateTimeOffset.UtcNow.ToUnixTimeSeconds())throw new HubException("ACCESS_DENIED");
         }
         catch(InvalidOperationException e) when(e.Message=="ROOM_OWNERSHIP_CONFLICT"){throw new HubException("ROOM_OWNER_CHANGED");}
     }
@@ -157,7 +160,7 @@ internal sealed class StaticBoardRoomRouting
     internal async Task<T> CurrentAsync<T>(BoardPrototypeEndpoints.Permit permit,Func<T> effect,CancellationToken ct)
     {
         if(!Planned)return effect();
-        await using var c=new NpgsqlConnection(plannedConnection);
+        await using var c=new NpgsqlConnection(plannedConnection!);
         await c.OpenAsync(ct);
         await using var tx=await c.BeginTransactionAsync(ct);
         await RequireWriteAsync(c,tx,permit,ct);
