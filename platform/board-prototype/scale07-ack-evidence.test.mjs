@@ -42,3 +42,54 @@ test('synthetic native events separate actual delivery, proxy observation and ex
     assert.equal(p.serverMessage(server,ack('1')),ack('1'));assert.equal(p.observed().serverAcks,2);assert.equal(p.observed().suppressed,1);
   }finally{delete globalThis.window;}
 });
+
+for(const order of ['probe-first','route-first'])test('routed editor boundary, '+order,async()=>{
+  // Model the pinned Playwright wrapper: capture the native constructor,
+  // receive real server data on the inner object, dispatch only forwarded
+  // responses as untrusted MessageEvents on the outer application object.
+  class NativeFixtureSocket{
+    constructor(url){this.url=url;this.listeners=[];}
+    addEventListener(type,fn){if(type==='message')this.listeners.push(fn);}
+    send(data){this.sent=data;}
+    receive(data){for(const fn of this.listeners)fn({isTrusted:true,data});}
+  }
+  const observer=createAckLossObserver();
+  globalThis.window={WebSocket:NativeFixtureSocket};
+  function installRoute(){
+    const Native=window.WebSocket;
+    assert.equal(Native,NativeFixtureSocket,'inner constructor must be untouched');
+    window.__pwWebSocketDispatch=()=>{};
+    class Mock extends EventTarget{
+      constructor(url){super();this.url=url;this._apiConnect();}
+      _apiConnect(){this.inner=new Native(this.url);this.inner.addEventListener('message',e=>{
+        const out=observer.serverMessage(this.inner,e.data);if(out!==null)this._apiSendToPage(out);
+      });}
+      _apiSendToPage(data){this.dispatchEvent(new MessageEvent('message',{data}));}
+      send(data){observer.browserMessage(this.inner,data,this.url.replace(/^ws:/,'http:').split('/hubs/')[0]);this.inner.send(data);}
+    }
+    window.WebSocket=class WebSocket extends Mock{};
+  }
+  try{
+    if(order==='probe-first'){
+      installBrowserAckProbe({routed:true});
+      assert.equal((await window.__S07_NATIVE_ACK_PROBE()).boundary,'pending');
+      installRoute();
+    }else{installRoute();installBrowserAckProbe({routed:true});}
+    const a=new window.WebSocket('ws://127.0.0.1:18081/hubs/board-rt01');
+    const b=new window.WebSocket('ws://127.0.0.1:18082/hubs/board-rt01');
+    const normal={...f,messageId:'baseline'};
+    a.send(submit('0',normal));a.inner.receive(ack('0',1,normal));
+    observer.arm();a.send(submit('1'));a.inner.receive(ack('1'));
+    const w=observer.observed(),snapshot=await window.__S07_NATIVE_ACK_PROBE();
+    assert.equal(snapshot.fault,null);assert.equal(snapshot.boundary,'routed-editor');
+    assert.equal(snapshot.rows.length,2,'inner traffic must not create rows');
+    assert.equal(snapshot.rows[0].completions,1);assert.equal(snapshot.rows[0].ackMessage,snapshot.rows[0].message);
+    assert.deepEqual(lostAckEvidence(snapshot.rows,w),{ok:true,evidence:{requests:1,exact:1,browserCompletions:0,serverAcks:1,suppressed:1}});
+    b.send(submit('1'));b.inner.receive(ack('1'));
+    const retry=await window.__S07_NATIVE_ACK_PROBE();assert.equal(retry.fault,null);assert.equal(retry.rows.length,3);
+    assert.ok(exactRetryEvidence(retry.rows,{...w,invocation:w.id}));
+    // Deliberate late forwarding must still invalidate the no-delivery gate.
+    a._apiSendToPage(ack('1'));const late=await window.__S07_NATIVE_ACK_PROBE();
+    assert.equal(lostAckEvidence(late.rows.slice(0,2),w).code,'ACK_LOSS_BROWSER_DELIVERED');
+  }finally{delete globalThis.window;}
+});

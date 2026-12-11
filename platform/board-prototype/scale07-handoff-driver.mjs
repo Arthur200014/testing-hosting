@@ -29,7 +29,7 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
   const permits=new Map(),sockets=[],pending=new Set(),routes=[],wire=createPreviewWire();let error=false,offline=false,joinCount=0,ownerOutage=false;let outageBefore=null;const durableWrites=[];
   const measureNative=plannedHandoff&&apiBase===origins[0]&&role==='teacher';
   const ackObserver=measureNative?createAckLossObserver():null;
-  if(measureNative)await page.addInitScript(installBrowserAckProbe);
+  if(measureNative)await page.addInitScript(installBrowserAckProbe,{routed:true});
   const envelope=(id,ciphertext,iv,fileIds)=>hash(JSON.stringify([id,ciphertext,iv,fileIds??[]]));
   page.on('pageerror',()=>{error=true;});page.on('crash',()=>{error=true;});
   page.on('response',response=>{
@@ -118,12 +118,13 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
     const r=await page.evaluate(()=>window.__S07_NATIVE_ACK_PROBE?.());
     need(r&&Array.isArray(r.rows),'BROWSER_ACK_PROBE_MISSING');
     need(r.fault===null,r.fault??'BROWSER_ACK_PROBE_INVALID');
+    need(r.boundary==='routed-editor','BROWSER_ACK_BOUNDARY_UNPROVEN');
     return r.rows;
   }
   async function proveLostAck(phase){
     const w=ackObserver?.observed();need(w?.ackAt,'SERVER_ACK_NOT_OBSERVED');
     const verdict=lostAckEvidence(await measuredWrites(),w);
-    console.log('HANDOFF_ACK_EVIDENCE '+JSON.stringify({phase,...verdict.evidence,seq:w.seq,ok:verdict.ok,code:verdict.code??null}));
+    console.log('HANDOFF_ACK_EVIDENCE '+JSON.stringify({phase,boundary:'routed-editor',...verdict.evidence,seq:w.seq,ok:verdict.ok,code:verdict.code??null}));
     need(verdict.ok,verdict.code);
     return {message:w.message,envelope:w.envelope,invocation:w.id,seq:w.seq,ackAt:w.ackAt};
   }

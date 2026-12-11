@@ -24,7 +24,7 @@ try{
   browser=await chromium.launch({headless:true});
   const context=await browser.newContext(),page=await context.newPage();
   const observer=createAckLossObserver();
-  await page.addInitScript(installBrowserAckProbe);
+  await page.addInitScript(installBrowserAckProbe,{routed:true});
   await context.routeWebSocket('ws://127.0.0.1:18081/hubs/board-rt01',route=>{
     const server=route.connectToServer();
     route.onMessage(message=>{try{observer.browserMessage(server,message,origin);server.send(message);}catch{proxyFault=true;}});
@@ -39,17 +39,23 @@ try{
   });
   const read=()=>page.evaluate(()=>window.__S07_NATIVE_ACK_PROBE());
   await page.waitForFunction(async()=>{const r=await window.__S07_NATIVE_ACK_PROBE();return r.rows.length===1&&r.rows[0].completions===1;},null,{timeout:5000});
-  const baseline=await read();assert.equal(baseline.fault,null);assert.equal(baseline.rows[0].ackMessage,baseline.rows[0].message);assert.equal(baseline.rows[0].seq,1);
+  const baseline=await read();assert.equal(baseline.fault,null);assert.equal(baseline.boundary,'routed-editor');assert.equal(baseline.rows[0].ackMessage,baseline.rows[0].message);assert.equal(baseline.rows[0].seq,1);
   observer.arm();await page.evaluate(()=>sendFixture(a,'2','lost'));
   const deadline=Date.now()+5000;while(!observer.observed()?.ackAt&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
   const withheld=observer.observed();assert.ok(withheld?.ackAt);assert.equal(proxyFault,false);
-  const before=await read();assert.equal(before.fault,null);assert.equal(lostAckEvidence(before.rows,withheld).ok,true);
+  const before=await read();assert.equal(before.fault,null);assert.equal(before.boundary,'routed-editor');
+  const beforeVerdict=lostAckEvidence(before.rows,withheld);
+  console.log('HANDOFF_ACK_METER_OBSERVATION '+JSON.stringify({phase:'beforeClose',boundary:before.boundary,...beforeVerdict.evidence,code:beforeVerdict.code??null}));
+  assert.equal(beforeVerdict.ok,true,beforeVerdict.code);
   await page.evaluate(()=>a.close());
   await page.waitForFunction(()=>a.readyState===WebSocket.CLOSED,null,{timeout:5000});
-  const closed=await read();assert.equal(closed.fault,null);assert.equal(lostAckEvidence(closed.rows,observer.observed()).ok,true);
+  const closed=await read();assert.equal(closed.fault,null);assert.equal(closed.boundary,'routed-editor');
+  const closedVerdict=lostAckEvidence(closed.rows,observer.observed());
+  console.log('HANDOFF_ACK_METER_OBSERVATION '+JSON.stringify({phase:'afterClose',boundary:closed.boundary,...closedVerdict.evidence,code:closedVerdict.code??null}));
+  assert.equal(closedVerdict.ok,true,closedVerdict.code);
   await page.evaluate(()=>sendFixture(b,'1','lost'));
   await page.waitForFunction(async()=>{const r=await window.__S07_NATIVE_ACK_PROBE();return r.rows.length===3&&r.rows[2].completions===1;},null,{timeout:5000});
-  const after=await read();assert.equal(after.fault,null);assert.equal(proxyFault,false);
+  const after=await read();assert.equal(after.fault,null);assert.equal(after.boundary,'routed-editor');assert.equal(proxyFault,false);
   assert.equal(exactRetryEvidence(after.rows,{...withheld,invocation:withheld.id}),true);
   console.log('HANDOFF_ACK_METER_REAL_BROWSER=PASS baseline=1 serverAck=1 suppressed=1 browserAck=0 retryAck=1');
 }finally{
