@@ -1,0 +1,35 @@
+name: R2-07 API failure contract
+on:
+  push:
+    branches: ['tas/release-02-r2-07-board-navigation']
+    paths:
+      - '.github/workflows/r207-api-failure-contract.yml'
+      - 'platform/src/Platform.Api/Observability/ApiFailureDiagnostics.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/ApiFailureDiagnosticsTests.cs'
+      - 'platform/scripts/r207-scale-api-errors.py'
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.repository == 'Arthur200014/testing-hosting'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate export and affected runner syntax
+        run: |
+          python3 platform/scripts/r207-scale-api-errors.py --self-test
+          bash -n platform/scripts/calendar-real-browser.sh
+          node --check platform/board-prototype/r207-scale06-first.mjs
+      - name: Build isolated API and tests
+        run: docker compose --env-file .env.example --profile test build tests
+      - name: Verify actual ASP.NET exception pipeline and safe correlation
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~ApiFailureDiagnosticsTests'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v

@@ -27,3 +27,14 @@ export function reconcileScene(local,remote,state={}){
 }
 const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
 export const sceneFingerprint=elements=>JSON.stringify(stable(elements));
+
+// The durable array is replaced only by ordered replay and never passed
+// directly to Excalidraw. Cache that immutable snapshot's fingerprint, not
+// the editor's mutable elements. Clone only on a real difference.
+export function createCanonicalProjection(){
+  let snapshot, fingerprint;
+  return (durable,current)=>{
+    if(snapshot!==durable){snapshot=durable;fingerprint=sceneFingerprint(durable);}
+    return sceneFingerprint(current)===fingerprint?null:structuredClone(durable);
+  };
+}

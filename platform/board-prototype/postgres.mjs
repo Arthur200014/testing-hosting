@@ -63,6 +63,102 @@ function assertSignalRFixture(connectionString,restore=false) {
     throw new Error('Dedicated RT-02 loopback test database required');
 }
 
+// Single persistent read-only observer on the existing disposable fixture.
+// Do not compete for a new PostgreSQL backend during the measured burst.
+// No new connection limit, retry, or production credential.
+const scaleMetricsSql=`SELECT json_build_object('commits',xact_commit,'rollbacks',xact_rollback,'blocksRead',blks_read,'blocksHit',blks_hit,'tuplesReturned',tup_returned,'tuplesFetched',tup_fetched,'tuplesInserted',tup_inserted,'tuplesUpdated',tup_updated,'connections',numbackends,'active',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND state='active' AND pid<>pg_backend_pid()),'waiting',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type IS NOT NULL AND state='active' AND pid<>pg_backend_pid()),'ungrantedLocks',(SELECT count(*) FROM pg_locks WHERE NOT granted), 'maxConnections',current_setting('max_connections')::int) AS metrics FROM pg_stat_database WHERE datname=current_database()`;
+// Same persistent, read-only observer. Export only fixed categories/counts,
+// never application_name, query, PID, user/database name or client address.
+const connectionBudgetSql=`
+WITH activity AS MATERIALIZED (
+ SELECT CASE WHEN backend_type='client backend' THEN 'client'
+             WHEN backend_type='walsender' THEN 'walsender' ELSE 'background' END AS kind,
+        CASE WHEN pid=pg_backend_pid() THEN 'observer'
+             WHEN datname IS DISTINCT FROM current_database() THEN 'other-db'
+             WHEN usename=current_user THEN 'fixture-role'
+             ELSE 'other-role' END AS owner,
+        CASE WHEN state IN ('active','idle','idle in transaction','idle in transaction (aborted)','disabled') THEN state
+             ELSE 'other' END AS state,
+        xact_start, state_change, backend_start
+ FROM pg_stat_activity
+), groups AS (
+ SELECT kind,owner,state,count(*)::int AS count,
+        COALESCE(max(GREATEST(0,extract(epoch FROM statement_timestamp()-state_change)*1000))::bigint,0) AS "maxStateAgeMs",
+        COALESCE(max(GREATEST(0,extract(epoch FROM statement_timestamp()-xact_start)*1000))::bigint,0) AS "maxTransactionAgeMs",
+        COALESCE(max(GREATEST(0,extract(epoch FROM statement_timestamp()-backend_start)*1000))::bigint,0) AS "maxBackendAgeMs"
+ FROM activity GROUP BY kind,owner,state
+)
+SELECT json_build_object(
+ 'sampleAt',floor(extract(epoch FROM statement_timestamp())*1000)::bigint,
+ 'maxConnections',current_setting('max_connections')::int,
+ 'superuserReserved',current_setting('superuser_reserved_connections')::int,
+ 'reserved',current_setting('reserved_connections')::int,
+ 'roleSuperuser',(SELECT rolsuper FROM pg_roles WHERE rolname=current_user),
+ 'roleCanUseReserved',pg_has_role(current_user,'pg_use_reserved_connections','USAGE'),
+ 'roleConnectionLimit',(SELECT rolconnlimit FROM pg_roles WHERE rolname=current_user),
+ 'databaseConnectionLimit',(SELECT datconnlimit FROM pg_database WHERE datname=current_database()),
+ 'clientBackends',(SELECT count(*)::int FROM activity WHERE kind='client'),
+ 'walSenders',(SELECT count(*)::int FROM activity WHERE kind='walsender'),
+ 'backgroundBackends',(SELECT count(*)::int FROM activity WHERE kind='background'),
+ 'groups',COALESCE((SELECT json_agg(groups ORDER BY kind,owner,state) FROM groups),'[]'::json)
+) AS budget`;
+
+function validateConnectionBudget(b){
+ const count=v=>Number.isSafeInteger(v)&&v>=0;
+ if(!b||!['sampleAt','maxConnections','superuserReserved','reserved','clientBackends','walSenders','backgroundBackends'].every(k=>count(b[k]))||
+    b.maxConnections<1||b.reserved+b.superuserReserved>=b.maxConnections||
+    !['roleSuperuser','roleCanUseReserved'].every(k=>typeof b[k]==='boolean')||
+    !['roleConnectionLimit','databaseConnectionLimit'].every(k=>Number.isSafeInteger(b[k])&&b[k]>=-1)||
+    !Array.isArray(b.groups)||b.groups.length>72)throw Error('Invalid isolated connection budget');
+ const kinds=['client','walsender','background'],owners=['observer','other-db','fixture-role','other-role'],
+       states=['active','idle','idle in transaction','idle in transaction (aborted)','disabled','other'];
+ const seen=new Set(),sums={client:0,walsender:0,background:0};let observer=0;
+ for(const g of b.groups){
+  const key=g.kind+'/'+g.owner+'/'+g.state;
+  if(seen.has(key)||!kinds.includes(g.kind)||!owners.includes(g.owner)||!states.includes(g.state)||
+    !['count','maxStateAgeMs','maxTransactionAgeMs','maxBackendAgeMs'].every(k=>count(g[k]))||!g.count)
+    throw Error('Invalid isolated connection budget group');
+  seen.add(key);sums[g.kind]+=g.count;if(g.owner==='observer'){if(g.kind!=='client')throw Error('Invalid observer group');observer+=g.count;}
+ }
+ if(observer!==1||sums.client!==b.clientBackends||sums.walsender!==b.walSenders||sums.background!==b.backgroundBackends)
+   throw Error('Isolated connection budget totals disagree');
+ return b;
+}
+export async function openSignalRScaleMetricsReader(connectionString) {
+  assertSignalRFixture(connectionString);
+  const c=new pg.Client({connectionString,application_name:'tas-scale-metrics',
+    options:'-c default_transaction_read_only=on -c statement_timeout=3500',
+    connectionTimeoutMillis:4000,query_timeout:4000});
+  let fault=null;
+  const code=e=>typeof e?.code==='string'&&/^[0-9A-Z]{5}$/.test(e.code)?e.code:null;
+  c.on('error',e=>{fault=Object.assign(new Error('Isolated metrics connection failed'),{code:code(e)});});
+  try{
+    await c.connect();
+    const x=await c.query('SHOW default_transaction_read_only');
+    if(x.rows[0]?.default_transaction_read_only!=='on')throw new Error('Read-only metrics connection required');
+  }catch(e){await c.end().catch(()=>{});throw new Error('BLOCKED: isolated metrics connection unavailable'+(code(e)?' SQLSTATE '+code(e):''));}
+  let budgetPending=null;
+  return {
+    async sample(){
+      if(fault)throw fault;
+      const x=await c.query(scaleMetricsSql);
+      const row=x.rows[0]?.metrics;
+      if(x.rowCount!==1||!row||!Number.isFinite(row.connections)||!Number.isFinite(row.maxConnections))throw new Error('Invalid isolated PostgreSQL metrics');
+      return row;
+    },
+    // Coalesce callers and reuse the exact same physical connection. No retries.
+    sampleBudget(){
+      if(fault)return Promise.reject(fault);
+      if(!budgetPending)budgetPending=c.query(connectionBudgetSql).then(x=>{
+        if(x.rowCount!==1)throw Error('Missing isolated connection budget');
+        return validateConnectionBudget(x.rows[0]?.budget);
+      }).finally(()=>{budgetPending=null;});
+      return budgetPending;
+    },
+    close:()=>c.end()
+  };
+}
+
 export async function openSignalRCompatibilityFixture(connectionString,{restore=false}={}) {
   assertSignalRFixture(connectionString,restore);
   const client=new pg.Client({connectionString});

@@ -95,3 +95,96 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
 @media(max-width:999px),(max-height:639px){.tas-popover-presence{top:112px;right:12px}}
 @media(max-width:760px){.tas-popover-presence{top:55px;right:8px}.tas-presence-toggle span{position:static;width:auto;height:auto;clip-path:none;overflow:visible}.tas-presence-toggle{gap:3px;padding:4px;min-width:34px}.tas-presence-toggle svg{width:16px;height:16px}}
 @media(max-width:360px){.tas-board-top-left{left:52px}.tas-timer-value{min-width:32px}.tas-board-top-right .tas-icon-button{min-width:28px}.tas-presence-toggle{min-width:32px}}
+
+.tas-popover-map{bottom:111px;right:12px;width:min(280px,calc(100% - 24px))}
+.tas-map-wrap{position:relative;line-height:0;border:1px solid var(--tas-border);border-radius:8px;overflow:hidden}
+.tas-map-wrap svg{display:block;width:100%;height:auto}
+.tas-map-target{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;cursor:crosshair;touch-action:manipulation}
+.tas-map-target:focus-visible{outline-offset:-3px!important}
+.tas-overview-actions{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:2px}
+.tas-overview p{font-size:12px;line-height:1.5;color:#565862;margin:8px 0 0}
+@media(max-width:400px){.tas-viewport .tas-icon-button{min-width:31px;min-height:38px}.tas-popover-map{bottom:111px}.tas-overview-actions .tas-icon-button{min-width:40px;min-height:44px}}
+
+.tas-board-caption{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:10;max-width:min(38%,420px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:600;color:#565862;pointer-events:none}
+.tas-roster{border-top:1px solid var(--tas-border);margin-top:12px;padding-top:12px}.tas-roster p{font-size:12px;line-height:1.5;color:#565862;margin:5px 0}.tas-roster ul{margin:8px 0 0;padding-left:18px;line-height:1.6;overflow-wrap:anywhere}
+@media(max-width:999px){.tas-board-caption{display:none}}
+
+/* Reserve independent lanes for the pinned Excalidraw desktop and mobile toolbars. */
+.tas-board .excalidraw .layer-ui__wrapper__top-right{position:fixed;right:12px;top:12px;width:auto;max-width:calc(100% - 24px)}
+.tas-board .excalidraw .layer-ui__wrapper__top-right .default-sidebar-trigger{max-width:106px}
+.tas-board .excalidraw .layer-ui__wrapper__footer-left .zoom-actions{position:fixed;right:60px;bottom:15px}
+.tas-board:not(.tas-tool-settings) .excalidraw .App-menu_top .selected-shape-actions{display:none}
+@media(min-width:1000px) and (min-height:640px){
+ .tas-board-top-right{right:128px}
+}
+@media(max-width:999px),(max-height:639px){
+ .tas-board-top-left{top:64px;left:12px}
+ .tas-board-top-right{top:64px;right:48px}
+ .tas-board .excalidraw .App-menu_top .selected-shape-actions{max-width:min(220px,calc(100vw - 80px))}
+ .tas-board:has(.excalidraw .App-top-bar) .tas-board-top-left [aria-label="Настройки инструмента"]{display:none}
+ .tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right{right:48px}
+ .tas-popover-search,.tas-popover-presence,#files{top:112px}
+}
+@media(max-width:760px) and (min-height:640px){
+ /* A resize can briefly leave Excalidraw in its desktop mode. Keep both modes usable. */
+ .tas-board .excalidraw .App-menu_top .shapes-section{position:absolute;left:0;top:56px;justify-content:flex-start}
+ .tas-board .excalidraw .App-menu_top .App-toolbar{width:auto;padding:3px}
+ .tas-board .excalidraw .App-menu_top .App-toolbar>.Stack_horizontal{grid-template-columns:34px;grid-template-rows:none;grid-auto-flow:row;grid-auto-rows:min-content;gap:2px;justify-items:center}
+ .tas-board .excalidraw .App-menu_top .App-toolbar .ToolIcon__icon{width:34px;height:34px}
+ .tas-board .excalidraw .App-menu_top .App-toolbar__divider{width:22px;height:1px;margin:2px 0}
+ .tas-board .excalidraw .App-menu_top .App-toolbar .HintViewer{display:none}
+ .tas-board:has(.excalidraw .App-menu_top) .tas-board-top-left{top:12px;left:58px}
+ .tas-board:has(.excalidraw .App-menu_top) .tas-board-top-left [aria-label="Настройки инструмента"]{display:inline-flex}
+ .tas-board:has(.excalidraw .App-menu_top) .tas-board-top-right{top:64px;right:12px}
+ .tas-board.tas-tool-settings .excalidraw .App-menu_top .selected-shape-actions{position:absolute;left:56px;top:106px}
+ .tas-board:has(.excalidraw .App-menu_top) .tas-popover-search{left:58px;top:60px}
+}
+@media(max-width:760px){
+ .tas-board-top-left{top:64px;left:12px}
+ .tas-board-top-right{top:64px;right:48px}
+ .tas-board-top-right .tas-timer-value{min-width:34px}
+ .tas-popover-search,.tas-popover-presence{top:112px}
+ #files{top:auto}
+}
+@media(prefers-reduced-motion:reduce){.tas-board .excalidraw .zen-mode-transition{transition:none!important}}
+
+/* TAS owns the workspace chrome. Keep native drawing/history/property controls;
+   the pinned Excalidraw 0.18.1 vendor menu, library entry, duplicate help and
+   generic hints must not appear in the classroom workspace or tab order. */
+.tas-board .excalidraw .main-menu-trigger,
+.tas-board .excalidraw .default-sidebar-trigger,
+.tas-board .excalidraw .layer-ui__wrapper__footer-right,
+.tas-board .excalidraw .HintViewer{display:none!important}
+@media(min-width:1000px) and (min-height:640px){
+ .tas-board-top-left{left:12px}
+ .tas-board .excalidraw .undo-redo-buttons{left:104px}
+ .tas-board-top-right{right:12px}
+ .tas-popover-search{left:12px}
+ .tas-popover-presence{right:12px}
+ .tas-board .excalidraw .layer-ui__wrapper__footer-left .zoom-actions{right:12px}
+}
+@media(max-width:760px){
+ .tas-board-top-right,.tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right{right:12px}
+ .tas-board .excalidraw .App-toolbar-content .main-menu-trigger{display:none!important}
+}
+
+/* Compact workspace: keep real native tools, separate control lanes, open rare
+   camera actions and quick pens on demand at phone widths. */
+.tas-pen-toggle,.tas-compact-nav-actions{display:none}
+.tas-board .excalidraw .layer-ui__wrapper__footer-left .zoom-actions{background:#fff;border:1px solid var(--tas-border);border-radius:10px;box-shadow:var(--tas-shadow)}
+@media(max-width:400px){
+ .tas-board .excalidraw .App-top-bar .HintViewer{display:none}
+ .tas-board .excalidraw .App-bottom-bar .scroll-back-to-content{position:fixed;top:125px;bottom:auto;left:50%;transform:translateX(-50%);max-width:calc(100% - 100px);white-space:normal;z-index:9;font-size:12px;background:white;border:1px solid var(--tas-border);border-radius:9px;box-shadow:var(--tas-shadow)}
+ .tas-pen-toggle{display:inline-flex;position:absolute;z-index:20;right:62px;bottom:65px;width:48px;height:48px;background:white;border:1px solid var(--tas-border);box-shadow:var(--tas-shadow)}
+ .tas-pens{display:none;left:auto;right:8px;bottom:121px;top:auto;flex-direction:row;gap:0;padding:4px;max-width:calc(100% - 16px);box-sizing:border-box}
+ .tas-pens[data-compact-open=true]{display:flex}
+ .tas-pen{width:44px;min-width:44px;height:44px}
+ .tas-pages,.tas-viewport{bottom:65px;padding:2px;gap:0}
+ .tas-pages .tas-icon-button,.tas-page-count,.tas-viewport .tas-icon-button{min-width:44px;min-height:44px}
+ .tas-pages .tas-page-count{padding-inline:6px}
+ .tas-viewport .tas-expanded-nav{display:none}
+ .tas-compact-nav-actions{display:flex;justify-content:space-around;gap:4px;margin-top:12px;border-top:1px solid var(--tas-border);padding-top:8px}
+ .tas-compact-nav-actions .tas-icon-button{width:44px;height:44px}
+ .tas-popover-map,.tas-popover-pages,.tas-popover-help{bottom:121px}
+ .tas-board .excalidraw .App-menu_top .HintViewer{display:none}
+}

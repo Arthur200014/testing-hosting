@@ -42,3 +42,45 @@ export function textMatches(elements,query){
   return elements.filter(e=>!e.isDeleted&&e.type==="text"&&String(e.originalText??e.text??"").toLocaleLowerCase("ru").includes(q))
     .slice(0,30).map(e=>({id:e.id,text:String(e.originalText??e.text??"").slice(0,140)}));
 }
+
+/** Camera-only helpers. Do not write scene records or change selected elements. */
+export function cameraView(app){
+  const z=app.zoom?.value,w=app.width,h=app.height,x=app.scrollX,y=app.scrollY;
+  if(![z,w,h,x,y].every(Number.isFinite)||z<=0||w<=0||h<=0)return null;
+  return {x:-x,y:-y,width:w/z,height:h/z,zoom:z};
+}
+export function cameraAt(app,x,y,zoom=app.zoom?.value){
+  if(!cameraView(app)||![x,y,zoom].every(Number.isFinite)||zoom<=0)return null;
+  const z=Math.min(10,Math.max(.1,Math.round(zoom*100)/100));
+  return {scrollX:app.width/(2*z)-x,scrollY:app.height/(2*z)-y,zoom:{value:z}};
+}
+export function cameraZoom(app,delta){
+  const v=cameraView(app);
+  if(!v||!Number.isFinite(delta))return null;
+  return cameraAt(app,v.x+v.width/2,v.y+v.height/2,Math.max(.1,v.zoom+delta));
+}
+export function mapOverview(elements,app){
+  const v=cameraView(app);if(!v)return null;
+  let left=v.x,top=v.y,right=v.x+v.width,bottom=v.y+v.height;
+  const marks=[];
+  for(const e of elements){
+    if(e.isDeleted||![e.x,e.y,e.width,e.height].every(Number.isFinite))continue;
+    const x=Math.min(e.x,e.x+e.width),y=Math.min(e.y,e.y+e.height);
+    const w=Math.abs(e.width),h=Math.abs(e.height),a=Number.isFinite(e.angle)?e.angle:0;
+    const width=Math.abs(Math.cos(a))*w+Math.abs(Math.sin(a))*h,height=Math.abs(Math.sin(a))*w+Math.abs(Math.cos(a))*h;
+    const r={x:x+(w-width)/2,y:y+(h-height)/2,width,height,page:isPage(e)};
+    if(![r.x,r.y,r.width,r.height,r.x+r.width,r.y+r.height].every(Number.isFinite))continue;
+    left=Math.min(left,r.x);top=Math.min(top,r.y);right=Math.max(right,r.x+r.width);bottom=Math.max(bottom,r.y+r.height);
+    if(marks.length<180)marks.push(r);
+  }
+  const spanX=Math.max(1,right-left),spanY=Math.max(1,bottom-top);
+  if(![spanX,spanY].every(Number.isFinite))return null;
+  const scale=Math.min(208/spanX,128/spanY),offsetX=(232-spanX*scale)/2,offsetY=(152-spanY*scale)/2;
+  const project=r=>({x:offsetX+(r.x-left)*scale,y:offsetY+(r.y-top)*scale,width:Math.max(1,r.width*scale),height:Math.max(1,r.height*scale)});
+  return {left,top,scale,offsetX,offsetY,zoom:v.zoom,view:project(v),marks:marks.map(r=>({...project(r),page:r.page}))};
+}
+export function overviewPoint(map,x,y){
+  if(!map||![x,y,map.scale].every(Number.isFinite)||map.scale<=0)return null;
+  const p={x:map.left+(x-map.offsetX)/map.scale,y:map.top+(y-map.offsetY)/map.scale};
+  return Number.isFinite(p.x)&&Number.isFinite(p.y)?p:null;
+}

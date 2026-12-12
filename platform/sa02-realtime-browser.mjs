@@ -85,11 +85,11 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     return x.p.frames().find(f=>f.url()===api+'/board-pilot/board/');
   }
   async function closeBoard(x){
-    await x.p.locator('dialog[aria-label="Доска класса"] header button').click();
+    await x.p.locator('dialog[aria-label="Доска класса"] header [data-board-back]').click();
     await x.p.locator('dialog[aria-label="Доска класса"]').waitFor({state:'detached'});
   }
   async function draw(x,frame,offset){
-    await frame.getByTitle(/Rectangle/).first().click();
+    await frame.getByTitle(/^Прямоугольник/).first().click();
     const b=await x.p.locator('dialog[aria-label="Доска класса"] iframe').boundingBox();
     await x.p.mouse.move(b.x+300+offset,b.y+220);await x.p.mouse.down();
     await x.p.mouse.move(b.x+395+offset,b.y+285,{steps:5});await x.p.mouse.up();

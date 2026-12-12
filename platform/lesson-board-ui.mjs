@@ -23,8 +23,16 @@ export function boardApiPath(path) {
   return prefix + '/api/v1/' + path;
 }
 
+// Display metadata is derived only from already loaded cabinet records. It is not a permit or a role claim.
+export function boardDisplayContext(value,role){
+  const clean=(x,limit)=>typeof x==='string'?x.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,limit):'';
+  const title=clean(value?.title,250);
+  const roster=role==='teacher'&&Array.isArray(value?.roster)?value.roster.map(x=>clean(x,200)).filter(Boolean):[];
+  return {title,roster:roster.slice(0,100),rosterLimited:role==='teacher'&&(roster.length>100||value?.rosterLimited===true)};
+}
+
 // Hosted pages are marked by the private pilot relay. Ordinary cabinets stay disabled.
-export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
+export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDisplayContext = () => null) {
   const pilot = hostedBoardPrefix();
   const staging = location.protocol === 'https:' && location.hostname === '127.0.0.1' &&
     ['/cabinet/teacher.html', '/cabinet/student.html'].includes(location.pathname);
@@ -46,26 +54,33 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
     dialog = undefined;
   }
 
-  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null) {
+  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null, displayOverride = null) {
     if (!enabled || dialog || !accessToken() || !lessonId) return false;
+    const display=boardDisplayContext(displayOverride??getDisplayContext({id:lessonId,classKind:classTarget,independent}),role);
     const opener = document.activeElement;
     const openerSelector = sourceSelector ?? (classTarget ? `[data-open-class-board="${role === 'student' ? classTarget + '/' : ''}${CSS.escape(lessonId)}"]` : `[data-open-${independent ? 'independent' : 'lesson'}-board="${CSS.escape(lessonId)}"]`);
     dialog = document.createElement('dialog');
     dialog.setAttribute('aria-label', classTarget ? 'Доска класса' : 'Доска');
     dialog.style.cssText = 'box-sizing:border-box;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:white;';
     const toolbar = document.createElement('header');
+    toolbar.className='tas-board-header';
     toolbar.style.cssText = 'box-sizing:border-box;display:flex;align-items:center;gap:12px;height:52px;padding:0 12px;overflow:hidden;background:#f1edfc;color:#292b36;border-bottom:1px solid #e4dff1;font:14px system-ui;';
     const back = document.createElement('button');
     back.className = 'secondary';
     back.type = 'button';
-    back.textContent = backLabel;
+    back.setAttribute('aria-label',backLabel);back.title=backLabel;
+    const backFull=document.createElement('span');backFull.className='tas-board-back-full';backFull.textContent=backLabel;
+    const backShort=document.createElement('span');backShort.className='tas-board-back-short';backShort.textContent='Назад';backShort.setAttribute('aria-hidden','true');back.append(backFull,backShort);
     back.style.cssText='max-width:55%;min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff;color:#51368a;border:1px solid #ded6f1;border-radius:8px;padding:8px 12px;font:600 13px system-ui;cursor:pointer;';
-    const tab=document.createElement('span');tab.textContent='Доска';tab.style.cssText='flex:none;font-weight:650;white-space:nowrap;background:#fff;padding:8px 14px;border:1px solid #e4dff1;border-radius:8px;';
-    const context=document.createElement('span');context.textContent=independent?'Личная доска':classTarget==='group'?'Групповой класс':classTarget==='individual'?'Индивидуальный класс':'Занятие';context.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#656174;font-size:12px;';
+    const tab=document.createElement('span');tab.className='tas-board-header-tab';tab.textContent='Доска';tab.style.cssText='flex:none;font-weight:650;white-space:nowrap;background:#fff;padding:8px 14px;border:1px solid #e4dff1;border-radius:8px;';
+    const context=document.createElement('span');const contextKind=independent?'Личная доска':classTarget==='group'?'Групповой класс':classTarget==='individual'?'Индивидуальный класс':'Занятие';context.textContent=display.title||contextKind;context.title=display.title?contextKind+' · '+display.title:contextKind;context.dataset.testid='board-context-title';context.className='tas-board-header-context';context.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#656174;font-size:12px;';
+    back.dataset.boardBack='';
     back.setAttribute('aria-keyshortcuts', 'Alt+Shift+ArrowUp');
     const shortcut = document.createElement('kbd');
-    shortcut.textContent = 'Alt+Shift+↑';
+    shortcut.className='tas-board-header-shortcut';shortcut.textContent = 'Alt+Shift+↑';
     shortcut.setAttribute('aria-hidden', 'true');
+    const collapse=document.createElement('button');collapse.type='button';collapse.setAttribute('aria-label','Свернуть верхнюю полосу');collapse.setAttribute('aria-expanded','true');collapse.title='Свернуть верхнюю полосу';collapse.style.cssText='flex:none;width:36px;height:36px;display:grid;place-items:center;background:white;border:1px solid #ded6f1;border-radius:8px;color:#51368a;cursor:pointer';
+    const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');chevron.setAttribute('viewBox','0 0 24 24');chevron.setAttribute('width','18');chevron.setAttribute('height','18');chevron.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','m6 15 6-6 6 6');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.65');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');path.setAttribute('fill','none');chevron.append(path);collapse.append(chevron);
     const frame = document.createElement('iframe');
     frame.title = 'Рабочая область доски';
     frame.allowFullscreen = true;
@@ -76,7 +91,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
       if (editor?.URL !== new URL(editorPath, location.origin).href) return;
       editor.addEventListener('keydown', exitByShortcut, true);
       frame.contentWindow.postMessage({
-        type:'tas:open-lesson-board', relay,
+        type:'tas:open-lesson-board', relay, display,
         session:{ apiBase, accessToken:accessToken(), role, ...(classTarget ? {classId:lessonId,classKind:classTarget} : independent ? {boardId:lessonId} : {lessonId}) }
       }, location.origin);
     });
@@ -107,8 +122,14 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
       requestClose();
     });
     shortcut.style.cssText='margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;white-space:nowrap;color:#716b80;';
-    toolbar.append(back, tab, context, shortcut);
-    dialog.append(toolbar, frame);
+    collapse.addEventListener('click',()=>{
+      const expanded=collapse.getAttribute('aria-expanded')==='true';
+      collapse.setAttribute('aria-expanded',String(!expanded));const label=expanded?'Развернуть верхнюю полосу':'Свернуть верхнюю полосу';collapse.setAttribute('aria-label',label);collapse.title=label;
+      context.hidden=expanded;tab.hidden=expanded;shortcut.hidden=expanded;toolbar.style.height=expanded?'40px':'52px';frame.style.height=expanded?'calc(100% - 40px)':'calc(100% - 52px)';path.setAttribute('d',expanded?'m6 9 6 6 6-6':'m6 15 6-6 6 6');
+    });
+    toolbar.append(back, tab, context, shortcut, collapse);
+    const responsive=document.createElement('style');responsive.textContent='.tas-board-header .tas-board-back-short{display:none}@media(max-width:600px){.tas-board-header{gap:8px!important}.tas-board-header .tas-board-back-full,.tas-board-header .tas-board-header-shortcut{display:none}.tas-board-header .tas-board-back-short{display:inline}.tas-board-header [data-board-back]{max-width:none!important;flex:none!important;padding-inline:10px!important}.tas-board-header .tas-board-header-context{min-width:0!important;font-size:12px!important}.tas-board-header .tas-board-header-tab{padding-inline:9px!important}}@media(max-width:360px){.tas-board-header .tas-board-header-tab{display:none}}';
+    dialog.append(responsive, toolbar, frame);
     document.body.append(dialog);
     dialog.showModal();
     back.focus();
