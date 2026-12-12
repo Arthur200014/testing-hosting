@@ -2,6 +2,9 @@ import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW,SignalRTransportInterrupte
 
 const MAX_POINTS=96,MAX_BYTES=8192,MAX_COORD=1e7;
 export const ACTIVE_PREVIEW_MS=40,IDLE_PREVIEW_MS=80;
+// The isolated 1000 profile measured successful preview admission up to 1.85s.
+// Bound only the oldest publish RPC on its socket; read and ink deadlines are separate.
+const BROWSER_PUBLISH_HEAD_DEADLINE_MS=2500;
 // A one-point preview can consume an active slot without drawing a line.
 // Give the next distinct input two normal 40ms slots to arrive. This is only
 // a minimum for the first idle publisher slot, never a rate/backoff override.
@@ -344,7 +347,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
         else publishDelay=ACTIVE_PREVIEW_MS;
         schedulePublish(publishInterval());
       };
-      publisher.request('preview:publish',update,1500).then(
+      publisher.request('preview:publish',update,BROWSER_PUBLISH_HEAD_DEADLINE_MS).then(
         response=>settle(response.limited===true),
         error=>{
           if(error?.denied&&publishPending.has(ticket)&&!closed&&generation===serial&&epoch===publishEpoch)reset();
