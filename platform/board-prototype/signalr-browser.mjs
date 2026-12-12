@@ -38,7 +38,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
   const cwd=process.cwd();
   const until=async(check,label,timeout=30000)=>{const end=Date.now()+timeout;while(!await check()){assert.ok(Date.now()<end,label);await new Promise(r=>setTimeout(r,150));}};
   async function readyApi(){await until(async()=>{try{return(await fetch(api+'/health/ready',{signal:AbortSignal.timeout(2000)})).ok;}catch{return false;}},'isolated API recovery',45000);}
-  const saved=p=>p.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:30000});
+  const saved=p=>p.locator('#status[data-sync-state="synced"]').waitFor({state:'attached',timeout:30000});
   const count=(p,n)=>p.waitForFunction(n=>window.__BOARD_EDITOR?.getSceneElements().length===n,n,{timeout:30000});
   const active=p=>p.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>({id:e.id,type:e.type,x:e.x,y:e.y,fileId:e.fileId??null})).sort((a,b)=>a.id.localeCompare(b.id)));
   const full=p=>p.evaluate(()=>{
@@ -207,7 +207,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     await linkContext.addInitScript(c=>{window.__RT02_LINK=c;window.__BOARD_TEST_TRANSPORT='signalr';},{api,token:north.token});
     const linkPage=await linkContext.newPage();
     await linkPage.goto('http://127.0.0.1:8768/rt02-old-link.html#class-board=group/'+group.id);
-    await linkPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:30000});
+    await linkPage.frameLocator('dialog iframe').locator('#status[data-sync-state="synced"]').waitFor({state:'attached',timeout:30000});
     const linked=linkPage.frames().find(f=>f.parentFrame()===linkPage.mainFrame());
     assert.deepEqual(await active(linked),prior);
     await linkContext.close();
@@ -246,7 +246,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     // Actual API outage: browser keeps the unsent edit, then reconnects to the
     // same database and uses immutable operation IDs for the retry.
     execFileSync('docker',['stop','--time','2',container],{stdio:'pipe'});apiStopped=true;
-    await teacher.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+    await teacher.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');
     await draw(teacher,650,560);await count(teacher,9);
     execFileSync('docker',['start',container],{stdio:'pipe'});apiStopped=false;await readyApi();
     await converge([teacher,a,b],9);
@@ -260,7 +260,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}) {
     console.log('PASS: actual API restart/offline edit, checkpoint + new tail, fresh browser full-scene recovery and original/new attachments.');
     // DB process restarts with existing named disposable volume; no reseed.
     execFileSync('docker',['stop','--time','2',dbContainer],{stdio:'pipe'});dbStopped=true;
-    await teacher.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+    await teacher.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');
     execFileSync('docker',['start',dbContainer],{stdio:'pipe'});dbStopped=false;await readyApi();
     await converge([teacher,a,b,reopened],10);
     assert.equal(await full(reopened),expected);

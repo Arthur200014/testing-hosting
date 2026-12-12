@@ -261,5 +261,5 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
     if(!ready)return Promise.reject(new Error('Доска ещё загружается'));
     if(!checkpointTask){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});checkpointTask={promise,resolve,reject};status('Создание контрольной точки');cancelReplay();}
     return checkpointTask.promise;
-  },close(){stopped=true;checkpointTask?.reject(new Error('Доска закрыта'));network.close();},get ready(){return ready;}};
+  },close(){stopped=true;checkpointTask?.reject(new Error('Доска закрыта'));network.close();},get hasPendingChanges(){return role!=='viewer'&&!terminal&&!!(dirty.size||inflight||pendingAttachments.size||uploads.size||unsupported);},get ready(){return ready;}};
 }

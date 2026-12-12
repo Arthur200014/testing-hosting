@@ -74,12 +74,12 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     }));
     await p.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:room.url,session:{apiBase:api,accessToken,role,lessonId}});
     await p.goto('http://127.0.0.1:8768');
-    await p.waitForFunction(text=>document.querySelector('#status')?.textContent===text,allowed?'Сохранено':'Нет доступа к занятию');return p;
+    await p.waitForFunction(text=>document.querySelector('#status')?.dataset.syncState===text,allowed?'synced':'denied');return p;
   }
   const count=async(p,n)=>{try{await p.waitForFunction(n=>window.__BOARD_EDITOR.getSceneElements().length===n,n,{timeout:15000});}
-    catch(e){console.error('Scene count mismatch',JSON.stringify(await p.evaluate(()=>({status:document.querySelector('#status')?.textContent,elements:window.__BOARD_EDITOR.getSceneElementsIncludingDeleted().map(e=>({id:e.id,type:e.type,version:e.version,isDeleted:e.isDeleted})),selected:window.__BOARD_EDITOR.getAppState().selectedElementIds}))));throw e;}};
+    catch(e){console.error('Scene count mismatch',JSON.stringify(await p.evaluate(()=>({status:document.querySelector('#status')?.dataset.syncState,elements:window.__BOARD_EDITOR.getSceneElementsIncludingDeleted().map(e=>({id:e.id,type:e.type,version:e.version,isDeleted:e.isDeleted})),selected:window.__BOARD_EDITOR.getAppState().selectedElementIds}))));throw e;}};
   const active=p=>p.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>({id:e.id,x:e.x,y:e.y,type:e.type})).sort((a,b)=>a.id.localeCompare(b.id)));
-  const saved=p=>p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено');
+  const saved=p=>p.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState==='synced');
   async function draw(p,x,y){await p.getByTitle(/Rectangle/).first().click();await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+95,y+70,{steps:5});await p.mouse.up();}
   const permitPath=(role,id=lesson.id)=>`${role}/board-prototype/lessons/${id}/permit`;
   try {
@@ -114,7 +114,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       const frame = () => p.frames().find(f => f.parentFrame() === p.mainFrame());
       const open = async () => {
         await trigger.press('Enter');
-        await p.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+        await p.frameLocator('dialog iframe').locator('#status[data-sync-state="synced"]').waitFor({state:'attached'});
         assert.ok(await back.evaluate(node => document.activeElement === node), 'board opens with focus on the return button');
         await p.keyboard.press('Tab');
         assert.equal(await p.evaluate(() => document.activeElement.tagName), 'IFRAME', 'Tab enters the board editor');
@@ -165,7 +165,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await p.locator('[data-board-search]').fill(north.item.title);
       const catalogTrigger = cards.locator('[data-open-class-board="'+north.item.id+'"]');
       await catalogTrigger.click();
-      await p.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+      await p.frameLocator('dialog iframe').locator('#status[data-sync-state="synced"]').waitFor({state:'attached'});
       assert.deepEqual(await active(frame()),original,'Catalog and class must open the same board');
       await p.getByRole('button',{name:'Назад к доскам'}).click();
       assert.equal(await p.locator('[data-board-search]').inputValue(),north.item.title);
@@ -185,7 +185,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       const pupilBoards = pupil.locator('#studentBoardList');
       const pupilTrigger = pupilBoards.locator('[data-open-class-board="individual/'+north.item.id+'"]');
       await pupilTrigger.click();
-      await pupil.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+      await pupil.frameLocator('dialog iframe').locator('#status[data-sync-state="synced"]').waitFor({state:'attached'});
       const pupilFrame = pupil.frames().find(f => f.parentFrame() === pupil.mainFrame());
       assert.deepEqual(await active(pupilFrame), original, 'Pupil and teacher open the same class scene');
       await pupil.getByRole('button', {name:'Назад к классу',exact:true}).click();
@@ -194,7 +194,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await call(boardPath+'/members/'+memberId, north.token, {role:'viewer'},204,'PUT');
       await pupil.evaluate(id => { location.hash = 'board=' + id; }, oldBoardId);
       await pupil.frameLocator('dialog iframe').getByTestId('board-read-only').waitFor();
-      await pupil.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+      await pupil.frameLocator('dialog iframe').locator('#status[data-sync-state="synced"]').waitFor({state:'attached'});
       await pupil.getByRole('button', {name:'Назад к доскам',exact:true}).click();
       assert.equal(await pupilBoards.getByText('Legacy lesson board', {exact:true}).count(), 0);
       console.log('PASS: individual/group catalog, shared class scene, save/reopen, focus, no lesson board buttons or catalog entries, existing pupil share link');
@@ -279,7 +279,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     journal.append=async(s,f)=>{if(s.workspace===scope.workspace&&s.board===scope.board&&f.user===teacherId)attempts.push({id:f.messageId,iv:Buffer.from(f.iv),ciphertext:Buffer.from(f.ciphertext),fileIds:f.fileIds});return originalAppend(s,f);};
     dropAcks=true;await draw(teacher,700,180);
     await until(()=>dropped>0,'Durable append with lost ack');
-    await teacher.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+    await teacher.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');
     assert.equal((await journal.replay(scope)).length,beforeLost.length+1);
     dropAcks=false;
     for(const p of [teacher,a,b]){await count(p,6);await saved(p);}
@@ -293,11 +293,11 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     // Stop actual disposable API: introspection and renewal fail. Keep editor open.
     const beforeOffline=await journal.replay(scope);
     execFileSync('docker',['stop','--time','2',container],{stdio:'pipe'});apiStopped=true;
-    await teacher.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+    await teacher.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');
     await input.setInputFiles({name:'offline.png',mimeType:'image/png',buffer:png});await count(teacher,7);
     await until(()=>Date.now()>Math.max(...teacher.permits.map(p=>p.expiresAt))*1000,'Permit expires while API offline');
     assert.deepEqual(await journal.replay(scope),beforeOffline);assert.equal((await active(b)).length,6);
-    assert.notEqual(await teacher.locator('#status').textContent(),'Сохранено');
+    assert.notEqual(await teacher.locator('#status').getAttribute('data-sync-state'),'synced');
     execFileSync('docker',['start',container],{stdio:'pipe'});apiStopped=false;await apiReady();
     for(const p of [teacher,a,b]){await count(p,7);await saved(p);}
     console.log('PASS: actual API stop/expired permits, pending PNG/scene retained, restart and automatic recovery without page reload.');
@@ -352,7 +352,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     const oldStudent=await call(permitPath('student'),learners[0].accessToken,{});
     await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{});
     await call('board-prototype/access',null,{token:oldStudent.token},404);
-    await a.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+    await a.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');
     await a.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).click();await a.getByRole('alert').filter({hasText:'Нет доступа к файлу'}).waitFor();
     const prior=await journal.replay(scope);
     // The local UI must reach the actual read-only editor state before a
@@ -370,7 +370,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     const oldTeacher=await call(permitPath('teacher'),north.token,{});
     await call('teacher-sessions/logout',north.token,{},204);
     await call('board-prototype/access',null,{token:oldTeacher.token},404);
-    await teacher.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
+    await teacher.waitForFunction(()=>document.querySelector('#status')?.dataset.syncState!=='synced');
     await call(permitPath('teacher'),north.token,{},403);
     assert.deepEqual(errors,[]);
     await stop();

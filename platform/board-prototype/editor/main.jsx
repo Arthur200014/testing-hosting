@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { Excalidraw, CaptureUpdateAction, convertToExcalidrawElements } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
+import { BoardChrome, SyncIndicator } from './board-chrome.jsx';
+import './board-chrome.css';
 import { connectScene, lessonPermit } from './scene-client.mjs';
 import { hostedBoardPrefix } from '../../lesson-board-ui.mjs';
 // Local fonts only; no vendor/CDN subscription or remote asset dependency.
@@ -12,23 +14,30 @@ let config = window.__BOARD_TEST_CONFIG;
 
 function App() {
   const [readOnly,setReadOnly]=React.useState(false);
+  const [editor,setEditor]=React.useState(null), [pen,setPen]=React.useState(null);
+  React.useEffect(()=>{const warn=event=>{if(client?.hasPendingChanges){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[]);
   const [status, setStatus] = React.useState('Загрузка доски');
   const [checkpointBusy,setCheckpointBusy]=React.useState(false),[checkpointStatus,setCheckpointStatus]=React.useState('');
   const [loaded,setLoaded]=React.useState(false),[attachments,setAttachments]=React.useState([]),[fileError,setFileError]=React.useState('');
   const [filesOpen,setFilesOpen]=React.useState(false);
+  const [desktopFilesOpen,setDesktopFilesOpen]=React.useState(true);
+  const [isMobile,setIsMobile]=React.useState(()=>window.matchMedia('(max-width:760px)').matches);
+  React.useEffect(()=>{const media=window.matchMedia('(max-width:760px)');const change=()=>setIsMobile(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change);},[]);
+  const mobile=()=>isMobile;
   const filesToggle=React.useRef(null),filesClose=React.useRef(null);
-  const closeFiles=()=>{setFilesOpen(false);filesToggle.current?.focus();};
+  const closeFiles=()=>{if(mobile())setFilesOpen(false);else setDesktopFilesOpen(false);filesToggle.current?.focus();};
   React.useEffect(()=>{
-    if(!filesOpen || !window.matchMedia('(max-width:760px)').matches) return;
+    if(!mobile()||!filesOpen) return;
     filesClose.current?.focus();
     const onKey=event=>{if(event.key==='Escape'){event.preventDefault();closeFiles();}};
     document.addEventListener('keydown',onKey);
     return ()=>document.removeEventListener('keydown',onKey);
-  },[filesOpen]);
+  },[filesOpen,desktopFilesOpen,isMobile]);
   if (!config) return <p>Откройте доску через изолированный тестовый runner.</p>;
-  return <><Excalidraw viewModeEnabled={!loaded||readOnly} excalidrawAPI={api => {
+  return <><BoardChrome api={editor} enabled={loaded&&!readOnly} pen={pen} onPen={setPen}/><Excalidraw viewModeEnabled={!loaded||readOnly} excalidrawAPI={api => {
     if (client || starting) return;
     starting = true;
+    setEditor(api);
     // Test harness can inspect the real editor state; no substitute scene model.
     window.__BOARD_EDITOR = api;
     const start = async () => {
@@ -58,8 +67,8 @@ function App() {
       client = connectScene({ ...config, permit, sceneKey, renewPermit:config.session?getPermit:undefined, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
     };
     start().catch(() => setStatus('Нет доступа к занятию'));
-  }} onChange={(elements,appState,files) => client?.changed(elements,files)} initialData={{appState:{currentItemFontFamily:1}}}
-    UIOptions={{canvasActions:{loadScene:false,saveAsImage:false,export:false}}}/><output id="status">{status}</output><button type="button" className="board-files-toggle" ref={filesToggle} aria-expanded={filesOpen} aria-controls="files" onClick={()=>setFilesOpen(open=>!open)}>Вложения{attachments.length?` (${attachments.length})`:''}</button><aside id="files" aria-label="Вложения доски" data-open={filesOpen}><button type="button" className="board-files-close" ref={filesClose} onClick={closeFiles}>Закрыть вложения</button>{readOnly&&<p data-testid="board-read-only">Только просмотр</p>}{config.session?.role==='teacher'&&<><button data-testid="board-checkpoint" disabled={!loaded||readOnly||checkpointBusy} onClick={async()=>{setCheckpointBusy(true);try{const base=await client.checkpoint();setCheckpointStatus(`Контрольная точка: ${base}`);}catch(e){setCheckpointStatus(e.message);}finally{setCheckpointBusy(false);}}}>Создать контрольную точку</button><output data-testid="checkpoint-status">{checkpointStatus}</output></>}<label>Добавить PNG, JPEG или PDF<input data-testid="board-file" type="file" accept="image/png,image/jpeg,application/pdf" disabled={!loaded||readOnly} onChange={async e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file){setFileError('');try{await client.addFile(file);}catch(error){setFileError(error.message);}}}}/></label>{fileError&&<p role="alert">{fileError}</p>}{attachments.map(f=><div key={f.id}><button data-testid="board-download" onClick={async()=>{setFileError('');try{await client.downloadFile(f.id);}catch{setFileError('Нет доступа к файлу');}}}>{f.name}</button></div>)}</aside></>;
+  }} onChange={(elements,appState,files) => {client?.changed(elements,files);setPen(appState.activeTool?.type==='freedraw'?`${appState.currentItemStrokeColor}:${appState.currentItemOpacity}`:null);}} initialData={{appState:{currentItemFontFamily:1}}}
+    UIOptions={{canvasActions:{loadScene:false,saveAsImage:false,export:false}}}/><SyncIndicator status={status}/><button type="button" className="board-files-toggle" ref={filesToggle} aria-expanded={isMobile?filesOpen:desktopFilesOpen} aria-controls="files" onClick={()=>mobile()?setFilesOpen(open=>!open):setDesktopFilesOpen(open=>!open)}>Вложения{attachments.length?` (${attachments.length})`:''}</button><aside id="files" aria-label="Вложения доски" data-open={filesOpen} data-desktop-open={desktopFilesOpen}><button type="button" className="board-files-close" ref={filesClose} onClick={closeFiles}>Закрыть вложения</button>{readOnly&&<p data-testid="board-read-only">Только просмотр</p>}{config.session?.role==='teacher'&&<><button data-testid="board-checkpoint" disabled={!loaded||readOnly||checkpointBusy} onClick={async()=>{setCheckpointBusy(true);try{const base=await client.checkpoint();setCheckpointStatus(`Контрольная точка: ${base}`);}catch(e){setCheckpointStatus(e.message);}finally{setCheckpointBusy(false);}}}>Создать контрольную точку</button><output data-testid="checkpoint-status">{checkpointStatus}</output></>}<label className="board-import">Добавить PNG, JPEG или PDF<input data-testid="board-file" type="file" accept="image/png,image/jpeg,application/pdf" disabled={!loaded||readOnly} onChange={async e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file){setFileError('');try{await client.addFile(file);}catch(error){setFileError(error.message);}}}}/></label>{fileError&&<p role="alert">{fileError}</p>}{attachments.map(f=><div key={f.id}><button data-testid="board-download" onClick={async()=>{setFileError('');try{await client.downloadFile(f.id);}catch{setFileError('Нет доступа к файлу');}}}>{f.name}</button></div>)}</aside></>;
 }
 const root = createRoot(document.getElementById('root'));
 function renderEditor() {

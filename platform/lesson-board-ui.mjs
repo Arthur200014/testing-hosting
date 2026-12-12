@@ -78,8 +78,13 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
     });
 
     const requestClose = () => {
-      const status = frame.contentDocument?.getElementById('status')?.textContent;
-      if (status && !['Сохранено', 'Загрузка доски', 'Нет доступа к занятию'].includes(status) &&
+      const statusElement = frame.contentDocument?.getElementById('status');
+      const syncState = statusElement?.dataset.syncState;
+      const legacyStatus = statusElement?.textContent;
+      // New editor publishes machine-readable state; retain older editor compatibility during rolling updates.
+      const warn = syncState ? (syncState === 'pending' || syncState === 'problem') :
+        !!legacyStatus && !['Сохранено', 'Загрузка доски', 'Нет доступа к занятию'].includes(legacyStatus);
+      if (warn &&
           !window.confirm('На доске могут быть несохранённые правки. Закрыть доску?')) return;
       close();
       if (classTarget) history.replaceState(null, '', location.pathname + location.search);
