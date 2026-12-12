@@ -1,0 +1,87 @@
+name: SCALE-07 cold checkpoint tail owner handoff once
+on:
+  push:
+    branches: ['ci/scale07-checkpoint-tail-once-20261212']
+    paths: ['.github/workflows/scale07-checkpoint-tail-once.yml']
+permissions:
+  contents: read
+jobs:
+  checkpoint-tail:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.fork == false &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/scale07-checkpoint-tail-once-20261212' &&
+      github.run_attempt == 1 &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '2ca0c600e7ba46fc9fa3b636786e1e02eb8fe11d' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == 'ci: run one SCALE-07 cold checkpoint-tail acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SCALE07_CHECKPOINT_TAIL: '1'
+      SCALE07_HANDOFF_SHA: '2ca0c600e7ba46fc9fa3b636786e1e02eb8fe11d'
+    steps:
+      - name: Fetch exact trigger and its source parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the one-file trigger; select only the audited source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$SCALE07_HANDOFF_SHA"
+          test "$(git diff --name-status --no-renames "$SCALE07_HANDOFF_SHA" HEAD)" = $'A\t.github/workflows/scale07-checkpoint-tail-once.yml'
+          git -c advice.detachedHead=false checkout --detach "$SCALE07_HANDOFF_SHA"
+          test "$(git rev-parse HEAD)" = "$SCALE07_HANDOFF_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          node --input-type=module -e "import fs from 'node:fs'; import {requireCheckpointRoute} from './platform/board-prototype/scale07-checkpoint-tail-contract.mjs'; requireCheckpointRoute(process.env,JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'))); console.log('CHECKPOINT_PUSH_SCOPE=PASS')"
+          echo "TESTED_SOURCE_SHA=$SCALE07_HANDOFF_SHA"
+      - name: Run the guarded native checkpoint-tail criterion once
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x /usr/lib/postgresql/16/bin/initdb
+          test -x /usr/lib/postgresql/16/bin/postgres
+          node --check platform/board-prototype/scale07-native-handoff.mjs
+          node --check platform/board-prototype/scale07-handoff-inputs.mjs
+          node --check platform/board-prototype/scale07-handoff-driver.mjs
+          node --test platform/board-prototype/scale07-checkpoint-tail-contract.test.mjs
+          publish="$(mktemp -d "$RUNNER_TEMP/scale07-checkpoint-XXXXXX")"
+          trap 'rm -rf -- "$publish"' EXIT
+          export PLAYWRIGHT_BROWSERS_PATH="$publish/browser"
+          export SCALE07_NATIVE_PUBLISH="$publish/app"
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 NPM_CONFIG_USERCONFIG=/dev/null
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          (cd platform/board-prototype && node --input-type=module -e "import './scale07-handoff-driver.mjs'; import './scale07-handoff-inputs.mjs'; import './scale07-owned-lifecycle.mjs'; import './postgres.mjs'; import '../scripts/scale07-two-instance-offline.mjs'; import 'pg'; import 'vite'; import '@playwright/test'; console.log('HANDOFF_IMPORT_GRAPH=PASS')")
+          # The transfer requires the existing observed lost-ACK boundary. Keep its explicit release gates.
+          node --test platform/board-prototype/scale07-ack-evidence.test.mjs
+          (cd platform/board-prototype && npx --no-install playwright install chromium)
+          node platform/board-prototype/scale07-ack-evidence.chromium.mjs
+          dotnet publish platform/src/Platform.Api/Platform.Api.csproj --disable-build-servers -c Release --artifacts-path "$publish/artifacts" -o "$publish/app" /p:UseAppHost=false --verbosity quiet
+          dotnet build platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj --disable-build-servers -c Release --artifacts-path "$publish/test-artifacts" -o "$publish/tests" --verbosity quiet
+          export SCALE07_HANDOFF_TEST_DLL="$publish/tests/Platform.Api.IntegrationTests.dll"
+          node platform/board-prototype/scale07-native-handoff.mjs | tee "$publish/criterion.log"
+          python3 - "$publish/criterion.log" <<'PY'
+          import json, sys
+          lines=open(sys.argv[1], encoding='utf-8').read().splitlines()
+          def one(name):
+              rows=[x[len(name)+1:] for x in lines if x.startswith(name+' ')]
+              if len(rows)!=1: raise SystemExit('MISSING_OR_DUPLICATED_'+name)
+              return json.loads(rows[0])
+          cold=one('HANDOFF_COLD_CHECKPOINT_TAIL')
+          transfer=one('NATIVE_OWNER_TRANSFER')
+          result=one('NATIVE_RESULT')
+          if not (cold.get('after')==0 and cold.get('base')==1 and cold.get('tail')==[2,3] and cold.get('head')==3
+                  and cold.get('owner')=='b' and cold.get('generation')==2 and cold.get('uniqueElements')==3
+                  and transfer.get('freshCheckpoint')==cold and transfer.get('finalHeads')==[3,3] and transfer.get('ownerTransfer')=='PASS'
+                  and result.get('status')=='NATIVE_OWNER_TRANSFER_PASS' and result.get('stages',{}).get('cleanup')=='PASS'):
+              raise SystemExit('COLD_ACCEPTANCE_RECEIPT_INVALID')
+          print('SCALE07_COLD_CHECKPOINT_TAIL_ACCEPTED base=1 tail=2,3 head=3 neighbour=unchanged cleanup=PASS')
+          PY
