@@ -46,6 +46,22 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
     if(socket && socket.readyState<2) try{socket.close();}catch{}
     if(socket&&notify)onDisconnect(reason);
   }
+  // The Hub executes one invocation at a time per connection. Only the
+  // dedicated transient publisher pipelines calls. Its successors are already
+  // in the socket, but can make no progress until the current head completes.
+  // Time the head, not time spent behind it. Pings and out-of-order replies
+  // never extend a stuck head; the window also bounds total waiting time.
+  function armHeadTimeout(){
+    const first=pending.entries().next();
+    if(first.done)return;
+    const [id,call]=first.value;
+    if(call.timer!==null)return;
+    const socket=active;
+    call.timer=setTimeout(()=>{
+      if(active===socket&&pending.get(id)===call)
+        stop(new SignalRTransportInterrupted('SignalR invocation timed out'));
+    },call.timeout);
+  }
   function invoke(target, args, timeout=3000) {
     const socket=active;
     if(!socket || socket.readyState!==1)return Promise.reject(new Error('SignalR disconnected'));
@@ -55,8 +71,8 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
       return Promise.reject(new Error('SignalR invocation already pending'));
     const invocationId=String(++nextId);
     return new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>stop(new SignalRTransportInterrupted('SignalR invocation timed out')),timeout);
-      pending.set(invocationId,{resolve,reject,timer,target});
+      pending.set(invocationId,{resolve,reject,timer:null,target,timeout});
+      armHeadTimeout();
       try{send(socket,{type:1,invocationId,target,arguments:args});}
       catch(e){stop(e);}
     });
@@ -81,8 +97,13 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
       if(message.type!==3)throw new Error('Unexpected SignalR message');
       const p=pending.get(message.invocationId);
       if(!p)throw new Error('Unexpected SignalR completion');
+      const error=message.error?denied(message.error):null;
+      if(previewOnly&&previewPublisher&&p.target==='PublishPreview'&&(error||message.result?.ok!==true)){
+        stop(error??new Error('Invalid preview acknowledgement'));return;
+      }
       pending.delete(message.invocationId);clearTimeout(p.timer);
-      if(message.error)p.reject(denied(message.error));
+      armHeadTimeout();
+      if(error)p.reject(error);
       else p.resolve(message.result);
     }
   }

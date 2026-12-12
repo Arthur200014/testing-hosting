@@ -157,3 +157,79 @@ test('disconnect settles every outstanding transient publication without replay'
   ws.send=raw=>{const v=JSON.parse(raw.slice(0,-1));queueMicrotask(()=>ws.onmessage({data:JSON.stringify({type:3,invocationId:v.invocationId,error:'ACCESS_DENIED'})+RS}));};
   await assert.rejects(net.request('replay',{after:0}),e=>e.denied===true&&!(e instanceof SignalRTransportInterrupted));
 });
+
+test('ordered publisher work may exceed one total timeout while every head completes in time',async t=>{
+  FakeSocket.waitVersion=1;t.after(()=>{FakeSocket.waitVersion=0;});
+  const net=createSignalRTransport('http://localhost',{WebSocketImpl:FakeSocket,previewOnly:true,previewPublisher:true});
+  t.after(()=>net.close());
+  await net.connect(permit);const ws=FakeSocket.latest;ws.holdPublish=true;
+  t.mock.timers.enable({apis:['setTimeout']});
+  const calls=Array.from({length:PREVIEW_PUBLISH_WINDOW},(_,i)=>
+    net.request('preview:publish',{...data,sequence:i+1},1500));
+  const settled=Promise.allSettled(calls);
+  const sent=ws.sent.filter(x=>x.target==='PublishPreview');
+  assert.equal(sent.length,4);
+  for(const [i,ms] of [950,210,1050,900].entries()){
+    t.mock.timers.tick(ms);
+    assert.ok(net.connected,'steady ordered acknowledgements must not reset a healthy publisher');
+    ws.reply(sent[i],{ok:true,limited:false});await calls[i];
+  }
+  assert.ok((await settled).every(x=>x.status==='fulfilled'));
+  assert.equal(FakeSocket.latest,ws);
+});
+
+test('a stuck publisher head still times out and late completions cannot affect the new socket',async t=>{
+  FakeSocket.waitVersion=1;t.after(()=>{FakeSocket.waitVersion=0;});
+  const net=createSignalRTransport('http://localhost',{WebSocketImpl:FakeSocket,previewOnly:true,previewPublisher:true});
+  t.after(()=>net.close());
+  await net.connect(permit);const old=FakeSocket.latest;old.holdPublish=true;
+  t.mock.timers.enable({apis:['setTimeout']});
+  const calls=Array.from({length:4},()=>net.request('preview:publish',null,1500));
+  const settled=Promise.allSettled(calls);
+  const sent=old.sent.filter(x=>x.target==='PublishPreview');
+  t.mock.timers.tick(1000);old.reply(sent[0],{ok:true,limited:false});await calls[0];
+  // Completion of a newer call (and the fake socket's Ping) is not head progress.
+  t.mock.timers.tick(1499);old.reply(sent[2],{ok:true,limited:false});await calls[2];
+  assert.ok(net.connected);
+  t.mock.timers.tick(1);
+  assert.equal(net.connected,false);
+  const results=await settled;
+  assert.deepEqual(results.map(x=>x.status),['fulfilled','rejected','fulfilled','rejected']);
+  for(const i of [1,3])assert.ok(results[i].reason instanceof SignalRTransportInterrupted);
+  await net.connect(permit);const current=FakeSocket.latest;
+  old.reply(sent[1],{ok:true,limited:false});await Promise.resolve();
+  t.mock.timers.tick(6000);
+  assert.ok(net.connected);assert.notEqual(current,old);
+  assert.equal(current.sent.filter(x=>x.target==='PublishPreview').length,0);
+  assert.equal((await net.request('preview:publish',null,1500)).ok,true);
+});
+
+test('denied preview publication rejects the whole publisher window without retry',async t=>{
+  FakeSocket.waitVersion=1;t.after(()=>{FakeSocket.waitVersion=0;});
+  const net=createSignalRTransport('http://localhost',{WebSocketImpl:FakeSocket,previewOnly:true,previewPublisher:true});
+  t.after(()=>net.close());
+  await net.connect(permit);const ws=FakeSocket.latest;ws.holdPublish=true;
+  const calls=Array.from({length:4},()=>net.request('preview:publish',null,1500));
+  const settled=Promise.allSettled(calls);
+  const first=ws.sent.find(x=>x.target==='PublishPreview');
+  ws.onmessage({data:JSON.stringify({type:3,invocationId:first.invocationId,error:'ACCESS_DENIED'})+RS});
+  const results=await settled;
+  assert.ok(results.every(x=>x.status==='rejected'&&x.reason.denied===true&&!(x.reason instanceof SignalRTransportInterrupted)));
+  assert.equal(net.connected,false);
+  assert.equal(ws.sent.filter(x=>x.target==='PublishPreview').length,4);
+});
+
+test('invalid acknowledgement or server error fails closed without advancing a pending publisher head',async t=>{
+  FakeSocket.waitVersion=1;t.after(()=>{FakeSocket.waitVersion=0;});
+  for(const payload of [{result:{}},{error:'SERVER_ERROR'}]){
+    const net=createSignalRTransport('http://localhost',{WebSocketImpl:FakeSocket,previewOnly:true,previewPublisher:true});
+    try{
+      await net.connect(permit);const ws=FakeSocket.latest;ws.holdPublish=true;
+      const settled=Promise.allSettled([net.request('preview:publish',null),net.request('preview:publish',null)]);
+      const first=ws.sent.find(x=>x.target==='PublishPreview');
+      ws.onmessage({data:JSON.stringify({type:3,invocationId:first.invocationId,...payload})+RS});
+      assert.ok((await settled).every(x=>x.status==='rejected'&&!x.reason.denied));
+      assert.equal(net.connected,false);
+    }finally{net.close();}
+  }
+});

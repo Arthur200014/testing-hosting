@@ -1,0 +1,99 @@
+// Controlled progress regression: two actual Chromium pages run the production
+// preview sender/receiver, encryption and SVG renderer. Only the SignalR peer
+// and the Excalidraw adapter are fixtures; no DB, real account or load claim.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {setTimeout as wait} from 'node:timers/promises';
+import {chromium} from 'playwright';
+
+const rs=String.fromCharCode(30),sourceId='00000000-0000-4000-8000-000000000001';
+const files=new Map(await Promise.all(['signalr-transport','transient-preview','room-route'].map(async name=>
+  ['/editor/'+name+'.mjs',await readFile(new URL('./editor/'+name+'.mjs',import.meta.url),'utf8')])));
+const pageHtml=`<!doctype html><meta charset="utf-8"><style>svg{width:600px;height:340px}</style>
+<svg id="board"></svg><script type="module">
+import {createTransientPreview} from '/editor/transient-preview.mjs';
+const role=location.pathname==='/teacher'?'editor':'viewer',board=document.querySelector('#board');
+const hook=(type,fn)=>{board.addEventListener(type,fn);return ()=>board.removeEventListener(type,fn)};
+const api={onPointerDown:fn=>hook('pointerdown',e=>fn({type:'freedraw'},null,e)),
+  onPointerUp:fn=>hook('pointerup',e=>fn(null,null,e)),onChange:()=>()=>{},onScrollChange:()=>()=>{},
+  getSceneElementsIncludingDeleted:()=>[],getAppState:()=>({zoom:{value:1},scrollX:0,scrollY:0,
+    currentItemStrokeColor:'#103530',currentItemStrokeWidth:2,currentItemOpacity:100})};
+const key=await crypto.subtle.importKey('raw',new Uint8Array(32),'AES-GCM',false,['encrypt','decrypt']);
+window.paths=[];
+new MutationObserver(()=>{const d=board.querySelector('path')?.getAttribute('d');
+  if(d?.includes('L')&&window.paths.at(-1)!==d)window.paths.push(d)}).observe(board,{attributes:true,childList:true,subtree:true});
+window.preview=createTransientPreview({api,overlay:board,url:location.origin,hosted:false,
+  permitSource:()=>({workspace:'w',board:'b',role,token:role}),enabled:()=>true,canDraw:()=>role==='editor',
+  key,onPresence:p=>{if(p)window.ready=true}});
+</script>`;
+const server=createServer((req,res)=>{
+  const path=req.url;
+  if(files.has(path)){res.setHeader('content-type','text/javascript');return res.end(files.get(path));}
+  if(path==='/teacher'||path==='/pupil'){res.setHeader('content-type','text/html');return res.end(pageHtml);}
+  res.statusCode=404;res.end();
+});
+await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok)});
+let browser;
+try{
+  const base='http://127.0.0.1:'+server.address().port;
+  browser=await chromium.launch({headless:true,...(process.env.TAS_TEST_CHROMIUM_BINARY?{executablePath:process.env.TAS_TEST_CHROMIUM_BINARY}:{})});
+  const context=await browser.newContext(),writer=await context.newPage(),pupil=await context.newPage();
+  let current=null,revision=0,socketId=0,peakPending=0;
+  const publications=[],acks=[],errors=[];
+  writer.on('pageerror',e=>errors.push(String(e)));pupil.on('pageerror',e=>errors.push(String(e)));
+  await context.routeWebSocket('**/hubs/board-rt01',ws=>{
+    const id=++socketId;let queue=Promise.resolve(),open=true,pending=0,role=null;
+    ws.onClose(()=>{open=false});
+    const reply=msg=>{if(open)ws.send(JSON.stringify(msg)+rs)};
+    ws.onMessage(raw=>{
+      for(const line of String(raw).split(rs).filter(Boolean)){
+        const m=JSON.parse(line),ack=result=>reply({type:3,invocationId:m.invocationId,result});
+        if(m.protocol){reply({});continue;}
+        if(m.type===6)continue;
+        if(m.target==='JoinPreview'){
+          role=m.arguments[0];assert.ok(['editor','viewer'].includes(role));
+          ack({protocolVersion:1,previewVersion:1,previewWaitVersion:1,workspace:'w',board:'b',role});continue;
+        }
+        assert.ok(role);
+        if(m.target==='WaitPreview'){
+          const participants={teachers:1,students:1,editors:1,viewers:1,limited:false};
+          ack({ok:true,previews:current?[current]:[],revision,participants});continue;
+        }
+        assert.equal(m.target,'PublishPreview');assert.equal(role,'editor');
+        const update=m.arguments[0];
+        publications.push({id,seq:update?.sequence??null});peakPending=Math.max(peakPending,++pending);
+        // As with MaximumParallelInvocationsPerClient=1, do not process call
+        // N+1 until N is complete. 600ms/call <1500ms, 4x600ms >1500ms.
+        queue=queue.then(async()=>{
+          await wait(600);pending--;
+          if(!open)return;
+          current=update?{sourceId,...update}:null;revision++;
+          ack({ok:true,limited:false});acks.push({id,seq:update?.sequence??null});
+        });
+      }
+    });
+  });
+  await Promise.all([writer.goto(base+'/teacher'),pupil.goto(base+'/pupil')]);
+  await writer.waitForFunction(()=>window.preview?.lanesReady);
+  await pupil.waitForFunction(()=>window.ready);
+  await writer.mouse.move(60,70);await writer.mouse.down();
+  try{
+    for(let i=1;i<=42;i++){await writer.mouse.move(60+i*6,70+i%4*10);await wait(55);}
+    const end=Date.now()+4500;
+    while(acks.length<4&&Date.now()<end)await wait(25);
+    assert.ok(acks.length>=4,'four real publisher replies required');
+    assert.equal(peakPending,4,'publisher must actually fill the original window');
+    assert.ok(publications.length>=4);
+    assert.equal(new Set(publications.map(p=>p.id)).size,1,'healthy FIFO progress must preserve original publisher');
+    await pupil.waitForFunction(()=>window.paths.length>=2,null,{timeout:5000});
+    assert.ok(await writer.evaluate(()=>window.preview.drawing),'pupil must see movement while pointer is down');
+    assert.deepEqual(errors,[]);
+    console.log('PASS_PREVIEW_PUBLISHER_PROGRESS '+JSON.stringify({peakPending,
+      publisherSockets:new Set(publications.map(p=>p.id)).size,acks:acks.length,
+      peerUpdates:await pupil.evaluate(()=>window.paths.length),server:'controlled-serial-SignalR-peer',delayMs:600}));
+  }finally{await writer.mouse.up();}
+}finally{
+  await browser?.close();
+  await new Promise(resolve=>server.close(resolve));
+}
