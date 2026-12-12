@@ -8,7 +8,8 @@ import {bindRoster,splitShape} from './scale07-split40-contract.mjs';
 import {buildSplit40Map} from './scale07-split40-map.mjs';
 import {readRoomRoute} from './editor/room-route.mjs';
 import {createSignalRTransport} from './editor/signalr-transport.mjs';
-import {createScale06Session,prepareScale06Room,settleAll} from './scale06-session.mjs';
+import {createDrawTrace} from './scale06-draw-trace.mjs';
+import {BURST_LEASE_MS,PERMIT_HEADROOM_MS,createScale06Session,prepareScale06Room,settleAll} from './scale06-session.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {createPreviewWire,installPointerProbe,waitForInkGate,captureInkStep} from './scale06-ink-evidence.mjs';
 import {installSplit40InkObserver} from './scale07-split40-first-visible.mjs';
@@ -24,7 +25,9 @@ const pct=(a,p=.95)=>a.length?[...a].sort((x,y)=>x-y)[Math.ceil(a.length*p)-1]:n
 
 // sessionFor returns an ordinary fresh bearer for a roster slot. The runner owns
 // Chromium and the two hosts; no process launches, setup inputs or secrets emitted here.
-export async function runNativeSplit40Load({roster,lessons,revision,sessionFor,checkLive,siteOrigin,chromium,signal,size=40}){
+export async function runNativeSplit40Load({roster,lessons,revision,sessionFor,checkLive,siteOrigin,chromium,signal,size=40,renewalCheck=false}){
+ assert.ok(typeof renewalCheck==='boolean'&&(!renewalCheck||size===100));
+ const trace=renewalCheck?createDrawTrace(stamp):null;let renewalEvidence;
  const {profile:PROFILE}=splitShape(size);
  const {rooms:bound}=bindRoster(roster,size);
  assert.equal(revision,buildSplit40Map(roster,'a',size).revision);
@@ -108,17 +111,18 @@ async function openProtocolTransport(v,signal,api){
 async function connectProtocol(p,r){
   requireBudget();
   if(!p.session){
-    let renewalStarted=0;
+    let renewalStarted=0,renewalTrace=null;
     p.session=createScale06Session({
       acquireIdentity:async(minimum,signal)=>{
-        renewalStarted=stamp();
+        renewalStarted=stamp();renewalTrace=r.renewalTrace?.startRenew()??null;
         const value=await token(p,minimum,signal);
         return {token:value,subject:actor(value),expiresAt:expires(value)};
       },
-      issuePermit:(identity,signal)=>issueProtocolPermit(p,r,identity,signal),
-      openTransport:(value,signal)=>openProtocolTransport(value,signal,r.origin),
+      issuePermit:(identity,signal)=>{renewalTrace?.step('permit');return issueProtocolPermit(p,r,identity,signal);},
+      openTransport:(value,signal)=>{renewalTrace?.step('openTransport');return openProtocolTransport(value,signal,r.origin);},
       onEvent:event=>{
         if(event.operation==='renew'&&event.ok)timing.join.push(stamp()-renewalStarted);
+        if(event.operation==='renew'){renewalTrace?.finish(event.ok);renewalTrace=null;}
         sessionEvent(r,p,event);
       }
     });
@@ -169,9 +173,9 @@ async function previewRead(p,r,stroke,sequence,geometry,lease){
 function geometry(r,stroke){
   return {id:stroke,type:'freedraw',x:200+r.index*3,y:200+r.cycle*5,width:90,height:25,angle:0,strokeColor:'#15803d',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:2,strokeStyle:'solid',roughness:0,opacity:100,groupIds:[],frameId:null,roundness:null,seed:r.cycle+1,version:1,versionNonce:r.cycle+1,isDeleted:false,boundElements:null,updated:Date.now(),link:null,locked:false,points:[[0,0],[30,10],[60,5],[90,25]],pressures:[],simulatePressure:true,lastCommittedPoint:null,index:null};
 }
-async function protocolStroke(r,members=r.members){
+async function protocolStroke(r,members=r.members,roomTrace){
   requireBudget();
-  const lease=await prepareScale06Room(members.map(p=>p.session));
+  const lease=await prepareScale06Room(members.map(p=>p.session));roomTrace?.step('livePreview');
   const writer=members[r.cycle%members.length],peers=members.filter(p=>p!==writer);
   r.cycle++;r.writers.add(writer.subject);
   const stroke=randomUUID(),element=geometry(r,stroke);
@@ -184,13 +188,13 @@ async function protocolStroke(r,members=r.members){
     await settleAll(peers.map(p=>previewRead(p,r,stroke,seq,body,lease.get(p.session))));
   }
   requireBudget();
-  const messageId=randomUUID(),payload={messageId,...await encrypt(writer,{elements:[element],attachments:[]}),fileIds:[]};
+  roomTrace?.step('commit');const messageId=randomUUID(),payload={messageId,...await encrypt(writer,{elements:[element],attachments:[]}),fileIds:[]};
   const t=stamp(),ack=await writer.session.request('submit',payload,{lease:lease.get(writer.session)});
   assert.equal(ack.messageId,messageId);assert.equal(ack.seq,r.head+1);timing.durableAck.push(stamp()-t);
   r.head=ack.seq;r.expected.set(ack.seq,element);counts.commits++;
-  await writer.session.request('preview:publish',null,{lease:lease.get(writer.session)});
+  roomTrace?.step('clearPreview');await writer.session.request('preview:publish',null,{lease:lease.get(writer.session)});
   await settleAll(peers.map(p=>previewRead(p,r,null,undefined,undefined,lease.get(p.session))));
-  await convergeProtocol(r,members);
+  roomTrace?.step('replay');await convergeProtocol(r,members);
 }
 async function idleProtocol(r){
   requireBudget();
@@ -293,6 +297,43 @@ async function browserStroke(r,members=r.members){
       else{for(const p of r.members)await openPage(p,r);await convergeBrowser(r);}
     }
     assert.equal(activeParticipants,participantCount);assert.equal(browser.contexts().length,PROFILE.browser);
+    if(renewalCheck){
+      await gate('fresh-baseline');
+      const p=rooms.filter(r=>r.kind==='protocol').flatMap(r=>r.members);
+      assert.equal(p.length,92);assert.ok(p.every(x=>x.session.readyFor(BURST_LEASE_MS)),'LOAD_BASELINE_NOT_FRESH');
+      function totals(){return {opened:wires.protocol.opened,renew:counts.renewals,commits:counts.commits,preview:counts.previewObservations,browser:counts.browserPeerUpdates};}
+      const begin=stamp();trace.startDraw(begin);
+      async function drawWave(name,before){
+        const t=stamp();trace.startRound(++rounds,t);
+        try{
+          await settleAll(rooms.map(async(r)=>{
+            const browserRoom=r.kind==='browser',room=trace.startRoom(r.index,browserRoom?'browser':'protocolActive',browserRoom?'browserStroke':'prepareLease');
+            r.renewalTrace=room;let ok=false;
+            try{if(browserRoom)await browserStroke(r);else await protocolStroke(r,r.members,room);ok=true;}
+            finally{room.finish(ok);r.renewalTrace=null;}
+          }));
+        }finally{trace.endBarrier();trace.endRound();}
+        const after=totals(),diff=Object.fromEntries(Object.keys(after).map(k=>[k,after[k]-before[k]]));
+        assert.equal(diff.commits,25,'LOAD_WAVE_WRITES');assert.ok(diff.preview>0&&diff.browser>0,'LOAD_WAVE_PREVIEW');
+        await gate(name);return {phase:name,...diff,elapsedMs:Math.round(stamp()-t)};
+      }
+      const baseline=await drawWave('fresh-baseline-complete',totals());
+      assert.equal(baseline.renew,0,'LOAD_BASELINE_RENEW');assert.equal(baseline.opened,0,'LOAD_BASELINE_SOCKETS');
+      const pause=stamp(),deadline=pause+70000;
+      while(p.some(x=>x.session.readyFor(BURST_LEASE_MS))){
+        assert.ok(stamp()<deadline,'LOAD_RENEWAL_WINDOW');await wait(250);
+      }
+      assert.ok(p.every(x=>x.session.readyFor(PERMIT_HEADROOM_MS)),'LOAD_RENEWAL_CONNECTION_NOT_READY');
+      const naturalWaitMs=Math.round(stamp()-pause);
+      const generations=p.map(x=>x.session.generation);
+      await gate('natural-renewal-wave');
+      const wave=await drawWave('natural-renewal-complete',totals());
+      assert.ok(p.every((x,i)=>x.session.generation===generations[i]+2),'LOAD_RENEWAL_GENERATIONS');
+      assert.equal(wave.renew,92,'LOAD_RENEWAL_COUNT');assert.equal(wave.opened,276,'LOAD_RENEWAL_SOCKETS');
+      assert.ok(rooms.every(r=>r.head===2),'LOAD_WAVE_REPLAY');
+      assert.equal(activeParticipants,100,'LOAD_WAVE_PARTICIPANTS');
+      trace.stopDraw();renewalEvidence={baseline,wave,naturalWaitMs,trace:trace.snapshot()};
+    }else{
     await gate('draw');
     const began=stamp(),deadline=began+PROFILE.deadlineMs;
     while(stamp()-began<PROFILE.minSteadyMs||rounds<PROFILE.minRounds){
@@ -320,6 +361,7 @@ async function browserStroke(r,members=r.members){
     }));
     assert.equal(activeParticipants,participantCount);assert.equal(counts.leaves,PROFILE.leaves);assert.equal(counts.rejoins,PROFILE.rejoins);
     assert.equal(counts.commits,counts.activeRounds+rooms.length,'Each active writer and each absence write must be durable');
+    }
     await gate('socket-drain');
     await settleAll(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p):closeProtocol(p))));
     const deadlineClose=stamp()+10000;
@@ -330,10 +372,11 @@ async function browserStroke(r,members=r.members){
     // The supervisor ALSO measures zero established TCP sessions at both real
     // API listeners after browser.close and before either API is stopped.
     await gate('clients-closed');
-    return {status:'SPLIT'+size+'_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN',participants:participantCount,browserParticipants:PROFILE.browser,protocolParticipants:PROFILE.protocol,
+    return {...(renewalCheck?{renewalEvidence}:{}),status:renewalCheck?'RENEWAL_DIAGNOSTIC_COMPLETE_AWAITING_HOST_DRAIN':'SPLIT'+size+'_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN',participants:participantCount,browserParticipants:PROFILE.browser,protocolParticipants:PROFILE.protocol,
       rooms:rooms.length,rounds,steadyMs:Math.round(steadyMs),peakParticipants,counts,wires,browserAccounting,serverPoolSampleCount,poolPeaks,
       timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,{samples:a.length,p95Ms:pct(a)}])),inkChain:inkChains.snapshot(),firstVisibleFrame:emitSplit40FirstFrame(firstFrames.snapshot())};
   }catch(error){
+    if(trace){trace.stopDraw();console.log('RENEWAL_DIAGNOSTIC_FAILURE '+JSON.stringify({phase:currentPhase,trace:trace.snapshot()}));}
     const known=['Non-contiguous durable replay','Durable geometry differs or room crossed','Chromium room did not converge',
       'Unexpected or missing room preview','Unexpected permit scope','Every room participant must have acted as writer',
       'Split40 steady-state deadline','Invalid ordinary session identity','Reader admission limited'];

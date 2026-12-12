@@ -19,7 +19,7 @@ const compact=s=>s?.replaceAll('-','');
 async function freeSite(){
  const s=createServer();await new Promise((ok,bad)=>{s.once('error',()=>bad(Error('LOAD_SITE_OCCUPIED')));s.listen(8768,'127.0.0.1',()=>s.close(e=>e?bad(Error('LOAD_SITE_CHECK')):ok()));});
 }
-export async function preparePrivateSplit40Driver({root,signal,size=40}){
+export async function preparePrivateSplit40Driver({root,signal,size=40,renewalCheck=false}){
  splitShape(size);
  await freeSite();const parent=join(root,'board-client'),work=join(parent,'board-prototype'),home=join(root,'home'),browsers=join(root,'browsers');
  await mkdir(work,{recursive:true,mode:0o700});
@@ -69,8 +69,8 @@ export async function preparePrivateSplit40Driver({root,signal,size=40}){
        const addr=site.httpServer.address();need(addr?.port===8768&&addr.address==='127.0.0.1','LOAD_SITE_BINDING');
        browser=await chromium.launch({headless:true,env,timeout:45000});
        const result=await runNativeSplit40Load({size,roster:args.roster,lessons:args.lessons,revision,sessionFor:sessions,checkLive,
-         siteOrigin:origin,chromium:browser,signal});
-       need(result.status==='SPLIT'+size+'_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN'&&result.participants===size,'LOAD_CLIENT_RECEIPT');return result;
+         siteOrigin:origin,chromium:browser,signal,renewalCheck});
+       need(result.status===(renewalCheck?'RENEWAL_DIAGNOSTIC_COMPLETE_AWAITING_HOST_DRAIN':'SPLIT'+size+'_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN')&&result.participants===size,'LOAD_CLIENT_RECEIPT');return result;
      }finally{
        try{if(browser){await browser.close();need(!browser.isConnected(),'LOAD_BROWSER_REMAINS');}}
        finally{if(site?.httpServer){await new Promise((ok,bad)=>{site.httpServer.close(e=>e?bad(Error('LOAD_SITE_CLOSE')):ok());site.httpServer.closeAllConnections();});await freeSite();}}

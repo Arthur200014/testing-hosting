@@ -1,6 +1,6 @@
 # Inert review template. Activate ONLY by adding this exact file as
 # .github/workflows/split100-native-workload.yml in one technical-branch commit.
-name: Split100 native integrated workload
+name: Isolated permit renewal diagnostic
 on:
   push:
     branches: ['ci/split100-native-load-*']
@@ -32,10 +32,10 @@ jobs:
           git checkout --quiet --detach "$sha"
           [[ -z "$(git status --porcelain)" ]]
           printf 'SPLIT100_INPUT_SHA=%s\n' "$sha" >> "$GITHUB_ENV"
-      - name: One native 100-participant profile and verified teardown
+      - name: Two draw waves across natural permit renewal; no capacity profile
         shell: bash
         run: |
           set -euo pipefail
           node -e "if (+process.versions.node.split('.')[0] < 22 || typeof WebSocket !== 'function') process.exit(1)"
           node --test platform/board-prototype/scale07-split100-shape.test.mjs platform/board-prototype/scale07-split40-ordinary-setup.test.mjs
-          node platform/board-prototype/scale07-split40-native-provision.mjs --integrated-load-100
+          node platform/board-prototype/scale07-split40-native-provision.mjs --renewal-check
