@@ -88,6 +88,9 @@
 .teacher-cabinet .class-nearest > div { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; }
 .teacher-cabinet .class-nearest strong { color: var(--ink); }
 .teacher-cabinet .class-nearest small { color: var(--muted-ink); }
+.teacher-cabinet #lessonHomeworkSection :focus-visible {
+  scroll-margin-block: 76px calc(var(--tas-mobile-nav-height, 0px) + var(--tas-space-2) + env(safe-area-inset-bottom));
+}
 @media (max-width: 760px) {
   .teacher-cabinet .class-detail :is(button, summary) { scroll-margin-block: 76px; }
 }

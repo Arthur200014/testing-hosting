@@ -4194,6 +4194,11 @@
         const counter = field.closest('.class-field')?.querySelector('[data-char-count]');
         if (counter) counter.textContent = field.value.length + ' / ' + field.maxLength;
       });
+      // Browsers can focus a control underneath the sticky header or mobile shortcuts.
+      $('content').addEventListener('focusin',event=>{
+        if(event.target.matches('#lessonHomeworkSection :focus-visible'))
+          event.target.scrollIntoView({block:'nearest',behavior:'instant'});
+      });
       $('content').addEventListener('keydown',event=>{
         const menu=event.key==='Escape' && event.target.closest('.class-detail-menu[open]');
         if(menu){

@@ -898,6 +898,29 @@ try {
   await page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
   await page.locator('[data-class-lessons-filter="all"]').click();
   await page.locator('[data-open-class-lesson="'+linkedLessonId+'"]').click();
+  // A focused control can be entirely behind the fixed mobile shortcuts or header.
+  {
+    const viewport=page.viewportSize();
+    await page.setViewportSize({width:320,height:568});
+    await page.locator('#lessonHomeworkSection').evaluate(el=>el.scrollIntoView({block:'start'}));
+    const first='#lessonNativeTaskForm .tas-select-trigger';
+    await page.locator(first).first().focus();
+    for(const [key,last] of [['Tab','#lessonNativeAssignForm [data-class-task-cancel]'],['Shift+Tab',first]]) {
+      let reached=false;
+      for(let i=0;i<12&&!reached;i++) {
+        await page.keyboard.press(key);
+        const result=await page.evaluate(selector=>{
+          const el=document.activeElement,box=el.getBoundingClientRect();
+          const clear=[box.top+1,box.bottom-1].every(y=>el.contains(document.elementFromPoint(box.x+box.width/2,y)));
+          return {visible:clear&&el.matches('#lessonHomeworkSection :focus-visible'),last:el.matches(selector)};
+        },last);
+        assert.ok(result.visible,'Lesson homework focus hidden on '+key+' step '+(i+1));
+        reached=result.last;
+      }
+      assert.ok(reached,'Lesson homework controls reachable with '+key);
+    }
+    await page.setViewportSize(viewport);
+  }
   await page.locator('#lessonNativeTaskForm [name="title"]').fill('Задание из индивидуального урока');
   await page.locator('#lessonNativeTaskForm [name="prompt"]').fill('Решите 3 + 3');
   await page.locator('#refresh').click(); await page.locator('#notice').waitFor({state:'hidden'});
