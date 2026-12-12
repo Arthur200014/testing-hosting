@@ -22,7 +22,7 @@ const denied = message => {
   return e;
 };
 
-export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},hosted=false,previewOnly=false,previewPublisher=false}={}) {
+export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},onTerminal,hosted=false,previewOnly=false,previewPublisher=false}={}) {
   const target=new URL(origin);
   if (!['http:','https:'].includes(target.protocol) || target.username || target.password ||
       target.pathname!=='/' || target.search || target.hash) throw new Error('Invalid SignalR origin');
@@ -37,8 +37,16 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
     if (socket.readyState!==1) throw new Error('SignalR disconnected');
     socket.send(JSON.stringify(value)+separator);
   }
-  function stop(reason, notify=true) {
-    const socket=active; active=undefined;joined=false;previewVersion=0;previewWaitVersion=0;buffer='';
+  function stop(reason, notify=true, cause='owner-disconnect') {
+    const socket=active;active=undefined;
+    // Once per active socket, before rejection handlers or onclose can follow.
+    // No errors, payloads, permits, URLs or identities enter the observer.
+    if(socket&&onTerminal)try{
+      const head=pending.entries().next().value,call=head?.[1];
+      onTerminal({cause,pending:pending.size,invocation:head?Number(head[0]):null,target:call?.target??null,
+        headAgeMs:call?.armedAt==null?null:Math.max(0,Math.round(performance.now()-call.armedAt)),deadlineMs:call?.timeout??null});
+    }catch{/* Observing a close must not affect its handling. */}
+    joined=false;previewVersion=0;previewWaitVersion=0;buffer='';
     clearInterval(ping);ping=undefined;
     handshake?.reject(reason);handshake=undefined;
     for (const p of pending.values()){clearTimeout(p.timer);p.reject(reason);}
@@ -57,9 +65,10 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
     const [id,call]=first.value;
     if(call.timer!==null)return;
     const socket=active;
+    if(onTerminal)call.armedAt=performance.now();
     call.timer=setTimeout(()=>{
       if(active===socket&&pending.get(id)===call)
-        stop(new SignalRTransportInterrupted('SignalR invocation timed out'));
+        stop(new SignalRTransportInterrupted('SignalR invocation timed out'),true,'head-deadline');
     },call.timeout);
   }
   function invoke(target, args, timeout=3000) {
@@ -74,7 +83,7 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
       pending.set(invocationId,{resolve,reject,timer:null,target,timeout});
       armHeadTimeout();
       try{send(socket,{type:1,invocationId,target,arguments:args});}
-      catch(e){stop(e);}
+      catch(e){stop(e,true,'send-failed');}
     });
   }
   function receive(socket, text) {
@@ -93,13 +102,13 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
         h.resolve();continue;
       }
       if(message.type===6)continue; // server ping
-      if(message.type===7){stop(denied(message.error||'SignalR closed'));return;}
+      if(message.type===7){stop(denied(message.error||'SignalR closed'),true,'hub-close');return;}
       if(message.type!==3)throw new Error('Unexpected SignalR message');
       const p=pending.get(message.invocationId);
       if(!p)throw new Error('Unexpected SignalR completion');
       const error=message.error?denied(message.error):null;
       if(previewOnly&&previewPublisher&&p.target==='PublishPreview'&&(error||message.result?.ok!==true)){
-        stop(error??new Error('Invalid preview acknowledgement'));return;
+        stop(error??new Error('Invalid preview acknowledgement'),true,'publish-rejected');return;
       }
       pending.delete(message.invocationId);clearTimeout(p.timer);
       armHeadTimeout();
@@ -109,7 +118,7 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
   }
   async function connect(permit){
     if(disposed)throw new Error('SignalR transport closed');
-    stop(new Error('SignalR reconnect'),false);
+    stop(new Error('SignalR reconnect'),false,'owner-reconnect');
     const route=routeBound?requireStableRoute(initialRoute,permit):readRoomRoute(permit);
     if(route&&(hosted||route.origin!==originalOrigin)){const e=new Error('Room route mismatch');e.denied=true;throw e;}
     initialRoute=route;routeBound=true;
@@ -117,12 +126,12 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
     active=socket;
     try{
       await new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>stop(new SignalRTransportInterrupted('SignalR handshake timed out'),false),5000);
+        const timer=setTimeout(()=>stop(new SignalRTransportInterrupted('SignalR handshake timed out'),false,'handshake-deadline'),5000);
         handshake={resolve,reject:e=>{clearTimeout(timer);reject(e);},timer};
-        socket.onopen=()=>{if(socket===active)try{send(socket,{protocol:'json',version:1});}catch(e){stop(e);}};
-        socket.onmessage=event=>{if(socket===active)try{receive(socket,event.data);}catch(e){stop(e);}};
-        socket.onerror=()=>{if(socket===active)stop(new SignalRTransportInterrupted('SignalR network error'));};
-        socket.onclose=()=>{if(socket===active)stop(new SignalRTransportInterrupted('SignalR connection closed'));};
+        socket.onopen=()=>{if(socket===active)try{send(socket,{protocol:'json',version:1});}catch(e){stop(e,true,'send-failed');}};
+        socket.onmessage=event=>{if(socket===active)try{receive(socket,event.data);}catch(e){stop(e,true,'protocol-error');}};
+        socket.onerror=()=>{if(socket===active)stop(new SignalRTransportInterrupted('SignalR network error'),true,'socket-error');};
+        socket.onclose=()=>{if(socket===active)stop(new SignalRTransportInterrupted('SignalR connection closed'),true,'socket-close');};
       });
       const result=await invoke(previewOnly?'JoinPreview':'Join',[permit.token],5000);
       if(socket!==active||result?.protocolVersion!==1||result.workspace!==permit.workspace||
@@ -132,8 +141,8 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
       previewWaitVersion=previewVersion===1&&result.previewWaitVersion===1?1:0;
       if(previewOnly&&!previewVersion)throw new Error('Unsupported preview capability');
       joined=true;
-      ping=setInterval(()=>{if(socket===active)try{send(socket,{type:6});}catch(e){stop(e);}},10000);
-    }catch(e){if(socket===active)stop(e,false);onConnectError(e);throw e;}
+      ping=setInterval(()=>{if(socket===active)try{send(socket,{type:6});}catch(e){stop(e,true,'send-failed');}},10000);
+    }catch(e){if(socket===active)stop(e,false,'connect-failed');onConnectError(e);throw e;}
   }
   async function request(event,payload,timeout=3000){
     if(!joined)throw new Error('SignalR room not joined');
@@ -178,6 +187,6 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
     connect,request,
     cancelReplay(){/* replay is a bounded immediate RPC, not a long-poll */},
     disconnect(){stop(new Error('SignalR disconnected'),false);},
-    close(){disposed=true;stop(new Error('SignalR closed'),false);}
+    close(){disposed=true;stop(new Error('SignalR closed'),false,'owner-close');}
   };
 }

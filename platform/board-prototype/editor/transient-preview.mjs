@@ -104,8 +104,9 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     if(closed)return;
     timer=setTimeout(tick,Math.max(0,lastStart+interval-performance.now()));
   }
-  const net=createSignalRTransport(url,{hosted,previewOnly:true,onDisconnect:clearRemote});
-  const publisher=createSignalRTransport(url,{hosted,previewOnly:true,previewPublisher:true});
+  const terminal=lane=>testTraceEnabled?detail=>trace('transportTerminal',null,null,{lane,...detail}):undefined;
+  const net=createSignalRTransport(url,{hosted,previewOnly:true,onDisconnect:clearRemote,onTerminal:terminal('receiver')});
+  const publisher=createSignalRTransport(url,{hosted,previewOnly:true,previewPublisher:true,onTerminal:terminal('publisher')});
   function eventDriven(){return waitCapable&&scopeToken===permitSource()?.token;}
   // Prewarm each authorized editor's dedicated transient publisher as soon as
   // the receive lane is ready. This removes the one-time SignalR/JoinPreview

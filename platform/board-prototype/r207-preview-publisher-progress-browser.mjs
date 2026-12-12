@@ -6,6 +6,7 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {setTimeout as wait} from 'node:timers/promises';
 import {chromium} from 'playwright';
+import {installPointerProbe,captureInkStep} from './scale06-ink-evidence.mjs';
 
 const rs=String.fromCharCode(30),sourceId='00000000-0000-4000-8000-000000000001';
 const files=new Map(await Promise.all(['signalr-transport','transient-preview','room-route'].map(async name=>
@@ -40,7 +41,7 @@ try{
   browser=await chromium.launch({headless:true,...(process.env.TAS_TEST_CHROMIUM_BINARY?{executablePath:process.env.TAS_TEST_CHROMIUM_BINARY}:{})});
   const context=await browser.newContext(),writer=await context.newPage(),pupil=await context.newPage();
   let current=null,revision=0,socketId=0,peakPending=0;
-  const publications=[],acks=[],errors=[];
+  const publications=[],acks=[],errors=[];let fault=null;
   writer.on('pageerror',e=>errors.push(String(e)));pupil.on('pageerror',e=>errors.push(String(e)));
   await context.routeWebSocket('**/hubs/board-rt01',ws=>{
     const id=++socketId;let queue=Promise.resolve(),open=true,pending=0,role=null;
@@ -62,6 +63,17 @@ try{
         }
         assert.equal(m.target,'PublishPreview');assert.equal(role,'editor');
         const update=m.arguments[0];
+        if(fault&&update){
+          fault.original??=id;
+          if(fault.original===id){
+            fault.count++;
+            // Both inputs leave the same four publications outstanding. The
+            // first is a real production head deadline, the second is a Hub
+            // close while the same window is full, not a guessed time bucket.
+            if(fault.kind==='hub-close'&&fault.count===4)reply({type:7,error:'PRIVATE_REASON'});
+            continue;
+          }
+        }
         publications.push({id,seq:update?.sequence??null});peakPending=Math.max(peakPending,++pending);
         // As with MaximumParallelInvocationsPerClient=1, do not process call
         // N+1 until N is complete. 600ms/call <1500ms, 4x600ms >1500ms.
@@ -93,6 +105,26 @@ try{
       publisherSockets:new Set(publications.map(p=>p.id)).size,acks:acks.length,
       peerUpdates:await pupil.evaluate(()=>window.paths.length),server:'controlled-serial-SignalR-peer',delayMs:600}));
   }finally{await writer.mouse.up();}
+  await Promise.all([writer.close(),pupil.close()]);
+  for(const cause of ['head-deadline','hub-close']){
+    const page=await context.newPage();await page.addInitScript(installPointerProbe);
+    await page.addInitScript(()=>{window.__BOARD_TEST_CONFIG={metrics:true};});
+    try{
+      fault={kind:cause,original:null,count:0};
+      await page.goto(base+'/teacher');await page.waitForFunction(()=>window.preview?.lanesReady);
+      const first=Date.now();await page.mouse.move(60,70);await page.mouse.down();
+      for(let i=1;i<=12;i++){await page.mouse.move(60+i*6,70+i%4*10);await wait(55);}
+      await page.waitForFunction(()=>window.__TAS_LOAD_WIRE?.some(x=>x.kind==='transportTerminal'&&x.lane==='publisher'&&x.target==='PublishPreview'),null,{timeout:3500});
+      const p={page};const result=await captureInkStep({members:[p],writer:p,first,gatePassed:false,driver:[],room:0,round:1});
+      const rows=result.observations[0].page.editorTrace.records.filter(x=>x.kind==='transportTerminal'&&x.lane==='publisher'&&x.target==='PublishPreview');
+      assert.equal(rows.length,1);const [row]=rows;
+      assert.equal(row.cause,cause);assert.equal(row.pending,4);assert.equal(fault.count,4);
+      assert.equal(row.deadlineMs,1500);assert.ok(row.invocation>=2);
+      assert.ok(row.headAgeMs>=0);if(cause==='head-deadline')assert.ok(row.headAgeMs>=1498);
+      assert.doesNotMatch(JSON.stringify(row),/PRIVATE_REASON/);
+      console.log('PASS_PREVIEW_TERMINAL '+JSON.stringify(row));
+    }finally{await page.close();fault=null;}
+  }
 }finally{
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));

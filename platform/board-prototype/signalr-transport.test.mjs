@@ -233,3 +233,24 @@ test('invalid acknowledgement or server error fails closed without advancing a p
     }finally{net.close();}
   }
 });
+
+test('same four pending publications retain the first local terminal cause, not a later close',async t=>{
+  FakeSocket.waitVersion=1;t.after(()=>{FakeSocket.waitVersion=0;});
+  for(const [cause,timeout] of [['head-deadline',30],['hub-close',3000],['owner-disconnect',3000]]){
+    const events=[];
+    const net=createSignalRTransport('http://localhost',{WebSocketImpl:FakeSocket,previewOnly:true,previewPublisher:true,
+      onTerminal:e=>{events.push(e);throw Error('observers cannot interfere');}});
+    await net.connect(permit);const ws=FakeSocket.latest;ws.holdPublish=true;
+    const frame={strokeId:'private-stroke',sequence:1,ciphertext:new Uint8Array(8),iv:new Uint8Array(12)};
+    const done=Promise.allSettled(Array.from({length:4},()=>net.request('preview:publish',frame,timeout)));
+    if(cause==='hub-close')ws.onmessage({data:JSON.stringify({type:7,error:'PRIVATE_REASON'})+RS});
+    if(cause==='owner-disconnect')net.disconnect();
+    assert.ok((await done).every(x=>x.status==='rejected'));
+    net.close();await Promise.resolve();
+    assert.equal(events.length,1);const [row]=events;
+    assert.deepEqual({...row,headAgeMs:null},{cause,pending:4,invocation:2,target:'PublishPreview',deadlineMs:timeout,headAgeMs:null});
+    assert.ok(Number.isInteger(row.headAgeMs)&&row.headAgeMs>=0);
+    if(cause==='head-deadline')assert.ok(row.headAgeMs>=timeout-2);
+    assert.doesNotMatch(JSON.stringify(row),/PRIVATE|private-stroke|secret-test-permit/);
+  }
+});

@@ -83,10 +83,18 @@ export function installPointerProbe(){
   Object.defineProperty(trace,'push',{value(...items){
     for(const v of items){
       meta.observed++;
-      if(!['strokeStart','sample','scheduler','encode','dispatch','decode','dom','publisherConnect'].includes(v?.kind)||!Number.isFinite(v.at)){meta.invalid++;continue;}
+      if(!['strokeStart','sample','scheduler','encode','dispatch','decode','dom','publisherConnect','transportTerminal'].includes(v?.kind)||!Number.isFinite(v.at)){meta.invalid++;continue;}
       const id=typeof v.id==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v.id)?v.id.toLowerCase():null;
       const seq=Number.isSafeInteger(v.seq)&&v.seq>=0?v.seq:null;
       if(trace.length===512){trace.shift();meta.dropped++;}
+      if(v.kind==='transportTerminal'){
+        const causes=['head-deadline','hub-close','socket-error','socket-close','protocol-error','publish-rejected','send-failed','owner-reconnect','handshake-deadline','connect-failed','owner-disconnect','owner-close'];
+        Array.prototype.push.call(trace,{kind:v.kind,at:v.at,lane:['publisher','receiver'].includes(v.lane)?v.lane:null,
+          cause:causes.includes(v.cause)?v.cause:null,invocation:counter(v.invocation),
+          target:['JoinPreview','PublishPreview','WaitPreview','ExchangePreview'].includes(v.target)?v.target:null,
+          pending:counter(v.pending)<=4?counter(v.pending):null,headAgeMs:counter(v.headAgeMs),deadlineMs:counter(v.deadlineMs)});
+        continue;
+      }
       Array.prototype.push.call(trace,{kind:v.kind,id,seq,at:v.at,
         revision:counter(v.revision),input:counter(v.input),inputAt:counter(v.inputAt),
         inputPhase:['pointerdown','pointermove'].includes(v.inputPhase)?v.inputPhase:null,
