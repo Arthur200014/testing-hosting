@@ -10,6 +10,7 @@ import {chromium} from '@playwright/test';
 import {createSignalRTransport} from './editor/signalr-transport.mjs';
 import {connectionPopulation,createDrawTrace} from './scale06-draw-trace.mjs';
 import {createScale06Session,prepareScale06Room,settleAll} from './scale06-session.mjs';
+import {publishWhilePeersRead} from './scale06-held-preview.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {splitRequest} from './r207-scale05-network.mjs';
 import {budget40Mode,createBudgetGuard,pairSamples,poolValid,ROUND_COUNT} from './scale06-budget40.mjs';
@@ -29,7 +30,7 @@ const roomCount=roomCounts.reduce((a,b)=>a+b,0),participantCount=roomCount*4;
 const browserCount=8,protocolCount=participantCount-browserCount;
 const diagnostic=process.env.TAS_SCALE06_DIAGNOSTIC==='1',smallBudget=budget40Mode(process.env);
 assert.ok(!diagnostic||profile==='scale06-500','Diagnostic is scoped to the failed 500 profile');
-const inkDiagnostics=[],diagnosticErrors=[],sessionStats={},dbSnapshots=new Map(),authSamples={publish:[],wait:[],other:[]};
+const inkDiagnostics=[],previewMismatches=[],diagnosticErrors=[],sessionStats={},dbSnapshots=new Map(),authSamples={publish:[],wait:[],heldRefresh:[],other:[]};
 const failureEvidence=createFailureEvidence();
 let diagnosticBurstMs=null,inkEvidenceObserved=0,inkEvidenceOmitted=0,inkCheckpointTail=Promise.resolve();
 const inkEvidenceLimit=16;
@@ -56,7 +57,7 @@ function recordConnection(p,elapsedMs){
   // join is a compatibility alias for initialJoin only in this measured profile.
   timing[kind==='initialJoin'?'join':kind].push(elapsedMs);
 }
-const counts={activeRounds:0,idleRoomChecks:0,denied:0,leaves:0,rejoins:0,previewObservations:0,durableObservations:0,browserPeerUpdates:0,commits:0};
+const counts={heldPreviewRefreshes:0,activeRounds:0,idleRoomChecks:0,denied:0,leaves:0,rejoins:0,previewObservations:0,durableObservations:0,browserPeerUpdates:0,commits:0};
 const serverTiming={maxThreadPoolPending:null,maxManagedBytes:null,maxGen0:null,maxGen1:null,maxGen2:null,maxPreviewConnectionLimit:null,maxPreviewConnections:null,maxPreviewRooms:null};
 const pendingBySecond=new Map(), browserAccounting={contextsClosed:0,closeEventsBeforeContextRetirement:0,retiredWithoutCloseEvent:0,lateCloseEvents:0};
 let currentPhase='setup',lastStudentLogin=-Infinity,loginTail=Promise.resolve(),relayCleanup=null;
@@ -264,10 +265,19 @@ async function convergeProtocol(r,members=r.members){
   await settleAll(members.map(p=>replay(p,r)));
   for(const p of members){assert.equal(p.after,r.head);assert.equal(p.seen.size,r.expected.size);for(const [seq,e] of r.expected)assert.equal(p.seen.get(seq),e.id);}
 }
-async function previewRead(p,r,stroke,sequence,geometry,lease){
+async function previewRead(p,r,stroke,sequence,geometry,lease,hold){
   const t=stamp();const v=await p.session.request('preview:wait',{after:-1},{lease});trackServer(v,'wait');
   assert.equal(v.participants?.limited,false,'Reader admission limited');
-  const frames=v.previews??[];assert.equal(frames.length,stroke?1:0,'Unexpected or missing room preview');
+  const frames=v.previews??[];
+  if(frames.length!==(stroke?1:0)&&previewMismatches.length<8){
+    const time=reply=>({enteredAt:reply?.timing?.enteredAt??null,completedAt:reply?.timing?.completedAt??null,
+      admissionMs:reply?.timing?.admissionMs??null,authorizationMs:reply?.timing?.authorizationMs??null});
+    previewMismatches.push({room:r.index,member:r.members.indexOf(p),seq:stroke?sequence:null,expected:stroke?1:0,
+      observed:frames.length,revision:v.revision,leased:lease!==undefined,generationUnchanged:lease===undefined?null:lease===p.session.generation,
+      readerMs:Math.round(stamp()-t),refreshAcks:hold?.refreshAcks??0,
+      initialPublish:time(hold?.initial),lastRefresh:time(hold?.lastRefresh),read:time(v)});
+  }
+  assert.equal(frames.length,stroke?1:0,`Unexpected or missing room preview room=${r.index} member=${r.members.indexOf(p)} seq=${stroke?sequence:'clear'} revision=${v.revision??'unknown'}`);
   if(stroke){const f=frames[0];assert.equal(f.strokeId,stroke);assert.equal(f.sequence,sequence);
     const aad='tas-board-preview:v1:'+r.scope.workspace+':'+r.scope.board+':'+stroke+':'+sequence;
     assert.deepEqual(await decrypt(p,f,aad),geometry,'Preview geometry or scope mismatch');counts.previewObservations++;timing.preview.push(stamp()-t);}
@@ -287,8 +297,17 @@ async function protocolStroke(r,members=r.members,trace){
     const body={points:element.points.slice(0,seq+1),color:element.strokeColor,width:2,opacity:100,elementId:element.id};
     const aad='tas-board-preview:v1:'+r.scope.workspace+':'+r.scope.board+':'+stroke+':'+seq;
     const frame={strokeId:stroke,sequence:seq,...await encrypt(writer,body,aad)};
-    const reply=await writer.session.request('preview:publish',frame,{lease:lease.get(writer.session)});assert.equal(reply.limited??false,false);trackServer(reply,'publish');
-    await settleAll(peers.map(p=>previewRead(p,r,stroke,seq,body,lease.get(p.session))));
+    const hold={initial:null,lastRefresh:null,refreshAcks:0};
+    await publishWhilePeersRead({frame,
+      publish:async(held,refresh,remainingMs)=>{
+        const reply=await writer.session.request('preview:publish',held,{lease:lease.get(writer.session),
+          ...(refresh?{heldDeadlineMs:Date.now()+remainingMs}:{})});
+        assert.equal(reply.limited??false,false,'Writer admission limited');
+        if(refresh){hold.refreshAcks++;hold.lastRefresh=reply;counts.heldPreviewRefreshes++;trackServer(reply,'heldRefresh');}
+        else {hold.initial=reply;trackServer(reply,'publish');}
+      },
+      readAll:()=>settleAll(peers.map(p=>previewRead(p,r,stroke,seq,body,lease.get(p.session),hold)))
+    });
   }
   requireBudget();
   trace?.step('commit');
@@ -568,7 +587,7 @@ finally{
   eventLoop.disable();
   const evidence=failureEvidence.snapshot();
   const operationFailures=evidence.operations.records,replayFailures=evidence.replay.records;
-  const result={status,diagnostic,smallBudget,budgetEvidence:smallBudget?budgetEvidence:null,diagnosticBurstMs,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},diagnosticErrors,replayFailures,operationFailures,failureEvidence:evidence,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  const result={status,diagnostic,smallBudget,previewMismatches,budgetEvidence:smallBudget?budgetEvidence:null,diagnosticBurstMs,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},diagnosticErrors,replayFailures,operationFailures,failureEvidence:evidence,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
   if(drawTrace){
     result.timings.initialJoin=result.timings.join;
     result.drawTrace=drawTrace.snapshot();

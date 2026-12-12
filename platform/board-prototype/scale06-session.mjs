@@ -187,9 +187,11 @@ export function createScale06Session({acquireIdentity,issuePermit,openTransport,
     try{await prepare();}
     catch(error){stop();throw error;}
   }
-  function request(operation,payload,{lease}={}){
+  function request(operation,payload,{lease,heldDeadlineMs}={}){
     const spec=Object.hasOwn(OPERATIONS,operation)?OPERATIONS[operation]:null;
     if(!spec)throw Error('Unsupported protocol session operation');
+    if(heldDeadlineMs!==undefined&&(operation!=='preview:publish'||lease===undefined||!Number.isFinite(heldDeadlineMs)))
+      return Promise.reject(Error('Invalid held preview deadline'));
     return exclusive(async (signal,queuedGeneration)=>{
       const started=now(),initialTtlMs=ttl(bundle,started);
       let stage='readiness',dispatchAt=null,dispatchTtlMs=null,renewed=false,preparing=false;
@@ -202,7 +204,9 @@ export function createScale06Session({acquireIdentity,issuePermit,openTransport,
         signal.throwIfAborted();
         if(!readyFor())throw Error('Fresh protocol permit unavailable at dispatch');
         dispatchAt=now();dispatchTtlMs=ttl(bundle,dispatchAt);stage='dispatch';
-        const value=await bundle.links[spec.lane].request(operation,payload,spec.timeout);
+        const timeout=heldDeadlineMs===undefined?spec.timeout:Math.min(spec.timeout,Math.floor(heldDeadlineMs-dispatchAt));
+        if(timeout<1)throw Error('Held preview missed its read deadline');
+        const value=await bundle.links[spec.lane].request(operation,payload,timeout);
         signal.throwIfAborted();
         onEvent({operation,ok:true,renewed,elapsedMs:now()-started,dispatchTtlMs,requestMs:now()-dispatchAt,generation});
         return value;
