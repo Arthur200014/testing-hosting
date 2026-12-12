@@ -1,6 +1,6 @@
 import { io } from 'socket.io-client'; // Vite hosted build aliases this to a fail-closed test-only stub.
 import { createSignalRTransport } from './signalr-transport.mjs';
-import {readRoomRoute} from './room-route.mjs';
+import {readRoomRoute,requireStableRoute} from './room-route.mjs';
 import { createTransientPreview } from './transient-preview.mjs';
 import {reconcileScene,createCanonicalProjection} from './reconcile.mjs';
 import {boardApiPath,hostedBoardPrefix} from '../../lesson-board-ui.mjs';
@@ -70,14 +70,25 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   let durableElements=[],checkpointTask,checkpointPayload;const durableAttachments=new Set();
   const checkpointAAD=base=>new TextEncoder().encode(`tas-board-checkpoint:v1:${permit.workspace}:${permit.board}:${base}`);
   const role = permit.role ?? 'editor';
-  let currentPermit=permit,retryAt=0,backoff=500,terminal;
+  const signalrSession=transport==='signalr'||hostedSignalR;
+  let currentPermit=permit,retryAt=0,backoff=500,terminal,expiryTimer;
+  const validUntil=p=>Number.isSafeInteger(p?.expiresAt)&&Number.isSafeInteger(p.expiresAt*1000)?p.expiresAt*1000:0;
+  // Close the old projection even when HTTP renewal or the next Join stalls.
+  // Check the deadline on use as well: background tabs can throttle timers.
+  function watchExpiry(scope){
+    clearTimeout(expiryTimer);
+    const remaining=validUntil(scope)-Date.now();
+    if(!preview||!validUntil(scope))return;
+    if(remaining<=0){preview.reset();return;}
+    expiryTimer=setTimeout(()=>watchExpiry(scope),Math.min(remaining,2147483647));
+  }
   const renewAt=p=>p.expiresAt ? p.expiresAt*1000-Math.min(15000,Math.max(1000,(p.expiresAt*1000-Date.now())/3)) : Infinity;
   let renewalAt=renewAt(permit),hasConnected=false,invalidated=false;
   // A definitive permission denial is not an ordinary network interruption.
   // Leave the last confirmed projection visible, never an unauthorized local edit.
   function invalidate(){
     if(invalidated)return;
-    invalidated=true;preview?.close();onRoleInvalidated();
+    invalidated=true;clearTimeout(expiryTimer);preview?.close();onRoleInvalidated();
     const canonical=structuredClone(durableElements);remember(canonical);
     api.updateScene({elements:canonical,appState:{newElement:null,editingTextElement:null,resizingElement:null,draggingElement:null,selectedElementIds:{}},captureUpdate:CaptureUpdateAction.NEVER});
   }
@@ -87,27 +98,48 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
     if(handoffPhase==='paused'||handoffPhase==='resolving')throw new Error('Передача комнаты');
     if(Date.now()<retryAt)throw new Error('Ожидание восстановления соединения');
     if(network.connected&&Date.now()<renewalAt)return;
+    let rotation;
     try{
       if(renewPermit&&(hasConnected||Date.now()>=renewalAt)){
         const next=await renewPermit();
         if(stopped)throw new Error('Доска закрыта');
         if(handoffPhase==='paused'||handoffPhase==='resolving')throw new Error('Передача комнаты');
-        if(next.workspace!==permit.workspace||next.board!==permit.board||next.keyVersion!==1||next.sceneKey!==sceneKey
-          ||!Number.isSafeInteger(next.expiresAt)||next.expiresAt*1000<=Date.now()){
-          terminal=new Error('Изменились область или ключ доски — требуется повторный вход');throw terminal;
+        if(!next||next.workspace!==permit.workspace||next.board!==permit.board||next.keyVersion!==1||next.sceneKey!==sceneKey
+          ||validUntil(next)<=Date.now()||signalrSession&&(typeof next.token!=='string'||!next.token.trim()||
+            next.token===currentPermit.token&&next.expiresAt!==currentPermit.expiresAt)){
+          terminal=new Error('Изменились область или ключ доски — требуется повторный вход');
+          if(signalrSession)invalidate();
+          throw terminal;
         }
         if ((next.role ?? 'editor') !== role) {
           terminal=new Error('Права на доску изменились. Откройте её заново.');
           invalidate();
           throw terminal;
         }
+        if(signalrSession){
+          requireStableRoute(readRoomRoute(currentPermit),next);
+          if(next.actor!==currentPermit.actor||next.membership!==currentPermit.membership){
+            terminal=new Error('Изменился участник доски');invalidate();throw terminal;
+          }
+          // Only a scheduled renewal on a healthy owner may keep its already
+          // authorized preview lanes. A reconnect always starts cold.
+          if(preview&&network.connected&&network.previewVersion===1&&!handoffPhase&&validUntil(currentPermit)>Date.now())
+            rotation=preview.beginRenewal(next);
+          if(!rotation)preview?.reset();
+        }
         currentPermit=next;renewalAt=renewAt(next);
+        watchExpiry(next);
       }
       await network.connect(currentPermit);
       if(stopped||handoffPhase==='paused'||handoffPhase==='resolving'){network.disconnect();throw new Error('Соединение остановлено');}
+      // A late successful acknowledgement cannot extend a permit. The next
+      // attempt must acquire fresh authorization before sending any RPC.
+      if(signalrSession&&validUntil(currentPermit)<=Date.now())throw new Error('Истёк срок доступа к доске');
+      rotation?.(network.previewVersion===1);
       hasConnected=true;backoff=500;retryAt=0;
     }catch(e){
       if(e.denied){terminal=e;invalidate();}
+      if(!invalidated)preview?.reset();
       network.disconnect();retryAt=Date.now()+backoff;backoff=Math.min(10000,backoff*2);throw e;
     }
   }
@@ -287,10 +319,12 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
       (!terminal&&api.getSceneElementsIncludingDeleted().some(e=>seen.get(e.id)!==signature(e))));
   }
   function startPreview(origin){
-    if(previewOverlay&&(hostedSignalR||transport==='signalr'))preview=createTransientPreview({api,overlay:previewOverlay,url:origin,hosted:hostedSignalR,key,
+    if(previewOverlay&&signalrSession)preview=createTransientPreview({api,overlay:previewOverlay,url:origin,hosted:hostedSignalR,key,
       permitSource:()=>currentPermit,canDraw:()=>ready&&!terminal&&!stopped&&!handoffPhase&&role==='editor',
       allowPrewarm:()=>handoffPhase==='recovering'&&role==='editor',
-      enabled:()=>ready&&!terminal&&!stopped&&handoffPhase!=='paused'&&network.connected&&network.previewVersion===1,onPresence});
+      enabled:()=>ready&&!terminal&&!stopped&&handoffPhase!=='paused'&&validUntil(currentPermit)>Date.now()&&
+        (preview?.renewing||network.connected&&network.previewVersion===1),onPresence});
+    watchExpiry(currentPermit);
   }
   // Controlled fixture boundary: no public command, no injected permit.
   async function prepareHandoff(){
@@ -299,7 +333,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
       a.newElement||a.editingTextElement||a.resizingElement||a.draggingElement||attachmentActions)throw new Error('HANDOFF_NOT_QUIESCENT');
     changed(api.getSceneElementsIncludingDeleted(),api.getFiles());
     handoffPhase='paused';onHandoffPaused(true);status('Передача комнаты — правки приостановлены');
-    clearTimeout(loopTimer);preview.close();preview=undefined;network.disconnect();
+    clearTimeout(loopTimer);clearTimeout(expiryTimer);preview.close();preview=undefined;network.disconnect();
     const deadline=performance.now()+10000;
     let rpcSettled=false;void rpc.then(()=>{rpcSettled=true;});
     while((loopBusy||!rpcSettled)&&performance.now()<deadline)await new Promise(r=>setTimeout(r,25));
@@ -332,5 +366,5 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
     if(!ready)return Promise.reject(new Error('Доска ещё загружается'));
     if(!checkpointTask){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});checkpointTask={promise,resolve,reject};status('Создание контрольной точки');cancelReplay();}
     return checkpointTask.promise;
-  },close(){stopped=true;clearTimeout(loopTimer);preview?.close();checkpointTask?.reject(new Error('Доска закрыта'));network.close();},get ready(){return ready;}};
+  },close(){stopped=true;clearTimeout(loopTimer);clearTimeout(expiryTimer);preview?.close();checkpointTask?.reject(new Error('Доска закрыта'));network.close();},get ready(){return ready;}};
 }
