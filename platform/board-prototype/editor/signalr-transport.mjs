@@ -22,7 +22,7 @@ const denied = message => {
   return e;
 };
 
-export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},onTerminal,hosted=false,previewOnly=false,previewPublisher=false}={}) {
+export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSocket,onDisconnect=()=>{},onConnectError=()=>{},onTerminal,hosted=false,previewOnly=false,previewPublisher=false,confirmReceiverClose=false}={}) {
   const target=new URL(origin);
   if (!['http:','https:'].includes(target.protocol) || target.username || target.password ||
       target.pathname!=='/' || target.search || target.hash) throw new Error('Invalid SignalR origin');
@@ -33,12 +33,28 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
   target.pathname=hosted?'/board-pilot/hubs/board':'/hubs/board-rt01';
   let active, joined=false, disposed=false, nextId=0, previewVersion=0, previewWaitVersion=0;
   let ping, buffer='', handshake, pending=new Map();
+  // A read handoff must not treat a local close request as a closed socket.
+  // Keep the fence even after a bounded retire() wait times out. Reconnects
+  // cannot open a new lane until native close or explicit owner teardown.
+  let fence;
+  function watchClose(socket){
+    if(!confirmReceiverClose||!socket||socket.readyState===3||fence)return;
+    let complete;const promise=new Promise(resolve=>{complete=resolve;});
+    const item={promise,finish(ok){
+      socket.removeEventListener('close',onClose);
+      if(fence===item)fence=undefined;
+      complete(ok);
+    }};
+    const onClose=()=>item.finish(true);
+    fence=item;socket.addEventListener('close',onClose,{once:true});
+  }
   function send(socket, value) {
     if (socket.readyState!==1) throw new Error('SignalR disconnected');
     socket.send(JSON.stringify(value)+separator);
   }
   function stop(reason, notify=true, cause='owner-disconnect') {
     const socket=active;active=undefined;
+    if(!disposed)watchClose(socket);
     // Once per active socket, before rejection handlers or onclose can follow.
     // No errors, payloads, permits, URLs or identities enter the observer.
     if(socket&&onTerminal)try{
@@ -119,6 +135,7 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
   async function connect(permit){
     if(disposed)throw new Error('SignalR transport closed');
     stop(new Error('SignalR reconnect'),false,'owner-reconnect');
+    if(fence)throw new SignalRTransportInterrupted('Previous receiver is closing');
     const route=routeBound?requireStableRoute(initialRoute,permit):readRoomRoute(permit);
     if(route&&(hosted||route.origin!==originalOrigin)){const e=new Error('Room route mismatch');e.denied=true;throw e;}
     initialRoute=route;routeBound=true;
@@ -186,7 +203,16 @@ export function createSignalRTransport(origin, {WebSocketImpl=globalThis.WebSock
     get previewWaitVersion(){return previewWaitVersion;},
     connect,request,
     cancelReplay(){/* replay is a bounded immediate RPC, not a long-poll */},
+    get retiring(){return !!fence;},
+    retired(){return fence?.promise??Promise.resolve(true);},
+    retire(timeout){
+      stop(new Error('SignalR receiver retired'),false);
+      if(!fence)return Promise.resolve(true);
+      const closed=fence.promise;let timer;
+      return Promise.race([closed,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),timeout);})])
+        .finally(()=>clearTimeout(timer));
+    },
     disconnect(){stop(new Error('SignalR disconnected'),false);},
-    close(){disposed=true;stop(new Error('SignalR closed'),false,'owner-close');}
+    close(){disposed=true;stop(new Error('SignalR closed'),false,'owner-close');fence?.finish(false);}
   };
 }

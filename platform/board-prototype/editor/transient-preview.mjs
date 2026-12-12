@@ -108,7 +108,17 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
     timer=setTimeout(tick,Math.max(0,lastStart+interval-performance.now()));
   }
   const terminal=lane=>testTraceEnabled?detail=>trace('transportTerminal',null,null,{lane,...detail}):undefined;
-  const net=createSignalRTransport(url,{hosted,previewOnly:true,onDisconnect:clearRemote,onTerminal:terminal('receiver')});
+  // A slow read isn't proof that its socket is dead. Warm one authenticated
+  // replacement without issuing another read; commit the handoff only if it
+  // joins before the original projection arrives. No old snapshots are replayed.
+  let net,standby,dismissing,slowReadEpisode=false;
+  function receiver(){
+    const socket=createSignalRTransport(url,{hosted,previewOnly:true,confirmReceiverClose:true,
+      onDisconnect:()=>{if(net===socket)clearRemote();},
+      onTerminal:testTraceEnabled?detail=>{if(net===socket)terminal('receiver')(detail);}:undefined});
+    return socket;
+  }
+  net=receiver();
   const publisher=createSignalRTransport(url,{hosted,previewOnly:true,previewPublisher:true,onTerminal:terminal('publisher')});
   function eventDriven(){return waitCapable&&scopeToken===permitSource()?.token;}
   // Prewarm each authorized editor's dedicated transient publisher as soon as
@@ -154,7 +164,62 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
   // A socket/permit renewal is not the end of a physical pointer gesture.
   // Keep the bounded local geometry while no preview can be sent. A new
   // exchange still requires the same checked permit and ordinary server auth.
-  function resetReceiver(){boundToken=undefined;cursor=-1;net.disconnect();clearRemote();}
+  function dismissSpare(spare){
+    if(standby!==spare)return;
+    if(closed){standby=undefined;dismissing=undefined;spare.close();return;}
+    if(dismissing===spare)return;
+    dismissing=spare;spare.disconnect();
+    if(!spare.retiring){standby=undefined;dismissing=undefined;spare.close();return;}
+    spare.retired().then(()=>{if(standby===spare){standby=undefined;dismissing=undefined;spare.close();}});
+  }
+  function sameScope(scope){
+    const now=permitSource();return now?.token===scope.token&&now?.role===scope.role&&
+      now?.workspace===scope.workspace&&now?.board===scope.board;
+  }
+  function resetReceiver(){
+    if(standby)dismissSpare(standby);
+    slowReadEpisode=false;boundToken=undefined;cursor=-1;net.disconnect();clearRemote();
+  }
+  const receiveSoftMs=1500,receiveHardMs=5000;
+  async function readProjection(scope,generation){
+    const original=net,start=performance.now();
+    const current=()=>!closed&&generation===serial&&enabled()&&sameScope(scope)&&net===original;
+    let timer,candidate,settled=false;
+    const slow=!slowReadEpisode&&!standby&&new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>{
+        if(settled||!current())return;
+        slowReadEpisode=true;candidate=standby=receiver();
+        candidate.connect(scope).then(()=>{
+          if(!settled&&current()&&standby===candidate){
+            if(candidate.previewWaitVersion!==1)reject(new Error('Preview capability changed'));
+            else resolve({replacement:candidate});
+          }
+        },error=>{
+          // Refused, expired, identity-mismatched or malformed joins must
+          // fail closed; an interrupted spare cannot invalidate a live read.
+          if(!settled&&current()&&!(error instanceof SignalRTransportInterrupted))reject(error);
+        });
+      },receiveSoftMs);
+    });
+    try{
+      const primary=original.request('preview:wait',{after:cursor},receiveHardMs).then(response=>({response}));
+      const winner=slow?await Promise.race([primary,slow]):await primary;
+      if(!current())throw new Error('Preview scope changed');
+      if(!winner.replacement){
+        if(performance.now()-start<receiveSoftMs)slowReadEpisode=false;
+        return winner.response;
+      }
+      // Ownership changes synchronously before closing the old socket. Its
+      // late callback cannot clear the new lane or publish an old projection.
+      if(!await original.retire(receiveSoftMs)||!current())
+        throw new SignalRTransportInterrupted('Previous preview socket did not retire');
+      net=winner.replacement;standby=undefined;candidate=undefined;cursor=-1;
+      return await net.request('preview:wait',{after:-1},receiveHardMs);
+    }finally{
+      settled=true;clearTimeout(timer);
+      if(candidate)dismissSpare(candidate);
+    }
+  }
   // Only session/role/identity changes or non-transport failures invalidate
   // both lanes. An ordinary receive interruption must not discard the
   // authorized publisher's pending window or its held local geometry.
@@ -372,6 +437,8 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       if(scopeToken!==scope.token){reset();generation=serial;scopeToken=scope.token;}
       if(!net.connected||boundToken!==scope.token){
         resetReceiver();
+        if(net.retiring&&!await net.retired())return;
+        if(closed||generation!==serial||!enabled()||!sameScope(scope))return;
         await net.connect(scope);
         if(closed||generation!==serial||!enabled()||scope.token!==permitSource()?.token){net.disconnect();return;}
         boundToken=scope.token;
@@ -383,9 +450,10 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
       if(eventMode&&(local||publisherNeeded())&&!publishBusy&&publishTimer===undefined)schedulePublish();
       const update=eventMode||scope.role==='viewer'?null:await encode(scope);
       if(closed||generation!==serial||!enabled())return;
-      const response=eventMode?await net.request('preview:wait',{after:cursor},1500):await net.request('preview',update,1500);
+      const response=eventMode?await readProjection(scope,generation):await net.request('preview',update,1500);
+      if(closed||generation!==serial)return;
+      if(!enabled()||!sameScope(scope)){reset();return;}
       if(eventMode)cursor=response.revision;
-      if(closed||generation!==serial||!enabled())return;
       if(!Array.isArray(response.previews)||response.previews.length>64)throw new Error('Invalid transient projection');
       const previous=decoded,next=new Map();
       const rows=await Promise.all(response.previews.map(async frame=>{
@@ -399,6 +467,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource,enab
         return null;
       }));
       if(closed||generation!==serial||!enabled())return;
+      if(!sameScope(scope)){reset();return;}
       const projection=rows.filter(Boolean);
       const changed=projection.length!==remote.length||projection.some((row,i)=>row!==remote[i]);
       decoded=next;remote=projection;presence(presenceShape(response.participants));if(changed)paint();
