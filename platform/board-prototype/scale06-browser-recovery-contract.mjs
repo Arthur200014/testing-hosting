@@ -16,7 +16,11 @@ assert.equal(process.env.TAS_REAL_API,'http://127.0.0.1:18081');
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.GITHUB_REPOSITORY,'Arthur200014/testing-hosting');
 assert.equal(process.env.GITHUB_EVENT_NAME,'push');
-assert.equal(process.env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
+const oneOffRef='refs/heads/checks/r207-reader-contention-cbc3b24';
+if(process.env.GITHUB_REF===oneOffRef){
+  assert.equal(process.env.GITHUB_WORKFLOW_REF,'Arthur200014/testing-hosting/.github/workflows/r207-browser-recovery-contract.yml@'+oneOffRef);
+  assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');assert.equal(process.env.TAS_R207_READER_CONTENTION,'1');
+}else assert.equal(process.env.GITHUB_REF,'refs/heads/tas/release-02-r2-07-board-navigation');
 assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
 assert.equal(process.env.TAS_BOARD_PERMIT_LIFETIME_SECONDS,'120');
 assert.ok(!process.env.JWT_SIGNING_KEY&&!process.env.TAS_BOARD_SCENE_ROOT_KEY&&!process.env.TAS_BOARD_SIGNING_KEY);
