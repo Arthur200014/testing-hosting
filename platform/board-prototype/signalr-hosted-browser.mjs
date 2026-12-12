@@ -301,6 +301,13 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       await teacher.p.keyboard.press('v');
       await teacher.f.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='selection');
       if(width<=400){
+        // The mobile tool lock sits outside .App-toolbar; the file button must not intercept it.
+        const lock=teacher.f.locator('label.ToolIcon__lock.is-mobile');
+        const locked=await lock.getByTestId('toolbar-lock').isChecked({timeout:3000});
+        for(const expected of [!locked,locked]){
+          await lock.click({timeout:3000});
+          assert.equal(await teacher.f.evaluate(()=>window.__BOARD_EDITOR.getAppState().activeTool.locked),expected,'Mobile tool lock at '+width);
+        }
         const pens=teacher.f.getByRole('button',{name:'Перья и маркеры',exact:true});
         await pens.waitFor({state:'visible'});
         assert.equal(await teacher.f.locator('#tas-quick-pens').isVisible(),false);

@@ -164,7 +164,6 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
  .tas-board .excalidraw .layer-ui__wrapper__footer-left .zoom-actions{right:12px}
 }
 @media(max-width:760px){
- .tas-board-top-right,.tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right{right:12px}
  .tas-board .excalidraw .App-toolbar-content .main-menu-trigger{display:none!important}
 }
 
