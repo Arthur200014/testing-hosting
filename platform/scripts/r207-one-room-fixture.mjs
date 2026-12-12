@@ -5,6 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {mkdtempSync,writeFileSync,readFileSync,existsSync,mkdirSync,rmSync,renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {SCALE1000_API_TREE,verifyDormantScale1000Routing,createScale1000ConstructorAudit} from '../board-prototype/scale06-1000-pinned-audit.mjs';
 import {auditCurrentOneRoom,guardedOneRoomPreflight,PHASES,PROOFS} from '../board-prototype/scale06-one-room-budget-preflight.mjs';
 import {checkConnectionBudgetPlan} from '../board-prototype/scale06-connection-budget-plan.mjs';
 
@@ -47,11 +48,12 @@ else{
   }
   assert.equal(execFileSync('git',['rev-parse','HEAD:platform/board-prototype/r207-scale05-network.mjs'],{encoding:'utf8'}).trim(),'96925cb022b2640c34089b9fb310c38317d396b8','Reaudit changed split journal/observer lifecycle');
 }
-const audit=await auditCurrentOneRoom();
+const audit=await auditCurrentOneRoom(process.cwd(),{scale1000:large});
 assert.equal(audit.sourceAudit.status,'MATCHED','Existing fixture source fingerprints changed');
-assert.equal(execFileSync('git',['rev-parse','HEAD:platform/src/Platform.Api'],{encoding:'utf8'}).trim(),'aa94420078573517da8da42075ee08c54658426a','Reaudit changed API connection factories');
+assert.equal(execFileSync('git',['rev-parse','HEAD:platform/src/Platform.Api'],{encoding:'utf8'}).trim(),large?SCALE1000_API_TREE:'aa94420078573517da8da42075ee08c54658426a','Reaudit changed API connection factories');
 const tree=execFileSync('git',['ls-files','platform/src/Platform.Api'],{encoding:'utf8'}).trim().split('\n').filter(p=>p.endsWith('.cs'));
 assert.ok(tree.length>100);
+const dormant=large?createScale1000ConstructorAudit():null;
 for(const path of tree){
   const source=readFileSync(path,'utf8');
   // One configured connection string in Program, direct raw callers of that
@@ -62,11 +64,12 @@ for(const path of tree){
   const simplified=source.replace(/\s+/g,'');
   for(const match of simplified.matchAll(/newNpgsqlConnection\(/g)){
     const tail=simplified.slice(match.index,match.index+130);
-    assert.ok(allowedOffline||tail.startsWith('newNpgsqlConnection(StartupConfiguration.GetConnectionString('),'Unclassified Npgsql constructor: '+path);
+    assert.ok(allowedOffline||tail.startsWith('newNpgsqlConnection(StartupConfiguration.GetConnectionString(')||dormant?.accept(path,tail),'Unclassified Npgsql constructor: '+path);
   }
   assert.ok(!/\b(?:new\s+NpgsqlDataSourceBuilder|NpgsqlDataSource\.Create|AddNpgsqlDataSource)\b/.test(source),'Independent data source requires inventory: '+path);
   if(/\bUseNpgsql\s*\(/.test(source))assert.ok(/\/(?:Program|ScopedBoardWriteFence|WorkspaceOfflineActivation)\.cs$/.test(path),'Unclassified EF connection source: '+path);
 }
+if(large)assert.ok(dormant.complete(),'Reaudited dormant constructors changed');
 const dir=mkdtempSync(join(tmpdir(),'tas-one-room-'));
 const project='tas-calendar-browser-'+env.GITHUB_RUN_ID+'-'+randomBytes(4).toString('hex');
 const hex=()=>randomBytes(24).toString('hex'),b64=n=>randomBytes(n).toString('base64');
@@ -117,6 +120,7 @@ function oneLoopbackPort(ports,published,target){
 try{
   const cfg=JSON.parse(capture('config','--format','json'));
   assert.equal(cfg.name,project);
+  if(large)verifyDormantScale1000Routing(cfg,childEnv);
   assert.equal(String(cfg.services.api.environment.BoardSignalR__Scale1000Fixture),large?'true':'false');
   assert.equal(cfg.services.api.environment.ASPNETCORE_ENVIRONMENT,'IntegrationTests');
   const logMount=cfg.services.api.volumes?.filter(v=>v.target===loggingTarget)??[];

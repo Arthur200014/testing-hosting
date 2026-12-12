@@ -51,13 +51,21 @@ const AUDITED=Object.freeze({
   'platform/src/Platform.Api/Boards/SignalRLegacyBoardWriter.cs':'ab84f3de967b9315c20d44539f2cfd2d686aff80',
   'platform/src/Platform.Api/Boards/SignalRBoardJournal.cs':'9058a2dea4eb6a8720eb62e127c58503091dcee6'
 });
+// Alternate pins only for the reaudited single-API 1000 profile.
+const SCALE1000_AUDITED=Object.freeze({...AUDITED,
+  'platform/src/Platform.Api/Program.cs':'396aeb7e4a8f0af58eaaefab577d40e29d2f28ba',
+  'platform/board-prototype/editor/scene-client.mjs':'49ab0b17f6a7be8a761a4ee5a637a2f087b5ddc4',
+  'platform/src/Platform.Api/Boards/SignalRLegacyBoardReader.cs':'d7ae8b711e966684b4471cd80bce31a2aaafc2b5',
+  'platform/src/Platform.Api/Boards/SignalRLegacyBoardWriter.cs':'cc4ccf5663ecb71315929f78b561db387ebe9780'
+});
 const blobHash=b=>createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
-export async function auditCurrentOneRoom(root=process.cwd()){
+export async function auditCurrentOneRoom(root=process.cwd(),{scale1000=false}={}){
+  const pins=scale1000?SCALE1000_AUDITED:AUDITED;
   let matched=0;
-  for(const [path,sha] of Object.entries(AUDITED)){
+  for(const [path,sha] of Object.entries(pins)){
     try{if(blobHash(await readFile(resolve(root,path)))===sha)matched++;}catch{}
   }
-  const sourcesMatch=matched===Object.keys(AUDITED).length;
+  const sourcesMatch=matched===Object.keys(pins).length;
   // Unknown numeric fields are explicitly null. Prior CI measurements cannot
   // become a current pre-start configuration assertion. Do not set 96 or
   // any other pool limit, or substitute zero for unverified consumers.
@@ -67,7 +75,7 @@ export async function auditCurrentOneRoom(root=process.cwd()){
     otherClients:{maxConnections:null,allocations:null}
   }}));
   const result=await guardedOneRoomPreflight({plans,verified:Object.fromEntries(PROOFS.map(k=>[k,false]))});
-  return {...result,sourceAudit:{matched,required:Object.keys(AUDITED).length,status:sourcesMatch?'MATCHED':'STALE_OR_MISSING'},
+  return {...result,sourceAudit:{matched,required:Object.keys(pins).length,status:sourcesMatch?'MATCHED':'STALE_OR_MISSING'},
     facts:sourcesMatch?{
       configuredApiReplicas:1,journalPoolCeiling:12,observerConnections:1,
       dbHealthProbeIntervalSeconds:3,sequentialMigrationInvocations:2,sequentialBootstrapInvocations:2,
