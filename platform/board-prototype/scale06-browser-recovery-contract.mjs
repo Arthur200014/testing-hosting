@@ -9,6 +9,7 @@ import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs
 import {reconcileScene,sceneFingerprint} from './editor/reconcile.mjs';
 import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep,finishInkStep,writeInkReport} from './scale06-ink-evidence.mjs';
 import {readFile} from 'node:fs/promises';
+import {provisionReaders,connectReaders,readWave,contentionResult} from './scale06-reader-contention.mjs';
 
 assert.equal(process.env.TAS_R207_RECOVERY_CONTRACT_ONLY,'1');
 assert.equal(process.env.TAS_REAL_API,'http://127.0.0.1:18081');
@@ -28,6 +29,10 @@ const reportPath='test-results/r207-browser-recovery.json',membersByPage=new Map
 let journal,site,browser,budgetReader,phase='setup';
 const budgetChecks=[],poolChecks=new Map();result.connectionBudget=budgetChecks;
 const errors=[];
+const observeReaders=process.env.TAS_R207_READER_CONTENTION==='1';
+if(observeReaders){assert.equal(process.env.TAS_R207_ADMISSION_TEST,'true');assert.equal(process.env.TAS_R207_SCALE_DIAGNOSTICS,'true');
+  assert.ok(!process.env.TAS_SIGNALR_RT03_LOAD||process.env.TAS_SIGNALR_RT03_LOAD==='0');}
+let readerCohort=null;
 async function step(name,fn){phase=name;const started=performance.now();await fn();result.phases.push({name,ms:Math.round(performance.now()-started),status:'PASS'});console.log('PASS RECOVERY: '+name);}
 async function call(path,token,body,expected=200){
   const res=await fetch(api+'/api/v1/'+path,{method:body===undefined?'GET':'POST',
@@ -132,7 +137,7 @@ async function openPage(auth,role,lesson){
   assert.ok(control.sockets>0);
   return {page,context,control};
 }
-async function stroke(writer,peer,x,y){
+async function stroke(writer,peer,x,y,onDown){
   const color='#242631',selector='[data-testid=board-preview-overlay] path';
   await writer.getByRole('button',{name:'Чёрное перо',exact:true}).click();
   await writer.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
@@ -146,7 +151,7 @@ async function stroke(writer,peer,x,y){
   if(peer)await peer.evaluate(installInkObserver,{selector,color});
   const writerMember=membersByPage.get(writer),peerMember=membersByPage.get(peer),members=[writerMember,peerMember].filter(Boolean);
   const driver=[];let checks=[],gateStarted=null,gateFinished=null,gatePassed=false,failed=false,observed=null;
-  await writer.mouse.move(x,y);const windowStart=Date.now();await writer.mouse.down();const started=Date.now();
+  await writer.mouse.move(x,y);const windowStart=Date.now();await writer.mouse.down();const started=Date.now();onDown?.();
   try{
     for(let i=1;i<=16;i++){const at=Date.now();await writer.mouse.move(x+i*7,y+(i%3)*9);driver.push({at,done:Date.now(),index:i});await wait(50);}
     if(peer){
@@ -182,6 +187,7 @@ try{
   const [program]=await call('teacher/programs',teacher);
   const pupil=await call('teacher/students',teacher,{requestId:randomUUID(),programId:program.id,studentName:'Synthetic browser recovery'},201);
   const student=(await call('student-sessions',null,{workspace,code:pupil.inviteCode})).accessToken;
+  if(observeReaders)readerCohort=await provisionReaders({api,call,teacher,programId:program.id,workspace});
   const item=await call('teacher/classes',teacher,{requestId:randomUUID(),studentMembershipId:pupil.membershipId,title:'Recovery contract',durationMinutes:60},201);
   const lesson=await call('teacher/lessons',teacher,{requestId:randomUUID(),title:'Recovery contract',lessonAt:'2026-11-17T06:00:00Z',individualClassId:item.id,participants:[{membershipId:pupil.membershipId,durationMinutes:60,attendanceStatus:'Unknown'}]},201);
   const id=lesson.id??lesson.lessonId;
@@ -237,7 +243,21 @@ try{
   });
   await step('after reconnect both directions show moving ink and persist without duplicates',async()=>{
     await stroke(s.page,t.page,320,550);await compare([t.page,s.page],4,'student-after-reconnect');
-    await stroke(t.page,s.page,560,260);await compare([t.page,s.page],5,'teacher-after-reconnect');
+    if(!observeReaders)await stroke(t.page,s.page,560,260);
+    else{
+      result.readerContention={status:'INCOMPLETE',phase:'connect-ordinary-readers'};
+      const lanes=await connectReaders({api,call,cohort:readerCohort,controlBoard:scope.board});
+      let wave;
+      const before=result.inkDiagnostics.length;
+      try{await stroke(t.page,s.page,560,260,()=>{wave=readWave(lanes);});}
+      finally{
+        if(!wave)lanes.forEach(x=>x.close());
+        const ink=result.inkDiagnostics.length===before+1?result.inkDiagnostics.at(-1):null;
+        result.readerContention=contentionResult(wave?await wave:[],ink);
+      }
+      assert.notEqual(result.readerContention.status,'INCOMPLETE','Missing ordinary reader/writer observations');
+    }
+    await compare([t.page,s.page],5,'teacher-after-reconnect');
     assert.equal(result.observedUpdates.length,4);assert.ok(result.observedUpdates.every(v=>v.updates>=2));
     assert.equal(errors.length,0,'Unexpected browser errors');
   });
