@@ -9,6 +9,7 @@ import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+import {splitShape} from './scale07-split40-contract.mjs';
 import {createSplit40LaunchBuilder} from './scale07-split40-launch.mjs';
 import {inspectSplit40PoolDependencies} from './scale07-split40-pool-deps.mjs';
 import {seedLiveOwners} from './scale07-split40-live-ownership.mjs';
@@ -79,10 +80,12 @@ export async function runOwnedIntegratedSplit40Setup(input,{prepareJournal,after
   need(typeof resume==='function','MISSING_VERIFIED_HANDOFF');
   return resume(setup,prepareJournal,afterSeed);
 }
-async function runOrdinaryCore({root,pgData,pgSocket,pgChild,dotnet,dll,sourceSha,fixture,approvedP,buildFiles,signal},capture){
+async function runOrdinaryCore({root,pgData,pgSocket,pgChild,dotnet,dll,sourceSha,fixture,approvedP,buildFiles,signal,size=40},capture){
+  const {profile}=splitShape(size);
+  need(size===40||typeof capture==='function','INTEGRATED_ONLY');
   need(process.platform==='linux'&&process.arch==='x64'&&process.getuid()!==0&&process.env.GITHUB_ACTIONS==='true'&&
     process.env.RUNNER_ENVIRONMENT==='github-hosted'&&process.env.GITHUB_REPOSITORY==='Arthur200014/testing-hosting'&&
-    process.env.GITHUB_RUN_ATTEMPT==='1'&&process.env.GITHUB_REF==='refs/heads/ci/split40-native-'+(capture?'load-':'setup-')+sourceSha&&
+    process.env.GITHUB_RUN_ATTEMPT==='1'&&process.env.GITHUB_REF==='refs/heads/ci/split'+size+'-native-'+(capture?'load-':'setup-')+sourceSha&&
     (await text('/etc/os-release')).includes('VERSION_ID="24.04"'),'SETUP_HOST');
   need(signal instanceof AbortSignal,'SUPERVISOR_SIGNAL');signal.throwIfAborted();
   const rt=await realpath(process.env.RUNNER_TEMP);
@@ -107,7 +110,7 @@ async function runOrdinaryCore({root,pgData,pgSocket,pgChild,dotnet,dll,sourceSh
   need(buildFiles&&same(Object.keys(buildFiles).sort(),[...shipped].sort()),'PUBLISH_ATTESTATION');
   const digest=async path=> createHash('sha256').update(await readFile(path)).digest('hex');
   for(const n of shipped){const path=join(publish,n);need(path===await realpath(path)&&/^[a-f0-9]{64}$/.test(buildFiles[n])&&await digest(path)===buildFiles[n],'PUBLISH_BINARY');}
-  const spec=createSplit40LaunchBuilder({fixture,privateRoot:root,dotnet,dll})({role:'setup',poolMax:approvedP,testAdmission:false});
+  const spec=createSplit40LaunchBuilder({fixture,privateRoot:root,dotnet,dll},size)({role:'setup',poolMax:approvedP,testAdmission:false});
   const [file,args,opts]=spec.privateSpawnArguments();need(file===dotnet&&same(args,[dll])&&opts.cwd===publish&&opts.shell===false&&
     spec.receipt.revision===null&&spec.receipt.declaredMaintenanceLease===0,'SETUP_LAUNCH');
   const pass=fixture.compose.services.db.environment.POSTGRES_PASSWORD;
@@ -162,7 +165,7 @@ async function runOrdinaryCore({root,pgData,pgSocket,pgChild,dotnet,dll,sourceSh
     // Compare the actual process environment to our allowlisted private invocation
     // without printing any values. The parsed publish config is checked on each inspection.
     const environment=Object.fromEntries((await text('/proc/'+api.pid+'/environ')).split('\0').filter(Boolean).map(x=>[x.slice(0,x.indexOf('=')),x.slice(x.indexOf('=')+1)]));
-    need(same(environment,opts.env)&&!Object.keys(environment).some(k=>/(?:StaticRoomRouting|Split40RoomRouting)/i.test(k))&&
+    need(same(environment,opts.env)&&!Object.keys(environment).some(k=>/(?:StaticRoomRouting|Split40RoomRouting|Split100RoomRouting)/i.test(k))&&
       environment.DOTNET_ENVIRONMENT==='IntegrationTests'&&environment.ASPNETCORE_ENVIRONMENT==='IntegrationTests'&&
       environment.BoardSignalR__PlannedRoomHandoff==='false'&&environment.ASPNETCORE_URLS===origin&&environment.URLS===origin&&
       same(JSON.parse(await text(join(publish,'appsettings.json'))),appCfg)&&!(await entries(publish)).some(x=>/^appsettings\..+\.json$/i.test(x)),'ACTUAL_CONFIG');
@@ -202,7 +205,7 @@ async function runOrdinaryCore({root,pgData,pgSocket,pgChild,dotnet,dll,sourceSh
       return {instance:nonce,endpoint:origin,environment:'IntegrationTests',phase:'ordinary-setup',ownedListener:true,routingDisabled:true,routedApisStopped:true,...current[side]};
     };
     const result=await prepareOrdinarySplit40({endpoint:origin,instance:nonce,teachers},{inspect,wait:ms=>delay(ms,undefined,{signal}),
-      transport:(uri,opts)=>fetch(uri,{...opts,signal:AbortSignal.any([signal,opts.signal].filter(Boolean))})});
+      transport:(uri,opts)=>fetch(uri,{...opts,signal:AbortSignal.any([signal,opts.signal].filter(Boolean))})},size);
     const stop=await terminateOwned(api,owned);need(stop.clean&&!stop.fallback&&stop.gone,'UNCLEAN_API_EXIT');
     need((await membersOfGroup(handle)).length===0&&!(await listeners()).some(r=>[18081,18082].includes(r.port)),'SETUP_STILL_LIVE');await empty();
     const rows=JSON.parse(await observer(`SELECT json_agg(row_to_json(t) ORDER BY t.lesson) FROM (
@@ -210,7 +213,7 @@ async function runOrdinaryCore({root,pgData,pgSocket,pgChild,dotnet,dll,sourceSh
       array_agg(replace(p."MembershipId"::text,'-','') ORDER BY p."MembershipId") AS members
       FROM platform."Lessons" l JOIN platform."LessonParticipants" p ON p."LessonId"=l."Id" AND p."WorkspaceId"=l."WorkspaceId"
       GROUP BY l."Id",l."WorkspaceId",l."GroupClassId") t`));
-    need(Array.isArray(rows)&&rows.length===10&&await observer('SELECT count(*) FROM platform."Lessons"')==='10','LESSON_READBACK');
+    need(Array.isArray(rows)&&rows.length===profile.rooms&&await observer('SELECT count(*) FROM platform."Lessons"')===String(profile.rooms),'LESSON_READBACK');
     for(const l of result.lessons){const db=rows.find(x=>x.lesson===l.lesson),r=result.roster.find(x=>x.index===l.index);
       need(r&&db&&db.workspace===l.workspace&&db.group===l.group&&r.workspace===norm(db.workspace)&&r.board==='lesson-'+norm(db.lesson)&&
         same(db.members,r.members.filter(m=>m.role==='student').map(m=>m.membership).sort()),'LESSON_READBACK');}
@@ -232,10 +235,10 @@ async function runOrdinaryCore({root,pgData,pgSocket,pgChild,dotnet,dll,sourceSh
           Number.isSafeInteger(db[7])&&Number.isSafeInteger(db[8])&&db[7]>=db[8]&&db[8]>=0,'LIVE_CENSUS');
         return {generation:setup.dbGenerationSha256,capacity:db[2],superuserReserved:db[3],reserved:db[4],roleLimit:db[5],databaseLimit:db[6],clients:db[7],foreign:db[8]};});
         tail=probe.catch(()=>{});return probe;};
-      try{return await seedLiveOwners({result,teachers,launchBase,signal,dbId,setup,ensureClosed,observeSql:observer,writeSql:q=>sql(true,q),census,prepareJournal,afterSeed});}
+      try{return await seedLiveOwners({size,result,teachers,launchBase,signal,dbId,setup,ensureClosed,observeSql:observer,writeSql:q=>sql(true,q),census,prepareJournal,afterSeed});}
       finally{await tail;await ensureClosed();}
     });
-    return {status:'SETUP_READBACK_COMPLETE_AWAITING_OUTER_CLEANUP',sourceSha,run:process.env.GITHUB_RUN_ID,dbGenerationSha256:createHash('sha256').update(JSON.stringify(dbId)).digest('hex'),participants:40,lessons:10,dbRows:rows.length,orderedLessonSha256:lessonDigest,setupApiExit:0,remainingClientBackends:0,actual:{pg:pgSettings,roleLimit:gen[5],databaseLimit:gen[6],apiExit:stop.exitCode,leaseEnforced:spec.receipt.declaredMaintenanceLease},runtimeAdmission:'BLOCKED',profile:'NOT_RUN'};
+    return {status:'SETUP_READBACK_COMPLETE_AWAITING_OUTER_CLEANUP',sourceSha,run:process.env.GITHUB_RUN_ID,dbGenerationSha256:createHash('sha256').update(JSON.stringify(dbId)).digest('hex'),participants:size,lessons:profile.rooms,dbRows:rows.length,orderedLessonSha256:lessonDigest,setupApiExit:0,remainingClientBackends:0,actual:{pg:pgSettings,roleLimit:gen[5],databaseLimit:gen[6],apiExit:stop.exitCode,leaseEnforced:spec.receipt.declaredMaintenanceLease},runtimeAdmission:'BLOCKED',profile:'NOT_RUN'};
   }finally{
     for(const c of owned.toReversed())if(live(c))await terminateOwned(c,owned,'cleanup');
     need(owned.every(c=>!live(c)),'OWNED_CLEANUP');

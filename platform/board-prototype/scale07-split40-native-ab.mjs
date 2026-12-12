@@ -61,11 +61,11 @@ function experimentBudget(e){
   return Object.freeze({ordinary,margin,poolMax,peakBound:4*poolMax+e.journalLimit+2});
 }
 
-export async function runSplit40AB({roster,ownershipReadback,launchBase,signal,dbEvidence,census,load}){
+export async function runSplit40AB({roster,ownershipReadback,launchBase,signal,dbEvidence,census,load,size=40}){
   need(process.platform==='linux'&&signal instanceof AbortSignal&&typeof census==='function'&&typeof load==='function','AB_INTERFACE');
   signal.throwIfAborted();
   const evidence=Object.freeze({...dbEvidence}),budget=experimentBudget(evidence);
-  const prep=createSplit40LaunchBuilder(launchBase);
+  const prep=createSplit40LaunchBuilder(launchBase,size);
   const policy=Object.fromEntries(['a','b'].map(role=>[role,prep({role,roster,ownershipReadback,poolMax:budget.poolMax,testAdmission:false})]));
   const revision=policy.a.receipt.revision;
   need(/^[a-f0-9]{64}$/.test(revision)&&revision===policy.b.receipt.revision&&Object.values(policy).every(p=>p.receipt.declaredMaintenanceLease===0),'AB_ROUTE_OR_LEASE');
@@ -154,7 +154,7 @@ export async function runSplit40AB({roster,ownershipReadback,launchBase,signal,d
       try{while(!activeSignal.aborted){await delay(1000,undefined,{signal:activeSignal});await checkLive();}}
       catch(e){if(!activeSignal.aborted){monitorFailure=/^AB_[A-Z0-9_]+$/.test(e.message)?e.message:'AB_MONITOR';ctl.abort(Error(monitorFailure));}}
     })();
-    console.log('SPLIT40_AB_READY '+JSON.stringify({generation:evidence.generation,revision,budget,journalLimit:evidence.journalLimit}));
+    console.log('SPLIT'+size+'_AB_READY '+JSON.stringify({generation:evidence.generation,revision,budget,journalLimit:evidence.journalLimit}));
     loadReceipt=await load({checkLive,signal:activeSignal,origins:origin,revision,poolMax:budget.poolMax});
     need(!monitorFailure,'AB_MONITOR');activeSignal.throwIfAborted();await checkLive();
     // Workload and published HTTP responses have settled; allow idle HTTP keepalives

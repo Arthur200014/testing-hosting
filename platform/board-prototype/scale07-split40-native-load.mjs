@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {setTimeout as delay} from 'node:timers/promises';
-import {bindRoster,PROFILE} from './scale07-split40-contract.mjs';
+import {bindRoster,splitShape} from './scale07-split40-contract.mjs';
 import {buildSplit40Map} from './scale07-split40-map.mjs';
 import {readRoomRoute} from './editor/room-route.mjs';
 import {createSignalRTransport} from './editor/signalr-transport.mjs';
@@ -24,9 +24,10 @@ const pct=(a,p=.95)=>a.length?[...a].sort((x,y)=>x-y)[Math.ceil(a.length*p)-1]:n
 
 // sessionFor returns an ordinary fresh bearer for a roster slot. The runner owns
 // Chromium and the two hosts; no process launches, setup inputs or secrets emitted here.
-export async function runNativeSplit40Load({roster,lessons,revision,sessionFor,checkLive,siteOrigin,chromium,signal}){
- const {rooms:bound}=bindRoster(roster);
- assert.equal(revision,buildSplit40Map(roster,'a').revision);
+export async function runNativeSplit40Load({roster,lessons,revision,sessionFor,checkLive,siteOrigin,chromium,signal,size=40}){
+ const {profile:PROFILE}=splitShape(size);
+ const {rooms:bound}=bindRoster(roster,size);
+ assert.equal(revision,buildSplit40Map(roster,'a',size).revision);
  assert.equal(siteOrigin,'http://127.0.0.1:8768');
  assert.ok(signal instanceof AbortSignal&&typeof sessionFor==='function'&&typeof checkLive==='function'&&chromium?.isConnected());
  assert.equal(chromium.contexts().length,0);
@@ -34,7 +35,7 @@ export async function runNativeSplit40Load({roster,lessons,revision,sessionFor,c
  const rooms=bound.map(r=>{
    const l=lessons.find(x=>x.index===r.index);
    assert.ok(guid.test(l?.lesson??'')&&compact(l.workspace)===r.workspace&&'lesson-'+compact(l.lesson)===r.board);
-   return {index:r.index,workspaceIndex:r.index<5?0:1,kind:r.kind,origin:origins[r.owner],owner:r.owner,lesson:l.lesson,
+   return {index:r.index,workspaceIndex:r.side==='north'?0:1,kind:r.kind,origin:origins[r.owner],owner:r.owner,lesson:l.lesson,
      scope:{workspace:r.workspace,board:r.board},members:r.members.map(m=>({...m,after:0,seen:new Map()})),
      expected:new Map(),head:0,cycle:0,writers:new Set()};
  });
@@ -51,7 +52,7 @@ export async function runNativeSplit40Load({roster,lessons,revision,sessionFor,c
  const poolPeaks={a:{used:0,idle:0,reportedMax:0,failures:0},b:{used:0,idle:0,reportedMax:0,failures:0}};
  const wait=ms=>delay(ms,undefined,{signal});
  const requireBudget=()=>signal.throwIfAborted();
- const gate=async(stage)=>{requireBudget();currentPhase=stage;console.log('SPLIT40_CLIENT_PHASE '+JSON.stringify({stage,rounds,online:activeParticipants,commits:counts.commits,rejoins:counts.rejoins}));await checkLive(stage,rounds);requireBudget();assert.deepEqual(errors,[]);};
+ const gate=async(stage)=>{requireBudget();currentPhase=stage;console.log('SPLIT'+size+'_CLIENT_PHASE '+JSON.stringify({stage,rounds,online:activeParticipants,commits:counts.commits,rejoins:counts.rejoins}));await checkLive(stage,rounds);requireBudget();assert.deepEqual(errors,[]);};
  const trackServer=(v,_,r)=>{const d=v?.timing?.db;if(!d||!r)return;serverPoolSampleCount++;
    for(const [k,to] of [['poolUsed','used'],['poolIdle','idle'],['poolMax','reportedMax'],['failed','failures']])if(Number.isFinite(d[k]))poolPeaks[r.owner][to]=Math.max(poolPeaks[r.owner][to],d[k]);};
  const connectCount=d=>{activeParticipants+=d;assert.ok(activeParticipants>=0&&activeParticipants<=participantCount);peakParticipants=Math.max(peakParticipants,activeParticipants);};
@@ -318,6 +319,7 @@ async function browserStroke(r,members=r.members){
       counts.rejoins++;timing.rejoin.push(stamp()-t);
     }));
     assert.equal(activeParticipants,participantCount);assert.equal(counts.leaves,PROFILE.leaves);assert.equal(counts.rejoins,PROFILE.rejoins);
+    assert.equal(counts.commits,counts.activeRounds+rooms.length,'Each active writer and each absence write must be durable');
     await gate('socket-drain');
     await settleAll(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p):closeProtocol(p))));
     const deadlineClose=stamp()+10000;
@@ -328,7 +330,7 @@ async function browserStroke(r,members=r.members){
     // The supervisor ALSO measures zero established TCP sessions at both real
     // API listeners after browser.close and before either API is stopped.
     await gate('clients-closed');
-    return {status:'SPLIT40_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN',participants:participantCount,browserParticipants:PROFILE.browser,protocolParticipants:PROFILE.protocol,
+    return {status:'SPLIT'+size+'_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN',participants:participantCount,browserParticipants:PROFILE.browser,protocolParticipants:PROFILE.protocol,
       rooms:rooms.length,rounds,steadyMs:Math.round(steadyMs),peakParticipants,counts,wires,browserAccounting,serverPoolSampleCount,poolPeaks,
       timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,{samples:a.length,p95Ms:pct(a)}])),inkChain:inkChains.snapshot(),firstVisibleFrame:emitSplit40FirstFrame(firstFrames.snapshot())};
   }catch(error){
@@ -338,9 +340,9 @@ async function browserStroke(r,members=r.members){
     const code=/^(?:PERMIT_HTTP_[0-9]{3}|LOAD_[A-Z_]{1,48}|AB_[A-Z_]{1,55})$/.test(error?.message)?error.message:
       known.includes(error?.message)?error.message.toUpperCase().replace(/ /g,'_'):
       error?.name==='TimeoutError'?'DEADLINE':error?.denied?'DENIED':'CRITERION_FAILED';
-    console.log('SPLIT40_CLIENT_FAILURE '+JSON.stringify({phase:currentPhase,code,rounds,peakParticipants,online:activeParticipants,commits:counts.commits,rejoins:counts.rejoins,
+    console.log('SPLIT'+size+'_CLIENT_FAILURE '+JSON.stringify({phase:currentPhase,code,rounds,peakParticipants,online:activeParticipants,commits:counts.commits,rejoins:counts.rejoins,
       browserContexts:browser.contexts().length,serverPoolSampleCount,poolPeaks,inkChain:inkChains.snapshot(),firstVisibleFrame:emitSplit40FirstFrame(firstFrames.snapshot()),timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,{samples:a.length,p95Ms:pct(a)}]))}));
-    throw Error('SPLIT40_'+currentPhase.toUpperCase().replace(/[^A-Z]+/g,'_')+'_'+code);
+    throw Error('SPLIT'+size+'_'+currentPhase.toUpperCase().replace(/[^A-Z]+/g,'_')+'_'+code);
   }finally{
     await Promise.allSettled(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p,false):closeProtocol(p,false))));
   }

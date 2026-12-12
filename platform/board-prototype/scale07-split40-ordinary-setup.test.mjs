@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {prepareOrdinarySplit40} from './scale07-split40-ordinary-setup.mjs';
 
-test('ordinary Split40 uses only scoped normal routes; emitted IDs are exactly the returned lessons',async()=>{
+for(const size of [40,100])test(`ordinary Split${size} uses scoped normal routes and actual returned lesson IDs`,async()=>{
   const endpoint='http://127.0.0.1:18081',instance=randomUUID(),sides=['north','south'];
   const teachers=Object.fromEntries(sides.map(s=>[s,{workspace:randomUUID(),program:randomUUID(),slug:'tas-calendar-'+s,
     email:'calendar-'+s+'@example.invalid',password:randomBytes(24).toString('hex')}]));
@@ -15,8 +15,8 @@ test('ordinary Split40 uses only scoped normal routes; emitted IDs are exactly t
     const token='stub.'+Buffer.from(JSON.stringify(payload)).toString('base64url')+'.stub';
     tokens.set(token,{role,side});secrets.push(token);return token;
   };
-  const expected=sides.flatMap(side=>['teacher-sessions','teacher/programs',...Array.from({length:19},()=>['teacher/students','student-sessions']).flat(),
-    ...Array.from({length:5},()=>['teacher/groups','teacher/lessons']).flat()].map(path=>side+':'+path));
+  const expected=sides.flatMap(side=>['teacher-sessions','teacher/programs',...Array.from({length:size===40?19:side==='north'?51:47},()=>['teacher/students','student-sessions']).flat(),
+    ...Array.from({length:size===40?5:side==='north'?13:12},()=>['teacher/groups','teacher/lessons']).flat()].map(path=>side+':'+path));
   const options={inspect:async side=>env(side),wait:async ms=>waits.push(ms),transport:async(url,opts)=>{
     const path=url.slice((endpoint+'/api/v1/').length);
     assert.equal(url,endpoint+'/api/v1/'+path);assert.equal(opts.redirect,'error');
@@ -38,7 +38,7 @@ test('ordinary Split40 uses only scoped normal routes; emitted IDs are exactly t
       }
       case 'teacher/programs':return answer(200,[{id:p.program,code:'TEST-MATH',displayName:'Synthetic fixture'}]);
       case 'teacher/students':{
-        assert.equal(body.programId,p.program);assert.ok(body.studentName.startsWith('Split40 synthetic '+side+' '));
+        assert.equal(body.programId,p.program);assert.ok(body.studentName.startsWith('Split'+size+' synthetic '+side+' '));
         const s={membershipId:randomUUID(),studentId:randomUUID(),studentName:body.studentName,programId:p.program,
           inviteCode:randomBytes(16).toString('hex').toUpperCase()};
         actors.set(s.inviteCode,{side,s});secrets.push(s.inviteCode);return answer(201,s);
@@ -65,17 +65,17 @@ test('ordinary Split40 uses only scoped normal routes; emitted IDs are exactly t
       default:assert.fail('unexpected route');
     }
   }};
-  await assert.rejects(prepareOrdinarySplit40({...input,endpoint:'http://127.0.0.1:18082'},options),/SETUP_BINDING/);
+  await assert.rejects(prepareOrdinarySplit40({...input,endpoint:'http://127.0.0.1:18082'},options,size),/SETUP_BINDING/);
   for(const field of ['environment','email']){
-    await assert.rejects(prepareOrdinarySplit40(input,{...options,inspect:async side=>({...env(side),[field]:'wrong'})}),/SETUP_INSPECTION/);
+    await assert.rejects(prepareOrdinarySplit40(input,{...options,inspect:async side=>({...env(side),[field]:'wrong'})},size),/SETUP_INSPECTION/);
   }
   assert.equal(calls.length,0);
-  const out=await prepareOrdinarySplit40(input,options);
-  assert.deepEqual(calls,expected);assert.equal(calls.length,100);assert.equal(seen.length,38);
-  assert.deepEqual(waits,Array(7).fill(60100));assert.deepEqual(out.lessons,actual);
+  const out=await prepareOrdinarySplit40(input,options,size);
+  assert.deepEqual(calls,expected);assert.equal(calls.length,size===40?100:250);assert.equal(seen.length,size-2);
+  assert.deepEqual(waits,size===40?Array(7).fill(60100):Array(97).fill(800));assert.deepEqual(out.lessons,actual);
   assert.deepEqual(out.roster.map(x=>x.board),actual.map(x=>'lesson-'+x.lesson.replaceAll('-','')));
   const json=JSON.stringify(out);
   assert.ok([...secrets,...Object.values(teachers).map(t=>t.password)].every(s=>!json.includes(s)));
-  assert.equal(out.privateStudentLogin(0),undefined);assert.equal(actors.get(out.privateStudentLogin(39).code).side,'south');
+  assert.equal(out.privateStudentLogin(0),undefined);assert.equal(actors.get(out.privateStudentLogin(size-1).code).side,'south');
   assert.equal(out.runtimeAdmission,'BLOCKED');assert.equal(out.profile,'NOT_RUN');
 });

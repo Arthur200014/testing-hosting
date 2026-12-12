@@ -3,6 +3,7 @@
 // never merge process.env, append argv, or serialize/log a private invocation.
 // The two-room native-handoff runner is intentionally not an entry point for Split40.
 import {posix as path} from 'node:path';
+import {splitShape} from './scale07-split40-contract.mjs';
 import {verifyFixture} from '../scripts/scale07-two-instance-offline.mjs';
 import {buildSplit40Map} from './scale07-split40-map.mjs';
 import {projectOwnershipReadback} from './scale07-split40-preparation.mjs';
@@ -16,7 +17,8 @@ const absolute=v=>typeof v==='string'&&v.startsWith('/')&&v!=='/'&&
 // Reuse the closed set of service settings and secrets from the verified fixture.
 // Only its non-routing environment is reusable. Its Compose DB key, pool size,
 // room assignments, process topology and previous budget are NOT Split40 evidence.
-export function createSplit40LaunchBuilder(input){
+export function createSplit40LaunchBuilder(input,size=40){
+  splitShape(size);
   need(ownKeys(input,['fixture','privateRoot','dotnet','dll']),'LAUNCH_INPUT');
   const {fixture,privateRoot,dotnet,dll}=input;
   need(absolute(privateRoot)&&absolute(dotnet)&&path.basename(dotnet)==='dotnet'&&
@@ -39,13 +41,13 @@ export function createSplit40LaunchBuilder(input){
       ';Pooling=true;Multiplexing=false;Minimum Pool Size=0;Maximum Pool Size='+poolMax;
     let revision=null,settings={};
     if(role!=='setup'){
-      projectOwnershipReadback(request.roster,request.ownershipReadback);
-      const map=buildSplit40Map(request.roster,role);
+      projectOwnershipReadback(request.roster,request.ownershipReadback,size);
+      const map=buildSplit40Map(request.roster,role,size);
       revision=map.revision;
       settings=Object.fromEntries(Object.entries(map.settings).map(([k,v])=>[k.replaceAll(':','__'),v]));
     }
     const environment='IntegrationTests';
-    const env=Object.freeze({...base,...settings,Database__ConnectionString:key,
+    const env=Object.freeze({...base,...settings,...(size===100?{StudentSessions__RateLimitPermitLimit:'100',StudentSessions__RateLimitWindowSeconds:'60'}:{}),Database__ConnectionString:key,
       ASPNETCORE_ENVIRONMENT:environment,DOTNET_ENVIRONMENT:environment,ASPNETCORE_URLS:url,URLS:url,
       DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE:'false',ASPNETCORE_PREVENTHOSTINGSTARTUP:'true',
       DOTNET_PREVENTHOSTINGSTARTUP:'true',DOTNET_CLI_TELEMETRY_OPTOUT:'1',

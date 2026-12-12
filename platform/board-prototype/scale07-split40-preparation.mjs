@@ -95,8 +95,8 @@ export function verifyPreparation(receipts){
 // order. Pass all rows (no WHERE/LIMIT); absence of extra DB rows is only
 // established by a trusted full-table read. This function performs no I/O
 // and cannot attest beforeCount, transaction commit or client/process exit.
-export function projectOwnershipReadback(rosterRows, dbRows) {
-  const {rooms}=bindRoster(rosterRows);
+export function projectOwnershipReadback(rosterRows, dbRows, size=40) {
+  const {rooms}=bindRoster(rosterRows,size);
   need(Array.isArray(dbRows)&&dbRows.length===rooms.length,'READBACK_COUNT');
   const columns=['workspace','board','owner','generation','state','target_owner','transfer_id','cutover_head'];
   const slots=new Map(rooms.map(r=>[r.board,r]));

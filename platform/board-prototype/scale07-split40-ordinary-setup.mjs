@@ -5,7 +5,7 @@
 // A loopback URL or a locally decoded token is NOT process/authentication proof.
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {ROSTER,bindRoster} from './scale07-split40-contract.mjs';
+import {splitShape,bindRoster} from './scale07-split40-contract.mjs';
 
 const origin='http://127.0.0.1:18081', sides=['north','south'];
 const need=(ok,c)=>{if(!ok)throw Error(c);};
@@ -28,7 +28,8 @@ function principal(response,role,workspace){
 // plus the exact synthetic login/password previously passed to bootstrap.
 // inspect MUST obtain evidence independently, not derive its reply from the request.
 // Optional test transport/time pair is for offline verification, not runtime proof.
-export async function prepareOrdinarySplit40({endpoint,instance,teachers},{inspect,transport=fetch,wait=delay}){
+export async function prepareOrdinarySplit40({endpoint,instance,teachers},{inspect,transport=fetch,wait=delay},size=40){
+  const {roster:ROSTER}=splitShape(size);
   need(endpoint===origin&&uuid(instance)&&typeof inspect==='function'&&typeof transport==='function'&&
     typeof wait==='function'&&(transport!==fetch||wait===delay),'SETUP_BINDING');
   need(keys(teachers,sides),'SETUP_TEACHERS');
@@ -63,8 +64,8 @@ export async function prepareOrdinarySplit40({endpoint,instance,teachers},{inspe
   // Redacted roster persists; these invite codes are kept in a closure ONLY for
   // a caller that must authenticate the same synthetic actors in a later phase.
   const credentials=new Map();let pupilLogins=0;
-  for(const [si,side] of sides.entries()){
-    const t=inputs[side],start=si*20,members=new Map();
+  for(const side of sides){
+    const t=inputs[side],specs=ROSTER.filter(r=>r.side===side),start=specs[0].members[0].slot,members=new Map();
     const login=await request(side,'teacher-sessions',{workspace:t.slug,email:t.email,password:t.password},200);
     const teacher=principal(login,'teacher',t.workspace);
     need(login.workspace===t.slug&&login.workspaceId===t.workspace&&login.workspaceRole==='owner'&&
@@ -76,14 +77,15 @@ export async function prepareOrdinarySplit40({endpoint,instance,teachers},{inspe
     need(Array.isArray(directory)&&directory.length===1&&directory[0]?.id===t.program&&
       typeof directory[0].code==='string'&&directory[0].code.length>0,'SETUP_PROGRAM_SCOPE');
     const createdIds=new Map();
-    for(let i=1;i<=19;i++){
-      const slot=start+i,studentName='Split40 synthetic '+side+' '+i;
+    for(let i=1;i<specs.length*4;i++){
+      const slot=start+i,studentName='Split'+size+' synthetic '+side+' '+i;
       const s=await request(side,'teacher/students',{requestId:randomUUID(),programId:t.program,studentName},201,teacher.token);
       need(uuid(s?.membershipId)&&uuid(s.studentId)&&s.programId===t.program&&s.studentName===studentName&&
         /^[0-9A-F]{32}$/.test(s.inviteCode),'SETUP_STUDENT_CREATE');
-      // The fixture uses the ordinary 5/minute fixed-window student policy.
-      // No rate-limit overrides or retries. Serial batches separated by >60 s.
-      if(pupilLogins&&pupilLogins%5===0)await wait(60100);
+      // Split40 remains 5/minute. Split100 uses ordinary logins paced below the
+      // approved RT03 synthetic fixture cap. No retries on 401/429.
+      if(size===40&&pupilLogins&&pupilLogins%5===0)await wait(60100);
+      if(size===100&&pupilLogins)await wait(800); // existing RT03 synthetic profile; never burst
       pupilLogins++;
       const l=await request(side,'student-sessions',{workspace:t.slug,code:s.inviteCode},200);
       const student=principal(l,'student',t.workspace);
@@ -92,15 +94,15 @@ export async function prepareOrdinarySplit40({endpoint,instance,teachers},{inspe
       capture(slot,'student',student);createdIds.set(slot,s.membershipId);
       credentials.set(slot,Object.freeze({workspace:t.slug,code:s.inviteCode}));
     }
-    for(const spec of ROSTER.filter(r=>r.side===side)){
+    for(const spec of specs){
       const memberIds=spec.members.filter(m=>m.role==='student').map(m=>createdIds.get(m.slot));
-      const title='Split40 synthetic '+side+' '+spec.index;
+      const title='Split'+size+' synthetic '+side+' '+spec.index;
       const group=await request(side,'teacher/groups',{requestId:randomUUID(),title,memberIds,durationMinutes:60},201,teacher.token);
       unique(groupIds,group?.id,'SETUP_GROUP_ID');
       need(group.title===title&&Array.isArray(group.members)&&group.members.length===memberIds.length&&
         memberIds.every(id=>group.members.some(m=>m?.membershipId===id&&m.isApproved===true)),'SETUP_GROUP_MEMBERS');
       const requestId=randomUUID();
-      const lesson=await request(side,'teacher/lessons',{requestId,title,lessonAt:new Date(Date.UTC(2026,10,17,6+spec.index%5)).toISOString(),
+      const lesson=await request(side,'teacher/lessons',{requestId,title,lessonAt:new Date(Date.UTC(2026,10,17,6+(size===40?spec.index%5:spec.index-specs[0].index))).toISOString(),
         groupClassId:group.id,participants:memberIds.map(membershipId=>({membershipId,durationMinutes:60,attendanceStatus:'Unknown'}))},201,teacher.token);
       unique(lessonIds,lesson?.lessonId,'SETUP_LESSON_ID');
       need(lesson.participantCount===memberIds.length&&lesson.legacyLessonId==='api:'+compact(requestId),'SETUP_LESSON_RECEIPT');
@@ -108,7 +110,7 @@ export async function prepareOrdinarySplit40({endpoint,instance,teachers},{inspe
       roster.push({index:spec.index,workspace:compact(t.workspace),board:'lesson-'+compact(lesson.lessonId),members:spec.members.map(m=>members.get(m.slot))});
     }
   }
-  bindRoster(roster);
+  bindRoster(roster,size);
   const out={lessons,roster,runtimeAdmission:'BLOCKED',profile:'NOT_RUN'};
   Object.defineProperty(out,'privateStudentLogin',{value:slot=>credentials.get(slot)});
   return freeze(out);

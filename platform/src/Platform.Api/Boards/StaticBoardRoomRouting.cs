@@ -14,6 +14,8 @@ internal sealed class StaticBoardRoomRouting
 {
     internal const string Section = "BoardSignalR:StaticRoomRouting";
     internal const string Split40Section = "BoardSignalR:Split40RoomRouting";
+    internal const string Split100Section = "BoardSignalR:Split100RoomRouting";
+    // Shared static owner/fence semantics; only the two enumerated fixtures use this path.
     private readonly bool split40;
     private string? split40Connection;
     internal bool Split40 => split40;
@@ -68,8 +70,10 @@ internal sealed class StaticBoardRoomRouting
         var section=config.GetSection(Section);
         var planned=config.GetValue<bool>(PlannedFlag);
         var split=config.GetSection(Split40Section);
-        Require(!split.Exists() || (!section.Exists() && !planned));
-        if (!section.Exists() && !split.Exists())
+        var expanded=config.GetSection(Split100Section);
+        Require(!(split.Exists() && expanded.Exists()));
+        Require(!(split.Exists() || expanded.Exists()) || (!section.Exists() && !planned));
+        if (!section.Exists() && !split.Exists() && !expanded.Exists())
         {
             Require(!planned);return new(null,new());
         }
@@ -78,10 +82,10 @@ internal sealed class StaticBoardRoomRouting
             !HostedSignalRBoard.Enabled(config,environment) &&
             !config.GetValue<bool>(HostedSignalRBoard.TestFlag) &&
             !config.GetValue<bool>(SignalRBoardPreviewStore.Scale1000FixtureFlag));
-        if(split.Exists())
+        if(split.Exists() || expanded.Exists())
         {
             Require(!config.GetValue<bool>("BoardPrototype:HostedPilot") && !config.GetValue<bool>(HostedSignalRBoard.Flag));
-            var fixedMode=ParseSplit40(split);
+            var fixedMode=expanded.Exists()?ParseFixedSplit(expanded,true):ParseSplit40(split);
             var cs=StartupConfiguration.GetConnectionString(config);
             PlannedRoomOwnership.RequireFixtureConnectionString(cs);
             var settings=new NpgsqlConnectionStringBuilder(cs);
@@ -123,29 +127,31 @@ internal sealed class StaticBoardRoomRouting
     // Separate immutable profile: the original Parse and two-room handoff
     // are intentionally untouched. The setup launcher must bind the ordinary
     // lesson/participant census before either routed replica starts.
-    internal static StaticBoardRoomRouting ParseSplit40(IConfigurationSection section)
+    internal static StaticBoardRoomRouting ParseSplit40(IConfigurationSection section) => ParseFixedSplit(section,false);
+    private static StaticBoardRoomRouting ParseFixedSplit(IConfigurationSection section,bool expanded)
     {
+        var roomCount=expanded?25:10;var splitAt=expanded?13:5;
         Require(Keys(section,"LocalOwner","Rooms"));
         var owner=section["LocalOwner"];
         Require(IsOwner(owner));
         var entries=section.GetSection("Rooms");
-        Require(Keys(entries,"0","1","2","3","4","5","6","7","8","9"));
+        Require(Keys(entries,Enumerable.Range(0,roomCount).Select(i=>i.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray()));
         var rooms=new Dictionary<(string,string),string>();
         var boards=new HashSet<string>(StringComparer.Ordinal);
         string? north=null,south=null;
-        for(var i=0;i<10;i++)
+        for(var i=0;i<roomCount;i++)
         {
             var entry=entries.GetSection(i.ToString(System.Globalization.CultureInfo.InvariantCulture));
             Require(Keys(entry,"Workspace","Board","Owner"));
             var workspace=entry["Workspace"];var board=entry["Board"];var target=entry["Owner"];
-            var expected=i<5?"a":"b";
+            var expected=i<splitAt?"a":"b";
             Require(CanonicalId(workspace) && board is not null &&
                 board.StartsWith("lesson-",StringComparison.Ordinal) && CanonicalId(board[7..]) && target==expected);
-            if(i<5){north??=workspace;Require(workspace==north);}
+            if(i<splitAt){north??=workspace;Require(workspace==north);}
             else{south??=workspace;Require(workspace==south && workspace!=north);}
             Require(boards.Add(board!) && rooms.TryAdd((workspace!,board!),expected));
         }
-        Require(rooms.Count==10);
+        Require(rooms.Count==roomCount);
         return new(owner,rooms,true);
     }
 

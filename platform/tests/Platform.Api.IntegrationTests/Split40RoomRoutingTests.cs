@@ -117,6 +117,39 @@ public sealed class Split40RoomRoutingTests
         Assert.False(Host(empty).Enabled);
     }
     [Fact]
+    public void Split100IsExactLoopbackOnlyAndExclusive()
+    {
+        var prefix=StaticBoardRoomRouting.Split100Section+":";
+        Dictionary<string,string?> Config100(string local="a")
+        {
+            var v=HostValues().Where(p=>!p.Key.StartsWith(Section+":",StringComparison.Ordinal)).ToDictionary(p=>p.Key,p=>p.Value);
+            v[prefix+"LocalOwner"]=local;v["urls"]=local=="a"?"http://127.0.0.1:18081":"http://127.0.0.1:18082";
+            for(var i=0;i<25;i++){
+                var k=prefix+"Rooms:"+i+":";
+                v[k+"Workspace"]=Id(i<13?2:1);v[k+"Board"]=Board(i);v[k+"Owner"]=i<13?"a":"b";
+            }
+            return v;
+        }
+        var a=Host(Config100());var b=Host(Config100("b"));
+        Assert.True(a.Split40&&b.Split40);Assert.False(a.Planned||b.Planned);
+        for(var i=0;i<25;i++){
+            var w=Id(i<13?2:1);var route=a.Resolve(w,Board(i))!;
+            Assert.Equal(route,b.Resolve(w,Board(i)));Assert.Equal(i<13?"a":"b",route.owner);
+            var p=Permit(i,route) with {workspace=w};
+            Assert.Equal(i<13,a.Allows(p));Assert.Equal(i>=13,b.Allows(p));
+        }
+        void Reject(Action<Dictionary<string,string?>> change){var v=Config100();change(v);Assert.Throws<InvalidOperationException>(()=>Host(v));}
+        Reject(v=>v[Section+":LocalOwner"]="b");Reject(v=>v[StaticBoardRoomRouting.Section+":LocalOwner"]="b");
+        Reject(v=>v[StaticBoardRoomRouting.PlannedFlag]="true");Reject(v=>v[SignalRBoardPreviewStore.Scale1000FixtureFlag]="true");
+        Reject(v=>v[HostedSignalRBoard.TestFlag]="true");Reject(v=>v[HostedSignalRBoard.Flag]="true");
+        Reject(v=>v.Remove(prefix+"Rooms:24:Board"));Reject(v=>v[prefix+"Rooms:25:Owner"]="b");
+        Reject(v=>v[prefix+"Rooms:12:Owner"]="b");Reject(v=>v[prefix+"Rooms:13:Board"]=Board(12));
+        Reject(v=>v[prefix+"Rooms:13:Workspace"]=Id(2));Reject(v=>v["urls"]="http://127.0.0.1:18082");
+        Reject(v=>v["Database:ConnectionString"]=v["Database:ConnectionString"]!.Replace("Port=15439","Port=5432"));
+        Assert.Throws<InvalidOperationException>(()=>Host(Config100(),"Production"));
+        Assert.Throws<InvalidOperationException>(()=>Parse(Values("a",25)));
+    }
+    [Fact]
     public async Task TransactionGuardRejectsWrongOwnerBeforeDatabaseAccess()
     {
         var a=Parse(Values("a"));var b=Parse(Values("b"));var p=Permit(0,a.Resolve(Workspace(0),Board(0))!);

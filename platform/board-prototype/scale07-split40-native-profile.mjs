@@ -9,6 +9,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
+import {splitShape} from './scale07-split40-contract.mjs';
 import {runSplit40AB} from './scale07-split40-native-ab.mjs';
 import {instrumentSplit40Editor} from './scale07-split40-editor-probe.mjs';
 import {runNativeSplit40Load} from './scale07-split40-native-load.mjs';
@@ -18,7 +19,8 @@ const compact=s=>s?.replaceAll('-','');
 async function freeSite(){
  const s=createServer();await new Promise((ok,bad)=>{s.once('error',()=>bad(Error('LOAD_SITE_OCCUPIED')));s.listen(8768,'127.0.0.1',()=>s.close(e=>e?bad(Error('LOAD_SITE_CHECK')):ok()));});
 }
-export async function preparePrivateSplit40Driver({root,signal}){
+export async function preparePrivateSplit40Driver({root,signal,size=40}){
+ splitShape(size);
  await freeSite();const parent=join(root,'board-client'),work=join(parent,'board-prototype'),home=join(root,'home'),browsers=join(root,'browsers');
  await mkdir(work,{recursive:true,mode:0o700});
  for(const f of ['package.json','package-lock.json','postgres.mjs','files.mjs','editor','vite.config.mjs','THIRD_PARTY_NOTICES.txt','FONT_NOTICES.txt'])
@@ -56,7 +58,7 @@ export async function preparePrivateSplit40Driver({root,signal}){
    finally{if(old===undefined)delete process.env.TAS_SIGNALR_RT02_TEST_ONLY;else process.env.TAS_SIGNALR_RT02_TEST_ONLY=old;}
  }
  async function afterSeed(args){
-   need(!used&&args.launchBase.privateRoot===root&&prepared.has(args.launchBase.fixture),'LOAD_SEED_BINDING');used=true;
+   need(!used&&args.size===size&&args.launchBase.privateRoot===root&&prepared.has(args.launchBase.fixture),'LOAD_SEED_BINDING');used=true;
    return runSplit40AB({...args,load:async({checkLive,revision,signal,origins})=>{
      const sessions=await authenticateActors({...args,checkLive,signal,origins});signal.throwIfAborted();
      await freeSite();let site,browser;
@@ -66,9 +68,9 @@ export async function preparePrivateSplit40Driver({root,signal}){
        finally{process.chdir(cwd);}
        const addr=site.httpServer.address();need(addr?.port===8768&&addr.address==='127.0.0.1','LOAD_SITE_BINDING');
        browser=await chromium.launch({headless:true,env,timeout:45000});
-       const result=await runNativeSplit40Load({roster:args.roster,lessons:args.lessons,revision,sessionFor:sessions,checkLive,
+       const result=await runNativeSplit40Load({size,roster:args.roster,lessons:args.lessons,revision,sessionFor:sessions,checkLive,
          siteOrigin:origin,chromium:browser,signal});
-       need(result.status==='SPLIT40_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN'&&result.participants===40,'LOAD_CLIENT_RECEIPT');return result;
+       need(result.status==='SPLIT'+size+'_CLIENT_PROFILE_COMPLETE_AWAITING_HOST_DRAIN'&&result.participants===size,'LOAD_CLIENT_RECEIPT');return result;
      }finally{
        try{if(browser){await browser.close();need(!browser.isConnected(),'LOAD_BROWSER_REMAINS');}}
        finally{if(site?.httpServer){await new Promise((ok,bad)=>{site.httpServer.close(e=>e?bad(Error('LOAD_SITE_CLOSE')):ok());site.httpServer.closeAllConnections();});await freeSite();}}
@@ -78,22 +80,23 @@ export async function preparePrivateSplit40Driver({root,signal}){
  return {prepareJournal,afterSeed};
 }
 
-// Each freshly started owner's in-memory student limiter has five slots/minute.
-// Prime in parallel by OWNER, never more than five student logins/window per API.
+// Split40: default five slots/minute. Split100: existing isolated RT03 fixture admission,
+// 100 per minute; 800ms spacing is below that ceiling. One priming sequence per owner.
 // No new identity, permission, persistent session, changed TTL, or retry on 401/429.
-async function authenticateActors({roster,teachers,privateStudentLogin,checkLive,signal,origins}){
+async function authenticateActors({roster,teachers,privateStudentLogin,checkLive,signal,origins,size=40}){
+ const shape=splitShape(size);
  const tokens=new Map(),claimed=new Set();
  const sides=['north','south'];
  async function prime(side,sideNo){
    const url=origins[sideNo?'b':'a'],actor=teachers[side];need(actor.slug==='tas-calendar-'+side,'LOAD_ACCOUNT_SCOPE');
-   const rows=roster.filter(r=>r.index>=5*sideNo&&r.index<5+5*sideNo).sort((a,b)=>a.index-b.index);
+   const rows=roster.filter(r=>shape.roster[r.index]?.side===side).sort((a,b)=>a.index-b.index);
    const participants=rows.flatMap(r=>r.members.map(m=>({...m,workspace:r.workspace}))).sort((a,b)=>a.slot-b.slot);
    let count=0;
    for(const p of participants){
      signal.throwIfAborted();
      const teacher=p.role==='teacher';let body;
      if(teacher)body={workspace:actor.slug,email:actor.email,password:actor.password};
-     else{if(count&&count%5===0)await delay(60100,undefined,{signal});count++;
+     else{if(size===100&&count)await delay(800,undefined,{signal});else if(size===40&&count&&count%5===0)await delay(60100,undefined,{signal});count++;
        const login=privateStudentLogin(p.slot);need(login?.workspace===actor.slug&&/^[A-F0-9]{32}$/.test(login.code),'LOAD_ACCOUNT_SCOPE');body=login;}
      const res=await fetch(url+'/api/v1/'+p.role+'-sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
        redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
@@ -104,13 +107,13 @@ async function authenticateActors({roster,teachers,privateStudentLogin,checkLive
        Number.isSafeInteger(c.exp)&&!tokens.has(p.slot)&&!claimed.has(p.subject),'LOAD_TOKEN_BINDING');
      claimed.add(p.subject);tokens.set(p.slot,{token:j.accessToken,expires:c.exp*1000});
    }
-   need(count===19,'LOAD_PUPIL_COUNT');
+   need(rows.length===(sideNo?shape.profile.rooms-shape.north:shape.north)&&count===rows.length*4-1,'LOAD_PUPIL_COUNT');
  }
  await checkLive();
  const primeCtl=new AbortController();const parentSignal=signal;signal=AbortSignal.any([parentSignal,primeCtl.signal]);
  const settled=await Promise.allSettled(sides.map((s,i)=>prime(s,i).catch(e=>{primeCtl.abort(e);throw e;})));
  const fail=settled.find(s=>s.status==='rejected');if(fail)throw fail.reason;
- await checkLive();need(tokens.size===40&&[...tokens.values()].every(t=>t.expires-Date.now()>=360000),'LOAD_TTL_RUNWAY');
+ await checkLive();need(tokens.size===size&&[...tokens.values()].every(t=>t.expires-Date.now()>=360000),'LOAD_TTL_RUNWAY');
  return async(slot,min=30000,localSignal)=>{signal.throwIfAborted();localSignal?.throwIfAborted();const t=tokens.get(slot);
    need(t&&Number.isFinite(min)&&t.expires-Date.now()>min,'LOAD_TTL_HEADROOM');return t.token;};
 }
