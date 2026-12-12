@@ -1,3 +1,4 @@
+import {showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -114,7 +115,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       const frame = () => p.frames().find(f => f.parentFrame() === p.mainFrame());
       const open = async () => {
         await trigger.press('Enter');
-        await p.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+        await p.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
         assert.ok(await back.evaluate(node => document.activeElement === node), 'board opens with focus on the return button');
         await p.keyboard.press('Tab');
         assert.equal(await p.evaluate(() => document.activeElement.tagName), 'IFRAME', 'Tab enters the board editor');
@@ -165,7 +166,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await p.locator('[data-board-search]').fill(north.item.title);
       const catalogTrigger = cards.locator('[data-open-class-board="'+north.item.id+'"]');
       await catalogTrigger.click();
-      await p.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+      await p.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
       assert.deepEqual(await active(frame()),original,'Catalog and class must open the same board');
       await p.getByRole('button',{name:'Назад к доскам'}).click();
       assert.equal(await p.locator('[data-board-search]').inputValue(),north.item.title);
@@ -185,7 +186,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       const pupilBoards = pupil.locator('#studentBoardList');
       const pupilTrigger = pupilBoards.locator('[data-open-class-board="individual/'+north.item.id+'"]');
       await pupilTrigger.click();
-      await pupil.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+      await pupil.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
       const pupilFrame = pupil.frames().find(f => f.parentFrame() === pupil.mainFrame());
       assert.deepEqual(await active(pupilFrame), original, 'Pupil and teacher open the same class scene');
       await pupil.getByRole('button', {name:'Назад к классу',exact:true}).click();
@@ -194,7 +195,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await call(boardPath+'/members/'+memberId, north.token, {role:'viewer'},204,'PUT');
       await pupil.evaluate(id => { location.hash = 'board=' + id; }, oldBoardId);
       await pupil.frameLocator('dialog iframe').getByTestId('board-read-only').waitFor();
-      await pupil.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+      await pupil.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
       await pupil.getByRole('button', {name:'Назад к доскам',exact:true}).click();
       assert.equal(await pupilBoards.getByText('Legacy lesson board', {exact:true}).count(), 0);
       console.log('PASS: individual/group catalog, shared class scene, save/reopen, focus, no lesson board buttons or catalog entries, existing pupil share link');
@@ -226,17 +227,18 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
         await teacher.keyboard.press('Escape');
         await teacher.locator('#files').waitFor({state:'hidden'});
         assert.ok(await toggle.evaluate(el=>document.activeElement===el));
-      } else assert.ok(await teacher.locator('#files').isVisible());
+      } else assert.equal(await teacher.locator('#files').isVisible(),false);
       assert.ok(await teacher.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'board document overflow at '+width);
     }
     await teacher.setViewportSize(boardSize);
     await input.setInputFiles({name:'picture.png',mimeType:'image/png',buffer:png});
     for(const p of [teacher,a,b]){await count(p,4);await saved(p);}
     await input.setInputFiles({name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',mimeType:'application/pdf',buffer:pdf});
-    for(const p of [teacher,a,b]){await p.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).waitFor();await saved(p);}
+    for(const p of [teacher,a,b]){await showBoardFiles(p);await p.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).waitFor();await saved(p);}
     const download=teacher.waitForEvent('download');await teacher.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).click();
     const stream=await(await download).createReadStream(),parts=[];for await(const part of stream)parts.push(part);
     assert.ok(Buffer.concat(parts).equals(pdf),'PDF bytes differ');
+    for(const p of [teacher,a,b])await hideBoardFiles(p);
     await teacher.setViewportSize({width:390,height:844});
     const attachmentToggle=teacher.getByRole('button',{name:/^Вложения/});
     await attachmentToggle.click();
@@ -313,7 +315,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     const compactedSample=(await journal.replay(scope))[0];
     const originalCheckpoint=journal.checkpoint;let releaseCheckpoint,attempted=0,stale=0;
     journal.checkpoint=async(s,p)=>{if(++attempted===1)await new Promise(r=>releaseCheckpoint=r);const r=await originalCheckpoint(s,p);if(!r.accepted)stale++;return r;};
-    dropCheckpointAck=true;await teacher.getByTestId('board-checkpoint').click();
+    dropCheckpointAck=true;await showBoardFiles(teacher);await teacher.getByTestId('board-checkpoint').click();
     await until(()=>!!releaseCheckpoint,'Checkpoint arrival');
     try{await draw(b,800,600);await count(b,7);await saved(b);}finally{releaseCheckpoint();}
     await teacher.getByTestId('checkpoint-status').filter({hasText:/Контрольная точка: [0-9]+/}).waitFor({timeout:20000});
@@ -353,7 +355,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{});
     await call('board-prototype/access',null,{token:oldStudent.token},404);
     await a.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено');
-    await a.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).click();await a.getByRole('alert').filter({hasText:'Нет доступа к файлу'}).waitFor();
+    await showBoardFiles(a);await a.getByRole('button',{name:'Длинное название файла — самостоятельная работа по профильной математике.pdf',exact:true}).click();await a.getByRole('alert').filter({hasText:'Нет доступа к файлу'}).waitFor();
     const prior=await journal.replay(scope);
     // The local UI must reach the actual read-only editor state before a
     // pointer action. A pre-transition edit may be optimistic but must never

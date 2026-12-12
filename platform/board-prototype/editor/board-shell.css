@@ -1,0 +1,90 @@
+/* TAS board chrome: local presentation only, no scene or transport replacement. */
+:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#292b36;background:#fff;--tas-violet:#6941c6;--tas-lavender:#f0ebfb;--tas-border:#e4e3eb;--tas-shadow:0 3px 14px #25203b0c;--tas-ease:cubic-bezier(.23,1,.32,1)}
+html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
+.tas-board{position:relative;isolation:isolate;background-color:#fff;background-image:radial-gradient(circle,#dedce6 0.8px,transparent 1px);background-size:20px 20px}
+.tas-board .excalidraw{--color-primary:#6941c6;--color-primary-darker:#5935b0;--color-surface-primary-container:#eee8fb;--color-on-primary-container:#5530ad;--island-bg-color:#fff;--default-border-color:#e4e3eb;--button-hover-bg:#f5f2fa;--color-on-surface:#30323c;background:transparent}
+.tas-board .excalidraw .Island{border:1px solid var(--tas-border);border-radius:11px;box-shadow:var(--tas-shadow)}
+.tas-panel,.tas-timer{box-sizing:border-box;background:#fff;border:1px solid var(--tas-border);border-radius:10px;box-shadow:var(--tas-shadow)}
+.tas-icon-button,.tas-pen,.tas-page-count,.tas-file-toggle,.tas-file-action,.tas-result{font:inherit;color:#33343f;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:transparent;border-radius:7px;cursor:pointer;min-width:36px;min-height:36px;padding:6px;touch-action:manipulation;transition:background 120ms var(--tas-ease),color 120ms var(--tas-ease)}
+.tas-icon-button:hover,.tas-pen:hover,.tas-page-count:hover,.tas-file-toggle:hover,.tas-result:hover,.tas-file-action:hover{background:#f4f0fb}
+.tas-icon-button[aria-pressed=true],.tas-pen[aria-pressed=true],.tas-result[aria-current=page]{background:var(--tas-lavender);color:#5530ad}
+.tas-board button:disabled{opacity:.42;cursor:default}
+.tas-board button:focus-visible,.tas-popover input:focus-visible,.tas-file-picker:focus-within{outline:2px solid #6941c6;outline-offset:2px}
+.tas-board-top-left,.tas-pens,.tas-board-top-right,.tas-pages,.tas-viewport,.tas-popover,#files,.tas-sync-notice,.tas-local-notice{position:absolute;z-index:20}
+.tas-board-top-left{left:58px;top:12px;display:flex;padding:3px}
+.tas-pens{left:12px;top:68px;display:flex;flex-direction:column;gap:2px;padding:4px}
+.tas-pen{color:var(--pen);position:relative}
+.tas-pen[aria-pressed=true]{color:var(--pen);box-shadow:inset 0 0 0 1px #b8a5e8}
+.tas-board-top-right{right:60px;top:12px;display:flex;align-items:center;gap:8px}
+.tas-timer{display:flex;align-items:center;padding:3px}
+.tas-timer-value{min-width:51px;text-align:center;padding:0 6px;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+.tas-role-label{font-size:12px;color:#565862;white-space:nowrap}
+.tas-file-toggle{font-size:12px;padding:9px 10px;background:white;border:1px solid var(--tas-border);box-shadow:var(--tas-shadow)}
+.tas-pages,.tas-viewport{display:flex;align-items:center;gap:2px;padding:3px;bottom:62px}
+.tas-pages{left:12px}
+.tas-viewport{right:12px}
+.tas-page-count{font-variant-numeric:tabular-nums;font-size:12px;padding-inline:8px}
+.tas-popover{width:min(270px,calc(100% - 24px));max-height:calc(100% - 135px);overflow:auto;padding:12px;box-sizing:border-box;color:#292b36;font-size:13px;overscroll-behavior:contain}
+.tas-popover header,#files header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.tas-popover-search{top:60px;left:58px}
+.tas-popover-pages{bottom:111px;left:12px}
+.tas-popover-help{bottom:111px;right:12px}
+.tas-popover input{width:100%;box-sizing:border-box;border:1px solid var(--tas-border);border-radius:7px;background:#fff;color:inherit;padding:9px;font:inherit}
+.tas-result{width:100%;justify-content:flex-start;text-align:left;overflow-wrap:anywhere;line-height:1.35;margin-top:3px}
+.tas-shortcuts{display:grid;grid-template-columns:1fr auto;gap:10px;font-size:12px}
+.tas-shortcuts dd{margin:0;color:#666573;text-align:right}
+#files{right:12px;top:60px;width:min(280px,calc(100% - 24px));max-height:min(65%,420px);box-sizing:border-box;overflow:auto;padding:12px;font-size:13px;overscroll-behavior:contain;overflow-wrap:anywhere}
+#files[hidden],#status[hidden]{display:none!important}
+#files .tas-file-action{display:flex;width:100%;justify-content:flex-start;padding:8px;text-align:left;overflow-wrap:anywhere}
+#files .tas-file-picker{display:flex;align-items:center;gap:7px;position:relative;min-height:42px;padding:7px 9px;border:1px solid var(--tas-border);border-radius:7px;margin:6px 0;cursor:pointer}
+#files .tas-file-picker input{position:absolute;width:1px;height:1px;opacity:0}
+#files .tas-file-picker:has(input:disabled){opacity:.42;cursor:default}
+#files output{display:block;color:#575864;line-height:1.5}
+#files p[role=alert]{color:#a62339}
+.tas-sync-notice,.tas-local-notice{left:50%;transform:translateX(-50%);bottom:14px;max-width:calc(100% - 32px);background:#fffaf0;color:#72531b;border:1px solid #eadcbd;border-radius:8px;padding:8px 12px;font-size:12px;box-shadow:var(--tas-shadow);overflow-wrap:anywhere}
+.tas-local-notice{bottom:58px;display:flex;align-items:center;gap:4px}
+@media(min-width:1000px) and (min-height:640px){
+ .tas-board .excalidraw .shapes-section{position:absolute;left:0;top:56px;justify-content:flex-start}
+ .tas-board .excalidraw .App-toolbar{width:auto;padding:3px}
+ .tas-board .excalidraw .App-toolbar>.Stack_horizontal{grid-template-columns:34px;grid-template-rows:none;grid-auto-flow:row;grid-auto-rows:min-content;gap:2px;justify-items:center}
+ .tas-board .excalidraw .App-toolbar .ToolIcon__icon{width:34px;height:34px}
+ .tas-board .excalidraw .App-toolbar__divider{width:22px;height:1px;margin:2px 0}
+ .tas-board .excalidraw .App-toolbar .HintViewer{display:none}
+ .tas-pens{left:60px;top:68px}
+ .tas-board:not(.tas-tool-settings) .excalidraw .selected-shape-actions{display:none}
+ .tas-board.tas-tool-settings .excalidraw .selected-shape-actions{position:absolute;left:104px;top:56px;max-width:220px}
+ .tas-board .excalidraw .undo-redo-buttons{position:fixed;left:150px;top:12px;background:white;border:1px solid var(--tas-border);border-radius:9px;padding:2px;box-shadow:var(--tas-shadow);pointer-events:auto}
+}
+@media(max-width:999px),(max-height:639px){
+ .tas-board-top-left{top:64px;left:12px}
+ .tas-pens{flex-direction:row;top:auto;bottom:108px;left:12px;max-width:calc(100% - 24px)}
+ .tas-board-top-right{top:64px;right:12px;gap:5px}
+ .tas-role-label{display:none}
+ .tas-popover-search{top:112px;left:12px}
+ #files{top:112px}
+}
+@media(max-width:760px){
+ .tas-board-top-left{top:8px;left:56px;padding:2px}
+ .tas-board-top-right{top:8px;right:8px;gap:4px}
+ .tas-board-top-right .tas-timer{padding:1px}
+ .tas-timer-value{min-width:35px;font-size:12px;padding:0 3px}
+ .tas-board-top-right .tas-icon-button{min-width:30px;min-height:34px;padding:3px}
+ .tas-file-toggle{min-width:36px;min-height:38px;padding:6px}
+ .tas-file-toggle span{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ .tas-pens{bottom:112px;left:8px;gap:1px;padding:3px}
+ .tas-pen{min-width:41px;min-height:44px}
+ .tas-pages,.tas-viewport{bottom:65px;padding:2px;gap:0}
+ .tas-pages{left:8px}
+ .tas-viewport{right:8px}
+ .tas-pages .tas-icon-button,.tas-viewport .tas-icon-button,.tas-page-count{min-width:34px;min-height:38px;padding:4px}
+ .tas-page-count svg{display:none}
+ .tas-popover-search{top:55px;left:8px}
+ #files{inset:auto 0 0;width:100%;max-height:min(55dvh,360px);padding:12px 16px max(16px,env(safe-area-inset-bottom));border-radius:14px 14px 0 0;z-index:30}
+ .tas-sync-notice{bottom:165px}
+}
+@media(max-width:360px){.tas-board-top-left .tas-icon-button[aria-label="Настройки инструмента"]{display:none}.tas-pens{gap:0}.tas-pen{min-width:37px}.tas-viewport .tas-icon-button{min-width:31px}}
+@media(prefers-reduced-motion:reduce){.tas-board button{transition:none!important}}
+
+.tas-visually-hidden{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+
+@media(max-width:999px),(max-height:639px){.tas-role-label.tas-role-readonly{display:block;position:absolute;right:0;top:48px;background:white;border:1px solid var(--tas-border);border-radius:8px;padding:5px 8px;box-shadow:var(--tas-shadow)}}

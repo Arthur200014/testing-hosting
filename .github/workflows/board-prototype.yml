@@ -88,6 +88,8 @@ jobs:
           node-version: '22'
       - name: Install locked free transport and database dependencies
         run: npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+      - name: Board editor UI model
+        run: node --test platform/board-prototype/editor/board-shell-model.test.mjs
       - name: Verify all runtime licences and font notices
         run: npm --prefix platform/board-prototype run licenses
       - name: Real Socket.IO persistence and restart with PostgreSQL

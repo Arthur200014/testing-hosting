@@ -256,7 +256,13 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
     }catch(e){failed=true;if(e.denied){terminal=e;invalidate();network.disconnect();}if(terminal){checkpointTask?.reject(terminal);checkpointTask=undefined;}status('Не сохранено: '+e.message);}
     finally{if(!stopped&&!terminal)setTimeout(loop,!failed&&(dirty.size||pendingAttachments.size||inflight||checkpointTask)?0:150);}
   }
-  loop();return {changed,addFile,downloadFile,checkpoint(){
+  // A read-only local check for navigation protection; it never submits data.
+  function hasPendingChanges(){
+    if(!ready||role==='viewer')return false;
+    return Boolean(dirty.size||pendingAttachments.size||uploads.size||inflight||unsupported||
+      (!terminal&&api.getSceneElementsIncludingDeleted().some(e=>seen.get(e.id)!==signature(e))));
+  }
+  loop();return {changed,addFile,downloadFile,hasPendingChanges,checkpoint(){
     if(terminal||role==='viewer')return Promise.reject(new Error('Доска доступна только для просмотра'));
     if(!ready)return Promise.reject(new Error('Доска ещё загружается'));
     if(!checkpointTask){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});checkpointTask={promise,resolve,reject};status('Создание контрольной точки');cancelReplay();}

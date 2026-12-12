@@ -8,7 +8,7 @@ import {performance} from 'node:perf_hooks';
 import {build,preview} from 'vite';
 import {chromium} from '@playwright/test';
 import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
-import {editorSnapshot} from './browser-probes.mjs';
+import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import {png,pdf} from './file-fixtures.mjs';
 const command=promisify(execFile),wait=ms=>new Promise(r=>setTimeout(r,ms));
 class RunnerBlocked extends Error {name='RunnerBlocked';}
@@ -205,7 +205,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await phase('files and checkpoints across all active rooms',async()=>{
       await Promise.all(rooms.map(r=>r.pages[0].getByTestId('board-file').setInputFiles({name:'room-'+r.number+'.png',mimeType:'image/png',buffer:png})));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+1,0)));
       await Promise.all(rooms.map(r=>r.pages[0].getByTestId('board-file').setInputFiles({name:'room-'+r.number+'.pdf',mimeType:'application/pdf',buffer:pdf})));
-      for(const r of rooms)await Promise.all(r.pages.map(p=>p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).waitFor()));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+1,0)));
+      for(const r of rooms)await Promise.all(r.pages.map(async p=>{await showBoardFiles(p);await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).waitFor();}));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+1,0)));
       await Promise.all(rooms.map(r=>r.pages[0].getByTestId('board-checkpoint').click({noWaitAfter:true})));
       await Promise.all(rooms.map(r=>r.pages[0].getByTestId('checkpoint-status').filter({hasText:/Контрольная точка: [0-9]+/}).waitFor({timeout:120000})));
       await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+1,0)));
@@ -251,7 +251,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     assert.ok(operations.submit?.count>=targetContexts,'Actual submit metrics missing');
     assert.ok(Object.keys(containerPeaks).length>=2,'API/database metrics missing');
     // Verify cold reloads after the measured phase, with the other editors still open.
-    await Promise.all(rooms.map(async r=>{const p=r.pages.at(-1);await p.reload();await p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});await converge(r,r.active,0);const waiting=p.waitForEvent('download');await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click();const chunks=[];for await(const chunk of await(await waiting).createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),pdf);}));
+    await Promise.all(rooms.map(async r=>{const p=r.pages.at(-1);await p.reload();await p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});await converge(r,r.active,0);await showBoardFiles(p);const waiting=p.waitForEvent('download');await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click();const chunks=[];for await(const chunk of await(await waiting).createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),pdf);}));
     await save('PASS');console.log('PASS '+label+': '+roomCount+' rooms, '+workspaceCount+' workspaces, '+targetContexts+' actual editors, '+subjects.size+' identities; 15min mixed workload, strict convergence, isolation/recovery, delivery and durable-ack budgets PASS.');
   }catch(e){await save(e instanceof RunnerBlocked?'BLOCKED':'FAIL',e);throw e;}
   finally{clearInterval(authTimer);clearInterval(sampler);if(browser)await browser.close();if(site)await new Promise(r=>site.httpServer.close(r));if(journal)await journal.close();}

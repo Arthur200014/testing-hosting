@@ -89,7 +89,7 @@ try {
   }
   async function count(frame, expected) {
     await frame.waitForFunction(n => window.__BOARD_EDITOR?.getSceneElements().filter(x => !x.isDeleted).length === n, expected);
-    await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+    await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   }
   async function draw(page, frame, offset = 0) {
     await frame.getByTitle(/Rectangle/).first().click();
@@ -141,7 +141,7 @@ try {
     await first.page.locator('[data-back-class-lessons]').click();
   }
   await first.page.locator('.class-detail-banner').locator(teacherBoard).click();
-  await first.page.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+  await first.page.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   const classFrame = first.page.frame({url:origin + '/board-pilot/board/'});
   await draw(first.page, classFrame);
   await count(classFrame, 1);
@@ -160,7 +160,7 @@ try {
   await pupilBoard.waitFor();
   assert.equal(await pupilBoards.getByRole('button').count(), 1);
   await pupilBoard.click();
-  await pupilPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+  await pupilPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   const pupilClassFrame = pupilPage.frame({url:origin + '/board-pilot/board/'});
   await count(pupilClassFrame, 1);
   await draw(pupilPage, pupilClassFrame, 150);
@@ -169,18 +169,18 @@ try {
   await first.page.getByRole('button', {name:'Назад к классу',exact:true}).click();
   await first.page.getByRole('button', {name:'Доски',exact:true}).click();
   await catalog.locator(teacherBoard).click();
-  await first.page.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+  await first.page.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   await count(first.page.frame({url:origin + '/board-pilot/board/'}), 2);
   await watchSignInFlash(first.page, 'loginScreen');
   await watchSignInFlash(pupilPage, 'login');
   await first.page.reload();
-  await first.page.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+  await first.page.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   assert.equal(await first.page.locator('#loginForm').isVisible(), false);
   assert.equal(await first.page.evaluate(() => window.loginWasVisible), false);
   assert.equal(await first.page.locator('[data-view="boards"]').getAttribute('aria-current'), 'page');
   await count(first.page.frame({url:origin + '/board-pilot/board/'}), 2);
   await pupilPage.reload();
-  await pupilPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+  await pupilPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   assert.equal(await pupilPage.locator('#loginForm').isVisible(), false);
   assert.equal(await pupilPage.evaluate(() => window.loginWasVisible), false);
   await count(pupilPage.frame({url:origin + '/board-pilot/board/'}), 2);
@@ -191,7 +191,7 @@ try {
   const restartedPage = await restarted.newPage();
   watchTransport(restartedPage);
   await restartedPage.goto(published + 'teacher.html#class-board=individual/' + classroom.id);
-  await restartedPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor();
+  await restartedPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   await count(restartedPage.frame({url:origin + '/board-pilot/board/'}), 2);
   await second.page.locator('#logout').click();
   await second.page.locator('#loginScreen:not([hidden])').waitFor();

@@ -10,7 +10,7 @@ import {chromium} from '@playwright/test';
 import {openPostgresJournal} from './postgres.mjs';
 import {startTestTransport} from './transport.mjs';
 import {apiAccess} from './api-access.mjs';
-import {editorSnapshot} from './browser-probes.mjs';
+import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import {png,pdf} from './file-fixtures.mjs';
 const command=promisify(execFile),wait=ms=>new Promise(r=>setTimeout(r,ms));
 class RunnerBlocked extends Error {name='RunnerBlocked';}
@@ -196,7 +196,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     await phase('files and checkpoints across all active rooms',async()=>{
       await Promise.all(rooms.map(r=>r.pages[0].getByTestId('board-file').setInputFiles({name:'room-'+r.number+'.png',mimeType:'image/png',buffer:png})));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+2,0)));
       await Promise.all(rooms.map(r=>r.pages[0].getByTestId('board-file').setInputFiles({name:'room-'+r.number+'.pdf',mimeType:'application/pdf',buffer:pdf})));
-      for(const r of rooms)await Promise.all(r.pages.map(p=>p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).waitFor()));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+2,0)));
+      for(const r of rooms)await Promise.all(r.pages.map(async p=>{await showBoardFiles(p);await p.getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).waitFor();}));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+2,0)));
       await Promise.all(rooms.map(r=>r.pages[0].getByTestId('board-checkpoint').click({noWaitAfter:true})));
       await Promise.all(rooms.map(r=>r.pages[0].getByTestId('checkpoint-status').filter({hasText:/Контрольная точка: [0-9]+/}).waitFor({timeout:120000})));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+2,0)));
     });
@@ -206,7 +206,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       // One cold participant per room reloads while all other editors stay open.
       await Promise.all(rooms.map(async r=>{await r.pages.at(-1).reload();await r.pages.at(-1).waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:120000});}));await Promise.all(rooms.map(r=>converge(r,editorsPerRoom+3,0)));
       assert.equal(browser.contexts().length,targetContexts);
-      await Promise.all(rooms.map(async r=>{const download=r.pages.at(-1).waitForEvent('download');await r.pages.at(-1).getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click({noWaitAfter:true});const parts=[],stream=await(await download).createReadStream();for await(const b of stream)parts.push(b);assert.ok(Buffer.concat(parts).equals(pdf));}));
+      await Promise.all(rooms.map(async r=>{await showBoardFiles(r.pages.at(-1));const download=r.pages.at(-1).waitForEvent('download');await r.pages.at(-1).getByRole('button',{name:'room-'+r.number+'.pdf',exact:true}).click({noWaitAfter:true});const parts=[],stream=await(await download).createReadStream();for await(const b of stream)parts.push(b);assert.ok(Buffer.concat(parts).equals(pdf));}));
     });
     await phase('closed tab during commit and actual isolated database outage',async()=>{
       const r=rooms[0],append=journal.append;let release,arrived=false;

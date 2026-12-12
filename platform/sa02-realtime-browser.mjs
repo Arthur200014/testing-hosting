@@ -81,7 +81,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
   async function openClassBoard(x,selector){
     await x.p.locator(selector).click();
     const frame=x.p.frameLocator('dialog[aria-label="Доска класса"] iframe');
-    await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({timeout:45000});
+    await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached',timeout:45000});
     return x.p.frames().find(f=>f.url()===api+'/board-pilot/board/');
   }
   async function closeBoard(x){
@@ -165,7 +165,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     assert.ok((await boardCall(pupilBoardPath+'boards',pupilToken)).some(x=>x.id===linked));
     await revoke(classGrant);
     await boardCall(boardPath+'classes/individual/'+assigned+'/permit',teacher,{},404);
-    await tf.locator('#status').filter({hasText:/ACCESS_DENIED|Доступ к занятию отозван|Нет доступа к занятию/}).waitFor({timeout:30000});
+    await tf.locator('#status').filter({hasText:/ACCESS_DENIED|Доступ к занятию отозван|Нет доступа к занятию/}).waitFor({state:'attached',timeout:30000});
     await closeBoard(t);
     await t.p.locator('#refresh').click();
     await t.p.locator('[data-open-class-board="'+assigned+'"]').waitFor({state:'detached'});
