@@ -53,6 +53,7 @@ const AUDITED=Object.freeze({
 });
 // Alternate pins only for the reaudited single-API 1000 profile.
 const SCALE1000_AUDITED=Object.freeze({...AUDITED,
+  'platform/board-prototype/scale06-browser-recovery-contract.mjs':'4620e852da7ab6adc3373547bc12995fcd774215',
   'platform/src/Platform.Api/Program.cs':'396aeb7e4a8f0af58eaaefab577d40e29d2f28ba',
   'platform/board-prototype/editor/scene-client.mjs':'49ab0b17f6a7be8a761a4ee5a637a2f087b5ddc4',
   'platform/src/Platform.Api/Boards/SignalRLegacyBoardReader.cs':'d7ae8b711e966684b4471cd80bce31a2aaafc2b5',
