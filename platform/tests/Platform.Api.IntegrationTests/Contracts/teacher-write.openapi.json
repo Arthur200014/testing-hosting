@@ -1,0 +1,5553 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TAS teacher JSON write contracts",
+    "version": "1.0.0",
+    "description": "Existing authenticated JSON mutation routes. No automatic retries or new runtime behavior. Successful status and body are explicit; server domain validation remains authoritative."
+  },
+  "security": [
+    {
+      "teacherBearer": []
+    }
+  ],
+  "paths": {
+    "/api/v1/teacher/students": {
+      "post": {
+        "operationId": "createStudent",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherCreateStudentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherCreateStudentResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherCreateStudentResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/students/{membershipId}/edit": {
+      "post": {
+        "operationId": "editStudent",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherEditStudentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherStudentView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/students/{membershipId}/archive": {
+      "post": {
+        "operationId": "archiveStudent",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherArchiveStudentResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/classes": {
+      "post": {
+        "operationId": "createClass",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherCreateClassRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/classes/{classId}": {
+      "patch": {
+        "operationId": "updateClass",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "classId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherUpdateClassRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/classes/{classId}/archive": {
+      "post": {
+        "operationId": "archiveClass",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "classId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/classes/{classId}/restore": {
+      "post": {
+        "operationId": "restoreClass",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "classId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/classes/{classId}/invitation": {
+      "post": {
+        "operationId": "issueClassInvitation",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "classId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassInviteIssueResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/classes/{classId}/invitation/revoke": {
+      "post": {
+        "operationId": "revokeClassInvitation",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "classId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassInviteStateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/groups": {
+      "post": {
+        "operationId": "createGroup",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherCreateGroupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherGroupClassView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherGroupClassView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/groups/{groupId}": {
+      "patch": {
+        "operationId": "updateGroup",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherUpdateGroupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherGroupClassView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/groups/{groupId}/archive": {
+      "post": {
+        "operationId": "archiveGroup",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherGroupClassView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/groups/{groupId}/restore": {
+      "post": {
+        "operationId": "restoreGroup",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherGroupClassView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/groups/{groupId}/invitation": {
+      "post": {
+        "operationId": "issueGroupInvitation",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupInviteIssueResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/groups/{groupId}/invitation/revoke": {
+      "post": {
+        "operationId": "revokeGroupInvitation",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupInviteRevokeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/groups/{groupId}/members/{membershipId}/approve": {
+      "post": {
+        "operationId": "approveGroupMember",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherGroupClassView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/schedule-rules": {
+      "post": {
+        "operationId": "createScheduleRule",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherScheduleRuleCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherScheduleRuleView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherScheduleRuleView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/schedule-rules/{ruleId}": {
+      "patch": {
+        "operationId": "updateScheduleRule",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherScheduleRuleUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherScheduleRuleView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/schedule-rules/{ruleId}/disable": {
+      "post": {
+        "operationId": "disableScheduleRule",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherScheduleRuleView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/schedule-rules/period-preview": {
+      "post": {
+        "operationId": "previewPeriod",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherPeriodPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherPeriodCandidate"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/schedule-rules/period-plan": {
+      "post": {
+        "operationId": "planPeriod",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherPeriodPlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherPeriodPlanResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/lessons": {
+      "post": {
+        "operationId": "createLesson",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherLessonWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherLessonWriteResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherLessonWriteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/lessons/{lessonId}/correct": {
+      "post": {
+        "operationId": "correctLesson",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "lessonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherLessonCorrectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherLessonView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/lessons/{lessonId}/participants/{membershipId}/result": {
+      "post": {
+        "operationId": "updateLessonParticipantFeedback",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "lessonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherLessonFeedbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherLessonView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/lessons-with-homework": {
+      "post": {
+        "operationId": "createLessonWithHomework",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherLessonHomeworkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherLessonHomeworkResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherLessonHomeworkResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/native/tasks": {
+      "post": {
+        "operationId": "createNativeTask",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNativeTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/NativeTaskView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/NativeTaskView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/native/assignments": {
+      "post": {
+        "operationId": "assignNativeTask",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignNativeTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/native/context-assignments": {
+      "post": {
+        "operationId": "assignNativeTaskInContext",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignNativeTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/native/group-assignments": {
+      "post": {
+        "operationId": "assignNativeTaskToGroup",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignNativeTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/native/grades": {
+      "post": {
+        "operationId": "gradeNativeAnswer",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GradeNativeAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeGradeReceipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeGradeReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/catalog": {
+      "post": {
+        "operationId": "createHomeworkCatalogItem",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherCreateHomeworkCatalogRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherHomeworkCatalogView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherHomeworkCatalogView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/assignments": {
+      "post": {
+        "operationId": "assignImportedHomework",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherAssignHomeworkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherAssignHomeworkResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherAssignHomeworkResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/class-materials": {
+      "post": {
+        "operationId": "attachClassMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassMaterialWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassMaterialView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassMaterialView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/lesson-materials": {
+      "post": {
+        "operationId": "attachLessonMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherLessonMaterialWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherLessonMaterialView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherLessonMaterialView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/library-folders": {
+      "post": {
+        "operationId": "createLibraryFolder",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLibraryFolderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdRevisionReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/library-folders/{id}/rename": {
+      "post": {
+        "operationId": "renameLibraryFolder",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameLibraryFolderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdRevisionReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/materials/{id}/move": {
+      "post": {
+        "operationId": "moveMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveMaterialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRevisionReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/materials/{id}/rename": {
+      "post": {
+        "operationId": "renameMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameMaterialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRevisionReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/materials/{id}/unlink": {
+      "post": {
+        "operationId": "unlinkMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlinkMaterialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRevisionReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/materials/{id}/delete": {
+      "post": {
+        "operationId": "deleteMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteMaterialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRevisionReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/class-topics": {
+      "post": {
+        "operationId": "createClassTopic",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassTopicCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassTopicView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassTopicView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/topic-materials": {
+      "post": {
+        "operationId": "attachTopicMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherTopicMaterialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherTopicMaterialView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherTopicMaterialView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/topic-tasks": {
+      "post": {
+        "operationId": "attachTopicTask",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherTopicTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherTopicTaskView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherTopicTaskView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/class-topics/completion": {
+      "post": {
+        "operationId": "completeClassTopic",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherTopicCompletionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassTopicView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/class-topics/move": {
+      "post": {
+        "operationId": "moveClassTopic",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherTopicMoveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherClassTopicView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/lesson-topics": {
+      "post": {
+        "operationId": "setLessonTopics",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherLessonTopicRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherLessonTopicSet"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/recordings": {
+      "post": {
+        "operationId": "createRecording",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdRevisionReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/recordings/{id}/edit": {
+      "post": {
+        "operationId": "editRecording",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdRevisionReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/tuition-invoices": {
+      "post": {
+        "operationId": "createTuitionInvoice",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInvoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/tuition-invoices/{id}/payments": {
+      "post": {
+        "operationId": "recordTuitionPayment",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPayment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/tuition-invoices/{id}/cancel": {
+      "post": {
+        "operationId": "cancelTuitionInvoice",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/finance/class-prices/{kind}/{id}": {
+      "patch": {
+        "operationId": "updateClassPrice",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "individual",
+                "group"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/PriceRow"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/subscriptions/{membershipId}": {
+      "post": {
+        "operationId": "writeSubscription",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherSubscriptionWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherSubscriptionView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/TeacherSubscriptionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/profile": {
+      "patch": {
+        "operationId": "updateProfile",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/ProfileRow"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/profile/settings/reminders": {
+      "patch": {
+        "operationId": "saveReminders",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemindersRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/profile/settings/payment-details": {
+      "patch": {
+        "operationId": "savePaymentDetails",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentDetailsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/profile/settings/payment-details/clear": {
+      "post": {
+        "operationId": "clearPaymentDetails",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/profile/password": {
+      "post": {
+        "operationId": "changeTeacherPassword",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/students/{membershipId}/feedback": {
+      "post": {
+        "operationId": "savePupilFeedback",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveFeedbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/FeedbackDraftView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "teacher-read.openapi.json#/components/schemas/FeedbackDraftView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/workspace-access/invitations": {
+      "post": {
+        "operationId": "inviteWorkspaceTeacher",
+        "tags": [
+          "Teacher"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceInviteReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        },
+        "x-tas-authorization-policy": "workspace-owner"
+      }
+    },
+    "/api/v1/teacher/workspace-access/invitations/{id}/revoke": {
+      "post": {
+        "operationId": "revokeWorkspaceInvitation",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        },
+        "x-tas-authorization-policy": "workspace-owner"
+      }
+    },
+    "/api/v1/teacher/workspace-access/members/{id}/revoke": {
+      "post": {
+        "operationId": "revokeWorkspaceMember",
+        "tags": [
+          "Teacher"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        },
+        "x-tas-authorization-policy": "workspace-owner"
+      }
+    },
+    "/api/v1/teacher-sessions/logout": {
+      "post": {
+        "operationId": "logoutTeacher",
+        "tags": [
+          "Teacher"
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "Denied or revoked"
+          },
+          "default": {
+            "description": "Other error; do not assume JSON or retry automatically"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "teacherBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "TeacherStudentProfile": {
+        "type": "object",
+        "properties": {
+          "grade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groupId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targetScore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targetGrade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initialScore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initialPrimaryScore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initialGrade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parentName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "grade",
+          "groupId",
+          "targetScore",
+          "targetGrade",
+          "initialScore",
+          "initialPrimaryScore",
+          "initialGrade",
+          "parentName",
+          "notes"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Students.TeacherStudentProfile"
+      },
+      "TeacherStudentProfileInput": {
+        "type": "object",
+        "properties": {
+          "grade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groupId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targetScore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targetGrade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initialScore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initialPrimaryScore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initialGrade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parentName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.Students.TeacherStudentProfile"
+      },
+      "TeacherCreateStudentRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "studentName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeacherStudentProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "programId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Students.TeacherCreateStudentRequest"
+      },
+      "TeacherEditStudentRequest": {
+        "type": "object",
+        "properties": {
+          "studentName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeacherStudentProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedStudentName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedProfile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeacherStudentProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.Students.TeacherEditStudentRequest"
+      },
+      "TeacherCreateStudentResponse": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "studentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "studentName": {
+            "type": "string"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "inviteCode": {
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/TeacherStudentProfile"
+          }
+        },
+        "required": [
+          "membershipId",
+          "studentId",
+          "studentName",
+          "programId",
+          "inviteCode",
+          "profile"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Students.TeacherCreateStudentResponse"
+      },
+      "TeacherArchiveStudentResponse": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "membershipId",
+          "isActive"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Students.TeacherArchiveStudentResponse"
+      },
+      "TeacherCreateClassRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "studentMembershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMinutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceAmount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceCurrency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowLessonChat": {
+            "type": "boolean"
+          },
+          "allowPrivateMessages": {
+            "type": "boolean"
+          },
+          "coverStyle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "studentMembershipId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherCreateClassRequest"
+      },
+      "TeacherUpdateClassRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMinutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceAmount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceCurrency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowLessonChat": {
+            "type": "boolean"
+          },
+          "allowPrivateMessages": {
+            "type": "boolean"
+          },
+          "coverStyle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherUpdateClassRequest"
+      },
+      "TeacherClassRevisionRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherClassRevisionRequest"
+      },
+      "TeacherCreateGroupRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memberIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverStyle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capacity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "autoApproveInvites": {
+            "type": "boolean"
+          },
+          "durationMinutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceAmount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceCurrency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowLessonChat": {
+            "type": "boolean"
+          },
+          "allowPrivateMessages": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherCreateGroupRequest"
+      },
+      "TeacherUpdateGroupRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memberIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverStyle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capacity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "autoApproveInvites": {
+            "type": "boolean"
+          },
+          "durationMinutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceAmount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceCurrency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowLessonChat": {
+            "type": "boolean"
+          },
+          "allowPrivateMessages": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherUpdateGroupRequest"
+      },
+      "ClassInviteIssueResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "code",
+          "expiresAt",
+          "revision"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.ClassInviteIssueResponse"
+      },
+      "ClassInviteStateResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "acceptedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "revision",
+          "acceptedAt"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.ClassInviteStateResponse"
+      },
+      "GroupInviteIssueResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "code",
+          "expiresAt",
+          "revision"
+        ]
+      },
+      "GroupInviteRevokeResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "status",
+          "revision"
+        ]
+      },
+      "TeacherScheduleRuleCreateRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classKind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "daysMask": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startMinute": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timeZoneId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requestId",
+          "classId",
+          "daysMask",
+          "startMinute",
+          "durationMinutes"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherScheduleRuleCreateRequest"
+      },
+      "TeacherScheduleRuleUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "daysMask": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startMinute": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timeZoneId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "daysMask",
+          "startMinute",
+          "durationMinutes",
+          "isActive"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherScheduleRuleUpdateRequest"
+      },
+      "TeacherPeriodPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "classId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classKind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "classId",
+          "from"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherPeriodPreviewRequest"
+      },
+      "TeacherPeriodCandidate": {
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lessonAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timeZoneId": {
+            "type": "string"
+          },
+          "existingLessonIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "ruleId",
+          "lessonAt",
+          "durationMinutes",
+          "timeZoneId",
+          "existingLessonIds"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherPeriodCandidate"
+      },
+      "TeacherPeriodPlanRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "period": {
+            "$ref": "#/components/schemas/TeacherPeriodPreviewRequest"
+          },
+          "expectedCandidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherPeriodCandidate"
+            }
+          }
+        },
+        "required": [
+          "requestId",
+          "period",
+          "expectedCandidates"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherPeriodPlanRequest"
+      },
+      "TeacherPeriodPlanResponse": {
+        "type": "object",
+        "properties": {
+          "createdLessonIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "skippedCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "createdLessonIds",
+          "skippedCount"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherPeriodPlanResponse"
+      },
+      "TeacherLessonParticipantRequest": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "taskNumbers": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topicComment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attendanceStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "membershipId",
+          "durationMinutes"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.TeacherLessonParticipantRequest"
+      },
+      "TeacherLessonWriteRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lessonAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "participants": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TeacherLessonParticipantRequest"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "individualClassId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groupClassId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.TeacherLessonWriteRequest"
+      },
+      "TeacherLessonWriteResponse": {
+        "type": "object",
+        "properties": {
+          "lessonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "legacyLessonId": {
+            "type": "string"
+          },
+          "participantCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "lessonId",
+          "legacyLessonId",
+          "participantCount"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.TeacherLessonWriteResponse"
+      },
+      "TeacherLessonCorrectionRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lessonAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "participants": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TeacherLessonParticipantRequest"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.TeacherLessonCorrectionRequest"
+      },
+      "TeacherLessonFeedbackRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reaction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.TeacherLessonFeedbackRequest"
+      },
+      "TeacherLessonHomeworkRequest": {
+        "type": "object",
+        "properties": {
+          "lesson": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeacherLessonWriteRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "catalogItemId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deadlineHours": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nativeTaskId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.TeacherLessonHomeworkRequest"
+      },
+      "TeacherCreateHomeworkCatalogRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "programId",
+          "taskNumber"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Homework.TeacherCreateHomeworkCatalogRequest"
+      },
+      "TeacherAssignHomeworkRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalogItemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deadlineHours": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "membershipIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "catalogItemId",
+          "deadlineHours"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Homework.TeacherAssignHomeworkRequest"
+      },
+      "TeacherAssignHomeworkResponse": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "homeworkId": {
+            "type": "string"
+          },
+          "assignmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "requestId",
+          "homeworkId",
+          "assignmentIds"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Homework.TeacherAssignHomeworkResponse"
+      },
+      "TeacherLessonHomeworkResponse": {
+        "type": "object",
+        "properties": {
+          "lesson": {
+            "$ref": "#/components/schemas/TeacherLessonWriteResponse"
+          },
+          "homework": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeacherAssignHomeworkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nativeAssignmentIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lesson",
+          "homework",
+          "nativeAssignmentIds"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.TeacherLessonHomeworkResponse"
+      },
+      "CreateNativeTaskRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "programId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Homework.CreateNativeTaskRequest"
+      },
+      "AssignNativeTaskRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deadlineHours": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "groupClassId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "individualClassId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lessonId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "taskId",
+          "deadlineHours"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Homework.AssignNativeTaskRequest"
+      },
+      "GradeNativeAnswerRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scorePercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "assignmentId",
+          "scorePercent"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Homework.GradeNativeAnswerRequest"
+      },
+      "NativeGradeReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scorePercent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teacherFeedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gradedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "scorePercent",
+          "teacherFeedback",
+          "gradedAt"
+        ]
+      },
+      "TeacherClassMaterialWriteRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classKind": {
+            "type": "string"
+          },
+          "materialId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "classId",
+          "classKind"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherClassMaterialWriteRequest"
+      },
+      "TeacherLessonMaterialWriteRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "requestId",
+          "lessonId",
+          "materialId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.TeacherLessonMaterialWriteRequest"
+      },
+      "CreateLibraryFolderRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.CreateLibraryFolderRequest"
+      },
+      "RenameLibraryFolderRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "expectedRevision"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.RenameLibraryFolderRequest"
+      },
+      "MoveMaterialRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "folderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "expectedRevision"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.MoveMaterialRequest"
+      },
+      "RenameMaterialRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "expectedRevision"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.RenameMaterialRequest"
+      },
+      "UnlinkMaterialRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "linkKind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linkId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "requestId",
+          "linkId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.UnlinkMaterialRequest"
+      },
+      "DeleteMaterialRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "requestId",
+          "expectedRevision"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.DeleteMaterialRequest"
+      },
+      "IdRevisionReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "id",
+          "revision"
+        ]
+      },
+      "MaterialRevisionReceipt": {
+        "type": "object",
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "materialId",
+          "revision"
+        ]
+      },
+      "TeacherClassTopicCreateRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classKind": {
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "classId",
+          "classKind"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherClassTopicCreateRequest"
+      },
+      "TeacherTopicMaterialRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "topicId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "requestId",
+          "topicId",
+          "materialId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherTopicMaterialRequest"
+      },
+      "TeacherTopicTaskRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "topicId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "requestId",
+          "topicId",
+          "taskId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherTopicTaskRequest"
+      },
+      "TeacherTopicCompletionRequest": {
+        "type": "object",
+        "properties": {
+          "topicId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "completed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "topicId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherTopicCompletionRequest"
+      },
+      "TeacherTopicMoveRequest": {
+        "type": "object",
+        "properties": {
+          "topicId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "expectedOrder": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "topicId",
+          "direction"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Classes.TeacherTopicMoveRequest"
+      },
+      "TeacherLessonTopicRequest": {
+        "type": "object",
+        "properties": {
+          "lessonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topicIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lessonId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.TeacherLessonTopicRequest"
+      },
+      "RecordingWriteRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "accessUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isAvailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requestId",
+          "lessonId"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Lessons.RecordingWriteRequest"
+      },
+      "CreateInvoice": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amount": {
+            "type": "number"
+          },
+          "dueOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "membershipId",
+          "amount"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Billing.TuitionLedgerEndpoints+CreateInvoice"
+      },
+      "RecordPayment": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "receivedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "amount",
+          "receivedOn"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Billing.TuitionLedgerEndpoints+RecordPayment"
+      },
+      "PriceWrite": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "priceAmount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceCurrency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Billing.ClassPriceEndpoints+PriceWrite"
+      },
+      "TeacherSubscriptionWriteRequest": {
+        "type": "object",
+        "properties": {
+          "packageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "resetAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lessonPrice": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseLessonCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedUpdatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "packageSize"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Subscriptions.TeacherSubscriptionWriteRequest"
+      },
+      "UpdateProfileRequest": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.IdentityAccess.TeacherProfileEndpoints+UpdateRequest"
+      },
+      "PasswordRequest": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "newPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.IdentityAccess.TeacherProfileEndpoints+PasswordRequest"
+      },
+      "RemindersRequest": {
+        "type": "object",
+        "properties": {
+          "lessonReminders": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overdueInvoiceReminders": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+RemindersRequest"
+      },
+      "PaymentDetailsRequest": {
+        "type": "object",
+        "properties": {
+          "recipient": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bank": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+PaymentDetailsRequest"
+      },
+      "SaveFeedbackRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "expectedRevision",
+          "generatedAt"
+        ],
+        "x-tas-clr-type": "TestingHosting.Platform.Students.SaveFeedbackRequest"
+      },
+      "InviteRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-tas-clr-type": "TestingHosting.Platform.IdentityAccess.WorkspaceAccessEndpoints+InviteRequest"
+      },
+      "WorkspaceInviteReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "expiresAt",
+          "code"
+        ]
+      }
+    }
+  }
+}

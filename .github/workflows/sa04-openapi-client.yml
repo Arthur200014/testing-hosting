@@ -5,6 +5,8 @@ on:
       - 'platform/contracts/**'
       - 'platform/tests/Platform.Api.IntegrationTests/Contracts/**'
       - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.OpenApi.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.WriteOpenApi.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj'
       - 'platform/src/Platform.Api/Students/**'
       - 'platform/src/Platform.Api/Classes/**'
       - 'platform/src/Platform.Api/Lessons/**'
@@ -26,6 +28,10 @@ on:
       - 'platform/src/Platform.Api/InteractiveLessons/InteractiveJournal.cs'
       - 'platform/src/Platform.Api/InteractiveLessons/InteractiveEndpoints.cs'
       - 'platform/src/Platform.Api/IdentityAccess/WorkspaceAccessEndpoints.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/SessionEndpoints.cs'
+      - 'platform/src/Platform.Api/Students/PupilFeedbackService.cs'
+      - 'platform/src/Platform.Api/Homework/TeacherHomeworkCatalogService.cs'
+      - 'platform/src/Platform.Api/Homework/TeacherHomeworkAssignmentService.cs'
       - '.github/workflows/sa04-openapi-client.yml'
 permissions:
   contents: read
@@ -38,17 +44,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node platform/contracts/generate-client.mjs --check
+      - run: node platform/contracts/generate-client.mjs --check && node platform/contracts/generate-write-client.mjs --check
       - name: Strict TypeScript compilation and client failure handling
         run: |
-          npm exec --yes --package typescript@5.9.3 -- tsc --strict --target ES2022 --module commonjs --lib ES2022,DOM --outDir /tmp/tas-client platform/contracts/teacher-read.generated.ts
-          TAS_CLIENT_BUILD=/tmp/tas-client node --test platform/contracts/teacher-read.test.cjs
+          npm exec --yes --package typescript@5.9.3 -- tsc --strict --target ES2022 --module commonjs --lib ES2022,DOM --outDir /tmp/tas-client platform/contracts/teacher-read.generated.ts platform/contracts/teacher-write.generated.ts
+          TAS_CLIENT_BUILD=/tmp/tas-client node --test platform/contracts/teacher-read.test.cjs platform/contracts/teacher-write.test.cjs
       - run: docker compose --env-file .env.example --profile test build tests
       - name: Exact HTTP, route metadata, DTOs and restricted scope
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses|FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant|FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.FinanceShadowRequiresExplicitPermissionAndRevokesBeforeRetries'
+          '--TestCaseFilter:FullyQualifiedName~TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses|FullyQualifiedName~TeacherWriteOpenApiMatchesRealRoutesDtoShapesAndHttpResponses|FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.RestrictedCabinetRealReadsLessonWritesAndHomeworkCannotBypassClassGrant|FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.FinanceShadowRequiresExplicitPermissionAndRevokesBeforeRetries'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
