@@ -68,9 +68,9 @@ try{
           const first=scenario.requests++===0;
           if(id===scenario.original&&scenario.firstAckAt!==null)scenario.progressAfterFirstAck=true;
           // Real response, not a ping: the first operation waits a measured
-          // 1.85s; subsequent ordered replies are fast and individually visible.
+          // chosen delay; later ordered replies are fast and individually visible.
           queue=queue.then(async()=>{
-            await wait(first?1850:80);
+            await wait(first?scenario.delayMs:80);
             if(!open)return;
             current={sourceId,...update};revision++;ack({ok:true,limited:false});
             if(first){scenario.firstAckAt=performance.now();scenario.firstAckMs=scenario.firstAckAt-received;}
@@ -122,11 +122,11 @@ try{
   await Promise.all([writer.close(),pupil.close()]);
   // Assert late first progress on the existing socket, not merely that the
   // new socket recovers or that a stale stroke eventually appears.
-  {
+  for(const delayMs of [1850,3500]){
     const page=await context.newPage(),observer=await context.newPage();
     await page.addInitScript(installPointerProbe);
     await page.addInitScript(()=>{window.__BOARD_TEST_CONFIG={metrics:true};});
-    const scenario=fault={kind:'delayed-head',original:null,sockets:new Set(),requests:0,firstAckAt:null,firstAckMs:null,progressAfterFirstAck:false};
+    const scenario=fault={kind:'delayed-head',delayMs,original:null,sockets:new Set(),requests:0,firstAckAt:null,firstAckMs:null,progressAfterFirstAck:false};
     current=null;
     try{
       await Promise.all([page.goto(base+'/teacher'),observer.goto(base+'/pupil')]);
@@ -138,13 +138,13 @@ try{
       while(!scenario.progressAfterFirstAck&&scenario.sockets.size<2&&Date.now()<end)await wait(25);
       const p={page},r=await captureInkStep({members:[p],writer:p,first,gatePassed:false,driver:[],room:0,round:1});
       const terminal=r.observations[0].page.editorTrace.records.find(x=>x.kind==='transportTerminal'&&x.target==='PublishPreview'&&x.lane==='publisher');
-      const observed={delayMs:1850,firstAckMs:scenario.firstAckMs===null?null:Math.round(scenario.firstAckMs),
+      const observed={delayMs,firstAckMs:scenario.firstAckMs===null?null:Math.round(scenario.firstAckMs),
         sockets:scenario.sockets.size,requests:scenario.requests,progressAfterFirstAck:scenario.progressAfterFirstAck,
         terminal:terminal?{cause:terminal.cause,headAgeMs:terminal.headAgeMs,deadlineMs:terminal.deadlineMs}:null};
       console.log('PREVIEW_DELAYED_HEAD '+JSON.stringify(observed));
       assert.equal(observed.sockets,1,'a legitimate delayed ACK should not force a new publisher');
       assert.equal(observed.terminal,null);assert.ok(observed.progressAfterFirstAck);
-      assert.ok(observed.firstAckMs>=1800&&observed.firstAckMs<2500);
+      assert.ok(observed.firstAckMs>=delayMs-10&&observed.firstAckMs<(delayMs===1850?2500:5000));
       await observer.waitForFunction(()=>window.paths.length>=2,null,{timeout:Math.max(1,end-Date.now())});
       assert.ok(await page.evaluate(()=>window.preview.drawing),'actual peer changes before release');
       console.log('PASS_PREVIEW_DELAYED_HEAD '+JSON.stringify({...observed,peerUpdates:await observer.evaluate(()=>window.paths.length)}));
@@ -158,13 +158,13 @@ try{
       await page.goto(base+'/teacher');await page.waitForFunction(()=>window.preview?.lanesReady);
       const first=Date.now();await page.mouse.move(60,70);await page.mouse.down();
       for(let i=1;i<=12;i++){await page.mouse.move(60+i*6,70+i%4*10);await wait(55);}
-      await page.waitForFunction(()=>window.__TAS_LOAD_WIRE?.some(x=>x.kind==='transportTerminal'&&x.lane==='publisher'&&x.target==='PublishPreview'),null,{timeout:3500});
+      await page.waitForFunction(()=>window.__TAS_LOAD_WIRE?.some(x=>x.kind==='transportTerminal'&&x.lane==='publisher'&&x.target==='PublishPreview'),null,{timeout:6000});
       const p={page};const result=await captureInkStep({members:[p],writer:p,first,gatePassed:false,driver:[],room:0,round:1});
       const rows=result.observations[0].page.editorTrace.records.filter(x=>x.kind==='transportTerminal'&&x.lane==='publisher'&&x.target==='PublishPreview');
       assert.equal(rows.length,1);const [row]=rows;
       assert.equal(row.cause,cause);assert.equal(row.pending,4);assert.equal(fault.count,4);
-      assert.equal(row.deadlineMs,2500);assert.ok(row.invocation>=2);
-      assert.ok(row.headAgeMs>=0);if(cause==='head-deadline')assert.ok(row.headAgeMs>=2498);
+      assert.equal(row.deadlineMs,5000);assert.ok(row.invocation>=2);
+      assert.ok(row.headAgeMs>=0);if(cause==='head-deadline')assert.ok(row.headAgeMs>=4998);
       assert.doesNotMatch(JSON.stringify(row),/PRIVATE_REASON/);
       console.log('PASS_PREVIEW_TERMINAL '+JSON.stringify(row));
     }finally{await page.close();fault=null;}
