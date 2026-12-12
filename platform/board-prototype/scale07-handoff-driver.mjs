@@ -2,7 +2,8 @@
 // Attach before ordinary navigation; consume Playwright response/socket events.
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {editorSnapshot} from './browser-probes.mjs';
+import {validateColdReplay} from './scale07-checkpoint-tail-contract.mjs';
+import {editorSnapshot,showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import {readRoomRoute,requireJoinRoute} from './editor/room-route.mjs';
 import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep} from './scale06-ink-evidence.mjs';
 import {installOtherRoomInkGuard,finishOtherRoomInkGuard,verifyTwoRoomCriterion} from './scale07-two-room-criterion.mjs';
@@ -23,10 +24,12 @@ const clock=()=>Date.now();
 async function until(page,fn,code){const end=clock()+30000;do{const value=await fn();if(value)return value;await page.waitForTimeout(100);}while(clock()<end);throw Error(code);}
 // All credentials are reduced to in-memory digests for correlation; no raw frames
 // or permits are returned. The permit comes from the actual ordinary HTTP reply.
-export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerOutage=false,plannedHandoff=false}){
+export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerOutage=false,plannedHandoff=false,freshReplay=null}){
   need(origins.includes(apiBase)&&['teacher','student'].includes(role)&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(boardId),'SESSION_INVALID');
   const context=page.context(),contextKey=contextId(context),permitURL=apiBase+'/api/v1/'+role+'/board-prototype/boards/'+boardId+'/permit';
   const permits=new Map(),sockets=[],pending=new Set(),routes=[],wire=createPreviewWire();let error=false,offline=false,joinCount=0,ownerOutage=false;let outageBefore=null;const durableWrites=[];
+  let coldReplay=null,issuedColdReplay=false;
+  if(freshReplay)need(plannedHandoff&&role==='student'&&apiBase===origins[0],'FRESH_REPLAY_SCOPE_INVALID');
   const measureNative=plannedHandoff&&apiBase===origins[0]&&role==='teacher';
   const ackObserver=measureNative?createAckLossObserver():null;
   if(measureNative)await page.addInitScript(installBrowserAckProbe,{routed:true});
@@ -53,6 +56,12 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
         if(['Join','JoinPreview'].includes(m.target)){
           need(!s.request&&!s.join&&typeof m.invocationId==='string'&&typeof m.arguments?.[0]==='string','JOIN_UNOBSERVED');
           s.request={target:m.target,id:m.invocationId,token:hash(m.arguments[0])};
+        }else if(freshReplay&&m.target==='ReplayLegacy'){
+          const after=m.arguments?.[0];
+          if(!issuedColdReplay){
+            need(after===0&&s.join?.target==='Join'&&typeof m.invocationId==='string','FRESH_REPLAY_REQUEST_INVALID');
+            issuedColdReplay=true;s.coldReplayId=m.invocationId;
+          }else need(Number.isSafeInteger(after)&&after>0,'FRESH_REPLAY_CURSOR_RESTARTED');
         }else if(m.target==='SubmitLegacy'&&!measureNative){
           const message=m.arguments?.[0]?.messageId;
           need(s.join?.target==='Join'&&typeof m.invocationId==='string'&&typeof message==='string'&&message.length>0&&durableWrites.length<32&&!s.submitPending.has(m.invocationId),'SUBMIT_UNOBSERVED');
@@ -69,6 +78,10 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
           need(!m.error&&v?.protocolVersion===1&&typeof v.workspace==='string'&&typeof v.board==='string','JOIN_UNOBSERVED');
           s.join={target:q.target,token:q.token,workspace:v.workspace,board:v.board,role:v.role,routeOwner:v.routeOwner,routeRevision:v.routeRevision,routeGeneration:v.routeGeneration,at:clock()};
           if(q.target==='Join')joinCount++;
+        }else if(freshReplay&&s.coldReplayId!==undefined&&s.coldReplayId===m.invocationId){
+          need(!m.error&&!coldReplay,'FRESH_REPLAY_COMPLETION_INVALID');
+          coldReplay=validateColdReplay({origin:s.origin,join:s.join,after:0,reply:m.result},freshReplay);
+          delete s.coldReplayId;
         }else if(s.submitPending.has(m.invocationId)){
           const row=s.submitPending.get(m.invocationId),v=m.result;s.submitPending.delete(m.invocationId);
           need(!m.error&&v?.ok===true&&typeof v.messageId==='string'&&hash(v.messageId)===row.message&&Number.isSafeInteger(v.seq)&&v.seq>0,'SUBMIT_ACK_UNOBSERVED');
@@ -128,7 +141,10 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId,observeOwnerO
     need(verdict.ok,verdict.code);
     return {message:w.message,envelope:w.envelope,invocation:w.id,seq:w.seq,ackAt:w.ackAt};
   }
-  const member={page,role,previewWire:wire,writeMark:async()=>(await measuredWrites()).length,
+  const member={page,role,previewWire:wire,
+    ...(freshReplay?{async checkpointReplay(){
+      return until(page,async()=>{const r=await current();need(!error&&(!r||r.joinCount===1),'FRESH_REPLAY_SESSION_CHANGED');return r&&coldReplay;},'FRESH_REPLAY_NOT_OBSERVED');
+    }}:{}),writeMark:async()=>(await measuredWrites()).length,
     async requireSaved(mark,down,up,head){
       await until(page,async()=>{need(!error,'BROWSER_EVIDENCE_INVALID');const rows=(await measuredWrites()).slice(mark);
         need(rows.every(r=>r.sent>=up&&r.sent>=down),'DURABLE_DURING_HELD');
@@ -288,7 +304,7 @@ export async function runTwoRoomBrowserDriver(rooms){
   return verifyTwoRoomCriterion(evidence,rounds);
 }
 
-export async function runPlannedHandoffScenario(rooms,lifecycle){
+export async function runPlannedHandoffScenario(rooms,lifecycle,{checkpointTail=false}={}){
   need(Array.isArray(rooms)&&rooms.length===2&&rooms[0].owner==='a'&&rooms[1].owner==='b'&&rooms.every(r=>r.members?.length===2&&r.members.every(m=>attached.has(m))),'OWNER_SCENARIO_INVALID');
   const [a,b]=rooms,previous=new Map(),same=(x,y)=>isDeepStrictEqual(x,y);
   const check=(r,n,label)=>compare(r,r.members,n,label,previous);
@@ -312,7 +328,18 @@ export async function runPlannedHandoffScenario(rooms,lifecycle){
   const all=initial.flat();
   need(new Set(all.map(m=>m.context)).size===4&&new Set(all.map(m=>m.document)).size===4&&rooms.every((r,i)=>initial[i].every(m=>m.permit.workspace===r.workspace&&m.permit.board===r.board&&m.permit.route.owner===r.owner&&m.permit.route.generation===1&&m.permit.route.revision===hash('tas-planned-room-ownership:v1\n'+r.workspace+'|'+r.board+'|'+r.owner+'|1'))),'INITIAL_ASSIGNMENT_UNPROVEN');
   const a0=await check(a,0,'initial-a'),b0=await check(b,0,'initial-b');
-  const a1=await draw(a,b,a0,b0);const b1=await draw(b,a,b0,a1);
+  const a1=await draw(a,b,a0,b0);
+  if(checkpointTail){
+    // Use the ordinary teacher control, not a harness SQL write or a synthetic checkpoint.
+    need(a1.head===1&&a1.elementIds.length===1,'CHECKPOINT_BASE_NOT_ONE');
+    const page=a.members[0].page;
+    await showBoardFiles(page);await page.getByTestId('board-checkpoint').click();
+    await page.getByTestId('checkpoint-status').filter({hasText:/^Контрольная точка: 1$/}).waitFor();
+    await hideBoardFiles(page);
+    const cp=await a.stored('checkpoint-on-old-owner');
+    need(cp.checkpoint===1&&cp.head===1&&cp.frames===0&&cp.elements.length===1&&cp.hash===a1.hash,'CHECKPOINT_PRECUTOVER_UNPROVEN');
+  }
+  const b1=await draw(b,a,b0,a1);
   console.log('HANDOFF_STAGE baseline=PASS');
   const bConnections=await Promise.all(b.members.map(m=>m.captureConnections()));
   const aIdentities=await Promise.all(a.members.map(m=>m.beginOwnerOutage()));
@@ -360,7 +387,25 @@ export async function runPlannedHandoffScenario(rooms,lifecycle){
   const a3=await draw(a,b,a2,b2),b3=await draw(b,a,b2,a3);
   need(same(a3,await check(a,3,'final-a'))&&same(b3,await check(b,3,'final-b')),'HANDOFF_FINAL_STATE_INVALID');
   need(same(bConnections,await Promise.all(b.members.map(m=>m.captureConnections()))),'SURVIVING_ROOM_RECONNECTED');
+  let freshCheckpoint;
+  if(checkpointTail){
+    // A and B have already passed handoff with the original four documents. Only
+    // now retire A's student context; never add a fifth simultaneous participant.
+    const expected={workspace:a.workspace,board:a.board,base:1,cutoverHead:a2.head,head:a3.head,revision:activated.revision};
+    const m=await a.openColdStudent(expected);
+    const fresh=await m.evidence(),old=initial[0][1].permit,p=fresh.permit;
+    need(all.every(v=>v.document!==fresh.document&&v.context!==fresh.context)&&p.workspace===a.workspace&&p.board===a.board&&
+      typeof p.actor==='string'&&p.actor.length>0&&typeof p.membership==='string'&&p.membership.length>0&&
+      p.actor===old.actor&&p.membership===old.membership&&p.role===old.role&&p.route.owner==='b'&&p.route.generation===2&&p.route.cutoverHead===a2.head,'COLD_SESSION_MISMATCH');
+    const replay=await m.checkpointReplay();
+    const checkpointScene=await compare(a,[m],3,'cold-student-restore',previous);
+    const stored=await a.stored('after-cold-restore');
+    need(stored.head===3&&stored.checkpoint===1&&stored.frames===2&&await m.writeMark()===0&&same(a3,checkpointScene)&&
+      same(b3,await check(b,3,'after-cold-neighbour'))&&same(bConnections,await Promise.all(b.members.map(x=>x.captureConnections()))),'COLD_RESTORE_CHANGED_JOURNAL_OR_NEIGHBOUR');
+    freshCheckpoint={...replay,sceneHash:checkpointScene.hash,uniqueElements:checkpointScene.elementIds.length};
+    console.log('HANDOFF_COLD_CHECKPOINT_TAIL '+JSON.stringify(freshCheckpoint));
+  }
   await lifecycle.requireBothAlive();
   console.log('HANDOFF_STAGE postTransferInk=PASS');
-  return {status:'OWNER_TRANSFER_MATCH',rooms:2,members:4,strokes:6,closedLanes:6,recoveredLanes:6,survivingLanes:6,cutoverHead:a2.head,retrySequence:lost.seq,finalHeads:[a3.head,b3.head],finalHashes:[a3.hash,b3.hash],ownerTransfer:'PASS'};
+  return {status:'OWNER_TRANSFER_MATCH',rooms:2,members:4,strokes:6,closedLanes:6,recoveredLanes:6,survivingLanes:6,cutoverHead:a2.head,retrySequence:lost.seq,finalHeads:[a3.head,b3.head],finalHashes:[a3.hash,b3.hash],ownerTransfer:'PASS',...(checkpointTail?{freshCheckpoint}:{})};
 }

@@ -14,6 +14,7 @@ import {chromium} from '@playwright/test';
 import {createFixture,verifyFixture} from '../scripts/scale07-two-instance-offline.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {createTwoRoomSeed,prepareNativeTwoRoomInputs} from './scale07-handoff-inputs.mjs';
+import {requireCheckpointRoute} from './scale07-checkpoint-tail-contract.mjs';
 import {runPlannedHandoffScenario} from './scale07-handoff-driver.mjs';
 import {terminateOwned,live as ownLive,HOST_SHUTDOWN_MS,EXIT_OBSERVATION_MS} from './scale07-owned-lifecycle.mjs';
 import {openSignalRCompatibilityFixture,switchSignalRFixtureWriter} from './postgres.mjs';
@@ -201,7 +202,11 @@ async function rejectStaleJoin(permit){
   });
 }
 try{
-  need(process.platform==='linux'&&process.arch==='x64'&&process.getuid()!==0&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted'&&process.env.GITHUB_REPOSITORY==='Arthur200014/testing-hosting'&&process.env.GITHUB_RUN_ATTEMPT==='1'&&process.env.GITHUB_REF==='refs/heads/ci/scale07-native-functional-once-20261211','RUNNER_SCOPE_UNPROVEN');
+  const checkpointTail=process.env.SCALE07_CHECKPOINT_TAIL==='1';
+  need(checkpointTail||process.env.SCALE07_CHECKPOINT_TAIL===undefined,'CHECKPOINT_VARIANT_INVALID');
+  need(process.platform==='linux'&&process.arch==='x64'&&process.getuid()!==0&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted'&&process.env.GITHUB_REPOSITORY==='Arthur200014/testing-hosting'&&process.env.GITHUB_RUN_ATTEMPT==='1','RUNNER_SCOPE_UNPROVEN');
+  if(checkpointTail)requireCheckpointRoute(process.env,JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH,'utf8')));
+  else need(process.env.GITHUB_REF==='refs/heads/ci/scale07-native-functional-once-20261211','RUNNER_SCOPE_UNPROVEN');
   need((await readFile('/etc/os-release','utf8')).includes('VERSION_ID="24.04"'),'RUNNER_IMAGE_MISMATCH');
   pass();
   step('toolchain');
@@ -282,7 +287,7 @@ try{
   try{await build({logLevel:'silent'});site=await preview({logLevel:'silent',preview:{host:'127.0.0.1',port:8768,strictPort:true}});}finally{process.chdir(cwd);}
   browser=await chromium.launch({headless:true});
   const inputs=await prepareNativeTwoRoomInputs(seed,{
-    kind:'native-functional-input',seed,observeOwnerOutage:true,plannedHandoff:true,
+    kind:'native-functional-input',seed,observeOwnerOutage:true,plannedHandoff:true,checkpointTail,
     async assertOwnedScope(){await binding();need(ownLive(apiA)&&ownLive(apiB)&&apiA.pid!==apiB.pid,'API_TOPOLOGY_UNPROVEN');},
     journal:{kind:'native-journal-input',seed,read:(...args)=>journal.read(...args)},
     async request({origin,method,path,token,body}){
@@ -324,7 +329,8 @@ try{
       need(probe.status==='stale-rejected'&&probe.frame===true&&probe.checkpoint===true&&probe.file===true,'STALE_WRITER_FENCE_UNPROVEN');
       need(before===await journalFingerprint(room),'STALE_WRITER_CHANGED_JOURNAL');
     }
-  });
+  },{checkpointTail});
+  if(checkpointTail)need(result.freshCheckpoint?.base===1&&result.freshCheckpoint?.head===3&&result.freshCheckpoint?.tail?.join(',')==='2,3','FRESH_CHECKPOINT_RESULT_MISSING');
   need(result.status==='OWNER_TRANSFER_MATCH'&&result.rooms===2&&result.members===4&&result.strokes===6&&result.closedLanes===6&&result.recoveredLanes===6&&result.survivingLanes===6&&result.ownerTransfer==='PASS','OWNER_TRANSFER_UNPROVEN');
   console.log('NATIVE_OWNER_TRANSFER '+JSON.stringify(result));
   pass();

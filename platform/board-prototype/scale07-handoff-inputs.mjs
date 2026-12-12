@@ -170,6 +170,20 @@ async function prepareBoundTwoRoomInputs(seed,backend,p,native){
       rooms.push(Object.freeze({owner:room.owner,workspace:room.workspace,board:room.board,members:Object.freeze(members),stored,
         ...(native&&backend.plannedHandoff===true?{
           withOldPermit:async fn=>fn(s.oldPermit),
+          ...(room.owner==='a'&&backend.checkpointTail===true?{async openColdStudent(expected){
+            stillBound();const old=members[1].page.context(),browser=old.browser();
+            need(expected.workspace===room.workspace&&expected.board===room.board&&browser&&browser.contexts().length===4&&
+              contexts.includes(old),'COLD_CONTEXT_SCOPE_INVALID');
+            await old.close();
+            need(browser.contexts().length===3,'COLD_CONTEXT_RETIRE_UNPROVEN');
+            const page=await newPage(),context=page.context();
+            need(context.browser()===browser&&browser.contexts().length===4&&!contexts.includes(context)&&page.url()==='about:blank','COLD_CONTEXT_NOT_FRESH');
+            contexts.push(context);
+            const m=await attachRoomBrowser(page,{apiBase:room.origin,role:'student',boardId:room.boardId,plannedHandoff:true,freshReplay:expected});
+            await page.addInitScript(config=>{window.__BOARD_TEST_CONFIG=config;},{url:room.origin,transport:'signalr',metrics:true,
+              session:{apiBase:room.origin,role:'student',boardId:room.boardId,accessToken:tokens[1]}});
+            await page.goto('http://127.0.0.1:8768',{timeout:90000});return m;
+          }}:{}),
           probePermit:async phase=>{
             stillBound();const reply=await request({origin:room.origin,method:'POST',path:'/api/v1/teacher/board-prototype/boards/'+room.boardId+'/permit',token:tokens[0],body:{}});
             if(phase==='draining')need(reply.status===409&&reply.body?.error==='ROOM_DRAINING','DRAINING_PERMIT_NOT_FENCED');
