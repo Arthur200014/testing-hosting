@@ -1,0 +1,67 @@
+name: SCALE-08 candidate board browser acceptance
+on:
+  push:
+    branches: ['ci/split100-native-load-2a0cb4298189d0fa560097c76356c01e883d3f62']
+    paths: ['.github/workflows/split100-native-workload.yml']
+permissions:
+  contents: read
+jobs:
+  scale08-board-browser:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch technical commit and exact source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the only technical change and select release candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=2a0cb4298189d0fa560097c76356c01e883d3f62
+          file=.github/workflows/split100-native-workload.yml
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$source" ]]
+          [[ "$(git diff --name-status "$source" HEAD)" == $'A\t'"$file" ]]
+          git checkout --quiet --detach "$source"
+          [[ -z "$(git status --porcelain)" ]]
+          printf 'SCALE08_CANDIDATE=%s\n' "$(git rev-parse HEAD)"
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install locked board dependencies and Chromium
+        run: |
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          cd platform/board-prototype
+          npx --no-install playwright install --with-deps chromium
+      - name: Existing real board input and replay scenario on a disposable loopback stack
+        env:
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_SIGNALR_HOSTED_TEST_ONLY: '1'
+          TAS_BOARD_VISUAL_DIR: ${{ runner.temp }}/tas-board-visual
+        run: bash platform/scripts/calendar-real-browser.sh
+      - name: Confirm no fixture containers, networks or volumes remain
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="tas-calendar-browser-$GITHUB_RUN_ID-"
+          for kind in container network volume; do
+            case "$kind" in
+              container) names="$(docker container ls -a --format '{{.Names}}')" ;;
+              network|volume) names="$(docker "$kind" ls --format '{{.Name}}')" ;;
+            esac
+            if grep -Fq "$prefix" <<<"$names"; then echo "Fixture $kind remains"; exit 1; fi
+          done
+      - name: Upload screenshots of synthetic boards
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scale08-board-visual-2a0cb42
+          path: ${{ runner.temp }}/tas-board-visual/*.png
+          retention-days: 7
+          if-no-files-found: warn
