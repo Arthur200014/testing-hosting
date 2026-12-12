@@ -1,5 +1,5 @@
 // Exactly pinned alternatives inactive in the disposable single-API SCALE-06/1000 fixture.
-export const SCALE1000_API_TREE='e4f4763159868f2c943efbb52cac9957dc092794';
+export const SCALE1000_API_TREE='09d40dedf6de17e9d9eeb4e409f8bb2ba320a488';
 const paths=new Map([
  ['platform/src/Platform.Api/Boards/StaticBoardRoomRouting.cs',['newNpgsqlConnection(split40Connection??','newNpgsqlConnection(plannedConnection!)','newNpgsqlConnection(Split40?split40Connection??']],
  ['platform/src/Platform.Api/Boards/PlannedRoomOwnershipFixture.cs',['newNpgsqlConnection(settings.ConnectionString)']],

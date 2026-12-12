@@ -222,4 +222,78 @@ public sealed class SignalRBoardRt01RoomStoreTests
         while(store.Counts.Rooms!=0&&DateTime.UtcNow<deadline)await Task.Delay(50);
         Assert.Equal((0,0),store.Counts);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeldStrokeRefreshUnderReadBacklog(bool fair)
+    {
+        const int slots=SignalRBoardAdmission.PreviewSlots;
+        using var guard=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var admission=new SignalRBoardAdmission(slots,8,1024,fair);
+        var clock=new ManualClock();
+        using var store=new SignalRBoardPreviewStore(clock);
+        var permit=Permit("w","owned");var ink=Ink();
+        var held=new List<IDisposable>();
+        var requests=new List<Task<IDisposable?>>();
+        try
+        {
+            using(await admission.EnterAsync(true,guard.Token,publish:true))
+                Assert.False(store.Publish("author",permit,ink).Limited);
+            // 16 concurrent authorized reads hold their admission across their
+            // checks; 16 more arrive before the (already sent) heartbeat.
+            for(int i=0;i<slots;i++)held.Add((await admission.EnterAsync(true,guard.Token))!);
+            for(int i=0;i<slots;i++)requests.Add(admission.EnterAsync(true,guard.Token).AsTask());
+            clock.Advance(150);
+            var refresh=admission.EnterAsync(true,guard.Token,publish:true).AsTask();
+            requests.Add(refresh);
+            Assert.Equal(slots+1,admission.Queued(true));
+            Assert.False(refresh.IsCompleted);
+            // Exactly one vacancy for BOTH policies. No timing assumptions
+            // about Task continuations or actual processor scheduling.
+            clock.Advance(650);held[0].Dispose();
+            var admitted=await Task.WhenAny(requests).WaitAsync(guard.Token);
+            Assert.NotNull(await admitted);
+            if(refresh.IsCompletedSuccessfully)
+            {
+                Assert.False(store.Publish("author",permit,ink).Limited); // t=800
+            }
+            // Two already admitted, in-flight peer reads now finish their
+            // checks and perform the actual store lookups at t=1199 / 1201.
+            clock.Advance(399);
+            var before=Assert.Single(store.Exchange("peer1",permit,null).Previews);
+            Assert.Equal(ink.StrokeId,before.StrokeId);Assert.Equal(1,before.Sequence);
+            clock.Advance(2);
+            var frames=store.Exchange("peer2",permit,null).Previews;
+            if(fair)
+            {
+                var same=Assert.Single(frames);
+                Assert.Equal(before.SourceId,same.SourceId);Assert.Equal(1,same.Sequence);
+                Assert.Same(refresh,admitted);
+            }
+            else{Assert.Empty(frames);Assert.Same(requests[0],admitted);}
+
+            // Drain the same work in both arms. With FIFO the refresh reaches
+            // Apply at 1210, after eviction, so the restored source is new.
+            clock.Advance(9);
+            foreach(var lease in held)lease.Dispose();
+            foreach(var task in requests.Where(t=>t!=refresh))(await task.WaitAsync(guard.Token))!.Dispose();
+            using(await refresh.WaitAsync(guard.Token))
+                if(!fair)Assert.False(store.Publish("author",permit,ink).Limited);
+            var restored=Assert.Single(store.Exchange("peer2",permit,null).Previews);
+            Assert.Equal(fair,before.SourceId==restored.SourceId);
+            Assert.Equal(ink.StrokeId,restored.StrokeId);
+            Assert.False(store.Publish("author",permit,null).Limited);
+            Assert.False(store.Publish("author",permit,ink).Limited);
+            Assert.Empty(store.Exchange("peer2",permit,null).Previews);
+            clock.Advance(1200);store.SweepExpired();
+            Assert.Equal((0,0),store.Counts);Assert.Equal(0,admission.Queued(true));
+        }
+        finally
+        {
+            guard.Cancel();
+            foreach(var lease in held)lease.Dispose();
+            foreach(var task in requests)try{(await task)?.Dispose();}catch(OperationCanceledException){}
+        }
+    }
 }

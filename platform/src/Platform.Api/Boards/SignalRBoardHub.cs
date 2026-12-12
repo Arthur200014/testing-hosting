@@ -54,7 +54,7 @@ internal sealed class SignalRBoardHub(
         // Reject invalid signatures/roles before consuming a bounded queue slot.
         // Check repeats signature, expiry, live policy and resource after waiting.
         ParsePermit(token,editor);
-        return await admission.EnterAsync(previewLane,Context.ConnectionAborted);
+        return await admission.EnterAsync(previewLane,Context.ConnectionAborted,publish:previewLane&&editor);
     }
 
     private ValueTask<IDisposable?> AdmitBound(bool editor=false)=>
