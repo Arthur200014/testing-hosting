@@ -8,6 +8,7 @@ import os from 'node:os';
 import {build,preview} from 'vite';
 import {chromium} from '@playwright/test';
 import {createSignalRTransport} from './editor/signalr-transport.mjs';
+import {connectionPopulation,createDrawTrace} from './scale06-draw-trace.mjs';
 import {createScale06Session,prepareScale06Room,settleAll} from './scale06-session.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {splitRequest} from './r207-scale05-network.mjs';
@@ -47,6 +48,14 @@ const expires=t=>JSON.parse(Buffer.from(t.split('.')[1],'base64url')).exp*1000;
 const start=stamp(),rooms=[],participants=[],errors=[],resourceSamples=[],phases=[];
 const wires={protocol:{sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0,opened:0,closed:0,live:0,peak:0},browser:{sentFrames:0,receivedFrames:0,sentBytes:0,receivedBytes:0,opened:0,closed:0,live:0,peak:0}};
 const timing={join:[],preview:[],durableAck:[],replay:[],browserVisible:[],browserConvergence:[],rejoin:[]};
+const drawTrace=profile==='scale06-1000'?createDrawTrace(stamp):null;
+if(drawTrace){timing.renew=[];timing.reconnectSetup=[];}
+function recordConnection(p,elapsedMs){
+  if(!drawTrace){timing.join.push(elapsedMs);return;}
+  const kind=connectionPopulation(p.online===true,p.connectedBefore===true);
+  // join is a compatibility alias for initialJoin only in this measured profile.
+  timing[kind==='initialJoin'?'join':kind].push(elapsedMs);
+}
 const counts={activeRounds:0,idleRoomChecks:0,denied:0,leaves:0,rejoins:0,previewObservations:0,durableObservations:0,browserPeerUpdates:0,commits:0};
 const serverTiming={maxThreadPoolPending:null,maxManagedBytes:null,maxGen0:null,maxGen1:null,maxGen2:null,maxPreviewConnectionLimit:null,maxPreviewConnections:null,maxPreviewRooms:null};
 const pendingBySecond=new Map(), browserAccounting={contextsClosed:0,closeEventsBeforeContextRetirement:0,retiredWithoutCloseEvent:0,lateCloseEvents:0};
@@ -202,22 +211,25 @@ async function openProtocolTransport(v,signal){
 async function connectProtocol(p,r){
   requireBudget();
   if(!p.session){
-    let renewalStarted=0;
+    let renewalStarted=0,renewalTrace=null;
     p.session=createScale06Session({
       acquireIdentity:async(minimum,signal)=>{
-        renewalStarted=stamp();
+        renewalStarted=stamp();renewalTrace=r.drawTrace?.startRenew()??null;
         const value=await token(p,minimum,signal);
         return {token:value,subject:actor(value),expiresAt:expires(value)};
       },
-      issuePermit:(identity,signal)=>issueProtocolPermit(p,r,identity,signal),
-      openTransport:openProtocolTransport,
+      issuePermit:(identity,signal)=>{renewalTrace?.step('permit');return issueProtocolPermit(p,r,identity,signal);},
+      openTransport:drawTrace?((v,signal)=>{renewalTrace?.step('openTransport');return openProtocolTransport(v,signal);}):openProtocolTransport,
       onEvent:event=>{
-        if(event.operation==='renew'&&event.ok)timing.join.push(stamp()-renewalStarted);
+        if(event.operation==='renew'){
+          if(event.ok)recordConnection(p,stamp()-renewalStarted);
+          renewalTrace?.finish(event.ok);renewalTrace=null;
+        }
         sessionEvent(r,p,event);
       }
     });
   }
-  await p.session.connect();p.online=true;connectCount(1);
+  await p.session.connect();p.online=true;if(drawTrace)p.connectedBefore=true;connectCount(1);
 }
 async function closeProtocol(p,count=true){
   p.session?.disconnect();
@@ -263,9 +275,10 @@ async function previewRead(p,r,stroke,sequence,geometry,lease){
 function geometry(r,stroke){
   return {id:stroke,type:'freedraw',x:200+r.index*3,y:200+r.cycle*5,width:90,height:25,angle:0,strokeColor:'#15803d',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:2,strokeStyle:'solid',roughness:0,opacity:100,groupIds:[],frameId:null,roundness:null,seed:r.cycle+1,version:1,versionNonce:r.cycle+1,isDeleted:false,boundElements:null,updated:Date.now(),link:null,locked:false,points:[[0,0],[30,10],[60,5],[90,25]],pressures:[],simulatePressure:true,lastCommittedPoint:null,index:null};
 }
-async function protocolStroke(r,members=r.members){
+async function protocolStroke(r,members=r.members,trace){
   requireBudget();
   const lease=await prepareScale06Room(members.map(p=>p.session));
+  trace?.step('livePreview');
   const writer=members[r.cycle%members.length],peers=members.filter(p=>p!==writer);
   r.cycle++;r.writers.add(writer.subject);
   const stroke=randomUUID(),element=geometry(r,stroke);
@@ -278,18 +291,20 @@ async function protocolStroke(r,members=r.members){
     await settleAll(peers.map(p=>previewRead(p,r,stroke,seq,body,lease.get(p.session))));
   }
   requireBudget();
+  trace?.step('commit');
   const messageId=randomUUID(),payload={messageId,...await encrypt(writer,{elements:[element],attachments:[]}),fileIds:[]};
   const t=stamp(),ack=await writer.session.request('submit',payload,{lease:lease.get(writer.session)});
   assert.equal(ack.messageId,messageId);assert.equal(ack.seq,r.head+1);timing.durableAck.push(stamp()-t);
   r.head=ack.seq;r.expected.set(ack.seq,element);counts.commits++;
+  trace?.step('clearPreview');
   await writer.session.request('preview:publish',null,{lease:lease.get(writer.session)});
   await settleAll(peers.map(p=>previewRead(p,r,null,undefined,undefined,lease.get(p.session))));
-  await convergeProtocol(r,members);
+  trace?.step('replay');await convergeProtocol(r,members);
 }
-async function idleProtocol(r){
+async function idleProtocol(r,trace){
   requireBudget();
   await settleAll(r.members.map(p=>previewRead(p,r,null)));
-  await convergeProtocol(r);counts.idleRoomChecks++;
+  trace?.step('replay');await convergeProtocol(r);counts.idleRoomChecks++;
 }
 async function openPage(p,r,count=true){
   requireBudget();
@@ -319,7 +334,7 @@ async function openPage(p,r,count=true){
   await page.addInitScript(installPointerProbe);
   await page.goto('http://127.0.0.1:8768',{timeout:90000});
   await page.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:90000});
-  if(count)connectCount(1);timing.join.push(stamp()-t);
+  if(count)connectCount(1);recordConnection(p,stamp()-t);if(drawTrace)p.connectedBefore=true;
 }
 async function closePage(p,count=true){if(!p.context)return;await p.context.close();browserAccounting.contextsClosed++;
   for(const record of p.observedSockets??[]){if(record.closed)browserAccounting.closeEventsBeforeContextRetirement++;else{record.retired=true;browserAccounting.retiredWithoutCloseEvent++;}}
@@ -334,7 +349,7 @@ async function convergeBrowser(r,members=r.members){
   }while(stamp()<deadline);
   throw Error('Chromium room did not converge');
 }
-async function browserStroke(r,members=r.members){
+async function browserStroke(r,members=r.members,trace){
   requireBudget();
   const writer=members[r.cycle%members.length],peers=members.filter(p=>p!==writer);
   r.cycle++;r.writers.add(writer.subject);const color=r.index===0?'#242631':'#dc2626',label=r.index===0?'Чёрное перо':'Красное перо';
@@ -345,10 +360,10 @@ async function browserStroke(r,members=r.members){
   await Promise.all(peers.map(p=>p.page.evaluate(installInkObserver,{selector,color})));
   const x=300+(r.cycle%5)*70,y=320+(r.cycle%3)*60;
   const driver=[];let gateStarted=null,gateFinished=null,gatePassed=false,checks=[],strokeFailed=false;
-  await writer.page.mouse.move(x,y);const windowStart=Date.now();await writer.page.mouse.down();const first=Date.now();
+  trace?.step('input');await writer.page.mouse.move(x,y);const windowStart=Date.now();await writer.page.mouse.down();const first=Date.now();
   try{
     for(let i=1;i<=16;i++){requireBudget();const at=Date.now();await writer.page.mouse.move(x+i*7,y+(i%3)*9);driver.push({at,done:Date.now(),index:i});await wait(50);}
-    gateStarted=Date.now();
+    trace?.step('visibleGate');gateStarted=Date.now();
     const gate=await waitForInkGate(peers);checks=gate.checks;
     gateFinished=Date.now();
     if(gate.failed)throw gate.failed.error;
@@ -357,7 +372,7 @@ async function browserStroke(r,members=r.members){
     for(const v of observed){assert.ok(!v.foreign&&v.updates>=2&&v.first>=first);counts.browserPeerUpdates+=v.updates;timing.browserVisible.push(v.first-first);}
   }catch(error){strokeFailed=true;throw error;}
   finally{
-    await finishInkStep({failed:strokeFailed,captureSuccess:diagnostic,
+    trace?.step('release');await finishInkStep({failed:strokeFailed,captureSuccess:diagnostic,
       capture:async()=>{
         inkEvidenceObserved++;
         if(inkDiagnostics.length>=inkEvidenceLimit){inkEvidenceOmitted++;return;}
@@ -374,7 +389,19 @@ async function browserStroke(r,members=r.members){
       onEvidenceError:kind=>diagnosticErrors.push('Ink evidence: '+kind)
     });
   }
-  r.head++;counts.commits++;await convergeBrowser(r,members);
+  r.head++;counts.commits++;trace?.step('convergence');await convergeBrowser(r,members);
+}
+// The outer settleAll still waits for all rooms and propagates the same failure.
+async function measuredRoom(r,active){
+  const kind=r.kind==='browser'?'browser':active?'protocolActive':'protocolIdle';
+  const trace=drawTrace.startRoom(r.index,kind,kind==='browser'?'prepareInput':active?'prepareLease':'idlePreview');
+  r.drawTrace=trace;let ok=false;
+  try{
+    if(kind==='browser')await browserStroke(r,r.members,trace);
+    else if(active)await protocolStroke(r,r.members,trace);
+    else await idleProtocol(r,trace);
+    ok=true;
+  }finally{trace.finish(ok);r.drawTrace=null;}
 }
 async function createRooms(){
   for(const [sideIndex,side] of ['north','south'].entries()){
@@ -465,20 +492,28 @@ try{
   }else{
   await phase('mixed active and idle rooms with simultaneous real drawing',async()=>{
     const began=stamp(),deadline=began+240000;
+    drawTrace?.startDraw(began);
+    try{
     while(stamp()-began<180000||rounds<8){
       assert.ok(stamp()<deadline,'First-profile workload exceeded bounded time');
       const cycleStart=stamp();rounds++;
       const active=rooms.filter(r=>r.kind==='browser'||(r.index%2===rounds%2));
-      await settleAll(rooms.map(r=>r.kind==='browser'?browserStroke(r):active.includes(r)?protocolStroke(r):idleProtocol(r)));
+      if(drawTrace){
+        drawTrace.startRound(rounds,cycleStart);
+        try{await settleAll(rooms.map(r=>measuredRoom(r,active.includes(r))));}
+        finally{drawTrace.endBarrier();}
+      }else await settleAll(rooms.map(r=>r.kind==='browser'?browserStroke(r):active.includes(r)?protocolStroke(r):idleProtocol(r)));
       counts.activeRounds+=active.length;assert.equal(activeParticipants,participantCount);
       if(rounds%3===0)await sample();
       await wait(Math.max(0,10000-(stamp()-cycleStart)));
+      drawTrace?.endRound();
     }
     steadyMs=stamp()-began;
     assert.ok(steadyMs>=180000&&rounds>=8);
     assert.ok(rooms.every(r=>r.writers.size===4),'Every room participant must have acted as writer');
     const control=rooms.filter(r=>r.kind==='browser');assert.notEqual(control[0].hash,control[1].hash);
     assert.deepEqual(errors,[]);
+    }finally{drawTrace?.stopDraw();}
   });
   await phase('leave, writes while absent, reconnect and exact durable catch-up',async()=>{
     const lost=rooms.map(r=>({r,p:r.members.at(-1),others:r.members.slice(0,-1),old:r.head}));
@@ -534,6 +569,11 @@ finally{
   const evidence=failureEvidence.snapshot();
   const operationFailures=evidence.operations.records,replayFailures=evidence.replay.records;
   const result={status,diagnostic,smallBudget,budgetEvidence:smallBudget?budgetEvidence:null,diagnosticBurstMs,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},diagnosticErrors,replayFailures,operationFailures,failureEvidence:evidence,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  if(drawTrace){
+    result.timings.initialJoin=result.timings.join;
+    result.drawTrace=drawTrace.snapshot();
+    console.log('SCALE06 1000 draw timing evidence: '+JSON.stringify(result.drawTrace));
+  }
   await writeInkReport(resultPath,result);
   console.log('SCALE06 '+profile+' diagnostic: '+JSON.stringify({browserAccounting,relayCleanup,pendingBySecond:[...pendingBySecond.values()],resourceSamples:resourceSamples.map(x=>({elapsedMs:x.elapsedMs,participants:x.participants,browserContexts:x.browserContexts,node:x.node,host:x.host,server:{host:x.server.host,pg:x.server.pg,stats:x.server.stats.map(y=>({CPUPerc:y.CPUPerc,MemUsage:y.MemUsage,PIDs:y.PIDs}))}}))}));
   if(diagnostic)console.log('SCALE06 authorization stages: '+JSON.stringify({dbSnapshots:[...dbSnapshots.values()],authStages:Object.fromEntries(Object.entries(authSamples).map(([kind,rows])=>[kind,Object.fromEntries(['authorizationMs','policyMs','modeRevisionMs','resourceAccessMs','admissionMs','admissionQueued'].map(k=>[k,summary(rows.filter(x=>x.phase==='single targeted reproduction of original first mixed round'&&Number.isFinite(x[k])).map(x=>x[k]))]))]))}));
