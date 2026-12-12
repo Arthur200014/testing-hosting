@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <DefineConstants Condition="'$(ProbeBaselineAdmission)'=='true'">$(DefineConstants);BASELINE_ADMISSION</DefineConstants>
     <AssemblyName>Platform.Api.IntegrationTests</AssemblyName>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../../src/Platform.Api/Platform.Api.csproj"/></ItemGroup>

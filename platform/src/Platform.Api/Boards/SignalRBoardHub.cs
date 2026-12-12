@@ -36,7 +36,7 @@ internal sealed class SignalRBoardHub(
         if (!Context.Items.TryGetValue(RateKey, out var item) || item is not Budget budget)
             Context.Items[RateKey] = budget = new Budget { Window = now };
         if (budget.Window != now) { budget.Window = now; budget.Count = 0; }
-        if (++budget.Count > 30) throw new HubException("RATE_LIMIT");
+        if (++budget.Count > 30){SignalRBoardAdmission.ForgetCursor(Context.Items);throw new HubException("RATE_LIMIT");}
     }
 
     private BoardPrototypeEndpoints.Permit ParsePermit(string? token,bool editor)
@@ -78,7 +78,7 @@ internal sealed class SignalRBoardHub(
         Limit();
         // Clear previous binding before any failed attempt to join another room.
         Context.Items.Remove(PermitKey);
-        Context.Items.Remove(PreviewPermitKey);
+        Context.Items.Remove(PreviewPermitKey);SignalRBoardAdmission.ForgetCursor(Context.Items);
         previews.Remove(Context.ConnectionId);
         routing.TrackLeave(Context.ConnectionId);
         using var slot=await Admit(token,false);
@@ -175,7 +175,7 @@ internal sealed class SignalRBoardHub(
     {
         Limit();
         Context.Items.Remove(PermitKey);
-        Context.Items.Remove(PreviewPermitKey);
+        Context.Items.Remove(PreviewPermitKey);SignalRBoardAdmission.ForgetCursor(Context.Items);
         previews.Remove(Context.ConnectionId);
         routing.TrackLeave(Context.ConnectionId);
         using var slot=await Admit(token,true);
@@ -201,6 +201,7 @@ internal sealed class SignalRBoardHub(
         }
         catch
         {
+            SignalRBoardAdmission.ForgetCursor(Context.Items);
             previews.Remove(Context.ConnectionId);
             throw;
         }
@@ -224,18 +225,23 @@ internal sealed class SignalRBoardHub(
             var waiting=measure?Stopwatch.GetTimestamp():0;
             if(after>=0)await previews.WaitForChangeAsync(scope,after,Context.ConnectionAborted);
             var checking=measure?Stopwatch.GetTimestamp():0;
-            using var slot=await Admit(token,true);
+            // The permit may have expired while waiting. Preserve the pre-admission
+            // validation and the fresh live authorization below, for every class.
+            if(admission.Enabled)ParsePermit(token,false);
+            using var slot=await admission.EnterWaitAsync(Context.Items,token,after,Context.ConnectionAborted);
             var admissionMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             double? policyMs=null,modeMs=null,resourceMs=null;
             Action<double,double,double>? stages=measure?(policy,mode,resource)=>{policyMs=policy;modeMs=mode;resourceMs=resource;}:null;
             var permit=await Check(token,false,stages);
             var authMs=measure?Stopwatch.GetElapsedTime(checking).TotalMilliseconds:0;
             var result=await routing.CurrentAsync(permit,()=>previews.Exchange(Context.ConnectionId,permit,null,measure),Context.ConnectionAborted);
+            admission.RememberCursor(Context.Items,token,result.Revision,result.Participants.Limited);
             return measure?result with {Timing=CompleteTiming(result.Timing!,entered,authMs,Stopwatch.GetElapsedTime(waiting,checking).TotalMilliseconds) with
                 {Db=scaleDbMetrics.Read(),PolicyMs=policyMs,ModeRevisionMs=modeMs,ResourceAccessMs=resourceMs,AdmissionMs=admissionMs,AdmissionQueued=admission.Queued(true)}}:result;
         }
         catch
         {
+            SignalRBoardAdmission.ForgetCursor(Context.Items);
             previews.Remove(Context.ConnectionId);
             throw;
         }
@@ -264,6 +270,7 @@ internal sealed class SignalRBoardHub(
         }
         catch
         {
+            SignalRBoardAdmission.ForgetCursor(Context.Items);
             previews.Remove(Context.ConnectionId);
             throw;
         }
@@ -271,7 +278,7 @@ internal sealed class SignalRBoardHub(
 
     public void Leave()
     {
-        Limit();Context.Items.Remove(PermitKey);Context.Items.Remove(PreviewPermitKey);previews.Remove(Context.ConnectionId);routing.TrackLeave(Context.ConnectionId);
+        Limit();Context.Items.Remove(PermitKey);Context.Items.Remove(PreviewPermitKey);SignalRBoardAdmission.ForgetCursor(Context.Items);previews.Remove(Context.ConnectionId);routing.TrackLeave(Context.ConnectionId);
     }
 
     public override Task OnDisconnectedAsync(Exception? exception)

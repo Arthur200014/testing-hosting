@@ -43,12 +43,34 @@ internal sealed class SignalRBoardAdmission : IDisposable
     internal bool Enabled=>preview is not null;
     internal long Queued(bool previewLane)=>((previewLane?preview:durable)?.GetStatistics()?.CurrentQueuedCount??0)
         +(previewLane?(fair?.Waiting??0):0);
-    internal async ValueTask<IDisposable?> EnterAsync(bool previewLane,CancellationToken ct,bool publish=false)
+    // Server-issued, single-use continuation; never accepts a claimed cursor alone.
+    // Per-connection Hub items are serialized (MaximumParallelInvocationsPerClient=1).
+    private static readonly object CursorKey=new();
+    private sealed record CursorTicket(string Token,long Revision);
+    internal static void ForgetCursor(IDictionary<object,object?> items)=>items.Remove(CursorKey);
+    internal void RememberCursor(IDictionary<object,object?> items,string? token,long revision,bool limited)
+    {
+        if(fair is null)return;
+        if(limited||token is null){ForgetCursor(items);return;}
+        items[CursorKey]=new CursorTicket(token,revision);
+    }
+    internal ValueTask<IDisposable?> EnterWaitAsync(IDictionary<object,object?> items,string? token,long after,CancellationToken ct)
+    {
+        if(!Enabled)return ValueTask.FromResult<IDisposable?>(null);
+        if(fair is null)return EnterAsync(true,ct);
+        var issued=items.TryGetValue(CursorKey,out var value)?value as CursorTicket:null;
+        ForgetCursor(items);
+        var continuation=after>=0&&issued is not null&&issued.Revision==after&&issued.Token==token;
+        return EnterCore(true,ct,false,continuation);
+    }
+    internal ValueTask<IDisposable?> EnterAsync(bool previewLane,CancellationToken ct,bool publish=false)
+        =>EnterCore(previewLane,ct,publish,false);
+    private async ValueTask<IDisposable?> EnterCore(bool previewLane,CancellationToken ct,bool publish,bool continuation)
     {
         ct.ThrowIfCancellationRequested();
         var limiter=previewLane?preview:durable;
         if(limiter is null)return null;
-        if(previewLane&&fair is not null)return await fair.EnterAsync(limiter,publish,ct);
+        if(previewLane&&fair is not null)return await fair.EnterAsync(limiter,publish,continuation,ct);
         return await Take(limiter,ct);
     }
 
@@ -62,22 +84,23 @@ internal sealed class SignalRBoardAdmission : IDisposable
 
     // Each class can use all shared permits when alone. Under contention it
     // may present no more than one window of operations to the shared FIFO.
-    // The total outstanding bound covers both class queues AND the shared one.
+    // The total outstanding bound covers all class queues AND the shared one.
     private sealed class FairPreview(int slots,int queueLimit):IDisposable
     {
         private readonly ConcurrencyLimiter outstanding=Create(checked(slots+queueLimit),0);
         private readonly ConcurrencyLimiter readers=Create(slots,queueLimit);
         private readonly ConcurrencyLimiter writers=Create(slots,queueLimit);
-        internal long Waiting=>(readers.GetStatistics()?.CurrentQueuedCount??0)+(writers.GetStatistics()?.CurrentQueuedCount??0);
+        private readonly ConcurrencyLimiter continuations=Create(slots,queueLimit);
+        internal long Waiting=>(readers.GetStatistics()?.CurrentQueuedCount??0)+(writers.GetStatistics()?.CurrentQueuedCount??0)+(continuations.GetStatistics()?.CurrentQueuedCount??0);
 
-        internal async ValueTask<IDisposable> EnterAsync(ConcurrencyLimiter shared,bool publish,CancellationToken ct)
+        internal async ValueTask<IDisposable> EnterAsync(ConcurrencyLimiter shared,bool publish,bool continuation,CancellationToken ct)
         {
             var budget=outstanding.AttemptAcquire();
             if(!budget.IsAcquired){budget.Dispose();throw new HubException("BOARD_BUSY");}
             RateLimitLease? lane=null;
             try
             {
-                lane=await Take(publish?writers:readers,ct);
+                lane=await Take(publish?writers:continuation?continuations:readers,ct);
                 var slot=await Take(shared,ct);
                 return new Combined(slot,lane,budget);
             }
@@ -93,7 +116,7 @@ internal sealed class SignalRBoardAdmission : IDisposable
                 slot.Dispose();lane.Dispose();budget.Dispose();
             }
         }
-        public void Dispose(){readers.Dispose();writers.Dispose();outstanding.Dispose();}
+        public void Dispose(){readers.Dispose();writers.Dispose();continuations.Dispose();outstanding.Dispose();}
     }
 
     public void Dispose(){fair?.Dispose();preview?.Dispose();durable?.Dispose();}
