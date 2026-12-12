@@ -3,6 +3,46 @@ import assert from 'node:assert/strict';
 import {auditTasSelects,verifySelectFixture} from './tas-select-browser.mjs';
 import {mkdir,writeFile} from 'node:fs/promises';
 const expected=['home','students','overview','lessons','boards','homework','library','results','report','invoices'];
+// The navigation fixture has one persisted class of each kind, plus a legacy card.
+export async function verifyClassActions(teacher) {
+ const viewport=teacher.viewportSize();
+ for(const width of [320,768,1440]){
+   await teacher.setViewportSize({width,height:width===320?568:844});
+   for(const kind of ['individual','group']){
+     const card=teacher.locator('.work-class-card').filter({has:teacher.locator('[data-open-class-board][data-class-kind="'+kind+'"]')});
+     const open=card.locator('[data-open-class]');
+     assert.ok(await open.evaluate(button=>{
+       const label=document.createRange(); label.selectNodeContents(button.firstChild);
+       return label.getClientRects().length===1;
+     }),kind+' class action wraps at '+width);
+     if(width===320)await open.tap();else await open.click();
+     const tabs=teacher.locator('.class-detail-tabs');
+     await tabs.waitFor();
+     assert.equal(await tabs.locator('[aria-current="page"]').count(),1);
+     assert.ok(await teacher.evaluate(()=>{
+       const within=(a,b)=>a.left>=b.left-1&&a.right<=b.right+1;
+       const targets=document.querySelectorAll('.class-detail-tabs button,.class-back,.class-detail-menu summary,.class-nearest button');
+       const back=document.querySelector('.class-back'),rect=back.getBoundingClientRect();
+       if(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.closest('.class-back')!==back)return false;
+       return document.documentElement.scrollWidth<=innerWidth+1&&[...targets].every(el=>{
+         const box=el.getBoundingClientRect();
+         return box.height>=44&&box.width>=44&&within(box,el.parentElement.getBoundingClientRect());
+       });
+     }),kind+' class controls at '+width);
+     const more=teacher.locator('.class-detail-menu > summary');
+     await more.press('Enter');await teacher.keyboard.press('Tab');
+     assert.ok(await teacher.locator('.class-detail-menu[open] button').first().evaluate(el=>el===document.activeElement));
+     await teacher.keyboard.press('Escape');
+     assert.ok(await more.evaluate(el=>!el.parentElement.open&&el===document.activeElement));
+     const schedule=tabs.locator('[data-class-detail-tab="schedule"]');
+     await schedule.press('Enter');
+     assert.ok(await schedule.evaluate(el=>el===document.activeElement&&el.getAttribute('aria-current')==='page'&&getComputedStyle(el).outlineStyle!=='none'));
+     await teacher.locator('.class-back').click();
+     await open.waitFor();
+   }
+ }
+ await teacher.setViewportSize(viewport);
+}
 export async function verifyUnifiedNavigation({teacher,student,base,auditRendered,folderWrites,seedStudentWorks,seedStats,seedCollections,seedMoreStudentWorks}){
  const out=process.env.TAS_DESIGN_ARTIFACTS; if(out)await mkdir(out,{recursive:true});
  const shot=async n=>{if(out)await teacher.screenshot({path:out+'/'+n+'.png',animations:'disabled'});};
@@ -16,6 +56,7 @@ export async function verifyUnifiedNavigation({teacher,student,base,auditRendere
  await shot('navigation-desktop');await verifySelectFixture(teacher);
  await collapse.click();assert.equal(await collapse.getAttribute('aria-expanded'),'false');assert.ok(await rail.locator('[data-nav-primary]').evaluateAll(ns=>ns.every(n=>n.title&&n.getAttribute('aria-label'))));await shot('navigation-collapsed');await collapse.click();
  await nav('overview','.classes-layout');assert.ok(await teacher.locator('#classSearch').evaluate(e=>e.getBoundingClientRect().width>=180&&getComputedStyle(e).opacity==='1'));await teacher.locator('#classSearch').fill('Алгебра');assert.equal(await teacher.locator('.work-class-card').count(),1);await teacher.locator('#classSearch').fill('');await teacher.locator('#workClassKind').selectOption('group');assert.equal(await teacher.locator('.work-class-card').count(),1);await teacher.locator('#workClassKind').selectOption('all');await teacher.locator('[data-open-learning]').first().click();await teacher.locator('.learning-modal').waitFor();await teacher.keyboard.press('Escape');assert.ok(await teacher.locator('[data-open-learning]').evaluate(x=>x===document.activeElement));
+ await verifyClassActions(teacher);
  // Four redesigned pages with populated synthetic data.
  for(const [route,selector] of [['overview','.classes-layout'],['boards','[data-board-cards]'],['library','#libraryResults'],['results','#resultStudent']]){
    if(route==='results'){await rail.locator('[data-view="results"]').click();const scene=teacher.locator('[data-tas-loading-view="results"]');await scene.waitFor();assert.match(await scene.innerText(),/Открываем «Результаты»/);assert.doesNotMatch(await scene.innerText(),/Получено|из \d+ разделов|данные/);assert.equal(await teacher.locator('#notice').textContent(),'');assert.equal(await teacher.locator('#notice').evaluate(n=>getComputedStyle(n).clipPath),'inset(50%)');await shot('loading-results');await teacher.emulateMedia({reducedMotion:'reduce'});assert.equal(await scene.locator('.tas-load-orbit').evaluate(n=>getComputedStyle(n).animationName),'none');await teacher.emulateMedia({reducedMotion:'no-preference'});await teacher.locator('[data-retry-section]').waitFor();await teacher.locator('[data-retry-section]').click();await teacher.locator(selector).waitFor();await teacher.locator('#notice').waitFor({state:'hidden'});}else await nav(route,selector);

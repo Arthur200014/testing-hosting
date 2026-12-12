@@ -56,3 +56,41 @@
 
 /* Full-width search below tabs on compact screens. */
 @media(max-width:760px){.teacher-cabinet #content .work-classes .classes-toolbar{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-auto-columns:minmax(0,1fr)!important;gap:12px}.teacher-cabinet #content .work-classes .classes-toolbar>*{grid-column:1!important;min-width:0!important;max-width:100%!important}.teacher-cabinet #content .work-classes .classes-toolbar .class-search{width:100%!important;grid-template-columns:minmax(0,1fr)!important}.teacher-cabinet #content .work-classes .classes-toolbar .class-search input{width:100%!important;min-width:0!important;max-width:100%!important}}
+
+/* Мои классы: let the action labels, not an equal split, set the button widths. */
+.work-class-actions > button { flex-basis: auto; }
+@media (max-width: 360px) {
+  .work-class-actions > button { padding-inline: 8px; font-size: var(--tas-nav-text); }
+}
+
+/* Class details: keep the header controls clear of the title even when it wraps. */
+.teacher-cabinet .class-detail-banner { padding-top: 12px; }
+.teacher-cabinet .class-back { left: 12px; top: 12px; color: var(--section-ink); }
+.teacher-cabinet .class-detail-menu { right: 12px; }
+.teacher-cabinet :is(.class-back, .class-detail-menu > summary, .class-gear) {
+  width: var(--tas-target); min-height: var(--tas-target); flex-shrink: 0;
+}
+.teacher-cabinet .class-detail-kind {
+  display: flex; align-items: center; min-height: var(--tas-target); padding-inline: 48px;
+}
+.teacher-cabinet .class-banner-buttons { margin-top: var(--tas-space-3); }
+.teacher-cabinet #content .class-detail-tabs {
+  gap: var(--tas-space-1); padding: var(--tas-space-1); overflow: visible;
+  border-radius: var(--tas-radius-panel); white-space: normal;
+}
+.teacher-cabinet .class-detail-tabs > button {
+  flex: 1 0 auto; max-width: 100%; padding: 8px 12px; overflow-wrap: anywhere;
+  color: var(--ink); font-size: var(--tas-nav-text);
+}
+.teacher-cabinet .class-detail-tabs > button:focus-visible { outline-offset: -2px; }
+.teacher-cabinet .class-caption { color: var(--section-ink); }
+.teacher-cabinet .class-nearest { flex-wrap: wrap; }
+.teacher-cabinet .class-nearest > div { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; }
+.teacher-cabinet .class-nearest strong { color: var(--ink); }
+.teacher-cabinet .class-nearest small { color: var(--muted-ink); }
+@media (max-width: 760px) {
+  .teacher-cabinet .class-detail :is(button, summary) { scroll-margin-block: 76px; }
+}
+@media (max-width: 480px) {
+  .teacher-cabinet .class-nearest button, .teacher-cabinet .class-banner-buttons button { width: 100%; }
+}

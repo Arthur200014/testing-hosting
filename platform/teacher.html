@@ -1038,10 +1038,10 @@
         if(sa06DetailModel&&state.classDetailTab==='schedule')sa06DetailModel.lessons=model;
         return model.rows.length?`<div class="list" data-sa06-class-lessons-root>${model.rows.map(x=>`<div class="item"><div><strong>${safe(x.title)}</strong><small>${safe(x.detail)}</small></div><span class="pill">${x.status}</span><button type="button" class="secondary" data-open-class-lesson="${safe(x.id)}">Открыть занятие</button></div>`).join('')}</div>`:`<div class="empty" data-sa06-class-lessons-root>${model.empty}</div>`;
       }
-      function renderClassDetailTabs(tab,group){
-        const model=classDetailTabs.map(([id,label])=>({id,label,active:id===tab,current:group?null:id===tab?'page':'false'}));
+      function renderClassDetailTabs(tab){
+        const model=classDetailTabs.map(([id,label])=>({id,label,active:id===tab,current:id===tab?'page':'false'}));
         if(SA06_CLASSES_ENABLED&&!state.restrictedPilot&&sa06DetailModel)sa06DetailModel.tabs=model;
-        return model.map(t=>`<button type="button" class="${t.active?'active':''}" data-class-detail-tab="${t.id}" ${t.current===null?'':`aria-current="${t.current}"`}>${t.label}</button>`).join('');
+        return model.map(t=>`<button type="button" class="${t.active?'active':''}" data-class-detail-tab="${t.id}" aria-current="${t.current}">${t.label}</button>`).join('');
       }
       function groupClassDetail(item) {
         const tab = classDetailTabs.some(x => x[0] === state.classDetailTab) ? state.classDetailTab : 'summary';
@@ -1116,7 +1116,7 @@
               </div>
             </details>`}
           </div>
-          <nav class="class-detail-tabs" aria-label="Разделы класса">${renderClassDetailTabs(tab,true)}</nav>
+          <nav class="class-detail-tabs" aria-label="Разделы класса">${renderClassDetailTabs(tab)}</nav>
           ${item.isArchived ? '<p class="class-archived-state">Группа в архиве; ученики и история сохранены.</p>' : ''}
           ${body}
         </div>`;
@@ -1490,7 +1490,7 @@
                     <button type="button" data-archive-class="${safe(item.id)}">В архив</button>`}
               </div></details>` : ''}
           </div>
-          <nav class="class-detail-tabs" aria-label="Разделы класса">${renderClassDetailTabs(tab,false)}</nav>
+          <nav class="class-detail-tabs" aria-label="Разделы класса">${renderClassDetailTabs(tab)}</nav>
           ${item.isArchived ? '<p class="class-archived-state">Класс в архиве. Доступ к истории и сохранённым настройкам остаётся.</p>' : ''}
           ${tabs[tab]}
           <footer class="class-detail-footer">
@@ -3757,8 +3757,12 @@
               !confirm('Отменить несохранённый материал?')) return;
           if (document.querySelector('#classTopicForm[data-dirty="1"], #topicMaterialAttachForm[data-dirty="1"], #topicTaskAttachForm[data-dirty="1"], #topicLessonAttachForm[data-dirty="1"], #lessonTopicSetForm[data-dirty="1"]') &&
               !confirm('Отменить несохранённые изменения программы?')) return;
+          const returnToTab = detailTab.matches(':focus-visible');
           state.scheduleEdit = null; state.classDetailTab = detailTab.dataset.classDetailTab;
           if (state.classDetailTab === 'homework' || state.classDetailTab === 'materials' || state.classDetailTab === 'program') await refresh(); else render();
+          // Rerender replaces the focused button. Never steal focus after an async tab change.
+          if (returnToTab && document.activeElement === document.body && state.classDetailTab === detailTab.dataset.classDetailTab)
+            document.querySelector('.class-detail-tabs [aria-current="page"]')?.focus();
           return;
         }
         const sectionLink = event.target.closest('[data-class-section]');
@@ -3854,7 +3858,7 @@
           focusCabinetReturn('[data-class-tab="'+state.classTab+'"]');return;
         }
         const openClass = event.target.closest('[data-open-class]');
-        if (openClass) { state.selectedLesson=null; state.editLesson=null; state.lessonFilter='all'; state.scheduleEdit = null; state.selectedClass = openClass.dataset.openClass; state.classEdit = ''; state.groupEdit = ''; state.classDetailTab = 'summary'; state.lastClassInvitation = null; render(); focusCabinetReturn('[data-back-classes]'); return; }
+        if (openClass) { state.selectedLesson=null; state.editLesson=null; state.lessonFilter='all'; state.scheduleEdit = null; state.selectedClass = openClass.dataset.openClass; state.classEdit = ''; state.groupEdit = ''; state.classDetailTab = 'summary'; state.lastClassInvitation = null; render(); focusCabinetReturn('[data-back-classes]'); window.scrollTo({top:0,behavior:'instant'}); return; }
         if (event.target.closest('[data-back-classes]')) {
           if (document.querySelector('#classNativeTaskForm[data-dirty="1"], #classNativeAssignForm[data-dirty="1"], #groupNativeAssignForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"]') &&
               !confirm('Отменить несохранённое задание?')) return;
@@ -4191,6 +4195,13 @@
         if (counter) counter.textContent = field.value.length + ' / ' + field.maxLength;
       });
       $('content').addEventListener('keydown',event=>{
+        const menu=event.key==='Escape' && event.target.closest('.class-detail-menu[open]');
+        if(menu){
+          event.preventDefault();
+          menu.open=false;
+          menu.querySelector('summary').focus();
+          return;
+        }
         const dialog=document.querySelector('[data-student-info-dialog]');if(!dialog) return;
         if(event.key==='Escape') {event.preventDefault();state.studentCard.infoOpen=false;render();document.querySelector('[data-student-card-info]')?.focus();}
         if(event.key==='Tab') {const controls=[...dialog.querySelectorAll('button')];const index=controls.indexOf(document.activeElement);if((!event.shiftKey && index===controls.length-1)||(event.shiftKey && index===0)) {event.preventDefault();controls[event.shiftKey?controls.length-1:0]?.focus();}}
