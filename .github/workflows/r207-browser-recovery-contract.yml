@@ -1,7 +1,7 @@
 name: R2-07 two-browser recovery contract
 on:
   push:
-    branches: ['tas/release-02-r2-07-board-navigation']
+    branches: ['tas/release-02-r2-07-board-navigation','checks/r207-reader-contention-cbc3b24']
     paths:
       - '.github/workflows/r207-browser-recovery-contract.yml'
       - 'platform/board-prototype/scale06-browser-recovery-contract.mjs'
@@ -11,13 +11,24 @@ permissions:
   contents: read
 jobs:
   recovery:
-    if: github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]') && !contains(github.event.head_commit.message, '[r207-one-room-smoke]') && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]') && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-1000-approved]')
+    # The disposable branch gets one recovery job on one transition from the reviewed source.
+    if: (github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' || (github.ref == 'refs/heads/checks/r207-reader-contention-cbc3b24' && github.run_attempt == 1 && github.event.forced == false && github.event.created == false && github.event.before == '5acf1af1abecc0164cf87345ea79032ea25c4612' && contains(github.event.head_commit.message, '[r207-reader-contention]'))) && github.repository == 'Arthur200014/testing-hosting' && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]') && !contains(github.event.head_commit.message, '[r207-one-room-smoke]') && !contains(github.event.head_commit.message, '[scale06-budgeted-fixture-check]') && !contains(github.event.head_commit.message, '[scale06-500-approved]') && !contains(github.event.head_commit.message, '[scale06-1000-approved]')
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm the single reviewed change before launching the disposable fixture
+        if: github.ref == 'refs/heads/checks/r207-reader-contention-cbc3b24'
+        shell: bash
+        env:
+          REVIEWED_PARENT: 5acf1af1abecc0164cf87345ea79032ea25c4612
+        run: |
+          set -euo pipefail
+          [[ "$(git show -s --format=%P HEAD)" == "$REVIEWED_PARENT" ]]
+          [[ "$(git diff --name-status "$REVIEWED_PARENT" HEAD)" == $'M\t.github/workflows/r207-browser-recovery-contract.yml' ]]
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -33,6 +44,7 @@ jobs:
       - name: Verify two real browsers reconnect and recover exact persisted scene
         env:
           TAS_R207_RECOVERY_CONTRACT_ONLY: '1'
+          TAS_R207_READER_CONTENTION: ${{ github.ref == 'refs/heads/checks/r207-reader-contention-cbc3b24' && contains(github.event.head_commit.message, '[r207-reader-contention]') && '1' || '0' }}
           TAS_BOARD_TEST_ONLY: '1'
           TAS_SIGNALR_RT02_TEST_ONLY: '1'
           TAS_BOARD_PARALLEL_TEST_ONLY: '1'
@@ -43,6 +55,10 @@ jobs:
         if: always()
         run: |
           node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const r=JSON.parse(readFileSync("test-results/r207-browser-recovery.json","utf8"));assert.equal(r.partial,false);assert.equal(r.readableAfterCleanup,true);assert.equal(r.status,"PASS_BROWSER_RECOVERY");assert.equal(r.observerStatus,"PASS_REAL_INK_OBSERVER");assert.equal(r.observerChecks.length,4);assert.equal(r.budgetStatus,"PASS_BUDGET_MEASUREMENT");assert.equal(r.connectionBudget.length,9);console.log("PASS_REAL_INK_OBSERVER_AFTER_FIXTURE_CLEANUP "+JSON.stringify(r.observerChecks));'
+      - name: Report one bounded reader-contention observation
+        if: always() && github.ref == 'refs/heads/checks/r207-reader-contention-cbc3b24' && contains(github.event.head_commit.message, '[r207-reader-contention]')
+        run: |
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const r=JSON.parse(readFileSync("test-results/r207-browser-recovery.json","utf8")),v=r.readerContention;console.log(JSON.stringify(v));assert.equal(r.readableAfterCleanup,true);assert.ok(["QUEUE_OBSERVED_WITH_WRITER","CONTENTION_NOT_REPRODUCED"].includes(v?.status));assert.equal(v.readersFullyServed,18);assert.equal(v.completedReads,72);assert.equal(v.originalInkGate,"passed");'
       - name: Preserve bounded recovery evidence and structured API errors
         if: always()
         uses: actions/upload-artifact@v4
@@ -55,7 +71,7 @@ jobs:
           retention-days: 7
 
   one-room-budget-offline:
-    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
+    if: github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -72,7 +88,7 @@ jobs:
 
   one-room-budget-preflight:
     needs: one-room-budget-offline
-    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
+    if: github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -94,7 +110,7 @@ jobs:
           retention-days: 7
 
   one-room-smoke:
-    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[r207-one-room-smoke]') && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
+    if: github.ref == 'refs/heads/tas/release-02-r2-07-board-navigation' && github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[r207-one-room-smoke]') && !contains(github.event.head_commit.message, '[r207-one-room-budget-preflight]')
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
