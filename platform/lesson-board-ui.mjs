@@ -118,9 +118,9 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher') {
     if (opened) history.replaceState(null, '', '#class-board=' + kind + '/' + id);
     return opened;
   }
-  function restoreClass() {
+  function restoreClass(backLabel) {
     const match = /^#class-board=(individual|group)\/([0-9a-f-]{36})$/i.exec(location.hash);
-    if (match) openClass(match[2], match[1]);
+    if (match) openClass(match[2], match[1], backLabel);
   }
   return { enabled, open, openClass, restoreClass, close, updateToken };
 }

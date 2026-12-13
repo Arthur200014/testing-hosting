@@ -237,7 +237,10 @@
     .skip-content:focus { transform: none; }
     :is(a, button):focus-visible { outline: 3px solid #4b31a5; outline-offset: 3px; }
     aside :is(a, button):focus-visible { outline-color: #fff; }
+    /* Keep the board return button’s focus ring inside the 52px toolbar. */
+    .teacher-cabinet > dialog > header > button[aria-keyshortcuts]:focus-visible { outline-offset: -2px; }
     @media (max-width: 760px) {
+      .teacher-cabinet > dialog > header > button[aria-keyshortcuts] + kbd { font-size: 13px; }
       .shell { display: block; }
       aside { position: sticky; top: 0; z-index: 30; padding: 10px 14px; display: block; border-right: 0; border-bottom: 0; }
       aside .brand, .side-foot span { display: none; }
@@ -1120,6 +1123,13 @@
           ${item.isArchived ? '<p class="class-archived-state">Группа в архиве; ученики и история сохранены.</p>' : ''}
           ${body}
         </div>`;
+      }
+      function classBoardBackLabel() {
+        const content = $('content');
+        if (content.querySelector('.class-lesson-detail')) return 'Назад к занятию';
+        if (content.querySelector('.class-detail')) return 'Назад к классу';
+        if (content.querySelector('.work-classes')) return 'Назад к классам';
+        return state.view === 'boards' ? 'Назад к доскам' : 'Закрыть доску';
       }
       function classBoardShortcut(item) {
         return lessonBoard.enabled && item.persistent && !item.isArchived
@@ -2814,7 +2824,7 @@
         $('app').hidden = false;
         render();
         $('teacherMain').focus();
-        lessonBoard.restoreClass();
+        lessonBoard.restoreClass(classBoardBackLabel());
       }
       function canLeaveStudentEdit() {
         const form=document.querySelector('#studentEditForm, [data-student-grade], #pupilFeedbackForm');
@@ -3355,7 +3365,7 @@
         const representatives = event.target.closest('[data-class-representatives]');
         if (representatives) { showClassRepresentatives(representatives); return; }
         const classBoard = event.target.closest('[data-open-class-board]');
-        if (classBoard) { lessonBoard.openClass(classBoard.dataset.openClassBoard, classBoard.dataset.classKind, state.view === 'boards' ? 'Назад к доскам' : 'Назад к классу'); return; }
+        if (classBoard) { lessonBoard.openClass(classBoard.dataset.openClassBoard, classBoard.dataset.classKind, classBoardBackLabel()); return; }
 
         if (event.target.closest('[data-retry-section]')) { await refresh(true); return; }
         const financeTab=event.target.closest('[data-finance-tab]');if(financeTab){state.finance.tab=financeTab.dataset.financeTab;render();focusCabinetReturn('[data-finance-tab="'+state.finance.tab+'"]');if(state.finance.tab!=='pupil'&&!state.financeLoading&&(state.data.invoices||[]).some(x=>Number(x.paid)>0&&!Array.isArray(state.data[invoicePaymentsKey(x.id)])))await loadFinancePayments();return;}
