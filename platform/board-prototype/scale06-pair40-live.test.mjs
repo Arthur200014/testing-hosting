@@ -99,9 +99,10 @@ async function simulate(fault=''){
     tick??=setImmediate(pump);
   });
   const owner={
-    start:async()=>{t+=fault==='boot'?110000:77000;},
+    start:async()=>{t+=fault==='boot'?131250:fault==='after-inspect'?131240:
+      fault==='seed143008'?100721:77000;},
     bootstrap:async seeds=>{
-      t+=30000;
+      t+=fault==='seed143008'?41287:30000;
       rows=seeds.map(seed=>({...seed,program:guid(),workspace:guid(),teacher:guid(),ownerMember:guid(),
         pupil:guid(),member:guid(),cls:guid(),lesson:guid(),invite:guid()}));
       return rows;
@@ -363,3 +364,21 @@ for(const [fault,reason] of [
     assert.equal(result.reason,reason);assert.equal(result.cleanup,'VERIFIED_EMPTY');
   });
 }
+
+test('late measured seed clock can still run the real cadence (simulated responses only)',async()=>{
+  const {result,pace,issued,joined,drawn}=await simulate('seed143008');
+  assert.equal(result.status,'SIMULATION');assert.equal(result.marks.seeded,143008);
+  assert.ok(result.marks.admitted>=620758&&result.marks.admitted<622000);
+  assert.equal(result.drawBudgetMs,929999-result.marks.admitted-90000);
+  assert.equal(joined,1);assert.equal(drawn,19);assert.ok(issued>40);
+  assert.equal(result.ordinary.matched,issued);
+  assert.ok(result.marks.recovery-result.marks.draw>=180000);
+  for(let i=5;i<pace.length;i++)assert.ok(pace[i]-pace[i-5]>60000);
+});
+test('162250ms before or after ownership inspection admits zero logins and no drawing',async()=>{
+  for(const fault of ['boot','after-inspect']){
+    const {result,issued,joined,drawn}=await simulate(fault);
+    assert.equal(result.status,'BLOCKED');assert.equal(result.reason,'START_TOO_LATE');
+    assert.equal(issued+joined+drawn,0);assert.equal(result.cleanup,'VERIFIED_EMPTY');
+  }
+});

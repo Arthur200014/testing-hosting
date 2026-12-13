@@ -18,6 +18,14 @@ function due(events){
   return Math.max(last.sent+STEP,last.ready,
     events.length>=5?events.at(-5).ready+WINDOW+1:0);
 }
+// The last round starts no earlier than 180s. Keep at least another 20s
+// for completing it; never take time from join, recovery, drain or teardown.
+// 929999ms is the last admissible work tick, not an extended deadline.
+export function fortyDrawBudget(start){
+  if(!ms(start))return 0;
+  const draw=Math.min(DRAW,SOFT_STOP-1-start-JOIN-RETURN-DRAIN);
+  return draw>=200000?draw:0;
+}
 function profileShape(profile){
   check(profile==='pairs'||profile==='groups','PROFILE');
   const rooms=profile==='pairs'?20:10;
@@ -37,7 +45,8 @@ function project(history,start,count,end,lag){
 }
 export function planFortyWindow({profile,trace,start}){
   const shape=profileShape(profile);
-  check(ms(start)&&start+JOIN+DRAW+RETURN+DRAIN<SOFT_STOP,'JOB_BUDGET');
+  const drawBudgetMs=fortyDrawBudget(start);
+  check(drawBudgetMs>0,'JOB_BUDGET');
   check(Array.isArray(trace)&&trace.length===40,'FIRST_FORTY');
   const events=[];
   for(const [i,t] of trace.entries()){
@@ -49,7 +58,7 @@ export function planFortyWindow({profile,trace,start}){
     check(!i||t.jwtUntilLower>events.at(-1).jwtUntilLower,'EXPIRY_ORDER');
     events.push(t);
   }
-  const joinBy=start+JOIN,finishBy=joinBy+DRAW+RETURN,exitBy=finishBy+DRAIN;
+  const joinBy=start+JOIN,finishBy=joinBy+drawBudgetMs+RETURN,exitBy=finishBy+DRAIN;
   const count=events.filter(t=>t.jwtUntilLower<=finishBy+HEADROOM).length;
   // Derive a common reservation in whole seconds (same granularity as exp).
   // This is a conservative job envelope, NOT a new SLA or a service timeout.
@@ -60,7 +69,7 @@ export function planFortyWindow({profile,trace,start}){
     if(slots){reserve=lag;break;}
   }
   check(slots&&events.every(t=>t.ready-t.sent<=reserve),'NO_BOUNDED_HANDOFF');
-  return {profile,...shape,start,joinBy,finishBy,exitBy,cleanupReservedMs:JOB-SOFT_STOP,
+  return {profile,...shape,start,drawBudgetMs,joinBy,finishBy,exitBy,cleanupReservedMs:JOB-SOFT_STOP,
     reserveMs:reserve,renewals:slots,load:'NOT_RUN'};
 }
 
@@ -153,13 +162,19 @@ export function createFortyWindow({profile,trace,rooms,now,signal,arm=timer}){
         c.permitUntilLower<=drawAt+120000,'JOIN_BARRIER');
     }
     // A prior dispatch has an independent deadline even while the phase runs.
-    phase='draw';deadline=drawAt+DRAW;watch();
+    phase='draw';deadline=drawAt+plan.drawBudgetMs;watch();
+    return drawAt;
+  }
+  function beginRound(index){
+    const t=tick();
+    require(phase==='draw'&&t<deadline&&Number.isInteger(index)&&index>0&&index<=25,'DRAW_BARRIER');
+    return t;
   }
   function startRecovery({rounds,allWrote,mixed,visibleBeforeRelease}={}){
     const t=tick();
     require(phase==='draw'&&t-drawAt>=180000&&Number.isInteger(rounds)&&rounds>=8&&
       allWrote===true&&mixed===true&&visibleBeforeRelease===true,'DRAW_BARRIER');
-    phase='recovery';deadline=t+RETURN;watch();
+    phase='recovery';deadline=t+RETURN;watch();return t;
   }
   function startExit(recovered){
     const t=tick();
@@ -168,7 +183,7 @@ export function createFortyWindow({profile,trace,rooms,now,signal,arm=timer}){
         r?.room===i&&r.rejoined===true&&r.writeWhileAway===true&&r.exactReplay===true),'RECOVERY_BARRIER');
     // Early completion can leave unused future reservations. No unnecessary
     // renewal after the last operation requiring an identity.
-    phase='exit';deadline=t+DRAIN;watch();
+    phase='exit';deadline=t+DRAIN;watch();return t;
   }
   function closed({liveSockets,liveContexts,serverMatched}={}){
     tick();
@@ -182,6 +197,7 @@ export function createFortyWindow({profile,trace,rooms,now,signal,arm=timer}){
     return {...slot,notBefore:Math.max(t,due(events))};
   }
   signal.addEventListener('abort',external,{once:true});watch();
-  return Object.freeze({signal:controller.signal,nextIssue,dispatch,accept,startDrawing,
+  return Object.freeze({signal:controller.signal,admittedAt:start,drawBudgetMs:plan.drawBudgetMs,
+    nextIssue,dispatch,accept,startDrawing,beginRound,
     startRecovery,startExit,closed,fail:()=>stop('OWNER_FAILED')});
 }

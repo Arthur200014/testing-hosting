@@ -4,7 +4,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createPair40Meter} from './scale06-pair40-preflight.mjs';
-import {createFortyWindow} from './scale06-forty-window.mjs';
+import {createFortyWindow,fortyDrawBudget} from './scale06-forty-window.mjs';
 import {openLivePairRunner} from './scale06-pair40-owned.mjs';
 import {pairClients} from './scale06-pair40-clients.mjs';
 import {createPairSite} from './scale06-pair40-site.mjs';
@@ -51,18 +51,26 @@ export async function enrollPairs({owner,now,send,sleep,signal,wall=absolute,see
   const meter=createPair40Meter({instance,now,inspect:async i=>({
     ...rows[i],...await owner.inspect(),instance,phase:'ordinary-setup',endpoint:origin
   })});
+  // A lower bound only, not a forecast of the 40 receipts. Recheck after
+  // inspection immediately before the actual send, then use measured clocks.
+  const possible=(at,slot)=>fortyDrawBudget(at+(39-slot)*12250)>0;
   const http=async(i,path,data,token,issue)=>{
+    let late=false;
     const url=origin+'/api/v1/'+(path==='lesson-readback'?'teacher/lessons':path);
     const response=await meter.observe(i,path,()=>{
       signal.throwIfAborted();issue?.signal.throwIfAborted();
       if(issue)need(now()<=issue.latestSend,'LATE_DISPATCH');
+      else if(path.endsWith('-sessions')){
+        late=!possible(now(),i+(path==='student-sessions'?20:0));
+        need(!late,'START_TOO_LATE');
+      }
       return send(url,{
         method:data?'POST':'GET',redirect:'error',
         signal:AbortSignal.any([signal,AbortSignal.timeout(20000),...(issue?[issue.signal]:[])]),
         headers:{Connection:'close',...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})},
         body:data?JSON.stringify(data):undefined
       });
-    });
+    }).catch(e=>{if(late)throw Error('START_TOO_LATE');throw e;});
     return response.json();
   };
   async function login(slot,issue){
@@ -85,7 +93,7 @@ export async function enrollPairs({owner,now,send,sleep,signal,wall=absolute,see
   for(let n=0;n<40;n++){
     const i=n%20,prior=meter.snapshot().trace;
     const due=Math.max(now(),n?prior.at(-1).sent+12250:0,n>=5?prior.at(-5).ready+60001:0);
-    need(due+(39-n)*12250<600000,'START_TOO_LATE');
+    need(possible(due,n),'START_TOO_LATE');
     while(now()<due)await sleep(Math.max(1,due-now()),signal);
     if(n>=20){await login(n);continue;}
     const {email,slug:workspace,password}=seeds[i];
@@ -154,24 +162,22 @@ async function serve({guard,roster,now,sleep,clients,report}){
   try{
     report.stage='join';
     const connected=await clients.connect();
-    guard.startDrawing(connected);
+    const start=report.marks.draw=guard.startDrawing(connected);
     report.stage='draw';
-    const start=report.marks.draw=now();
     let rounds=0,proof,when;
     do{
       if(rounds)await sleep(Math.max(0,when+10000-now()),signal);
-      when=now();signal.throwIfAborted();
+      when=guard.beginRound(rounds+1);signal.throwIfAborted();
       proof=await clients.round(++rounds);
       report.rounds=rounds;
       need(proof?.mixed&&proof.visibleBeforeRelease,'PAIR_MIX');
     }while(when-start<180000||rounds<8);
-    report.marks.recovery=now();
-    guard.startRecovery({...proof,rounds});
+    report.marks.recovery=guard.startRecovery({...proof,rounds});
     report.stage='recovery';
     const recovered=await clients.recover();
     if(pending)await pending;
-    guard.startExit(recovered);stop.abort();
-    report.marks.exit=now();report.stage='drain';
+    report.marks.exit=guard.startExit(recovered);stop.abort();
+    report.stage='drain';
     return await clients.drain();
   }finally{stop.abort();await issuer;if(failed)throw failed;}
 }
@@ -193,7 +199,8 @@ export async function runPairs({owner,site,now,controller,send=fetch,sleep=pause
     result.stage='window';
     guard=createFortyWindow({profile:'pairs',trace:roster.trace,rooms:roster.rooms,now,signal});
     guard.signal.addEventListener('abort',()=>controller.abort(),{once:true});
-    marks.admitted=now();result.stage='journal';
+    marks.admitted=guard.admittedAt;result.drawBudgetMs=guard.drawBudgetMs;
+    result.stage='journal';
     await owner.journal(site.bind);guard.signal.throwIfAborted();
     clients=makeClients({rooms:roster.rooms,browser,now,signal:guard.signal,tokenFor:roster.tokenFor});
     const drained=await serve({guard,roster,now,sleep,clients,report:result});

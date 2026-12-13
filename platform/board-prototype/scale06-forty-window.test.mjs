@@ -2,7 +2,7 @@
 // synthetic clock replay with 10+30 roles, NOT an observation of that profile.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planFortyWindow,createFortyWindow} from './scale06-forty-window.mjs';
+import {planFortyWindow,createFortyWindow,fortyDrawBudget} from './scale06-forty-window.mjs';
 
 // Job 49087624521/150996686076 (6850f18): sent, ready, JWT lower expiry,
 // milliseconds since first step. Only the FIRST 40 sessions were measured.
@@ -70,7 +70,8 @@ test('only the uncovered prefix is renewed; no independent quota at handoff',()=
   assert.equal(p.load,'NOT_RUN');
   // A different actual start may require 24, never blindly use 23.
   assert.equal(planFortyWindow({...data,start:599999}).renewals.length,24);
-  assert.throws(()=>planFortyWindow({...data,start:600000}),/JOB_BUDGET/);
+  assert.equal(planFortyWindow({...data,start:600000}).drawBudgetMs,239999);
+  assert.throws(()=>planFortyWindow({...data,start:640000}),/JOB_BUDGET/);
   const boundary=data.trace[23].jwtUntilLower-315000-80000;
   assert.equal(planFortyWindow({...data,start:boundary-1}).renewals.length,23);
   assert.equal(planFortyWindow({...data,start:boundary}).renewals.length,24);
@@ -189,5 +190,80 @@ test('no undersized drawing, unrecovered room or unclosed socket',()=>{
     if(failure==='recovery'){recovered[0].exactReplay=false;assert.throws(()=>s.w.startExit(recovered),/RECOVERY_BARRIER/);continue;}
     s.w.startExit(recovered);
     assert.throws(()=>s.w.closed({liveSockets:1,liveContexts:0,serverMatched:40+s.count()}),/DRAIN/);
+  }
+});
+
+// Shift the measured enrollment intervals, not a claim that the late host
+// actually issued sessions. The late job stopped at its 143008ms seed mark.
+function shifted(admitted,profile='pairs',spread=0){
+  const data=profileData(profile);
+  data.start=admitted;
+  for(const [i,t] of data.trace.entries()){
+    const delta=admitted-start-(39-i)*spread;
+    for(const k of ['sent','ready','jwtUntilLower'])t[k]+=delta;
+  }
+  return data;
+}
+for(const mode of ['pairs','groups'])test(mode+': keep every phase and full recovery at shifted start times',()=>{
+  for(const [admitted,budget,turns] of [[590922,240000,23],[600000,239999,23],
+    [620758,219241,21],[621628,218371,21],[622000,217999,21],[639999,200000,20]]){
+    const data=shifted(admitted,mode),s=simulation(data),{plan,w}=s;
+    assert.equal(w.admittedAt,admitted);assert.equal(w.drawBudgetMs,budget);
+    assert.equal(plan.joinBy,admitted+30000);
+    assert.equal(plan.finishBy,admitted+30000+budget+45000);
+    assert.equal(plan.exitBy,plan.finishBy+15000);assert.ok(plan.exitBy<930000);
+    assert.equal(plan.cleanupReservedMs,150000);
+    assert.equal(plan.renewals.length,turns);
+    assert.ok(plan.renewals.every(r=>r.latestReady+80000<data.trace[r.slot].jwtUntilLower));
+    assert.ok(data.trace.slice(turns).every(t=>t.jwtUntilLower>plan.finishBy+80000));
+    s.until(plan.joinBy,true);
+    const at=w.startDrawing(s.connected());assert.equal(at,plan.joinBy);
+    assert.equal(w.beginRound(1),at);
+    s.until(at+budget,true);
+    assert.equal(w.startRecovery(drawn),at+budget);
+    s.until(plan.finishBy,true);assert.equal(w.startExit(s.recovered()),plan.finishBy);
+    s.go(plan.exitBy);assert.equal(s.drained().renewals,turns);
+  }
+});
+test('latest permissible tick, rolling jitter and absolute renewal deadlines are independent gates',()=>{
+  assert.equal(fortyDrawBudget(639999),200000);
+  for(const t of [640000,640001,930000,-1,NaN,620000.1])assert.equal(fortyDrawBudget(t),0);
+  assert.throws(()=>simulation(shifted(640000)),/JOB_BUDGET/);
+  for(const spread of [0,5,20,50]){
+    const d=shifted(621628,'pairs',spread),p=planFortyWindow(d);
+    assert.equal(p.drawBudgetMs,218371);
+    assert.ok(p.renewals.every(r=>r.latestReady+80000<d.trace[r.slot].jwtUntilLower));
+  }
+  // Old timestamps are not made fresh by a relaxed phase cap.
+  assert.throws(()=>simulation({...profileData(),start:621628}),/NO_BOUNDED_HANDOFF/);
+  for(const send of [true,false]){
+    const s=simulation(shifted(621628)),n=s.w.nextIssue();
+    s.go(n.latestSend);
+    if(!send)s.w.dispatch();
+    s.go((send?n.latestSend:n.latestReady)+1);
+    assert.ok(s.w.signal.aborted);assert.throws(()=>s.w.startDrawing(s.connected()),/DEADLINE/);
+  }
+  // An early send can still use existing slack in the absolute deadline.
+  const s=simulation(shifted(621628)),n=s.w.nextIssue();
+  s.go(n.notBefore);const a=s.w.dispatch();s.go(a.sent+1800);s.reply(a);
+  assert.equal(s.count(),1);
+});
+test('the 180s floor, last real round and short draw ceiling are hard gates',()=>{
+  for(const fail of ['early','late','stall','new-round','too-many']){
+    const s=simulation(shifted(639999));
+    s.w.startDrawing(s.connected());
+    if(fail==='early'){
+      s.until(639999+179999);assert.throws(()=>s.w.startRecovery(drawn),/DRAW_BARRIER/);
+    }else if(fail==='too-many'){
+      assert.throws(()=>s.w.beginRound(26),/DRAW_BARRIER/);
+    }else{
+      s.until(639999+200000);
+      if(fail==='new-round')assert.throws(()=>s.w.beginRound(19),/DRAW_BARRIER/);
+      else{
+        s.go(639999+200001);
+        assert.throws(()=>fail==='late'?s.w.startRecovery(drawn):s.w.beginRound(19),/DEADLINE/);
+      }
+    }
+    assert.ok(s.w.signal.aborted);
   }
 });
