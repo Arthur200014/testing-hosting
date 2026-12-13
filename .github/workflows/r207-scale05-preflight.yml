@@ -1,3 +1,4 @@
+# 2026-12-13: isolated SCALE-06 1000 once after independently reviewed fixture setup scheduling at e22ef46c; unchanged load and acceptance gates.
 # 2026-12-13: owner-approved isolated SCALE-06 1000 after verified Chromium renewal overlap at 1a6f37ce; same capacity and acceptance.
 # 2026-12-13: owner-approved isolated SCALE-06 1000 once after verified established-read scheduling at 9eb3ff12, same capacity and acceptance gates.
 # 2026-12-13: owner-approved isolated SCALE-06 1000 once after verified Chromium receiver handoff at 08b339c3; same fixture and gates.
