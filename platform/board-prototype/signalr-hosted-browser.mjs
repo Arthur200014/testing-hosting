@@ -233,6 +233,60 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     console.log('PASS: two real Chromium participants, stroke visible before pointerup; pupil disconnected before final commit, reconnected and replayed the same scene; same-frame reload preserves scene without extra revisions.');
     await pupil.f.locator('[data-testid=board-preview-overlay] path').first().waitFor({state:'detached',timeout:3000});
     assert.ok(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim())>beforeStroke);
+    // Dedicated disposable SCALE-08 check. The default complete hosted suite stays unchanged.
+    if(process.env.TAS_SCALE08_MOBILE_REPLAY_ONLY==='1'){
+      const out=process.env.TAS_BOARD_VISUAL_DIR;
+      assert.ok(out);await mkdir(out,{recursive:true});
+      const capture=(x,name)=>x.p.screenshot({path:join(out,name+'.png'),animations:'disabled'});
+      const strokeIds=()=>window.__BOARD_EDITOR.getSceneElements().filter(e=>e.type==='freedraw').map(e=>e.id);
+      const ids=await teacher.f.evaluate(strokeIds);
+      assert.equal(ids.length,1,'Expected one freehand stroke after the two shapes and image');
+      assert.deepEqual(await pupil.f.evaluate(strokeIds),ids,'Pupil recovered the same stroke');
+      assert.equal(beforeReload,beforeStroke+1,'One durable revision for the stroke, including reconnect');
+      await capture(pupil,'pupil-restored');
+      for(const width of [320,390])for(const [role,x] of [['teacher',teacher],['pupil',pupil]]){
+        await x.p.setViewportSize({width,height:844});
+        assert.equal(await x.p.evaluate(()=>innerWidth),width,role+' viewport width');
+        await x.f.waitForFunction(()=>Math.abs(window.__BOARD_EDITOR.getAppState().width-innerWidth)<=2);
+        const lock=x.f.locator('label.ToolIcon__lock.is-mobile');
+        const files=x.f.getByRole('button',{name:/^Вложения/});
+        await lock.waitFor({state:'visible'});await files.waitFor({state:'visible'});
+        const [a,b]=await Promise.all([lock.boundingBox(),files.boundingBox()]);
+        assert.ok(a&&b&&[a,b].every(r=>r.x>=0&&r.y>=0&&r.x+r.width<=width+1&&r.y+r.height<=845),'Mobile controls must fit '+role+' '+width);
+        const gap=Math.max(b.x-a.x-a.width,a.x-b.x-b.width,b.y-a.y-a.height,a.y-b.y-b.height);
+        assert.ok(gap>0,'Attachments and lock intersect: '+role+' '+width);
+        const locked=await lock.getByTestId('toolbar-lock').isChecked({timeout:3000});
+        for(const expected of [!locked,locked]){
+          await lock.click({timeout:3000});
+          await x.f.waitForFunction(v=>window.__BOARD_EDITOR.getAppState().activeTool.locked===v,expected,{timeout:3000});
+        }
+        assert.equal(await x.f.locator('#files').isVisible(),false);
+        await showBoardFiles(x.f);await hideBoardFiles(x.f); // real pointer clicks
+        const focusVisible=async selector=>{
+          const el=x.f.locator(selector+':focus-visible');
+          await el.waitFor({state:'visible',timeout:3000});
+          assert.ok(await el.evaluate(e=>{
+            const style=getComputedStyle(e);
+            return document.activeElement===e&&style.outlineStyle!=='none'&&parseFloat(style.outlineWidth)>0;
+          }),'Expected visible focus on '+selector+' for '+role+' at '+width);
+        };
+        await files.press('Enter');
+        await focusVisible('#files button[aria-label="Закрыть вложения"]');
+        await x.f.getByRole('button',{name:'hosted.pdf',exact:true}).waitFor();
+        await capture(x,role+'-attachments-'+width);
+        await x.p.keyboard.press('Escape');
+        await x.f.locator('#files').waitFor({state:'hidden',timeout:3000});
+        await focusVisible('button.tas-file-toggle[aria-controls="files"]');
+        await capture(x,role+'-lock-'+width);
+        console.log('SCALE08_MOBILE',role,width,'gap_px',gap,'focus_returned');
+      }
+      assert.deepEqual(await converge([teacher,pupil],4),committed,'Mobile controls must not change the scene');
+      assert.equal(Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim()),beforeReload);
+      assert.ok(sockets.length>=3&&sockets.every(url=>url==='ws://127.0.0.1:18081/board-pilot/hubs/board'));
+      assert.deepEqual(errors,[]);
+      console.log('SCALE08_MOBILE_REPLAY_OBSERVED: one stroke, one revision, reconnect + reload, 4 role/width checks');
+      return;
+    }
     await teacher.f.getByRole('button',{name:'Добавить страницу',exact:true}).click();
     await converge([teacher,pupil],5);
     for(const x of [teacher,pupil])await x.f.waitForFunction(()=>document.querySelector('[data-testid=board-page-count]').textContent.endsWith('/ 2'));
