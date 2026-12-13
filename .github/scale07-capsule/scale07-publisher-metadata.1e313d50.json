@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "scope": "OBSERVED_PUBLISHER_METADATA_NOT_IMAGE_PROOF",
+  "observedUtcDay": "2026-12-13",
+  "reviewedCommit": "1e313d50b17209f2ffce99834417bd0b56c8458b",
+  "tree": "ba554a31f57696a0ea47ea6e9274080e95cedbe1",
+  "platformTree": "b17ba41b16af19793c388e9ded715426fd999c53",
+  "sourceId": "f1e64b8a89871263f10f5ea6d28a8a8c1220fc30fb6e02ff0602150d70b895ac",
+  "sources": {
+    "sdk": {
+      "reference": "mcr.microsoft.com/dotnet/sdk:10.0",
+      "verifiedVersionAlias": "mcr.microsoft.com/dotnet/sdk:10.0.405",
+      "sourcePath": "platform/Dockerfile",
+      "platform": "linux/amd64",
+      "platformMatches": 1,
+      "indexDigest": "sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd",
+      "manifestDigest": "sha256:87de5cc6cb291ce3cea5db0565351abee0eb95fdb3ab0c436467ddef9ba652e3",
+      "configIID": "sha256:200dfed94a2ec45f81f46ab04153710458f37c764038b2d19c8c0ccd32195ba1",
+      "metadataBytes": {
+        "manifest": 2636,
+        "config": 5717
+      },
+      "expectedLayerCount": 11,
+      "created": "2026-12-08T01:42:47.486448636Z",
+      "checkedConfig": {
+        "DOTNET_SDK_VERSION": "10.0.405",
+        "DOTNET_VERSION": "10.0.16",
+        "ASPNET_VERSION": "10.0.16",
+        "APP_UID": "1654"
+      },
+      "manifestURL": "https://mcr.microsoft.com/v2/dotnet/sdk/manifests/sha256:87de5cc6cb291ce3cea5db0565351abee0eb95fdb3ab0c436467ddef9ba652e3"
+    },
+    "aspnet": {
+      "reference": "mcr.microsoft.com/dotnet/aspnet:10.0",
+      "verifiedVersionAlias": "mcr.microsoft.com/dotnet/aspnet:10.0.16",
+      "sourcePath": "platform/Dockerfile",
+      "platform": "linux/amd64",
+      "platformMatches": 1,
+      "indexDigest": "sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7",
+      "manifestDigest": "sha256:f0dc895284a838b8b097657afb60a5daa7432b988f9e9aa173d01b4a672e18b5",
+      "configIID": "sha256:fe9cddca9c54322de8ec07f1538368bca464a07566edd8d02d37d5778b14b112",
+      "metadataBytes": {
+        "manifest": 1580,
+        "config": 3129
+      },
+      "expectedLayerCount": 6,
+      "created": "2026-12-08T01:41:31.755830231Z",
+      "checkedConfig": {
+        "DOTNET_VERSION": "10.0.16",
+        "ASPNET_VERSION": "10.0.16",
+        "APP_UID": "1654"
+      },
+      "manifestURL": "https://mcr.microsoft.com/v2/dotnet/aspnet/manifests/sha256:f0dc895284a838b8b097657afb60a5daa7432b988f9e9aa173d01b4a672e18b5"
+    },
+    "node": {
+      "reference": "docker.io/library/node:24-bookworm-slim",
+      "verifiedVersionAlias": "docker.io/library/node:24.24.0-bookworm-slim",
+      "sourcePath": "platform/Dockerfile",
+      "platform": "linux/amd64",
+      "platformMatches": 1,
+      "indexDigest": "sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8",
+      "manifestDigest": "sha256:987aaf3d2df4ec9686fff519d7a4f88b30843b1eed8576c14a045db49fcced96",
+      "configIID": "sha256:171871cd5a058e209fa2aa446dd48b41e2eeb0f86e81b9f5b2b1d22c65192670",
+      "metadataBytes": {
+        "manifest": 1929,
+        "config": 6715
+      },
+      "expectedLayerCount": 5,
+      "created": "2026-12-09T17:25:20.646863391Z",
+      "checkedConfig": {
+        "NODE_VERSION": "24.24.0"
+      },
+      "manifestURL": "https://registry-1.docker.io/v2/library/node/manifests/sha256:987aaf3d2df4ec9686fff519d7a4f88b30843b1eed8576c14a045db49fcced96"
+    },
+    "postgres": {
+      "reference": "docker.io/library/postgres:17-alpine",
+      "verifiedVersionAlias": "docker.io/library/postgres:17.12-alpine",
+      "sourcePath": "compose.yaml",
+      "platform": "linux/amd64",
+      "platformMatches": 1,
+      "indexDigest": "sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+      "manifestDigest": "sha256:a47ffc115cc828d446c940effea9911ff81d845434449b821e260fbeab6bbf11",
+      "configIID": "sha256:7ca836c067afa3803fd1bdfe759372265d0b1918a1cae475a16f4490034b3408",
+      "metadataBytes": {
+        "manifest": 2679,
+        "config": 8520
+      },
+      "expectedLayerCount": 9,
+      "created": "2026-12-08T01:21:51.579206933Z",
+      "checkedConfig": {
+        "PG_VERSION": "17.12",
+        "PGDATA": "/var/lib/postgresql/data"
+      },
+      "manifestURL": "https://registry-1.docker.io/v2/library/postgres/manifests/sha256:a47ffc115cc828d446c940effea9911ff81d845434449b821e260fbeab6bbf11"
+    }
+  },
+  "imageLayersFetched": 0,
+  "built": false,
+  "loaded": false,
+  "producer": "NOT_BOUND",
+  "runtimeAdmission": "BLOCKED"
+}
