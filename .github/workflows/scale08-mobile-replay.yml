@@ -1,0 +1,124 @@
+name: SCALE-08 mobile controls and single-stroke replay
+on:
+  push:
+    branches: ['ci/scale08-mobile-replay-947872a6']
+    paths: ['.github/workflows/scale08-mobile-replay.yml']
+permissions:
+  contents: read
+jobs:
+  scale08-mobile-replay:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.event.repository.private == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch technical commit and exact source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify reviewed test tree, parent and only workflow addition
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=947872a628b2a125c398b8d88ae23a8125c029d4
+          file=.github/workflows/scale08-mobile-replay.yml
+          testfile=platform/board-prototype/signalr-hosted-browser.mjs
+          source="$(git rev-parse HEAD^)"
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^^)" == "$base" ]]
+          [[ "$(git rev-parse "$source^{tree}")" == "bd10262bd342d8aa1610aef5b43742d5262ffbfa" ]]
+          [[ "$(git diff --name-status "$base" "$source")" == $'M\t'"$testfile" ]]
+          [[ "$(git diff --name-status "$source" HEAD)" == $'A\t'"$file" ]]
+          [[ "$(git rev-parse "$source:$testfile")" == "dccd80b9f04fc95d18614b4ef0535059763c6e6f" ]]
+          git checkout --quiet --detach "$source"
+          [[ -z "$(git status --porcelain)" ]]
+          printf 'SCALE08_BASE=%s SCALE08_TEST_SOURCE=%s\n' "$base" "$source"
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install locked board dependencies and Chromium
+        run: |
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          cd platform/board-prototype
+          npx --no-install playwright install --with-deps chromium
+      - name: Mobile controls and single-stroke replay on a disposable loopback stack
+        id: smoke
+        env:
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_SIGNALR_HOSTED_TEST_ONLY: '1'
+          TAS_SCALE08_MOBILE_REPLAY_ONLY: '1'
+          TAS_BOARD_VISUAL_DIR: ${{ runner.temp }}/tas-board-visual
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          flags={'TAS_BOARD_TEST_ONLY','TAS_SIGNALR_RT02_TEST_ONLY','TAS_SIGNALR_HOSTED_TEST_ONLY','TAS_SCALE08_MOBILE_REPLAY_ONLY'}
+          if {k for k in os.environ if k.startswith('TAS_')} != flags|{'TAS_BOARD_VISUAL_DIR'} or any(os.environ[k]!='1' for k in flags):
+              raise SystemExit('Unexpected TAS environment')
+          PY
+          output="$RUNNER_TEMP/scale08-mobile.log"
+          bash platform/scripts/calendar-real-browser.sh | tee "$output"
+          [[ "$(grep -c '^SCALE08_MOBILE_REPLAY_OBSERVED:' "$output")" == 1 ]]
+      - name: Require all nine synthetic screenshots
+        id: evidence
+        env:
+          OUT: ${{ runner.temp }}/tas-board-visual
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$OUT/pupil-restored.png"
+          for role in teacher pupil; do
+            for width in 320 390; do
+              for view in lock attachments; do test -s "$OUT/$role-$view-$width.png"; done
+            done
+          done
+          [[ "$(find "$OUT" -maxdepth 1 -type f -name '*.png' | wc -l)" -eq 9 ]]
+      - name: Confirm no fixture containers, networks or volumes remain
+        id: cleanup
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ ]]
+          prefix="tas-calendar-browser-$GITHUB_RUN_ID-"
+          for kind in container network volume; do
+            args=()
+            field='{{.Name}}'
+            project='{{index .Labels "com.docker.compose.project"}}'
+            if [[ "$kind" == container ]]; then
+              args=(-a)
+              field='{{.Names}}'
+              project='{{index .Config.Labels "com.docker.compose.project"}}'
+            fi
+            names="$(docker "$kind" ls "${args[@]}" --format "$field")"
+            if [[ "$names" == *"$prefix"* ]]; then echo "Fixture $kind remains"; exit 1; fi
+            ids="$(docker "$kind" ls "${args[@]}" -q --filter label=com.docker.compose.project)"
+            while IFS= read -r id; do
+              [[ -n "$id" ]] || continue
+              owner="$(docker "$kind" inspect --format "$project" "$id")"
+              [[ -n "$owner" && "$owner" != '<no value>' ]]
+              if [[ "$owner" == "$prefix"* ]]; then echo "Fixture $kind remains by label"; exit 1; fi
+            done <<<"$ids"
+          done
+          echo 'SCALE08_MOBILE_COMPOSE_CLEAN'
+      - name: Upload screenshots of synthetic boards
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scale08-mobile-replay-947872a6
+          path: ${{ runner.temp }}/tas-board-visual/*.png
+          retention-days: 1
+          if-no-files-found: error
+      - name: Confirm only the focused functional smoke after cleanup and artifact upload
+        if: success() && steps.smoke.conclusion == 'success' && steps.evidence.conclusion == 'success' && steps.cleanup.conclusion == 'success' && steps.upload.conclusion == 'success'
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]+$ ]]
+          echo "SCALE08_MOBILE_REPLAY_FUNCTIONAL_PASS artifact=$ARTIFACT_ID"
