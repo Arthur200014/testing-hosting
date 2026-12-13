@@ -136,6 +136,7 @@ export async function enrollPairs({owner,now,send,sleep,signal,wall=absolute,see
   return {rooms,trace:receipt.trace,tokenFor,verify,login};
 }
 
+export {serve as serveForty};
 async function serve({guard,roster,now,sleep,clients,report}){
   const stop=new AbortController(),signal=AbortSignal.any([guard.signal,stop.signal]);
   let pending=null,failed=null;

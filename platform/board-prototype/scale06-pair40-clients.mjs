@@ -1,5 +1,5 @@
-// Pair-only adapter. One actual SignalR API, four real Chromium rooms and
-// sixteen ordinary protocol rooms. No A/B routing or hidden session acquisition.
+// One local API, no A/B routing or hidden session acquisition. Pair and group
+// share individual I/O, never crew construction or acceptance criteria.
 import {randomUUID,randomBytes} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
@@ -85,6 +85,27 @@ export function pairWireMeter(){
 export function pairClients({rooms,browser,now,signal,tokenFor}){
   const crew=rooms.map((r,index)=>({...r,...{index,key:scope(r),real:index<4,head:0,expected:new Map(),writers:new Set(),
     members:[{slot:index,role:'teacher',subject:r.teacher},{slot:index+20,role:'student',subject:r.students[0].subject}]}}));
+  return clientOperations({crew,browser,now,signal,tokenFor},false);
+}
+
+// Explicit test seam, not a second runner. No fallback to a pair, site, or
+// credential. The caller must own the already admitted 10 x (1+3) fixture.
+export function openGroupIO({crew,browser,now,signal,tokenFor}){
+  const valid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x)&&/[1-9a-f]/.test(x);
+  need(Array.isArray(crew)&&crew.length===10&&signal?.aborted===false&&
+    typeof tokenFor==='function'&&typeof now==='function'&&browser?.isConnected()&&browser.contexts().length===0&&
+    crew.every((r,i)=>r.index===i&&r.real===(i<2)&&r.individualClassId===null&&r.teacherSlot===i&&
+      [r.workspace,r.lesson,r.groupClassId,r.teacher].every(valid)&&isDeepStrictEqual(r.key,scope(r))&&
+      r.head===0&&r.members?.length===4&&r.students?.length===3&&r.expected?.size===0&&r.writers?.size===0&&
+      r.members.every((p,j)=>!p.context&&!p.session&&!p.page&&valid(p.subject)&&
+        (j===0?p.role==='teacher'&&p.subject===r.teacher&&p.slot===i:
+          p.role==='student'&&p.subject===r.students[j-1].subject&&p.slot===r.students[j-1].slot&&p.slot===10+3*i+j-1)))&&
+    new Set(crew.flatMap(r=>[r.workspace,r.lesson,r.groupClassId,...r.members.map(p=>p.subject)])).size===70,
+    'GROUP_CREW');
+  return clientOperations({crew,browser,now,signal,tokenFor},true);
+}
+
+function clientOperations({crew,browser,now,signal,tokenFor},groups){
   const stats={permits:0,protocolBindings:0,peerInk:0,visibleStrokes:0,saves:0,idle:0,returns:0,
     wsOpened:0,wsClosed:0,contextsClosed:0};
   const meter=pairWireMeter();
@@ -237,7 +258,10 @@ export function pairClients({rooms,browser,now,signal,tokenFor}){
   async function writeProtocol(r,writer,peer){
     const participants=peer?[writer,peer]:[writer];
     const leases=await prepareScale06Room(participants.map(p=>p.session));
-    const lease=leases.get(writer.session);
+    return protocolStroke(r,writer,leases.get(writer.session),
+      peer?(_,readOne)=>readOne(peer,leases.get(peer.session)):null);
+  }
+  async function protocolStroke(r,writer,lease,observe){
     const id=randomUUID(),e={id,type:'freedraw',x:200+r.index*3,y:200+r.head*5,width:90,height:25,angle:0,
       strokeColor:'#15803d',backgroundColor:'transparent',fillStyle:'solid',strokeWidth:2,strokeStyle:'solid',roughness:0,
       opacity:100,groupIds:[],frameId:null,roundness:null,seed:r.head+1,version:1,versionNonce:r.head+1,isDeleted:false,
@@ -249,38 +273,22 @@ export function pairClients({rooms,browser,now,signal,tokenFor}){
       const aad='tas-board-preview:v1:'+r.key.workspace+':'+r.key.board+':'+id+':'+i;
       const value=await writer.session.request('preview:publish',{strokeId:id,sequence:i,...await encrypt(writer,body,aad)},{lease});
       need(value.limited!==true,'PAIR_PUBLISH');
-      if(peer)await read(peer,leases.get(peer.session),id,i,body,aad);
+      if(observe)await observe(i,async(p,readerLease)=>{
+        await read(p,readerLease,id,i,body,aad);return true;
+      });
     }
     const messageId=randomUUID(),packet={messageId,...await encrypt(writer,{elements:[e],attachments:[]}),fileIds:[]};
     const t=now(),ack=await writer.session.request('submit',packet,{lease});
     need(ack.messageId===messageId&&ack.seq===r.head+1,'PAIR_ACK');timed.ack.push(now()-t);
     r.expected.set(ack.seq,e);
     await writer.session.request('preview:publish',null,{lease});
-    if(peer)await read(peer,leases.get(peer.session));
+    if(observe)await observe(0,async(p,readerLease)=>{await read(p,readerLease);return true;});
+    return ack.seq;
   }
   async function writeBrowser(r,writer,peer){
-    const color=r.index%2?'#dc2626':'#242631',name=r.index%2?'Красное перо':'Чёрное перо';
-    const page=writer.page,selector='[data-testid=board-preview-overlay] path';
-    await page.getByRole('button',{name,exact:true}).click();
-    await page.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
-    if(peer){
-      await peer.page.locator(selector).first().waitFor({state:'detached',timeout:5000});
-      await peer.page.evaluate(installSplit40InkObserver,{selector,color});
-    }
-    const x=290+(r.head%5)*70,y=320+(r.head%3)*60+r.index*5;
-    await page.mouse.move(x,y);const first=Date.now();await page.mouse.down();
-    try{
-      for(let i=1;i<=16;i++){check();await page.mouse.move(x+i*7,y+(i%3)*9);await wait(50);}
-      // An absent learner is NOT an observer or a successful ink sample.
-      if(peer){
-        const gate=await waitForInkGate([peer]);need(!gate.failed&&gate.checks.length===1,'PAIR_INK_TIMEOUT');
-        const view=await peer.page.evaluate(()=>{
-          const s=window.__S06_INK;s.observer.disconnect();return {updates:s.updates,first:s.first,foreign:s.foreign};
-        });
-        need(!view.foreign&&view.updates>=2&&view.first>=first,'PAIR_INK');
-        stats.peerInk+=view.updates;stats.visibleStrokes++;timed.visible.push(view.first-first);
-      }
-    }finally{if(!page.isClosed())await page.mouse.up();}
+    await heldStroke(r,writer,peer?[peer]:[],{check,wait},(updates,ms)=>{
+      stats.peerInk+=updates;stats.visibleStrokes++;timed.visible.push(ms);
+    });
   }
   async function write(r,away=false){
     check();
@@ -350,6 +358,43 @@ export function pairClients({rooms,browser,now,signal,tokenFor}){
     if(browser.isConnected())void browser.close().catch(()=>{});
   }
   signal.addEventListener('abort',stop,{once:true});
+  if(groups){
+    const member=(r,p)=>need(crew[r.index]===r&&r.members.includes(p)&&isDeepStrictEqual(r.key,scope(r)),'GROUP_MEMBER');
+    const resources=()=>({liveSockets:sockets.size,liveContexts:browser.contexts().length,
+      contextsClosed:stats.contextsClosed,wsOpened:stats.wsOpened,wsClosed:stats.wsClosed});
+    return Object.freeze({check,wait,online,confirmed,converge,read,resources,
+      join:(r,p)=>{check();member(r,p);return join(r,p);},
+      leave:(r,p)=>{member(r,p);return leave(r,p);},
+      protocolStroke:(r,w,lease,observe)=>{
+        check();member(r,w);
+        const peers=r.members.filter(p=>p!==w&&p.session?.readyFor());
+        need(!r.real&&typeof observe==='function'&&w.session?.readyFor()&&lease===w.session.generation&&
+          (peers.length===3||peers.length===2&&w===r.members[0]&&!peers.includes(r.members[1])&&
+            r.members[1].ws?.size===0),'GROUP_OBSERVERS');
+        return protocolStroke(r,w,lease,async(sequence,readOne)=>{
+          const pending=new Set(peers),seen=new Set();
+          await observe(sequence,async(p,readerLease)=>{
+            need(pending.delete(p)&&readerLease===p.session.generation,'GROUP_READER');
+            await readOne(p,readerLease);seen.add(p);return true;
+          });
+          need(seen.size===peers.length,'GROUP_MISSING_READER');
+        });
+      },
+      measurements:({visible,ack,rejoin})=>{
+        const {permits,protocolBindings,txBytes,rxBytes,wires}=metrics();
+        // Keep only aggregate timing data. Empty series stay null, never 0.
+        const samples={visible,ack:[...timed.ack,...ack],protocolPreview:timed.protocolPreview,rejoin};
+        need(Object.values(samples).every(xs=>xs.every(ms=>Number.isFinite(ms)&&ms>=0)),'GROUP_TIMING');
+        return {permits,protocolBindings,txBytes,rxBytes,wires,
+          sampleCounts:Object.fromEntries(Object.entries(samples).map(([k,xs])=>[k,xs.length])),
+          p95Ms:Object.fromEntries(Object.entries(samples).map(([k,xs])=>[k,pct(xs)]))};
+      },
+      release:()=>{
+        check();need(!sockets.size&&!browser.contexts().length&&stats.wsOpened===stats.wsClosed&&
+          stats.contextsClosed===10,'GROUP_DRAIN');
+        signal.removeEventListener('abort',stop);
+      }});
+  }
   async function drain(){
     await settleAll(crew.flatMap(r=>r.members.map(p=>leave(r,p))));
     check();
@@ -364,4 +409,46 @@ export function pairClients({rooms,browser,now,signal,tokenFor}){
       p95Ms:Object.fromEntries(Object.entries(timed).map(([k,a])=>[k,pct(a)]))};
   }
   return {connect,round,recover,drain,metrics};
+}
+
+// In a pair there may be zero observers during recovery. In a group the
+// absent member is never counted; every remaining observer must independently
+// witness movement before release. Keep Pair40's original single-view gate.
+export async function heldStroke(r,writer,peers,{check,wait},record){
+  const group=r.members.length===4;
+  need((group?peers.length===3||peers.length===2&&writer===r.members[0]&&
+      !peers.includes(r.members[1])&&!r.members[1].context&&r.members[1].page?.isClosed():r.members.length===2&&peers.length<=1)&&
+    r.members.includes(writer)&&peers.every(p=>r.members.includes(p))&&
+    new Set([writer.page,...peers.map(p=>p.page)]).size===1+peers.length,'PAIR_AUDIENCE');
+  const color=r.index%2?'#dc2626':'#242631',name=r.index%2?'Красное перо':'Чёрное перо';
+  const page=writer.page,selector='[data-testid=board-preview-overlay] path';
+  await page.getByRole('button',{name,exact:true}).click();
+  await page.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='freedraw');
+  if(peers.length)await settleAll(peers.map(async peer=>{
+    await peer.page.locator(selector).first().waitFor({state:'detached',timeout:5000});
+    await peer.page.evaluate(installSplit40InkObserver,{selector,color});
+  }));
+  const x=290+(r.head%5)*70,y=320+(r.head%3)*60+r.index*5;
+  await page.mouse.move(x,y);const first=Date.now();await page.mouse.down();
+  try{
+    for(let i=1;i<=16;i++){check();await page.mouse.move(x+i*7,y+(i%3)*9);await wait(50);}
+    if(!peers.length)return;
+    const gate=await waitForInkGate(peers);
+    need(!gate.failed&&gate.checks.length===peers.length,'PAIR_INK_TIMEOUT');
+    await settleAll(peers.map(async peer=>{
+      const view=await peer.page.evaluate(()=>{
+        const s=window.__S06_INK;s.observer.disconnect();
+        return {updates:s.updates,first:s.first,foreign:s.foreign,firstAt:s.updatesAt?.[0],second:s.updatesAt?.[1]};
+      });
+      if(group){
+        need(view.foreign===false&&Number.isSafeInteger(view.updates)&&view.updates>=2&&
+          Number.isSafeInteger(view.firstAt)&&Number.isSafeInteger(view.second)&&
+          view.firstAt>=first&&view.second>=view.firstAt&&view.second<=Math.min(Date.now(),first+5000),'GROUP_INK');
+        record?.(view.updates,view.firstAt-first);
+      }else{
+        need(!view.foreign&&view.updates>=2&&view.first>=first,'PAIR_INK');
+        record(view.updates,view.first-first);
+      }
+    }));
+  }finally{if(!page.isClosed())await page.mouse.up();}
 }
