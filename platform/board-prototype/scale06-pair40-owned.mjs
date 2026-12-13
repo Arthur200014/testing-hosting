@@ -1,6 +1,7 @@
 // Setup-only stays board-free. The independent pairs job uses the isolated
 // RT-02 loopback fixture; neither accepts CLI parameters or a Docker context.
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {randomBytes} from 'node:crypto';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -100,6 +101,48 @@ export async function checkPairHostDrain(read,wait,report=()=>{}){
     if(!established)return;
     if(i===23)throw Error('HOST_STILL_CONNECTED');
     await wait(250);
+  }
+}
+
+// Read one owned log stream to EOF, never an expanding execFile buffer.
+// Other API traffic is discarded one complete line at a time. The 1 MiB
+// line bound applies even to noise. Preserve the exact candidates from
+// createPair40Meter.serverLine, including failed/malformed/duplicate rows.
+export async function collectPairLedger(child,signal){
+  const lines=[];
+  let failure;
+  const fail=reason=>{failure=reason;throw Error(reason);};
+  async function consume(stream,diagnostic){
+    const line=Buffer.alloc(1024*1024),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+    let size=0;
+    for await(const chunk of stream){
+      signal.throwIfAborted();
+      for(let pos=0;pos<chunk.length;){
+        const lf=chunk.indexOf(10,pos),end=lf===-1?chunk.length:lf;
+        if(size+end-pos>line.length)fail('LEDGER_BOUND');
+        size+=chunk.copy(line,size,pos,end);
+        if(lf===-1)break;
+        let s;
+        try{s=decoder.decode(line.subarray(0,size));}catch{fail('LEDGER_ENCODING');}
+        if(s.includes('TAS HTTP ')&&s.includes('-sessions')){
+          if(diagnostic)fail('LEDGER_STDERR');
+          if(size>2048||lines.length>=80)fail('LEDGER_BOUND');
+          lines.push(s);
+        }
+        size=0;pos=lf+1;
+      }
+    }
+    if(size)fail('LEDGER_TRUNCATED');
+  }
+  try{
+    const [[code,stop]]=await Promise.all([
+      once(child,'close'),consume(child.stdout,false),consume(child.stderr,true)
+    ]);
+    if(signal.aborted||stop||code!==0)fail('LEDGER_COMMAND');
+    return lines;
+  }catch{
+    if(child.exitCode===null&&!child.killed)child.kill('SIGKILL');
+    throw Error(failure??'LEDGER_STREAM');
   }
 }
 
@@ -250,6 +293,16 @@ async function openStack(live,{now,deadline,signal}){
       throw Error('HOST_WRITER_FENCE');
     return rows.split('\n').map(s=>s.split('|'));
   };
-  return {live:true,start,bootstrap,inspect,cleanup,...(live?{journal,drain}:{}),
-    ledger:async()=>(await docker([...compose,'logs','--no-color','--no-log-prefix','--timestamps','api'])).split('\n')};
+  const ledger=async()=>{
+    const args=[...compose,'logs','--no-color','--no-log-prefix','--timestamps','api'];
+    if(!live)return (await docker(args)).split('\n');
+    // verify() immediately re-inspected this owned project. No shell, no
+    // tail/since, no retries. Only read api and respect the original deadline.
+    const timeout=limit-now();
+    need(owned&&!cleaning&&id.test(api)&&timeout>0&&!signal.aborted);
+    const child=spawn('docker',['--context','default',...args],{env,signal,timeout,
+      stdio:['ignore','pipe','pipe'],shell:false,killSignal:'SIGKILL'});
+    return collectPairLedger(child,signal);
+  };
+  return {live:true,start,bootstrap,inspect,cleanup,...(live?{journal,drain}:{}),ledger};
 }

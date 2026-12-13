@@ -3,10 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
+import {Readable} from 'node:stream';
+import {spawn} from 'node:child_process';
 import {randomUUID as guid} from 'node:crypto';
 import {runPairs} from './scale06-pair40-live.mjs';
 import {observePairJoin,validatePairPermit,pairWireMeter} from './scale06-pair40-clients.mjs';
-import {checkJob,checkLiveJob,checkContainers,checkLiveContainers,checkPairHostDrain} from './scale06-pair40-owned.mjs';
+import {collectPairLedger,checkJob,checkLiveJob,checkContainers,checkLiveContainers,checkPairHostDrain} from './scale06-pair40-owned.mjs';
 
 const compact=s=>s.replaceAll('-','');
 const project='tas-pair40-123-0123456789abcdef',api='a'.repeat(64),db='b'.repeat(64);
@@ -109,6 +111,18 @@ async function simulate(fault=''){
       read++;
       if(read>1&&fault==='ledger-size')
         throw Object.assign(Error('do-not-print'),{code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'});
+      if(fault.startsWith('replay-')){
+        const lines=ledger.slice();
+        if(read>1){
+          if(fault==='replay-duplicate')lines.push(lines[0]);
+          if(fault==='replay-429')lines.push(lines[0].replace(' 200 ',' 429 '));
+          if(fault==='replay-abort')lines.push(lines[0].replace('completed','aborted'));
+          if(fault==='replay-malformed')lines.push(lines[0].replace(' POST ',' BAD '));
+          if(fault==='replay-missing')lines.pop();
+          if(fault==='replay-changed')lines[0]=lines[0].replace('100.0ms','100.1ms');
+        }
+        return replay(lines,read>1&&fault==='replay-large');
+      }
       if(fault==='missing-initial')return ledger.slice(1);
       if(fault==='missing-final'&&read>1)return ledger.slice(0,-1);
       if(fault==='duplicate'&&read>1)return [...ledger,ledger[0]];
@@ -272,5 +286,80 @@ for(const [fault,step,reason] of [
     assert.equal(result.status,'BLOCKED');assert.equal(result.cleanup,'VERIFIED_EMPTY');
     assert.ok(result.marks.recovery-result.marks.draw>=180000&&result.rounds>=8);
     if(fault==='busy')assert.deepEqual(result.tcp,{probes:24,listening:1,established:1});
+  });
+}
+
+// Pass fixture receipts through a genuine child pipe for the large replay.
+// The input is generated test data only. No shell, Docker or external client.
+async function replay(lines,large=false){
+  if(large){
+    const c=spawn(process.execPath,['--input-type=module','-e',[
+      "import {once} from 'node:events';",
+      "const s=[];for await(const b of process.stdin)s.push(b);",
+      "const lines=JSON.parse(Buffer.concat(s));",
+      "process.stdout.write(lines.slice(0,40).join('\\n')+'\\n');",
+      "for(const out of [process.stdout,process.stderr]){",
+      " const row='x'.repeat(4095)+'\\n';",
+      " for(let i=0;i<4097;i++)if(!out.write(row))await once(out,'drain');",
+      "}",
+      "process.stdout.write(lines.slice(40).join('\\n')+'\\n');"
+    ].join('\n')],{shell:false,stdio:['pipe','pipe','pipe']});
+    const result=collectPairLedger(c,new AbortController().signal);
+    c.stdin.end(JSON.stringify(lines));return result;
+  }
+  return streamCase([Buffer.from(lines.join('\n')+'\n')]);
+}
+function streamCase(chunks,{stderr=[],code=0,stop=null,abort=false,broken=false}={}){
+  const child=new EventEmitter(),ctrl=new AbortController();
+  child.stdout=Readable.from(chunks);child.stderr=Readable.from(stderr);
+  child.exitCode=null;child.kill=()=>{child.killed=true;};
+  const result=collectPairLedger(child,ctrl.signal);
+  if(abort)ctrl.abort();
+  if(broken)child.stdout.destroy(Error('test-no-raw-data'));
+  setImmediate(()=>{child.exitCode=code;child.emit('close',code,stop);});
+  return result;
+}
+const sample='2026-01-01T12:00:00.123456789Z  TAS HTTP '+'f'.repeat(32)+
+  ' POST /api/v1/teacher-sessions 200 3.2ms completed';
+test('every one-byte split of markers, CRLF and UTF8 preserves candidates verbatim',async()=>{
+  const noisy='Шум до маркера 🖍\n',bad='TAS HTTP invalid /other-sessions';
+  const lines=[sample+'\r',bad,sample.replace(' 200 ',' 429 '),sample];
+  const tape=Buffer.from(noisy+lines.join('\n')+'\n'+noisy);
+  const bytes=Array.from(tape,x=>Buffer.from([x]));
+  assert.deepEqual(await streamCase(bytes),lines);
+});
+test('bounded diagnostic pipe: all errors abort without returning a prefix or raw bytes',async()=>{
+  const ok=Buffer.from(sample+'\n'),noise=Buffer.from('test-no-raw-data\n');
+  assert.deepEqual(await streamCase([Buffer.from('x'.repeat(1024*1024)+'\n'),ok],{stderr:[noise]}),[sample]);
+  assert.equal((await streamCase([Buffer.from((sample+'\n').repeat(80))])).length,80);
+  for(const [suffix,opts,code] of [
+    [[Buffer.from('x'.repeat(1024*1024+1)+'\n')],{},'BOUND'],
+    [[Buffer.from('x'.repeat(2048)+sample+'\n')],{},'BOUND'],
+    [[Buffer.from((sample+'\n').repeat(80))],{},'BOUND'],
+    [[Buffer.from([0xc3,0x28,10])],{},'ENCODING'],
+    [[Buffer.from([0xc3]),Buffer.from([0x28,10])],{},'ENCODING'],
+    [[Buffer.from(sample)],{},'TRUNCATED'],
+    [[],{stderr:[ok]},'STDERR'],[[],{stderr:[Buffer.from('tail')]},'TRUNCATED'],
+    [[],{code:1},'COMMAND'],[[],{stop:'SIGTERM',code:null},'COMMAND'],
+    [[],{broken:true},'STREAM'],[[],{abort:true},'STREAM']
+  ]){
+    await assert.rejects(streamCase([noise,ok,...suffix],opts),e=>e.message==='LEDGER_'+code);
+  }
+});
+test('large native pipes: 16 MiB+ noise in each stream, then the final receipt still matches',async()=>{
+  const {result,issued}=await simulate('replay-large');
+  assert.equal(result.status,'SIMULATION');
+  assert.equal(result.hostStep,'verified');
+  assert.ok(issued>40);assert.equal(result.ordinary.matched,issued);
+});
+for(const [fault,reason] of [
+  ['replay-duplicate','UNEXPECTED_SERVER_LOGIN'],['replay-abort','SERVER_TIMES'],
+  ['replay-429','UNEXPECTED_SERVER_LOGIN'],['replay-malformed','UNEXPECTED_SERVER_LOGIN'],
+  ['replay-missing','LEDGER'],['replay-changed','TRACE_CHANGED']
+]){
+  test('original independent server meter still rejects '+fault,async()=>{
+    const {result}=await simulate(fault);
+    assert.equal(result.status,'BLOCKED');assert.equal(result.hostStep,'ledger-match');
+    assert.equal(result.reason,reason);assert.equal(result.cleanup,'VERIFIED_EMPTY');
   });
 }
