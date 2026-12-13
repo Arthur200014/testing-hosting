@@ -1,0 +1,116 @@
+# Standalone technical trigger only. No PR, checkout, service or daemon access.
+# Reference: 1b1471042b212dafb4b618945ee7d94e119fbd87 prepared_prerequisites;
+# no package preparation, rootless launcher, or product execution.
+name: SCALE-07 Jammy rootless prerequisites only
+on:
+  push:
+    branches: ['ci/scale07-jammy-prereqs-1e313d5-once-20261213']
+    paths: ['.github/workflows/scale07-jammy-prereqs-once.yml']
+permissions: {}
+jobs:
+  jammy-prerequisites:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.id == 1307680370 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == true && github.event.deleted == false &&
+      github.ref == 'refs/heads/ci/scale07-jammy-prereqs-1e313d5-once-20261213' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps:
+      - name: Check stock VM and ordinary user namespace capability
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec /usr/bin/timeout -k 2s 30s /usr/bin/python3 -ISB - <<'PY'
+          import hashlib, json, os, pwd, re, signal, stat, subprocess, sys
+          from pathlib import Path
+
+          e = os.environ
+          result = dict.fromkeys('runner image uidHelper gidHelper uidRange gidRange helperPolicy userNamespace enginePackage composeBinary'.split(), 'NOT_RUN')
+          def finish():
+              ok = all(v == 'PASS' for v in result.values())
+              print('JAMMY_PREREQUISITES=' + json.dumps(dict(
+                  status='BASE_PREREQUISITES_MATCH' if ok else 'BLOCKED',
+                  checks=result, runtimeAdmission='BLOCKED', soleWriter='NOT_PROVEN',
+                  daemonAttempted=False, servicesStarted=0), separators=(',', ':')))
+              sys.exit(0 if ok else 1)
+
+          def trusted(path, executable=True):
+              s = Path(path).stat()
+              return (stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o022
+                      and (not executable or os.access(path, os.X_OK)))
+
+          def mapping(kind, own):
+              file = Path('/etc/sub' + kind)
+              if not file.exists() or not trusted(file, False):
+                  return False
+              user = pwd.getpwuid(os.getuid()).pw_name
+              for line in file.read_text().splitlines():
+                  row = line.split(':')
+                  if (len(row) == 3 and row[0] in (user, str(os.getuid()))
+                          and row[1].isdecimal() and row[2].isdecimal()):
+                      first, count = map(int, row[1:])
+                      if 0 < first and count >= 65536 and not first <= own < first + count:
+                          return True
+              return False
+
+          def run(args):
+              return subprocess.run(args, env={'PATH':'/usr/bin:/bin','LANG':'C'},
+                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+
+          key = 'runner'
+          try:
+              sha = e.get('GITHUB_SHA', '')
+              if not (e.get('GITHUB_ACTIONS') == 'true' and e.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+                      and e.get('RUNNER_OS') == 'Linux' and e.get('RUNNER_ARCH') == 'X64'
+                      and e.get('GITHUB_RUN_ATTEMPT') == '1' and re.fullmatch('[a-f0-9]{40}', sha)
+                      and e.get('GITHUB_WORKFLOW_SHA') == sha and os.getuid() == os.geteuid() != 0
+                      and hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal')):
+                  result[key] = 'RUNNER_UNPROVEN'
+                  finish()
+              result[key] = 'PASS'
+              print('PROBE_WORKFLOW_SHA=' + sha)
+              key = 'image'
+              release = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line)
+              version = e.get('ImageVersion', '')
+              if re.fullmatch(r'[0-9]{8}\.[0-9]{1,6}\.[0-9]{1,6}', version):
+                  print('RUNNER_IMAGE_VERSION=' + version)
+              if not (version == '20261129.378.1' and os.uname().machine == 'x86_64'
+                      and release.get('ID', '').strip('"') == 'ubuntu' and release.get('VERSION_ID', '').strip('"') == '22.04'):
+                  result[key] = 'RUNNER_IMAGE_MISMATCH'
+                  finish()
+              result[key] = 'PASS'
+              for kind, own in [('uid', os.getuid()), ('gid', os.getgid())]:
+                  key = kind + 'Helper'
+                  path = Path('/usr/bin/new' + kind + 'map')
+                  result[key] = 'PASS' if (path.exists() and trusted(path) and path.stat().st_mode & stat.S_ISUID) else 'HELPER_UNPROVEN'
+                  key = kind + 'Range'
+                  result[key] = 'PASS' if mapping(kind, own) else 'RANGE_UNPROVEN'
+              key = 'helperPolicy'
+              result[key] = 'PASS' if any(l.split() == ['NoNewPrivs:', '0'] for l in Path('/proc/self/status').read_text().splitlines()) else 'POLICY_UNPROVEN'
+              key = 'userNamespace'
+              if not trusted('/usr/bin/unshare') or not trusted('/usr/bin/true'):
+                  result[key] = 'PROBE_UNPROVEN'
+                  finish()
+              # Same one-child probe as on Noble. No persistent mapping or host change.
+              probe = run(['/usr/bin/unshare', '--user', '--map-root-user', '--', '/usr/bin/true'])
+              result[key] = 'PASS' if probe.returncode == 0 else 'USER_NAMESPACE_DENIED'
+              if any(v != 'PASS' for k,v in result.items() if k not in ('enginePackage','composeBinary')):
+                  finish()
+              key = 'enginePackage'
+              if not trusted('/usr/bin/dockerd') or not trusted('/usr/bin/dpkg-query'):
+                  result[key] = 'PACKAGE_UNPROVEN'
+                  finish()
+              pkg = run(['/usr/bin/dpkg-query', '-W', '-f=${db:Status-Status} ${Version} ${Architecture}', 'docker-ce'])
+              result[key] = 'PASS' if pkg.returncode == 0 and pkg.stdout == b'installed 5:28.0.4-1~ubuntu.22.04~jammy amd64' else 'PACKAGE_MISMATCH'
+              key = 'composeBinary'
+              plugin = Path('/usr/libexec/docker/cli-plugins/docker-compose')
+              # docker/compose release v2.38.2, docker-compose-linux-x86_64. Never invoke Docker.
+              match = trusted(plugin) and plugin.stat().st_size == 75108694 and hashlib.sha256(plugin.read_bytes()).hexdigest() == '486b3ffc0f806ca2efbc430cef89955386011662f0c76bad17c103d059cfa9cf'
+              result[key] = 'PASS' if match else 'BINARY_MISMATCH'
+          except Exception:
+              result[key] = 'UNPROVEN'
+          finish()
+          PY
