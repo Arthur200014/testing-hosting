@@ -1,0 +1,438 @@
+name: SCALE-06 isolated group drawing baseline
+on:
+  push:
+    branches: ['ci/scale06-group40-live-28b4215d07ace5f582a3c0fb7fc9684e66ee8b89']
+    paths: ['.github/workflows/scale06-group40-live.yml']
+permissions:
+  contents: read
+jobs:
+  group40:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.private == false && github.event.repository.fork == false &&
+      github.event.before == '28b4215d07ace5f582a3c0fb7fc9684e66ee8b89' &&
+      github.event.created == false && github.event.deleted == false &&
+      github.event.forced == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Start elapsed clock before checkout
+        id: clock
+        shell: bash
+        run: |
+          echo "start=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ ]]
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ -z "$(compgen -e | grep -E '^(TAS_|DOCKER_|COMPOSE_|NODE_USE_ENV_PROXY|PLAYWRIGHT_BROWSERS_PATH)' || true)" ]]
+          [[ "$GITHUB_REPOSITORY" == 'Arthur200014/testing-hosting' ]]
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          . /etc/os-release
+          test "$ID" = ubuntu
+          test "$VERSION_ID" = 24.04
+      - name: Fetch only technical head and parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the sole technical addition and detach to exact reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=28b4215d07ace5f582a3c0fb7fc9684e66ee8b89
+          file=.github/workflows/scale06-group40-live.yml
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git show -s --format=%P HEAD)" == "$source" ]]
+          [[ "$(git diff --name-status "$source" HEAD)" == $'A\t'"$file" ]]
+          git checkout --quiet --detach "$source"
+          [[ "$(git rev-parse HEAD^{tree})" == "6e45296bfb3bd1c54c36b664dc7b59652955fc4f" ]]
+          [[ -z "$(git status --porcelain)" ]]
+          echo "GROUP40_SOURCE=$source"
+      - name: Use Node 22 for the pinned disposable editor
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify an empty run namespace before any setup
+        id: empty
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -C
+          cat > "$RUNNER_TEMP/group40-clean.py" <<'PY'
+          import os, re, subprocess, sys
+          run = os.environ["GITHUB_RUN_ID"]
+          if not re.fullmatch(r"[1-9][0-9]*", run):
+              raise SystemExit(1)
+          prefix = "tas-group40-" + run + "-"
+          def docker(*args):
+              p = subprocess.run(["docker", "--context", "default", *args], stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True, timeout=15)
+              if p.returncode:
+                  raise SystemExit("Resource check failed")
+              return p.stdout.strip()
+          def remaining():
+              found = []
+              for kind in ("container", "network", "volume"):
+                  container = kind == "container"
+                  ls = [kind, "ls"] + (["-a"] if container else [])
+                  field = "{{.Names}}" if container else "{{.Name}}"
+                  names = {n for n in docker(*ls, "--format", field).splitlines() if n.startswith(prefix)}
+                  matched = set()
+                  label = '.Config.Labels' if container else '.Labels'
+                  ids = docker(*ls, "-q", "--filter", "label=com.docker.compose.project")
+                  for ident in ids.splitlines():
+                      project = docker(kind, "inspect", "--format", '{{index '+label+' "com.docker.compose.project"}}', ident)
+                      if not project or project == "<no value>":
+                          raise SystemExit("Unknown resource owner")
+                      if not project.startswith(prefix):
+                          continue
+                      name = docker(kind, "inspect", "--format", "{{.Name}}", ident).removeprefix("/")
+                      if not re.fullmatch(prefix + "[0-9a-f]{16}", project) or not name.startswith((project+"-", project+"_")):
+                          raise SystemExit("Inconsistent resource owner")
+                      matched.add(name)
+                      found.append((kind, ident, project))
+                  if names != matched:
+                      raise SystemExit("Resource name and label disagree")
+              if len({project for _, _, project in found}) > 1:
+                  raise SystemExit("Ambiguous run scope")
+              return found
+          found = remaining()
+          if found:
+              if sys.argv[1:] != ["after"]:
+                  raise SystemExit("Run namespace not empty before setup")
+              # Only after the normal finally or outer timeout. Never infer success
+              # from VM recycling or fallback cleanup. No prune, force or other job.
+              for kind, ident, _ in found:
+                  if kind == "container":
+                      docker(kind, "stop", "--time", "4", ident)
+                  docker(kind, "rm", ident)
+              if remaining():
+                  raise SystemExit("Remaining owned resources")
+              raise SystemExit("Fallback cleanup completed; normal cleanup unverified")
+          PY
+          timeout 25s python3 -I "$RUNNER_TEMP/group40-clean.py" before
+      - name: Run ten disposable 1+3 groups once with bounded drawing and read-only aggregate samples
+        id: collect
+        env:
+          TAS_GROUP40_LIVE: '1'
+          TAS_GROUP40_JOB_STARTED_MS: ${{ steps.clock.outputs.start }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$TAS_GROUP40_JOB_STARTED_MS" =~ ^[0-9]{13}$ ]]
+          [[ "$(compgen -e | grep '^TAS_' | sort | paste -sd,)" = 'TAS_GROUP40_JOB_STARTED_MS,TAS_GROUP40_LIVE' ]]
+          elapsed=$(( $(date +%s%3N) - TAS_GROUP40_JOB_STARTED_MS ))
+          (( elapsed >= 0 && elapsed < 162250 ))
+          left=$(( (930000 - elapsed) / 1000 ))
+          timeout --signal=TERM --kill-after=3s "$((left+55))s" python3 -I - <<'PY'
+          # Child + read-only sampler for the exact isolated group fixture. Never emit
+          # raw logs, connection strings, SQL, file paths, environment or exceptions.
+          import hashlib, json, math, os, pathlib, re, select, subprocess, sys, time
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          run = os.environ["GITHUB_RUN_ID"]
+          start = int(os.environ["TAS_GROUP40_JOB_STARTED_MS"])
+          env = {k: os.environ[k] for k in ("PATH","HOME")}
+          def ms():
+              return time.time_ns() // 1000000 - start
+          def need(test):
+              if not test:
+                  raise ValueError()
+          def docker(*args):
+              p = subprocess.run(["docker","--context","default",*args], env=env, timeout=6,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
+              return p.stdout.strip()
+          def binding():
+              prefix = "tas-group40-"+run+"-"
+              rows = docker("container","ls","--no-trunc","--filter","name="+prefix,"--format","{{.ID}}|{{.Names}}").splitlines()
+              need(len(rows)==2)
+              ref = {}
+              for row in rows:
+                  ident,name = row.split("|")
+                  m = re.fullmatch("("+prefix+"[0-9a-f]{16})-(api|db)-1",name)
+                  need(m and re.fullmatch("[0-9a-f]{64}",ident))
+                  project,kind = m.groups()
+                  need(kind not in ref)
+                  if ref:
+                      need(name.startswith(owner+"-"))
+                  owner=project
+                  fmt='{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{.RestartCount}}|{{json .NetworkSettings.Ports}}|{{range $k,$n := .NetworkSettings.Networks}}{{$k}}{{end}}'
+                  p,k,restarts,ports,network=docker("container","inspect","--format",fmt,ident).split("|")
+                  need((p,k,restarts,network)==(owner,kind,"0",owner+"_default"))
+                  endpoint,host=("8080/tcp","18081") if kind=="api" else ("5432/tcp","15439")
+                  need({x:y for x,y in json.loads(ports).items() if y is not None}==
+                       {endpoint:[{"HostIp":"127.0.0.1","HostPort":host}]})
+                  ref[kind]=ident
+              for kind,name in [("network",owner+"_default"),("volume",owner+"_postgres-data")]:
+                  need(docker(kind,"inspect","--format",'{{index .Labels "com.docker.compose.project"}}',name)==owner)
+              return owner,ref
+          def usage(owner,ref):
+              # Existing isolation diagnostics use Docker stats, not host-wide counters.
+              lines=docker("stats","--no-stream","--format","{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}",ref["api"],ref["db"])
+              result={}
+              for line in lines.splitlines():
+                  name,cpu,mem=line.split("|")
+                  kind=re.fullmatch(owner+"-(api|db)-1",name).group(1)
+                  need(kind not in result and re.fullmatch(r"\d+(?:\.\d+)?%",cpu))
+                  size,unit=re.fullmatch(r"(\d+(?:\.\d+)?)(B|KiB|MiB|GiB|TiB)",mem.split("/")[0].strip()).groups()
+                  factor=1024**["B","KiB","MiB","GiB","TiB"].index(unit)
+                  result[kind]=[float(cpu[:-1]),round(float(size)*factor)]
+                  need(0<=result[kind][0] and math.isfinite(result[kind][0]) and result[kind][1]>0)
+              need(set(result)=={"api","db"})
+              return result
+          def query():
+              # Reuse the pinned aggregate from the existing SCALE fixture verbatim.
+              path=pathlib.Path("platform/board-prototype/postgres.mjs")
+              sql,=[l for l in path.read_bytes().splitlines(keepends=True) if l.startswith(b"const scaleMetricsSql=\x60")]
+              need(hashlib.sha256(sql).hexdigest()=="aa5a50ffee9098819c70faca71b26ff53d843b6c9bed51b8e35dee1cf3eed90f")
+              return sql.split(b"\x60")[1]+b";\n"
+          def observe(ref):
+              # One long-lived read-only observer. No HTTP, passwords, role changes or
+              # new connection for every point. It is included in 'connections'.
+              return subprocess.Popen(["docker","--context","default","exec","-i","--user","postgres",
+                  "-e","PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=3000",ref["db"],
+                  "psql","-X","-qAt","-w","-v","ON_ERROR_STOP=1","-h","/var/run/postgresql",
+                  "-U","platform_tests","-d","platform_tests"], env=env, bufsize=0,
+                  stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+          def sample(pg,sql):
+              need(pg.stdin.write(sql)==len(sql))
+              need(select.select([pg.stdout],[],[],4)[0])
+              data=json.loads(pg.stdout.readline(4096))
+              result={k:data[k] for k in ("connections","active","waiting","ungrantedLocks","maxConnections")}
+              need(all(type(v) is int and v>=0 for v in result.values()))
+              need(result["maxConnections"]>0 and result["connections"]<=result["maxConnections"])
+              return result
+          def main():
+              need(re.fullmatch(r"[1-9]\d*",run) and 0<=ms()<162250)
+              sql=query()
+              left=(930000-ms())//1000
+              # The reviewed child also watches the job epoch. SIGTERM remains
+              # recoverable for 45 s; a fallback sweep can never become a valid run.
+              with (root/"group40-result").open("xb") as out:
+                  child=subprocess.Popen(["timeout","--signal=TERM","--kill-after=45s",str(left)+"s",
+                      "node","platform/board-prototype/scale06-group40-driver.mjs"],stdout=out,stderr=subprocess.DEVNULL)
+              pg=None
+              samples=[]
+              try:
+                  # Even with instant bootstrap, 39 * 12250 ms preclude drawing
+                  # before 477.75 s. Keep the sampler out of startup costs.
+                  while child.poll() is None and ms()<465000:
+                      time.sleep(1)
+                  if child.poll() is None:
+                      owner,ref=binding()
+                      pg=observe(ref)
+                      while child.poll() is None and ms()<930000:
+                          before=ms()
+                          try:
+                              row=usage(owner,ref)
+                              row["pg"]=sample(pg,sql)
+                          except (OSError,ValueError,TypeError,AttributeError,KeyError,subprocess.SubprocessError):
+                              # Normal container shutdown may overlap the last point.
+                              # Never retry, reconnect or manufacture an absent sample.
+                              break
+                          samples.append(dict(begin=before,end=ms(),**row))
+                          if len(samples)>128:
+                              raise ValueError()
+                          time.sleep(3)
+              except Exception:
+                  if child.poll() is None:
+                      child.terminate()
+                  raise
+              finally:
+                  if pg:
+                      pg.stdin.close()
+                      try:
+                          pg.wait(timeout=3)
+                      except subprocess.TimeoutExpired:
+                          pg.terminate()
+                          pg.wait(timeout=2)
+                  rc=child.wait()
+              with (root/"group40-samples").open("x") as f:
+                  json.dump(samples,f,allow_nan=False)
+              need(rc==0)
+          if __name__=="__main__":
+              try:
+                  main()
+              except Exception:
+                  raise SystemExit("Group40 isolated job failed")
+          PY
+      - name: Confirm no owned Docker network, database volume or container survived
+        if: always() && steps.empty.outcome == 'success'
+        id: clean
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=2s 65s python3 -I "$RUNNER_TEMP/group40-clean.py" after
+          echo GROUP40_CLEAN_VERIFIED
+      - name: Only after normal cleanup publish safe numeric results to the job log
+        if: always() && steps.empty.outcome == 'success'
+        env:
+          EXPECT_START: ${{ steps.clock.outputs.start }}
+          COLLECT: ${{ steps.collect.outcome }}
+          CLEAN: ${{ steps.clean.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 8s python3 -I - <<'PY'
+          import json, math, os, pathlib, time
+
+          def need(ok):
+              if not ok:
+                  raise ValueError()
+          def uint(v):
+              need(type(v) is int and v>=0)
+              return v
+          def number(v):
+              need(type(v) in (float,int) and math.isfinite(v) and v>=0)
+              return v
+          def unique(pairs):
+              need(len(dict(pairs))==len(pairs))
+              return dict(pairs)
+          def counts(obj,keys):
+              return {k:uint(obj[k]) for k in keys}
+          def wire(data):
+              x=counts(data,("opened","closed","retired","live","peak","sentFrames","receivedFrames","sentBytes","receivedBytes"))
+              need(x["live"]==0 and 0<x["peak"]<=x["opened"]==x["closed"]+x["retired"])
+              for d in ("sent","received"):
+                  need(0<x[d+"Frames"]<=x[d+"Bytes"])
+              return x
+          def resources(samples,lo,hi):
+              need(isinstance(samples,list) and len(samples)<=128)
+              draw=[]
+              last=0
+              for s in samples:
+                  a,b=uint(s["begin"]),uint(s["end"])
+                  need(last<=a<b<=975000)
+                  last=b
+                  if a>=lo and b<=hi:
+                      draw.append(s)
+              summary={"drawSamples":len(draw),"scope":"samples entirely within drawing",
+                       "apiGc":"NOT_MEASURED","hubQueue":"NOT_MEASURED","npgsqlQueue":"NOT_MEASURED"}
+              if not draw:
+                  return dict(summary,containers="NOT_MEASURED",pg="NOT_MEASURED")
+              summary.update(firstMs=draw[0]["begin"],lastMs=draw[-1]["end"])
+              summary["containers"]={k:{"cpuPctMax":max(number(s[k][0]) for s in draw),
+                  "memoryBytesMaxApprox":max(uint(s[k][1]) for s in draw)} for k in ("api","db")}
+              need(all(x["memoryBytesMaxApprox"]>0 for x in summary["containers"].values()))
+              keys=("connections","active","waiting","ungrantedLocks","maxConnections")
+              db=[counts(s["pg"],keys) for s in draw]
+              need(len({p["maxConnections"] for p in db})==1 and all(p["connections"]<=p["maxConnections"] and
+                  p["waiting"]<=p["active"] and p["maxConnections"]>0 for p in db))
+              summary["pg"]={k:max(p[k] for p in db) for k in keys}
+              summary["pg"]["scope"]="sample maxima; connections include one observer, waits are PostgreSQL only"
+              return summary
+          def receipt(v,samples,elapsed):
+              need(0<elapsed<1080000 and v["status"]=="GROUP40_PROFILE_AWAITING_OUTER_CLEANUP" and
+                   v["load"]=="AWAITING_OUTER_CLEANUP" and v["stage"]=="complete" and
+                   v["cleanup"]=="VERIFIED_EMPTY" and "reason" not in v)
+              tcp=counts(v["tcp"],("probes","listening","established"))
+              need(v["hostStep"]=="verified" and 1<=tcp["probes"]<=24 and tcp["listening"]>0 and tcp["established"]==0)
+              t=counts(v["marks"],("started","api","seeded","firstSession","enrolled","admitted","draw","recovery","exit","drained","cleanup","finished"))
+              need(list(t.values())==sorted(t.values()) and t["finished"]<=elapsed and t["finished"]<1005000)
+              budget=uint(v["drawBudgetMs"])
+              need(t["firstSession"]<162250 and t["enrolled"]-t["firstSession"]>=39*12250)
+              need(200000<=budget==min(240000,929999-t["admitted"]-30000-45000-15000))
+              need(t["admitted"]+30000+budget+45000+15000<930000)
+              need(t["draw"]-t["admitted"]<=30000 and t["drained"]<930000)
+              duration=t["recovery"]-t["draw"]
+              need(180000<=duration<=budget and t["exit"]-t["recovery"]<=45000 and t["drained"]-t["exit"]<=15000)
+              ordinary=counts(v["ordinary"],("matched","minGapMs","minHandoffSlackMs","minRemainingMs","groups","approved"))
+              ordinary["renewals"]=uint(v["renewals"])
+              need(ordinary["groups"]==10 and ordinary["approved"]==30 and 0<ordinary["renewals"]<=40 and
+                   ordinary["matched"]==40+ordinary["renewals"] and ordinary["minGapMs"]>60000 and
+                   min(ordinary["minHandoffSlackMs"],ordinary["minRemainingMs"])>0)
+              rounds=uint(v["rounds"])
+              need(8<=rounds<=25)
+              m=v["metrics"]
+              c=counts(m,("saves","returns","visibleStrokes","peerInk","idle","permits","protocolBindings",
+                        "wsOpened","wsClosed","contextsClosed","txBytes","rxBytes","heldPeers","protocolPeers",
+                        "heldAway","protocolAway","teachers","students","writers","teacherWrites","studentWrites"))
+              need(c["teachers"]==10 and c["students"]==30 and c["writers"]==40)
+              # Two rooms draw every round; the other eight alternate in two
+              # sets of four. Each teacher writes first and once during absence.
+              def owners(n):
+                  return (n+3)//4
+              need(c["teacherWrites"]==2*owners(rounds)+4*(owners(rounds//2)+owners((rounds+1)//2))+10)
+              need(c["teacherWrites"]+c["studentWrites"]==c["saves"]==uint(v["saved"])==rounds*6+10 and
+                   c["returns"]==uint(v["returns"])==10 and c["idle"]==rounds*4)
+              # All three other members, then both remaining viewers while one learner of each group is away.
+              need(c["heldAway"]==4 and c["protocolAway"]==16 and c["visibleStrokes"]==2*rounds+2 and
+                   c["heldPeers"]==uint(v["heldPeers"])==6*rounds+4 and c["peerInk"]>=2*c["heldPeers"] and
+                   c["protocolPeers"]==uint(v["protocolPeers"])==12*rounds+16)
+              need(c["contextsClosed"]==10 and c["protocolBindings"]>=40 and c["permits"]>=c["protocolBindings"]+10)
+              w={k:wire(m["wires"][k]) for k in ("browser","protocol")}
+              p=w["protocol"]
+              need(96<=p["peak"] and p["retired"]==0 and p["opened"]==p["closed"]==
+                   c["wsOpened"]==c["wsClosed"]==3*c["protocolBindings"])
+              need(w["browser"]["peak"]>=16 and w["browser"]["opened"]>=20)
+              need(c["txBytes"]==sum(x["sentBytes"] for x in w.values()) and c["rxBytes"]==sum(x["receivedBytes"] for x in w.values()))
+              series=("visible","ack","protocolPreview","rejoin")
+              sizes=counts(m["sampleCounts"],series)
+              need(sizes==dict(visible=c["heldPeers"],ack=c["saves"],protocolPreview=3*c["protocolPeers"],rejoin=10))
+              p95={k:number(m["p95Ms"][k]) for k in series}
+              need(p95["visible"]<=5000)
+              return dict(scope="10 synthetic 1+3 groups only; not a capacity or release gate",participants=40,
+                          chromiumContextsAtBarrier=8,protocolParticipants=32,rooms=10,activeRoomsPerRound=6,
+                          writersPerRound=6,idleRoomsPerRound=4,drawMs=duration,drawBudgetMs=budget,rounds=rounds,marksMs=t,tcp=tcp,
+                          ordinary=ordinary,counts=c,p95Ms=p95,sampleCounts=sizes,wsByClient=w,
+                          timingScope="first UI change per viewer; combined ACK; protocol preview reads exclude clears; rejoin through verified replay",
+                          wsScope="payload bytes and events; peaks per client kind, retired is not close",
+                          recovery="fresh learner pages and protocol tail replay, 10 teacher writes while absent",
+                          sampled=resources(samples,t["draw"],t["recovery"]),cleanup="verified")
+          def incomplete(v):
+              # Failure diagnostic only; never export host IDs, SQL, errors or raw traces.
+              steps=("inspect","tcp","journal-query","writer-fence","journal-match","ledger-inspect",
+                     "ledger-read","ledger-match","guard-close","receipt","verified")
+              detail=dict(result="INCOMPLETE",outerClean=os.environ["CLEAN"]=="success",
+                          innerClean=v.get("cleanup")=="VERIFIED_EMPTY")
+              if v.get("stage") in ("host-drain","complete") and v.get("hostStep") in steps:
+                  detail["hostStep"]=v["hostStep"]
+              def keep(obj,keys,bound):
+                  if not isinstance(obj,dict):
+                      return {}
+                  return {k:obj[k] for k in keys if type(obj.get(k)) is int and 0<=obj[k]<=bound}
+              t=keep(v.get("marks"),("started","api","seeded","firstSession","enrolled","admitted","draw","recovery",
+                                     "exit","drained","cleanup","finished"),1080000)
+              detail["marksMs"]=t
+              if "draw" in t and "recovery" in t and t["recovery"]>=t["draw"]:
+                  detail["drawMs"]=t["recovery"]-t["draw"]
+              detail.update(keep(v,("rounds",),25))
+              detail.update(keep(v,("drawBudgetMs",),240000))
+              detail["tcp"]=keep(v.get("tcp"),("probes","listening","established"),65535)
+              detail["clientCounts"]=keep(v.get("metrics"),("saves","returns","visibleStrokes","peerInk",
+                  "idle","permits","protocolBindings","wsOpened","wsClosed","contextsClosed"),1000000)
+              return detail
+          def report():
+              root=pathlib.Path(os.environ["RUNNER_TEMP"])
+              path=root/"group40-result"
+              need(path.stat().st_size<=16384)
+              line,=path.read_text().splitlines()
+              prefix="SCALE06 GROUP40 "
+              need(line.startswith(prefix))
+              v=json.loads(line[len(prefix):],object_pairs_hook=unique)
+              if os.environ["COLLECT"]!="success" or os.environ["CLEAN"]!="success":
+                  stage=v.get("stage")
+                  reason=v.get("reason")
+                  safe=stage if stage in ("bootstrap","enrollment","admission","journal","clients","join","draw",
+                         "recovery","drain","host-drain","cleanup","complete") else "unknown"
+                  codes=("UNVERIFIED_OWNERSHIP","HOST_NO_LISTENER","HOST_STILL_CONNECTED",
+                         "HOST_WRITER_FENCE","HOST_COMMAND","FAIL_CLOSED","GROUP_TCP","GROUP_LEDGER","GROUP_JOURNAL",
+                         "GROUP_START_TOO_LATE","JOB_BUDGET","NO_BOUNDED_HANDOFF",
+                         "GROUP_LEDGER_READ","LEDGER_ENCODING","LEDGER_BOUND","LEDGER_TRUNCATED",
+                         "LEDGER_COMMAND","LEDGER_STREAM","LEDGER_STDERR")
+                  print("GROUP40_INCOMPLETE",safe,reason if reason in codes else "UNVERIFIED")
+                  print("GROUP40_PARTIAL",json.dumps(incomplete(v),allow_nan=False))
+                  raise ValueError()
+              s=root/"group40-samples"
+              need(s.stat().st_size<=131072)
+              samples=json.loads(s.read_text(),object_pairs_hook=unique)
+              elapsed=time.time_ns()//1000000-int(os.environ["EXPECT_START"])
+              return receipt(v,samples,elapsed)
+          if __name__=="__main__":
+              try:
+                  summary=report()
+              except Exception:
+                  raise SystemExit("GROUP40 BLOCKED: check individual step outcomes; no runtime claim")
+              print("GROUP40_BASELINE",json.dumps(summary,allow_nan=False))
+              print("GROUP40_ONLY groups=10 teachers=10 students=30 participants=40 rejoined=10 cleanup=verified capacity=NOT_CLAIMED")
+          PY
