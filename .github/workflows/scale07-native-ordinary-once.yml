@@ -1,0 +1,178 @@
+name: SCALE-07 native ordinary exact once
+on:
+  push:
+    branches: ['ci/scale07-native-ordinary-1e313d50-20261214-v1']
+    paths: ['.github/workflows/scale07-native-ordinary-once.yml', '.github/scale07-native/ordinary.mjs']
+permissions:
+  contents: read
+jobs:
+  ordinary:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.private == false && github.event.repository.fork == false &&
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/ci/scale07-native-ordinary-1e313d50-20261214-v1' &&
+      github.event.created == true && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == 'ci(scale07): observe exact ordinary two API board once on native Noble'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - name: Fetch isolated two-file trigger
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: trigger
+          fetch-depth: 2
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Fetch only the exact product revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '1e313d50b17209f2ffce99834417bd0b56c8458b'
+          path: product
+          fetch-depth: 1
+          sparse-checkout: platform
+          persist-credentials: false
+      - name: Verify source and observe two rooms with a private native cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export GIT_NO_REPLACE_OBJECTS=1
+          phase=scope
+          scratch=''
+          trap 'rc=$?; trap - EXIT; if [[ -n "$scratch" ]]; then if [[ -d "$scratch" && ! -L "$scratch" && "$(stat -c "%u:%d:%i:%a" "$scratch")" == "$stamp" && "$scratch" == "$RUNNER_TEMP"/s07-?????? ]]; then rm -rf -- "$scratch" || rc=1; [[ ! -e "$scratch" ]] || rc=1; else rc=1; fi; fi; echo "S07_NATIVE_EXIT phase=$phase rc=$rc"; exit "$rc"' EXIT
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(id -u)" -ne 0
+          test "$GITHUB_REPOSITORY" = Arthur200014/testing-hosting
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_JOB" = ordinary
+          test "$GITHUB_REF" = 'refs/heads/ci/scale07-native-ordinary-1e313d50-20261214-v1'
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$ImageOS" = ubuntu24
+          test "$ImageVersion" = '20261129.29.1'
+          test -x /usr/lib/postgresql/16/bin/initdb
+          test -x /usr/lib/postgresql/16/bin/postgres
+          test -x /opt/google/chrome/chrome
+          test "$(node --version)" = v22.23.5
+          test "$(npm --version)" = 10.9.9
+          [[ "$(/usr/lib/postgresql/16/bin/postgres --version)" == "postgres (PostgreSQL) 16.16"* ]]
+          test "$(git -C trigger rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C trigger show -s --format=%P HEAD)" = 'b3f884328df0a3e2bb0c3497f30cde8f04967ed7'
+          test "$(git -C trigger diff --name-status --no-renames HEAD^ HEAD)" = $'A\t.github/scale07-native/ordinary.mjs\nA\t.github/workflows/scale07-native-ordinary-once.yml'
+          test "$(git -C trigger rev-parse HEAD:platform)" = 'b17ba41b16af19793c388e9ded715426fd999c53'
+          test -z "$(git -C trigger status --porcelain --untracked-files=all)"
+          entry='trigger/.github/scale07-native/ordinary.mjs'
+          test -f "$entry"
+          test ! -L "$entry"
+          script=6352282dbc4726fb0db2732e4a72243080876e61323875db523fbd469e4406a2
+          test "$(sha256sum "$entry" | cut -d' ' -f1)" = "$script"
+          source=1e313d50b17209f2ffce99834417bd0b56c8458b
+          tree=ba554a31f57696a0ea47ea6e9274080e95cedbe1
+          phase=source
+          test "$(git -C product rev-parse HEAD)" = "$source"
+          test "$(git -C product rev-parse 'HEAD^{tree}')" = "$tree"
+          test "$(git -C product rev-parse HEAD:platform)" = 'b17ba41b16af19793c388e9ded715426fd999c53'
+          test -z "$(git -C product status --porcelain --untracked-files=all)"
+          test "$(git -C product rev-parse HEAD:compose.yaml)" = 'b677866048b68f2afcc6ca763533d126847d4368'
+          test "$(git -C product rev-parse HEAD:platform/Dockerfile)" = '849d441bf465bfbfb964437a8c61040eae1ca238'
+          test "$(git -C product rev-parse HEAD:platform/scripts/runtime-entrypoint.sh)" = '8d467eeb4794bd7e99c744df4495d9fb2a3fa2a1'
+          test "$(git -C product rev-parse HEAD:platform/scripts/r207-one-room-fixture.mjs)" = 'c34dfd83e226f1a661891b923efd25850d299b0d'
+          test "$(git -C product rev-parse HEAD:platform/src/Platform.Api)" = '69c9bb9120f2f53f891388741e71192046c581fc'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/postgres.mjs)" = 'a49f9a078c0beb1efdbc2e5c41a04fc60aaf09b6'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/scale06-connection-budget-plan.mjs)" = '26e24f81413b15d2d5b51be2845e9c4d951cd29e'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/main.jsx)" = 'e923c62e33ba93475512f041821c2c5c69912bb4'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/room-route.mjs)" = 'c158846095722309a9c15a6e5900efb89fa41aa3'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/signalr-transport.mjs)" = '1b1588e706d26d0a512044a45cb56f37ec1177f3'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/scene-client.mjs)" = 'b81be57a075024fc78015fac34ce61641e1fcbe3'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/transient-preview.mjs)" = '68b63c0a5f6bda0e912726de7b053e08b0a7aec8'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype)" = '55cc109e3097ff8f75bffe78440c2f3dd00a7f0e'
+          test "$(git -C product rev-parse HEAD:platform/scripts)" = '4e6f606be333451c760f098e6b0f7ce7e0134ef4'
+          test "$(git -C product rev-parse HEAD:platform/Directory.Build.props)" = 'e81074b3841f08626080c06e6824bd59f5988e4e'
+          test "$(git -C product rev-parse HEAD:platform/lesson-board-ui.mjs)" = '4de9818002bfc1dc60309f5bc747e1af7c8498a0'
+          echo "S07_NATIVE_EXACT source=$source tree=$tree trigger=$GITHUB_SHA script=$script"
+          test "$(realpath "$RUNNER_TEMP")" = "$RUNNER_TEMP"
+          scratch="$(mktemp -d "$RUNNER_TEMP/s07-XXXXXX")"
+          stamp="$(stat -c '%u:%d:%i:%a' "$scratch")"
+          mkdir "$scratch/home" "$scratch/cache" "$scratch/tmp"
+          safe=(env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" LANG=C.UTF-8 CI=true
+            DOTNET_CLI_HOME="$scratch/home" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+            NUGET_PACKAGES="$scratch/cache" NPM_CONFIG_USERCONFIG=/dev/null)
+          selected=(platform/board-prototype platform/scripts platform/src/Platform.Api platform/Directory.Build.props platform/lesson-board-ui.mjs)
+          git -C product ls-tree -r HEAD -- "${selected[@]}" | awk '$1!="100644" && $1!="100755" {exit 1} END{if(NR!=453)exit 1}'
+          git -C product archive --format=tar --prefix=platform/ HEAD:platform -- board-prototype scripts src/Platform.Api Directory.Build.props lesson-board-ui.mjs | tar -xf - -C "$scratch"
+          board="$scratch/platform/board-prototype"
+          test "$(find "$scratch/platform" -type f | wc -l)" = 453
+          cp "$entry" "$board/ordinary.mjs"
+          /usr/bin/python3 -IB - "$board" <<'PY'
+          import hashlib,sys,pathlib
+          base=pathlib.Path(sys.argv[1])
+          def overlay(name,new,expected,out,patches):
+              raw=(base/name).read_bytes()
+              if hashlib.sha256(raw).hexdigest()!=expected: raise SystemExit('TEST_SOURCE_MISMATCH')
+              text=raw.decode()
+              for before,after in patches:
+                  if text.count(before)!=1: raise SystemExit('TEST_ANCHOR_MISMATCH')
+                  text=text.replace(before,after)
+              if hashlib.sha256(text.encode()).hexdigest()!=out: raise SystemExit('TEST_PRODUCT_MISMATCH')
+              with (base/new).open('xb') as f: f.write(text.encode())
+          overlay('scale07-two-room-driver.mjs','native-driver.mjs','32048343f9bb27b3ab548ffc8aa718db89a1eb0100137b1f52551895b5843170','87dcc14b0f90944b2f99b302e0015568f741eb86ce7a93e108f6250d16595173',[
+              ("import {socketRoles}","import {closeRoomRoutes,closeBlockedRoomRoute} from './scale07-socket-interruption.mjs';\nimport {socketRoles}"),
+              ("need(origins.includes(origin)&&u.pathname","need(origin===apiBase&&u.pathname"),
+              ("  if(role==='student')await context.routeWebSocket('**/hubs/board-rt01',route=>{\n    if(offline){void route.close({code:1001,reason:'isolated connection interruption'});return;}\n","  if(role==='student')await context.routeWebSocket('**/*',route=>{\n    if(route.url()!==apiBase.replace('http:','ws:')+'/hubs/board-rt01'){error=true;void closeBlockedRoomRoute(route).catch(()=>{});return;}\n    if(offline){void closeBlockedRoomRoute(route).catch(()=>{error=true;});return;}\n"),
+              ("      const closing=routes.splice(0);await Promise.allSettled(closing.flatMap(({route,server})=>[route.close({code:1001,reason:'isolated connection interruption'}),server.close({code:1001})]));","      const closing=routes.splice(0);await closeRoomRoutes(closing);")])
+          overlay('scale07-two-room-inputs.mjs','native-inputs.mjs','52d4685712be932b62d89194fadb5976edfbf6bb9b004d0fec3eb7869eb9dc71','e8c85e562b72e06a304f6ce1411b5aec56420bc800c4612a2c044365c7114935',[
+              ("// There is deliberately no live transport, DB opener, browser launcher or\n// admission switch here. Only the local-input path is reachable today.","// Native functional input binding is separate from the unchanged offline gate.\n// This module opens no DB or sockets and cannot promote Compose admission."),
+              ("from './scale07-two-room-driver.mjs'","from './native-driver.mjs'"),
+              ("  p.used=true; // Never","  return prepareBoundTwoRoomInputs(seed,backend,p,false);\n}\n\n// Separate, explicitly native functional path. The offline entry and its\n// fail-closed checks remain unchanged. No promotion of Compose admission.\nexport async function prepareNativeTwoRoomInputs(seed,backend){\n  const p=plans.get(seed);\n  need(p&&!p.used&&isDeepStrictEqual(p.fixture,p.snapshot),'SEED_SCOPE_UNPROVEN');\n  need(backend?.kind==='native-functional-input'&&backend.seed===seed&&backend.journal?.kind==='native-journal-input'&&backend.journal.seed===seed&&typeof backend.assertOwnedScope==='function'&&typeof backend.request==='function'&&typeof backend.newPage==='function'&&typeof backend.journal.read==='function','NATIVE_SCOPE_UNPROVEN');\n  await backend.assertOwnedScope();\n  need(!p.used&&isDeepStrictEqual(p.fixture,p.snapshot),'SEED_SCOPE_CHANGED');\n  return prepareBoundTwoRoomInputs(seed,backend,p,true);\n}\nasync function prepareBoundTwoRoomInputs(seed,backend,p,native){\n  p.used=true; // Never"),
+              ("status:'LOCAL_INPUTS_READY'","status:native?'NATIVE_INPUTS_READY':'LOCAL_INPUTS_READY'")])
+          overlay('scale07-ack-evidence.chromium.mjs','native-ack.mjs','3e11af62363e927bcee36e4896560b4a5450ee2016456474c9ed4660a74a70de','818458fc453699607299a1172edf7477cb2e104934932f0e448ae887d5595d07',[
+              ("import {chromium} from '@playwright/test';\n",""),
+              ("const servers=[];let browser,proxyFault=false;","export async function checkAck(browser){\nconst servers=[];let proxyFault=false;"),
+              ("  browser=await chromium.launch({headless:true});","  assert.ok(browser.isConnected()&&browser.contexts().length===0);"),
+              ("  await browser?.close();","  for(const ctx of browser.contexts())await ctx.close();"),
+              ("olve=>server.close(resolve));\n  }\n}\n","olve=>server.close(resolve));\n  }\n}\n}\n")])
+          PY
+          phase=toolchain
+          cd "$scratch"
+          printf '%s\n' '{"sdk":{"version":"10.0.404","rollForward":"disable","allowPrerelease":false}}' > global.json
+          test "$("${safe[@]}" dotnet --version)" = 10.0.404
+          for n in ordinary native-inputs native-driver native-ack; do "${safe[@]}" node --check "$board/$n.mjs"; done
+          phase=locked-modules
+          "${safe[@]}" npm --prefix "$board" ci --ignore-scripts --no-audit --no-fund > "$scratch/locked.log" 2>&1
+          phase=build
+          "${safe[@]}" dotnet publish platform/src/Platform.Api/Platform.Api.csproj -c Release --disable-build-servers --artifacts-path "$scratch/artifacts" -o "$scratch/publish" /p:UseAppHost=false --source https://api.nuget.org/v3/index.json --verbosity quiet > "$scratch/build.log" 2>&1
+          phase=observation
+          code=0
+          "${safe[@]}" RUNNER_TEMP="$RUNNER_TEMP" ImageVersion="$ImageVersion" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_JOB="$GITHUB_JOB" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_REF="$GITHUB_REF" NATIVE_PARENT='b3f884328df0a3e2bb0c3497f30cde8f04967ed7' \
+            NATIVE_SOURCE="$source" NATIVE_TREE="$tree" NATIVE_SCRIPT="$script" SCALE07_NATIVE_PUBLISH="$scratch/publish" \
+            node "$board/ordinary.mjs" > "$scratch/observation.log" 2>&1 || code=$?
+          /usr/bin/python3 -IB - "$scratch/observation.log" "$code" "$GITHUB_SHA" "$script" <<'PY'
+          import json,sys,re,pathlib
+          path,code,trigger,script=sys.argv[1:]
+          text=pathlib.Path(path).read_text(errors='replace').splitlines()
+          def one(label):
+              lines=[line[len(label)+1:] for line in text if line.startswith(label+' ')]
+              if len(lines)!=1: raise SystemExit('S07_NATIVE_RECEIPT_MISSING')
+              return json.loads(lines[0])
+          stages='runner toolchain sourcePins sandbox ack editor privateCluster dbBinding migration seed budgetA apiA budgetB apiB journal browserInputs criterion cleanup'.split()
+          for line in text:
+              if re.fullmatch(r'NATIVE_STAGE ('+'|'.join(stages)+r')=(PASS|BLOCKED)',line): print(line)
+          r=one('NATIVE_RESULT')
+          scope=dict(source='1e313d50b17209f2ffce99834417bd0b56c8458b',tree='ba554a31f57696a0ea47ea6e9274080e95cedbe1',parent='b3f884328df0a3e2bb0c3497f30cde8f04967ed7',trigger=trigger,ref='refs/heads/ci/scale07-native-ordinary-1e313d50-20261214-v1',script=script,composeAcceptance='NOT_RUN',capacity='NOT_RUN')
+          if any(r.get(k)!=v for k,v in scope.items()) or set(r)!=set(scope)|{'status','failure','stages'}:raise SystemExit('S07_NATIVE_BINDING')
+          if set(r['stages'])!=set(stages) or any(x not in ('PASS','BLOCKED','NOT_RUN') for x in r['stages'].values()):raise SystemExit('S07_NATIVE_PHASE')
+          if r['status'] not in ('NATIVE_FUNCTIONAL_PASS','BLOCKED') or not (r['failure'] is None or re.fullmatch('[A-Z][A-Z_0-9]{2,99}',r['failure'])): raise SystemExit('S07_NATIVE_ENUM')
+          print('S07_NATIVE_BOUNDARY='+json.dumps(r,sort_keys=True,separators=(',',':')))
+          if code!='0' or r['status']!='NATIVE_FUNCTIONAL_PASS' or r['failure'] is not None or any(x!='PASS' for x in r['stages'].values()): raise SystemExit('S07_NATIVE_INCOMPLETE')
+          if one('NATIVE_REAL_CRITERION')!=dict(rooms=2,members=4,strokes=4,reconnects=2,unique=4):raise SystemExit('S07_NATIVE_CRITERION')
+          if text.count('HANDOFF_ACK_METER_REAL_BROWSER=PASS baseline=1 serverAck=1 suppressed=1 browserAck=0 retryAck=1')!=1: raise SystemExit('S07_NATIVE_ACK')
+          print('S07_NATIVE_ORDINARY_MATCH rooms=2 contexts=4 saves=4 rejoined=2 cleanup=PASS compose=NOT_RUN')
+          PY
+          phase=finished
