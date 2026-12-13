@@ -2,6 +2,7 @@
 // The caller owns an empty disposable fixture, HTTP, the common forty-person
 // window, journal, and teardown. No launcher, default sender, retry or load verdict.
 import {randomBytes,randomUUID} from 'node:crypto';
+import {fortyDrawBudget} from './scale06-forty-window.mjs';
 import {BURST_LEASE_MS,PERMIT_HEADROOM_MS,SESSION_WAIT_MS} from './scale06-session.mjs';
 
 const origin='http://127.0.0.1:18081',step=12250,headroom=BURST_LEASE_MS+PERMIT_HEADROOM_MS;
@@ -50,7 +51,7 @@ export async function enrollGroups({owner,now,send,sleep,signal,wall=Date.now,se
   }
   seeded();
 
-  const fits=(at,n)=>at+(39-n)*step<600000;
+  const fits=(at,n)=>fortyDrawBudget(at+(39-n)*step)>0;
   const due=()=>Math.max(events.length?events.at(-1).sent+step:0,
     events.length>=5?events.at(-5).ready+60001:0);
   async function request(path,body,token,issue){

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {randomUUID as guid} from 'node:crypto';
 import {collectPairLedger,checkGroupJob,checkLiveJob,checkGroupContainers,checkLiveContainers,createGroupBootstrap} from './scale06-pair40-owned.mjs';
 import {enrollGroups} from './scale06-group40-fixture.mjs';
+import {planFortyWindow} from './scale06-forty-window.mjs';
 
 function example(fault=''){
   let t=85000,rows;
@@ -206,7 +207,7 @@ test('bootstrap refuses extra, mixed or unverifiable rows; first login must stil
     if(fault==='pair')seeds[1].slug='tas-calendar-pair-01';
     if(fault==='email')seeds[1].email=seeds[0].email;
     if(fault==='repeat')seeds[9].password=seeds[0].password;
-    let t=fault==='late'?122250:122249,checked=0,prepared=0;
+    let t=fault==='late'?162250:162249,checked=0,prepared=0;
     if(fault==='aborted')control.abort();
     const bootstrap=createGroupBootstrap({now:()=>t,signal:control.signal,inspect:async()=>{
       checked++;
@@ -235,6 +236,22 @@ test('bootstrap refuses extra, mixed or unverifiable rows; first login must stil
   }
 });
 
+test('real enrollment functions with a shifted fake clock: all 40 replies must fit, not just sends',async()=>{
+  for(const first of [143008,162224,162225]){
+    const f=example();
+    await f.sleep(first-f.now());
+    const roster=await f.start(),start=f.now();
+    assert.equal(start,first+39*12250+25);
+    assert.equal(f.starts.length,40);assert.equal(f.reads.length,20);
+    const plan=()=>planFortyWindow({profile:'groups',trace:roster.trace,start});
+    if(first===162225)assert.throws(plan,/JOB_BUDGET/);
+    else{
+      assert.equal(plan().drawBudgetMs,first===143008?219216:200000);
+      assert.equal(plan().exitBy,929999);assert.equal(plan().load,'NOT_RUN');
+    }
+  }
+});
+
 test('a late inspection or overslept slot is terminal before the now-infeasible sign-in',async()=>{
   for(const n of [0,5,39]){
     const f=example(),inspect=f.owner.inspect,seed=f.owner.bootstrap;
@@ -243,7 +260,7 @@ test('a late inspection or overslept slot is terminal before the now-infeasible 
     f.owner.inspect=async()=>{
       if(seeded&&f.starts.length===n&&f.reads.length===Math.min(n,10)*2&&
         (n===0||f.now()>=f.starts.at(-1)-25+12250))
-        await f.sleep(600000-(39-n)*12250-f.now());
+        await f.sleep(640000-(39-n)*12250-f.now());
       return inspect();
     };
     await assert.rejects(f.start(),/^Error: GROUP_START_TOO_LATE$/);

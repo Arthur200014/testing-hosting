@@ -9,7 +9,9 @@ import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const exec=promisify(execFile),repo='Arthur200014/testing-hosting';
-const groups=Symbol('10 x 1+3'),bootstrapLimit=600000-39*12250;
+// Outer startup guard only: 639999 is the last admissible tick for the
+// shared 200s minimum budget; enrollment and admission recheck actual clocks.
+const groups=Symbol('10 x 1+3'),bootstrapLimit=640000-39*12250;
 const profile=live=>live===groups?'group40-live':live?'pair40-live':'pair40-setup';
 const jobFile=live=>'.github/workflows/scale06-'+profile(live)+'.yml';
 const need=v=>{if(!v)throw Error('UNVERIFIED_OWNERSHIP');};

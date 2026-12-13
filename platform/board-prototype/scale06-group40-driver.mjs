@@ -6,7 +6,7 @@ import {openGroupRunner} from './scale06-pair40-owned.mjs';
 import {createPairSite} from './scale06-pair40-site.mjs';
 import {serveForty} from './scale06-pair40-live.mjs';
 import {enrollGroups,groupLedgerIssue} from './scale06-group40-fixture.mjs';
-import {createFortyWindow} from './scale06-forty-window.mjs';
+import {createFortyWindow,fortyDrawBudget} from './scale06-forty-window.mjs';
 import {prepareScale06Room,settleAll} from './scale06-session.mjs';
 import {heldStroke,openGroupIO} from './scale06-pair40-clients.mjs';
 
@@ -159,7 +159,7 @@ export async function exerciseGroups({owner,site,roster,now,sleep,signal,arm,ser
     const {rooms,trace,tokenFor}=roster;
     Object.assign(result.marks,marks);
     guard=createFortyWindow({profile:'groups',rooms,trace,now,signal,arm});
-    result.marks.admitted=now();
+    result.marks.admitted=guard.admittedAt;result.drawBudgetMs=guard.drawBudgetMs;
     guard.signal.addEventListener('abort',()=>controller?.abort(),{once:true});
     need(typeof serve==='function'&&typeof openIO==='function','IO');
     result.stage='journal';
@@ -199,6 +199,7 @@ export async function exerciseGroups({owner,site,roster,now,sleep,signal,arm,ser
     result.marks.drained=now();step('verified');
   }catch(e){
     if(result.hostStep==='ledger-read')result.reason=groupLedgerIssue(e)??'GROUP_LEDGER_READ';
+    else if(result.stage==='admission'&&['JOB_BUDGET','NO_BOUNDED_HANDOFF'].includes(e?.message))result.reason=e.message;
     else if(['HOST_NO_LISTENER','HOST_STILL_CONNECTED','HOST_WRITER_FENCE','UNVERIFIED_OWNERSHIP',
       'GROUP_TCP','GROUP_LEDGER','GROUP_JOURNAL'].includes(e?.message))result.reason=e.message;
     else if(result.stage==='host-drain'&&Number.isInteger(e?.code))result.reason='HOST_COMMAND';
@@ -247,7 +248,7 @@ export async function runGroupJob({synthetic=false,owner,site,now,controller,sen
     return await exerciseGroups({owner,site,roster,now,sleep,signal,controller,serve:serveForty,marks:result.marks,
       openIO:args=>openIO({...args,browser,now})},mode);
   }catch(e){
-    result.reason=groupLedgerIssue(e)??'FAIL_CLOSED';
+    result.reason=e?.message==='GROUP_START_TOO_LATE'?'GROUP_START_TOO_LATE':groupLedgerIssue(e)??'FAIL_CLOSED';
     controller?.abort();
   }finally{
     if(!delegated){
@@ -263,7 +264,7 @@ async function main(){
   const controller=new AbortController(),abort=()=>controller.abort();
   const elapsed=Date.now()-Number(process.env.TAS_GROUP40_JOB_STARTED_MS),zero=performance.now();
   const now=()=>elapsed+Math.floor(performance.now()-zero);
-  if(process.env.TAS_GROUP40_LIVE!=='1'||!Number.isSafeInteger(elapsed)||elapsed<0||elapsed>=600000-39*12250){
+  if(process.env.TAS_GROUP40_LIVE!=='1'||!Number.isSafeInteger(elapsed)||elapsed<0||!fortyDrawBudget(elapsed+39*12250)){
     process.exitCode=1;console.log('SCALE06 GROUP40 BLOCKED RUNNER_BINDING');return;
   }
   process.once('SIGINT',abort);process.once('SIGTERM',abort);

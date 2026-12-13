@@ -140,7 +140,8 @@ test('one unseen peer, wrong sequence, incomplete replay, old page, missing auth
   }
 });
 
-test('use the original phased issuer without starting an owned site',async()=>{
+// Shift a synthetic 40-identity trace, not just the job time. No real timing claim.
+for(const shift of [0,83008,99999,100000])test('original phased issuer, group clock offset '+shift,async()=>{
   const {args,advance,counts}=model(),queue=[];let pending,matched=40;
   function pump(){
     pending=null;
@@ -165,9 +166,12 @@ test('use the original phased issuer without starting an owned site',async()=>{
   const browser={isConnected:()=>true,contexts:()=>[]};
   const {owner,site,roster,now,sleep,openIO}=args;
   let boot=0;
+  const admitted=now()+shift;
+  for(const row of roster.trace)for(const key of ['sent','ready','jwtUntilLower'])row[key]+=shift;
+  advance(roster.trace[0].sent-now());
   owner.start=async()=>{boot++;};site.prepare=async()=>browser;
   const job={owner,site,now,sleep,controller:new AbortController(),send:()=>{throw Error('no HTTP');},
-    enroll:async({seeded})=>{seeded();return roster;},openIO:o=>{
+    enroll:async({seeded})=>{seeded();advance(admitted-now());return roster;},openIO:o=>{
       assert.equal(o.browser,browser);assert.equal(o.now,now);return openIO(o);
     }};
   for(const synthetic of [undefined,false,1,'true']){
@@ -175,6 +179,14 @@ test('use the original phased issuer without starting an owned site',async()=>{
     assert.equal(denied.status,'BLOCKED');assert.equal(boot,0);
   }
   const result=await runGroupJob({...job,synthetic:true});
+  if(admitted===640000){
+    assert.equal(result.status,'BLOCKED');assert.equal(result.reason,'JOB_BUDGET');
+    assert.equal(result.load,'NOT_RUN');assert.equal(result.marks.draw,undefined);
+    assert.equal(counts.cleanup,1);assert.equal(counts.site,1);assert.equal(counts.ink+counts.reads,0);
+    return;
+  }
+  assert.equal(result.marks.admitted,admitted);
+  assert.equal(result.drawBudgetMs,Math.min(240000,929999-admitted-90000));
   assert.equal(result.status,'SIMULATION');assert.equal(result.load,'NOT_RUN');
   assert.equal(result.rounds,19);assert.equal(result.returns,10);assert.equal(result.saved,124);
   assert.equal(result.renewals,matched-40);assert.ok(result.renewals>10);
@@ -185,7 +197,7 @@ test('use the original phased issuer without starting an owned site',async()=>{
   const x=result.metrics;
   assert.deepEqual([x.teachers,x.students,x.writers,x.teacherWrites,x.studentWrites,x.saves],[10,30,40,44,80,124]);
   assert.deepEqual([x.heldAway,x.protocolAway,x.visibleStrokes,x.idle,x.peerInk],[4,16,40,76,354]);
-  assert.equal(result.marks.firstSession,60000);
+  assert.equal(result.marks.firstSession,60000+shift);
   assert.equal(result.marks.recovery-result.marks.draw,180000);
   assert.equal(result.marks.exit,result.marks.drained);
   assert.equal(result.metrics.p95Ms,undefined); // This model never supplied timings or wires.
