@@ -1,0 +1,338 @@
+name: SCALE-07 protected two-room observation
+on:
+  push:
+    branches: ['ci/scale07-capsule-once-1e313d50-20261213-v9']
+    paths: ['.github/workflows/scale07-capsule-once.yml']
+permissions: {}
+jobs:
+  observe-once:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.id == 1307680370 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == true && github.event.deleted == false &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.ref == 'refs/heads/ci/scale07-capsule-once-1e313d50-20261213-v9' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact private source, supervised observation and disposal
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec /usr/bin/timeout --kill-after=5s 1140s /opt/hostedtoolcache/Python/3.12.16/x64/bin/python3.12 -ISB - <<'PY'
+          # Exact private two-room route only. No fallback to a build-only job or shared daemon.
+          import ctypes, hashlib, json, os, re, shutil, signal, stat, subprocess, sys, tempfile, time
+          from pathlib import Path
+          src='1e313d50b17209f2ffce99834417bd0b56c8458b'
+          parent='b3f884328df0a3e2bb0c3497f30cde8f04967ed7'
+          folder='.github/scale07-capsule'
+          wf='.github/workflows/scale07-capsule-once.yml'
+          branch='ci/scale07-capsule-once-1e313d50-20261213-v9'
+          source_packed='78ec020654c8a2790c9ba329ebee601b922cfb57c0c4232a487544e45d8f914e'
+          catalog='093ecaeb09a6641912574fbec595ccd43e71a960542cbc922d7ca33cf9b2fb18'
+          packed='83706cc27d7ffaafb0217936bc4a851cb7c143d0ac071d84d1742dc74e020039'
+          controller='252b8084881925654ffa219dfc6326949722b6c639079b89102860da9e356979'
+          issuer='6cb187fc4bdc58dd93b62d2805565fecd201ee93bbc881712cbc7e7115047523'
+          script_count,script_unique=66,66
+          stages='preparation db migration a b ordinary rooms cleanup'.split()
+          from types import ModuleType
+          import fcntl, tomllib
+          live='.github/scale07-runtime'
+          runtime_py='/opt/hostedtoolcache/Python/3.12.16/x64/bin/python3.12'
+          def prerequisites():
+              require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode
+                  and sys.version_info[:3]==(3,12,16) and sys.executable==runtime_py
+                  and Path(tomllib.__file__).resolve()==Path(runtime_py).parents[1]/'lib/python3.12/tomllib/__init__.py')
+              seals=fcntl.F_SEAL_WRITE|fcntl.F_SEAL_GROW|fcntl.F_SEAL_SHRINK|fcntl.F_SEAL_SEAL
+              fd=os.memfd_create('probe',os.MFD_CLOEXEC|os.MFD_ALLOW_SEALING)
+              try:
+                  fcntl.fcntl(fd,fcntl.F_ADD_SEALS,seals)
+                  require(not os.get_inheritable(fd) and fcntl.fcntl(fd,fcntl.F_GET_SEALS)&seals==seals)
+              finally: os.close(fd)
+              require(all(re.fullmatch('[a-f0-9]{64}',v) and len(set(v))>1 for v in (catalog,packed,controller,issuer)))
+
+          phases='init metadata checkout scripts-meta scripts-batch scripts-restore script-pins source-meta source-list source-batch source-restore checkout-pins util-linux private-namespace input-plan input-digests unpack-sdk unpack-node source-prep dotnet-release hosted-editor payload buildah-init buildah-pull buildah-from buildah-run buildah-commit buildah-local-archive builder-disposal archive-verification archive-index archive-config archive-layers archive-payload archive-dpkg archive-legacy archive-digest archive-recheck build-bind archive-bytes archive-seal archive-unlink archive-sealed admin-seal admin-bound worker-seal worker-bound pg-registry pg-index pg-layers pg-archive pg-seal pg-sealed protected-controller private-dispatch private-db private-migration private-a private-b private-ordinary private-rooms private-cleanup'.split()
+          def require(value):
+              if not value: raise ValueError('not verified')
+          def identity(p):
+              s=p.lstat()
+              require(stat.S_ISDIR(s.st_mode) and stat.S_IMODE(s.st_mode)==0o700 and s.st_uid==os.getuid() and p.resolve()==p)
+              return s.st_dev,s.st_ino
+          def ensure_runner():
+              e=os.environ
+              expected=dict(GITHUB_REPOSITORY='Arthur200014/testing-hosting',GITHUB_REPOSITORY_ID='1307680370',
+                  GITHUB_ACTIONS='true',RUNNER_ENVIRONMENT='github-hosted',RUNNER_OS='Linux',RUNNER_ARCH='X64',
+                  GITHUB_JOB='observe-once',GITHUB_EVENT_NAME='push',GITHUB_RUN_ATTEMPT='1',GITHUB_REF='refs/heads/'+branch,ImageVersion='20261207.385.1')
+              require(all(e.get(k)==v for k,v in expected.items()))
+              revision=e.get('GITHUB_SHA','')
+              require(re.fullmatch('[a-f0-9]{40}',revision) and revision==e.get('GITHUB_WORKFLOW_SHA'))
+              require(os.getuid()==os.geteuid()!=0 and hasattr(os,'pidfd_open') and hasattr(signal,'pidfd_send_signal'))
+              prerequisites()
+              work=Path(e['GITHUB_WORKSPACE'])
+              require(work==Path.cwd()==work.resolve() and work.is_absolute() and not str(work).startswith('/tmp/')
+                      and work.stat().st_uid==os.getuid() and not work.stat().st_mode & 0o022)
+              return {**expected,'GITHUB_WORKSPACE':str(work),'GITHUB_SHA':revision,'GITHUB_WORKFLOW_SHA':revision}
+          def worker(scope,allowed,deadline):
+              os.setsid()
+              null=os.open('/dev/null',os.O_RDWR)
+              for fd in (0,1,2): os.dup2(null,fd)
+              os.close(null)
+              os.environ.clear()
+              os.environ.update(allowed)
+              os.chdir(scope)
+              for d in ('home','tmp','repo'): (scope/d).mkdir(mode=0o700)
+              env={'LANG':'C','PATH':'/usr/bin:/bin','HOME':str(scope/'home'),'TMPDIR':str(scope/'tmp'),
+                   'GIT_CONFIG_GLOBAL':'/dev/null','GIT_CONFIG_NOSYSTEM':'1','GIT_NO_REPLACE_OBJECTS':'1',
+                   'GIT_TERMINAL_PROMPT':'0','GIT_ASKPASS':'/bin/false','GIT_NO_LAZY_FETCH':'1'}
+              os.environ.update(env)
+              phase=scope/'phase'
+              phase.write_text('checkout')
+              repo=scope/'repo'
+              def git(*args,data=b''):
+                  try:
+                      return subprocess.check_output(['/usr/bin/git','--no-lazy-fetch','-c','core.hooksPath=/dev/null',
+                          '-c','http.followRedirects=false','-c','protocol.version=2',*args],cwd=repo,env=env,input=data,timeout=100)
+                  except subprocess.TimeoutExpired:
+                      (scope/'git-error').write_text('deadline-100s')
+                      raise
+                  except subprocess.CalledProcessError as e:
+                      (scope/'git-error').write_text('exit-'+str(e.returncode))
+                      raise
+              def fetch_selected(wanted,before,count):
+                  # Trace2 control: --worktree restore by itself incurred one fetch per blob.
+                  # Fail closed on missing, stale or unrelated data, even if a partial clone is available.
+                  def inventory():
+                      rows=git('cat-file','--batch-all-objects','--batch-check=%(objecttype) %(objectname)').splitlines()
+                      return {r[5:].decode('ascii') for r in rows if r.startswith(b'blob ')}
+                  require(len(wanted)==count and all(re.fullmatch('[a-f0-9]{40}',oid) for oid in wanted))
+                  require(inventory()==before)
+                  git('-c','fetch.negotiationAlgorithm=noop','fetch','-q','--no-tags','--no-write-fetch-head',
+                      '--recurse-submodules=no','--filter=blob:none','--stdin','origin',
+                      data=(''.join(oid+'\n' for oid in sorted(wanted-before))).encode('ascii'))
+                  require(inventory()==before|wanted)
+              git('init','-q')
+              git('remote','add','origin','https://github.com/Arthur200014/testing-hosting.git')
+              git('config','remote.origin.promisor','true')
+              git('config','remote.origin.partialclonefilter','blob:none')
+              revision=allowed['GITHUB_SHA']
+              phase.write_text('scripts-meta')
+              git('fetch','-q','--depth=2','--no-tags','--no-recurse-submodules','--filter=blob:none','origin',revision)
+              first=git('cat-file','-p',revision).split(b'\n\n',1)[0].splitlines()
+              require([row for row in first if row.startswith(b'parent ')]==[b'parent '+parent.encode()])
+              require(git('rev-parse',revision+':platform').decode().strip()=='b17ba41b16af19793c388e9ded715426fd999c53')
+              def approved(raw,n,app=False):
+                  rows=raw.split(b'\0')
+                  require(rows[-1]==b'' and len(rows)==n+1)
+                  out={}
+                  for row in rows[:-1]:
+                      desc,name=row.split(b'\t',1)
+                      mode,kind,oid=desc.decode().split()
+                      path=name.decode()
+                      require(kind=='blob' and (mode=='100644' or app and mode=='100755')
+                              and path not in out and not set(path.split('/')).intersection({'','.','..'}))
+                      if not app: require(path.startswith((folder+'/',live+'/')))
+                      out[path]=(mode,oid)
+                  return out
+              def verify(files):
+                  h=hashlib.sha256()
+                  for path,(mode,oid) in sorted(files.items()):
+                      p=repo/path
+                      s=p.lstat()
+                      require(p.resolve()==p and stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid() and s.st_nlink==1
+                              and not s.st_mode & 0o7022 and bool(s.st_mode&0o100)==(mode=='100755') and s.st_size<16<<20)
+                      data=p.read_bytes()
+                      require(hashlib.sha1(f'blob {len(data)}\0'.encode()+data).hexdigest()==oid)
+                      h.update(path.encode()+b'\0'+hashlib.sha256(data).digest())
+                  return h.hexdigest()
+              files=git('ls-tree','-rz',revision,'--',folder+'/',live+'/')
+              require(hashlib.sha256(files).hexdigest()==catalog)
+              scripts=approved(files,script_count)
+              require(sum(k.startswith(folder+'/') for k in scripts)==15)
+              diff=git('diff-tree','--no-commit-id','--name-status','-r','--no-renames',parent,revision).decode().splitlines()
+              require(set(diff)=={'A\t'+p for p in set(scripts)|{wf}})
+              script_oids={oid for mode,oid in scripts.values()}
+              phase.write_text('scripts-batch')
+              fetch_selected(script_oids,set(),script_unique)
+              phase.write_text('scripts-restore')
+              git('restore','--source='+revision,'--worktree','--',*sorted(scripts))
+              phase.write_text('script-pins')
+              require(verify(scripts)==packed)
+              phase.write_text('source-meta')
+              git('fetch','-q','--depth=1','--no-tags','--no-recurse-submodules','--filter=blob:none','origin',src)
+              git('update-ref','--no-deref','HEAD',src)
+              phase.write_text('source-list')
+              listing=git('ls-tree','-rz',src,'--','platform/','compose.yaml')
+              require(hashlib.sha256(listing).hexdigest()=='02b34754c720fcd0cbc2fc9d6b2ceda8e3402871945adad6a1e3806ae45e5be6')
+              source=approved(listing,699,True)
+              app_oids={oid for mode,oid in source.values()}
+              phase.write_text('source-batch')
+              fetch_selected(app_oids,script_oids,696)
+              phase.write_text('source-restore')
+              git('restore','--source='+src,'--staged','--worktree','--','platform/','compose.yaml')
+              phase.write_text('checkout-pins')
+              require(git('rev-parse','HEAD','HEAD^{tree}','HEAD:platform').decode().splitlines()==[
+                  src,'ba554a31f57696a0ea47ea6e9274080e95cedbe1','b17ba41b16af19793c388e9ded715426fd999c53'])
+              require(verify(source)==source_packed and verify(scripts)==packed)
+              require(not git('diff','--quiet','--no-ext-diff','HEAD','--','platform/','compose.yaml')
+                      and not git('ls-files','--others','--','platform/','compose.yaml'))
+              require(set(git('ls-files','-z').decode().split('\0'))==set(source)|{''})
+              phase.write_text('protected-controller')
+              sys.path.insert(0,str(repo/folder))
+              import bind   # The dispatcher alone may call _fresh_build, not bind.candidate.
+              def module(name,pin):
+                  p=repo/live/name
+                  data=p.read_bytes()
+                  require(hashlib.sha256(data).hexdigest()==pin and p.resolve()==p)
+                  m=ModuleType('scale07_supervisor' if name=='scale07-supervisor.py' else '_'+p.stem.replace('-','_'))
+                  m.__file__=str(p)
+                  exec(compile(data,str(p),'exec'),vars(m))
+                  return m
+              dispatch=module('scale07-same-job.py',controller)
+              def register(key,m):
+                  require(key not in sys.modules)
+                  sys.modules[key]=m
+              register('scale07_lease_channel',dispatch.channel)
+              register('scale07_admin_fd',dispatch.admin_fd)
+              for name,pin in [('scale07_private_monitor', 'c642ddc260d466baae67a05eac4a0fbb6b6cda0f3069b26195b6132a995711f1'), ('scale07_stage_pins', 'dc15d32a256676b53af4a4081e6d8359b111cd27571b9c2b964453833a75b3b8'), ('scale07_supervisor_bridge', 'd4afcc20c4fe19d4e967ae37c5bf37cec0aa334289175ba4e99f11421f149401'), ('scale07_worker_launch', '25df7d04227e5b4c9650a80d85bc394bb6aab9441e2ff8b30a8996a634fca005'), ('scale07_browser_witness', '7a87da49a1ae092463b0aee16acc062d980c4ff52ade3a347772303eb8b92e96'), ('scale07_retire', '13255cb9952a4572a4d25b3ea50ec52597adfc1809486fe88d7c2f4fce3840f6'), ('scale07_outer_prep', '51ba68cc8339db965a0b0659c898ef2ed40abc6465f2df2c82e81276de559846'), ('scale07-browser-source', '6e53c18c13fbc1e4a1ca34a41f0633e30fe666144052241ba3b5a7331b903df0')]:
+                  register(name.replace('-','_'),module(name+'.py',pin))
+              owner=module('scale07-supervisor.py',issuer)
+              register('scale07_supervisor',owner)
+              require(dispatch.SOURCE==src and dispatch.V6=='f1aa13b2a52c5c0073c58d66913fec344f88e66e'
+                  and dispatch.LIMITS==dict(zip(stages,(480,540,630,720,810,870,960,1080))))
+              supervisor=owner.protected_supervisor(dispatch,repo,scope,deadline)
+              require(supervisor is not None and time.monotonic()+120<deadline and Path.cwd()==scope
+                      and sys.path[0]==str(repo/folder) and verify(scripts)==packed and verify(source)==source_packed)
+              phase.write_text('private-dispatch')
+              out=dispatch.run_once(repo,scope,supervisor,absolute_deadline=deadline)
+              validated(out)
+              with (scope/'receipt').open('x') as f: json.dump([out,dispatch.failure_sites()],f)
+          def validated(out):
+              require(type(out) is dict and set(out)==set('status reason latest phases runtimeAdmission productAcceptance capacity'.split()))
+              require(out['status']==out['runtimeAdmission']=='BLOCKED' and out['productAcceptance']==out['capacity']=='NOT_RUN')
+              require(out['reason'] in ('INVALID_JOB_DEADLINE','EXCLUSIVE_POPULATED_VFS_DISPOSAL_NOT_ATTESTED','PRIVATE_PHASE_OR_CLEANUP_UNPROVEN','OBSERVATION_ONLY')
+                  and out['latest'] in ['prerequisites',*stages] and type(out['phases']) is dict and set(out['phases'])==set(stages)
+                  and all(value in ('NOT_RUN','INCOMPLETE','OBSERVED') for value in out['phases'].values()))
+              if out['reason'] in ('INVALID_JOB_DEADLINE','EXCLUSIVE_POPULATED_VFS_DISPOSAL_NOT_ATTESTED'):
+                  require(out['latest']=='prerequisites' and set(out['phases'].values())=={'NOT_RUN'})
+              if out['reason']=='OBSERVATION_ONLY':
+                  require(out['latest']=='cleanup' and set(out['phases'].values())=={'OBSERVED'})
+              return out
+          def safe_read(p,n):
+              with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+                  s=os.fstat(f.fileno())
+                  require(stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_uid==os.getuid() and 0<s.st_size<=n)
+                  b=f.read(n+1)
+                  require(len(b)==s.st_size)
+                  return b.decode('ascii')
+          def receipt(scope):
+              p=scope/'receipt'
+              out,sites=json.loads(safe_read(p,2048))
+              require(type(sites) is dict and sites.keys()=={'work','cleanup'})
+              for pair in sites.values():
+                  u,n=pair
+                  require(type(u) is type(n) is int and (pair==[0,0] or 1<=u<=10 and 1<=n<=9999 and out['reason']!='OBSERVATION_ONLY'))
+              return validated(out),sites
+          def reap():
+              # Only the outer worker tree; daemon ownership and VFS remain the protected issuer's task.
+              while True:
+                  try: pid,status=os.waitpid(-1,os.WNOHANG)
+                  except ChildProcessError: return True
+                  if not pid: return False
+          def dispose_workers():
+              # During abnormal exit, signal only still-owned direct children via pidfd.
+              children=Path('/proc/self/task')/str(os.getpid())/'children'
+              for sig in (signal.SIGTERM,signal.SIGKILL):
+                  end=time.monotonic()+7
+                  while time.monotonic()<end:
+                      if reap(): return True
+                      for pid in children.read_text().split():
+                          try: fd=os.pidfd_open(int(pid))
+                          except ProcessLookupError: continue
+                          try:
+                              if pid in children.read_text().split(): signal.pidfd_send_signal(fd,sig)
+                          except ProcessLookupError: pass
+                          finally: os.close(fd)
+                      time.sleep(.15)
+              return reap()
+          def dispose(scope,own):
+              require(scope.parent==Path('/tmp') and re.fullmatch('s7-[a-zA-Z0-9_-]+',scope.name) and identity(scope)==own)
+              for line in Path('/proc/self/mountinfo').read_text().splitlines():
+                  p=line.split()[4]
+                  require(p!=str(scope) and not p.startswith(str(scope)+'/'))
+              require(shutil.rmtree.avoids_symlink_attacks)
+              shutil.rmtree(scope)
+              return not os.path.lexists(scope)
+          def diagnostics(scope,result):
+              # Worker errors contain only short fixed labels, never stderr, env or paths.
+              fields={
+                'utility-version':('utilLinux',r'2\.37\.2-4ubuntu[0-9]{1,2}(?:\.[0-9]{1,2})?'),
+                'utility-flags':('unshareFlags',r'--user --map-current-user --net'),
+                'archive-error':('archiveError',r'member type mismatch|invalid high mode bits|mode type mismatch|file mode|package link mode|folder catalog|extra app directory|missing app directory|app directory owner|app bytes|app directory mode|app mode|app owner|archive directory|archive layer sequence|archive references|base mismatch|changed file|config IID mismatch|device in layer|diffID mismatch|digest format|digest roles|dpkg package versions|duplicate JSON key|exposed ports|extra app file|extra runtime instructions|format-error|immutable build inputs changed|incomplete \.NET outputs|inconsistent \.NET outputs|inherited command|invalid-metadata|io-error|legacy layers|legacy metadata|legacy symlink|missing app file|missing runtime library|missing-field|non-private or invalid file|non-regular or oversized member|nonfinite|package bytes|package link|package ownership|payload size|platform|private producer root|producer receipt mismatch|producer state|receipt reused|record count|record shape|release identity|residual deb|runtime environment|runtime user|schema2 digest not reproduced|special permission|tar member shape|truncated|type-error|unexpected outer member|unexpected payload catalog|unexpected-error|unreviewed layer whiteout|working directory|wrong archive outcome|wrong entrypoint'),
+                'network-shape':('ipv4FormatAndLinesV4V6Dev',r'(?:none|header|other)(?:,(?:[0-9]|many)){3}'),
+                'package-shape':('packageNetwork',r'none|header|invalid-ipv4-table|device-count|not-loopback|unexpected-ipv6-row'),
+                'producer-error':('producerError',
+                  r'uid-mismatch|gid-mismatch|same-user-namespace|same-net-namespace|invalid-ipv4-table|device-count|not-loopback|'
+                  r'link-or-dump-error|unexpected-ipv6-row|link-active|ipv4-route|ipv6-route|'
+                  r'namespace-inspection|unsupported-option|unshare-denied|uid-map|gid-map|setgroups-map|launch-permission|'
+                  r'launch-failed|offline-deadline|(?:offline|unshare)-exit-[-]?[0-9]{1,3}|'
+                  r'(?:npm|node|nuget|dotnet|ubuntu)-(?:input|integrity|transport|deadline|http-[0-9]{3})')}
+              for name,(field,pattern) in fields.items():
+                  p=scope/name
+                  try:
+                      value=safe_read(p,64)
+                      if re.fullmatch(pattern,value): result[field]=value
+                  except (OSError,ValueError): pass
+          def supervise():
+              result={'status':'BLOCKED','phase':'metadata','runtimeAdmission':'BLOCKED','productAcceptance':'NOT_RUN',
+                  'capacity':'NOT_RUN','workerTreeGone':False,'stagingDisposed':False,'cleanExit':False,'deadline':False}
+              valid=None; scope=None; own=None; child=None
+              try:
+                  allowed=ensure_runner()
+                  # PR_SET_CHILD_SUBREAPER affects only this process's own descendants, no host settings.
+                  require(ctypes.CDLL(None).prctl(36,1,0,0,0)==0 and reap())
+                  os.umask(0o077)
+                  scope=Path(tempfile.mkdtemp(prefix='s7-',dir='/tmp'))
+                  own=identity(scope)
+                  (scope/'phase').write_text('init')
+                  end=time.monotonic()+1080
+                  child=os.fork()
+                  if child==0:
+                      try: worker(scope,allowed,end)
+                      except BaseException: os._exit(1)
+                      os._exit(0)
+                  while time.monotonic()<end:
+                      pid,s=os.waitpid(child,os.WNOHANG)
+                      if pid==child:
+                          result['cleanExit']=os.waitstatus_to_exitcode(s)==0
+                          break
+                      time.sleep(.25)
+                  else: result['deadline']=True
+                  if result['cleanExit'] and reap():
+                      valid=receipt(scope)
+              except BaseException: pass
+              finally:
+                  if scope is not None and own is not None and child:
+                      try:
+                          result['workerTreeGone']=dispose_workers()
+                          if result['workerTreeGone'] and identity(scope)==own:
+                              phase=safe_read(scope/'phase',64)
+                              if phase in phases: result['phase']=phase
+                              if (scope/'git-error').is_file():
+                                  why=safe_read(scope/'git-error',64)
+                                  if re.fullmatch('deadline-100s|exit-[-]?[0-9]{1,3}',why): result['gitError']=why
+                              diagnostics(scope,result)
+                              result['stagingDisposed']=dispose(scope,own)
+                      except BaseException: pass
+              if valid and result['workerTreeGone'] and result['stagingDisposed']:
+                  result['observation'],result['failureSites']=valid
+              if result['phase'] in phases[phases.index('checkout-pins')+1:]:
+                  result['sourceFiles']=699
+                  result['checkoutSHA256']=source_packed
+                  result['scriptSet']=packed
+              print('SCALE07_BOUNDARY='+json.dumps(result,sort_keys=True,separators=(',',':')))
+              # A complete observation is not permission, product acceptance, or capacity.
+              return 0 if result.get('observation',{}).get('reason')=='OBSERVATION_ONLY' else 1
+          sys.exit(supervise())
+          PY
