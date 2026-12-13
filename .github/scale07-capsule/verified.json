@@ -1,0 +1,106 @@
+{
+  "scope": "SIGNED_UBUNTU_NOBLE_AMD64_DEBS_ONLY",
+  "origin": "https://archive.ubuntu.com/ubuntu/",
+  "count": 5,
+  "releases": [
+    {
+      "suite": "noble",
+      "signedBy": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "date": "Thu, 25 Apr 2024 15:10:33 UTC",
+      "inReleaseSha256": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
+      "packagesXzSha256": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
+      "matched": {
+        "pool/main/k/keyutils/libkeyutils1_1.6.3-3build1_amd64.deb": {
+          "Package": "libkeyutils1",
+          "Version": "1.6.3-3build1",
+          "Architecture": "amd64",
+          "SHA256": "0679f198b0128179e46cdf956fb2022c23c758664c00bc8efa0382d509683a8a",
+          "Size": "9490",
+          "Depends": "libc6 (>= 2.7)"
+        }
+      }
+    },
+    {
+      "suite": "noble-security",
+      "signedBy": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "date": "Sat, 12 Dec 2026 23:46:34 UTC",
+      "inReleaseSha256": "1d1f7831520fe16e7e0b76a283a216832f0a2888db79ed18c94b4a6579c09b4a",
+      "packagesXzSha256": "05fda7445d80c65c428478741422a9d33446f74ca37b37f5589ef385ac948689",
+      "matched": {
+        "pool/main/k/krb5/libgssapi-krb5-2_1.20.1-6ubuntu2.12_amd64.deb": {
+          "Package": "libgssapi-krb5-2",
+          "Version": "1.20.1-6ubuntu2.12",
+          "Architecture": "amd64",
+          "SHA256": "c55fd903e1906f38fc9ccf7ecc4f1f38c72a9a417ae2a4642cdcbfd53b3b7677",
+          "Size": "142820",
+          "Depends": "libkrb5-3 (= 1.20.1-6ubuntu2.12), libc6 (>= 2.38), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkrb5support0 (= 1.20.1-6ubuntu2.12)"
+        },
+        "pool/main/k/krb5/libk5crypto3_1.20.1-6ubuntu2.12_amd64.deb": {
+          "Package": "libk5crypto3",
+          "Version": "1.20.1-6ubuntu2.12",
+          "Architecture": "amd64",
+          "SHA256": "418e89e180a4869997c1e67c3a60c0288e47ff2c86da64a48acc6a2ae87a1622",
+          "Size": "81932",
+          "Depends": "libc6 (>= 2.38), libkrb5support0 (= 1.20.1-6ubuntu2.12)"
+        },
+        "pool/main/k/krb5/libkrb5-3_1.20.1-6ubuntu2.12_amd64.deb": {
+          "Package": "libkrb5-3",
+          "Version": "1.20.1-6ubuntu2.12",
+          "Architecture": "amd64",
+          "SHA256": "54b88e9bb6a98d6f4792948d6d87a1fdcfbcfef2b98498b59d71208c3cdf2c66",
+          "Size": "347734",
+          "Depends": "libkrb5support0 (= 1.20.1-6ubuntu2.12), libc6 (>= 2.38), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkeyutils1 (>= 1.5.9), libssl3t64 (>= 3.0.0)"
+        },
+        "pool/main/k/krb5/libkrb5support0_1.20.1-6ubuntu2.12_amd64.deb": {
+          "Package": "libkrb5support0",
+          "Version": "1.20.1-6ubuntu2.12",
+          "Architecture": "amd64",
+          "SHA256": "f13093e6ef78a4af392ae67106a329783b2703fa51b5b32d25f7ec335fc15f76",
+          "Size": "35984",
+          "Depends": "libc6 (>= 2.38)"
+        }
+      }
+    },
+    {
+      "suite": "noble-updates",
+      "signedBy": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "date": "Sun, 13 Dec 2026  6:16:19 UTC",
+      "inReleaseSha256": "1c69855b7e5e59d87127fa44e1247bf807065259e217bd777b18ebeee8b2bd9f",
+      "packagesXzSha256": "c1463b786ad391dd430b66eed627aa0cb96ade7561ecaa9d7ffc86a300260386",
+      "matched": {
+        "pool/main/k/krb5/libgssapi-krb5-2_1.20.1-6ubuntu2.12_amd64.deb": {
+          "Package": "libgssapi-krb5-2",
+          "Version": "1.20.1-6ubuntu2.12",
+          "Architecture": "amd64",
+          "SHA256": "c55fd903e1906f38fc9ccf7ecc4f1f38c72a9a417ae2a4642cdcbfd53b3b7677",
+          "Size": "142820",
+          "Depends": "libkrb5-3 (= 1.20.1-6ubuntu2.12), libc6 (>= 2.38), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkrb5support0 (= 1.20.1-6ubuntu2.12)"
+        },
+        "pool/main/k/krb5/libk5crypto3_1.20.1-6ubuntu2.12_amd64.deb": {
+          "Package": "libk5crypto3",
+          "Version": "1.20.1-6ubuntu2.12",
+          "Architecture": "amd64",
+          "SHA256": "418e89e180a4869997c1e67c3a60c0288e47ff2c86da64a48acc6a2ae87a1622",
+          "Size": "81932",
+          "Depends": "libc6 (>= 2.38), libkrb5support0 (= 1.20.1-6ubuntu2.12)"
+        },
+        "pool/main/k/krb5/libkrb5-3_1.20.1-6ubuntu2.12_amd64.deb": {
+          "Package": "libkrb5-3",
+          "Version": "1.20.1-6ubuntu2.12",
+          "Architecture": "amd64",
+          "SHA256": "54b88e9bb6a98d6f4792948d6d87a1fdcfbcfef2b98498b59d71208c3cdf2c66",
+          "Size": "347734",
+          "Depends": "libkrb5support0 (= 1.20.1-6ubuntu2.12), libc6 (>= 2.38), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkeyutils1 (>= 1.5.9), libssl3t64 (>= 3.0.0)"
+        },
+        "pool/main/k/krb5/libkrb5support0_1.20.1-6ubuntu2.12_amd64.deb": {
+          "Package": "libkrb5support0",
+          "Version": "1.20.1-6ubuntu2.12",
+          "Architecture": "amd64",
+          "SHA256": "f13093e6ef78a4af392ae67106a329783b2703fa51b5b32d25f7ec335fc15f76",
+          "Size": "35984",
+          "Depends": "libc6 (>= 2.38)"
+        }
+      }
+    }
+  ]
+}
