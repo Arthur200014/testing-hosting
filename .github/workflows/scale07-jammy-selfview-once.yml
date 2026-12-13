@@ -1,0 +1,477 @@
+# One stand-alone, no-checkout, synthetic OS prerequisite. Never merge.
+name: SCALE-07 Jammy synthetic self-reports and owned tree once
+on:
+  push:
+    branches: ['ci/scale07-jammy-selfview-b3f8843-once-20261213']
+    paths: ['.github/workflows/scale07-jammy-selfview-once.yml']
+permissions: {}
+jobs:
+  jammy-selfview:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.id == 1307680370 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == true && github.event.deleted == false &&
+      github.ref == 'refs/heads/ci/scale07-jammy-selfview-b3f8843-once-20261213' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    steps:
+      - name: Check three self-reports and four original synthetic inodes
+        shell: bash
+        env:
+          PROBE_0: |2+
+            """SCALE-07 self-observations in three owned synthetic processes only.
+            49156808685 stopped at NS_VISIBILITY/ACCESS_DENIED. No retry or fallback to
+            an external read of worker namespace links, mountinfo, or its open files.
+            The parent independently observes process IDs, mappings, and its own inodes;
+            it cannot independently attest the workers' private namespace observations.
+            No DB, daemon, container, third-party fetch, mount, privilege or host changes.
+            The only mapped IDs belong to a direct, waiting child using existing helpers.
+            No generic cleanup: on any uncertain identity leave state on the disposable VM.
+            """
+            import json, os, pwd, re, select, signal, stat, struct, subprocess, sys
+            from pathlib import Path
+
+            class Blocked(RuntimeError):
+                pass
+
+            def need(ok, reason):
+                if not ok:
+                    raise Blocked(reason)
+
+            e = os.environ
+            proc = Path('/proc')
+            report = dict(observation='BLOCKED',stage='RUNNER',reason='UNPROVEN',externalPidChecks=False,
+                          namespaceSource='SELF_REPORTS_ONLY',selfReports=0,namespaceRelations='NOT_OBSERVED',
+                          independentNamespaceProof='NOT_PROVEN',
+                          mappedOwner=False,childExited=False,pinnedLinksGone=False,ownerExited=False,
+                          namespaceReleased='NOT_PROVEN',containerdPackage='NOT_OBSERVED',
+                          runtimeAdmission='BLOCKED',soleWriter='NOT_PROVEN',dockerCleanup='NOT_RUN')
+
+            def check_runner():
+                sha = e.get('GITHUB_SHA','')
+                need(e.get('GITHUB_ACTIONS') == 'true' and e.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+                     and e.get('RUNNER_OS') == 'Linux' and e.get('RUNNER_ARCH') == 'X64'
+                     and e.get('GITHUB_EVENT_NAME') == 'push' and e.get('GITHUB_RUN_ATTEMPT') == '1'
+                     and e.get('GITHUB_REPOSITORY') == 'Arthur200014/testing-hosting'
+                     and e.get('GITHUB_REPOSITORY_ID') == '1307680370' and e.get('GITHUB_JOB') == 'jammy-selfview'
+                     and e.get('GITHUB_REF') == 'refs/heads/ci/scale07-jammy-selfview-b3f8843-once-20261213'
+                     and sha == e.get('GITHUB_WORKFLOW_SHA') and re.fullmatch('[a-f0-9]{40}',sha), 'JOB')
+                release = dict(x.split('=',1) for x in Path('/etc/os-release').read_text().splitlines() if '=' in x)
+                need(release['ID'].strip('"') == 'ubuntu' and release['VERSION_ID'].strip('"') == '22.04'
+                     and release['VERSION'].strip('"').split()[0] == '22.04.5'
+                     and release['VERSION_CODENAME'].strip('"') == 'jammy' and os.uname().machine == 'x86_64'
+                     and e.get('ImageVersion') in ('20261129.378.1','20261207.385.1')
+                     and sys.version_info[:3] == (3,12,16) and os.getuid() == os.geteuid() != 0
+                     and os.getgid() == os.getegid() != 0 and hasattr(os,'unshare')
+                     and 'NoNewPrivs:\t0' in (proc/'self/status').read_text().splitlines(), 'RUNNER')
+                workspace = Path.cwd()
+                st = workspace.stat()
+                need(workspace == workspace.resolve() == Path(e['GITHUB_WORKSPACE'])
+                     and re.fullmatch('/[a-zA-Z0-9_./-]+',str(workspace)) and not str(workspace).startswith('/tmp/')
+                     and st.st_uid == os.getuid() and not st.st_mode & 0o022, 'WORKSPACE')
+                # The Jammy toolset does not pin the installed containerd.io patch.
+                # Record package metadata only, never invoke containerd or a daemon.
+                query = '/usr/bin/dpkg-query'
+                st = os.lstat(query)
+                need(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022, 'PACKAGE_QUERY')
+                info = subprocess.run([query,'-W','-f=$'+'{Version}','containerd.io'],stdin=subprocess.DEVNULL,
+                          env={'PATH':'/usr/bin:/bin','LANG':'C'},stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=4)
+                if info.returncode == 0 and re.fullmatch(rb'[0-9][0-9a-zA-Z.+:~-]{1,63}',info.stdout):
+                    report['containerdPackage'] = info.stdout.decode('ascii')
+                return workspace
+
+            def ranges():
+                user = pwd.getpwuid(os.getuid()).pw_name
+                result = []
+                for kind, own in [('uid',os.getuid()),('gid',os.getgid())]:
+                    exe, cfg = Path('/usr/bin/new'+kind+'map'), Path('/etc/sub'+kind)
+                    for obj in (exe,cfg):
+                        st = obj.lstat()
+                        need(st.st_uid == 0 and stat.S_ISREG(st.st_mode) and not st.st_mode & 0o022, 'SYSTEM_INPUT')
+                    need(exe.stat().st_mode & stat.S_ISUID and os.access(exe,os.X_OK), 'EXISTING_HELPER')
+                    spans = []
+                    for line in cfg.read_text().splitlines():
+                        if not line or line.startswith('#'):
+                            continue
+                        name, low, count = line.split(':')
+                        need(low.isdecimal() and count.isdecimal() and 0 < int(low) < int(low)+int(count) <= 2**32-1,'SUBRANGE')
+                        spans.append((name,int(low),int(low)+int(count)))
+                    mine = [(a,b) for n,a,b in spans if n in (user,str(os.getuid())) and b-a >= 65536]
+                    need(len(mine) == 1, 'SUBRANGE')
+                    first, end = mine[0]
+                    need(not first <= own < end and sum(a < end and first < b for _,a,b in spans) == 1, 'SUBRANGE_OVERLAP')
+                    result.append((kind,str(exe),own,first))
+                return result
+
+            def field(data, key):
+                line, = [x for x in data.splitlines() if x.startswith(key+':')]
+                return tuple(map(int,line.split()[1:]))
+
+            def info(fd):
+                return (proc/'self/fdinfo'/str(fd)).read_text()
+
+            def pin(fd):
+                st = os.fstat(fd)
+                mnt, = field(info(fd),'mnt_id')
+                need(mnt > 0,'MOUNT_ID')
+                return (st.st_dev,st.st_ino,mnt)
+
+            def alive(fd):
+                p = select.poll()
+                p.register(fd,select.POLLIN)
+                return not p.poll(0)
+
+            def checked_process(pid, fd, parent, ids):
+                need(alive(fd) and field(info(fd),'Pid') == (pid,), 'PIDFD')
+                status = (proc/str(pid)/'status').read_text()
+                nspid = field(status,'NSpid')
+                need(nspid[0] == pid and nspid == field(info(fd),'NSpid') and field(status,'PPid') == (parent,)
+                     and field(status,'Uid') == (ids[0],)*4 and field(status,'Gid') == (ids[1],)*4 and alive(fd), 'OWN_PROCESS')
+                return nspid
+
+            def children(pid):
+                # All probe processes are single-threaded, waiting at fixed pipe barriers.
+                base = proc/str(pid)/'task'
+                need(set(base.iterdir()) == {base/str(pid)}, 'TASKS')
+                return tuple(map(int,(base/str(pid)/'children').read_text().split()))
+
+            def ns_number(kind, link):
+                m = re.fullmatch(kind+r':\[([1-9]\d*)\]',link)
+                need(m,'NS_SHAPE')
+                return int(m[1])
+
+            def self_ns():
+                # Caller only. Never open namespace handles or request another task's view.
+                return tuple(ns_number(k,os.readlink(proc/'self/ns'/k)) for k in ('pid','user','mnt','net'))
+
+            # Three private one-way pipes, no external path or listener. A fixed-size packet
+            # per channel, no PID strings, config, raw paths, descriptor passing or filenames.
+            FRAME = struct.Struct('!4sB16s6I4Q')
+
+            def publish(tree, fd, role, nonce):
+                report['failure'] = (b'j',b'k',b'l')[role]
+                first = self_ns()
+                report['failure'] = (b'm',b'n',b'o')[role]
+                tree.own_mounts()
+                report['failure'] = (b'p',b'q',b'r')[role]
+                # The procfs mount is inherited; its NSpid starts at the host PID.
+                ids = field((proc/'self/status').read_text(),'NSpid')
+                need(first == self_ns() and len(ids) == role+1 and ids[-1] == os.getpid(),'SELF_VIEW')
+                packet = FRAME.pack(b'SV07',role,nonce,os.getpid(),os.getuid(),os.getgid(),
+                                    *(ids+(0,)*(3-len(ids))),*first)
+                need(os.write(fd,packet) == FRAME.size, 'REPORT_WRITE')
+                os.close(fd)
+
+            def receive(fd, role, nonce, ids):
+                packet = os.read(fd,FRAME.size+1)
+                need(len(packet) == FRAME.size and os.read(fd,1) == b'', 'REPORT_LENGTH')
+                os.close(fd)
+                fields = FRAME.unpack(packet)
+                local_id = 70 if role == 2 else 0
+                need(fields[:6] == (b'SV07',role,nonce,ids[-1],local_id,local_id)
+                     and fields[6:9] == ids+(0,)*(3-len(ids)) and min(fields[9:]) > 0,'REPORT_BINDING')
+                return fields[9:]
+
+            def compare_views(outer, initial_user, own_ns, ins, leaf):
+                need(own_ns[0] == outer[0] and own_ns[1:] == ins[1:]
+                     and initial_user == ins[1] == leaf[1] != outer[1]
+                     and all(len({outer[i],ins[i],leaf[i]}) == 3 for i in (0,2,3)), 'SELF_RELATIONS')
+
+            class Tree:
+                def __init__(self, workspace):
+                    self.home = workspace/('scale07-pg-'+os.urandom(16).hex())
+                    self.keys = [self.home.name,'_data','base','probe']
+                    self.marker = os.urandom(32)
+                    d = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+                    self.fds = [os.open(workspace,d)]
+                    for key in self.keys[:3]:
+                        os.mkdir(key,0o700,dir_fd=self.fds[-1])
+                        self.fds.append(os.open(key,d,dir_fd=self.fds[-1]))
+                    fd = os.open('probe',os.O_RDWR|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_CREAT|os.O_EXCL,0o600,dir_fd=self.fds[-1])
+                    self.fds.append(fd)
+                    need(os.write(fd,self.marker) == len(self.marker), 'WRITE')
+                    for f in reversed(self.fds):
+                        os.fsync(f)
+                    self.pins = tuple(map(pin,self.fds))
+                    need(len(set(self.pins)) == 5 and len({(d,m) for d,_,m in self.pins}) == 1, 'FILESYSTEM')
+                    self.exact(4,(os.getuid(),os.getgid()))
+                    self.armed = self.times()
+
+                def times(self):
+                    return tuple(os.fstat(fd).st_ctime_ns for fd in self.fds[1:])
+
+                def own_mounts(self):
+                    rows = (proc/'self/mountinfo').read_text().splitlines()
+                    need(len(rows) > 0, 'NO_MOUNT_VIEW')
+                    for row in rows:
+                        point = Path(row.split()[4])
+                        need(not point.is_relative_to(self.home), 'UNEXPECTED_MOUNT')
+
+                def metadata(self, n, ids):
+                    need(tuple(map(pin,self.fds)) == self.pins, 'INODE_CHANGED')
+                    for i,fd in enumerate(self.fds[1:],1):
+                        st = os.fstat(fd)
+                        if i > n:
+                            need(st.st_nlink == 0,'LINK_REMAINS')
+                            continue
+                        owner = (os.getuid(),os.getgid()) if i == 1 else ids
+                        need((st.st_uid,st.st_gid) == owner and st.st_nlink == (1 if i == 4 else 2+int(i < min(n,3)))
+                             and st.st_mode == (stat.S_IFREG|0o600 if i == 4 else stat.S_IFDIR|0o700),'FILE_OWNER_OR_LINKS')
+                    if n == 4:
+                        need(os.pread(self.fds[4],33,0) == self.marker, 'CONTENT_CHANGED')
+
+          PROBE_1: |2+
+                def exact(self,n,ids):
+                    self.own_mounts()
+                    self.metadata(n,ids)
+                    if n:
+                        # A cloned mount namespace can expose a different mount ID;
+                        # compare its absolute root by dev/inode, independently of openat.
+                        need(os.path.samestat(self.home.lstat(),os.fstat(self.fds[1])), 'ROOT_CHANGED')
+                    for i in range(1,n+1):
+                        other = os.open(self.keys[i-1],os.O_PATH|os.O_NOFOLLOW|os.O_CLOEXEC,dir_fd=self.fds[i-1])
+                        try:
+                            need(pin(other) == self.pins[i], 'NAME_CHANGED')
+                        finally:
+                            os.close(other)
+                        if i <= 3:
+                            need(os.listdir(self.fds[i]) == self.keys[i:min(i+1,n)], 'UNEXPECTED_ENTRY')
+                    if n == 0:
+                        try:
+                            os.stat(self.keys[0],dir_fd=self.fds[0],follow_symlinks=False)
+                        except FileNotFoundError:
+                            return
+                        raise Blocked('ROOT_REMAINS')
+
+                def dispose(self,stamps):
+                    for i in (4,3,2,1):
+                        self.exact(i,(70,70))
+                        need(self.times() == stamps, 'UNEXPECTED_CTIME')
+                        # Never enumerate for deletion, follow links, or accept arbitrary paths.
+                        parent = self.fds[i-1]
+                        if i == 4:
+                            os.unlink('probe',dir_fd=parent)
+                        else:
+                            os.rmdir(self.keys[i-1],dir_fd=parent)
+                        os.fsync(parent)
+                        after = self.times()
+                        # Unlink changes the target and its parent only.
+                        need(all(a == b for j,(a,b) in enumerate(zip(stamps,after),1) if j not in (i,i-1)), 'UNEXPECTED_CTIME')
+                        stamps = after
+                    self.exact(0,(70,70))
+
+            def say(fd, message):
+                need(os.write(fd,message) == 1,'PIPE')
+
+            def expect(fd, message):
+                code = os.read(fd,1)
+                need(code == message, {b'a':'OWNER_NAMESPACE',b'b':'OWNER_VIEW',b'c':'MAPPED_OWNERSHIP',
+                    b'd':'NESTED_PID',b'e':'NESTED_VIEW',b'f':'DROP_IDS',b'g':'WORKER_READ',
+                    b'h':'JOIN_CHILD',b'i':'DISPOSAL_UNPROVEN',
+                    b'j':'OWNER_SELF_NS',b'k':'INIT_SELF_NS',b'l':'WORKER_SELF_NS',
+                    b'm':'OWNER_SELF_MOUNTS',b'n':'INIT_SELF_MOUNTS',b'o':'WORKER_SELF_MOUNTS',
+                    b'p':'OWNER_REPORT',b'q':'INIT_REPORT',b'r':'WORKER_REPORT'}.get(code,'BARRIER'))
+
+            def joined(pid):
+                need(pid > 0 and os.waitpid(pid,0) == (pid,0),'CHILD_EXIT')
+
+            def owner(tree, commands, events, writers, nonce):
+                owner_fd,init_fd,worker_fd = writers
+                # Nothing here changes the user, mount table or network of the runner.
+                report['failure'] = b'a'
+                os.unshare(os.CLONE_NEWUSER|os.CLONE_NEWPID|os.CLONE_NEWNS|os.CLONE_NEWNET)
+                say(events,b'U')
+                expect(commands,b'M')
+                report['failure'] = b'b'
+                need(os.getuid() == os.getgid() == 0,'PRIVATE_ROOT')
+                tree.exact(4,(0,0))
+                need(tree.armed == tree.times(), 'BEFORE_CTIME')
+                # Only the three original synthetic inodes. Never the workspace or host.
+                report['failure'] = b'c'
+                for fd in reversed(tree.fds[2:]):
+                    os.fchown(fd,70,70)
+                tree.exact(4,(70,70))
+                stamps = tree.times()
+                need(stamps[0] == tree.armed[0], 'ROOT_CTIME')
+                report['failure'] = b'd'
+                init = os.fork()
+                if not init:
+                    os.close(owner_fd)
+                    need(os.getpid() == 1,'INIT_PID')
+                    os.unshare(os.CLONE_NEWPID)
+                    worker = os.fork()
+                    if not worker:
+                        os.close(init_fd)
+                        need(os.getpid() == 1,'WORKER_PID')
+                        report['failure'] = b'e'
+                        os.unshare(os.CLONE_NEWNS|os.CLONE_NEWNET)
+                        for fd in tree.fds:
+                            if fd != tree.fds[3]:
+                                os.close(fd)
+                        report['failure'] = b'f'
+                        os.setgroups([])
+                        os.setresgid(70,70,70)
+                        os.setresuid(70,70,70)
+                        need(os.getresgid() == os.getresuid() == (70,70,70) and not os.getgroups(),'DROP_IDS')
+                        # Fresh open beneath the original directory as 70:70, not via
+                        # the parent's already-open file description.
+                        report['failure'] = b'g'
+                        fd = os.open('probe',os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC,dir_fd=tree.fds[3])
+                        st = os.fstat(fd)
+                        need((st.st_dev,st.st_ino) == tree.pins[4][:2] and os.read(fd,33) == tree.marker,'WORKER_FILE')
+                        os.close(fd)
+                        publish(tree,worker_fd,2,nonce)
+                        say(events,b'W')
+                        expect(commands,b'Q')
+                        os._exit(0)
+                    os.close(worker_fd)
+                    publish(tree,init_fd,1,nonce)
+                    report['failure'] = b'h'
+                    joined(worker)
+                    os._exit(0)
+                os.close(init_fd)
+                os.close(worker_fd)
+                publish(tree,owner_fd,0,nonce)
+                report['failure'] = b'h'
+                joined(init)
+                say(events,b'R')
+                expect(commands,b'D')
+                report['failure'] = b'i'
+                tree.dispose(stamps)
+                say(events,b'F')
+
+            def check(tree, maps):
+                cr,cw = os.pipe()
+                er,ew = os.pipe()
+                readers, writers = zip(os.pipe(),os.pipe(),os.pipe())
+                nonce = os.urandom(16)
+                outer = self_ns()
+                parent = os.getpid()
+                host = os.getuid(),os.getgid()
+                pgids = tuple(first+69 for _,_,_,first in maps)
+                owner_pid = os.fork()
+                if not owner_pid:
+                    os.close(cw)
+                    os.close(er)
+                    try:
+                        for fd in readers:
+                            os.close(fd)
+                        owner(tree,cr,ew,writers,nonce)
+                    except BaseException:
+                        try:
+                            say(ew,report.get('failure',b'!'))
+                        finally:
+                            os._exit(1)
+                    os._exit(0)
+                os.close(cr)
+                os.close(ew)
+                for fd in writers:
+                    os.close(fd)
+                ofd = os.pidfd_open(owner_pid)
+                try:
+                    report['stage'] = 'USER_NAMESPACE'
+                    expect(er,b'U')
+                    need(children(parent) == (owner_pid,) and alive(ofd), 'NEW_CHILD')
+                    # Unchanged, mandatory pre-map check of the direct child only. It
+                    # was observed successfully before issuing either mapping in 49156808685.
+                    initial_user = ns_number('user',os.readlink(proc/str(owner_pid)/'ns/user'))
+                    need(initial_user != outer[1], 'NEW_USERNS')
+                    # A waiting, unreaped direct child only. Numeric PID cannot be
+                    # recycled until joined; no arbitrary process argument or map.
+                    for kind,exe,own,first in maps:
+                        report['stage'] = 'STANDARD_'+kind.upper()+'_MAPPING'
+                        need(alive(ofd) and field(info(ofd),'Pid') == (owner_pid,), 'MAP_PID')
+                        q = subprocess.run([exe,str(owner_pid),'0',str(own),'1','1',str(first),'65536'],
+                            stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                            env={'PATH':'/usr/bin:/bin','LANG':'C'},timeout=4)
+                        rows = (proc/str(owner_pid)/(kind+'_map')).read_text().splitlines()
+                        need(q.returncode == 0 and [tuple(map(int,x.split())) for x in rows]
+                             == [(0,own,1),(1,first,65536)],'MAP_MISMATCH')
+                    report['stage'] = 'MAPPED_WORKER'
+                    say(cw,b'M')
+                    expect(er,b'W')
+                    tree.metadata(4,pgids)
+                    stamps = tree.times()
+                    need(stamps[0] == tree.armed[0], 'ROOT_CTIME')
+                    report['mappedOwner'] = True
+                    report['stage'] = 'PID_VISIBILITY'
+                    init, = children(owner_pid)
+                    ifd = os.pidfd_open(init)
+                    worker, = children(init)
+                    wfd = os.pidfd_open(worker)
+                    need(checked_process(owner_pid,ofd,parent,host) == (owner_pid,)
+                         and checked_process(init,ifd,owner_pid,host) == (init,1)
+                         and checked_process(worker,wfd,init,pgids) == (worker,2,1)
+                         and not children(worker),'PID_VIEW')
+                    report['externalPidChecks'] = True
+                    views = []
+                    for role, ids in enumerate(((owner_pid,), (init,1), (worker,2,1))):
+                        report['stage'] = ('OWNER_FRAME','INIT_FRAME','WORKER_FRAME')[role]
+                        views.append(receive(readers[role], role, nonce, ids))
+                        report['selfReports'] += 1
+                    report['stage'] = 'SELF_OBSERVATIONS'
+                    tree.own_mounts()
+                    compare_views(outer, initial_user, *views)
+                    need(outer == self_ns() and children(parent) == (owner_pid,)
+                         and children(owner_pid) == (init,) and children(init) == (worker,)
+                         and checked_process(owner_pid,ofd,parent,host) == (owner_pid,)
+                         and checked_process(init,ifd,owner_pid,host) == (init,1)
+                         and checked_process(worker,wfd,init,pgids) == (worker,2,1), 'MEMBERSHIP_CHANGED')
+                    report['namespaceRelations'] = 'SELF_REPORTS_CONSISTENT'
+                    report['stage'] = 'EXIT'
+                    say(cw,b'Q')
+                    expect(er,b'R')
+                    need(not alive(wfd) and not alive(ifd) and alive(ofd) and not children(owner_pid), 'CHILD_LIVE')
+                    report['childExited'] = True
+                    tree.metadata(4,pgids)
+                    need(tree.times() == stamps, 'OBSERVATION_CTIME')
+                    report['stage'] = 'DISPOSE_SYNTHETIC'
+                    say(cw,b'D')
+                    expect(er,b'F')
+                    joined(owner_pid)
+                    need(not alive(ofd) and not children(parent), 'OWNER_LIVE')
+                    report['ownerExited'] = True
+                    tree.exact(0,pgids)
+                    for fd in [*reversed(tree.fds),ofd,ifd,wfd]:
+                        os.close(fd)
+                    report['pinnedLinksGone'] = True
+                    report.update(observation='SELF_OBSERVED_SYNTHETIC_TREE_DISPOSED',reason='NONE',stage='COMPLETE')
+                finally:
+                    os.close(cw)
+                    os.close(er)
+
+            try:
+                os.umask(0o077)
+                signal.alarm(40)
+                workspace = check_runner()
+                report['stage'] = 'HELPERS'
+                maps = ranges()
+                report['stage'] = 'FIXTURE'
+                check(Tree(workspace),maps)
+            except Blocked as ex:
+                report['reason'] = str(ex)
+            except PermissionError:
+                report['reason'] = 'ACCESS_DENIED'
+            except Exception:
+                pass
+            print('PGDATA_PREREQUISITE='+json.dumps(report,separators=(',',':')))
+            sys.exit(0 if report['observation']=='SELF_OBSERVED_SYNTHETIC_TREE_DISPOSED' else 1)
+        run: |
+          set -euo pipefail
+          umask 077
+          py=/opt/hostedtoolcache/Python/3.12.16/x64/bin/python3.12
+          [[ "$RUNNER_TOOL_CACHE" = /opt/hostedtoolcache && -x "$py" ]] || { echo INTERPRETER_UNPROVEN; exit 1; }
+          expected=e0d27bfbd054a765336973e80bd913b97f6d94ccf3cec5ea175ea3d286570183
+          actual="$(printf '%s' "$PROBE_0" "$PROBE_1" | /usr/bin/sha256sum)"
+          [[ "${actual%% *}" = "$expected" ]] || { echo SOURCE_MISMATCH; exit 1; }
+          echo "PROBE_SOURCE_SHA256=$expected"
+          echo "PROBE_WORKFLOW_SHA=$GITHUB_WORKFLOW_SHA"
+          printf '%s' "$PROBE_0" "$PROBE_1" | /usr/bin/env -i PATH=/usr/bin:/bin LANG=C \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" \
+            GITHUB_REF="$GITHUB_REF" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_JOB="$GITHUB_JOB" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_WORKFLOW_SHA="$GITHUB_WORKFLOW_SHA" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" ImageVersion="${ImageVersion:-}" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            RUNNER_ARCH="$RUNNER_ARCH" RUNNER_OS="$RUNNER_OS" \
+            /usr/bin/timeout --foreground --signal=TERM --kill-after=5s 55s "$py" -ISB -
