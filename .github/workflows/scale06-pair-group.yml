@@ -1,0 +1,88 @@
+name: SCALE-06 concurrent pair and group functional smoke
+on:
+  push:
+    branches: ['ci/scale06-pair-group-2e36ac0099c3b142332dafbacad0df27f1c92cb6']
+    paths: ['.github/workflows/scale06-pair-group.yml']
+permissions:
+  contents: read
+jobs:
+  scale06-pair-group:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.event.repository.private == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch technical commit and exact source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the only technical change and select release candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=2e36ac0099c3b142332dafbacad0df27f1c92cb6
+          file=.github/workflows/scale06-pair-group.yml
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$source" ]]
+          [[ "$(git diff --name-status "$source" HEAD)" == $'A\t'"$file" ]]
+          git checkout --quiet --detach "$source"
+          [[ -z "$(git status --porcelain)" ]]
+          printf 'SCALE06_PAIR_GROUP_CANDIDATE=%s\n' "$(git rev-parse HEAD)"
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install locked board dependencies and Chromium
+        run: |
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          cd platform/board-prototype
+          npx --no-install playwright install --with-deps chromium
+      - name: Two simultaneous lessons and clean rejoins on a disposable loopback stack
+        id: smoke
+        env:
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_SCALE06_PAIR_GROUP_ONLY: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          expected = {'TAS_BOARD_TEST_ONLY', 'TAS_SIGNALR_RT02_TEST_ONLY', 'TAS_SCALE06_PAIR_GROUP_ONLY'}
+          if {k for k in os.environ if k.startswith('TAS_')} != expected or any(os.environ[k] != '1' for k in expected):
+              raise SystemExit('Unexpected TAS environment; refusing test')
+          PY
+          output="$RUNNER_TEMP/scale06-pair-group.log"
+          TAS_PAIR_GROUP_REVIEWED_SHA=2e36ac0099c3b142332dafbacad0df27f1c92cb6 bash platform/scripts/calendar-real-browser.sh | tee "$output"
+          [[ "$(grep -c '^SCALE06 PAIR_GROUP_FUNCTIONAL_ONLY ' "$output")" == 1 ]]
+      - name: Confirm no fixture containers, networks or volumes remain
+        id: cleanup
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ ]]
+          prefix="tas-calendar-browser-$GITHUB_RUN_ID-"
+          for kind in container network volume; do
+            args=()
+            field='{{.Name}}'
+            project='{{index .Labels "com.docker.compose.project"}}'
+            if [[ "$kind" == container ]]; then
+              args=(-a)
+              field='{{.Names}}'
+              project='{{index .Config.Labels "com.docker.compose.project"}}'
+            fi
+            names="$(docker "$kind" ls "${args[@]}" --format "$field")"
+            if [[ "$names" == *"$prefix"* ]]; then echo "Fixture $kind remains"; exit 1; fi
+            ids="$(docker "$kind" ls "${args[@]}" -q --filter label=com.docker.compose.project)"
+            while IFS= read -r id; do
+              [[ -n "$id" ]] || continue
+              owner="$(docker "$kind" inspect --format "$project" "$id")"
+              [[ -n "$owner" && "$owner" != '<no value>' ]]
+              if [[ "$owner" == "$prefix"* ]]; then echo "Fixture $kind remains by label"; exit 1; fi
+            done <<<"$ids"
+          done
+          echo 'SCALE06_PAIR_GROUP_COMPOSE_CLEAN'
+      - name: Confirm functional result only after explicit cleanup
+        if: success() && steps.smoke.conclusion == 'success' && steps.cleanup.conclusion == 'success'
+        run: echo 'SCALE06_PAIR_GROUP_FUNCTIONAL_PASS'
