@@ -1,0 +1,765 @@
+# Standalone observation only; no checkout, token, service, custom VM or workflow reuse.
+# Source derived from 1b1471042b212dafb4b618945ee7d94e119fbd87. Never merge this trigger.
+name: SCALE-07 isolated Jammy rootless daemon lifetime once
+on:
+  push:
+    branches: ['ci/scale07-jammy-lifetime-1e313d5-once-20261213']
+    paths: ['.github/workflows/scale07-jammy-lifetime-once.yml']
+permissions: {}
+jobs:
+  jammy-lifetime:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.id == 1307680370 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == true && github.event.deleted == false &&
+      github.ref == 'refs/heads/ci/scale07-jammy-lifetime-1e313d5-once-20261213' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Observe and dispose only the fresh private daemon
+        shell: bash
+        env:
+          FACTS_0: |2+
+            #!/usr/bin/env python3
+            """One read-only rootless daemon lifecycle probe; no Docker resource operations."""
+            import hashlib
+            import http.client
+            import json
+            import os
+            import pwd
+            import re
+            import inspect
+            from pathlib import Path
+            import shutil
+            import signal
+            import socket
+            import stat
+            import struct
+            import subprocess
+            import sys
+            import tempfile
+            import time
+            import tomllib
+
+            PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+
+
+            class Blocked(RuntimeError):
+                pass
+
+
+            def require(ok, code):
+                if not ok:
+                    raise Blocked(code)
+
+
+            def identity(path):
+                s = os.lstat(path)
+                return (s.st_dev, s.st_ino, s.st_uid, stat.S_IFMT(s.st_mode))
+
+
+            def proc(pid):
+                base = Path('/proc') / str(pid)
+                fields = (base / 'stat').read_text().rsplit(')', 1)[1].split()
+                status = (base / 'status').read_text().splitlines()
+                nspid = next(x for x in status if x.startswith('NSpid:')).split()[1:]
+                return (int(fields[1]), int(fields[19]), tuple(map(int, nspid)),
+                        tuple(os.readlink(base / 'ns' / k) for k in ('pid', 'user', 'mnt', 'net')))
+
+
+            def descendant(pid, parent):
+                seen = set()
+                while pid > 1 and pid not in seen:
+                    if pid == parent:
+                        return True
+                    seen.add(pid)
+                    pid = proc(pid)[0]
+                return False
+
+
+            def handle(pid):
+                before = proc(pid)
+                fd = os.pidfd_open(pid)
+                try:
+                    require(proc(pid) == before, 'PROCESS_CHANGED')
+                    return fd, before
+                except BaseException:
+                    os.close(fd)
+                    raise
+
+
+            def signal_owned(fd, sig):
+                try:
+                    signal.pidfd_send_signal(fd, sig)
+                    return True
+                except ProcessLookupError:
+                    return False
+
+
+            def dead(fd):
+                import select
+                p = select.poll()
+                p.register(fd, select.POLLIN)
+                return bool(p.poll(0))
+
+
+            def request(path, peer, endpoint):
+                """Fixed local socket, kernel peer PID, bounded GET only; never use Docker CLI."""
+                require(endpoint in ('/version', '/v1.48/info', '/v1.48/containers/json?all=1',
+                                     '/v1.48/volumes', '/v1.48/networks', '/v1.48/images/json?all=1'), 'ENDPOINT_INVALID')
+                before = identity(path)
+                require(before[2] == os.getuid() and before[3] == stat.S_IFSOCK, 'SOCKET_UNPROVEN')
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                    s.settimeout(3)
+                    s.connect(str(path))
+                    pid, uid, _ = struct.unpack('3i', s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                    require(uid == os.getuid() and identity(path) == before, 'SOCKET_UNPROVEN')
+                    peer(pid)
+                    s.sendall(('GET ' + endpoint + ' HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n').encode('ascii'))
+                    response = http.client.HTTPResponse(s)
+                    response.begin()
+                    require(response.status == 200, 'API_UNPROVEN')
+                    body = response.read(1024 * 1024 + 1)
+                    require(len(body) <= 1024 * 1024, 'API_UNPROVEN')
+                    return json.loads(body)
+
+
+            def dispose(root, receipt, parent):
+                """Only a freshly created private directory, after all owned processes exited."""
+                require(root.parent == parent and root.name.startswith('scale07-')
+                        and identity(root) == receipt and receipt[2] == os.getuid()
+                        and receipt[3] == stat.S_IFDIR and not (root.stat().st_mode & 0o077), 'STATE_OWNERSHIP_UNPROVEN')
+                # Reject mount points anywhere in this tree; do not traverse or unmount them.
+                for line in Path('/proc/self/mountinfo').read_text().splitlines():
+                    mount = line.split()[4]
+                    require(mount != str(root) and not mount.startswith(str(root) + '/'), 'STATE_MOUNT_UNPROVEN')
+                require(shutil.rmtree.avoids_symlink_attacks, 'STATE_DISPOSAL_UNPROVEN')
+                fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    s = os.fstat(fd)
+                    require((s.st_dev, s.st_ino, s.st_uid, stat.S_IFMT(s.st_mode)) == receipt,
+                            'STATE_OWNERSHIP_UNPROVEN')
+                    # Anchor recursive deletion to the original open directory, not its name.
+                    for name in os.listdir(fd):
+                        if stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                            shutil.rmtree(name, dir_fd=fd)
+                        else:
+                            os.unlink(name, dir_fd=fd)
+                    require(identity(root) == receipt, 'STATE_OWNERSHIP_UNPROVEN')
+                    os.rmdir(root)  # Only an empty directory; never recursive by this pathname.
+                finally:
+                    os.close(fd)
+                require(not os.path.lexists(root), 'STATE_DISPOSAL_UNPROVEN')
+
+
+            def tool(name):
+                p = shutil.which(name, path=PATH)
+                require(p is not None, {'dockerd-rootless.sh': 'ROOTLESS_SCRIPT_MISSING', 'dockerd': 'DOCKERD_MISSING',
+                                        'containerd': 'CONTAINERD_MISSING', 'newuidmap': 'UIDMAP_MISSING',
+                                        'newgidmap': 'GIDMAP_MISSING', 'rootlesskit': 'ROOTLESSKIT_MISSING',
+                                        'docker-rootlesskit': 'ROOTLESSKIT_MISSING'}[name])
+                p = str(Path(p).resolve())
+                s = os.stat(p)
+                require(s.st_uid == 0 and not (s.st_mode & 0o022) and stat.S_ISREG(s.st_mode), 'TOOL_PROVENANCE_UNPROVEN')
+                return p
+
+
+            def namespace_init(root, parent):
+                raw = (root / 'kit' / 'child_pid').read_text().strip()
+                require(raw.isdecimal(), 'NAMESPACE_UNPROVEN')
+                pid = int(raw)
+                fd, fact = handle(pid)
+                try:
+                    require(fact[2][-1] == 1 and descendant(pid, parent)
+                            and all(a != b for a, b in zip(fact[3], proc(os.getpid())[3])), 'NAMESPACE_UNPROVEN')
+                    return pid, fd, fact
+                except BaseException:
+                    os.close(fd)
+                    raise
+
+
+
+            # Separate, explicitly authorized workspace-only preparation mode. No apt install,
+          FACTS_1: |2+
+            # maintainer scripts, sudo, host policy changes, system Docker connection or
+            # arbitrary executable overrides. The ordinary preinstalled mode is unchanged.
+            DOCKER_REPO = 'https://download.docker.com/linux/ubuntu/'
+            DOCKER_KEY = '9DC858229FC7DD38854AE2D88D81803C0EBFCD88'
+            DEB_VERSION = '5:28.0.4-1~ubuntu.22.04~jammy'
+            DEB_FILE = 'dists/jammy/pool/stable/amd64/docker-ce-rootless-extras_28.0.4-1~ubuntu.22.04~jammy_amd64.deb'
+
+
+            def trusted_system(name, reason):
+                p = shutil.which(name, path=PATH)
+                require(p is not None, reason)
+                p = Path(p).resolve()
+                st = p.stat()
+                require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022,
+                        'TOOL_PROVENANCE_UNPROVEN')
+                return str(p)
+
+
+            def prepared_prerequisites(report):
+                """Check all base facts before creating state or obtaining artifacts."""
+                require(sys.platform == 'linux' and os.getuid() != 0 and os.getuid() == os.geteuid()
+                        and hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal'), 'UNPRIVILEGED_LINUX_REQUIRED')
+                require(os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+                        and os.environ.get('RUNNER_OS') == 'Linux' and os.environ.get('GITHUB_RUN_ATTEMPT') == '1',
+                        'RUNNER_UNPROVEN')
+                report['runner'] = 'PASS'
+                os_release = dict(x.split('=', 1) for x in Path('/etc/os-release').read_text().splitlines() if '=' in x)
+                require(os_release.get('ID', '').strip('"') == 'ubuntu'
+                        and os_release.get('VERSION_ID', '').strip('"') == '22.04'
+                        and os.uname().machine == 'x86_64', 'RUNNER_IMAGE_MISMATCH')
+                # actions/runner-images: bb3c8f2e703edf671b56e946e15d06db26ac0bb2 and 01e415695700af821550d48cff9245c4fabfea93.
+                require(os.environ.get('ImageVersion') in ('20261129.378.1', '20261207.385.1')
+                        and os.environ.get('RUNNER_ARCH') == 'X64'
+                        and os_release.get('VERSION', '').strip('"').split()[:1] == ['22.04.5']
+                        and os_release.get('VERSION_CODENAME', '').strip('"') == 'jammy'
+                        and os.environ.get('GITHUB_REPOSITORY_ID') == '1307680370'
+                        and os.environ.get('GITHUB_SHA') == os.environ.get('GITHUB_WORKFLOW_SHA')
+                        and re.fullmatch('[a-f0-9]{40}', os.environ.get('GITHUB_SHA', '')), 'RUNNER_IMAGE_MISMATCH')
+                report['image'] = 'PASS'
+                require(sys.version_info[:3] == (3,12,16) and 'dir_fd' in inspect.signature(shutil.rmtree).parameters
+                        and shutil.rmtree.avoids_symlink_attacks, 'INTERPRETER_UNPROVEN')
+                user = pwd.getpwuid(os.getuid()).pw_name
+                # Inspect independently, so a missing helper does not conceal mapping status.
+                reasons = []
+                for name, field, reason in [('newuidmap', 'uidHelper', 'UIDMAP_MISSING'),
+                                            ('newgidmap', 'gidHelper', 'GIDMAP_MISSING')]:
+                    try:
+                        path = trusted_system(name, reason)
+                        st = os.stat(path)
+                        # Standard Ubuntu uidmap binaries are setuid root; do not install,
+                        # chmod, setcap or attempt another mapping mechanism.
+                        require(st.st_mode & stat.S_ISUID, 'MAPPING_HELPER_AUTHORITY_UNPROVEN')
+                        report[field] = 'PASS'
+                    except Blocked as e:
+                        report[field] = str(e)
+                        reasons.append(str(e))
+                    except OSError:
+                        report[field] = 'TOOL_PROVENANCE_UNPROVEN'
+                        reasons.append(report[field])
+                for name, field, reason, own in [('subuid', 'uidRange', 'SUBUID_RANGE_UNPROVEN', os.getuid()),
+                                                 ('subgid', 'gidRange', 'SUBGID_RANGE_UNPROVEN', os.getgid())]:
+                    try:
+                        p = Path('/etc') / name
+                        st = p.stat()
+                        require(st.st_uid == 0 and stat.S_ISREG(st.st_mode) and not st.st_mode & 0o022, reason)
+                        rows = [line.split(':') for line in p.read_text().splitlines()]
+                        require(any(len(e) == 3 and e[0] in (user, str(os.getuid())) and
+                                    e[1].isdecimal() and e[2].isdecimal() and int(e[1]) > 0 and
+                                    int(e[2]) >= 65536 and not int(e[1]) <= own < int(e[1]) + int(e[2])
+                                    for e in rows), reason)
+                        report[field] = 'PASS'
+                    except (Blocked, OSError):
+                        report[field] = reason
+                        reasons.append(reason)
+                # NoNewPrivs prevents the standard existing mapping helpers from functioning.
+                try:
+                    require(any(x.split() == ['NoNewPrivs:', '0'] for x in Path('/proc/self/status').read_text().splitlines()),
+                            'MAPPING_HELPER_AUTHORITY_UNPROVEN')
+                    report['helperPolicy'] = 'PASS'
+                except (Blocked, OSError):
+                    report['helperPolicy'] = 'MAPPING_HELPER_AUTHORITY_UNPROVEN'
+                    reasons.append(report['helperPolicy'])
+                # Ordinary user namespace capability check only; no sysctl/AppArmor changes.
+                try:
+                    unshare = trusted_system('unshare', 'USER_NAMESPACE_PROBE_MISSING')
+                    q = subprocess.run([unshare, '--user', '--map-root-user', '--', '/usr/bin/true'],
+                                       env={'PATH': PATH, 'LANG': 'C'}, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                    require(q.returncode == 0, 'USER_NAMESPACE_DENIED')
+                    report['userNamespace'] = 'PASS'
+                except Blocked as e:
+                    report['userNamespace'] = str(e)
+                    reasons.append(str(e))
+                except (OSError, subprocess.TimeoutExpired):
+                    report['userNamespace'] = 'USER_NAMESPACE_UNPROVEN'
+                    reasons.append(report['userNamespace'])
+                if reasons:
+                    raise Blocked(reasons[0])
+                for command in ('ip', 'nsenter', 'stat', 'id', 'realpath', 'mount', 'sh', 'rm', 'mkdir', 'true'):
+                    trusted_system(command, 'SYSTEM_TOOL_UNPROVEN')
+                dpkg = trusted_system('dpkg-query', 'PACKAGE_TOOL_MISSING')
+                package = subprocess.run([dpkg, '-W', '-f=${db:Status-Status} ${Version} ${Architecture}', 'docker-ce'],
+                                         env={'PATH':PATH,'LANG':'C'}, capture_output=True, timeout=5)
+                require(package.returncode == 0 and package.stdout == b'installed 5:28.0.4-1~ubuntu.22.04~jammy amd64',
+                        'ENGINE_VERSION_MISMATCH')
+                plugin = Path('/usr/libexec/docker/cli-plugins/docker-compose')
+                st = plugin.lstat()
+                require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022 and st.st_size == 75108694
+                        and os.access(plugin, os.X_OK) and hashlib.sha256(plugin.read_bytes()).hexdigest() ==
+                        '486b3ffc0f806ca2efbc430cef89955386011662f0c76bad17c103d059cfa9cf', 'COMPOSE_UNPROVEN')
+                report['compose'] = 'PASS'
+                dockerd = tool('dockerd')
+                tool('containerd')
+                version = subprocess.run([dockerd, '--version'], env={'PATH': PATH, 'LANG': 'C'},
+                                         capture_output=True, timeout=5, check=True).stdout.decode()
+                require(version.startswith('Docker version 28.0.4,'), 'ENGINE_VERSION_MISMATCH')
+                report['engine'] = 'PASS'
+                return dockerd
+
+
+            def prepare_official_extras(root, report):
+                import gzip
+                import io
+                import tarfile
+                import urllib.request
+                from email.utils import parsedate_to_datetime
+                from datetime import datetime, timezone
+
+                class NoRedirect(urllib.request.HTTPRedirectHandler):
+                    def redirect_request(self, *args, **kwargs):
+                        return None
+
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+                def download(relative, limit):
+                    try:
+                        with opener.open(DOCKER_REPO + relative, timeout=25) as res:
+                            require(res.status == 200 and res.geturl() == DOCKER_REPO + relative, 'OFFICIAL_DOWNLOAD_UNPROVEN')
+                            raw = res.read(limit + 1)
+                        require(0 < len(raw) <= limit, 'OFFICIAL_DOWNLOAD_UNPROVEN')
+                        return raw
+                    except Blocked:
+                        raise
+                    except Exception:
+                        raise Blocked('OFFICIAL_DOWNLOAD_UNPROVEN') from None
+
+                home = root / 'gpg'
+                home.mkdir(mode=0o700)
+                env = {'PATH': PATH, 'LANG': 'C', 'HOME': str(root / 'home'), 'GNUPGHOME': str(home)}
+                gpg = trusted_system('gpg', 'SIGNATURE_TOOL_MISSING')
+                dpkg = trusted_system('dpkg-deb', 'PACKAGE_TOOL_MISSING')
+                def cmd(args, reason, limit=1024*1024):
+                    try:
+                        q = subprocess.run(args, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=12)
+                        require(q.returncode == 0 and len(q.stdout) <= limit, reason)
+                        return q.stdout
+                    except Blocked:
+                        raise
+                    except Exception:
+                        raise Blocked(reason) from None
+          FACTS_2: |2+
+
+                gp = [gpg, '--no-options', '--homedir', str(home), '--batch', '--no-tty', '--no-autostart', '--no-auto-key-retrieve', '--no-auto-key-import']
+                key = root / 'docker.asc'
+                key.write_bytes(download('gpg', 64*1024))
+                # A private keyring of public verification material; no import, GPG agent or keyserver.
+                ring = root / 'docker.gpg'
+                cmd(gp + ['--dearmor', '--output', str(ring), str(key)], 'SIGNING_KEY_UNPROVEN')
+                gp += ['--no-default-keyring', '--keyring', str(ring)]
+                records = cmd(gp + ['--with-colons', '--fingerprint', '--list-keys'], 'SIGNING_KEY_UNPROVEN').decode().splitlines()
+                primary = []
+                pending = False
+                for line in records:
+                    f = line.split(':')
+                    if f[0] == 'pub':
+                        pending = True
+                    elif f[0] == 'fpr' and pending:
+                        primary.append(f[9])
+                        pending = False
+                require(primary == [DOCKER_KEY], 'SIGNING_KEY_UNPROVEN')
+                report['key'] = 'PASS'
+                signed = root / 'InRelease'
+                signed.write_bytes(download('dists/jammy/InRelease', 1024*1024))
+                plain = root / 'Release'
+                sig = cmd(gp + ['--status-fd', '1', '--output', str(plain), '--decrypt', str(signed)],
+                          'REPOSITORY_SIGNATURE_UNPROVEN').decode().splitlines()
+                valid = [x.split() for x in sig if x.startswith('[GNUPG:] VALIDSIG ')]
+                require(len(valid) == 1 and (valid[0][2] == DOCKER_KEY or valid[0][-1] == DOCKER_KEY)
+                        and not any(x.split()[1] in ('BADSIG','ERRSIG','EXPSIG','EXPKEYSIG','REVKEYSIG','KEYEXPIRED','SIGEXPIRED')
+                                    for x in sig if x.startswith('[GNUPG:] ')), 'REPOSITORY_SIGNATURE_UNPROVEN')
+                release = plain.read_text()
+                # Signed Jammy InRelease uses Suite (not Codename). Reject contradictory duplicate metadata.
+                fields = release.splitlines()
+                def values(k):
+                    return [s[len(k)+2:] for s in fields if s.startswith(k + ': ')]
+                require(values('Origin') == ['Docker'] and values('Label') == ['Docker CE'] and values('Suite') == ['jammy']
+                        and values('Codename') in ([], ['jammy']) and len(values('Date')) == 1
+                        and 'amd64' in values('Architectures')[0].split() and 'stable' in values('Components')[0].split(),
+                        'REPOSITORY_SUITE_UNPROVEN')
+                age = (datetime.now(timezone.utc)-parsedate_to_datetime(values('Date')[0])).total_seconds()
+                require(-600 <= age <= 31*86400, 'REPOSITORY_SIGNATURE_UNPROVEN')
+                for line in release.splitlines():
+                    if line.startswith('Valid-Until: '):
+                        require(parsedate_to_datetime(line.split(': ', 1)[1]) >= datetime.now(timezone.utc), 'REPOSITORY_SIGNATURE_UNPROVEN')
+                report['release'] = 'PASS'
+                target = 'stable/binary-amd64/Packages.gz'
+                section = False
+                hashes = []
+                for line in release.splitlines():
+                    if line == 'SHA256:':
+                        section = True
+                        continue
+                    if section and not line.startswith(' '):
+                        break
+                    if section:
+                        f = line.split()
+                        if len(f) == 3 and f[2] == target:
+                            hashes.append(f)
+                require(len(hashes) == 1, 'INDEX_INTEGRITY_UNPROVEN')
+                digest, size, _ = hashes[0]
+                index = download('dists/jammy/' + target, 8*1024*1024)
+                require(len(index) == int(size) and hashlib.sha256(index).hexdigest() == digest, 'INDEX_INTEGRITY_UNPROVEN')
+                with gzip.GzipFile(fileobj=io.BytesIO(index)) as gz:
+                    raw = gz.read(32*1024*1024 + 1)
+                require(len(raw) <= 32*1024*1024, 'INDEX_INTEGRITY_UNPROVEN')
+                report['index'] = 'PASS'
+                matches = []
+                for paragraph in raw.decode().split('\n\n'):
+                    f = dict(line.split(': ', 1) for line in paragraph.splitlines() if line and not line[0].isspace() and ': ' in line)
+                    if f.get('Package') == 'docker-ce-rootless-extras' and f.get('Version') == DEB_VERSION and f.get('Architecture') == 'amd64':
+                        matches.append(f)
+                require(len(matches) == 1 and matches[0].get('Filename') == DEB_FILE, 'PINNED_PACKAGE_UNPROVEN')
+                m = matches[0]
+                require(m.get('Size') == '6091998' and m.get('SHA256') ==
+                        '58851cc39274c8528b898c80789a93b230343e87994d4acfe02feee42d4b2252', 'PINNED_PACKAGE_UNPROVEN')
+                data = download(DEB_FILE, 16*1024*1024)
+                require(len(data) == int(m['Size']) and hashlib.sha256(data).hexdigest() == m['SHA256'], 'PACKAGE_INTEGRITY_UNPROVEN')
+                deb = root / 'extras.deb'
+                deb.write_bytes(data)
+                report['package'] = 'PASS'
+                # Extract only the required executable files from the verified archive.
+                # No package installation, maintainer scripts, symlinks or archive path traversal.
+                archive = cmd([dpkg, '--fsys-tarfile', str(deb)], 'PACKAGE_CONTENT_UNPROVEN', 64*1024*1024)
+                dest = root / 'bin'
+                dest.mkdir(mode=0o700)
+                selected = {}
+                allowed = {'dockerd-rootless.sh': '5a4fcf228be8e5d2fd6c0676c858372a2afb95144675d02f215301272c344f65',
+                           'rootlesskit': 'f967cf8587454a60f0a6fcfbf48b935dbfcf31baefc0ab60c41792d54d92a91e'}
+                with tarfile.open(fileobj=io.BytesIO(archive), mode='r:') as tar:
+                    for member in tar:
+                        name = member.name.removeprefix('./')
+                        if name not in {'usr/bin/' + x for x in allowed}:
+                            continue
+                        base = name.split('/')[-1]
+                        require(base not in selected and member.isfile() and member.mode & 0o111 and not member.mode & 0o6000
+                                and 0 < member.size <= 32*1024*1024, 'PACKAGE_CONTENT_UNPROVEN')
+                        with tar.extractfile(member) as f:
+                            contents = f.read(member.size + 1)
+                        require(len(contents) == member.size, 'PACKAGE_CONTENT_UNPROVEN')
+                        path = dest / base
+                        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o500)
+                        with os.fdopen(fd, 'wb') as f:
+                            f.write(contents)
+                        selected[base] = hashlib.sha256(contents).hexdigest()
+                require(selected == allowed and shutil.which('docker-rootlesskit', path=PATH) is None,
+                        'PACKAGE_CONTENT_UNPROVEN')
+                # Recheck the exact selected bytes and owner before use; unlike system tools,
+                # these are trusted by the signed archive chain, not by a user-writable PATH.
+                for name, digest in selected.items():
+                    path = dest / name
+                    st = path.lstat()
+                    require(st.st_uid == os.getuid() and stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o500
+                            and hashlib.sha256(path.read_bytes()).hexdigest() == digest, 'PACKAGE_CONTENT_UNPROVEN')
+                report['extraction'] = 'PASS'
+                return str(dest / 'dockerd-rootless.sh'), str(dest) + ':' + PATH
+
+
+            def mapped(pid, kind, owner):
+                # Read mappings from our original host namespace, never infer them from helper presence.
+                spans = []
+                user = pwd.getpwuid(os.getuid()).pw_name
+                for line in Path('/etc/sub' + kind).read_text().splitlines():
+                    row = line.split(':')
+                    if len(row) == 3 and row[0] in (user, str(os.getuid())) and row[1].isdecimal() and row[2].isdecimal():
+                        spans.append((int(row[1]), int(row[2])))
+                rows = [tuple(map(int, x.split())) for x in (Path('/proc') / str(pid) / (kind + '_map')).read_text().splitlines()]
+                require(len(rows) >= 2 and rows[0] == (0, owner, 1), 'MULTI_ID_UNPROVEN')
+                first = 1
+                for inside, outside, count in rows[1:]:
+                    require(inside == first and outside > 0 and count > 0 and not outside <= owner < outside + count
+                            and any(start <= outside and outside + count <= start + length for start, length in spans),
+                            'MULTI_ID_UNPROVEN')
+                    first += count
+                require(first - 1 >= 65536, 'MULTI_ID_UNPROVEN')
+
+
+            def children(pid):
+                # Only direct children of an already authenticated member, across all Go threads.
+                own = set()
+                for task in (Path('/proc') / str(pid) / 'task').iterdir():
+                    try:
+                        own.update(map(int, (task / 'children').read_text().split()))
+                    except FileNotFoundError:
+                        continue
+                return own
+
+
+            def verify_scope(root, parent, init, peer, cd, dockerd):
+                initpid, initfd, initfact = init
+                dockerpid, dockerfact = peer
+                cpid, cfd, cfact = cd
+                require(children(parent) == {initpid} and children(initpid) == {dockerpid}
+                        and children(dockerpid) == {cpid} and children(cpid) == set(), 'CHILD_SET_UNPROVEN')
+                require(not dead(initfd) and not dead(cfd) and proc(initpid) == initfact
+                        and proc(dockerpid) == dockerfact and proc(cpid) == cfact
+                        and cfact[0] == dockerpid and cfact[3] == initfact[3] == dockerfact[3], 'PROCESS_CHANGED')
+                # A private session and PID namespace, NOT a claim of a dedicated cgroup or sole writer.
+                cgroup = Path('/proc/self/cgroup').read_bytes()
+                require(bool(cgroup), 'CGROUP_UNPROVEN')
+                for pid, path in [(parent, root/'bin/rootlesskit'), (initpid, root/'bin/rootlesskit'),
+                                  (dockerpid, Path(dockerd)), (cpid, Path(tool('containerd')))]:
+          FACTS_3: |2+
+                    base = Path('/proc') / str(pid)
+                    # RootlessKit v2.3.4 runAndReap and Moby v28.0.4 containerdSysProcAttr both use setsid.
+                    require(os.getsid(pid) == (pid if pid in (dockerpid, cpid) else parent), 'SESSION_UNPROVEN')
+                    require((base/'cgroup').read_bytes() == cgroup, 'CGROUP_UNPROVEN')
+                    require((base/'exe').samefile(path), 'PROCESS_BINARY_UNPROVEN')
+                for pid in (initpid, dockerpid, cpid):
+                    mapped(pid, 'uid', os.getuid())
+                    mapped(pid, 'gid', os.getgid())
+                argv = (Path('/proc') / str(parent) / 'cmdline').read_bytes().split(b'\0')
+                require(all(x in argv for x in (b'--pidns',b'--net=none',b'--port-driver=none',b'--disable-host-loopback',
+                                             os.fsencode('--state-dir=' + str(root / 'kit')))), 'NETWORK_UNPROVEN')
+                devs = (Path('/proc') / str(dockerpid) / 'net/dev').read_text().splitlines()[2:]
+                require([d.split(':',1)[0].strip() for d in devs] == ['lo'], 'NETWORK_UNPROVEN')
+                cdargv = (Path('/proc') / str(cpid) / 'cmdline').read_bytes().rstrip(b'\0').split(b'\0')
+                require(cdargv[1:] == [b'--config', os.fsencode(root / 'exec/containerd/containerd.toml')]
+                        and (root / 'exec/containerd/containerd.pid').read_text().strip() == str(cfact[2][-1]),
+                        'PRIVATE_CONTAINERD_UNPROVEN')
+
+
+            def termination_class(live, sent, forced, code, stopped):
+                if not stopped:
+                    return 'UNPROVEN'
+                if forced:
+                    return 'OWNED_SCOPE_SIGNALLED'
+                return 'GRACEFUL' if live and sent and code == 0 else 'UNPROVEN'
+
+
+            def run(prerequisites, package_report):
+                result = dict(status='BLOCKED', stage='PREREQUISITES', runtimeAdmission='BLOCKED',
+                              soleWriter='NOT_PROVEN', volumeRemoval='BLOCKED', servicesStarted=0,
+                              privateSocket=False, privateState=False, processBound=False,
+                              rootless=False, fresh=False, stopped=False, stateDisposed=False)
+                result.update(reason='UNPROVEN', daemonAttempted=False, termination='NOT_RUN', launcherExitCode=None,
+                              liveBeforeStop=False, peerTermSent=False, forced=False)
+                root = child = init = parentfd = peerfd = receipt = cd = path = None
+                result.update(multiId=False, sessionBound=False, cgroupMembership=False, dedicatedCgroup='NOT_PROVEN',
+                              networkDisabled=False, containerdBound=False, socketsGone=False)
+                success = False
+                state_parent = None
+                try:
+                    dockerd = prepared_prerequisites(prerequisites)
+                    workspace = Path(os.environ.get('GITHUB_WORKSPACE', ''))
+                    require(workspace.is_absolute() and workspace == Path.cwd() and workspace.resolve() == workspace
+                            and workspace.stat().st_uid == os.getuid() and not workspace.stat().st_mode & 0o022
+                            and not str(workspace).startswith('/tmp/') and re.fullmatch('/[a-zA-Z0-9_./-]+', str(workspace)),
+                            'WORKSPACE_UNPROVEN')
+                    state_parent = workspace
+                    result['stage'] = 'PRIVATE_STATE'
+                    root = Path(tempfile.mkdtemp(prefix='scale07-', dir=state_parent))
+                    receipt = identity(root)
+                    for name in ('home', 'runtime', 'config'):
+                        (root / name).mkdir(mode=0o700)
+                    (root / 'config' / 'daemon.json').write_text('{}')
+                    require(len(os.fsencode(root / 'exec/containerd/containerd-debug.sock')) <= 107
+                            and len(os.fsencode(root / 'exec/containerd/containerd.sock.ttrpc')) <= 107, 'WORKSPACE_UNPROVEN')
+                    result['stage'] = 'SIGNED_PACKAGE'
+                    launcher, exec_path = prepare_official_extras(root, package_report)
+                    path = root / 'engine.sock'
+                    require(not os.path.lexists(path), 'SOCKET_COLLISION')
+                    env = dict(PATH=exec_path, LANG='C', HOME=str(root / 'home'), XDG_RUNTIME_DIR=str(root / 'runtime'),
+                               TMPDIR=str(root / 'runtime'),
+                               XDG_CONFIG_HOME=str(root / 'config'), DOCKERD=dockerd,
+                               DOCKERD_ROOTLESS_ROOTLESSKIT_STATE_DIR=str(root / 'kit'),
+                               DOCKERD_ROOTLESS_ROOTLESSKIT_NET='none', DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER='none',
+                               DOCKERD_ROOTLESS_ROOTLESSKIT_FLAGS='--pidns', DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK='true')
+                    result['stage'] = 'START'
+                    child = subprocess.Popen([launcher, '--rootless', '--config-file=' + str(root / 'config' / 'daemon.json'),
+                                              '--host=unix://' + str(path), '--data-root=' + str(root / 'data'),
+                                              '--exec-root=' + str(root / 'exec'), '--pidfile=' + str(root / 'daemon.pid'),
+                                              '--storage-driver=vfs', '--bridge=none', '--iptables=false', '--ip6tables=false',
+                                              '--ip-forward=false', '--ip-masq=false', '--live-restore=false', '--userland-proxy=false'],
+                                             cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                             stderr=subprocess.DEVNULL, start_new_session=True)
+                    result['daemonAttempted'] = True
+                    parentfd = os.pidfd_open(child.pid)
+                    deadline = time.monotonic() + 40
+                    while time.monotonic() < deadline and child.poll() is None:
+                        if init is None:
+                            try:
+                                init = namespace_init(root, child.pid)
+                            except FileNotFoundError:
+                                pass
+                        if init is not None and path.is_socket():
+                            break
+                        time.sleep(.2)
+                    require(init is not None and path.is_socket() and child.poll() is None, 'DAEMON_NOT_READY')
+                    result['stage'] = 'VERIFY_NAMESPACE'
+                    mapped(init[0], 'uid', os.getuid())
+                    mapped(init[0], 'gid', os.getgid())
+                    result['multiId'] = True
+                    result['stage'] = 'OBSERVE'
+                    sock = identity(path)
+                    require(sock[2] == os.getuid() and sock[3] == stat.S_IFSOCK, 'SOCKET_UNPROVEN')
+                    # A distinct inode, not a link/alias to the usual system socket.
+                    for shared in ('/run/docker.sock', '/var/run/docker.sock'):
+                        try:
+                            s = os.stat(shared)
+                            require(sock[:2] != (s.st_dev, s.st_ino), 'SHARED_SOCKET')
+                        except FileNotFoundError:
+                            pass
+                    peer_identity = None
+                    def peer(pid):
+                        nonlocal peer_identity, peerfd
+                        fact = proc(pid)
+                        require(descendant(pid, init[0]) and fact[3] == init[2][3]
+                                and Path(os.readlink('/proc/' + str(pid) + '/exe')).name == 'dockerd'
+                                and Path(os.readlink('/proc/' + str(pid) + '/exe')).resolve() == Path(dockerd), 'PEER_PROCESS_UNPROVEN')
+                        if peer_identity is None:
+                            peerfd, verified = handle(pid)
+                            require(verified == fact, 'PROCESS_CHANGED')
+                            peer_identity = (pid, fact)
+                        require(peer_identity == (pid, fact) and not dead(peerfd) and identity(path) == sock, 'PROCESS_CHANGED')
+                    # Docker binds its Unix socket before initialization completes. Wait briefly for the
+                    # managed containerd identity before the first and only /version observation.
+                    while time.monotonic() < deadline and child.poll() is None:
+                        if (root / 'exec/containerd/containerd.pid').is_file() and (root / 'daemon.pid').is_file():
+                            break
+                        time.sleep(.2)
+                    require((root / 'exec/containerd/containerd.pid').is_file() and (root / 'daemon.pid').is_file()
+                            and child.poll() is None, 'PRIVATE_CONTAINERD_UNPROVEN')
+                    version = request(path, peer, '/version')
+                    require(version.get('Version') == '28.0.4' and version.get('ApiVersion') == '1.48', 'ENGINE_VERSION_MISMATCH')
+                    kits = [x for x in version.get('Components', []) if x.get('Name') == 'rootlesskit']
+                    require(len(kits) == 1, 'ROOTLESSKIT_UNPROVEN')
+                    details = kits[0]['Details']
+                    require(details.get('StateDir') == str(root / 'kit') and details.get('NetworkDriver') == 'none'
+                            and details.get('PortDriver', 'none') == 'none', 'ROOTLESSKIT_UNPROVEN')
+                    result['stage'] = 'PROCESS_SCOPE'
+                    direct = children(peer_identity[0])
+                    require(len(direct) == 1, 'CHILD_SET_UNPROVEN')
+                    cpid = next(iter(direct))
+                    cd = (cpid, *handle(cpid))
+                    verify_scope(root, child.pid, init, peer_identity, cd, dockerd)
+                    result.update(sessionBound=True, cgroupMembership=True, networkDisabled=True, containerdBound=True)
+                    result['stage'] = 'INVENTORY'
+                    info = request(path, peer, '/v1.48/info')
+                    require(info.get('DockerRootDir') == str(root / 'data') and info.get('ServerVersion') == '28.0.4'
+                            and 'name=rootless' in info.get('SecurityOptions', []) and info.get('Containers') == 0
+                            and info.get('Images') == 0, 'DAEMON_INFO_UNPROVEN')
+                    require(request(path, peer, '/v1.48/containers/json?all=1') == []
+                            and request(path, peer, '/v1.48/images/json?all=1') == [], 'INVENTORY_UNPROVEN')
+                    volumes = request(path, peer, '/v1.48/volumes')
+                    networks = request(path, peer, '/v1.48/networks')
+                    require('Volumes' in volumes and volumes['Volumes'] in ([], None) and not volumes.get('Warnings')
+                            and isinstance(networks, list)
+                            and sorted((n['Name'], n['Driver']) for n in networks) == [('host', 'host'), ('none', 'null')], 'INVENTORY_UNPROVEN')
+                    # Confirm actual peer command line uses the private configuration/paths, not a shared containerd.
+                    argv = Path('/proc/' + str(peer_identity[0]) + '/cmdline').read_bytes().split(b'\0')
+                    require(all(os.fsencode(x) in argv for x in ('--rootless', '--storage-driver=vfs', '--bridge=none',
+                                '--iptables=false', '--ip6tables=false', '--ip-forward=false', '--ip-masq=false',
+                                '--live-restore=false', '--userland-proxy=false', '--host=unix://' + str(path), '--data-root=' + str(root / 'data'),
+                                '--exec-root=' + str(root / 'exec'), '--pidfile=' + str(root / 'daemon.pid')))
+                            and not any(x.startswith(b'--containerd=') or x == b'--containerd' for x in argv), 'DAEMON_ARGUMENTS_UNPROVEN')
+                    peer_pid, peer_fact = peer_identity
+                    require((root / 'daemon.pid').read_text().strip() == str(peer_fact[2][-1]), 'PIDFILE_UNPROVEN')
+                    environ = Path('/proc/' + str(peer_pid) + '/environ').read_bytes().split(b'\0')
+                    require(os.fsencode('XDG_RUNTIME_DIR=' + str(root / 'runtime')) in environ,
+                            'PRIVATE_CONTAINERD_UNPROVEN')
+                    # Moby 28.0.4 probes XDG_RUNTIME_DIR/containerd/containerd.sock in
+                    # rootless mode, then starts its own containerd under data/exec roots.
+          FACTS_4: |2+
+                    cfg = tomllib.loads((root / 'exec/containerd/containerd.toml').read_text())
+                    require(cfg.get('root') == str(root / 'data/containerd/daemon')
+                            and cfg.get('state') == str(root / 'exec/containerd/daemon')
+                            and cfg.get('grpc', {}).get('address') == str(root / 'exec/containerd/containerd.sock')
+                            and (root / 'exec/containerd/containerd.sock').is_socket()
+                            and not (root / 'runtime/containerd/containerd.sock').exists(), 'PRIVATE_CONTAINERD_UNPROVEN')
+                    require(isinstance(info.get('ID'), str) and bool(info['ID']), 'DAEMON_ID_UNPROVEN')
+                    verify_scope(root, child.pid, init, peer_identity, cd, dockerd)
+                    require(not dead(parentfd) and not dead(peerfd) and identity(path) == sock
+                            and identity(root) == receipt, 'PROCESS_CHANGED')
+                    result.update(privateSocket=True, privateState=True, processBound=True, rootless=True, fresh=True)
+                    success = True
+                except Blocked as e:
+                    result['reason'] = str(e)
+                except Exception:
+                    # No raw stderr, exception text, configuration, or arbitrary paths in logs.
+                    pass
+                finally:
+                    if child is not None:
+                        try:
+                            live = bool(init and cd and parentfd is not None and peerfd is not None and child.poll() is None
+                                        and all(not dead(fd) for fd in (parentfd, init[1], peerfd, cd[1])))
+                            result['liveBeforeStop'] = live
+                            sent = forced = False
+                            if peerfd is not None and not dead(peerfd):
+                                sent = signal_owned(peerfd, signal.SIGTERM)
+                                result['peerTermSent'] = sent
+                            elif parentfd is not None and not dead(parentfd):
+                                signal_owned(parentfd, signal.SIGTERM)
+                            try:
+                                child.wait(timeout=20)
+                            except subprocess.TimeoutExpired:
+                                forced = True
+                                result['forced'] = True
+                                if init is not None:
+                                    # PID namespace init identity was verified; pidfd cannot target a recycled PID.
+                                    signal_owned(init[1], signal.SIGKILL)
+                                if parentfd is not None:
+                                    signal_owned(parentfd, signal.SIGTERM)
+                                child.wait(timeout=5)
+                            result['stopped'] = bool(init is not None and parentfd is not None and dead(parentfd)
+                                                     and dead(init[1]) and (peerfd is None or dead(peerfd))
+                                                     and (cd is None or dead(cd[1])))
+                            result['termination'] = termination_class(live, sent, forced, child.returncode, result['stopped'])
+                        except Exception:
+                            result['stopped'] = False
+                        finally:
+                            result['launcherExitCode'] = child.returncode
+                            if not result['stopped']:
+                                result['termination'] = 'UNPROVEN'
+                            for fd in (parentfd, peerfd, init[1] if init else None, cd[1] if cd else None):
+                                if fd is not None:
+                                    os.close(fd)
+                    if root is not None and (child is None or result['stopped']):
+                        try:
+                            dispose(root, receipt, state_parent)
+                            result['stateDisposed'] = True
+                            result['socketsGone'] = bool(path is not None and not os.path.lexists(path) and
+                                not os.path.lexists(root / 'exec/containerd/containerd.sock') and not os.path.lexists(root / 'kit/api.sock'))
+                        except Exception:
+                            pass
+                if success and result['termination'] == 'GRACEFUL' and result['stopped'] and result['stateDisposed'] and result['socketsGone']:
+                    result.update(status='OBSERVED_DAEMON_LIFECYCLE', stage='COMPLETE', reason='NONE')
+                elif success:
+                    result.update(stage='CLEANUP', reason='CLEANUP_UNPROVEN' if not (result['stopped'] and result['stateDisposed'] and result['socketsGone']) else 'SHUTDOWN_UNPROVEN')
+                return result
+
+
+            if __name__ == '__main__':
+                os.umask(0o077)
+                def interrupted(*_):
+                    raise Blocked('INTERRUPTED')
+                signal.signal(signal.SIGTERM, interrupted)
+                signal.signal(signal.SIGINT, interrupted)
+                pre = dict.fromkeys(('runner','image','uidHelper','gidHelper','uidRange','gidRange','helperPolicy','userNamespace','engine','compose'), 'NOT_RUN')
+                pkg = dict.fromkeys(('key','release','index','package','extraction'), 'NOT_RUN')
+                r = run(pre, pkg)
+                print('ROOTLESS_PREREQUISITES=' + json.dumps(pre, separators=(',', ':')))
+                print('ROOTLESS_PACKAGE=' + json.dumps(pkg, separators=(',', ':')))
+                print('DAEMON_OBSERVATION=' + json.dumps(r, separators=(',', ':')))
+                sys.exit(0 if r['status'] == 'OBSERVED_DAEMON_LIFECYCLE' else 1)
+        run: |
+          set -euo pipefail
+          umask 077
+          py=/opt/hostedtoolcache/Python/3.12.16/x64/bin/python3.12
+          [[ "${RUNNER_TOOL_CACHE:-}" = /opt/hostedtoolcache && -x "$py" ]] || { echo INTERPRETER_UNPROVEN; exit 1; }
+          expected=878ebfe9c940ec217de7f7a1c6456ca162bc668fc761e02f217db43d114e90f4
+          actual="$(printf '%s' "$FACTS_0" "$FACTS_1" "$FACTS_2" "$FACTS_3" "$FACTS_4" | /usr/bin/sha256sum)"
+          [[ "${actual%% *}" = "$expected" ]] || { echo SOURCE_MISMATCH; exit 1; }
+          echo "PROBE_SOURCE_SHA256=$expected"
+          echo "PROBE_WORKFLOW_SHA=$GITHUB_WORKFLOW_SHA"
+          printf '%s' "$FACTS_0" "$FACTS_1" "$FACTS_2" "$FACTS_3" "$FACTS_4" | /usr/bin/env -i PATH=/usr/bin:/bin LANG=C \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_WORKFLOW_SHA="$GITHUB_WORKFLOW_SHA" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" ImageVersion="${ImageVersion:-}" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            RUNNER_ARCH="$RUNNER_ARCH" RUNNER_OS="$RUNNER_OS" \
+            /usr/bin/timeout --foreground --signal=TERM --kill-after=35s 225s "$py" -ISB -
