@@ -5,6 +5,9 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { calendarDay } from './teacher-calendar.mjs';
 const api = process.env.TAS_REAL_API, site = process.env.TAS_REAL_SITE;
+const pairGroup = process.env.TAS_SCALE06_PAIR_GROUP_ONLY === '1'
+  ? await import('./board-prototype/scale06-pair-group.mjs') : null;
+pairGroup?.requireCalendarFixture(process.env);
 const password = process.env.TAS_REAL_TEST_PASSWORD;
 for(const address of [api,site]) {
   const url=new URL(address);
@@ -52,6 +55,10 @@ await call('teacher/schedule-rules/'+north.rule.id,south.token,{expectedRevision
 const beforeLessons=await call('teacher/lessons',north.token);
 const beforeRules=await call('teacher/schedule-rules',north.token);
 assert.equal(beforeLessons.length,3);
+if(pairGroup) {
+  await pairGroup.runPairGroup({api,accounts,group,beforeLessons,call});
+  process.exit(0);
+}
 if(process.env.TAS_SA06_REAL_ONLY==='1') {
   const {runAgendaReal}=await import('./frontend/agenda-real-browser.mjs');
   await runAgendaReal({api,accounts,call,password,output});
