@@ -1,0 +1,305 @@
+name: SCALE-08 exact-source functional board gate
+on:
+  push:
+    branches: ['ci/scale08-hosted-exact-1e313d50b17209f2ffce99834417bd0b56c8458b']
+    paths: ['.github/workflows/scale08-hosted-exact.yml']
+permissions:
+  contents: read
+jobs:
+  hosted-acceptance:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.private == false && github.event.repository.fork == false &&
+      github.event.before == '1e313d50b17209f2ffce99834417bd0b56c8458b' && github.run_attempt == 1 &&
+      github.event.created == false && github.event.deleted == false &&
+      github.event.forced == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch technical head and reviewed source only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the only technical addition and detach to the reviewed tree
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=1e313d50b17209f2ffce99834417bd0b56c8458b
+          file=.github/workflows/scale08-hosted-exact.yml
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_REPOSITORY" == 'Arthur200014/testing-hosting' && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == "refs/heads/ci/scale08-hosted-exact-$source" ]]
+          [[ "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/$file@$GITHUB_REF" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git show -s --format=%P HEAD)" == "$source" ]]
+          [[ "$(git diff --name-status "$source" HEAD)" == $'A\t'"$file" ]]
+          git checkout --quiet --detach "$source"
+          [[ "$(git rev-parse HEAD)" == "$source" && "$(git rev-parse HEAD^{tree})" == 'ba554a31f57696a0ea47ea6e9274080e95cedbe1' ]]
+          [[ -z "$(git status --porcelain)" && ! -e .env ]]
+          [[ "$(git rev-parse "HEAD:platform/scripts/calendar-real-browser.sh")" == '3466c096ef17a09d300c2095ef35c299876b26f2' ]]
+          [[ "$(git rev-parse "HEAD:platform/calendar-real-browser.mjs")" == '3d43be548315f02ab58849be4623bb1e05cbb1eb' ]]
+          [[ "$(git rev-parse "HEAD:platform/board-prototype/signalr-hosted-browser.mjs")" == '859ad9b68430cda17bae4e27cb715ccca3ff3eb2' ]]
+          [[ "$(git rev-parse "HEAD:.github/workflows/rt03-retired-relay.yml")" == '4b60121aedd1575c4cc408bc6f1e01de66b3d5a1' ]]
+          [[ "$(git rev-parse "HEAD:compose.yaml")" == 'b677866048b68f2afcc6ca763533d126847d4368' ]]
+          [[ "$(git rev-parse "HEAD:platform/Dockerfile")" == '849d441bf465bfbfb964437a8c61040eae1ca238' ]]
+          [[ "$(git rev-parse "HEAD:platform/board-prototype/package.json")" == '95c5361ffac59c0264923c3ba40b1053d349351e' ]]
+          [[ "$(git rev-parse "HEAD:platform/board-prototype/package-lock.json")" == 'f4071bbddaf0222b9535f7c24ab28451f12628cd' ]]
+          [[ "$(git rev-parse "HEAD:.env.example")" == 'fd24e83b8cb1544784977b3b830e000ca3febf0c' ]]
+          [[ "$(git rev-parse "HEAD:platform/.dockerignore")" == 'aac89640d73185450dee496d45208b5f49a19e9b' ]]
+          [[ "$(git rev-parse "HEAD:platform/teacher-calendar.mjs")" == 'd49eec5a78c109139a8b4c7a5b21147e20825eed' ]]
+          [[ "$(git rev-parse "HEAD:platform/board-prototype/browser-probes.mjs")" == '59a1a28353d5e46427d94b3bd9ad6fd1974ae492' ]]
+          [[ "$(git rev-parse "HEAD:platform/board-prototype/file-fixtures.mjs")" == '646f52fe6142fa653c854c39103dd83cd3ff071b' ]]
+          [[ "$(git rev-parse "HEAD:platform/board-prototype/postgres.mjs")" == 'a49f9a078c0beb1efdbc2e5c41a04fc60aaf09b6' ]]
+          [[ "$(git rev-parse "HEAD:platform/deploy/signalr-writer-fence.sql")" == '9d7675405121092312bebd66b64e623bc3d011c9' ]]
+          echo "SCALE08_CANDIDATE=$source TREE=ba554a31f57696a0ea47ea6e9274080e95cedbe1"
+      - name: Check preinstalled Node 22 and fetch only locked local browser dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$(node -p 'process.versions.node.split(".")[0]')" == 22 ]]
+          [[ "$(source /etc/os-release && printf '%s' "$ID:$VERSION_ID")" == ubuntu:24.04 ]]
+          bash -n platform/scripts/calendar-real-browser.sh
+          node --check platform/calendar-real-browser.mjs
+          node --check platform/board-prototype/signalr-hosted-browser.mjs
+          [[ ! -e node_modules && ! -L node_modules && ! -e platform/node_modules && ! -L platform/node_modules ]]
+          [[ ! -e platform/board-prototype/node_modules && ! -L platform/board-prototype/node_modules ]]
+          localroot="$RUNNER_TEMP/scale08-$GITHUB_RUN_ID"
+          mkdir "$localroot" "$localroot/cli" "$localroot/tmp" "$localroot/browsers"
+          safe=(env -i HOME="$localroot" PATH="$PATH" LANG=C.UTF-8 CI=true TMPDIR="$localroot/tmp" PLAYWRIGHT_BROWSERS_PATH="$localroot/browsers")
+          "${safe[@]}" npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          # calendar-real-browser.mjs imports playwright above board-prototype; reuse its locked package.
+          mkdir node_modules
+          ln -s ../platform/board-prototype/node_modules/playwright node_modules/playwright
+          "${safe[@]}" node --input-type=module -e 'import { chromium } from "playwright"; if (!chromium) process.exit(1)'
+          "${safe[@]}" node platform/board-prototype/node_modules/playwright/cli.js install chromium --only-shell
+          shells=("$localroot"/browsers/chromium_headless_shell-*/chrome-linux/headless_shell)
+          [[ ${#shells[@]} == 1 && -x "${shells[0]}" ]]
+          deps="$(ldd "${shells[0]}")"
+          [[ "$deps" != *"not found"* ]] || { echo 'Missing host library; no system install'; exit 1; }
+          git diff --exit-code --quiet HEAD
+      - name: Check that the isolated namespace is empty
+        id: empty
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$(realpath /var/run/docker.sock)" == /run/docker.sock && -S /var/run/docker.sock && ! -L /var/run/docker.sock ]]
+          [[ "$(stat -Lc '%u' /var/run/docker.sock)" == 0 && "$(command -v docker)" == /usr/bin/docker ]]
+          for var in $(compgen -e); do
+            case "$var" in DOCKER_*|COMPOSE_*|BUILDX_*|BUILDKIT_*) echo 'Unexpected VM override'; exit 1 ;; esac
+          done
+          [[ "$(docker context show)" == default ]]
+          [[ "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" == unix:///var/run/docker.sock ]]
+          localroot="$RUNNER_TEMP/scale08-$GITHUB_RUN_ID"
+          [[ -d "$localroot" && ! -L "$localroot" && -O "$localroot" && -d "$localroot/cli" && ! -L "$localroot/cli" ]]
+          export DOCKER_CONFIG="$localroot/cli" DOCKER_HOST=unix:///var/run/docker.sock
+          vm="$(stat -Lc '%d:%i' /var/run/docker.sock)"
+          engine="$(docker info --format '{{.ID}}')"
+          [[ -n "$engine" && "$engine" != '<no value>' ]]
+          socket="$vm:$engine"
+          prefix="tas-calendar-browser-$GITHUB_RUN_ID-"
+          containers="$(docker container ls -a -q)"
+          volumes="$(docker volume ls -q)"
+          networks="$(docker network ls --filter type=custom -q)"
+          [[ -z "$containers" && -z "$volumes" && -z "$networks" ]] || { echo 'Not an empty fixture VM'; exit 1; }
+          repos="$(docker image ls --format '{{.Repository}}')"
+          compose_images="$(docker image ls --filter label=com.docker.compose.project -q)"
+          [[ -z "$compose_images" && "$repos" != *"$prefix"* ]]
+          ( set -o noclobber; printf '%s\n' "$socket" > "$localroot/socket" )
+          echo 'SCALE08_EMPTY'
+      - name: Real browser, synthetic test users, local API and DB only
+        id: smoke
+        env:
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_SIGNALR_HOSTED_TEST_ONLY: '1'
+          TAS_BOARD_VISUAL_DIR: ${{ runner.temp }}/tas-board-visual
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          source=1e313d50b17209f2ffce99834417bd0b56c8458b
+          [[ "$(git rev-parse HEAD)" == "$source" && "$(git rev-parse HEAD^{tree})" == 'ba554a31f57696a0ea47ea6e9274080e95cedbe1' ]]
+          [[ ! -e "$TAS_BOARD_VISUAL_DIR" ]]
+          python3 - <<'PY'
+          import os
+          flags={'TAS_BOARD_TEST_ONLY','TAS_SIGNALR_RT02_TEST_ONLY','TAS_SIGNALR_HOSTED_TEST_ONLY'}
+          if {k for k in os.environ if k.startswith('TAS_')} != flags|{'TAS_BOARD_VISUAL_DIR'} or any(os.environ[k]!='1' for k in flags):
+              raise SystemExit('Unexpected TAS environment')
+          if any(k.startswith(('COMPOSE_', 'DOCKER_', 'POSTGRES_', 'JWT_', 'STUDENT_SESSION_', 'BOARD_TEST_')) for k in os.environ):
+              raise SystemExit('Unexpected service override')
+          PY
+          set -euo pipefail
+          umask 077
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$(realpath /var/run/docker.sock)" == /run/docker.sock && -S /var/run/docker.sock && ! -L /var/run/docker.sock ]]
+          [[ "$(stat -Lc '%u' /var/run/docker.sock)" == 0 && "$(command -v docker)" == /usr/bin/docker ]]
+          for var in $(compgen -e); do
+            case "$var" in DOCKER_*|COMPOSE_*|BUILDX_*|BUILDKIT_*) echo 'Unexpected VM override'; exit 1 ;; esac
+          done
+          [[ "$(docker context show)" == default ]]
+          [[ "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" == unix:///var/run/docker.sock ]]
+          localroot="$RUNNER_TEMP/scale08-$GITHUB_RUN_ID"
+          [[ -d "$localroot" && ! -L "$localroot" && -O "$localroot" && -d "$localroot/cli" && ! -L "$localroot/cli" ]]
+          export DOCKER_CONFIG="$localroot/cli" DOCKER_HOST=unix:///var/run/docker.sock
+          vm="$(stat -Lc '%d:%i' /var/run/docker.sock)"
+          engine="$(docker info --format '{{.ID}}')"
+          [[ -n "$engine" && "$engine" != '<no value>' ]]
+          socket="$vm:$engine"
+          prefix="tas-calendar-browser-$GITHUB_RUN_ID-"
+          containers="$(docker container ls -a -q)"
+          volumes="$(docker volume ls -q)"
+          networks="$(docker network ls --filter type=custom -q)"
+          [[ -z "$containers" && -z "$volumes" && -z "$networks" ]] || { echo 'Not an empty fixture VM'; exit 1; }
+          repos="$(docker image ls --format '{{.Repository}}')"
+          compose_images="$(docker image ls --filter label=com.docker.compose.project -q)"
+          [[ "$(stat -Lc '%d:%i' /var/run/docker.sock):$(docker info --format '{{.ID}}')" == "$socket" ]]
+          [[ -z "$compose_images" && "$repos" != *"$prefix"* && "$(cat "$localroot/socket")" == "$socket" ]]
+          [[ ! -e "$TAS_BOARD_VISUAL_DIR" && ! -L "$TAS_BOARD_VISUAL_DIR" ]]
+          log="$RUNNER_TEMP/scale08-hosted-exact.log"
+          if ! timeout --signal=TERM --kill-after=60s 12m env -i \
+            HOME="$localroot" PATH="$PATH" LANG=C.UTF-8 CI=true GITHUB_ACTIONS=true \
+            TMPDIR="$localroot/tmp" PLAYWRIGHT_BROWSERS_PATH="$localroot/browsers" \
+            DOCKER_HOST="$DOCKER_HOST" DOCKER_CONFIG="$DOCKER_CONFIG" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" TAS_BOARD_TEST_ONLY=1 TAS_SIGNALR_RT02_TEST_ONLY=1 \
+            TAS_SIGNALR_HOSTED_TEST_ONLY=1 TAS_BOARD_VISUAL_DIR="$TAS_BOARD_VISUAL_DIR" \
+            bash platform/scripts/calendar-real-browser.sh >"$log" 2>&1; then
+            python3 - "$log" <<'PY'
+          import sys
+          markers=('PASS: exact operator SQL','PASS: two real Chromium','R207_INK_STAGES ','R207_TWO_EDITOR_INK ','PASS: active held ink','PASS SCALE-04: own','PASS SCALE-04 input ','PASS: C# hosted cabinet')
+          counts=[0]*len(markers)
+          with open(sys.argv[1],encoding='utf-8',errors='replace') as f:
+              for line in f:
+                  for i,k in enumerate(markers):
+                      if line.startswith(k): counts[i]+=1
+          print('SCALE08_STOP sql/pair/rounds/aggregate/held/undo/input/hosted:', *counts)
+          PY
+            exit 1
+          fi
+      - name: Verify completion markers, unchanged two-editor thresholds and all 11 views
+        id: evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/scale08-hosted-exact.log" "$RUNNER_TEMP/tas-board-visual" <<'PY'
+          import json, math, sys
+          def verify(lines):
+              checks = [
+                  ('PASS: exact operator SQL in disposable DB', 1),
+                  ('PASS: two real Chromium participants, stroke visible before pointerup;', 1),
+                  ('PASS: active held ink resumes after preview-only socket interruption;', 1),
+                  ('PASS SCALE-04: own echo absent, final stroke replaces preview,', 1),
+                  ('PASS SCALE-04 input pen release:', 1),
+                  ('PASS SCALE-04 input touch release:', 2),
+                  ('PASS SCALE-04 input touch cancel:', 1),
+                  ('PASS: C# hosted cabinet and original class link;', 1),
+              ]
+              for prefix, n in checks:
+                  if sum(line.startswith(prefix) for line in lines) != n:
+                      raise ValueError('missing or duplicate marker: ' + prefix)
+              if any(line.startswith(('SCALE08_MOBILE_', 'SCALE08_TOUCH_RESUME_')) for line in lines):
+                  raise ValueError('unexpected shortcut')
+              def records(key):
+                  return [json.loads(line[len(key):]) for line in lines if line.startswith(key)]
+              rounds = records('R207_INK_STAGES ')
+              if [r.get('round') for r in rounds] != list(range(1,21)):
+                  raise ValueError('expected 20 ordered rounds')
+              (result,) = records('R207_TWO_EDITOR_INK ')
+              if type(result.get('samples')) is not int or result['samples'] != 20:
+                  raise ValueError('samples')
+              for key in ('firstP95Ms', 'minUpdates', 'sendIntervalP95Ms'):
+                  if type(result.get(key)) not in (int,float) or not math.isfinite(result[key]):
+                      raise ValueError('metric')
+              if not (result['minUpdates'] >= 2 and 0 <= result['firstP95Ms'] <= 150 and 30 <= result['sendIntervalP95Ms'] <= 50):
+                  raise ValueError('repository thresholds')
+              return {k:result[k] for k in ('samples','firstP95Ms','minUpdates','sendIntervalP95Ms')}
+          import pathlib,struct
+          def screenshots(path):
+              expected = {}
+              for w in (320,390,768,1348):
+                  for kind in ('help','teacher'):
+                      expected[f'board-{kind}-{w}.png'] = w
+                  if w <= 400:
+                      expected[f'board-phone-navigation-{w}.png'] = w
+              expected['board-teacher-minimap.png'] = 1348
+              if {p.name for p in path.iterdir()} != set(expected):
+                  raise ValueError('expected exactly 11 board views')
+              for name,w in expected.items():
+                  p=path / name
+                  if p.is_symlink() or not p.is_file() or p.stat().st_size < 80:
+                      raise ValueError('missing screenshot')
+                  with p.open('rb') as f:
+                      b=f.read(24)
+                  if b[:8] != b'\x89PNG\r\n\x1a\n' or b[12:16] != b'IHDR' or struct.unpack('>II',b[16:24]) != (w,844):
+                      raise ValueError('unexpected screenshot dimensions')
+          with open(sys.argv[1],encoding='utf-8',errors='replace') as f:
+              result=verify(f.read().splitlines())
+          screenshots(pathlib.Path(sys.argv[2]))
+          print('SCALE08_EVIDENCE', json.dumps(result,allow_nan=False), 'views=11')
+          PY
+      - name: Confirm no fixture containers, networks or volumes remain
+        id: cleanup
+        if: always() && steps.empty.conclusion == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$(realpath /var/run/docker.sock)" == /run/docker.sock && -S /var/run/docker.sock && ! -L /var/run/docker.sock ]]
+          [[ "$(stat -Lc '%u' /var/run/docker.sock)" == 0 && "$(command -v docker)" == /usr/bin/docker ]]
+          for var in $(compgen -e); do
+            case "$var" in DOCKER_*|COMPOSE_*|BUILDX_*|BUILDKIT_*) echo 'Unexpected VM override'; exit 1 ;; esac
+          done
+          [[ "$(docker context show)" == default ]]
+          [[ "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" == unix:///var/run/docker.sock ]]
+          localroot="$RUNNER_TEMP/scale08-$GITHUB_RUN_ID"
+          [[ -d "$localroot" && ! -L "$localroot" && -O "$localroot" && -d "$localroot/cli" && ! -L "$localroot/cli" ]]
+          export DOCKER_CONFIG="$localroot/cli" DOCKER_HOST=unix:///var/run/docker.sock
+          vm="$(stat -Lc '%d:%i' /var/run/docker.sock)"
+          engine="$(docker info --format '{{.ID}}')"
+          [[ -n "$engine" && "$engine" != '<no value>' ]]
+          socket="$vm:$engine"
+          prefix="tas-calendar-browser-$GITHUB_RUN_ID-"
+          containers="$(docker container ls -a -q)"
+          volumes="$(docker volume ls -q)"
+          networks="$(docker network ls --filter type=custom -q)"
+          [[ -z "$containers" && -z "$volumes" && -z "$networks" ]] || { echo 'Not an empty fixture VM'; exit 1; }
+          repos="$(docker image ls --format '{{.Repository}}')"
+          compose_images="$(docker image ls --filter label=com.docker.compose.project -q)"
+          [[ "$(cat "$localroot/socket")" == "$socket" ]]
+          project=''
+          while IFS= read -r repo; do
+            [[ "$repo" == "$prefix"* ]] || continue
+            [[ "$repo" =~ ^(tas-calendar-browser-$GITHUB_RUN_ID-[a-f0-9]{8})-(api|migrate|teacher-bootstrap)$ ]]
+            id="${BASH_REMATCH[1]}"
+            [[ -z "$project" || "$id" == "$project" ]]
+            project="$id"
+          done <<<"$repos"
+          [[ -n "$project" ]]
+          echo 'SCALE08_CHECKED_CLEAN containers=0 custom_networks=0 volumes=0 images=VM_lifetime'
+      - name: Preserve only synthetic board screenshots
+        id: upload
+        if: success() && steps.evidence.conclusion == 'success' && steps.cleanup.conclusion == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scale08-hosted-1e313d50b17209f2ffce99834417bd0b56c8458b
+          path: ${{ runner.temp }}/tas-board-visual/*.png
+          retention-days: 3
+          if-no-files-found: error
+      - name: Confirm only the isolated functional check
+        if: success() && steps.smoke.conclusion == 'success' && steps.evidence.conclusion == 'success' && steps.cleanup.conclusion == 'success' && steps.upload.conclusion == 'success'
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]+$ ]]
+          echo "SCALE08_HOSTED_ONLY_PASS source=1e313d50b17209f2ffce99834417bd0b56c8458b tree=ba554a31f57696a0ea47ea6e9274080e95cedbe1 artifact=$ARTIFACT_ID release=NOT_CLAIMED"
