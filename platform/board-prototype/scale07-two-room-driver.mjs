@@ -2,6 +2,7 @@
 // Attach before ordinary navigation; consume Playwright response/socket events.
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
+import {socketRoles} from './scale07-socket-roles.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {readRoomRoute,requireJoinRoute} from './editor/room-route.mjs';
 import {createPreviewWire,installPointerProbe,installInkObserver,waitForInkGate,captureInkStep} from './scale06-ink-evidence.mjs';
@@ -69,7 +70,10 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId}){
           row.seq=v.seq;row.ack=clock();
         }else if(s.previewPending.has(m.invocationId)){
           const target=s.previewPending.get(m.invocationId);s.previewPending.delete(m.invocationId);
-          if(!m.error&&m.result?.ok===true){if(target==='WaitPreview')s.receiver=true;else s.publisher=true;}
+          if(!m.error&&target==='WaitPreview'){
+            need(m.result?.ok===true&&Number.isSafeInteger(m.result.revision)&&m.result.revision>=0,'INVALID_PREVIEW_REVISION');
+            s.receiver=true;
+          }else if(!m.error&&m.result?.ok===true)s.publisher=true;
         }
       }));
       ws.on('close',()=>{s.closedAt=clock();});ws.on('socketerror',()=>{if(!offline)error=true;});
@@ -87,18 +91,23 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId}){
     const live=sockets.filter(s=>s.closedAt===null);if(live.length!==3||live.some(s=>!s.join))return null;
     const durable=live.filter(s=>s.join.target==='Join'),preview=live.filter(s=>s.join.target==='JoinPreview');
     const receivers=preview.filter(s=>s.receiver&&!s.publisher);if(durable.length!==1||preview.length!==2||receivers.length!==1)return null;
-    const publisher=preview.find(s=>s!==receivers[0]);if(publisher.receiver)return null;
-    // Both preview joins are identical. In the pinned driver the remaining
-    // prewarmed socket is the publisher; do not claim a publish was observed.
+    // Require one assigned publisher even before the first stroke. A warming
+    // spare also runs JoinPreview; that fact alone cannot identify its role.
+    if(preview.some(s=>s.receiver&&s.publisher))return null;
+    const assignments=await socketRoles(page,sockets.length);
+    if(!assignments||live.some(s=>s.closedAt!==null)||sockets.filter(s=>s.closedAt===null).length!==3)return null;
     const permit=permits.get(durable[0].join.token);if(!permit)return null;
     const joins=[];
-    for(const [lane,s] of [['durable',durable[0]],['preview-publish',publisher],['preview-receive',receivers[0]]]){
+    // The browser proved each role on its own socket. Independently require
+    // the same three ordinary wire joins and the receiver's successful read.
+    for(const {role:lane} of assignments){
+      const s=lane==='durable'?durable[0]:lane==='preview-receive'?receivers[0]:preview.find(p=>!p.receiver);
       const p=permits.get(s.join.token);if(!p)return null;
       need(isDeepStrictEqual(p,permit)&&s.join.workspace===p.workspace&&s.join.board===p.board&&s.join.role===p.role&&s.origin===p.route.origin,'JOIN_SCOPE_INVALID');
       requireJoinRoute(p.route,s.join);joins.push({lane,origin:s.origin,routeOwner:s.join.routeOwner,routeRevision:s.join.routeRevision});
     }
     const document=await doc(page);need(typeof document==='string'&&document.length>0,'DOCUMENT_UNOBSERVED');
-    return {role,context:contextKey,document,permit,joins,joinCount,joinedAt:Math.max(...live.map(s=>s.join.at)),live};
+    return {role,context:contextKey,document,permit,joins,joinCount,joinedAt:Math.max(...live.map(s=>s.join.at)),live,assignments};
   }
   const ready=()=>until(page,current,'JOIN_COVERAGE_MISSING');
   const member={page,role,previewWire:wire,writeMark:()=>durableWrites.length,
@@ -106,19 +115,19 @@ export async function attachRoomBrowser(page,{apiBase,role,boardId}){
       await until(page,()=>{need(!error,'BROWSER_EVIDENCE_INVALID');const rows=durableWrites.slice(mark);
         need(rows.every(r=>r.sent>=up&&r.sent>=down),'DURABLE_DURING_HELD');
         return rows.length>0&&rows.every(r=>r.ack!==null)&&rows.at(-1).seq===head?rows:null;},'DURABLE_ACK_MISSING');
-    },async evidence(){const {live,...r}=await ready();return r;},
+    },async evidence(){const {live,assignments,...r}=await ready();return r;},
     async interrupt(){
       need(role==='student'&&!offline,'INTERRUPTION_INVALID');const before=await ready();offline=true;
       need(routes.length>0,'SOCKET_CONTROL_MISSING');
       const closing=routes.splice(0);await Promise.allSettled(closing.flatMap(({route,server})=>[route.close({code:1001,reason:'isolated connection interruption'}),server.close({code:1001})]));
-      await until(page,()=>before.live.every(s=>s.closedAt!==null),'OLD_SOCKETS_NOT_CLOSED');
+      await until(page,()=>before.live.every(s=>s.closedAt!==null)&&socketRoles(page,sockets.length,before.assignments),'OLD_SOCKETS_NOT_CLOSED');
       await page.waitForFunction(()=>document.querySelector('#status')?.textContent!=='Сохранено',null,{timeout:30000});
       return {closedAt:Math.max(...before.live.map(s=>s.closedAt)),previousJoins:before.joinCount,document:before.document};
     },
     async reconnect(previous,after){
       need(role==='student'&&offline,'RECONNECT_INVALID');offline=false;
       const r=await until(page,async()=>{const v=await current();return v&&v.joinCount>previous.previousJoins&&v.live.every(s=>s.join.at>after)?v:null;},'RECONNECT_JOIN_MISSING');
-      need(r.document===previous.document,'DOCUMENT_RELOADED');const {live,joinCount,...observed}=r;
+      need(r.document===previous.document,'DOCUMENT_RELOADED');const {live,assignments,joinCount,...observed}=r;
       return {...observed,closedAt:previous.closedAt,previousJoins:previous.previousJoins,currentJoins:joinCount};
     }};
   attached.add(member);return Object.freeze(member);
