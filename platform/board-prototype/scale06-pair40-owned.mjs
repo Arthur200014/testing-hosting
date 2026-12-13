@@ -1,5 +1,5 @@
-// Owned loopback fixture for the isolated Pair40 setup-only job. No CLI inputs,
-// no remote Docker context, shared workspace, .env, exposed DB or board service.
+// Setup-only stays board-free. The independent pairs job uses the isolated
+// RT-02 loopback fixture; neither accepts CLI parameters or a Docker context.
 import {execFile} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -8,7 +8,7 @@ import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const exec=promisify(execFile),repo='Arthur200014/testing-hosting';
-const workflow='.github/workflows/scale06-pair40-setup.yml';
+const jobFile=live=>'.github/workflows/scale06-pair40-'+(live?'live':'setup')+'.yml';
 const need=v=>{if(!v)throw Error('UNVERIFIED_OWNERSHIP');};
 const id=/^[a-f0-9]{64}$/;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -22,22 +22,28 @@ const readOwners='SELECT w."Slug", w."Id", p."Id", t."Email", t."Id" FROM platfo
   'JOIN platform."WorkspaceMemberships" m ON m."WorkspaceId"=w."Id" AND m."Role"=\'owner\' AND m."IsActive" '+
   'JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId" AND t."IsActive" ORDER BY w."Slug";';
 
-export function checkJob(e,event,source){
+export const checkJob=(...args)=>checkPush(false,...args);
+export const checkLiveJob=(...args)=>checkPush(true,...args);
+function checkPush(live,e,event,source){
+  if(live)need(event?.created===false&&event?.deleted===false&&event?.forced===false);
   need(e.GITHUB_ACTIONS==='true'&&e.CI==='true'&&e.GITHUB_EVENT_NAME==='push'&&
     e.GITHUB_REPOSITORY===repo&&e.GITHUB_RUN_ATTEMPT==='1'&&/^[1-9]\d+$/.test(e.GITHUB_RUN_ID)&&
     e.RUNNER_ENVIRONMENT==='github-hosted'&&e.RUNNER_OS==='Linux'&&e.RUNNER_ARCH==='X64'&&
     event?.repository?.full_name===repo&&event.repository.private===false&&event.repository.fork===false&&
     event.before===source&&event.after===e.GITHUB_SHA&&event.ref===e.GITHUB_REF&&
     /^[a-f0-9]{40}$/.test(source)&&/^[a-f0-9]{40}$/.test(e.GITHUB_SHA)&&
-    e.GITHUB_REF==='refs/heads/ci/scale06-pair40-setup-'+source&&
-    e.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@'+e.GITHUB_REF&&
+    e.GITHUB_REF==='refs/heads/ci/scale06-pair40-'+(live?'live':'setup')+'-'+source&&
+    e.GITHUB_WORKFLOW_REF===repo+'/'+jobFile(live)+'@'+e.GITHUB_REF&&
     !Object.keys(e).some(k=>/^(DOCKER_HOST|DOCKER_CONTEXT|DOCKER_CONFIG|COMPOSE_FILE|COMPOSE_PROJECT_NAME|NODE_USE_ENV_PROXY)$/.test(k))&&
-    e.TAS_PAIR40_SETUP_ONLY==='1'&&/^\d{13}$/.test(e.TAS_PAIR40_JOB_STARTED_MS)&&
+    e[live?'TAS_PAIR40_LIVE':'TAS_PAIR40_SETUP_ONLY']==='1'&&/^\d{13}$/.test(e.TAS_PAIR40_JOB_STARTED_MS)&&
     Object.keys(e).filter(k=>k.startsWith('TAS_')).length===2);
 }
 
 // Inspect only the specific deployment created below. Never print raw output.
-export function checkContainers(list,project,api,db){
+export const checkContainers=(...args)=>checkStack(false,...args);
+export const checkLiveContainers=(...args)=>checkStack(true,...args);
+function checkStack(live,list,project,api,db){
+  need(/^tas-pair40-[1-9]\d*-[0-9a-f]{16}$/.test(project)||!live);
   need(id.test(api)&&id.test(db)&&api!==db&&list.length===2);
   const [http,pg]=list;
   for(const [container,key,service] of [[http,api,'api'],[pg,db,'db']]){
@@ -50,7 +56,8 @@ export function checkContainers(list,project,api,db){
   const ports=http.NetworkSettings.Ports,bindings=ports['8080/tcp'];
   need(bindings?.length===1&&bindings[0].HostIp==='127.0.0.1'&&bindings[0].HostPort==='18081'&&
     Object.entries(ports).every(([k,v])=>k==='8080/tcp'||v===null)&&
-    Object.values(pg.NetworkSettings.Ports).every(v=>v===null)&&
+    (live?Object.entries(pg.NetworkSettings.Ports).every(([k,v])=>k==='5432/tcp'||v===null):
+      Object.values(pg.NetworkSettings.Ports).every(v=>v===null))&&
     pg.Mounts.some(m=>m.Type==='volume'&&m.Name===project+'_postgres-data'&&m.Destination==='/var/lib/postgresql/data'));
   const apiEnv=http.Config.Env;
   for(const expected of ['ASPNETCORE_ENVIRONMENT=IntegrationTests','StudentSessions__RateLimitPermitLimit=5',
@@ -58,18 +65,39 @@ export function checkContainers(list,project,api,db){
     const key=expected.split('=')[0].toLowerCase()+'=';
     need(apiEnv.includes(expected)&&apiEnv.filter(v=>v.toLowerCase().startsWith(key)).length===1);
   }
-  need(!apiEnv.some(v=>/^(Board|TeacherBootstrap__|TeacherAssignments__|DOTNET_ENVIRONMENT=)/i.test(v)));
+  need(!apiEnv.some(v=>/^(TeacherBootstrap__|TeacherAssignments__|DOTNET_ENVIRONMENT=)/i.test(v)));
+  const board=apiEnv.filter(v=>/^Board/i.test(v));
+  if(live){
+    const map=pg.NetworkSettings.Ports['5432/tcp'];
+    need(map?.length===1&&map[0].HostIp==='127.0.0.1'&&map[0].HostPort==='15439'&&
+      pg.NetworkSettings.Networks[project+'_default'].Aliases?.includes('test-db')&&
+      pg.Config.Env.includes('POSTGRES_DB=platform_tests')&&pg.Config.Env.includes('POSTGRES_USER=platform_tests'));
+    const dbLine=apiEnv.filter(v=>/^Database__ConnectionString=/i.test(v));
+    need(dbLine.length===1&&/^Database__ConnectionString=Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password=[a-f0-9]{48}$/.test(dbLine[0]));
+    need(board.length===5&&board.includes('BoardPrototype__Enabled=true')&&board.includes('BoardSignalR__Enabled=true')&&
+      board.includes('BoardPrototype__PermitLifetimeSeconds=120')&&
+      ['SigningKey','SceneRootKey'].every(k=>board.some(v=>v.startsWith('BoardPrototype__'+k+'=')&&
+        /^[A-Za-z0-9+/]{43}=$/.test(v.split('__'+k+'=')[1])))&&
+      apiEnv.includes('Cors__AllowedOrigins__1=http://127.0.0.1:8768'));
+    return {environment:'IntegrationTests',ownedListener:true,routingDisabled:true,routedApisStopped:true,
+      loginLimit:5,loginWindowSeconds:60,jwtLifetimeSeconds:600,permitLifetimeSeconds:120,boardDisabled:false};
+  }
+  need(board.length===0);
   return {environment:'IntegrationTests',ownedListener:true,routingDisabled:true,routedApisStopped:true,
     loginLimit:5,loginWindowSeconds:60,jwtLifetimeSeconds:600,permitLifetimeSeconds:null,boardDisabled:true};
 }
 
-export async function openOwnedRunner({now,deadline,signal}){
+export const openOwnedRunner=opts=>openStack(false,opts);
+export const openLivePairRunner=opts=>openStack(true,opts);
+async function openStack(live,{now,deadline,signal}){
+  if(live)need(deadline===930000);
+  const workflow=jobFile(live);
   const e=process.env;
   need(process.argv.length===2&&Number.isSafeInteger(now())&&now()>=0&&now()<deadline&&
     e.GITHUB_WORKSPACE===process.cwd()&&e.GITHUB_EVENT_NAME==='push'&&e.GITHUB_ACTIONS==='true');
   const git=async(...args)=>(await exec('git',args,{timeout:5000,signal})).stdout.trim();
   const source=await git('rev-parse','HEAD');
-  checkJob(e,JSON.parse(await readFile(e.GITHUB_EVENT_PATH,'utf8')),source);
+  checkPush(live,e,JSON.parse(await readFile(e.GITHUB_EVENT_PATH,'utf8')),source);
   need(await git('rev-parse',e.GITHUB_SHA+'^')===source&&
     await git('diff','--name-status',source,e.GITHUB_SHA)==='A\t'+workflow&&
     await git('status','--porcelain')==='');
@@ -79,6 +107,10 @@ export async function openOwnedRunner({now,deadline,signal}){
     STUDENT_CODE_PEPPER:randomBytes(48).toString('base64'),
     // Compose interpolates all profiles. The tools profile is never enabled.
     PGADMIN_DEFAULT_PASSWORD:randomBytes(24).toString('hex')};
+  if(live){
+    env.PAIR_SIGNING=randomBytes(32).toString('base64');
+    env.PAIR_SCENE=randomBytes(32).toString('base64');
+  }
   let dir,compose,api,db,owned=false,cleaning=false,limit=deadline;
   const docker=async(args,extra={})=>{
     const timeout=limit-now();
@@ -99,7 +131,13 @@ export async function openOwnedRunner({now,deadline,signal}){
     'platform_tests','-d','platform_tests','-Atqc',query]);
   const inspect=async()=>{
     need(owned&&id.test(api)&&id.test(db));
-    return checkContainers(JSON.parse(await docker(['container','inspect',api,db])),project,api,db);
+    const list=JSON.parse(await docker(['container','inspect',api,db]));
+    const binding=checkStack(live,list,project,api,db);
+    if(live)need(list[1].Config.Env.includes('POSTGRES_PASSWORD='+env.POSTGRES_PASSWORD)&&
+      list[0].Config.Env.includes('Database__ConnectionString=Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password='+env.POSTGRES_PASSWORD)&&
+      list[0].Config.Env.includes('BoardPrototype__SigningKey='+env.PAIR_SIGNING)&&
+      list[0].Config.Env.includes('BoardPrototype__SceneRootKey='+env.PAIR_SCENE));
+    return binding;
   };
   async function start(){
     need(!dir&&!owned);
@@ -107,7 +145,15 @@ export async function openOwnedRunner({now,deadline,signal}){
     dir=await mkdtemp(join(e.RUNNER_TEMP,'pair40-'));
     const override=join(dir,'setup.yaml'),empty=join(dir,'empty.env');
     await writeFile(empty,'',{flag:'wx'});
-    await writeFile(override,'services:\n  api:\n    environment:\n      ASPNETCORE_ENVIRONMENT: IntegrationTests\n',{flag:'wx'});
+    const board=live?[
+      '      BoardPrototype__Enabled: "true"','      BoardSignalR__Enabled: "true"',
+      '      BoardPrototype__PermitLifetimeSeconds: "120"',
+      '      BoardPrototype__SigningKey: ${PAIR_SIGNING}','      BoardPrototype__SceneRootKey: ${PAIR_SCENE}',
+      '      Cors__AllowedOrigins__1: http://127.0.0.1:8768',
+      '      Database__ConnectionString: Host=test-db;Port=5432;Database=platform_tests;Username=platform_tests;Password=${POSTGRES_PASSWORD}',
+      '  db:','    ports: ["127.0.0.1:15439:5432"]','    networks:','      default:','        aliases: [test-db]',''
+    ].join('\n'):'';
+    await writeFile(override,'services:\n  api:\n    environment:\n      ASPNETCORE_ENVIRONMENT: IntegrationTests\n'+board,{flag:'wx'});
     compose=['compose','--env-file',empty,'-p',project,'-f','compose.yaml','-f',override];
     need((await docker([...compose,'config','--services'])).split('\n').sort().join()==='api,db,migrate');
     owned=true;
@@ -139,8 +185,13 @@ export async function openOwnedRunner({now,deadline,signal}){
         TEACHER_BOOTSTRAP_EMAIL:room.email,TEACHER_BOOTSTRAP_WORKSPACE:room.slug,TEACHER_BOOTSTRAP_PASSWORD:room.password});
     }
     await psql(seed);
-    const rows=(await psql(readOwners)).split('\n').map(line=>{
+    const owners=live?readOwners.replace('t."Id" FROM','t."Id", m."Id" FROM'):readOwners;
+    const rows=(await psql(owners)).split('\n').map(line=>{
       const [slug,workspace,program,email,teacher,...extra]=line.split('|');
+      if(live){
+        need(extra.length===1&&[workspace,program,teacher,extra[0]].every(x=>uuid.test(x)));
+        return {slug,workspace,program,email,teacher,ownerMember:extra[0]};
+      }
       need(!extra.length&&[workspace,program,teacher].every(x=>uuid.test(x)));
       return {slug,workspace,program,email,teacher};
     });
@@ -158,6 +209,32 @@ export async function openOwnedRunner({now,deadline,signal}){
     if(dir)await rm(dir,{recursive:true});
     return ok;
   }
-  return {live:true,start,bootstrap,inspect,cleanup,
+  // No runner-supplied SQL. A fresh, empty test schema and sole SignalR
+  // writer must be proven before joining; attest all saved revisions after.
+  const journal=async prepare=>{
+    await inspect();
+    need(await psql("SELECT to_regnamespace('tas_board_rt02_test') IS NULL")==='t');
+    await prepare('postgres://platform_tests:'+env.POSTGRES_PASSWORD+'@127.0.0.1:15439/platform_tests');
+    await inspect();
+    need(await psql("SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton")==='signalr'&&
+      await psql('SELECT count(*) FROM tas_board_rt02_test.board_heads')==='0');
+  };
+  const drain=async()=>{
+    await inspect();
+    for(let i=0;i<24;i++){
+      const table=await docker(['exec',api,'cat','/proc/net/tcp','/proc/net/tcp6']);
+      const states=table.split('\n').map(s=>s.trim().split(/\s+/)).filter(v=>v[1]?.endsWith(':1F90'));
+      need(states.some(v=>v[3]==='0A'));
+      if(!states.some(v=>v[3]==='01'))break;
+      need(i<23);
+      await delay(250,undefined,{signal});
+    }
+    const rows=await psql("SELECT h.workspace,h.board,h.revision,count(f.seq),string_agg(DISTINCT f.actor,',' ORDER BY f.actor),min(f.seq),max(f.seq) "+
+      'FROM tas_board_rt02_test.board_heads h LEFT JOIN tas_board_rt02_test.board_frames f USING(workspace,board) '+
+      'GROUP BY h.workspace,h.board,h.revision');
+    need(await psql("SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton")==='signalr');
+    return rows.split('\n').map(s=>s.split('|'));
+  };
+  return {live:true,start,bootstrap,inspect,cleanup,...(live?{journal,drain}:{}),
     ledger:async()=>(await docker([...compose,'logs','--no-color','--no-log-prefix','--timestamps','api'])).split('\n')};
 }
