@@ -1,5 +1,5 @@
-// Setup-only stays board-free. The independent pairs job uses the isolated
-// RT-02 loopback fixture; neither accepts CLI parameters or a Docker context.
+// Setup-only stays board-free. The two live profiles require disjoint owned
+// RT-02 loopback fixtures. No CLI, default group launcher or Docker context.
 import {execFile,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {randomBytes} from 'node:crypto';
@@ -9,23 +9,30 @@ import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const exec=promisify(execFile),repo='Arthur200014/testing-hosting';
-const jobFile=live=>'.github/workflows/scale06-pair40-'+(live?'live':'setup')+'.yml';
+// Outer startup guard only: 639999 is the last admissible tick for the
+// shared 200s minimum budget; enrollment and admission recheck actual clocks.
+const groups=Symbol('10 x 1+3'),bootstrapLimit=640000-39*12250;
+const profile=live=>live===groups?'group40-live':live?'pair40-live':'pair40-setup';
+const jobFile=live=>'.github/workflows/scale06-'+profile(live)+'.yml';
 const need=v=>{if(!v)throw Error('UNVERIFIED_OWNERSHIP');};
 const id=/^[a-f0-9]{64}$/;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const countEmpty='SELECT (SELECT count(*) FROM platform."Workspaces") + (SELECT count(*) FROM platform."TeacherUsers") + (SELECT count(*) FROM platform."Programs");';
 // Same sole non-API seed as calendar-real-browser.sh: no create UI for programs.
-const seed='INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActive","CreatedAt") '+
+const seed=live=>'INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActive","CreatedAt") '+
   'SELECT gen_random_uuid(),"Id",\'TEST-MATH\',\'Учебная математика\',true,NOW() '+
-  'FROM platform."Workspaces" WHERE "Slug" ~ \'^tas-calendar-pair-[0-9]{2}$\';';
-const readOwners='SELECT w."Slug", w."Id", p."Id", t."Email", t."Id" FROM platform."Workspaces" w '+
+  'FROM platform."Workspaces" WHERE "Slug" ~ \'^tas-calendar-'+(live===groups?'group-0[0-9]':'pair-[0-9]{2}')+'$\';';
+const readOwners=live=>'SELECT w."Slug", w."Id", p."Id", t."Email", t."Id"'+(live?', m."Id"':'')+' FROM platform."Workspaces" w '+
   'JOIN platform."Programs" p ON p."WorkspaceId"=w."Id" AND p."IsActive" '+
   'JOIN platform."WorkspaceMemberships" m ON m."WorkspaceId"=w."Id" AND m."Role"=\'owner\' AND m."IsActive" '+
-  'JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId" AND t."IsActive" ORDER BY w."Slug";';
+  'JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId" AND t."IsActive" '+
+  (live===groups?'WHERE p."Code"=\'TEST-MATH\' ':'')+'ORDER BY w."Slug";';
 
 export const checkJob=(...args)=>checkPush(false,...args);
 export const checkLiveJob=(...args)=>checkPush(true,...args);
+export const checkGroupJob=(...args)=>checkPush(groups,...args);
 function checkPush(live,e,event,source){
+  if(live===groups)need(event?.before!==event?.after);
   if(live)need(event?.created===false&&event?.deleted===false&&event?.forced===false);
   need(e.GITHUB_ACTIONS==='true'&&e.CI==='true'&&e.GITHUB_EVENT_NAME==='push'&&
     e.GITHUB_REPOSITORY===repo&&e.GITHUB_RUN_ATTEMPT==='1'&&/^[1-9]\d+$/.test(e.GITHUB_RUN_ID)&&
@@ -33,18 +40,20 @@ function checkPush(live,e,event,source){
     event?.repository?.full_name===repo&&event.repository.private===false&&event.repository.fork===false&&
     event.before===source&&event.after===e.GITHUB_SHA&&event.ref===e.GITHUB_REF&&
     /^[a-f0-9]{40}$/.test(source)&&/^[a-f0-9]{40}$/.test(e.GITHUB_SHA)&&
-    e.GITHUB_REF==='refs/heads/ci/scale06-pair40-'+(live?'live':'setup')+'-'+source&&
+    e.GITHUB_REF==='refs/heads/ci/scale06-'+profile(live)+'-'+source&&
     e.GITHUB_WORKFLOW_REF===repo+'/'+jobFile(live)+'@'+e.GITHUB_REF&&
     !Object.keys(e).some(k=>/^(DOCKER_HOST|DOCKER_CONTEXT|DOCKER_CONFIG|COMPOSE_FILE|COMPOSE_PROJECT_NAME|NODE_USE_ENV_PROXY)$/.test(k))&&
-    e[live?'TAS_PAIR40_LIVE':'TAS_PAIR40_SETUP_ONLY']==='1'&&/^\d{13}$/.test(e.TAS_PAIR40_JOB_STARTED_MS)&&
+    e[live===groups?'TAS_GROUP40_LIVE':live?'TAS_PAIR40_LIVE':'TAS_PAIR40_SETUP_ONLY']==='1'&&
+    /^\d{13}$/.test(live===groups?e.TAS_GROUP40_JOB_STARTED_MS:e.TAS_PAIR40_JOB_STARTED_MS)&&
     Object.keys(e).filter(k=>k.startsWith('TAS_')).length===2);
 }
 
 // Inspect only the specific deployment created below. Never print raw output.
 export const checkContainers=(...args)=>checkStack(false,...args);
 export const checkLiveContainers=(...args)=>checkStack(true,...args);
+export const checkGroupContainers=(...args)=>checkStack(groups,...args);
 function checkStack(live,list,project,api,db){
-  need(/^tas-pair40-[1-9]\d*-[0-9a-f]{16}$/.test(project)||!live);
+  need(!live||(live===groups?/^tas-group40-[1-9]\d*-[0-9a-f]{16}$/:/^tas-pair40-[1-9]\d*-[0-9a-f]{16}$/).test(project));
   need(id.test(api)&&id.test(db)&&api!==db&&list.length===2);
   const [http,pg]=list;
   for(const [container,key,service] of [[http,api,'api'],[pg,db,'db']]){
@@ -146,9 +155,57 @@ export async function collectPairLedger(child,signal){
   }
 }
 
+// No Docker or HTTP defaults here. Budget includes the job's elapsed time;
+// before the first login, at least 39 further 12.25s spacings still have to fit.
+// Actual enrollment, telemetry, headroom and the full window remain separate.
+export function createGroupBootstrap({inspect,prepare,create,read,now,signal}){
+  let used=false,last=0;
+  function budget(){
+    const t=now();
+    need(!signal.aborted&&Number.isSafeInteger(t)&&t>=last&&t<bootstrapLimit);
+    last=t;
+  }
+  async function binding(){
+    const h=await inspect();budget();
+    need(h?.environment==='IntegrationTests'&&h.ownedListener===true&&h.routingDisabled===true&&
+      h.routedApisStopped===true&&h.loginLimit===5&&h.loginWindowSeconds===60&&
+      h.jwtLifetimeSeconds===600&&h.boardDisabled===false&&h.permitLifetimeSeconds===120);
+  }
+  return async rooms=>{
+    try{
+      need(!used);used=true;budget();
+      need(Array.isArray(rooms)&&rooms.length===10);
+      const seeds=Array.from(rooms,({slug,email,password},i)=>{
+        need(slug==='tas-calendar-group-0'+i&&email==='calendar-group-0'+i+'@example.invalid'&&
+          typeof password==='string'&&/^[a-f0-9]{48}$/.test(password));
+        return Object.freeze({slug,email,password});
+      });
+      need(new Set(seeds.map(s=>s.password)).size===10);
+      await binding();
+      await prepare();budget();
+      for(const row of seeds){await create(row);budget();}
+      const rows=await read();budget();
+      need(Array.isArray(rows)&&rows.length===10);
+      const seen=new Set();
+      const verified=Array.from(rows,({slug,email,workspace,program,teacher,ownerMember},i)=>{
+        need(slug===seeds[i].slug&&email===seeds[i].email);
+        for(const v of [workspace,program,teacher,ownerMember]){
+          need(typeof v==='string'&&uuid.test(v)&&/[1-9a-f]/.test(v)&&!seen.has(v));
+          seen.add(v);
+        }
+        return {slug,email,workspace,program,teacher,ownerMember};
+      });
+      await binding();
+      return verified;
+    }catch{throw Error('UNVERIFIED_OWNERSHIP');}
+  };
+}
+
 export const openOwnedRunner=opts=>openStack(false,opts);
 export const openLivePairRunner=opts=>openStack(true,opts);
+export const openGroupRunner=opts=>openStack(groups,opts);
 async function openStack(live,{now,deadline,signal}){
+  const group=live===groups;
   if(live)need(deadline===930000);
   const workflow=jobFile(live);
   const e=process.env;
@@ -160,7 +217,13 @@ async function openStack(live,{now,deadline,signal}){
   need(await git('rev-parse',e.GITHUB_SHA+'^')===source&&
     await git('diff','--name-status',source,e.GITHUB_SHA)==='A\t'+workflow&&
     await git('status','--porcelain')==='');
-  const project='tas-pair40-'+e.GITHUB_RUN_ID+'-'+randomBytes(8).toString('hex');
+  if(group){
+    const elapsed=Date.now()-Number(e.TAS_GROUP40_JOB_STARTED_MS),at=now();
+    need(!signal.aborted&&elapsed>=0&&elapsed<bootstrapLimit&&Number.isSafeInteger(at)&&
+      at>=0&&at<bootstrapLimit&&Math.abs(elapsed-at)<1000);
+  }
+  const scope=group?'group40-':'pair40-';
+  const project='tas-'+scope+e.GITHUB_RUN_ID+'-'+randomBytes(8).toString('hex');
   const env={PATH:e.PATH,HOME:e.HOME,API_PORT:'18081',POSTGRES_DB:'platform_tests',POSTGRES_USER:'platform_tests',
     POSTGRES_PASSWORD:randomBytes(24).toString('hex'),JWT_SIGNING_KEY:randomBytes(48).toString('base64'),
     STUDENT_CODE_PEPPER:randomBytes(48).toString('base64'),
@@ -170,9 +233,10 @@ async function openStack(live,{now,deadline,signal}){
     env.PAIR_SIGNING=randomBytes(32).toString('base64');
     env.PAIR_SCENE=randomBytes(32).toString('base64');
   }
-  let dir,compose,api,db,owned=false,cleaning=false,limit=deadline;
+  let dir,compose,api,db,owned=false,cleaning=false,verifiedEmpty=false,limit=group?bootstrapLimit:deadline;
   const docker=async(args,extra={})=>{
-    const timeout=limit-now();
+    const at=now(),timeout=limit-at;
+    if(group)need(Number.isSafeInteger(at)&&at>=0);
     need(timeout>0);
     const {stdout}=await exec('docker',['--context','default',...args],{env:{...env,...extra},timeout,
       maxBuffer:16*1024*1024,signal:cleaning?undefined:signal});
@@ -201,7 +265,7 @@ async function openStack(live,{now,deadline,signal}){
   async function start(){
     need(!dir&&!owned);
     await cleanScope();
-    dir=await mkdtemp(join(e.RUNNER_TEMP,'pair40-'));
+    dir=await mkdtemp(join(e.RUNNER_TEMP,scope));
     const override=join(dir,'setup.yaml'),empty=join(dir,'empty.env');
     await writeFile(empty,'',{flag:'wx'});
     const board=live?[
@@ -230,21 +294,18 @@ async function openStack(live,{now,deadline,signal}){
         await r.body?.cancel();
         ready=r.status===200;
       }catch{}
-      if(ready){need(await psql(countEmpty)==='0');return;}
+      if(ready){need(await psql(countEmpty)==='0');verifiedEmpty=true;return;}
       await delay(2000,undefined,{signal});
     }
     throw Error('NOT_READY');
   }
-  async function bootstrap(rooms){
-    need(owned&&rooms.length===20);
-    const admin=[...compose,'--profile','admin'];
-    await docker([...admin,'build','teacher-bootstrap']);
-    for(const room of rooms){
-      await docker([...admin,'run','-T','--rm','--no-deps','teacher-bootstrap'],{
-        TEACHER_BOOTSTRAP_EMAIL:room.email,TEACHER_BOOTSTRAP_WORKSPACE:room.slug,TEACHER_BOOTSTRAP_PASSWORD:room.password});
-    }
-    await psql(seed);
-    const owners=live?readOwners.replace('t."Id" FROM','t."Id", m."Id" FROM'):readOwners;
+  const prepare=()=>docker([...compose,'--profile','admin','build','teacher-bootstrap']);
+  const create=room=>docker([...compose,'--profile','admin','run','-T','--rm','--no-deps','teacher-bootstrap'],{
+    TEACHER_BOOTSTRAP_EMAIL:room.email,TEACHER_BOOTSTRAP_WORKSPACE:room.slug,TEACHER_BOOTSTRAP_PASSWORD:room.password});
+  async function read(){
+    await psql(seed(live));
+    if(group)need(await psql(countEmpty)==='30');
+    const owners=readOwners(live);
     const rows=(await psql(owners)).split('\n').map(line=>{
       const [slug,workspace,program,email,teacher,...extra]=line.split('|');
       if(live){
@@ -254,6 +315,20 @@ async function openStack(live,{now,deadline,signal}){
       need(!extra.length&&[workspace,program,teacher].every(x=>uuid.test(x)));
       return {slug,workspace,program,email,teacher};
     });
+    return rows;
+  }
+  const provision=group?createGroupBootstrap({inspect,prepare,create,read,now,signal}):null;
+  async function bootstrap(rooms){
+    if(group){
+      need(owned&&verifiedEmpty&&!cleaning);verifiedEmpty=false;
+      const verified=await provision(rooms);
+      need(!cleaning);limit=deadline;
+      return verified;
+    }
+    need(owned&&rooms.length===20);
+    await prepare();
+    for(const room of rooms)await create(room);
+    const rows=await read();
     need(rows.length===20&&new Set(rows.flatMap(r=>[r.workspace,r.program,r.teacher])).size===60);
     return rows;
   }
