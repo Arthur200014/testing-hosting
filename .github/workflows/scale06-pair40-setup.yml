@@ -1,0 +1,191 @@
+name: SCALE-06 ordinary pair setup only
+on:
+  push:
+    branches: ['ci/scale06-pair40-setup-6850f18ed53e7d9dde3441a83cadb905bac2e8b9']
+    paths: ['.github/workflows/scale06-pair40-setup.yml']
+permissions:
+  contents: read
+jobs:
+  setup-only:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.private == false && github.event.repository.fork == false &&
+      github.event.before == '6850f18ed53e7d9dde3441a83cadb905bac2e8b9' &&
+      github.event.created == false && github.event.deleted == false &&
+      github.event.forced == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Start elapsed clock before checkout
+        id: clock
+        shell: bash
+        run: |
+          echo "start=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ ]]
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ -z "$(compgen -e | grep '^TAS_' || true)" ]]
+      - name: Fetch only technical head and parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the sole technical addition and detach to exact reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=6850f18ed53e7d9dde3441a83cadb905bac2e8b9
+          file=.github/workflows/scale06-pair40-setup.yml
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git show -s --format=%P HEAD)" == "$source" ]]
+          [[ "$(git diff --name-status "$source" HEAD)" == $'A\t'"$file" ]]
+          git checkout --quiet --detach "$source"
+          [[ "$(git rev-parse HEAD^{tree})" == "2ee51ad8b854821d704780b33d833b24f0d89d8d" ]]
+          [[ -z "$(git status --porcelain)" ]]
+          echo "PAIR40_SOURCE=$source"
+      - name: Use Node without installing dependencies
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify an empty run namespace before any setup
+        id: empty
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -C
+          cat > "$RUNNER_TEMP/pair40-clean.py" <<'PY'
+          import os, re, subprocess, sys
+          run = os.environ["GITHUB_RUN_ID"]
+          if not re.fullmatch(r"[1-9][0-9]*", run):
+              raise SystemExit(1)
+          prefix = "tas-pair40-" + run + "-"
+          def docker(*args):
+              p = subprocess.run(["docker", "--context", "default", *args], stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True, timeout=15)
+              if p.returncode:
+                  raise SystemExit("Resource check failed")
+              return p.stdout.strip()
+          def remaining():
+              found = []
+              for kind in ("container", "network", "volume"):
+                  container = kind == "container"
+                  ls = [kind, "ls"] + (["-a"] if container else [])
+                  field = "{{.Names}}" if container else "{{.Name}}"
+                  names = {n for n in docker(*ls, "--format", field).splitlines() if n.startswith(prefix)}
+                  matched = set()
+                  label = '.Config.Labels' if container else '.Labels'
+                  ids = docker(*ls, "-q", "--filter", "label=com.docker.compose.project")
+                  for ident in ids.splitlines():
+                      project = docker(kind, "inspect", "--format", '{{index '+label+' "com.docker.compose.project"}}', ident)
+                      if not project or project == "<no value>":
+                          raise SystemExit("Unknown resource owner")
+                      if not project.startswith(prefix):
+                          continue
+                      name = docker(kind, "inspect", "--format", "{{.Name}}", ident).removeprefix("/")
+                      if not re.fullmatch(prefix + "[0-9a-f]{16}", project) or not name.startswith((project+"-", project+"_")):
+                          raise SystemExit("Inconsistent resource owner")
+                      matched.add(name)
+                      found.append((kind, ident, project))
+                  if names != matched:
+                      raise SystemExit("Resource name and label disagree")
+              if len({project for _, _, project in found}) > 1:
+                  raise SystemExit("Ambiguous run scope")
+              return found
+          found = remaining()
+          if found:
+              if sys.argv[1:] != ["after"]:
+                  raise SystemExit("Run namespace not empty before setup")
+              # Only after the normal finally or outer timeout. Never infer success
+              # from VM recycling or fallback cleanup. No prune, force or other job.
+              for kind, ident, _ in found:
+                  if kind == "container":
+                      docker(kind, "stop", "--time", "4", ident)
+                  docker(kind, "rm", ident)
+              if remaining():
+                  raise SystemExit("Remaining owned resources")
+              raise SystemExit("Fallback cleanup completed; normal cleanup unverified")
+          PY
+          timeout 25s python3 -I "$RUNNER_TEMP/pair40-clean.py" before
+      - name: Create only disposable synthetic fixtures and observe 40 first logins on loopback; no real users
+        id: collect
+        env:
+          TAS_PAIR40_SETUP_ONLY: '1'
+          TAS_PAIR40_JOB_STARTED_MS: ${{ steps.clock.outputs.start }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAS_PAIR40_JOB_STARTED_MS" =~ ^[0-9]{13}$ ]]
+          # Absolute soft stop 15:30; allow Node finally 45s before emergency cleanup.
+          left=$(( (TAS_PAIR40_JOB_STARTED_MS + 930000 - $(date +%s%3N)) / 1000 ))
+          (( left > 478 && left <= 930 ))
+          set -C
+          timeout --signal=TERM --kill-after=45s "$left"s node platform/board-prototype/scale06-pair40-setup.mjs > "$RUNNER_TEMP/pair40-result"
+      - name: Independently verify container, volume and network cleanup by name and project label
+        if: always() && steps.empty.outcome == 'success'
+        id: clean
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 65s python3 -I "$RUNNER_TEMP/pair40-clean.py" after
+          echo 'PAIR40_CLEAN_VERIFIED'
+      - name: Accept setup measurements only after explicit cleanup
+        if: success() && steps.collect.outcome == 'success' && steps.clean.outcome == 'success'
+        env:
+          EXPECT_START: ${{ steps.clock.outputs.start }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import json, math, os, pathlib, time
+          def require(x):
+              if not x:
+                  raise SystemExit("Incomplete setup evidence")
+          def ms(v):
+              require(type(v) is int and v >= 0)
+              return v
+          lines = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "pair40-result").read_text().splitlines()
+          prefix = "SCALE06 PAIR40 "
+          require(len(lines) == 1 and lines[0].startswith(prefix))
+          item = json.loads(lines[0][len(prefix):])
+          start = ms(item["jobStartedUtcMs"])
+          require(start == int(os.environ["EXPECT_START"]) and item["status"] == "SETUP_ONLY")
+          require(item["cleanup"] == "VERIFIED_EMPTY" and item["timeSource"] == "monotonic-on-runner")
+          require(item["launch"] is False and all(item[k] == "NOT_RUN" for k in ("rotation","draw","loadProfile")))
+          marks = {k: ms(item["marks"][k]) for k in (
+              "started","ready","seeded","pairsConfirmed","issued","checked","cleanupStarted","finished")}
+          require(list(marks.values()) == sorted(marks.values()) and marks["finished"] < 1080000)
+          r = item["receipt"]
+          require(r["confirmedPairs"] == 20 and r["clock"] == "job-relative" and r["at"] == marks["checked"])
+          require(r["launch"] is False and r["loadProfile"] == "NOT_RUN" and r["minReplacementSlackMs"] is None)
+          require(all(r[k] == 40 for k in ("uniqueSessions","attempts","observedServer","matched")))
+          trace = r["trace"]
+          require(len(trace) == 40)
+          rows, gaps = [], []
+          for i, t in enumerate(trace):
+              require(t["slot"] == i and t["role"] == ("teacher" if i < 20 else "student"))
+              require(t["status"] == 200 and t["serverMatched"] is True)
+              sent, ready, expiry, logged = [ms(t[k]) for k in ("sent","ready","jwtUntilLower","serverLoggedUtcMs")]
+              duration = t["serverRequestMs"]
+              require(type(duration) in (float,int) and math.isfinite(duration) and duration >= 0)
+              require(marks["seeded"] <= sent <= ready <= marks["issued"] and ready + 80000 < expiry <= sent + 600000)
+              require(start <= logged <= time.time_ns() // 1000000)
+              if i:
+                  require(sent >= max(trace[i-1]["sent"] + 12250, trace[i-1]["ready"]))
+              if i >= 5:
+                  gaps.append(sent - trace[i-5]["ready"])
+              rows.append([i, sent, ready, expiry, logged, duration])
+          require(trace[19]["ready"] <= marks["pairsConfirmed"] <= trace[20]["sent"])
+          require(min(gaps) == r["sixRequestMinGapLowerMs"] and min(gaps) > 60000)
+          earliest = min(row[3] for row in rows)
+          # The meter sampled minAtIssueMs just AFTER the issue mark. No JWT
+          # changes before checked, so its exact sample time is recoverable.
+          sampled = ms(item["minAtIssueMs"])
+          sampledAt = earliest - sampled
+          checked = ms(r["minJwtRemainingLowerMs"])
+          require(marks["issued"] <= sampledAt <= marks["checked"])
+          require(0 < checked == earliest - marks["checked"])
+          print("PAIR40_METRICS", json.dumps(dict(startUtcMs=start,marks=marks,
+                minAtIssueMs=earliest-marks["issued"],snapshotAtMs=sampledAt,minAtSnapshotMs=sampled,
+                minAtCheckMs=checked,sixRequestGapMs=min(gaps))))
+          print("PAIR40_TIMING slot,sent,ready,expiryLower,serverLoggedUtcMs,requestMs", json.dumps(rows))
+          print("PAIR40_SETUP_ONLY pairs=20 firstLogins=40 serverMatched=40 cleanup=verified rotation=NOT_RUN draw=NOT_RUN load=NOT_RUN")
+          PY
