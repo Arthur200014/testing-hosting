@@ -152,7 +152,44 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
   }
   try{
     const teacher=await open('teacher',north.token);
-    const pupil=await open('student',tokens[0].accessToken,true);
+    const touchOnly=process.env.TAS_SCALE08_TOUCH_RESUME_ONLY==='1';
+    const pupil=await open('student',tokens[0].accessToken,!touchOnly);
+    const selector='[data-testid=board-preview-overlay] path';
+    const dbHead=()=>Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
+    let participants,count;
+    // Synthetic Chromium input only, never a physical touchscreen. Reuse the
+    // real SCALE-04 gesture assertions without running the unrelated suite.
+    if(touchOnly){
+      assert.notEqual(process.env.TAS_SCALE08_MOBILE_REPLAY_ONLY,'1');
+      const observer=await open('student',tokens[1].accessToken);
+      participants=[teacher,pupil,observer];count=1;
+      await draw(teacher,0);const baseline=await converge(participants,count);
+      const rectangles=()=>window.__BOARD_EDITOR.getSceneElements().filter(e=>e.type==='rectangle')
+        .map(({id,x,y,width,height,angle})=>({id,x,y,width,height,angle}));
+      const original=await teacher.f.evaluate(rectangles);
+      assert.equal(original.length,1);
+      const initial=dbHead();assert.ok(initial>0);
+      const cancelled=await inputGesture(pupil,'touch',true);
+      if(!cancelled.saved)assert.deepEqual(await converge(participants,count),baseline,'Discarded touch altered the baseline');
+      for(const peer of participants)assert.deepEqual(await peer.f.evaluate(rectangles),original,'Cancel changed the initial rectangle');
+      const geometry=()=>window.__BOARD_EDITOR.getSceneElements().filter(e=>e.type==='freedraw')
+        .map(({id,x,y,points})=>({id,x,y,points}));
+      const prior=await pupil.f.evaluate(geometry);
+      assert.equal(prior.length,cancelled.saved);
+      const next=await inputGesture(pupil,'touch');
+      for(const peer of participants){
+        assert.deepEqual(await peer.f.evaluate(rectangles),original,'Next stroke changed the initial rectangle');
+        const current=await peer.f.evaluate(geometry);
+        assert.equal(current.length,prior.length+1);
+        assert.deepEqual(current.filter(e=>prior.some(p=>p.id===e.id)),prior,'Next gesture altered the previous line');
+      }
+      assert.equal(dbHead(),initial+cancelled.saved+1);
+      assert.equal(count,1+cancelled.saved+1);
+      assert.ok(sockets.length>=3&&sockets.every(url=>url==='ws://127.0.0.1:18081/board-pilot/hubs/board'));
+      assert.deepEqual(errors,[]);
+      console.log('SCALE08_TOUCH_RESUME_OBSERVED '+JSON.stringify({cancelled,next}));
+      return;
+    }
     for(const x of [teacher,pupil]){assert.equal(await x.p.getByTestId('board-context-title').textContent(),group.title);assert.equal(await x.f.getByTestId('board-active-title').textContent(),group.title);}
     await draw(teacher,0);await converge([teacher,pupil],1);
     await draw(pupil,130);await converge([teacher,pupil],2);
@@ -426,7 +463,6 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     // Both Chromium processes share the disposable runner clock.
     const previewFirst=[],previewGaps=[],previewCounts=[],sendGaps=[],sendToReply=[],deliveryGaps=[],receiveToDom=[];
     const pct=(rows,p=.95)=>rows.length?[...rows].sort((a,b)=>a-b)[Math.ceil(rows.length*p)-1]:null;
-    const selector='[data-testid=board-preview-overlay] path';
     for(let i=0;i<20;i++){
       const writer=i%2?fresh:teacher,peer=i%2?teacher:fresh;
       const name='Чёрное перо';
@@ -592,9 +628,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
     // independently authenticated editors. CDP is test-only; no DOM events
     // or scene elements are manufactured by the test.
     const secondPupil=await open('student',tokens[1].accessToken);
-    const participants=[teacher,fresh,secondPupil];
-    const dbHead=()=>Number(sql('SELECT revision FROM tas_board_pilot.board_heads;').trim());
-    let count=26;
+    participants=[teacher,fresh,secondPupil];count=26;
     await converge(participants,count);
     async function inputGesture(writer,kind,cancel=false){
       const peers=participants.filter(x=>x!==writer);
@@ -605,19 +639,31 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       const before=dbHead();
       await writer.f.evaluate(()=>{
         window.__TAS_DEVICE_INPUT=[];
-        const handler=e=>window.__TAS_DEVICE_INPUT.push({type:e.type,device:e.pointerType,trusted:e.isTrusted});
+        const handler=e=>window.__TAS_DEVICE_INPUT.push({type:e.type,device:e.pointerType,trusted:e.isTrusted,x:e.clientX,y:e.clientY});
         for(const name of ['pointerdown','pointermove','pointerup','pointercancel'])window.addEventListener(name,handler,true);
         window.__TAS_DEVICE_CLEANUP=()=>{for(const name of ['pointerdown','pointermove','pointerup','pointercancel'])window.removeEventListener(name,handler,true);};
       });
-      for(const peer of peers)await peer.f.evaluate(selector=>{
+      // Two disjoint scene regions distinguish the next gesture from old packets.
+      const yOffset=touchOnly?(cancel?350:560):510;
+      const band=touchOnly?await writer.f.evaluate(y=>{
+        const a=window.__BOARD_EDITOR.getAppState(),z=a.zoom.value;
+        return {center:(y-(a.offsetTop??0))/z-a.scrollY,radius:32/z};
+      },yOffset):null;
+      for(const peer of peers)await peer.f.evaluate(({selector,band})=>{
         const paths=new Set();
         const observer=new MutationObserver(()=>{
           const d=document.querySelector(selector)?.getAttribute('d');
+          if(band){
+            const visible=document.querySelectorAll(selector);
+            const box=visible[0]?.getBBox();
+            if(visible.length>1||box&&(box.y<band.center-band.radius||box.y+box.height>band.center+band.radius))
+              window.__TAS_DEVICE_PREVIEW.stale=true;
+          }
           if(d?.includes('L'))paths.add(d);
         });
         observer.observe(document.querySelector('[data-testid=board-preview-overlay]'),{childList:true,subtree:true,attributes:true,attributeFilter:['d']});
-        window.__TAS_DEVICE_PREVIEW={paths,observer};
-      },selector);
+        window.__TAS_DEVICE_PREVIEW={paths,observer,stale:false};
+      },{selector,band});
       const cdp=await writer.c.newCDPSession(writer.p);
       const rect=await writer.p.locator('dialog iframe').boundingBox();
       let ended=false;
@@ -630,7 +676,7 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
             x,y,pointerType:'pen',button:phase==='move'?'none':'left',buttons:phase==='up'?0:1,clickCount:phase==='move'?0:1,force:phase==='up'?0:.5});
         }
       }
-      const x=rect.x+410,y=rect.y+510;
+      const x=rect.x+410,y=rect.y+yOffset;
       try{
         await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:kind==='touch',maxTouchPoints:1});
         await dispatch('down',x,y);
@@ -643,6 +689,20 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
         }
         for(const peer of peers)assert.ok(await peer.f.evaluate(()=>window.__TAS_DEVICE_PREVIEW.paths.size>=2),kind+': each peer must see two distinct moving geometries before terminal event');
         assert.equal(await writer.f.locator(selector).count(),0,kind+': no own preview echo');
+        // Excalidraw 0.18.1 App.tsx:8803 flushes a pending move on up.
+        // Wait for that last real sample now so the exact pre-up prefix is known.
+        if(touchOnly)await writer.f.waitForFunction(()=>{
+          const a=window.__BOARD_EDITOR.getAppState(),e=a.newElement,z=a.zoom.value;
+          const m=window.__TAS_DEVICE_INPUT.findLast(v=>v.type==='pointermove'&&v.device==='touch'&&v.trusted);
+          return m&&e?.type==='freedraw'&&e.points.length>=2&&
+            e.points.at(-1)[0]===(m.x-a.offsetLeft)/z-a.scrollX-e.x&&
+            e.points.at(-1)[1]===(m.y-a.offsetTop)/z-a.scrollY-e.y;
+        },null,{timeout:3000});
+        const held=touchOnly?await writer.f.evaluate(()=>{
+          const a=window.__BOARD_EDITOR.getAppState(),{id,x,y,points}=a.newElement;
+          return {id,x,y,points,ox:a.offsetLeft,oy:a.offsetTop,sx:a.scrollX,sy:a.scrollY,z:a.zoom.value};
+        }):null;
+        const observations=touchOnly?await Promise.all(peers.map(p=>p.f.evaluate(()=>window.__TAS_DEVICE_PREVIEW.paths.size))):null;
         assert.equal(dbHead(),before,kind+': held stroke must not create a partial durable revision');
         await dispatch(cancel?'cancel':'up',lastX,lastY);ended=true;
         const events=await writer.f.evaluate(()=>window.__TAS_DEVICE_INPUT);
@@ -662,12 +722,39 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
         for(const peer of participants)await peer.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
         if(newRows.length)assert.ok(dbHead()>before,kind+': final element must be saved');
         const finalHead=dbHead();
+        if(touchOnly){
+          // Native cancel may discard the gesture or finalize its observed
+          // segment. The durable delta must exactly match that decision.
+          assert.equal(finalHead-before,newRows.length,'Unexpected revision on '+(cancel?'cancel':'release'));
+          if(newRows.length){
+            // App.tsx:8966–8993 appends precisely one up sample to a non-dot.
+            // On cancel transient-preview.mjs must use the last actual move.
+            const up=events.findLast(v=>v.type==='pointerup'&&v.device===kind);
+            assert.ok(up,'Saved stroke without native finalization');
+            const move=events.findLast(v=>v.type==='pointermove'&&v.device===kind&&v.trusted);
+            if(cancel)assert.deepEqual([up.x,up.y],[move.x,move.y],'Cancel changed the endpoint');
+            const {id,x,y,points,ox,oy,sx,sy,z}=held;
+            const end=[(up.x-ox)/z-sx-x,(up.y-oy)/z-sy-y];
+            const expected={id,x,y,points:[...points,end]};
+            assert.ok(expected.points.every(p=>Math.abs(y+p[1]-band.center)<=band.radius),'Wrong gesture region');
+            for(const peer of participants){
+              const stroke=await peer.f.evaluate(id=>{
+                const e=window.__BOARD_EDITOR.getSceneElements().find(r=>r.id===id);
+                return e?{id:e.id,x:e.x,y:e.y,points:e.points}:null;
+              },newRows[0].id);
+              assert.deepEqual(stroke,expected,'Saved stroke must match the complete held geometry plus its up point');
+            }
+          }
+          for(const peer of peers)assert.equal(await peer.f.evaluate(()=>window.__TAS_DEVICE_PREVIEW.stale),false,'Stale or overlapping preview');
+          if(cancel)return {saved:newRows.length,observations};
+        }
         const verify=await open('student',tokens[1].accessToken);
         try{
           assert.deepEqual(await converge([writer,verify],count),saved);
           assert.equal(dbHead(),finalHead,kind+': fresh recovery must not create another revision');
           await verify.f.locator(selector).first().waitFor({state:'detached',timeout:5000});
         }finally{await verify.c.close();}
+        if(touchOnly)return {saved:newRows.length,observations};
         console.log('PASS SCALE-04 input '+kind+' '+(cancel?'cancel':'release')+': trusted input, both peers changed before terminal, no partial durable revision, final scene/recovery and no ghost.');
       }finally{
         if(!ended)await dispatch(kind==='touch'?'cancel':'up',x,y).catch(()=>{});
