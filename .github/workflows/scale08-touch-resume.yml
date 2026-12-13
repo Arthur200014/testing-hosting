@@ -1,0 +1,123 @@
+name: SCALE-08 synthetic touch cancellation and next stroke
+on:
+  push:
+    branches: ['ci/scale08-touch-resume-4bdb2719']
+    paths: ['.github/workflows/scale08-touch-resume.yml']
+permissions:
+  contents: read
+jobs:
+  scale08-touch-resume:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.event.repository.private == false && github.event.repository.fork == false && github.event.created == false && github.event.deleted == false && github.event.forced == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch technical commit and exact source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify reviewed test tree, parent and only workflow addition
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=4bdb27196a60935440fcc626431aad9ef5bc1c87
+          file=.github/workflows/scale08-touch-resume.yml
+          testfile=platform/board-prototype/signalr-hosted-browser.mjs
+          source="$(git rev-parse HEAD^)"
+          [[ "$BEFORE_SHA" == "$source" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^^)" == "$base" ]]
+          [[ "$(git show -s --format=%P HEAD)" == "$source" && "$(git show -s --format=%P "$source")" == "$base" ]]
+          [[ "$(git rev-parse "$source^{tree}")" == "bf1e4301efdecbaa163de31137db316d48af9195" ]]
+          [[ "$(git diff --name-status "$base" "$source")" == $'M\t'"$testfile" ]]
+          [[ "$(git diff --name-status "$source" HEAD)" == $'A\t'"$file" ]]
+          [[ "$(git rev-parse "$source:$testfile")" == "859ad9b68430cda17bae4e27cb715ccca3ff3eb2" ]]
+          git checkout --quiet --detach "$source"
+          [[ -z "$(git status --porcelain)" ]]
+          printf 'SCALE08_BASE=%s SCALE08_TEST_SOURCE=%s\n' "$base" "$source"
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install locked board dependencies and Chromium
+        run: |
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          cd platform/board-prototype
+          npx --no-install playwright install --with-deps chromium
+      - name: Synthetic touch only (3 browser participants, up to 4 Chromium contexts including cold recovery)
+        id: smoke
+        env:
+          TAS_BOARD_TEST_ONLY: '1'
+          TAS_SIGNALR_RT02_TEST_ONLY: '1'
+          TAS_SIGNALR_HOSTED_TEST_ONLY: '1'
+          TAS_SCALE08_TOUCH_RESUME_ONLY: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          flags={'TAS_BOARD_TEST_ONLY','TAS_SIGNALR_RT02_TEST_ONLY','TAS_SIGNALR_HOSTED_TEST_ONLY','TAS_SCALE08_TOUCH_RESUME_ONLY'}
+          if {k for k in os.environ if k.startswith('TAS_')} != flags or any(os.environ[k]!='1' for k in flags):
+              raise SystemExit('Unexpected TAS environment')
+          PY
+          output="$RUNNER_TEMP/scale08-touch.log"
+          bash platform/scripts/calendar-real-browser.sh | tee "$output"
+      - name: Require both observers and exact revision outcomes
+        id: evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/scale08-touch.log" <<'PY'
+          import json, sys
+          marker = 'SCALE08_TOUCH_RESUME_OBSERVED '
+          with open(sys.argv[1], encoding='utf-8') as f:
+              rows = [line[len(marker):] for line in f if line.startswith(marker)]
+          if len(rows) != 1:
+              raise SystemExit('Expected exactly one completed synthetic gesture pair')
+          proof = json.loads(rows[0])
+          if type(proof) is not dict or set(proof) != {'cancelled', 'next'}:
+              raise SystemExit('Unexpected evidence')
+          for phase, allowed in [('cancelled', (0, 1)), ('next', (1,))]:
+              row = proof[phase]
+              if type(row) is not dict or set(row) != {'saved', 'observations'}:
+                  raise SystemExit('Incomplete phase')
+              if type(row['saved']) is not int or row['saved'] not in allowed:
+                  raise SystemExit('Bad revision delta')
+              counts = row['observations']
+              if type(counts) is not list or len(counts) != 2 or not all(type(n) is int and n >= 2 for n in counts):
+                  raise SystemExit('Missing peer motion')
+          PY
+      - name: Confirm no fixture containers, networks or volumes remain
+        id: cleanup
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]+$ ]]
+          prefix="tas-calendar-browser-$GITHUB_RUN_ID-"
+          for kind in container network volume; do
+            args=()
+            field='{{.Name}}'
+            project='{{index .Labels "com.docker.compose.project"}}'
+            if [[ "$kind" == container ]]; then
+              args=(-a)
+              field='{{.Names}}'
+              project='{{index .Config.Labels "com.docker.compose.project"}}'
+            fi
+            names="$(docker "$kind" ls "${args[@]}" --format "$field")"
+            if [[ "$names" == *"$prefix"* ]]; then echo "Fixture $kind remains"; exit 1; fi
+            ids="$(docker "$kind" ls "${args[@]}" -q --filter label=com.docker.compose.project)"
+            while IFS= read -r id; do
+              [[ -n "$id" ]] || continue
+              owner="$(docker "$kind" inspect --format "$project" "$id")"
+              [[ -n "$owner" && "$owner" != '<no value>' ]]
+              if [[ "$owner" == "$prefix"* ]]; then echo "Fixture $kind remains by label"; exit 1; fi
+            done <<<"$ids"
+          done
+          echo 'SCALE08_TOUCH_COMPOSE_CLEAN'
+      - name: Confirm only the focused Chromium gate after cleanup
+        if: success() && steps.smoke.conclusion == 'success' && steps.evidence.conclusion == 'success' && steps.cleanup.conclusion == 'success'
+        shell: bash
+        run: echo 'SCALE08_TOUCH_RESUME_FUNCTIONAL_PASS'
