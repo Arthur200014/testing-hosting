@@ -6,7 +6,7 @@ import {EventEmitter} from 'node:events';
 import {randomUUID as guid} from 'node:crypto';
 import {runPairs} from './scale06-pair40-live.mjs';
 import {observePairJoin,validatePairPermit,pairWireMeter} from './scale06-pair40-clients.mjs';
-import {checkJob,checkLiveJob,checkContainers,checkLiveContainers} from './scale06-pair40-owned.mjs';
+import {checkJob,checkLiveJob,checkContainers,checkLiveContainers,checkPairHostDrain} from './scale06-pair40-owned.mjs';
 
 const compact=s=>s.replaceAll('-','');
 const project='tas-pair40-123-0123456789abcdef',api='a'.repeat(64),db='b'.repeat(64);
@@ -107,6 +107,8 @@ async function simulate(fault=''){
     inspect:async()=>{t+=10;return checkLiveContainers(containers(),project,api,db);},
     ledger:async()=>{
       read++;
+      if(read>1&&fault==='ledger-size')
+        throw Object.assign(Error('do-not-print'),{code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'});
       if(fault==='missing-initial')return ledger.slice(1);
       if(fault==='missing-final'&&read>1)return ledger.slice(0,-1);
       if(fault==='duplicate'&&read>1)return [...ledger,ledger[0]];
@@ -114,15 +116,29 @@ async function simulate(fault=''){
       return [...ledger];
     },
     journal:async bind=>{if(fault==='journal')throw Error('do-not-print');await bind();t+=800;},
-    drain:async()=>rows.map((r,i)=>{
-      const n=String(heads[i]);
-      const writers=fault==='db-writer'?'other':[r.teacher,r.pupil].map(compact).sort().join(',');
-      return [compact(r.workspace),'lesson-'+compact(r.lesson),n,n,writers,'1',fault==='db-head'?'0':n];
-    }),
+    drain:async(step,probe)=>{
+      step('inspect');
+      if(fault==='bad-owner')throw Error('UNVERIFIED_OWNERSHIP');
+      step('tcp');
+      await checkPairHostDrain(async()=>{
+        if(fault==='read-tcp')throw Object.assign(Error('do-not-print'),{code:1});
+        return fault==='missing-listener'?'':listen+(fault==='busy'?active:'');
+      },async ms=>{t+=ms;},probe);
+      step('journal-query');
+      if(fault==='sql-exit')throw Object.assign(Error('do-not-print'),{code:2});
+      step('writer-fence');
+      if(fault==='writer-fence')throw Error('HOST_WRITER_FENCE');
+      return rows.map((r,i)=>{
+        const n=String(heads[i]);
+        const writers=fault==='db-writer'?'other':[r.teacher,r.pupil].map(compact).sort().join(',');
+        return [compact(r.workspace),'lesson-'+compact(r.lesson),n,n,writers,'1',fault==='db-head'?'0':n];
+      });
+    },
     cleanup:async()=>{cleaned++;t+=600;if(fault==='clean')throw Error('do-not-print');return true;}
   };
   const site={prepare:async()=>({}),bind:async()=>{},close:async()=>{siteClosed++;if(fault==='site')throw Error('do-not-print');}};
   async function send(url,q){
+    assert.equal(q.headers.Connection,'close');
     assert.equal(q.redirect,'error');assert.ok(url.startsWith('http://127.0.0.1:18081/api/v1/'));
     q.signal.throwIfAborted();
     const path=url.split('/api/v1/')[1],body=q.body?JSON.parse(q.body):null;
@@ -194,6 +210,8 @@ async function simulate(fault=''){
 }
 test('40 initial logins plus only the replacements used, 180s genuine schedule, recovery & teardown (simulation)',async()=>{
   const {result,pace,issued,joined,drawn}=await simulate();
+  assert.equal(result.hostStep,'verified');
+  assert.deepEqual(result.tcp,{probes:1,listening:1,established:0});
   assert.equal(result.status,'SIMULATION',JSON.stringify(result));assert.equal(result.cleanup,'VERIFIED_EMPTY');
   assert.equal(joined,1);assert.equal(drawn,19);assert.ok(issued>40&&issued<64);
   assert.equal(result.ordinary.matched,issued);assert.equal(result.ordinary.renewals,issued-40);
@@ -226,3 +244,33 @@ test('split transport event counts, byte lengths and overlapping lifetimes; no r
   assert.equal(first.browser.live,2);assert.doesNotMatch(JSON.stringify(browser),/do-not-print/);
   assert.throws(()=>meter.track('unexpected'));
 });
+
+const listen='0: 00000000:1F90 00000000:0000 0A\n';
+const active='1: 00000000000000000000000001000000:1F90 00000000:0000 01\n';
+test('the 24th TCP probe is the last: release can pass, no listener or a live socket cannot',async()=>{
+  for(const stuck of [false,true]){
+    let probes=0,waited=0,last;
+    const run=checkPairHostDrain(async()=>listen+(++probes<24||stuck?active:''),
+      async ms=>{assert.equal(ms,250);waited+=ms;},p=>{last=p;});
+    if(stuck)await assert.rejects(run,/HOST_STILL_CONNECTED/);
+    else await run;
+    assert.equal(waited,5750);
+    assert.deepEqual(last,{probes:24,listening:1,established:Number(stuck)});
+  }
+});
+for(const [fault,step,reason] of [
+  ['bad-owner','inspect','UNVERIFIED_OWNERSHIP'],['read-tcp','tcp','HOST_COMMAND'],
+  ['missing-listener','tcp','HOST_NO_LISTENER'],['busy','tcp','HOST_STILL_CONNECTED'],
+  ['sql-exit','journal-query','HOST_COMMAND'],['writer-fence','writer-fence','HOST_WRITER_FENCE'],
+  ['db-head','journal-match','DB_READBACK'],['ledger-size','ledger-read','HOST_BUFFER'],
+  ['missing-final','ledger-match','LEDGER'],['socket','guard-close','DRAIN']
+]){
+  test('save bounded host failure evidence without weakening the gate: '+fault,async()=>{
+    const {result}=await simulate(fault);
+    assert.equal(result.stage,'host-drain');
+    assert.equal(result.hostStep,step);assert.equal(result.reason,reason);
+    assert.equal(result.status,'BLOCKED');assert.equal(result.cleanup,'VERIFIED_EMPTY');
+    assert.ok(result.marks.recovery-result.marks.draw>=180000&&result.rounds>=8);
+    if(fault==='busy')assert.deepEqual(result.tcp,{probes:24,listening:1,established:1});
+  });
+}

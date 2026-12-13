@@ -121,7 +121,7 @@ export function pairClients({rooms,browser,now,signal,tokenFor}){
         acquireIdentity:async(min,local)=>{local.throwIfAborted();check();return tokenFor(p.slot,min);},
         issuePermit:async(identity,local)=>{
           check();
-          const response=await fetch(url(r,p),{method:'POST',headers:{Authorization:'Bearer '+identity.token},
+          const response=await fetch(url(r,p),{method:'POST',headers:{Connection:'close',Authorization:'Bearer '+identity.token},
             redirect:'error',signal:AbortSignal.any([signal,local,AbortSignal.timeout(5000)])});
           need(response.status===200,'PAIR_PERMIT_HTTP');
           return permit(r,p,await response.json());

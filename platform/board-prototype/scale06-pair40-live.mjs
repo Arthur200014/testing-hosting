@@ -18,6 +18,7 @@ const native=Symbol('private live invocation');
 const known=new Set(['OWNERS','START_TOO_LATE','TEACHER','LEARNER','BINDING','SESSION','SUBJECT','STALE',
   'RECEIPTS','SERVER_TIMES','LEDGER','TRACE_CHANGED','EARLY_OR_EXTRA','LATE_DISPATCH','JOB_BUDGET',
   'NO_BOUNDED_HANDOFF','ORDINARY_RATE_LIMIT','UNEXPECTED_SERVER_LOGIN','HOST_INSPECTION_FAILED',
+  'HOST_NO_LISTENER','HOST_STILL_CONNECTED','HOST_WRITER_FENCE','UNVERIFIED_OWNERSHIP',
   'JOIN_BARRIER','HANDOFF_FAILED','DEADLINE','DRAW_BARRIER','RECOVERY_BARRIER','DRAIN','DB_READBACK',
   'PAIR_INK_TIMEOUT','PAIR_CLIENT','PAIR_ABSENCE','PAIR_PERMIT','PAIR_OFFLINE','PAIR_BROWSER_ACK',
   'PAIR_ACK','PAIR_OLD_SOCKET','PAIR_REJOIN_HASH','PAIR_CONVERGENCE','PAIR_DRAIN','PAIR_MIX']);
@@ -57,7 +58,7 @@ export async function enrollPairs({owner,now,send,sleep,signal,wall=absolute,see
       return send(url,{
         method:data?'POST':'GET',redirect:'error',
         signal:AbortSignal.any([signal,AbortSignal.timeout(20000),...(issue?[issue.signal]:[])]),
-        headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})},
+        headers:{Connection:'close',...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})},
         body:data?JSON.stringify(data):undefined
       });
     });
@@ -106,9 +107,12 @@ export async function enrollPairs({owner,now,send,sleep,signal,wall=absolute,see
       individualClassId:item.id,groupClassId:null,students:[{slot:i+20,subject:member.studentId,member:member.membershipId}]});
   }
   let prefix=[];
-  async function verify(){
+  async function verify(step=()=>{}){
+    step('ledger-inspect');
     await owner.inspect();
+    step('ledger-read');
     const lines=(await owner.ledger()).filter(l=>l.includes('TAS HTTP ')&&l.includes('-sessions'));
+    step('ledger-match');
     need(prefix.every((l,i)=>lines[i]===l),'TRACE_CHANGED');
     for(const l of lines.slice(prefix.length)){
       need(Number.isFinite(Date.parse(l.split(' ',1)[0]))&&/ \d+([.,]\d+)?ms completed\s*$/.test(l),'SERVER_TIMES');
@@ -194,16 +198,26 @@ export async function runPairs({owner,site,now,controller,send=fetch,sleep=pause
     const drained=await serve({guard,roster,now,sleep,clients,report:result});
     await site.close();closed=true;
     result.stage='host-drain';
-    checkPairJournal(await owner.drain(),roster.rooms,drained.heads,result.rounds);
-    const s=await roster.verify();
+    const step=name=>{result.hostStep=name;};
+    step('inspect');
+    const rows=await owner.drain(step,probe=>{result.tcp=probe;});
+    step('journal-match');
+    checkPairJournal(rows,roster.rooms,drained.heads,result.rounds);
+    const s=await roster.verify(step);
+    step('guard-close');
     const receipt=guard.closed({...drained,serverMatched:s.matched});
+    step('receipt');
     need(s.attempts===40+receipt.renewals&&s.minReplacementSlackMs>0,'LEDGER');
     result.ordinary={matched:s.matched,renewals:receipt.renewals,minGapMs:s.sixRequestMinGapLowerMs,
       minHandoffSlackMs:s.minReplacementSlackMs,minRemainingMs:s.minJwtRemainingLowerMs};
-    marks.drained=now();ok=true;
+    marks.drained=now();step('verified');ok=true;
   }catch(e){
     const fault=guard?.signal.reason?.message;
-    result.reason=siteFailed?'PAIR_SITE':known.has(e?.message)?e.message:known.has(fault)?fault:'FAIL_CLOSED';
+    // Never log a subprocess message, SQL, response, stderr or a raw error code.
+    const host=result.stage==='host-drain';
+    result.reason=siteFailed?'PAIR_SITE':known.has(e?.message)?e.message:known.has(fault)?fault:
+      host&&e?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'HOST_BUFFER':
+      host&&Number.isInteger(e?.code)?'HOST_COMMAND':'FAIL_CLOSED';
     guard?.fail();controller.abort();
   }finally{
     marks.cleanup=now();

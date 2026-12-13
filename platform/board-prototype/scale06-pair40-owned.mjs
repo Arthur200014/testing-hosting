@@ -87,6 +87,22 @@ function checkStack(live,list,project,api,db){
     loginLimit:5,loginWindowSeconds:60,jwtLifetimeSeconds:600,permitLifetimeSeconds:null,boardDisabled:true};
 }
 
+// Same 24 observations and same 250ms interval. All ESTABLISHED
+// sockets count, including idle HTTP; an unverified table cannot pass.
+export async function checkPairHostDrain(read,wait,report=()=>{}){
+  for(let i=0;i<24;i++){
+    const table=await read();
+    const states=table.split('\n').map(s=>s.trim().split(/\s+/)).filter(v=>v[1]?.endsWith(':1F90'));
+    const listening=states.filter(v=>v[3]==='0A').length;
+    const established=states.filter(v=>v[3]==='01').length;
+    report({probes:i+1,listening,established});
+    if(!listening)throw Error('HOST_NO_LISTENER');
+    if(!established)return;
+    if(i===23)throw Error('HOST_STILL_CONNECTED');
+    await wait(250);
+  }
+}
+
 export const openOwnedRunner=opts=>openStack(false,opts);
 export const openLivePairRunner=opts=>openStack(true,opts);
 async function openStack(live,{now,deadline,signal}){
@@ -219,20 +235,19 @@ async function openStack(live,{now,deadline,signal}){
     need(await psql("SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton")==='signalr'&&
       await psql('SELECT count(*) FROM tas_board_rt02_test.board_heads')==='0');
   };
-  const drain=async()=>{
+  const drain=async(step=()=>{},probe=()=>{})=>{
+    step('inspect');
     await inspect();
-    for(let i=0;i<24;i++){
-      const table=await docker(['exec',api,'cat','/proc/net/tcp','/proc/net/tcp6']);
-      const states=table.split('\n').map(s=>s.trim().split(/\s+/)).filter(v=>v[1]?.endsWith(':1F90'));
-      need(states.some(v=>v[3]==='0A'));
-      if(!states.some(v=>v[3]==='01'))break;
-      need(i<23);
-      await delay(250,undefined,{signal});
-    }
+    step('tcp');
+    await checkPairHostDrain(()=>docker(['exec',api,'cat','/proc/net/tcp','/proc/net/tcp6']),
+      ms=>delay(ms,undefined,{signal}),probe);
+    step('journal-query');
     const rows=await psql("SELECT h.workspace,h.board,h.revision,count(f.seq),string_agg(DISTINCT f.actor,',' ORDER BY f.actor),min(f.seq),max(f.seq) "+
       'FROM tas_board_rt02_test.board_heads h LEFT JOIN tas_board_rt02_test.board_frames f USING(workspace,board) '+
       'GROUP BY h.workspace,h.board,h.revision');
-    need(await psql("SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton")==='signalr');
+    step('writer-fence');
+    if(await psql("SELECT mode FROM tas_board_rt02_test.writer_fence WHERE singleton")!=='signalr')
+      throw Error('HOST_WRITER_FENCE');
     return rows.split('\n').map(s=>s.split('|'));
   };
   return {live:true,start,bootstrap,inspect,cleanup,...(live?{journal,drain}:{}),
