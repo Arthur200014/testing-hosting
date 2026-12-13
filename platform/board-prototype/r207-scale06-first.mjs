@@ -10,6 +10,7 @@ import {chromium} from '@playwright/test';
 import {createSignalRTransport} from './editor/signalr-transport.mjs';
 import {connectionPopulation,createDrawTrace} from './scale06-draw-trace.mjs';
 import {createScale06Session,prepareScale06Room,settleAll} from './scale06-session.mjs';
+import {createStudentLane,prepareScale1000} from './scale06-1000-setup.mjs';
 import {publishWhilePeersRead} from './scale06-held-preview.mjs';
 import {editorSnapshot} from './browser-probes.mjs';
 import {splitRequest} from './r207-scale05-network.mjs';
@@ -61,9 +62,19 @@ const counts={heldPreviewRefreshes:0,activeRounds:0,idleRoomChecks:0,denied:0,le
 const serverTiming={maxThreadPoolPending:null,maxManagedBytes:null,maxGen0:null,maxGen1:null,maxGen2:null,maxPreviewConnectionLimit:null,maxPreviewConnections:null,maxPreviewRooms:null};
 const pendingBySecond=new Map(), browserAccounting={contextsClosed:0,closeEventsBeforeContextRetirement:0,retiredWithoutCloseEvent:0,lateCloseEvents:0};
 let currentPhase='setup',lastStudentLogin=-Infinity,loginTail=Promise.resolve(),relayCleanup=null;
+const studentLane=profile==='scale06-1000'?createStudentLane({stamp,wait,phase:()=>currentPhase}):null;
+const receivedAt=new WeakMap(),identityWindows=[];
+let firstReceipt=null;
+function recordIdentityWindow(round){
+  const students=participants.filter(p=>p.role==='student'),at=stamp(),utc=Date.now();
+  identityWindows.push({round,firstReceiptAgeMs:Math.round(at-firstReceipt),
+    oldestReceiptAgeMs:Math.round(at-Math.min(...students.map(p=>receivedAt.get(p)))),
+    minRemainingMs:Math.min(...students.map(p=>expires(p.token)-utc))});
+}
 // Setup uses the existing test-session policy; it is not an authentication stress test.
 // Serialize synthetic student logins conservatively; do not retry rejected authentication.
 function studentLogin(fn,signal){
+  if(studentLane)return studentLane.enqueue(fn,signal);
   if(!largeProfile){signal?.throwIfAborted();return fn();}
   const next=loginTail.then(async()=>{signal?.throwIfAborted();await wait(Math.max(0,800-(stamp()-lastStudentLogin)));signal?.throwIfAborted();lastStudentLogin=stamp();return fn();});
   loginTail=next.catch(()=>{});return next;
@@ -123,7 +134,9 @@ async function login(p,signal){
     const invoke=()=>request(p.role+'-sessions',null,data,200,signal,failureScope(p));
     const r=await (p.role==='student'?studentLogin(invoke,signal):invoke());
     if(p.subject)assert.equal(actor(r.accessToken),p.subject);
-    p.token=r.accessToken;p.subject=actor(p.token);return p.token;
+    p.token=r.accessToken;p.subject=actor(p.token);
+    if(studentLane&&p.role==='student'){const at=stamp();receivedAt.set(p,at);firstReceipt??=at;}
+    return p.token;
   })().finally(()=>{p.refresh=null;});
   return p.refresh;
 }
@@ -431,7 +444,8 @@ async function createRooms(){
     for(let i=0;i<roomCounts[sideIndex]*4-1;i++){
       const s=await request('teacher/students',await token(teacher),{requestId:randomUUID(),programId:program.id,studentName:'Scale06 synthetic '+side+' '+i},201);
       const p={role:'student',workspace,code:s.inviteCode,membershipId:s.membershipId,after:0,seen:new Map()};
-      await login(p);students.push(p);participants.push(p);
+      if(!studentLane)await login(p);
+      students.push(p);participants.push(p);
     }
     for(let j=0;j<roomCounts[sideIndex];j++){
       const members=j===0?[teacher,...students.slice(0,3)]:students.slice(3+(j-1)*4,3+j*4);
@@ -443,30 +457,45 @@ async function createRooms(){
       rooms.push({index:rooms.length,workspaceIndex:sideIndex,kind:j===0?'browser':'protocol',lesson:id,scope:{workspace:v.workspace,board:v.board},members,expected:new Map(),head:0,cycle:0,writers:new Set()});
     }
   }
-  assert.equal(participants.length,participantCount);assert.equal(new Set(participants.map(p=>p.subject)).size,participantCount);
+  assert.equal(participants.length,participantCount);
+  if(!studentLane)assert.equal(new Set(participants.map(p=>p.subject)).size,participantCount);
   assert.equal(rooms.length,roomCount);assert.equal(new Set(rooms.map(r=>r.scope.workspace+'/'+r.scope.board)).size,roomCount);
   assert.equal(rooms.filter(r=>r.kind==='browser').length,2);
 }
 let status='FAIL',failure=null;
 try{
   if(smallBudget){await budgetRead();budgetMonitor=(async()=>{while(!budgetMonitorDone){await wait(1000);if(budgetMonitorDone)break;try{await budgetRead();}catch{break;}}})();}
-  await phase(`${participantCount} unique authenticated identities and ${roomCount} distinct four-person rooms`,createRooms);
-  await phase('same-workspace and cross-workspace permit isolation',async()=>{
-    for(const r of rooms){
-      const student=r.members.find(p=>p.role==='student');
-      const local=rooms.find(x=>x!==r&&x.workspaceIndex===r.workspaceIndex),foreign=rooms.find(x=>x.workspaceIndex!==r.workspaceIndex);
-      await deny(student,local);await deny(student,foreign);
-    }
+  await phase(studentLane?'create 250 distinct four-person rooms and both rosters':`${participantCount} unique authenticated identities and ${roomCount} distinct four-person rooms`,createRooms);
+  async function checkRoom(r){
+    const student=r.members.find(p=>p.role==='student');
+    const local=rooms.find(x=>x!==r&&x.workspaceIndex===r.workspaceIndex),foreign=rooms.find(x=>x.workspaceIndex!==r.workspaceIndex);
+    await deny(student,local);await deny(student,foreign);
+  }
+  if(!studentLane)await phase('same-workspace and cross-workspace permit isolation',async()=>{
+    for(const r of rooms)await checkRoom(r);
   });
   const cwd=process.cwd();process.chdir(new URL('.',import.meta.url).pathname);
   try{await build({logLevel:'warn'});site=await preview({logLevel:'warn',preview:{host:'127.0.0.1',port:8768,strictPort:true}});}finally{process.chdir(cwd);}
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-  await phase(`join ${protocolCount} real protocol clients and ${browserCount} Chromium editors`,async()=>{
-    for(const r of rooms){
-      if(r.kind==='protocol'){await settleAll(r.members.map(p=>connectProtocol(p,r)));await convergeProtocol(r);}
-      else{for(const p of r.members)await openPage(p,r);await convergeBrowser(r);}
-    }
+  function checkOpening(){
+    if(!studentLane)return;
+    assert.deepEqual(errors,[]);
+    assert.equal(failureEvidence.snapshot().http.observed,0,'Unexpected isolated HTTP failure during setup');
+  }
+  async function joinRoom(r){
+    checkOpening();
+    if(r.kind==='protocol'){await settleAll(r.members.map(p=>connectProtocol(p,r)));await convergeProtocol(r);}
+    else{for(const p of r.members)await openPage(p,r);await convergeBrowser(r);}
+  }
+  function verifyJoined(){
+    checkOpening();
+    if(studentLane)assert.ok(rooms.filter(r=>r.kind==='browser').every(r=>r.members.every(p=>p.page&&!p.page.isClosed())));
     assert.equal(activeParticipants,participantCount);assert.equal(browser.contexts().length,browserCount);
+  }
+  if(studentLane)await prepareScale1000({rooms,participants,login,checkRoom,denied:()=>counts.denied,joinRoom,verifyJoined,phase});
+  else await phase(`join ${protocolCount} real protocol clients and ${browserCount} Chromium editors`,async()=>{
+    for(const r of rooms)await joinRoom(r);
+    verifyJoined();
   });
   await sample();
   if(smallBudget){
@@ -510,6 +539,7 @@ try{
     });
   }else{
   await phase('mixed active and idle rooms with simultaneous real drawing',async()=>{
+    if(studentLane)verifyJoined();
     const began=stamp(),deadline=began+240000;
     drawTrace?.startDraw(began);
     try{
@@ -518,6 +548,7 @@ try{
       const cycleStart=stamp();rounds++;
       const active=rooms.filter(r=>r.kind==='browser'||(r.index%2===rounds%2));
       if(drawTrace){
+        if(rounds===1||rounds===8)recordIdentityWindow(rounds);
         drawTrace.startRound(rounds,cycleStart);
         try{await settleAll(rooms.map(r=>measuredRoom(r,active.includes(r))));}
         finally{drawTrace.endBarrier();}
@@ -566,6 +597,8 @@ try{
   await sample();if(smallBudget){await wait(1100);budgetEvidence.afterExit=await budgetRead();requireBudget();assert.equal(budgetEvidence.pollOmitted,0);}
   if(diagnostic)assert.deepEqual(diagnosticErrors,[],'Required diagnostic evidence incomplete');
   if(profile==='scale06-1000'){
+    await studentLane.close();studentLane.verify();
+    assert.equal(failureEvidence.snapshot().http.observed,0,'Unexpected isolated HTTP failure');
     assert.equal(serverTiming.maxPreviewConnectionLimit,2048,'Expected explicit isolated 1000 fixture capacity');
     assert.ok(serverTiming.maxPreviewConnections>0&&serverTiming.maxPreviewConnections<=2048,'Missing or out-of-bound preview peak');
     assert.ok(serverTiming.maxPreviewRooms>0&&serverTiming.maxPreviewRooms<=512,'Missing or out-of-bound room peak');
@@ -582,15 +615,18 @@ finally{
   }
   await Promise.allSettled(rooms.flatMap(r=>r.members.map(p=>r.kind==='browser'?closePage(p,false):closeProtocol(p,false))));
   await browser?.close().catch(()=>{});
+  await studentLane?.close();
   if(diagnostic){const end=stamp()+10000;while(wires.protocol.live>0&&stamp()<end)await wait(100);try{const m=await splitRequest('metrics');relayCleanup=m.relay;}catch(e){diagnosticErrors.push('failure-path relay snapshot unavailable: '+String(e.message).slice(0,200));}}
   await new Promise(resolve=>{if(site?.httpServer)site.httpServer.close(()=>resolve());else resolve();});
   eventLoop.disable();
   const evidence=failureEvidence.snapshot();
   const operationFailures=evidence.operations.records,replayFailures=evidence.replay.records;
-  const result={status,diagnostic,smallBudget,previewMismatches,budgetEvidence:smallBudget?budgetEvidence:null,diagnosticBurstMs,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},diagnosticErrors,replayFailures,operationFailures,failureEvidence:evidence,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
+  const result={status,diagnostic,smallBudget,previewMismatches,budgetEvidence:smallBudget?budgetEvidence:null,diagnosticBurstMs,inkDiagnostics,inkEvidence:{observed:inkEvidenceObserved,retained:inkDiagnostics.length,omitted:inkEvidenceOmitted,limit:inkEvidenceLimit},diagnosticErrors,replayFailures,operationFailures,failureEvidence:evidence,sessionStats,dbSnapshots:[...dbSnapshots.values()],authSamples,scope:`SCALE-06 ${participantCount} participants only; no SCALE-05 or release acceptance`,production:'NOT_RUN',profile:{participants:participants.length,uniqueSubjects:new Set(participants.map(p=>p.subject).filter(Boolean)).size,peakParticipants,rooms:rooms.length,workspaces:2,browserParticipants:browserCount,protocolParticipants:protocolCount,rounds,steadyMs,activeIdlePolicy:profile==='scale06-40'?'two Chromium rooms active, four protocol rooms active and four idle per round; rotating writers':profile==='scale06-100'?'two Chromium rooms active; 11 or 12 protocol rooms active and remaining protocol rooms idle per round; rotating writers' :profile==='scale06-500'?'two Chromium rooms active; 61 or 62 protocol rooms active and remaining protocol rooms idle per round; rotating writers':'two Chromium rooms active; 124 protocol rooms active and 124 idle per round; rotating writers'},phases,counts,wires,timings:Object.fromEntries(Object.entries(timing).map(([k,a])=>[k,summary(a)])),serverTiming,pendingBySecond:[...pendingBySecond.values()],browserAccounting,relayCleanup,resources:resourceSamples,nodeEventLoopP95Ms:eventLoop.percentile(95)/1e6,rooms:rooms.map(r=>({index:r.index,kind:r.kind,workspaceIndex:r.workspaceIndex,writers:r.writers.size,head:r.head,cycles:r.cycle})),elapsedMs:Math.round(stamp()-start),errors,failure};
   if(drawTrace){
     result.timings.initialJoin=result.timings.join;
     result.drawTrace=drawTrace.snapshot();
+    result.drawTrace.elapsedOver240s=result.drawTrace.drawElapsedMs===null?null:result.drawTrace.drawElapsedMs>240000;
+    result.studentLogin={phases:studentLane.snapshot(),identityWindows};
     console.log('SCALE06 1000 draw timing evidence: '+JSON.stringify(result.drawTrace));
   }
   await writeInkReport(resultPath,result);

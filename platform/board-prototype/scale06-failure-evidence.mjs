@@ -4,7 +4,7 @@ const safeId=value=>typeof value==='string'&&ID.test(value)?value:null;
 const integer=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 const number=value=>typeof value==='number'&&Number.isFinite(value)?value:null;
 const choose=(value,allowed)=>allowed.includes(value)?value:'unknown';
-const phases=['setup','same-workspace and cross-workspace permit isolation','single targeted reproduction of original first mixed round','mixed active and idle rooms with simultaneous real drawing','leave, writes while absent, reconnect and exact durable catch-up','orderly participant exit and bounded socket cleanup'];
+const phases=['setup','create 250 distinct four-person rooms and both rosters','authenticate remaining pupils except final seat in each room','same-workspace and cross-workspace permit isolation','single targeted reproduction of original first mixed round','mixed active and idle rooms with simultaneous real drawing','leave, writes while absent, reconnect and exact durable catch-up','orderly participant exit and bounded socket cleanup'];
 function phaseLabel(value){
   if(phases.includes(value))return value;
   if(typeof value==='string'&&/^\d{1,4} unique authenticated identities and \d{1,3} distinct four-person rooms$/.test(value))return 'identity-and-room-setup';
