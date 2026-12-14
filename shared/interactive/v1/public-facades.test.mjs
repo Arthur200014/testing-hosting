@@ -113,6 +113,8 @@ test('Firebase transport maps every relative operation and child subscription wi
       export const onChildAdded = (target, callback, onError) => call('child-added', target, callback, onError);
       export const onChildChanged = (target, callback, onError) => call('child-changed', target, callback, onError);
       export const onChildRemoved = (target, callback, onError) => call('child-removed', target, callback, onError);
+      export const onDisconnect = target => (call('disconnect',target),
+        { remove:()=>call('remove-on-disconnect',target) });
       export const serverTimestamp = () => ({ '.sv': 'timestamp' });`;
     const { createFirebaseTransport } = await moduleWithMocks('firebase-transport', {
       'https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js': sdk
@@ -131,12 +133,13 @@ test('Firebase transport maps every relative operation and child subscription wi
     transport.subscribeChildChanged('messages', callback, onError);
     transport.subscribeChildRemoved('messages', callback, onError);
     transport.subscribeConnection(callback);
+    transport.onDisconnect('members/a').remove();
     assert.deepEqual(transport.timestamp(), { '.sv': 'timestamp' });
     assert.deepEqual(calls.map(call => [call[0], call[1]?.path ?? call[1]]), [
       ['get', 'root/state'], ['set', 'root/'], ['update', 'root/members/a'], ['remove', 'root/strokes'],
       ['push', 'root/strokes'], ['transaction', 'root/state/game'], ['value', 'members'],
       ['child-added', 'root/messages'], ['child-changed', 'root/messages'], ['child-removed', 'root/messages'],
-      ['connection', '.info/connected']
+      ['connection', '.info/connected'], ['disconnect','root/members/a'], ['remove-on-disconnect','root/members/a']
     ]);
   } finally {
     delete globalThis.__firebaseTransportCalls;

@@ -69,6 +69,44 @@ body.capture #course-actions,body.joint-student-theory #course-actions{display:n
 body.joint-student-theory #course-actions{display:flex!important}body.joint-student-theory #formula-launch{display:none!important}
 body.capture #course-actions,body.capture #joint-theory-hud,body.capture #joint-tools{display:none!important}
 #joint-tools{bottom:64px;right:12px;z-index:10010;flex-wrap:wrap;max-width:calc(100vw - 24px);user-select:none;touch-action:none}
+/* The shared dock stays outside the scaled lesson. Solo and TAS retain their own controls. */
+@media screen {
+ body.formula-lesson #deck{left:36px;top:var(--lesson-head,0px)}
+ body.formula-lesson #controls,body.formula-lesson #joint-theory-hud{left:calc(50% + 36px);max-width:calc(100vw - 88px);z-index:10011;overflow:auto}
+ body.formula-lesson #controls{bottom:var(--lesson-dock,100px)}
+ body.formula-lesson #help{display:none}
+ @media(min-width:840px){
+  body.formula-lesson #controls{left:80px;bottom:12px;max-width:calc(100vw - var(--lesson-panel-width,510px) - 106px);transform:none}
+  body.formula-lesson #controls button{white-space:nowrap}
+ }
+ body.formula-lesson:has(#fq.open) #controls{display:none!important}
+ body.formula-lesson #joint-theory-hud{top:8px;bottom:auto;width:max-content;max-height:28vh}
+ body.formula-lesson #joint-theory-hud button{min-height:36px}
+ body.formula-lesson #joint-theory-hud #joint-theory-label{max-width:none}
+ body.formula-lesson #fq.lesson-fixed .k-shell{left:calc(50% + 36px);top:calc((100% - var(--lesson-dock,100px))/2)}
+ body.formula-lesson :is(#j-switch,#joint-exit-theory,#j-exit-hud),body.capture .interactive-lesson-ui{display:none!important}
+ body.formula-lesson #sessionPanel{max-height:min(28vh,175px)}
+ body.formula-lesson #sessionPanel .session-summary{flex-basis:160px}
+ @media(max-width:600px){
+  body.formula-lesson #joint-theory-hud{gap:4px;padding:4px}
+  body.formula-lesson #joint-theory-hud button{padding:5px}
+  body.formula-lesson #joint-theory-label{flex-basis:100%;text-align:center}
+ }
+ /* On a narrow portrait screen dock the same controls under the page;
+    keep the full width for the original sheets, options and handwriting. */
+ @media(max-width:600px) and (orientation:portrait){
+  body.formula-lesson #deck{left:0}
+  body.formula-lesson #controls,body.formula-lesson #joint-theory-hud{left:50%;max-width:calc(100vw - 12px)}
+  body.formula-lesson #sessionPanel{max-width:calc(100vw - 12px)}
+  body.formula-lesson #boardToolbar{display:flex;align-items:center;width:calc(100vw - 12px);left:6px;top:calc(100% - var(--lesson-tools-bottom,155px));transform:translateY(-100%)}
+  body.formula-lesson #boardToolbar.collapsed{width:auto}
+  body.formula-lesson #boardCollapse{width:44px}
+  body.formula-lesson #boardTools{flex-flow:row wrap;justify-content:center;gap:4px;padding:4px}
+  body.formula-lesson #boardTools .board-width-control{height:44px;width:78px;flex-direction:row}
+  body.formula-lesson #boardWidth{writing-mode:horizontal-tb;direction:ltr;width:55px;height:40px}
+  body.formula-lesson #fq.lesson-fixed .k-shell{left:50%;top:calc((100% - var(--lesson-dock,100px) - var(--lesson-tools-space,110px))/2)}
+ }
+}
 #joint-ink{z-index:10008}#joint-ink.draw{cursor:crosshair}#joint-ink.erase{cursor:cell}
 #fq.lesson-fixed{padding:0;overflow:hidden;display:none}#fq.lesson-fixed.open{display:block}
 #fq.lesson-fixed .k-shell{position:absolute;top:50%;left:50%;width:1440px!important;max-width:none!important;height:920px;max-height:none!important;margin:0!important;transform:translate(-50%,-50%) scale(var(--lesson-scale,1));transform-origin:center;overflow:hidden;padding:15px 20px 10px!important;display:flex;flex-direction:column;gap:0}
@@ -467,15 +505,15 @@ function next(){if(busy)return;if(!current){start('all');return;}if(!answered)re
 function open(){modal.classList.add('open');if(!started)start();el('fq-close').focus();}
 function close(){modal.classList.remove('open');el('formula-launch').focus();}
 el('formula-launch').onclick=open;el('fq-close').onclick=close;el('k-continue').onclick=next;el('k-prev').onclick=()=>{shelf--;renderShelf();};el('k-next-shelf').onclick=()=>{shelf++;renderShelf();};el('k-errors').onclick=()=>start(mode==='errors'?'all':'errors');el('k-reset').onclick=()=>start('all');select.onchange=()=>start('all');el('k-source').onclick=()=>{if(current){go(pagePosition(current.page)-1);close();}};el('k-sound').onclick=()=>kSetSound(!sound);
-window.addEventListener('keydown',e=>{if(el('teacher-proof-dialog')?.open)return;if(!modal.classList.contains('open')||document.getElementById('joint-dialog')?.classList.contains('open'))return;if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();return;}if(e.key==='Tab'){const focusable=[...modal.querySelectorAll('button:not(:disabled),select')].filter(x=>x.offsetParent!==null);if(focusable.length){let i=focusable.indexOf(document.activeElement);if(e.shiftKey&&i<=0){e.preventDefault();focusable.at(-1).focus();}else if(!e.shiftKey&&i===focusable.length-1){e.preventDefault();focusable[0].focus();}}return;}e.stopImmediatePropagation();if(e.target===select)return;if(/^[1-4]$/.test(e.key)){e.preventDefault();choose(+e.key-1);}else if(e.key==='Enter'&&answered){e.preventDefault();next();}},true);
+window.addEventListener('keydown',e=>{if(el('teacher-proof-dialog')?.open||el('lessonModal')?.open||e.target.closest?.('.interactive-lesson-ui')||(jRole&&(e.ctrlKey||e.metaKey)))return;if(!modal.classList.contains('open')||document.getElementById('joint-dialog')?.classList.contains('open'))return;if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();return;}if(e.key==='Tab'){if(jRole)return;const focusable=[...modal.querySelectorAll('button:not(:disabled),select')].filter(x=>x.offsetParent!==null);if(focusable.length){let i=focusable.indexOf(document.activeElement);if(e.shiftKey&&i<=0){e.preventDefault();focusable.at(-1).focus();}else if(!e.shiftKey&&i===focusable.length-1){e.preventDefault();focusable[0].focus();}}return;}e.stopImmediatePropagation();if(e.target===select)return;if(/^[1-4]$/.test(e.key)){e.preventDefault();choose(+e.key-1);}else if(e.key==='Enter'&&answered){e.preventDefault();next();}},true);
 
 
 // Joint kitchen. The offline trainer above remains available when not connected.
-const JAPP='ege-task17-planimetry-kitchen-v1', JROOT='sharedInteractives/'+JAPP+'/currentSession';
+const JAPP='ege-task17-planimetry-kitchen-v1';
 const JCONFIG={apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo",authDomain:"ega-mathematica.firebaseapp.com",databaseURL:"https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app",projectId:"ega-mathematica",storageBucket:"ega-mathematica.firebasestorage.app",messagingSenderId:"177632223541",appId:"1:177632223541:web:fbc532216359e34665ec7c"};
-const JAPI='https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec';
-const JQ=JAPP+':pendingTestResults', JCODE='egeStudentCode', JNAME='egeStudentName', JID='egeStudentId';
-let jRole='',jState=null,jKey='',jPerson=null,jUnsub=null,jConnUnsub=null,jOnline=false,jInit=null,jDb,jF,jAuth=false,jRun=0,jVerify='',jBusy=false,jSeen='',jEffect='',jTool='cursor',jDraw=null,jFlush=false,jLastView='',jDrawTimer=0,jPresenceUnsub=null,jPresence={},jDisconnect=null,jSession='',jLastDraw=0;
+const JQ=JAPP+':pendingTestResults', JSAVED=JAPP+':saved';
+let jRuntime=null,jRealtime=null,jTransport=null,jUi=null,jLayoutObserver=null;
+let jRole='',jState=null,jKey='',jPerson=null,jUnsub=null,jConnUnsub=null,jOnline=false,jInit=null,jAuth=false,jRun=0,jVerify='',jBusy=false,jSeen='',jEffect='',jTool='cursor',jDraw=null,jPresenceUnsub=null,jPresence={},jDisconnect=null,jSession='',jLastDraw=0;
 const jUUID=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
 const jClone=x=>JSON.parse(JSON.stringify(x));
 let jMemberKey='',jLeaving=false;
@@ -484,13 +522,78 @@ const jGet=k=>{if(tasRequested)return '';try{return localStorage.getItem(k)||''}
 const jJson=(k,d)=>{try{return JSON.parse(jGet(k))||d}catch{return d}};
 const jSleep=t=>new Promise(r=>setTimeout(r,t));const jCard=id=>cards.find(c=>c.id===Number(id));const jChapter=()=>jState?.chapter||'all';
 function jPlayerKey(code){let h=2166136261;for(const ch of String(code)){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return'p_'+(h>>>0).toString(36)}
-async function jConnect(){if(tasRequested)throw Error('Legacy Firebase disabled in TAS');if(!jInit){jInit=(async()=>{const [a,d]=await Promise.all([import('https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js'),import('https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js')]);jF=d;jDb=d.getDatabase(a.initializeApp(JCONFIG,'planimetry-kitchen'));return d})().catch(e=>{jInit=null;throw e})}return jInit}
-const jr=(path='')=>jF.ref(jDb,JROOT+(path?'/'+path:''));
+// Dynamic by design: TAS must never evaluate Firebase/GAS, and the standalone
+// worksheets, local kitchen, ink and PDF also run without the network.
+async function jConnect(){
+ if(tasRequested)throw Error('Legacy lesson disabled in TAS');
+ if(!jInit)jInit=import('../../shared/interactive/v1/interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
+  jRuntime=createInteractiveLessonRuntime({
+   data:{
+    studentAuth:{callbackPrefix:'egeKitchen'},
+    identity:{
+     decode:(_,profile)=>profile,
+     legacyProjection:p=>({egeStudentCode:p.code,egeStudentId:p.studentId,egeStudentName:p.name})
+    }
+   },
+   realtime:{config:JCONFIG,namespace:'sharedInteractives',appId:JAPP,sessionId:'currentSession'},
+   results:{
+    queueKey:JQ,storage:jResultStorage,toPayload:jPayload,submit:jPost,
+    onSaved:id=>jResultStatus(id,'Результат принят'),
+    onFailure:id=>jResultStatus(id,'Результат в очереди')
+   },
+   ui:{
+    storageKey:JAPP+':toolbar',maskStudentCode:true,widthMax:10,color:el('joint-color').value,width:+el('joint-width').value,
+    theme:{ink:'#372c26',paper:'#fff4de',panel:'#26393ef7',accent:'#deb264',font:'Arial, sans-serif',layerToolbar:10010,layerPresence:10011},
+    labels:{description:'Откройте этот гайд на устройствах участников. Учитель выбирает занятие для одного или двух учеников.',studentHint:'Введите личный код. Для зачёта результата нужно подтверждение имени.',leave:'Выйти'},
+    callbacks:{
+     onTeacherCode:jTeacher,onStudentCode:jJoin,getSavedStudent:jSavedProfile,
+     onSavedStudent:p=>jJoin(p.code),onForgetStudent:jClearPerson,onSwitchStudent:jChange,
+     onDismiss:()=>{jRun++},onLeave:()=>jLeave(),
+     onTool:jSelectTool,onColor:value=>{el('joint-color').value=value},
+     onWidth:value=>{el('joint-width').value=value},
+     onUndo:()=>{if(!teacherProofDialog.open&&!el('joint-dialog').classList.contains('open'))el('joint-undo').click()},
+     onClear:()=>el('joint-clear').click(),
+     // Re-publish this shared view; page and recipe selection already follow the teacher.
+     onPull:()=>{if(jRole==='teacher'&&lessonLive())return jMutate(s=>s.status!=='lobby')}
+    }
+   }
+  });
+  jRealtime=jRuntime.realtime;jTransport=jRealtime.transport;jUi=jRuntime.ui;
+  jUi.showJoin(false); // The two existing entrance buttons both open the same dialog.
+  el('lessonModal').parentElement.addEventListener('keydown',e=>e.stopPropagation());
+  jLayoutObserver=new ResizeObserver(()=>{if(lessonLive()){jLayout();jBoard()}});
+  for(const id of ['sessionPanel','joint-theory-hud','controls','boardToolbar'])jLayoutObserver.observe(el(id));
+  return jRuntime;
+ }).catch(error=>{jInit=null;throw error});
+ return jInit;
+}
+function jSavedProfile(){
+ try{
+  const p=jRuntime.data.identity.load();
+  return p.code&&p.name&&p.studentId&&!/^Ученик(?:\s+\d+)?$/i.test(p.name)?p:null;
+ }catch{return null}
+}
+function jSaveProfile(profile){try{jRuntime.data.identity.save(profile)}catch{/* private mode */}}
 function jDialog(title,body,close=true){el('joint-dialog').innerHTML='<div class="joint-box"><div class="joint-top"><span class="joint-kicker">ATELIER · СОВМЕСТНЫЙ УРОК</span>'+(close?'<button id="j-dialog-close" aria-label="Закрыть">✕</button>':'')+'</div><h2>'+esc(title)+'</h2>'+body+'<div class="joint-status" id="j-status" role="status"></div></div>';el('joint-dialog').classList.add('open');if(close)el('j-dialog-close').onclick=()=>{if(jState?.status==='lobby'&&jRole){jLeave();}else el('joint-dialog').classList.remove('open')};}
 function jStatus(s){if(el('j-status'))el('j-status').textContent=s;}
-function jGate(){if(tasRequested)return;if(!jRole){jAuth=false;syncAllExportButtons();}jDialog('Готовим вместе','<p>Откройте эту же страницу на устройствах участников.</p><div class="joint-actions"><button id="j-teacher" class="primary">Учитель</button><button id="j-student">Ученик</button></div>');el('j-teacher').onclick=jTeacher;el('j-student').onclick=jStudent;}
-function jTeacher(){jDialog('Вход учителя','<label>Код учителя<input id="j-code" type="password" autocomplete="off" placeholder="Код"></label><div class="joint-actions"><button class="primary" id="j-enter">Войти</button><button id="j-back">Назад</button></div>');el('j-back').onclick=jGate;el('j-enter').onclick=()=>{if(el('j-code').value.trim()!=='A7K4P9'){jStatus('Неверный код.');return}jAuth=true;jTeacherChoice()};el('j-code').onkeydown=e=>{if(e.key==='Enter')el('j-enter').click()};}
-function jTeacherChoice(){syncAllExportButtons();jDialog('Выберите занятие','<div class="joint-actions"><button class="primary" id="j-new">Начать новую игру</button><button id="j-restore">Восстановить прошлую игру</button><button id="j-export-all">↓ Все листы PDF</button></div>');el('j-new').onclick=jNewChoice;el('j-restore').onclick=jRestore;el('j-export-all').onclick=exportAllSheets;}
+async function jGate(message=''){
+ if(tasRequested||jRole||jLeaving)return;
+ jAuth=false;syncAllExportButtons();
+ const run=++jRun;
+ try{
+  await jConnect();
+  if(run!==jRun||jRole)return;
+  jUi.showRoles();
+  if(message)jUi.message(message,true);
+ }catch{notice('Не удалось загрузить совместный урок. Проверьте подключение и откройте гайд по ссылке.')}
+}
+async function jTeacher(code){
+ if(!code){jUi.message('Введите код учителя.',true);return}
+ const run=++jRun,valid=await jRuntime.data.verifyTeacher(code);
+ if(run!==jRun)return;
+ if(!valid){jUi.message('Неверный код учителя.',true);return}
+ jAuth=true;jUi.closeModal();jTeacherChoice();
+}
 function jNewChoice(reviewIds=null){reviewIds=Array.isArray(reviewIds)&&reviewIds.length?reviewIds:null;jDialog(reviewIds?'Повторяем ошибки':'Новый урок','<p>Выберите количество учеников. Урок начнётся с рабочих листов.</p><label>Раздел для будущей игры<select id="j-topic">'+[...select.options].map(o=>'<option value="'+esc(o.value)+'">'+esc(o.textContent)+'</option>').join('')+'</select></label><div class="joint-actions"><button class="primary" id="j-one">1 ученик</button><button class="primary" id="j-two">2 ученика</button><button id="j-back">Назад</button></div>');el('j-topic').value=select.value;if(reviewIds){el('j-topic').value=jState?.chapter||'all';el('j-topic').disabled=true;}el('j-one').onclick=()=>jNew(1,el('j-topic').value,reviewIds);el('j-two').onclick=()=>jNew(2,el('j-topic').value,reviewIds);el('j-back').onclick=jTeacherChoice;}
 function jDeck(ch,ids){return shuffle(cards.filter(c=>(ch==='all'||c.chapter===ch)&&(!ids||ids.includes(c.id)))).map(c=>c.id)}
 function jFresh(limit,ch,ids){return {schemaVersion:1,sessionId:jUUID(),status:'lobby',limit,chapter:ch,mode:ids?'errors':'all',revision:1,players:{},order:[],turn:'',pool:jDeck(ch,ids),done:{},mistakes:{},attempted:{},first:{},stats:{},card:null,options:[],selected:null,nonce:0,shelf:0,streak:0,view:'theory',page:1,board:{},reveals:{},boardMeta:{},roundResults:{},gamePhase:'idle',roundId:'',startedAt:0,finishedAt:0,event:null};}
@@ -498,58 +601,90 @@ function jFresh(limit,ch,ids){return {schemaVersion:1,sessionId:jUUID(),status:'
 function jNorm(s){if(!s)return null;for(const k of ['players','done','mistakes','attempted','first','stats','board','reveals','boardMeta','roundResults'])s[k]||={};for(const k of ['order','pool','options'])s[k]=Array.isArray(s[k])?s[k]:Object.values(s[k]||{});return s;}
 function jLobby(s,notice=''){const n=Object.keys(s.players||{}).length;let rows='';for(let i=1;i<=s.limit;i++){const p=Object.entries(s.players||{}).find(([k,v])=>Number(v.slot)===i);rows+='<div class="joint-slot"><b>'+esc(p?p[1].name:'Ученик '+i)+'</b><small>'+ (p?(jPresence[p[0]]?'В сети':'Не в сети · место сохранено'):'Ожидание…')+'</small>'+(p&&jRole==='teacher'?'<button class="j-remove-place" data-player="'+esc(p[0])+'">Освободить место</button>':'')+'</div>'}jDialog('Ожидание учеников','<p>Рецепт: '+esc(s.chapter==='all'?'Все разделы':s.chapter)+' · '+s.pool.length+' ингредиентов</p>'+rows+'<div class="joint-actions">'+(jRole==='teacher'?'<button class="primary" id="j-start" '+(n<Number(s.limit)?'disabled':'')+'>Начать урок</button><button id="j-copy">Скопировать ссылку</button>':'<button id="j-change">Сменить ученика</button>')+'<button id="j-leave">Выйти</button></div>',false);jStatus(notice|| (jRole==='student'?jVerify:''));el('j-leave').onclick=jLeave;if(el('j-start'))el('j-start').onclick=jStart;if(el('j-copy'))el('j-copy').onclick=async()=>{if(location.protocol==='file:'){jStatus('Отправьте ученикам этот HTML-файл или ссылку на его размещённую копию.');return}try{await navigator.clipboard.writeText(location.href.split('#')[0]);jStatus('Ссылка скопирована.')}catch{jStatus('Скопируйте адрес из строки браузера.')}};if(el('j-change'))el('j-change').onclick=jChange;el('joint-dialog').querySelectorAll('.j-remove-place').forEach(b=>b.onclick=()=>jFreePlace(b.dataset.player));}
 async function jFreePlace(key){if(jRole!=='teacher'||jState?.status!=='lobby'||!jState.players[key])return;if(!confirm('Освободить место ученика «'+jState.players[key].name+'»?'))return;await jMutate(st=>{if(st.status!=='lobby'||!st.players[key])return false;delete st.players[key];return true});}
-async function jNew(limit,ch,ids=null){if(!jAuth||jBusy)return;jBusy=true;jUnsub?.();jConnUnsub?.();jPresenceUnsub?.();jDisconnect?.cancel().catch(()=>{});let s=jFresh(limit,ch,ids);jRole='teacher';jState=s;jLobby(s,'Подключаем занятие…');if(el('j-start'))el('j-start').disabled=true;try{await jConnect();await jF.set(jr(),{meta:{sessionId:s.sessionId,appId:JAPP,openedAt:Date.now()},state:s});jSession=s.sessionId;jListen();}catch(e){jRole='';jState=null;jDialog('Не удалось открыть занятие','<p>Проверьте подключение к интернету.</p><div class="joint-actions"><button id="j-retry">Повторить</button></div>');el('j-retry').onclick=()=>jNew(limit,ch,ids)}finally{jBusy=false}}
-async function jRestore(){if(!jAuth||jBusy)return;jBusy=true;jStatus('Восстанавливаем занятие…');try{await jConnect();let snap=await jF.get(jr('state'));if(!snap.exists()){jStatus('Прошлая игра не найдена.');return}jState=jNorm(snap.val());jSession=jState.sessionId;jRole='teacher';jSeen='';jEffect=jState.event?.id||'';jListen();jRender()}catch{jStatus('Не удалось восстановить занятие.')}finally{jBusy=false}}
-function jStudent(){jAuth=false;syncAllExportButtons();const code=jGet(JCODE),name=jGet(JNAME);jDialog('Вход ученика',(name&&code?'<p>Сохранённый профиль: <b>'+esc(name)+'</b></p>':'<p>Введите личный код ученика.</p>')+'<label>Личный код<input id="j-code" type="password" autocomplete="off"></label><div class="joint-actions"><button class="primary" id="j-join">Подключиться</button><button id="j-change">Сменить ученика</button><button id="j-back">Назад</button></div>');el('j-code').value=code;el('j-join').onclick=()=>jJoin(el('j-code').value.trim());el('j-change').onclick=()=>{jClearPerson();jStudent()};el('j-back').onclick=jGate;el('j-code').onkeydown=e=>{if(e.key==='Enter')el('j-join').click()}}
-function jClearPerson(){[JCODE,JNAME,JID].forEach(k=>jSet(k,null));jPerson=null;jRun++}
-async function jJoin(code){if(tasRequested)return;
- code=String(code||'').trim();if(!code){jStatus('Введите личный код.');return}if(code==='A7K4P9'){jStatus('Это код учителя.');return}if(jBusy)return;jBusy=true;
- const savedName=jGet(JNAME),savedId=jGet(JID),saved=code===jGet(JCODE)&&savedName&&savedId&&!/^Ученик(?:\s+\d+)?$/i.test(savedName);
- if(!saved){jSet(JNAME,null);jSet(JID,null)}jSet(JCODE,code);jPerson={code,name:saved?savedName:'',studentId:saved?savedId:'',verified:!!saved};jKey=jPlayerKey(code);const id=jKey;
- el('j-join').disabled=true;jStatus('Подключаем к уроку…');
+async function jNew(limit,ch,ids=null){if(!jAuth||jBusy)return;jBusy=true;jUnsub?.();jConnUnsub?.();jPresenceUnsub?.();jDisconnect?.cancel().catch(()=>{});let s=jFresh(limit,ch,ids);jRole='teacher';jState=s;jLobby(s,'Подключаем занятие…');if(el('j-start'))el('j-start').disabled=true;try{await jConnect();await jTransport.set('',{meta:{sessionId:s.sessionId,appId:JAPP,openedAt:Date.now()},state:s});jSession=s.sessionId;jListen();}catch(e){jRole='';jState=null;jDialog('Не удалось открыть занятие','<p>Проверьте подключение к интернету.</p><div class="joint-actions"><button id="j-retry">Повторить</button></div>');el('j-retry').onclick=()=>jNew(limit,ch,ids)}finally{jBusy=false}}
+async function jRestore(){if(!jAuth||jBusy)return;jBusy=true;jStatus('Восстанавливаем занятие…');try{await jConnect();let snap=await jTransport.get('state');if(!snap.exists()){jStatus('Прошлая игра не найдена.');return}jState=jNorm(snap.val());jSession=jState.sessionId;jRole='teacher';jSeen='';jEffect=jState.event?.id||'';jListen();jRender()}catch{jStatus('Не удалось восстановить занятие.')}finally{jBusy=false}}
+function jClearPerson(){try{jRuntime.data.identity.clear()}catch{}jPerson=null;jRun++}
+async function jJoin(code){
+ if(tasRequested||jBusy||jRole||jLeaving)return;
+ code=String(code||'').trim();
+ if(!code){jUi.message('Введите личный код.',true);return}
+ const run=++jRun;
+ if(await jRuntime.data.verifyTeacher(code)){
+  if(run===jRun)jUi.message('Это код учителя.',true);
+  return;
+ }
+ if(run!==jRun)return;
+ jAuth=false;syncAllExportButtons();
+ const prior=jSavedProfile(),saved=prior?.code===code,id=jPlayerKey(code);
+ const person={code,name:saved?prior.name:'',studentId:saved?prior.studentId:'',verified:false};
+ jUi.message('Подключаем к уроку…');
  try{
-  await jConnect();const snap=await jF.get(jr('state'));if(!snap.exists())throw Error('Учитель ещё не открыл игру.');
+  const snap=await jTransport.get('state');
+  if(run!==jRun)return;
+  if(!snap.exists())throw Error('Учитель ещё не открыл игру.');
   const initial=jNorm(jClone(snap.val())),expected=initial.sessionId;
   if(!expected)throw Error('Не удалось прочитать занятие. Учителю нужно открыть новую игру.');
-  const ms=await jF.get(jr('members'));const active=jActiveMembers(ms.val(),expected);const now=Date.now();
+  const ms=await jTransport.get('members');const active=jActiveMembers(ms.val(),expected);const now=Date.now();
+  if(run!==jRun)return;
   let firstCall=true;
-  const tx=await jF.runTransaction(jr('state'),raw=>{
+  const tx=await jTransport.transaction('state',raw=>{
+   if(run!==jRun)return;
    // RTDB may call a transaction with null on a cold local cache. Seed it with the
    // just-read server snapshot, as in the working guide. Firebase re-runs on CAS conflict.
    const seed=firstCall&&raw==null?jClone(initial):raw;firstCall=false;
    const st=jNorm(seed);if(!st||st.sessionId!==expected)return;
-   if(st.players[id]){const p=st.players[id];p.joinedAt=now;if(saved){p.name=jPerson.name;p.verified=true;}st.revision=(Number(st.revision)||0)+1;return st;}
+   if(st.players[id]){const p=st.players[id];p.joinedAt=now;if(saved)p.name=person.name;st.revision=(Number(st.revision)||0)+1;return st;}
    if(st.status!=='lobby')return;
    // Keep active members and recent claims (presence may not have arrived yet).
    for(const [k,p] of Object.entries(st.players)){if(!active[k]&&now-Number(p.joinedAt||0)>20000)delete st.players[k];}
    const limit=Number(st.limit)===2?2:1,taken=new Set(Object.values(st.players).map(p=>Number(p.slot)));
    const slot=Array.from({length:limit},(_,i)=>i+1).find(i=>!taken.has(i));if(!slot)return;
-   st.players[id]={slot,name:jPerson.name||'Ученик '+slot,verified:!!saved,joinedAt:now};st.revision=(Number(st.revision)||0)+1;return st;
+   st.players[id]={slot,name:person.name||'Ученик '+slot,verified:false,joinedAt:now};st.revision=(Number(st.revision)||0)+1;return st;
   },{applyLocally:false});
+  if(run!==jRun){
+   // A cancelled cold-cache join may already have committed. Only release our
+   // own fresh reservation, never a restored seat or a later connection.
+   if(tx.committed&&!initial.players[id])await jTransport.transaction('state',st=>{
+    if(st?.sessionId!==expected||st.status!=='lobby'||st.players?.[id]?.joinedAt!==now)return;
+    delete st.players[id];st.revision=(Number(st.revision)||0)+1;return st;
+   },{applyLocally:false});
+   return;
+  }
   let st=jNorm(tx.snapshot.val());
   if(!tx.committed||!st?.players[id]){
-   const latest=await jF.get(jr('state'));st=jNorm(latest.val());
+   const latest=await jTransport.get('state');st=jNorm(latest.val());
    if(!st)throw Error('Учитель ещё не открыл игру.');if(st.sessionId!==expected)throw Error('Учитель открыл новое занятие. Нажмите «Подключиться» ещё раз.');
    if(!st.players[id]){if(st.status!=='lobby')throw Error('Игра уже началась. Попросите учителя начать новую игру.');if(Object.keys(st.players).length>=Number(st.limit))throw Error('Все места заняты. Учитель может освободить место в лобби.');throw Error('Не удалось занять место. Нажмите «Подключиться» ещё раз.');}
   }
   if(!st||st.sessionId!==expected||!st.players[id])throw Error('Занятие изменилось. Подключитесь снова.');
-  jState=st;jSession=st.sessionId;jRole='student';jVerify=saved?'✓ подтверждён':'проверяем имя';jEffect=st.event?.id||'';jSeen='';jListen();jRender();
-  if(!saved)jValidate(++jRun,code,id,expected);
- }catch(e){jStatus(e.message||'Не удалось подключиться.');if(el('j-join'))el('j-join').disabled=false;}finally{jBusy=false}
+  if(run!==jRun)return;
+  jUi.closeModal();jPerson=person;jKey=id;jSaveProfile(person);
+  jState=st;jSession=st.sessionId;jRole='student';jVerify='проверяем имя';jEffect=st.event?.id||'';jSeen='';jListen();jRender();
+  // A cached profile speeds up entry, but cannot authorize a new result.
+  jValidate(run,code,id,expected);
+ }catch(e){if(run===jRun)jUi.message(e.message||'Не удалось подключиться.',true)}
 }
-function jValidateCode(code){if(tasRequested)return Promise.reject(Error('Legacy GAS disabled in TAS'));return new Promise((resolve,reject)=>{let cb='egeKitchen_'+jUUID().replace(/[^a-zA-Z0-9]/g,''),script=document.createElement('script'),settled=false;const finish=(err,val)=>{if(settled)return;settled=true;clearTimeout(timer);delete window[cb];script.remove();err?reject(err):resolve(val)};const timer=setTimeout(()=>finish(Error('timeout')),60000);window[cb]=data=>{let d=data?.student||data?.data||data,id=d?.studentId||d?.id||d?.studentID||d?.student_id,name=d?.studentName||d?.name||d?.fullName||d?.student_name;if(data?.ok!==false&&id&&name)finish(null,{name:String(name),studentId:String(id)});else {const message=String(data?.error||data?.message||'');finish(Object.assign(Error(message||'not confirmed'),{terminal:/не найден|неактив|не действ|not found|inactive|invalid code|unknown student/i.test(message)}))}};script.onerror=()=>finish(Error('network'));script.src=JAPI+'?action=validateStudent&code='+encodeURIComponent(code)+'&callback='+encodeURIComponent(cb);document.head.appendChild(script)})}
-async function jValidate(run,code,key,session){let attempt=0;while(run===jRun&&jRole==='student'&&jKey===key&&jSession===session){jVerify='проверяем имя · попытка '+(++attempt);jHud();if(jState?.status==='lobby')jStatus(jVerify);try{const p=await jValidateCode(code);if(run!==jRun||jSession!==session)return;Object.assign(jPerson,p,{verified:true});jSet(JNAME,p.name);jSet(JID,p.studentId);jVerify='✓ подтверждён';await jMutate(s=>{if(!s.players[key])return false;Object.assign(s.players[key],{name:p.name,verified:true});return true});jHud();return}catch(e){if(run!==jRun)return;if(e.terminal){jVerify='код не найден · игра продолжается';jHud();if(jState?.status==='lobby')jStatus(jVerify);return}jVerify='сервер не ответил · повторяем';jHud();if(jState?.status==='lobby')jStatus(jVerify);await jSleep(1200)}}}
+function jValidateCode(code){
+ return jRuntime.data.studentAuth({code,cacheBust:false,parseResponse(data){
+  const d=data?.student||data?.data||data,id=d?.studentId||d?.id||d?.studentID||d?.student_id;
+  const name=d?.studentName||d?.name||d?.fullName||d?.student_name;
+  if(data?.ok!==false&&data?.valid!==false&&data?.success!==false&&id&&name)return{name:String(name),studentId:String(id)};
+  const message=String(data?.error||data?.message||'');
+  throw Object.assign(Error(message||'not confirmed'),{terminal:data?.valid===false||/не найден|неактив|не действ|not found|inactive|invalid code|unknown student/i.test(message)});
+ }});
+}
+async function jValidate(run,code,key,session){let attempt=0;while(run===jRun&&jRole==='student'&&jKey===key&&jSession===session){jVerify='проверяем имя · попытка '+(++attempt);jHud();if(jState?.status==='lobby')jStatus(jVerify);try{const p=await jValidateCode(code);if(run!==jRun||jSession!==session)return;Object.assign(jPerson,p,{verified:true});jSaveProfile(jPerson);jVerify='✓ подтверждён';await jMutate(s=>{if(!s.players[key])return false;Object.assign(s.players[key],{name:p.name,verified:true});return true});if(run===jRun&&jSession===session){jHud();jAllResults(jState)}return}catch(e){if(run!==jRun)return;if(e.terminal){jVerify='код не найден · игра продолжается';jHud();if(jState?.status==='lobby')jStatus(jVerify);return}jVerify='сервер не ответил · повторяем';jHud();if(jState?.status==='lobby')jStatus(jVerify);await jSleep(1200)}}}
 function jListen(){
- jUnsub?.();jConnUnsub?.();jPresenceUnsub?.();jPresence={};jOnline=false;inkListen();
+ jUnsub?.();jConnUnsub?.();jPresenceUnsub?.();jPresence={};jOnline=false;jUi.setBrush({color:el('joint-color').value,width:el('joint-width').value});jSelectTool('cursor');inkListen();
  const sid=jSession,pk=jRole==='teacher'?'teacher':jKey;const memberKey='conn_'+jUUID();jMemberKey=memberKey;
- jUnsub=jF.onValue(jr('state'),snap=>{if(jLeaving||jSession!==sid)return;const st=jNorm(snap.val());if(!st||st.sessionId!==sid||(jRole==='student'&&!st.players[jKey])){jLeave(false).then(()=>{jGate();jStatus('Занятие изменилось или место освобождено. Подключитесь заново.')});return}jState=st;jRender()},()=>{jOnline=false;jHud();jControls()});
- jPresenceUnsub=jF.onValue(jr('members'),snap=>{if(jLeaving||jSession!==sid)return;jPresence=jActiveMembers(snap.val(),sid);jHud();if(jState?.status==='lobby')jLobby(jState)});
- jConnUnsub=jF.onValue(jF.ref(jDb,'.info/connected'),snap=>{if(jLeaving||jSession!==sid)return;jOnline=snap.val()===true;jHud();jControls();if(jOnline&&jRole){inkRetry();const node=jr('members/'+memberKey);jDisconnect=jF.onDisconnect(node);jDisconnect.remove().then(()=>{if(jSession===sid&&jMemberKey===memberKey&&!jLeaving)return jF.set(node,{sessionId:sid,playerKey:pk,online:true});}).catch(()=>{});}});
+ jUnsub=jRealtime.subscribeValue('state',snap=>{if(jLeaving||jSession!==sid)return;const st=jNorm(snap.val());if(!st||st.sessionId!==sid||(jRole==='student'&&!st.players[jKey])){jLeave(false).then(()=>jGate('Занятие изменилось или место освобождено. Подключитесь заново.'));return}jState=st;jRender()},()=>{jOnline=false;jHud();jControls()});
+ jPresenceUnsub=jRealtime.subscribeValue('members',snap=>{if(jLeaving||jSession!==sid)return;jPresence=jActiveMembers(snap.val(),sid);jHud();if(jState?.status==='lobby')jLobby(jState)});
+ jConnUnsub=jTransport.subscribeConnection(snap=>{if(jLeaving||jSession!==sid)return;jOnline=snap.val()===true;jHud();jControls();if(jOnline&&jRole){inkRetry();const node='members/'+memberKey;jDisconnect=jTransport.onDisconnect(node);jDisconnect.remove().then(()=>{if(jSession===sid&&jMemberKey===memberKey&&!jLeaving)return jTransport.set(node,{sessionId:sid,playerKey:pk,online:true});}).catch(()=>{});}});
 }
-async function jMutate(fn){if(tasRequested)return false;if(!jRole||!jSession)return false;const sid=jSession,role=jRole,key=jKey,initial=jState?jClone(jState):null;let firstCall=true;try{const tx=await jF.runTransaction(jr('state'),raw=>{const seed=firstCall&&raw==null&&initial?jClone(initial):raw;firstCall=false;let st=jNorm(seed);if(!st||st.sessionId!==sid||(role==='student'&&!st.players[key]))return;if(!fn(st))return;st.revision=(Number(st.revision)||0)+1;return st},{applyLocally:false});return tx.committed}catch{jStatus('Связь прервана. Действие не подтверждено.');jHud();return false}}
+async function jMutate(fn){if(tasRequested)return false;if(!jRole||!jSession)return false;const sid=jSession,role=jRole,key=jKey,initial=jState?jClone(jState):null;let firstCall=true;try{const tx=await jTransport.transaction('state',raw=>{const seed=firstCall&&raw==null&&initial?jClone(initial):raw;firstCall=false;let st=jNorm(seed);if(!st||st.sessionId!==sid||(role==='student'&&!st.players[key]))return;if(!fn(st))return;st.revision=(Number(st.revision)||0)+1;return st},{applyLocally:false});return tx.committed}catch{jStatus('Связь прервана. Действие не подтверждено.');jHud();return false}}
 async function jRelease(){if(jState?.status==='lobby'&&jRole==='student')await jMutate(s=>{if(s.status!=='lobby')return false;delete s.players[jKey];return true})}
-async function jLeave(release=true){if(tasRequested)return;if(jLeaving)return;jLeaving=true;jRun++;jUnsub?.();jConnUnsub?.();jPresenceUnsub?.();jUnsub=jConnUnsub=jPresenceUnsub=null;if(release)await jRelease();const memberKey=jMemberKey;jMemberKey='';try{if(jF&&memberKey){await jDisconnect?.cancel();await jF.set(jr('members/'+memberKey),null)}}catch{}jDisconnect=null;jRole='';jState=null;jSession='';jKey='';jAuth=false;syncAllExportButtons();jSeen='';jEffect='';jVerify='';jOnline=false;jTool='cursor';jDraw=null;el('joint-dialog').classList.remove('open');el('joint-tools').classList.remove('active');el('joint-ink').className.baseVal='';el('joint-theory-hud').classList.remove('active');document.body.classList.remove('joint-student-theory');modal.classList.remove('joint-mode');select.disabled=false;el('k-reset').disabled=false;el('k-errors').disabled=false;el('k-source').disabled=false;el('fq-close').disabled=false;el('k-joint').classList.remove('online');el('k-joint').textContent='Совместный урок';el('joint-hud').classList.remove('active');el('formula-launch').onclick=()=>open();started=false;try{mistakes=new Set(JSON.parse(localStorage.getItem('atelier-formulas-errors-v1')||'[]'))}catch{mistakes=new Set()}start('all');jLeaving=false;}
-async function jChange(){await jLeave();jClearPerson();jStudent()}
+async function jLeave(release=true){if(tasRequested)return;if(jLeaving)return;jLeaving=true;jRun++;jUnsub?.();jConnUnsub?.();jPresenceUnsub?.();jUnsub=jConnUnsub=jPresenceUnsub=null;jRealtime?.session.stop();if(release)await jRelease();const memberKey=jMemberKey;jMemberKey='';try{if(jTransport&&memberKey){await jDisconnect?.cancel();await jTransport.set('members/'+memberKey,null)}}catch{}jDisconnect=null;jRole='';jState=null;jSession='';jKey='';jPerson=null;jLastResult='';jUi?.setSession({role:'',joined:false,visible:false});jLayout();jAuth=false;syncAllExportButtons();jSeen='';jEffect='';jVerify='';jOnline=false;jTool='cursor';jDraw=null;jSelectTool('cursor');el('joint-dialog').classList.remove('open');el('joint-tools').classList.remove('active');el('joint-ink').className.baseVal='';el('joint-theory-hud').classList.remove('active');document.body.classList.remove('joint-student-theory');modal.classList.remove('joint-mode');select.disabled=false;el('k-reset').disabled=false;el('k-errors').disabled=false;el('k-source').disabled=false;el('fq-close').disabled=false;el('k-joint').classList.remove('online');el('k-joint').textContent='Совместный урок';el('joint-hud').classList.remove('active');el('formula-launch').onclick=()=>open();started=false;try{mistakes=new Set(JSON.parse(localStorage.getItem('atelier-formulas-errors-v1')||'[]'))}catch{mistakes=new Set()}start('all');jLeaving=false;}
+async function jChange(){if(jLeaving||jRole!=='student')return;await jLeave();jClearPerson();jUi.showStudentCode()}
 function jSetCard(s,id){let c=jCard(id);if(!c)return false;s.card=c.id;s.options=shuffle([c.a,...c.wrong]);s.selected=null;s.nonce=(s.nonce||0)+1;s.shelf=Math.floor(s.pool.indexOf(c.id)/per);s.event=null;return true}
 async function jStart(){if(jRole!=='teacher')return;await jMutate(s=>{if(s.status!=='lobby'||Object.keys(s.players).length<s.limit)return false;s.order=Object.keys(s.players).sort((a,b)=>s.players[a].slot-s.players[b].slot);s.turn=s.order[0];s.stats={};for(const k of s.order)s.stats[k]={attempts:0,first:0,completed:0};s.status='playing';s.gamePhase='idle';s.view='theory';s.page=1;s.startedAt=0;return true})}
 const jReviewIds=s=>Object.keys(s?.attempted||{}).map(Number).filter(id=>!s.first[id]);
@@ -561,14 +696,103 @@ function jShelf(delta){if(!jCanControl(jState))return;jMutate(s=>{if(!jCanContro
 function jFinish(){if(jRole!=='teacher'||!confirm('Завершить занятие? В результат попадут законченные карточки.'))return;jMutate(s=>{if(s.status!=='playing')return false;s.status='finished';s.finishedAt=Date.now();s.view='kitchen';return true})}
 function jTheory(){if(jRole!=='teacher'||!current)return;const p=current.page;jMutate(s=>{if(s.status!=='playing')return false;s.view='theory';s.page=p;return true})}
 function jBackKitchen(){if(jRole==='teacher')jMutate(s=>{s.view='kitchen';return true})}
-function jHud(){if(!jRole||!jState)return;const s=jState,h=el('joint-hud');h.classList.add('active');el('k-joint').classList.add('online');el('k-joint').textContent='Участники';h.querySelector('.joint-people').innerHTML='<span class="joint-person">Учитель'+(jRole==='teacher'?' · вы':'')+'</span>'+Object.entries(s.players).sort((a,b)=>a[1].slot-b[1].slot).map(([k,p])=>'<span class="joint-person '+(k===s.turn?'turn':'')+'">'+esc(p.name)+(k===jKey?' · вы':'')+' · '+(k===jKey?esc(jVerify||''):p.verified?'✓':jPresence[k]?'в сети':'место занято')+' · '+(s.stats[k]?.completed||0)+'</span>').join('');h.querySelector('.joint-turn').textContent=!jOnline?'Нет связи · ожидание':s.status==='finished'?'Игра завершена · урок продолжается':s.status==='lobby'?'Ожидание':jGamePhase(s)==='idle'?'Урок идёт · теория':('Ход: '+(s.players[s.turn]?.name||'—'));el('j-finish').hidden=jRole!=='teacher'||jGamePhase(s)!=='playing';el('j-switch').hidden=jRole!=='student';el('j-new-round').hidden=jRole!=='teacher'||jGamePhase(s)!=='finished';}
-function jRender(){const s=jState;if(!s||!jRole)return;modal.classList.add('joint-mode');jHud();if(s.status==='lobby'){jLobby(s);jBoard();return}el('joint-dialog').classList.remove('open');const signature=[s.status,s.gamePhase,s.roundId,s.view,s.page,s.card,s.nonce,s.selected,s.shelf,s.streak,s.event?.id,JSON.stringify(s.done),JSON.stringify(s.mistakes)].join('|');if(signature!==jSeen){jSeen=signature;round++;busy=false;pool=s.pool.map(jCard).filter(Boolean);done=new Set(Object.keys(s.done).map(Number));attempted=new Set(Object.keys(s.attempted).map(Number));first=new Set(Object.keys(s.first).map(Number));mistakes=new Set(Object.keys(s.mistakes).map(Number));streak=s.streak||0;mode=s.mode||'all';select.value=s.chapter;started=true;if(s.status==='finished'){if(done.size===pool.length&&pool.length&&s.view==='kitchen'&&s.finishedAt&&Date.now()-s.finishedAt<3000&&kLastFinishedRound!==s.roundId){kLastFinishedRound=s.roundId;kSoundEffect('finish');}empty((done.size===pool.length?'Суп готов! ':'Игра завершена · ')+done.size+' / '+pool.length,'С первого раза: '+first.size+' из '+pool.length+'. Можно продолжать работу по курсу.');el('k-continue').disabled=true;el('k-chef-speech').textContent='Magnifique! Игра завершена.'}else if(jCard(s.card)){openCard(jCard(s.card),s.options,current?.id===s.card&&answered&&s.selected!=null&&s.event?.id===jEffect);shelf=s.shelf||0;if(s.selected!=null){answered=true;correct=s.options[s.selected]===current.a;[...el('k-options').children].forEach((b,i)=>{b.disabled=true;if(s.options[i]===current.a){b.classList.add('correct');b.firstChild.textContent='✓'}else if(i===s.selected){b.classList.add('incorrect');b.firstChild.textContent='×'}});let f=el('k-feedback');f.hidden=false;f.classList.toggle('bad',!correct);f.innerHTML='<b>'+ (correct?'Верно! Ингредиент в супе.':'Не совсем. Повторим!')+'</b>'+fmt(current.a);el('k-chef-speech').textContent=correct?'Voilà! Ещё один ингредиент!':'Посмотри верную формулу и повтори.';el('k-continue').textContent=correct?(done.size===pool.length?'Подать суп! →':'Следующий ингредиент →'):'Попробовать ещё раз ↻';if(s.event?.id&&s.event.id!==jEffect){jEffect=s.event.id;if(Date.now()-s.event.at<15000)effects(correct,current,correct&&s.event.drop)}}}update();}
+function jHud(){
+ if(!jRole||!jState)return;
+ const s=jState,h=el('joint-hud');
+ if(jUi){
+  const joined=lessonLive(),people={};
+  if(jPresence.teacher)people.teacher={role:'teacher',name:'Учитель',online:true};
+  for(const [key,p] of Object.entries(s.players))if(jPresence[key])people[key]={role:'student',name:p.name,online:true};
+  jUi.setSession({role:jRole,name:jRole==='teacher'?'Учитель':s.players[jKey]?.name,joined,visible:joined,studentLimit:Number(s.limit)});
+  if(joined){
+   jUi.setMembers(people);
+   jUi.setStatus(jOnline?'online':'offline',!jOnline?'Нет связи с уроком':jRole==='student'?(jLastResult||jVerify):'');
+  }
+ }
+ h.classList.add('active');el('k-joint').classList.add('online');el('k-joint').textContent='Участники';h.querySelector('.joint-people').innerHTML='<span class="joint-person">Учитель'+(jRole==='teacher'?' · вы':'')+'</span>'+Object.entries(s.players).sort((a,b)=>a[1].slot-b[1].slot).map(([k,p])=>'<span class="joint-person '+(k===s.turn?'turn':'')+'">'+esc(p.name)+(k===jKey?' · вы':'')+' · собрано: '+(Number(s.stats[k]?.completed)||0)+'</span>').join('');h.querySelector('.joint-turn').textContent=!jOnline?'Нет связи · ожидание':s.status==='finished'?'Игра завершена · урок продолжается':s.status==='lobby'?'Ожидание':jGamePhase(s)==='idle'?'Урок идёт · теория':('Ход: '+(s.players[s.turn]?.name||'—'));el('j-finish').hidden=jRole!=='teacher'||jGamePhase(s)!=='playing';el('j-switch').hidden=jRole!=='student';el('j-new-round').hidden=jRole!=='teacher'||jGamePhase(s)!=='finished';}
+function jRender(){const s=jState;if(!s||!jRole)return;if(s.status!=='finished')jLastResult='';modal.classList.add('joint-mode');jHud();if(s.status==='lobby'){jLobby(s);jBoard();return}el('joint-dialog').classList.remove('open');const signature=[s.status,s.gamePhase,s.roundId,s.view,s.page,s.card,s.nonce,s.selected,s.shelf,s.streak,s.event?.id,JSON.stringify(s.done),JSON.stringify(s.mistakes)].join('|');if(signature!==jSeen){jSeen=signature;round++;busy=false;pool=s.pool.map(jCard).filter(Boolean);done=new Set(Object.keys(s.done).map(Number));attempted=new Set(Object.keys(s.attempted).map(Number));first=new Set(Object.keys(s.first).map(Number));mistakes=new Set(Object.keys(s.mistakes).map(Number));streak=s.streak||0;mode=s.mode||'all';select.value=s.chapter;started=true;if(s.status==='finished'){if(done.size===pool.length&&pool.length&&s.view==='kitchen'&&s.finishedAt&&Date.now()-s.finishedAt<3000&&kLastFinishedRound!==s.roundId){kLastFinishedRound=s.roundId;kSoundEffect('finish');}empty((done.size===pool.length?'Суп готов! ':'Игра завершена · ')+done.size+' / '+pool.length,'С первого раза: '+first.size+' из '+pool.length+'. Можно продолжать работу по курсу.');el('k-continue').disabled=true;el('k-chef-speech').textContent='Magnifique! Игра завершена.'}else if(jCard(s.card)){openCard(jCard(s.card),s.options,current?.id===s.card&&answered&&s.selected!=null&&s.event?.id===jEffect);shelf=s.shelf||0;if(s.selected!=null){answered=true;correct=s.options[s.selected]===current.a;[...el('k-options').children].forEach((b,i)=>{b.disabled=true;if(s.options[i]===current.a){b.classList.add('correct');b.firstChild.textContent='✓'}else if(i===s.selected){b.classList.add('incorrect');b.firstChild.textContent='×'}});let f=el('k-feedback');f.hidden=false;f.classList.toggle('bad',!correct);f.innerHTML='<b>'+ (correct?'Верно! Ингредиент в супе.':'Не совсем. Повторим!')+'</b>'+fmt(current.a);el('k-chef-speech').textContent=correct?'Voilà! Ещё один ингредиент!':'Посмотри верную формулу и повтори.';el('k-continue').textContent=correct?(done.size===pool.length?'Подать суп! →':'Следующий ингредиент →'):'Попробовать ещё раз ↻';if(s.event?.id&&s.event.id!==jEffect){jEffect=s.event.id;if(Date.now()-s.event.at<15000)effects(correct,current,correct&&s.event.drop)}}}update();}
 if(s.view==='theory'){modal.classList.remove('open');document.body.classList.toggle('joint-student-theory',jRole==='student');el('joint-theory-hud').classList.add('active');el('joint-back-kitchen').disabled=jRole!=='teacher';el('joint-theory-label').textContent='Совместный урок · лист '+pagePosition(s.page); if(window.jLocalGo)window.jLocalGo(pagePosition(s.page)-1);else go(pagePosition(s.page)-1)}else{modal.classList.add('open');document.body.classList.remove('joint-student-theory');el('joint-theory-hud').classList.remove('active')}
-select.disabled=true;el('k-reset').disabled=true;el('k-errors').disabled=true;el('k-source').disabled=jRole!=='teacher'||!current||s.status!=='playing';el('fq-close').disabled=jRole!=='teacher';el('k-continue').disabled=!(jOnline&&jCanControl(s)&&s.selected!=null&&!busy);el('k-prev').disabled=!jOnline||!jCanControl(s)||shelf===0;el('k-next-shelf').disabled=!jOnline||!jCanControl(s)||shelf>=Math.ceil(pool.length/per)-1;el('k-shelf').querySelectorAll('button').forEach(b=>b.disabled=!jOnline||!jCanControl(s)||s.selected!=null||!!s.done[b.dataset.id]);el('k-options').querySelectorAll('button').forEach(b=>b.disabled=!jOnline||!jCanAnswer(s)||s.selected!=null);jBoard();jAllResults(s);jLessonChrome(s);}
-// Shared result queue. Only the student's own code is stored or sent from that browser.
-function jResult(s){if(tasRequested)return;if(jRole!=='student'||!jPerson||!s.stats[jKey]||!(s.stats[jKey].attempts>0))return;const id=(s.roundId||s.sessionId)+'-'+jKey, saved=jJson(JAPP+':saved',{}),q=jJson(JQ,[]);if(saved[id]||q.some(x=>x.eventId===id))return;const st=s.stats[jKey],max=st.answered??st.completed,score=st.first,finish=s.finishedAt||Date.now(),start=s.startedAt||finish,dur=Math.max(1,Math.round((finish-start)/1000)),percent=max?Math.round(score/max*100):0;let p={action:'submitTest',programId:'EGE_MATH',eventId:id,studentCode:jPerson.code,studentId:jPerson.studentId||jPerson.code,studentName:jPerson.name||s.players[jKey]?.name||'',testId:'EGE-17-KITCHEN-FORMULAS',testName:'Планиметрия — кухня формул',topicId:'task-17',topicName:'Планиметрия: свойства и формулы',taskNumber:17,testDate:new Date(finish).toLocaleDateString('sv-SE'),correctCount:score,totalCount:max,score,maxScore:max,percent,scorePercent:percent,startedAt:new Date(start).toISOString(),finishedAt:new Date(finish).toISOString(),durationSec:dur,durationSeconds:dur,answeredCount:max,attemptCount:st.attempts,studentMode:s.limit,mode:s.limit===2?'two':'one',schemaVersion:1,roomCode:'currentSession'};q.push(p);jSet(JQ,JSON.stringify(q));jFlushResults()}
-async function jFlushResults(){if(tasRequested)return;if(jFlush||!navigator.onLine)return;jFlush=true;try{for(const p of jJson(JQ,[])){try{let res=await fetch(JAPI,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p),redirect:'follow',signal:AbortSignal.timeout(60000)});let data=await res.json();if(!res.ok||!data?.ok)throw Error('not confirmed');let saved=jJson(JAPP+':saved',{});saved[p.eventId]=true;jSet(JAPP+':saved',JSON.stringify(saved));jSet(JQ,JSON.stringify(jJson(JQ,[]).filter(x=>x.eventId!==p.eventId)));}catch{}}}finally{jFlush=false}}
-if(!tasRequested){setInterval(jFlushResults,60000);window.addEventListener('online',jFlushResults);jFlushResults();}
+select.disabled=true;el('k-reset').disabled=true;el('k-errors').disabled=true;el('k-source').disabled=jRole!=='teacher'||!current||s.status!=='playing';el('fq-close').disabled=jRole!=='teacher';el('k-continue').disabled=!(jOnline&&jCanControl(s)&&s.selected!=null&&!busy);el('k-prev').disabled=!jOnline||!jCanControl(s)||shelf===0;el('k-next-shelf').disabled=!jOnline||!jCanControl(s)||shelf>=Math.ceil(pool.length/per)-1;el('k-shelf').querySelectorAll('button').forEach(b=>b.disabled=!jOnline||!jCanControl(s)||s.selected!=null||!!s.done[b.dataset.id]);el('k-options').querySelectorAll('button').forEach(b=>b.disabled=!jOnline||!jCanAnswer(s)||s.selected!=null);jLessonChrome(s);jLayout();jBoard();jAllResults(s);}
+// Preserve the original flat, unbounded outbox, including attempts queued
+// before this release. The common runtime alone owns flushing and retries.
+const jResultStorage={
+ getItem(key){
+  const items=JSON.parse(localStorage.getItem(key)||'[]');
+  if(!Array.isArray(items))throw Error('Invalid result queue');
+  return JSON.stringify(items.map(payload=>({payload,playerKey:''})));
+ },
+ setItem(key,value){
+  // Do not overwrite an unreadable historical queue with a new one.
+  this.getItem(key);
+  localStorage.setItem(key,JSON.stringify(JSON.parse(value).map(item=>item.payload)));
+ }
+};
+let jLastResult='';
+const jSending=new Set();
+function jResultStatus(id,message){
+ if(jRole==='student'&&jState&&id===(jState.roundId||jSession)+'-'+jKey){
+  jLastResult=message;jHud();
+ }
+}
+function jPayload({s,owner,key,id}){
+ const st=s.stats[key],max=st.answered??st.completed,score=st.first;
+ const finish=s.finishedAt||Date.now(),start=s.startedAt||finish;
+ const dur=Math.max(1,Math.round((finish-start)/1000)),percent=max?Math.round(score/max*100):0;
+ return {
+  action:'submitTest',programId:'EGE_MATH',eventId:id,studentCode:owner.code,
+  studentId:owner.studentId,studentName:owner.name||s.players[key]?.name||'',
+  testId:'EGE-17-KITCHEN-FORMULAS',testName:'Планиметрия — кухня формул',
+  topicId:'task-17',topicName:'Планиметрия: свойства и формулы',taskNumber:17,
+  testDate:new Date(finish).toLocaleDateString('sv-SE'),
+  correctCount:score,totalCount:max,correct:score,total:max,score,maxScore:max,percent,scorePercent:percent,
+  startedAt:new Date(start).toISOString(),finishedAt:new Date(finish).toISOString(),
+  durationSec:dur,durationSeconds:dur,answeredCount:max,attemptCount:st.attempts,
+  studentMode:s.limit,mode:s.limit===2?'two':'one',schemaVersion:1,roomCode:'currentSession'
+ };
+}
+async function jPost(payload){
+ if(tasRequested||payload?.action!=='submitTest'||payload.testId!=='EGE-17-KITCHEN-FORMULAS'||
+    typeof payload.eventId!=='string'||!/^[a-zA-Z0-9._:-]{1,160}$/.test(payload.eventId))throw Error('Wrong lesson result');
+ const id=payload.eventId;
+ const send=async()=>{
+  if(jJson(JSAVED,{})[id]===true)return {ok:true,eventId:id};
+  const receipt=await jRuntime.data.submitResult(payload);
+  if(receipt?.ok!==true||receipt.success===false||(receipt.eventId!=null&&receipt.eventId!==id)||
+     (receipt.saved===false&&receipt.duplicate!==true&&receipt.keptBest!==true))throw Error('Result not acknowledged');
+  // Persist the original event before dequeuing even if the student switched.
+  localStorage.setItem(JSAVED,JSON.stringify({...jJson(JSAVED,{}),[id]:true}));
+  return {ok:true,eventId:id};
+ };
+ return navigator.locks?.request?navigator.locks.request(JAPP+':post:'+id,send):send();
+}
+function jResult(s){
+ if(tasRequested||jRole!=='student'||jLeaving||!jPerson?.verified||!jPerson.studentId||
+    jPlayerKey(jPerson.code)!==jKey||!jState?.players?.[jKey]||!(s?.stats?.[jKey]?.attempts>0))return;
+ const id=(s.roundId||s.sessionId)+'-'+jKey;
+ if(jSending.has(id)||jJson(JSAVED,{})[id]===true)return;
+ const pending=jJson(JQ,[]);
+ if(Array.isArray(pending)&&pending.some(x=>x?.eventId===id))return;
+ jSending.add(id);jResultStatus(id,'Сохраняем результат…');
+ jRuntime.results.submit({s,owner:jPerson,key:jKey,id})
+  .then(({status})=>jResultStatus(id,status==='saved'?'Результат принят':'Результат в очереди'))
+  .catch(()=>jResultStatus(id,'Не удалось записать результат. Проверьте хранилище.'))
+  .finally(()=>jSending.delete(id));
+}
+async function jResumeResults(){
+ if(tasRequested||!jJson(JQ,[])?.length)return;
+ try{await jConnect();await jRuntime.results.resume()}catch{/* Retry after connectivity returns. */}
+}
+if(!tasRequested){
+ const timer=setInterval(jResumeResults,60000);
+ const reconnect=()=>{if(!jRuntime)void jResumeResults()};
+ window.addEventListener('online',reconnect);
+ window.addEventListener('pagehide',event=>{
+  if(event.persisted)return;
+  clearInterval(timer);window.removeEventListener('online',reconnect);
+  jLayoutObserver?.disconnect();jConnUnsub?.();jRuntime?.dispose();
+ });
+ void jResumeResults();
+}
 const jInk=el('joint-ink'),jTools=el('joint-tools');
 // Keep original offline engine and replace only the shared-mode event routing.
 const jSoloOpen=open,jSoloClose=close,jSoloChoose=choose,jSoloNext=next,jSoloShelf=renderShelf,jSoloUpdate=update,jSoloStart=start;
@@ -600,9 +824,9 @@ function jCompleteRound(s){
  s.roundResults[id]={sessionId:s.sessionId,roundId:id,stats:jClone(s.stats||{}),players:jClone(s.players||{}),startedAt:s.startedAt,finishedAt:s.finishedAt,limit:s.limit};
  return true;
 }
-function jAllResults(s){if(jRole!=='student')return;for(const result of Object.values(s.roundResults||{}))jResult(result);if(s.status==='finished'&&!s.roundResults?.[s.roundId||s.sessionId])jResult(s);}
+function jAllResults(s){if(!s||jRole!=='student')return;for(const result of Object.values(s.roundResults||{}))jResult(result);if(s.status==='finished'&&!s.roundResults?.[s.roundId||s.sessionId])jResult(s);}
 function newRoundState(s,ch,ids){const p=jDeck(ch,ids);if(!p.length)return false;s.chapter=ch;s.mode=ids?'errors':'all';s.pool=p;s.done={};s.mistakes={};s.attempted={};s.first={};s.stats={};s.cardOptions={};s.streak=0;s.shelf=0;s.selected=null;s.event=null;s.nonce=(s.nonce||0)+1;s.roundId=jUUID();s.startedAt=Date.now();s.finishedAt=0;s.gamePhase='playing';s.status='playing';s.view='kitchen';s.turn=s.order[0]||'';for(const k of s.order)s.stats[k]={attempts:0,first:0,completed:0,answered:0};return jSetCard(s,p[0]);}
-jTeacherChoice=function(){syncAllExportButtons();jDialog('Выберите занятие','<div class="joint-actions"><button class="primary" id="j-new">Начать новый урок</button><button id="j-restore">Восстановить прошлый урок</button><button id="j-export-all">↓ Все листы PDF</button></div>');el('j-new').onclick=()=>jNewChoice();el('j-restore').onclick=jRestore;el('j-export-all').onclick=exportAllSheets;};
+function jTeacherChoice(){syncAllExportButtons();jDialog('Выберите занятие','<div class="joint-actions"><button class="primary" id="j-new">Начать новый урок</button><button id="j-restore">Восстановить прошлый урок</button><button id="j-export-all">↓ Все листы PDF</button></div>');el('j-new').onclick=()=>jNewChoice();el('j-restore').onclick=jRestore;el('j-export-all').onclick=exportAllSheets;};
 // Keep options stable on a card during the round, including retries; annotation coordinates remain meaningful.
 jSetCard=function(s,id){let c=jCard(id);if(!c)return false;s.card=c.id;s.cardOptions||={};if(!Array.isArray(s.cardOptions[c.id]))s.cardOptions[c.id]=shuffle([c.a,...c.wrong]);s.options=s.cardOptions[c.id];s.selected=null;s.nonce=(s.nonce||0)+1;s.shelf=Math.floor(s.pool.indexOf(c.id)/per);s.event=null;return true;};
 function chooseRecipe(reviewIds=null){if(jRole!=='teacher'||!lessonLive())return;jDialog(reviewIds?'Повторение ошибок':'Кухня формул','<p>Выберите раздел. Все записи на листах и состав участников сохранятся.</p><label>Раздел<select id="j-recipe-topic">'+[...select.options].map(o=>'<option value="'+esc(o.value)+'">'+esc(o.textContent)+'</option>').join('')+'</select></label><div class="joint-actions"><button id="j-recipe-start" class="primary">Начать игру</button><button id="j-recipe-cancel">Назад к уроку</button></div>');el('j-recipe-topic').value=jState.chapter||'all';if(reviewIds)el('j-recipe-topic').disabled=true;el('j-recipe-cancel').onclick=()=>el('joint-dialog').classList.remove('open');el('j-recipe-start').onclick=async()=>{const ch=el('j-recipe-topic').value;el('j-recipe-start').disabled=true;await flushInk();const ok=await jMutate(s=>{if(s.status==='lobby'||jGamePhase(s)==='playing')return false;return newRoundState(s,ch,reviewIds)});if(ok)el('joint-dialog').classList.remove('open');else{jStatus('Не удалось запустить игру. Проверьте подключение.');if(el('j-recipe-start'))el('j-recipe-start').disabled=false;}};}
@@ -617,13 +841,47 @@ function jLessonChrome(s){
  const active=!!(jRole&&s&&s.status!=='lobby'),teacher=jRole==='teacher';
  el('joint-finish-theory').hidden=!teacher||jGamePhase(s)!=='playing';el('joint-back-kitchen').hidden=!teacher;
  el('joint-back-kitchen').textContent=jGamePhase(s)==='idle'?'Открыть игру':jGamePhase(s)==='finished'?'Результаты игры':'К кухне';
- if(active){const names=Object.entries(s.players||{}).sort((a,b)=>a[1].slot-b[1].slot).map(([k,p])=>p.name+(k===jKey&&jVerify?' · '+jVerify:''));el('joint-theory-label').textContent=(jOnline?'● ':'○ ')+ 'Лист '+pagePosition(s.page)+' / '+total+' · '+names.join(' · ')+(jGamePhase(s)==='finished'?' · игра завершена':'');applyReveals(s);}
+ if(active){el('joint-theory-label').textContent='Лист '+pagePosition(s.page)+' / '+total+(jGamePhase(s)==='finished'?' · игра завершена':'');applyReveals(s);}
  el('j-finish').textContent='Завершить игру';el('j-new-round').textContent='Новая игра';
  el('shared-launch').setAttribute('aria-label',active?'Участники урока':'Совместный урок');
 }
 // Pen works across every worksheet and the full kitchen. Fixed design coordinates keep ink aligned.
 modal.classList.add('lesson-fixed');
-function sizeKitchen(){const dock=tasRequested&&document.body.classList.contains('tas-kitchen')?Number(modal.dataset.tasDock||0):0;modal.style.setProperty('--lesson-scale',Math.min(innerWidth/KITCHEN_W,Math.max(1,innerHeight-dock)/KITCHEN_H)*.985);}
+const jPortrait=()=>matchMedia('(max-width:600px) and (orientation:portrait)').matches;
+const jToolsSpace=()=>jPortrait()?el('boardToolbar').offsetHeight+8:0;
+function sizeKitchen(){
+ const dock=tasRequested&&document.body.classList.contains('tas-kitchen')?Number(modal.dataset.tasDock||0):
+  lessonLive()?el('sessionPanel').offsetHeight+22+jToolsSpace():0;
+ modal.style.setProperty('--lesson-scale',Math.min((innerWidth-(lessonLive()?(jPortrait()?8:80):0))/KITCHEN_W,Math.max(1,innerHeight-dock)/KITCHEN_H)*.985);
+}
+let jLayoutKey='';
+function jLayout(){
+ if(tasRequested)return;
+ const active=lessonLive(),proof=el('teacher-proof-button');
+ if(document.body.classList.toggle('formula-lesson',active)){
+  if(proof.parentElement!==el('joint-theory-hud'))el('joint-export-theory').before(proof);
+ }else{
+  if(proof.parentElement!==el('joint-tools'))el('joint-tools').append(proof);
+  if(jLayoutKey){jLayoutKey='';resize();sizeKitchen()}
+  return;
+ }
+ const dock=el('sessionPanel').offsetHeight+22,head=el('joint-theory-hud').offsetHeight+16;
+ const nav=jRole==='teacher'?el('controls').offsetHeight+8:0;
+ const panelWidth=el('sessionPanel').offsetWidth,tools=jToolsSpace();
+ const key=[innerWidth,innerHeight,dock,panelWidth,head,nav,tools,kitchenOpen()].join(':');
+ if(key===jLayoutKey)return;
+ jLayoutKey=key;
+ document.body.style.setProperty('--lesson-dock',dock+'px');
+ document.body.style.setProperty('--lesson-panel-width',panelWidth+'px');
+ document.body.style.setProperty('--lesson-head',head+'px');
+ const footer=innerWidth>=840?Math.max(dock,nav+12):dock+nav;
+ document.body.style.setProperty('--lesson-tools-bottom',(kitchenOpen()?dock:footer)+'px');
+ document.body.style.setProperty('--lesson-tools-space',tools+'px');
+ const scale=Math.max(.01,Math.min((innerWidth-(jPortrait()?8:80))/PAGE_W,(innerHeight-footer-head-tools)/PAGE_H));
+ el('deck').style.width=PAGE_W*scale+'px';el('deck').style.height=PAGE_H*scale+'px';
+ for(const slide of slides)slide.style.transform='scale('+scale+')';
+ sizeKitchen();
+}
 sizeKitchen();
 function kitchenOpen(){return modal.classList.contains('open');}
 function jBoardKey(){if(kitchenOpen()){const id=jRole?(jGamePhase(jState)==='finished'?'summary':(jState?.card??'summary')):(current?.id??'summary');const rid=jRole?(jState?.roundId||jState?.sessionId||'idle'):soloKitchenId;return 'k_'+rid+'_'+id;}return 'p'+(tasRequested?lessonPage():pageId(lessonPage()));}
@@ -632,11 +890,11 @@ function jTarget(){return kitchenOpen()?modal.querySelector('.k-shell'):document
 const inkLive=new Map(),inkWrites=new Map(),inkUnsubs=[];let inkSid='',inkPaintKey='',inkPointer=null,erasePointer=null,erasePoint=null,inkSequence=0;
 const inkCount=s=>Object.keys(s?.pts||{}).length;
 const inkId=(session,id)=>session+'/'+id;
-const inkRefFor=(session,id='')=>jr('ink/'+session+(id?'/'+id:''));
+const inkRefFor=(session,id='')=>'ink/'+session+(id?'/'+id:'');
 function inkStop(){while(inkUnsubs.length)inkUnsubs.pop()?.();inkSid='';inkLive.clear();inkPaintKey='';}
 function inkAccept(packet){if(!packet||packet.session!==inkSid||!packet.key||!packet.id)return;const old=inkLive.get(packet.id);if(old&&(old.rev>packet.rev||old.deleted&&!packet.deleted||(!packet.deleted&&inkCount(old.stroke)>inkCount(packet.stroke))))return;inkLive.set(packet.id,packet);if(jBoardKey()===packet.key)inkRenderOne(packet.id,packet.deleted?null:(jDraw?.id===packet.id?jDraw.stroke:packet.stroke));}
-function inkListen(){inkStop();inkSid=jSession;const sid=inkSid;const recv=s=>{if(inkSid===sid)inkAccept(s.val());};inkUnsubs.push(jF.onChildAdded(inkRefFor(sid),recv),jF.onChildChanged(inkRefFor(sid),recv),jF.onChildRemoved(inkRefFor(sid),s=>{if(inkSid!==sid)return;const p=inkLive.get(s.key);if(p){inkLive.delete(s.key);jPaint();}}));for(const x of inkWrites.values())if(x.packet.session===sid)inkAccept(x.packet);}
-function inkPump(k){const item=inkWrites.get(k);if(!item||item.sending||item.packet.session!==jSession||!jOnline)return;item.sending=true;const packet=jClone(item.packet);jF.set(inkRefFor(packet.session,packet.id),packet).then(()=>{item.sending=false;if(item.packet.rev===packet.rev){inkWrites.delete(k);}else inkPump(k);}).catch(()=>{item.sending=false;setTimeout(()=>inkPump(k),1000);});}
+function inkListen(){inkStop();inkSid=jSession;const sid=inkSid;const recv=s=>{if(inkSid===sid)inkAccept(s.val());};inkUnsubs.push(jRealtime.subscribeChildAdded(inkRefFor(sid),recv),jRealtime.subscribeChildChanged(inkRefFor(sid),recv),jRealtime.subscribeChildRemoved(inkRefFor(sid),s=>{if(inkSid!==sid)return;const p=inkLive.get(s.key);if(p){inkLive.delete(s.key);jPaint();}}));for(const x of inkWrites.values())if(x.packet.session===sid)inkAccept(x.packet);}
+function inkPump(k){const item=inkWrites.get(k);if(!item||item.sending||item.packet.session!==jSession||!jOnline)return;item.sending=true;const packet=jClone(item.packet);jTransport.set(inkRefFor(packet.session,packet.id),packet).then(()=>{item.sending=false;if(item.packet.rev===packet.rev){inkWrites.delete(k);}else inkPump(k);}).catch(()=>{item.sending=false;setTimeout(()=>inkPump(k),1000);});}
 function inkRetry(){for(const k of inkWrites.keys())inkPump(k);}
 function inkQueue(packet){const k=inkId(packet.session,packet.id),entry=inkWrites.get(k);inkAccept(packet);if(entry)entry.packet=packet;else inkWrites.set(k,{packet,sending:false});inkPump(k);}
 function boardData(){if(tasRequested)return tasRuntime?.readInk().board||{};if(!jRole)return soloBoard;const board={};for(const [k,list] of Object.entries(jState?.board||{}))board[k]={...list};for(const p of inkLive.values()){board[p.key]||={};if(p.deleted)delete board[p.key][p.id];else board[p.key][p.id]=p.stroke;}return board;}
@@ -649,7 +907,7 @@ function makeInk(list){const svg=document.createElementNS('http://www.w3.org/200
 const inkNodes=new Map();
 function inkRenderOne(id,st){if(inkPaintKey!==jBoardKey()){jPaint();return;}const old=inkNodes.get(id);if(!st||!inkCount(st)){old?.remove();inkNodes.delete(id);return;}const node=inkNode(id,st,old);if(!old){inkNodes.set(id,node);jInk.append(node);}}
 function jPaint(){if(tasRequested){tasRuntime?.paint();return;}const key=jBoardKey();if(key!==inkPaintKey){inkPaintKey=key;jInk.replaceChildren();inkNodes.clear();}const list=boardList(key);for(const [id,node] of inkNodes)if(!list[id]){node.remove();inkNodes.delete(id);}for(const [id,st] of Object.entries(list))inkRenderOne(id,st);}
-function jBoard(){if(tasRequested){tasRuntime?.paint();return;}syncAllExportButtons();const show=(!jRole||lessonLive())&&!!jTarget();jInk.classList.toggle('active',show);jTools.classList.toggle('active',show);jInk.classList.toggle('draw',show&&jTool!=='cursor');jInk.classList.toggle('erase',show&&jTool==='eraser');el('joint-clear').disabled=!!jRole&&jRole!=='teacher';el('joint-undo').disabled=false;if(!show)return;const r=jTarget().getBoundingClientRect();Object.assign(jInk.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});jPaint();}
+function jBoard(){if(tasRequested){tasRuntime?.paint();return;}syncAllExportButtons();const show=(!jRole||lessonLive())&&!!jTarget();jInk.classList.toggle('active',show);jTools.classList.toggle('active',show&&!jRole);jInk.classList.toggle('draw',show&&jTool!=='cursor');jInk.classList.toggle('erase',show&&jTool==='eraser');el('joint-clear').disabled=!!jRole&&jRole!=='teacher';el('joint-undo').disabled=false;if(!show)return;const r=jTarget().getBoundingClientRect();Object.assign(jInk.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});jPaint();}
 function jPoint(e,r=jInk.getBoundingClientRect()){return{x:Math.round(Math.max(0,Math.min(1000,(e.clientX-r.left)/r.width*1000))*10)/10,y:Math.round(Math.max(0,Math.min(1000,(e.clientY-r.top)/r.height*1000))*10)/10};}
 function persistSolo(){jSet(JAPP+':soloBoard-v4',JSON.stringify(soloBoard));jSet(JAPP+':soloMeta-v4',JSON.stringify(soloMeta));jSet(JAPP+':soloKitchenId',soloKitchenId);}
 function cacheKitchen(key){if(!kitchenOpen()||key!==jBoardKey())return;const c=modal.cloneNode(true);c.querySelector('#k-fx')?.replaceChildren();c.querySelector('#k-flash')?.classList.remove('good','bad');c.querySelector('#k-panel')?.classList.remove('k-panel-shake');c.querySelectorAll('.k-scene.good,.k-scene.bad').forEach(x=>x.classList.remove('good','bad'));shotCache.set(key,c.outerHTML);}
@@ -664,12 +922,16 @@ jInk.addEventListener('pointerdown',e=>{if(tasRequested)return;if(jTool==='curso
 jInk.addEventListener('pointermove',e=>{if(tasRequested)return;if(erasePointer===e.pointerId){e.preventDefault();jErase(e);return;}if(!jDraw||inkPointer!==e.pointerId||jDraw.key!==jBoardKey())return;e.preventDefault();inkSamples(e);if(jRole&&performance.now()-jLastDraw>=60){jLastDraw=performance.now();queueStroke(jDraw);}});
 function inkUp(e){if(tasRequested)return;if(erasePointer===e.pointerId){erasePointer=null;erasePoint=null;return;}if(inkPointer!==e.pointerId)return;if(e.type==='pointerup')inkSamples(e);jEndDraw();}
 for(const type of ['pointerup','pointercancel','lostpointercapture'])jInk.addEventListener(type,inkUp);
-window.addEventListener('resize',()=>{sizeKitchen();requestAnimationFrame(jBoard)});window.addEventListener('scroll',jBoard,true);
-jTools.querySelectorAll('[data-jtool]').forEach(b=>b.onclick=()=>{jEndDraw();jTool=b.dataset.jtool;tasRuntime?.pointer.setTool(jTool);jTools.querySelectorAll('[data-jtool]').forEach(x=>x.classList.toggle('selected',x===b));jBoard()});
+window.addEventListener('resize',()=>{jLayoutKey='';if(lessonLive())jLayout();else sizeKitchen();requestAnimationFrame(jBoard)});window.addEventListener('scroll',jBoard,true);
+function jSelectTool(tool){
+ jEndDraw();jTool=tool;tasRuntime?.pointer.setTool(jTool);jUi?.setTool(jTool);
+ jTools.querySelectorAll('[data-jtool]').forEach(x=>x.classList.toggle('selected',x.dataset.jtool===jTool));jBoard();
+}
+jTools.querySelectorAll('[data-jtool]').forEach(b=>b.onclick=()=>jSelectTool(b.dataset.jtool));
 el('joint-clear').onclick=async()=>{const key=jBoardKey();if(tasRequested){if(tasRuntime?.canClear()&&confirm('Очистить записи только на этом листе?')){await flushInk();for(const r of tasRuntime.stream.getRecords(key))tasRuntime.stream.erase(r.id);}return;}if(jRole&&jRole!=='teacher')return;if(!confirm('Очистить записи только на этом листе?'))return;await flushInk();if(!jRole){delete soloBoard[key];persistSolo();jPaint();return;}for(const id of Object.keys(boardList(key)))deleteInk(key,id);};
 el('joint-undo').onclick=()=>{if(tasRequested){tasRuntime?.pointer.undo();return;}const key=jBoardKey(),author=jRole==='teacher'?'teacher':jRole?jKey:'solo';const last=Object.entries(boardList(key)).filter(([id,x])=>x.by===author).sort((a,b)=>(b[1].at||0)-(a[1].at||0))[0];if(last)deleteInk(key,last[0]);};
 // Undo the current participant's most recent stroke on the active surface.
-window.addEventListener('keydown',e=>{if(el('teacher-proof-dialog')?.open)return;if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.repeat||!(e.code==='KeyZ'||['z','я'].includes(String(e.key).toLowerCase())))return;if(e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')||el('joint-dialog')?.classList.contains('open'))return;const undo=el('joint-undo');if(!undo||undo.disabled)return;e.preventDefault();e.stopImmediatePropagation();undo.click();},true);
+window.addEventListener('keydown',e=>{if(el('teacher-proof-dialog')?.open||el('lessonModal')?.open)return;if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.repeat||!(e.code==='KeyZ'||['z','я'].includes(String(e.key).toLowerCase())))return;if(e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')||el('joint-dialog')?.classList.contains('open'))return;const undo=el('joint-undo');if(!undo||undo.disabled)return;e.preventDefault();e.stopImmediatePropagation();undo.click();},true);
 
 // Drag the compact palette away from any part of the page.
 let dragTool=null;jTools.addEventListener('pointerdown',e=>{if(tasRequested&&kitchenOpen()||e.target.closest('button,input'))return;const r=jTools.getBoundingClientRect();dragTool={x:e.clientX-r.left,y:e.clientY-r.top};jTools.setPointerCapture(e.pointerId)});jTools.addEventListener('pointermove',e=>{if(!dragTool)return;jTools.style.left=Math.max(0,Math.min(innerWidth-jTools.offsetWidth,e.clientX-dragTool.x))+'px';jTools.style.top=Math.max(0,Math.min(innerHeight-jTools.offsetHeight,e.clientY-dragTool.y))+'px';jTools.style.right='auto';jTools.style.bottom='auto'});jTools.addEventListener('pointerup',()=>dragTool=null);jTools.addEventListener('pointercancel',()=>dragTool=null);jTools.addEventListener('lostpointercapture',()=>dragTool=null);

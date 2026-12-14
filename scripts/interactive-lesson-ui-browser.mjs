@@ -36,6 +36,7 @@ try {
           window.ui.setMembers({ a: participant, b: participant, c: { ...participant, userId: 'offline', online: false } });
         },
         onUndo() { window.events.push('undo'); },
+        onLeave() { window.events.push('leave'); },
         onClear() { window.events.push('clear'); }
       }
     });
@@ -54,6 +55,10 @@ try {
   assert.equal(await page.textContent('#sessionMembers'), name);
   assert.equal(await page.locator('#sessionMembers b').count(), 0);
   assert.equal(await page.textContent('#sessionCount'), '1/2 учеников');
+  await page.evaluate(() => window.ui.setSession({ role:'teacher', joined:true, studentLimit:1 }));
+  assert.equal(await page.textContent('#sessionCount'), '1/1 учеников');
+  assert.equal(await page.getByRole('button',{name:'Выйти из урока'}).isVisible(),true);
+  await page.getByRole('button',{name:'Выйти из урока'}).click();
   await page.click('#boardClear');
   await page.focus('#host');
   await page.keyboard.press('Control+z');
@@ -72,7 +77,19 @@ try {
   await page.evaluate(() => { window.ui.dispose(); window.ui.dispose(); });
   await page.keyboard.press('Control+z');
   assert.equal(await page.locator('.interactive-lesson-ui').count(), 0);
-  assert.deepEqual(await page.evaluate(() => window.events), ['test', 'clear', 'undo']);
+  assert.deepEqual(await page.evaluate(() => window.events), ['test', 'leave', 'clear', 'undo']);
+  await page.evaluate(async () => {
+    const {createInteractiveLessonUI}=await import('/ui.js');
+    window.formUI=createInteractiveLessonUI({maskStudentCode:true,widthMax:10,theme:{layerToolbar:10010},callbacks:{onStudentCode(){}}});
+  });
+  await page.click('#joinFab');
+  await page.getByRole('button',{name:'Войти как ученик'}).click();
+  assert.equal(await page.locator('#studentCode').getAttribute('type'),'password');
+  assert.equal(await page.locator('#studentCode').getAttribute('placeholder'),'ЛИЧНЫЙ КОД');
+  assert.equal(await page.locator('#boardWidth').getAttribute('max'),'10');
+  assert.equal(await page.locator('#boardToolbar').evaluate(node=>getComputedStyle(node).zIndex),'10010');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.formUI.dispose());
   assert.deepEqual(errors, []);
   console.log('PASS: standalone lesson UI, names, access by role, connectivity, scoped undo and disposal');
 } finally {

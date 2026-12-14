@@ -14,6 +14,7 @@ const SHELL = `
   <button type="button" class="sys-mini hidden" id="changeStudentBtn">Сменить ученика</button>
   <button type="button" class="sys-mini hidden teacher-pull-btn" id="pullEveryoneBtn" hidden>⇣ Притянуть</button>
   <button type="button" class="sys-mini hidden" id="newSessionBtn">Новое занятие</button>
+  <button type="button" class="sys-mini hidden" id="sharedLessonLeaveBtn" hidden></button>
 </section>
 <dialog class="lesson-modal" id="lessonModal" aria-labelledby="lessonTitle" aria-describedby="lessonBody">
   <form class="lesson-card" novalidate>
@@ -66,7 +67,7 @@ const STYLES = `
 .interactive-lesson-ui button:disabled { cursor: wait; opacity: .7 }
 .interactive-lesson-ui :focus-visible { outline: 3px solid #14619a; outline-offset: 1px; box-shadow: 0 0 0 5px white }
 .interactive-lesson-ui .join-fab {
-  position: fixed; z-index: 90; right: 16px; bottom: max(18px,env(safe-area-inset-bottom));
+  position: fixed; z-index: var(--lesson-layerLaunch, 90); right: 16px; bottom: max(18px,env(safe-area-inset-bottom));
   border-width: 3px; border-radius: 13px; padding: 11px 15px; font-size: 19px;
   max-width: calc(100vw - 32px); background: linear-gradient(#f2cc60,var(--lesson-accent));
   box-shadow: 0 6px 0 #6e5127, 0 13px 30px #0004;
@@ -101,7 +102,7 @@ const STYLES = `
   color: #fff3cf; box-shadow: 0 14px 30px #0005;
 }
 .interactive-lesson-ui .session-panel {
-  z-index: 91; right: 10px; bottom: max(10px,env(safe-area-inset-bottom));
+  z-index: var(--lesson-layerPresence, 91); right: 10px; bottom: max(10px,env(safe-area-inset-bottom));
   display: flex; align-items: center; gap: 5px 10px; flex-wrap: wrap;
   max-width: min(510px,calc(100vw - 88px)); padding: 6px 8px; border-width: 2px;
   border-radius: 11px; font-size: 15px; line-height: 1.25;
@@ -120,7 +121,7 @@ const STYLES = `
 .interactive-lesson-ui #sessionMembers span { unicode-bidi: isolate }
 .interactive-lesson-ui .session-panel .sys-mini { padding: 4px 8px; font-size: 14px; border-color: #0e0b08 }
 .interactive-lesson-ui .board-toolbar {
-  z-index: 110; left: 8px; top: 50%; transform: translateY(-50%);
+  z-index: var(--lesson-layerToolbar, 110); left: 8px; top: 50%; transform: translateY(-50%);
   width: 60px; border-radius: 16px; overflow: hidden;
 }
 .interactive-lesson-ui #boardCollapse {
@@ -230,7 +231,8 @@ function movableToolbar(toolbar, handle, win, storageKey, signal) {
 
 export function createInteractiveLessonUI({
   doc = globalThis.document, mount = doc.body, storageKey, studentLimit = 2,
-  callbacks = {}, theme = {}, labels = {}, color, width
+  callbacks = {}, theme = {}, labels = {}, color, width, widthMin = 2, widthMax = 14,
+  maskStudentCode = false
 } = {}) {
   const win = doc.defaultView;
   const controller = new win.AbortController();
@@ -246,6 +248,9 @@ export function createInteractiveLessonUI({
   root.prepend(style);
   for (const key of ['paper', 'ink', 'accent', 'panel', 'font', 'displayFont']) {
     if (theme[key]) root.style.setProperty('--lesson-' + key, theme[key]);
+  }
+  for (const key of ['layerLaunch', 'layerPresence', 'layerToolbar']) {
+    if (Number.isSafeInteger(theme[key])) root.style.setProperty('--lesson-' + key, String(theme[key]));
   }
   mount.append(root);
   const el = id => root.querySelector('#' + id);
@@ -289,8 +294,8 @@ export function createInteractiveLessonUI({
       hint.htmlFor = inputId;
       input = doc.createElement('input');
       input.id = inputId;
-      input.type = inputId === 'teacherCode' ? 'password' : 'text';
-      input.placeholder = input.type === 'password' ? 'КОД УЧИТЕЛЯ' : 'ЛИЧНЫЙ КОД';
+      input.type = inputId === 'teacherCode' || maskStudentCode ? 'password' : 'text';
+      input.placeholder = inputId === 'teacherCode' ? 'КОД УЧИТЕЛЯ' : 'ЛИЧНЫЙ КОД';
       input.autocomplete = 'off';
       input.spellcheck = false;
       input.required = true;
@@ -399,7 +404,9 @@ export function createInteractiveLessonUI({
     verification = text;
     if (network === 'online') setStatus(network);
   }
+  let lastMembers = {};
   function setMembers(members = {}) {
+    lastMembers = members;
     const current = new Map();
     for (const [clientId, member] of Object.entries(members || {})) {
       if (!member?.online) continue;
@@ -421,7 +428,9 @@ export function createInteractiveLessonUI({
     if (el('sessionCount').textContent !== count) el('sessionCount').textContent = count;
     if (roster.textContent !== names.textContent) roster.replaceChildren(names);
   }
-  function setSession({ role: nextRole, name, joined, visible = true }) {
+  function setSession({ role: nextRole, name, joined, visible = true, studentLimit: nextLimit }) {
+    const limitChanged = Number.isSafeInteger(nextLimit) && nextLimit > 0 && nextLimit !== studentLimit;
+    if (limitChanged) studentLimit = nextLimit;
     if (!joined || !visible || role !== nextRole) verification = '';
     role = nextRole;
     connected = Boolean(visible && joined);
@@ -431,11 +440,13 @@ export function createInteractiveLessonUI({
     show(el('changeStudentBtn'), visible && role === 'student' && callbacks.onSwitchStudent);
     const teacher = connected && role === 'teacher';
     show(el('newSessionBtn'), teacher && callbacks.onNewLesson);
+    show(el('sharedLessonLeaveBtn'), connected && callbacks.onLeave);
     show(el('boardPull'), teacher && callbacks.onPull);
     show(el('boardClear'), teacher && callbacks.onClear);
     show(toolbar, connected);
     toolbar.classList.toggle('connected', connected);
     if (!connected) setMembers();
+    else if (limitChanged) setMembers(lastMembers);
     place();
   }
   el('changeStudentBtn').onclick = () => {
@@ -445,6 +456,9 @@ export function createInteractiveLessonUI({
     return () => { if (connected && role === 'teacher') return action?.(); };
   }
   el('newSessionBtn').onclick = teacherAction(callbacks.onNewLesson);
+  const leave = el('sharedLessonLeaveBtn');
+  leave.textContent = labels.leave || 'Выйти из урока';
+  leave.onclick = () => { if (connected) callbacks.onLeave?.(); };
   el('pullEveryoneBtn').onclick = el('boardPull').onclick = teacherAction(callbacks.onPull);
   el('boardClear').onclick = teacherAction(callbacks.onClear);
 
@@ -464,6 +478,9 @@ export function createInteractiveLessonUI({
     };
   }
   const brushColor = el('boardColor'), brushWidth = el('boardWidth');
+  if (Number.isSafeInteger(widthMin) && Number.isSafeInteger(widthMax) && widthMin > 0 && widthMax >= widthMin) {
+    brushWidth.min = widthMin; brushWidth.max = widthMax;
+  }
   function setBrush({ color, width }) {
     if (color) brushColor.value = color;
     if (width != null) brushWidth.value = width;

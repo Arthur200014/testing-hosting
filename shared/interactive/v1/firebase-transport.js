@@ -1,5 +1,5 @@
 import { get, set, update, remove, push, runTransaction, onValue, onChildAdded, onChildChanged,
-  onChildRemoved, ref, serverTimestamp } from 'https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js';
+  onChildRemoved, ref, serverTimestamp, onDisconnect } from 'https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js';
 
 // Путь всегда задаётся относительно одного занятия.
 export function createFirebaseTransport(realtime) {
@@ -17,6 +17,8 @@ export function createFirebaseTransport(realtime) {
     subscribeChildChanged: (path, callback, onError) => onChildChanged(at(path), callback, onError),
     subscribeChildRemoved: (path, callback, onError) => onChildRemoved(at(path), callback, onError),
     subscribeConnection: callback => onValue(ref(realtime.database, '.info/connected'), callback),
+    // Legacy rooms may remove their presence node rather than mark it offline.
+    onDisconnect: path => onDisconnect(at(path)),
     timestamp: serverTimestamp,
     serverTimestamp
   };
