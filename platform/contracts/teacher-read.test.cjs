@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { TasReadClient, TasWriteClient, TasApiError, TasContractError } = require(process.env.TAS_CLIENT_BUILD + '/teacher-read.generated.js');
+const { TasReadClient, TasWriteClient, TasStudentHomeworkClient, TasApiError, TasContractError } = require(process.env.TAS_CLIENT_BUILD + '/teacher-read.generated.js');
 const id = '00000000-0000-0000-0000-000000000001';
 test('exact routes and auth, additive fields, no redirects and no cache',async()=>{
   let url, init;
@@ -308,5 +308,51 @@ test('lesson mutation cannot send malformed IDs or nested payloads, and never re
   await assert.rejects(writer.correctLesson(id,input),e=>e instanceof TasApiError&&e.status===201);
   status=200;
   await assert.rejects(writer.correctLesson(id,input),TasContractError);
+  assert.equal(calls,3);
+});
+
+
+test('native homework writes and student reads use separate exact routes, including UUID assignment receipts',async()=>{
+  const origin='https://test.invalid',date='2026-12-14T12:15:00Z';
+  const task={id,programId:id,title:'Native task',prompt:'Write your answer',createdAt:date};
+  const assignment={id,taskId:id,membershipId:id,programId:id,title:task.title,prompt:task.prompt,assignedAt:date,deadlineAt:date,
+    answer:null,submittedAt:null,scorePercent:null,teacherFeedback:null,gradedAt:null,groupClassId:null,individualClassId:null,lessonId:null,assignmentBatchId:null};
+  const input={requestId:id,taskId:id,membershipIds:[id],deadlineHours:24};
+  let response=task,status=201;
+  const observed=[];
+  const fetch=async(u,i)=>{observed.push([u.pathname,i.method,i.headers.Authorization,i.body&&JSON.parse(i.body)]);return Response.json(response,{status});};
+  const teacher=new TasWriteClient({origin,getToken:()=> 'teacher',fetch});
+  const student=new TasStudentHomeworkClient({origin,getToken:()=> 'student',fetch});
+  assert.equal(teacher.submitHomework,undefined);assert.equal(student.gradeHomework,undefined);
+  assert.deepEqual(await teacher.createHomeworkTask({requestId:id,programId:id,title:task.title,prompt:task.prompt}),task);
+  response=[id];assert.deepEqual(await teacher.assignHomework(input),[id]);
+  assert.deepEqual(await teacher.assignContextHomework({...input,individualClassId:id}),[id]);
+  status=200;assert.deepEqual(await teacher.assignGroupHomework({...input,groupClassId:id,extra:'ignored'}),[id]);
+  response=[assignment];assert.deepEqual(await student.listMyHomework(),[assignment]);
+  response={id,submittedAt:date};status=201;
+  assert.deepEqual(await student.submitHomework({assignmentId:id,submissionId:id,answer:'4'}),response);
+  response={id,scorePercent:0,teacherFeedback:null,gradedAt:date};
+  assert.deepEqual(await teacher.gradeHomework({requestId:id,assignmentId:id,scorePercent:0,feedback:null}),response);
+  assert.deepEqual(observed.map(x=>x.slice(0,3)),[
+    ...['tasks','assignments','context-assignments','group-assignments'].map(x=>['/api/v1/teacher/homework/native/'+x,'POST','Bearer teacher']),
+    ['/api/v1/homework/native/assignments','GET','Bearer student'],['/api/v1/homework/native/submissions','POST','Bearer student'],
+    ['/api/v1/teacher/homework/native/grades','POST','Bearer teacher']]);
+  assert.deepEqual(observed[3][3],{...input,groupClassId:id});
+  assert.deepEqual(observed[6][3],{requestId:id,assignmentId:id,scorePercent:0,feedback:null});
+});
+
+test('native homework transport rejects malformed receipts and inputs, without retrying a submission',async()=>{
+  let calls=0,status=201,payload=['wrongId'];
+  const options={origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async()=>{calls++;return Response.json(payload,{status});}};
+  const teacher=new TasWriteClient(options),student=new TasStudentHomeworkClient(options);
+  const input={requestId:id,taskId:id,membershipIds:[id],deadlineHours:24};
+  await assert.rejects(teacher.assignHomework({...input,deadlineHours:60}),TypeError);
+  await assert.rejects(teacher.assignHomework({...input,membershipIds:[]}),TypeError);
+  await assert.rejects(teacher.gradeHomework({requestId:id,assignmentId:id,scorePercent:101}),TypeError);
+  await assert.rejects(student.submitHomework({assignmentId:id,submissionId:id,answer:null}),TypeError);
+  assert.equal(calls,0);
+  await assert.rejects(teacher.assignHomework(input),TasContractError);
+  payload={id,scorePercent:85};await assert.rejects(student.submitHomework({assignmentId:id,submissionId:id,answer:'4'}),TasContractError);
+  status=409;await assert.rejects(student.submitHomework({assignmentId:id,submissionId:id,answer:'4'}),e=>e instanceof TasApiError&&e.status===409);
   assert.equal(calls,3);
 });

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 function generateClient(doc){
+ const studentReadPath="/api/v1/homework/native/assignments",studentWritePath="/api/v1/homework/native/submissions";
  const lines=["// Generated from teacher-read.openapi.json by generate-client.mjs. Do not edit.",""];
  function ts(s){if(s.const!==undefined)return JSON.stringify(s.const);if(s.enum)return s.enum.map(v=>JSON.stringify(v)).join(" | ");if(s.$ref)return s.$ref.split("/").pop();if(s.anyOf)return s.anyOf.map(ts).join(" | ");switch(s.type){case "string":case "boolean":case "null":return s.type;case "integer":case "number":return "number";case "array":return "Array<"+ts(s.items)+">";default:throw new Error("Unsupported schema "+JSON.stringify(s));}}
  for(const [name,s] of Object.entries(doc.components.schemas)){lines.push("export interface "+name+" {",...Object.entries(s.properties).map(([k,v])=>"  "+k+(s.required.includes(k)?"":"?")+": "+ts(v)+";"),"}","");}
@@ -10,7 +11,7 @@ function generateClient(doc){
 export class TasContractError extends Error {
   constructor() { super("Incompatible TAS API response"); this.name = "TasContractError"; }
 }
-type Schema = { description?: string; const?: string; enum?: readonly string[]; pattern?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: boolean; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
+type Schema = { description?: string; const?: string; enum?: readonly (string | number)[]; pattern?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: boolean; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
 const schemas: Readonly<Record<string, Schema>> = ${JSON.stringify(doc.components.schemas,null,2)};
 function matches(value: unknown, schema: Schema): boolean {
   if (schema.const !== undefined && value !== schema.const) return false;
@@ -87,7 +88,7 @@ export class TasReadClient extends TasTransport {
   }`);
  for(const [path,item] of Object.entries(doc.paths)){
   const get=item.get;
-  if(!get) continue;
+  if(!get || path===studentReadPath) continue;
   const operations=get["x-tas-client-operations"]??[{operationId:get.operationId,schema:get.responses["200"].content["application/json"].schema,parameters:get.parameters??[],fixedQuery:{}}];
   for(const op of operations){
    const s=op.schema,parameters=op.parameters??[],fixed=op.fixedQuery??{};
@@ -122,12 +123,13 @@ export class TasReadClient extends TasTransport {
  }
  lines.push("}","");
  // Write operations stay off TasReadClient and never serialize arbitrary fields.
- lines.push("export class TasWriteClient extends TasTransport {");
+ const isStudent=(op)=>JSON.stringify(op.security)==='[{"studentBearer":[]}]';
  const clientWrites=new Set();
  const validWriteName=/^[A-Za-z][A-Za-z0-9]*$/;
+ function writeMethods(student){
  for(const [path,item] of Object.entries(doc.paths)){
   for(const method of ["patch","post"]){
-   const op=item[method]; if(!op) continue;
+   const op=item[method]; if(!op||student!==isStudent(op)) continue;
    const input=op.requestBody?.content["application/json"].schema;
    const inputShape=input?.$ref?doc.components.schemas[input.$ref.split("/").pop()]:input;
    const success=Object.keys(op.responses).filter(status=>/^2[0-9]{2}$/.test(status));
@@ -135,7 +137,7 @@ export class TasReadClient extends TasTransport {
    const params=op.parameters??[];
    const placeholders=[...path.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)].map(m=>m[1]);
    const safePath=/^\/api\/v1\/teacher(?:\/(?:[A-Za-z][A-Za-z0-9-]*|\{[A-Za-z][A-Za-z0-9]*\}))+$/;
-   if(!safePath.test(path)||!validWriteName.test(op.operationId)||clientWrites.has(op.operationId)||
+   if(!(student?method==="post"&&path===studentWritePath:safePath.test(path))||!validWriteName.test(op.operationId)||clientWrites.has(op.operationId)||
       !op.requestBody?.required||inputShape?.type!=="object"||!inputShape.properties||!output||
       placeholders.length!==params.length||new Set(placeholders).size!==params.length||
       placeholders.some((name,index)=>{
@@ -155,6 +157,17 @@ export class TasReadClient extends TasTransport {
      "  }");
   }
  }
+ }
+ lines.push("export class TasWriteClient extends TasTransport {");
+ writeMethods(false);
+ lines.push("}","","export class TasStudentHomeworkClient extends TasTransport {");
+ const studentList=doc.paths[studentReadPath]?.get;
+ if(!studentList||!isStudent(studentList)||studentList.parameters?.length||!validWriteName.test(studentList.operationId))
+  throw new Error("Unsupported student homework GET operation");
+ const listSchema=studentList.responses["200"].content["application/json"].schema;
+ lines.push("  "+studentList.operationId+"(signal?: AbortSignal): Promise<"+ts(listSchema)+"> {",
+ "    return this.request<"+ts(listSchema)+">("+JSON.stringify(studentReadPath)+", "+JSON.stringify(listSchema)+", signal);","  }");
+ writeMethods(true);
  lines.push("}","");return lines.join("\n");
 }
 const source = new URL('../tests/Platform.Api.IntegrationTests/Contracts/teacher-read.openapi.json',import.meta.url);

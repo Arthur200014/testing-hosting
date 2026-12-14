@@ -768,13 +768,55 @@ export interface TeacherLessonFeedbackRequest {
   feedback?: string | null;
 }
 
+export interface CreateNativeTaskRequest {
+  requestId: string;
+  programId: string;
+  title: string;
+  prompt: string;
+}
+
+export interface AssignNativeTaskRequest {
+  requestId: string;
+  taskId: string;
+  membershipIds: Array<string>;
+  deadlineHours: 24 | 48 | 72;
+  groupClassId?: string | null;
+  individualClassId?: string | null;
+  lessonId?: string | null;
+}
+
+export interface SubmitNativeAnswerRequest {
+  submissionId: string;
+  assignmentId: string;
+  answer: string;
+}
+
+export interface GradeNativeAnswerRequest {
+  requestId: string;
+  assignmentId: string;
+  scorePercent: number;
+  feedback?: string | null;
+}
+
+export interface NativeSubmissionReceipt {
+  id: string;
+  submittedAt: string;
+}
+
+export interface NativeGradeReceipt {
+  id: string;
+  scorePercent: number;
+  teacherFeedback: string | null;
+  gradedAt: string;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
 export class TasContractError extends Error {
   constructor() { super("Incompatible TAS API response"); this.name = "TasContractError"; }
 }
-type Schema = { description?: string; const?: string; enum?: readonly string[]; pattern?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: boolean; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
+type Schema = { description?: string; const?: string; enum?: readonly (string | number)[]; pattern?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: boolean; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
 const schemas: Readonly<Record<string, Schema>> = {
   "ProgramLookup": {
     "type": "object",
@@ -4807,6 +4849,211 @@ const schemas: Readonly<Record<string, Schema>> = {
       "expectedRevision"
     ],
     "description": "Null or omitted feedback/reaction clears the corresponding field."
+  },
+  "CreateNativeTaskRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "programId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string",
+        "description": "1–200 characters after trimming."
+      },
+      "prompt": {
+        "type": "string",
+        "description": "1–10000 characters after trimming."
+      }
+    },
+    "required": [
+      "requestId",
+      "programId",
+      "title",
+      "prompt"
+    ]
+  },
+  "AssignNativeTaskRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "taskId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "minItems": 1
+      },
+      "deadlineHours": {
+        "type": "integer",
+        "format": "int32",
+        "enum": [
+          24,
+          48,
+          72
+        ]
+      },
+      "groupClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "individualClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "lessonId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "requestId",
+      "taskId",
+      "membershipIds",
+      "deadlineHours"
+    ],
+    "description": "One to 100 distinct learners from the task program. At most one class link. A lesson link requires its matching class and lesson participants."
+  },
+  "SubmitNativeAnswerRequest": {
+    "type": "object",
+    "properties": {
+      "submissionId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "assignmentId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "answer": {
+        "type": "string",
+        "description": "1–10000 characters after trimming."
+      }
+    },
+    "required": [
+      "submissionId",
+      "assignmentId",
+      "answer"
+    ]
+  },
+  "GradeNativeAnswerRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "assignmentId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "scorePercent": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "feedback": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "requestId",
+      "assignmentId",
+      "scorePercent"
+    ]
+  },
+  "NativeSubmissionReceipt": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "submittedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "id",
+      "submittedAt"
+    ]
+  },
+  "NativeGradeReceipt": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "scorePercent": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "teacherFeedback": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "gradedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "id",
+      "scorePercent",
+      "teacherFeedback",
+      "gradedAt"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -5320,6 +5567,18 @@ export class TasWriteClient extends TasTransport {
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<ProfileRow>("/api/v1/teacher/profile", {"$ref":"#/components/schemas/ProfileRow"}, signal, { method: "PATCH", json: JSON.stringify(body), success: [200] });
   }
+  async createHomeworkTask(input: CreateNativeTaskRequest, signal?: AbortSignal): Promise<NativeTaskView> {
+    const schema = {"$ref":"#/components/schemas/CreateNativeTaskRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<NativeTaskView>("/api/v1/teacher/homework/native/tasks", {"$ref":"#/components/schemas/NativeTaskView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
+  async assignHomework(input: AssignNativeTaskRequest, signal?: AbortSignal): Promise<Array<string>> {
+    const schema = {"$ref":"#/components/schemas/AssignNativeTaskRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<Array<string>>("/api/v1/teacher/homework/native/assignments", {"type":"array","items":{"type":"string","format":"uuid"}}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
   async correctLesson(lessonId: string, input: TeacherLessonCorrectionRequest, signal?: AbortSignal): Promise<TeacherLessonView> {
     if (!matches(lessonId, { type: "string", format: "uuid" })) throw new TasContractError();
     const schema = {"$ref":"#/components/schemas/TeacherLessonCorrectionRequest"};
@@ -5334,5 +5593,35 @@ export class TasWriteClient extends TasTransport {
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<TeacherLessonView>(`/api/v1/teacher/lessons/${encodeURIComponent(lessonId)}/participants/${encodeURIComponent(membershipId)}/result`, {"$ref":"#/components/schemas/TeacherLessonView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async assignContextHomework(input: AssignNativeTaskRequest, signal?: AbortSignal): Promise<Array<string>> {
+    const schema = {"$ref":"#/components/schemas/AssignNativeTaskRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<Array<string>>("/api/v1/teacher/homework/native/context-assignments", {"type":"array","items":{"type":"string","format":"uuid"}}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
+  async assignGroupHomework(input: AssignNativeTaskRequest, signal?: AbortSignal): Promise<Array<string>> {
+    const schema = {"$ref":"#/components/schemas/AssignNativeTaskRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<Array<string>>("/api/v1/teacher/homework/native/group-assignments", {"type":"array","items":{"type":"string","format":"uuid"}}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
+  async gradeHomework(input: GradeNativeAnswerRequest, signal?: AbortSignal): Promise<NativeGradeReceipt> {
+    const schema = {"$ref":"#/components/schemas/GradeNativeAnswerRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<NativeGradeReceipt>("/api/v1/teacher/homework/native/grades", {"$ref":"#/components/schemas/NativeGradeReceipt"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
+}
+
+export class TasStudentHomeworkClient extends TasTransport {
+  listMyHomework(signal?: AbortSignal): Promise<Array<NativeAssignmentView>> {
+    return this.request<Array<NativeAssignmentView>>("/api/v1/homework/native/assignments", {"type":"array","items":{"$ref":"#/components/schemas/NativeAssignmentView"}}, signal);
+  }
+  async submitHomework(input: SubmitNativeAnswerRequest, signal?: AbortSignal): Promise<NativeSubmissionReceipt> {
+    const schema = {"$ref":"#/components/schemas/SubmitNativeAnswerRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<NativeSubmissionReceipt>("/api/v1/homework/native/submissions", {"$ref":"#/components/schemas/NativeSubmissionReceipt"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
   }
 }
