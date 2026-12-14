@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "TAS teacher read, profile and lesson contracts",
-    "version": "1.2.0",
-    "description": "Existing teacher reads, display-name update, lesson creation, date/attendance correction, and participant feedback. Authorization and workspace/finance scope stay enforced by the existing API."
+    "title": "TAS cabinet OpenAPI contracts",
+    "version": "1.3.0",
+    "description": "Existing teacher reads, profile, lesson and native homework writes, plus the paired student homework read and submission. No new runtime endpoints."
   },
   "security": [
     {
@@ -593,6 +593,63 @@
             "description": "Other error; do not assume a JSON error body"
           }
         }
+      },
+      "post": {
+        "operationId": "createHomeworkTask",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Create a native homework template, independent of assigning it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNativeTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeTaskView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created or saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeTaskView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required or the session is no longer valid."
+          },
+          "403": {
+            "description": "The wrong session role or an operation not permitted for this session."
+          },
+          "404": {
+            "description": "The resource is not available in this scope."
+          },
+          "409": {
+            "description": "The request ID, submission or grade already exists with different contents; read the current data before retrying."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
       }
     },
     "/api/v1/teacher/homework/native/assignments": {
@@ -623,6 +680,71 @@
           },
           "default": {
             "description": "Other error; do not assume a JSON error body"
+          }
+        }
+      },
+      "post": {
+        "operationId": "assignHomework",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Assign a saved task to selected learners. Existing class and lesson links, when supplied, are validated. Returns one assignment ID per distinct learner; order is not guaranteed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignNativeTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created or saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required or the session is no longer valid."
+          },
+          "403": {
+            "description": "The wrong session role or an operation not permitted for this session."
+          },
+          "404": {
+            "description": "The resource is not available in this scope."
+          },
+          "409": {
+            "description": "The request ID, submission or grade already exists with different contents; read the current data before retrying."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
           }
         }
       }
@@ -2624,6 +2746,300 @@
           }
         }
       }
+    },
+    "/api/v1/teacher/homework/native/context-assignments": {
+      "post": {
+        "operationId": "assignContextHomework",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Assign from a class or existing lesson. Requires an individual or group class link. Returns one assignment ID per distinct learner; order is not guaranteed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignNativeTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created or saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required or the session is no longer valid."
+          },
+          "403": {
+            "description": "The wrong session role or an operation not permitted for this session."
+          },
+          "404": {
+            "description": "The resource is not available in this scope."
+          },
+          "409": {
+            "description": "The request ID, submission or grade already exists with different contents; read the current data before retrying."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/native/group-assignments": {
+      "post": {
+        "operationId": "assignGroupHomework",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Existing group-specific route. Requires a group class link. Returns one assignment ID per distinct learner; order is not guaranteed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignNativeTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created or saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required or the session is no longer valid."
+          },
+          "403": {
+            "description": "The wrong session role or an operation not permitted for this session."
+          },
+          "404": {
+            "description": "The resource is not available in this scope."
+          },
+          "409": {
+            "description": "The request ID, submission or grade already exists with different contents; read the current data before retrying."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/homework/native/grades": {
+      "post": {
+        "operationId": "gradeHomework",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Save one score and optional comment for an already submitted answer. A different second grade conflicts.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GradeNativeAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeGradeReceipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created or saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeGradeReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required or the session is no longer valid."
+          },
+          "403": {
+            "description": "The wrong session role or an operation not permitted for this session."
+          },
+          "404": {
+            "description": "The resource is not available in this scope."
+          },
+          "409": {
+            "description": "The request ID, submission or grade already exists with different contents; read the current data before retrying."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/homework/native/submissions": {
+      "post": {
+        "operationId": "submitHomework",
+        "tags": [
+          "Student"
+        ],
+        "description": "Submit one answer for your own assignment. No automatic score or teacher comment is returned.",
+        "security": [
+          {
+            "studentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitNativeAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeSubmissionReceipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created or saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeSubmissionReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required or the session is no longer valid."
+          },
+          "403": {
+            "description": "The wrong session role or an operation not permitted for this session."
+          },
+          "404": {
+            "description": "The resource is not available in this scope."
+          },
+          "409": {
+            "description": "The request ID, submission or grade already exists with different contents; read the current data before retrying."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/homework/native/assignments": {
+      "get": {
+        "operationId": "listMyHomework",
+        "tags": [
+          "Student"
+        ],
+        "security": [
+          {
+            "studentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your native assignments and available grades",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NativeAssignmentView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid student credentials"
+          },
+          "403": {
+            "description": "Student role required"
+          },
+          "default": {
+            "description": "Other error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2632,6 +3048,12 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT"
+      },
+      "studentBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Existing student session bearer; only the signed-in learner assignments."
       }
     },
     "schemas": {
@@ -6666,6 +7088,211 @@
           "expectedRevision"
         ],
         "description": "Null or omitted feedback/reaction clears the corresponding field."
+      },
+      "CreateNativeTaskRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "description": "1–200 characters after trimming."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "1–10000 characters after trimming."
+          }
+        },
+        "required": [
+          "requestId",
+          "programId",
+          "title",
+          "prompt"
+        ]
+      },
+      "AssignNativeTaskRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1
+          },
+          "deadlineHours": {
+            "type": "integer",
+            "format": "int32",
+            "enum": [
+              24,
+              48,
+              72
+            ]
+          },
+          "groupClassId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "individualClassId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lessonId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "taskId",
+          "membershipIds",
+          "deadlineHours"
+        ],
+        "description": "One to 100 distinct learners from the task program. At most one class link. A lesson link requires its matching class and lesson participants."
+      },
+      "SubmitNativeAnswerRequest": {
+        "type": "object",
+        "properties": {
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "answer": {
+            "type": "string",
+            "description": "1–10000 characters after trimming."
+          }
+        },
+        "required": [
+          "submissionId",
+          "assignmentId",
+          "answer"
+        ]
+      },
+      "GradeNativeAnswerRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scorePercent": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "assignmentId",
+          "scorePercent"
+        ]
+      },
+      "NativeSubmissionReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "submittedAt"
+        ]
+      },
+      "NativeGradeReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scorePercent": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "teacherFeedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gradedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "scorePercent",
+          "teacherFeedback",
+          "gradedAt"
+        ]
       }
     }
   }
