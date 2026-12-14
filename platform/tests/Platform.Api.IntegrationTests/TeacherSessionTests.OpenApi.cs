@@ -133,8 +133,11 @@ public sealed partial class TeacherSessionTests
         Type[] scheduleMutationDtos = [typeof(TeacherScheduleRuleCreateRequest),typeof(TeacherScheduleRuleUpdateRequest),
             typeof(TeacherClassRevisionRequest),typeof(TeacherPeriodCandidate),typeof(TeacherPeriodPreviewRequest),
             typeof(TeacherPeriodPlanRequest),typeof(TeacherPeriodPlanResponse)];
+        Type[] curriculumMutationDtos = [typeof(TeacherClassTopicCreateRequest),typeof(TeacherTopicMoveRequest),
+            typeof(TeacherTopicCompletionRequest),typeof(TeacherLessonTopicRequest)];
         Assert.Equal(dtos.Concat(lessonMutationDtos).Concat(homeworkMutationDtos).Concat(cabinetEditDtos)
-            .Concat(scheduleMutationDtos).Select(x=>x.Name).Concat(projectionSchemas).Concat(homeworkReceiptSchemas).Order(),
+            .Concat(scheduleMutationDtos).Concat(curriculumMutationDtos).Select(x=>x.Name)
+            .Concat(projectionSchemas).Concat(homeworkReceiptSchemas).Order(),
             definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
@@ -1082,6 +1085,102 @@ public sealed partial class TeacherSessionTests
                 JsonSchema(spec.GetProperty("requestBody")),definitions);
             using var msg=new HttpRequestMessage(method,Bind(route,id)){Content=JsonContent.Create(fields)};
             using var response=await actor.SendAsync(msg);
+            var declared=spec.GetProperty("responses").GetProperty(((int)status).ToString());
+            Assert.Equal(status,response.StatusCode);
+            if(!response.IsSuccessStatusCode)return default;
+            var result=await response.Content.ReadFromJsonAsync<JsonElement>();
+            AssertContractValue(result,JsonSchema(declared),definitions);
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses_CurriculumWrites()
+    {
+        await ResetAsync(factory);
+        var owner=await SeedAsync(factory,"contract-topics","contract-topics@example.invalid","owner");
+        await SeedAsync(factory,"contract-topics-other","contract-topics-other@example.invalid","owner");
+        var pupil=await SeedStudentAsync(factory,owner.WorkspaceId,"Curriculum pupil",true);
+        using var teacher=factory.CreateClient();
+        using var other=factory.CreateClient();
+        using var doc=ReadTeacherContract();
+        var paths=doc.RootElement.GetProperty("paths");
+        var definitions=doc.RootElement.GetProperty("components").GetProperty("schemas");
+        const string prefix="/api/v1/teacher/";
+        const string topicPath=prefix+"class-topics",move=topicPath+"/move",complete=topicPath+"/completion",links=prefix+"lesson-topics",lessons=prefix+"lessons";
+        static JsonElement JsonSchema(JsonElement wrapper)=>wrapper.GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        JsonElement Post(string route)=>paths.GetProperty(route).GetProperty("post");
+        foreach(var route in new[]{topicPath,move,complete,links})
+        {
+            var endpoint=Assert.Single(factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+                e=>"/"+e.RoutePattern.RawText!.Trim('/')==route && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST")==true);
+            Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy=="teacher");
+            Assert.True(Post(route).GetProperty("requestBody").GetProperty("required").GetBoolean());
+            using var denied=await teacher.PostAsJsonAsync(route,new { });
+            Assert.Equal(HttpStatusCode.Unauthorized,denied.StatusCode);
+        }
+        await Authorize(teacher,"contract-topics");
+        await Authorize(other,"contract-topics-other");
+        using var cls=await teacher.PostAsJsonAsync(prefix+"classes",new { requestId=Guid.NewGuid(),studentMembershipId=pupil,title="Topic class" });
+        cls.EnsureSuccessStatusCode();
+        var classId=(await cls.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var original=await teacher.PostAsJsonAsync(lessons,new TeacherLessonWriteRequest(Guid.NewGuid(),new DateTimeOffset(2027,1,1,10,0,0,TimeSpan.Zero),[new(pupil,60,null,null,"Present")],IndividualClassId:classId));
+        original.EnsureSuccessStatusCode();
+        var lessonId=(await original.Content.ReadFromJsonAsync<TeacherLessonWriteResponse>())!.LessonId;
+        var start=(await teacher.GetFromJsonAsync<List<TeacherLessonView>>(lessons))!;
+        var firstInput=new TeacherClassTopicCreateRequest(Guid.NewGuid(),classId,"individual","First display topic","Explain one example");
+        var first=await Send(teacher,topicPath,firstInput,HttpStatusCode.Created);
+        var firstId=first.GetProperty("id").GetGuid();
+        Assert.Equal(classId,first.GetProperty("individualClassId").GetGuid());
+        Assert.Equal(firstId,(await Send(teacher,topicPath,firstInput,HttpStatusCode.OK)).GetProperty("id").GetGuid());
+        await Send(teacher,topicPath,firstInput with { Title="Conflicting reused request ID" },HttpStatusCode.Conflict);
+        await Send(other,topicPath,firstInput,HttpStatusCode.NotFound);
+        var secondId=(await Send(teacher,topicPath,firstInput with { RequestId=Guid.NewGuid(),Title="Second display topic" },HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var movement=new TeacherTopicMoveRequest(secondId,"up",[firstId,secondId]);
+        var moved=await Send(teacher,move,movement,HttpStatusCode.OK);
+        Assert.Equal(secondId,moved.GetProperty("id").GetGuid());
+        Assert.Equal(first.GetProperty("sortOrder").GetInt32(),moved.GetProperty("sortOrder").GetInt32());
+        await Send(teacher,move,movement,HttpStatusCode.Conflict);
+        await Send(other,move,movement,HttpStatusCode.NotFound);
+        var progress=new TeacherTopicCompletionRequest(secondId,true,0);
+        var completed=await Send(teacher,complete,progress,HttpStatusCode.OK);
+        var stamp=completed.GetProperty("completedAt").GetDateTimeOffset();
+        Assert.Equal(1,completed.GetProperty("completionRevision").GetInt32());
+        Assert.Equal(stamp,(await Send(teacher,complete,progress,HttpStatusCode.OK)).GetProperty("completedAt").GetDateTimeOffset());
+        await Send(teacher,complete,progress with { Completed=false },HttpStatusCode.Conflict);
+        var topicSet=Assert.Single((await teacher.GetFromJsonAsync<List<TeacherLessonTopicSet>>(links))!);
+        Assert.Equal(0,topicSet.Revision);
+        var link=new TeacherLessonTopicRequest(lessonId,topicSet.Revision,[secondId]);
+        var linked=await Send(teacher,links,link,HttpStatusCode.OK);
+        Assert.Equal(1,linked.GetProperty("revision").GetInt32());
+        Assert.Equal(secondId,Assert.Single(linked.GetProperty("topicIds").EnumerateArray()).GetGuid());
+        Assert.Equal(1,(await Send(teacher,links,link,HttpStatusCode.OK)).GetProperty("revision").GetInt32());
+        await Send(teacher,links,link with { TopicIds=[firstId] },HttpStatusCode.Conflict);
+        await Send(other,links,link,HttpStatusCode.NotFound);
+        var ordered=(await teacher.GetFromJsonAsync<List<TeacherClassTopicView>>(topicPath))!;
+        Assert.Equal(new[]{secondId,firstId},ordered.Select(x=>x.Id));
+        Assert.Equal(stamp,ordered[0].CompletedAt);
+        var end=Assert.Single((await teacher.GetFromJsonAsync<List<TeacherLessonView>>(lessons))!);
+        Assert.Equal(Assert.Single(start).Revision,end.Revision);
+        Assert.Equal(Assert.Single(start).LessonAt,end.LessonAt);
+        Assert.Equal("Present",Assert.Single(end.Participants).AttendanceStatus);
+        await using var scope=factory.Services.CreateAsyncScope();
+        var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        Assert.Equal(2,await db.TeacherClassTopics.CountAsync(x=>x.WorkspaceId==owner.WorkspaceId));
+        Assert.Equal(1,await db.TeacherLessonTopicLinks.CountAsync(x=>x.WorkspaceId==owner.WorkspaceId && x.LessonId==lessonId && x.TopicId==secondId));
+
+        async Task Authorize(HttpClient client,string slug)
+        {
+            using var response=await LoginAsync(client,slug,slug+"@example.invalid",Password);
+            response.EnsureSuccessStatusCode();
+            client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await response.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken);
+        }
+        async Task<JsonElement> Send<T>(HttpClient actor,string route,T fields,HttpStatusCode status)
+        {
+            var spec=Post(route);
+            AssertContractValue(JsonSerializer.SerializeToElement(fields,new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                JsonSchema(spec.GetProperty("requestBody")),definitions);
+            using var response=await actor.PostAsJsonAsync(route,fields);
             var declared=spec.GetProperty("responses").GetProperty(((int)status).ToString());
             Assert.Equal(status,response.StatusCode);
             if(!response.IsSuccessStatusCode)return default;

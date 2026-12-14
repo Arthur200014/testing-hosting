@@ -422,3 +422,33 @@ test('recurring schedule uses existing command routes and preserves the exact pe
   await assert.rejects(writer.saveSchedulePeriod({...batch,expectedCandidates:[{...candidate,existingLessonIds:['invalid']}]}),TypeError);
   assert.equal(calls.length,6);
 });
+
+
+test('class curriculum writes keep the full order, explicit false and revision zero',async()=>{
+  const secondId='00000000-0000-0000-0000-000000000002',date='2026-12-14T12:15:00Z';
+  const topic={id,individualClassId:id,groupClassId:null,title:'Topic',plan:'One example',sortOrder:10,createdAt:date,completedAt:null,completionRevision:0};
+  const topicSet={lessonId:id,revision:1,topicIds:[id]};
+  const base='/api/v1/teacher/';
+  let response=topic,status=201;
+  const calls=[];
+  const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,init)=>{
+    calls.push([url.pathname,init.method,JSON.parse(init.body)]);return Response.json(response,{status});
+  }});
+  const make={requestId:id,classId:id,classKind:'individual',title:topic.title,plan:topic.plan};
+  assert.deepEqual(await writer.createClassTopic(make),topic);
+  status=200;
+  const move={topicId:id,direction:'up',expectedOrder:[secondId,id]};
+  const mark={topicId:id,completed:false,expectedRevision:0};
+  const link={lessonId:id,expectedRevision:0,topicIds:[id]};
+  assert.deepEqual(await writer.moveClassTopic(move),topic);
+  assert.deepEqual(await writer.setClassTopicCompletion(mark),topic);
+  response=topicSet;assert.deepEqual(await writer.replaceLessonTopics(link),topicSet);
+  assert.deepEqual(calls,[[base+'class-topics','POST',make],[base+'class-topics/move','POST',move],
+    [base+'class-topics/completion','POST',mark],[base+'lesson-topics','POST',link]]);
+  await assert.rejects(writer.moveClassTopic({...move,expectedOrder:[]}),TypeError);
+  await assert.rejects(writer.setClassTopicCompletion({...mark,expectedRevision:-1}),TypeError);
+  await assert.rejects(writer.replaceLessonTopics({...link,topicIds:['invalid']}),TypeError);
+  status=409;
+  await assert.rejects(writer.moveClassTopic(move),e=>e instanceof TasApiError&&e.status===409);
+  assert.equal(calls.length,5);
+});
