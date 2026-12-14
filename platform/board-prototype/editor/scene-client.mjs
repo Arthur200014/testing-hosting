@@ -24,7 +24,7 @@ export async function lessonPermit({apiBase,lessonId,boardId,classId,classKind,a
   const r=await fetch(u.origin+path,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`},cache:'no-store',signal:AbortSignal.timeout(5000),redirect:'error'});
   if(!r.ok){const e=new Error([401,403,404].includes(r.status)?'Доступ к занятию отозван':'API временно недоступен');e.status=r.status;e.denied=[401,403,404].includes(r.status);throw e;}return r.json();
 }
-export function connectScene({url,permit,sceneKey,api,transport='socketio',reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,requestHandoffPermit,onHandoffPaused=()=>{},status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{},onAcknowledged=()=>{},previewOverlay,onPresence=()=>{}}){
+export function connectScene({url,permit,sceneKey,api,transport='socketio',reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,requestHandoffPermit,onHandoffPaused=()=>{},status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{},onAcknowledged=()=>{},previewOverlay,getFreeDrawSvgPath,flushInk,onPresence=()=>{}}){
   const relay=new URL(url);
   const hosted = typeof location !== 'undefined' ? hostedBoardPrefix() : '';
   if((!loopback.includes(relay.hostname) && !(hosted && url === location.origin)) || relay.protocol!==(globalThis.location?.protocol ?? 'http:')
@@ -267,7 +267,10 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
           for(const id of attachments)durableAttachments.add(id);
           const current=api.getSceneElementsIncludingDeleted();changed(current,api.getFiles());
           const merged=reconcileElements(current,remote.elements,api.getAppState());remember(merged);
-          if(current.length!==merged.length||current.some((e,i)=>e.id!==merged[i].id||signature(e)!==signature(merged[i])))api.updateScene({elements:merged,captureUpdate:CaptureUpdateAction.NEVER});
+          if(current.length!==merged.length||current.some((e,i)=>e.id!==merged[i].id||signature(e)!==signature(merged[i]))){
+            const apply=()=>api.updateScene({elements:merged,captureUpdate:CaptureUpdateAction.NEVER});
+            if(preview)preview.applyReplay(remote.elements,apply);else apply();
+          }
           for(const id of attachments)attached.set(id,files.get(id));
           if(attachments.length)onAttachments([...attached.values()].map(({id,name,mimeType,size,sha256})=>({id,name,mimeType,size,sha256})));
           after=frame.seq;onApplied({seq:after,at:Date.now()});
@@ -319,7 +322,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
       (!terminal&&api.getSceneElementsIncludingDeleted().some(e=>seen.get(e.id)!==signature(e))));
   }
   function startPreview(origin){
-    if(previewOverlay&&signalrSession)preview=createTransientPreview({api,overlay:previewOverlay,url:origin,hosted:hostedSignalR,key,
+    if(previewOverlay&&signalrSession)preview=createTransientPreview({api,overlay:previewOverlay,getFreeDrawSvgPath,flushInk,url:origin,hosted:hostedSignalR,key,
       permitSource:()=>currentPermit,canDraw:()=>ready&&!terminal&&!stopped&&!handoffPhase&&role==='editor',
       allowPrewarm:()=>handoffPhase==='recovering'&&role==='editor',
       enabled:()=>ready&&!terminal&&!stopped&&handoffPhase!=='paused'&&validUntil(currentPermit)>Date.now()&&

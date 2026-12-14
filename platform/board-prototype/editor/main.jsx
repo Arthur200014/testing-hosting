@@ -1,7 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { Excalidraw, CaptureUpdateAction, convertToExcalidrawElements } from '@excalidraw/excalidraw';
+import { Excalidraw, CaptureUpdateAction, convertToExcalidrawElements, getFreeDrawSvgPath } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import './board-shell.css';
 import {BoardChrome,BoardIcon,BoardStatus} from './board-shell.jsx';
@@ -68,7 +68,7 @@ function App() {
       const sceneKey = config.session ? permit.sceneKey : config.sceneKey;
       const isolated=Boolean(config.session&&config.transport==='signalr'&&!hostedBoardPrefix()&&location.protocol==='http:'&&location.hostname==='127.0.0.1');
       const routeBinding=bindRoomRoute(permit,config.url,isolated,config.session?getPermit:undefined);
-      client = connectScene({ ...config, ...routeBinding, permit, sceneKey, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onHandoffPaused:paused=>flushSync(()=>setReadOnly(paused||permit.role==='viewer')), onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, previewOverlay:previewOverlay.current,onPresence:setPresence, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
+      client = connectScene({ ...config, ...routeBinding, permit, sceneKey, api, CaptureUpdateAction, convertToExcalidrawElements, getFreeDrawSvgPath, flushInk:flushSync, status: setStatus, onHandoffPaused:paused=>flushSync(()=>setReadOnly(paused||permit.role==='viewer')), onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, previewOverlay:previewOverlay.current,onPresence:setPresence, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
       if(isolated&&client.prepareHandoff&&client.completeHandoff)window.__TAS_BOARD_HANDOFF=Object.freeze({prepare:()=>client.prepareHandoff(),complete:()=>client.completeHandoff()});
     };
     start().catch(() => setStatus('Нет доступа к занятию'));
