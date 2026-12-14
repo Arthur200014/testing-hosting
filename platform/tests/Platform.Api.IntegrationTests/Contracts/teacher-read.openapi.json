@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TAS cabinet OpenAPI contracts",
-    "version": "1.6.0",
-    "description": "Existing teacher reads, profile, lessons, native homework, cabinet edits, recurring schedules and classroom curriculum contracts, plus native student homework read and submission. No new runtime endpoints."
+    "version": "1.8.0",
+    "description": "Existing teacher reads, profile, lessons, native homework, cabinet edits, recurring schedules, class curriculum, library organization/attachment and pupil report draft contracts, plus native student homework read and submission. No new runtime endpoints."
   },
   "security": [
     {
@@ -1418,6 +1418,53 @@
             "description": "Other error; do not assume a JSON error body"
           }
         }
+      },
+      "post": {
+        "operationId": "createLibraryFolder",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Create a flat library folder.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLibraryFolderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New folder receipt or identical replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFolderReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested folder, material or context is unavailable in your scope."
+          },
+          "409": {
+            "description": "Request ID already describes a different folder operation."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
       }
     },
     "/api/v1/teacher/materials": {
@@ -1661,6 +1708,63 @@
             "description": "Other error; do not assume a JSON error body"
           }
         }
+      },
+      "post": {
+        "operationId": "attachExistingClassMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Attach an existing library material to a saved class without duplication or upload.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachExistingClassMaterialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherClassMaterialView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Link created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherClassMaterialView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested folder, material or context is unavailable in your scope."
+          },
+          "409": {
+            "description": "The resource is already attached by another request, or the request ID conflicts."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
       }
     },
     "/api/v1/teacher/lesson-materials": {
@@ -1691,6 +1795,63 @@
           },
           "default": {
             "description": "Other error; do not assume a JSON error body"
+          }
+        }
+      },
+      "post": {
+        "operationId": "attachLessonMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Attach an existing library material to a saved lesson without duplication or upload.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherLessonMaterialWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherLessonMaterialView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Link created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherLessonMaterialView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested folder, material or context is unavailable in your scope."
+          },
+          "409": {
+            "description": "The resource is already attached by another request, or the request ID conflicts."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
           }
         }
       }
@@ -1812,6 +1973,63 @@
           },
           "default": {
             "description": "Other error; do not assume a JSON error body"
+          }
+        }
+      },
+      "post": {
+        "operationId": "attachTopicMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Attach an existing library material to a saved topic without duplication or upload.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherTopicMaterialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherTopicMaterialView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Link created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherTopicMaterialView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested folder, material or context is unavailable in your scope."
+          },
+          "409": {
+            "description": "The resource is already attached by another request, or the request ID conflicts."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
           }
         }
       }
@@ -2282,6 +2500,74 @@
             }
           }
         ]
+      },
+      "post": {
+        "operationId": "savePupilFeedbackDraft",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Save a draft of the pupil report from the current source, or edit the existing draft without changing its source snapshot. No delivery.",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveFeedbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay of the most recently saved draft request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackDraftView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Draft created or existing draft updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackDraftView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request fields or report source; generate a new report when required."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested pupil is unavailable in your scope."
+          },
+          "409": {
+            "description": "Draft revision is stale, request ID conflicts or there are no lessons for the pupil."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
       }
     },
     "/api/v1/teacher/students/{membershipId}/history": {
@@ -3691,6 +3977,126 @@
           },
           "409": {
             "description": "The completion revision changed and this is not an identical immediate replay."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/library-folders/{id}/rename": {
+      "post": {
+        "operationId": "renameLibraryFolder",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Rename an existing folder without changing its ID or contents.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameLibraryFolderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved rename receipt or identical replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFolderReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested folder, material or context is unavailable in your scope."
+          },
+          "409": {
+            "description": "Revision is stale or the request ID conflicts."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/materials/{id}/move": {
+      "post": {
+        "operationId": "moveLibraryMaterial",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Move an existing material in or out of a folder without removing existing links.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveMaterialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved move receipt or identical replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialMoveReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested folder, material or context is unavailable in your scope."
+          },
+          "409": {
+            "description": "Revision is stale or the request ID conflicts."
           },
           "default": {
             "description": "Other error; do not assume a JSON error body."
@@ -8650,6 +9056,225 @@
           "topicIds"
         ],
         "description": "Replace only topic links. Lesson time, attendance and assignments are unchanged."
+      },
+      "CreateLibraryFolderRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "description": "1–100 characters after trimming."
+          }
+        },
+        "required": [
+          "requestId",
+          "title"
+        ]
+      },
+      "RenameLibraryFolderRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "description": "1–100 characters after trimming."
+          }
+        },
+        "required": [
+          "requestId",
+          "expectedRevision",
+          "title"
+        ]
+      },
+      "MoveMaterialRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "folderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "Destination folder. Explicit null puts the material in Without folder."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "expectedRevision",
+          "folderId"
+        ],
+        "description": "Moves an existing material; the folder is flat and is not itself moved."
+      },
+      "LibraryFolderReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "revision"
+        ]
+      },
+      "MaterialMoveReceipt": {
+        "type": "object",
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "materialId",
+          "revision"
+        ]
+      },
+      "AttachExistingClassMaterialRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classKind": {
+            "type": "string",
+            "enum": [
+              "individual",
+              "group"
+            ]
+          },
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "requestId",
+          "classId",
+          "classKind",
+          "materialId"
+        ],
+        "description": "Existing material attachment mode only. This typed operation does not create a new URL material."
+      },
+      "TeacherLessonMaterialWriteRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "requestId",
+          "lessonId",
+          "materialId"
+        ]
+      },
+      "TeacherTopicMaterialRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "topicId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "requestId",
+          "topicId",
+          "materialId"
+        ]
+      },
+      "SaveFeedbackRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Use 0 for the first draft; otherwise use the current draft revision."
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Exact current source or saved snapshot timestamp; do not normalize or truncate it."
+          },
+          "title": {
+            "type": "string",
+            "description": "1–200 characters after trimming."
+          },
+          "body": {
+            "type": "string",
+            "description": "1–20,000 characters after trimming."
+          }
+        },
+        "required": [
+          "requestId",
+          "expectedRevision",
+          "generatedAt",
+          "title",
+          "body"
+        ],
+        "description": "Existing draft save only. Stores the report without delivering it to anyone."
       }
     }
   }

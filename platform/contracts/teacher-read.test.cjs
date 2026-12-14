@@ -452,3 +452,65 @@ test('class curriculum writes keep the full order, explicit false and revision z
   await assert.rejects(writer.moveClassTopic(move),e=>e instanceof TasApiError&&e.status===409);
   assert.equal(calls.length,5);
 });
+
+
+test('library folders and existing material links use distinct exact JSON receipts',async()=>{
+  const date='2026-12-14T12:15:00Z',url='https://example.invalid/fixture';
+  const base='/api/v1/teacher/';
+  const folder={id,revision:1},move={materialId:id,revision:2};
+  const common={id,materialId:id,title:'Existing material',url,createdAt:date,fileId:null,fileName:null,sizeBytes:null,contentType:null};
+  const classLink={...common,individualClassId:id,groupClassId:null},lessonLink={...common,lessonId:id},topicLink={...common,topicId:id};
+  let response=folder,status=200;
+  const calls=[];
+  const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(u,i)=>{
+    calls.push([u.pathname,i.method,JSON.parse(i.body)]);return Response.json(response,{status});
+  }});
+  const make={requestId:id,title:'Folder'},rename={...make,title:'Renamed',expectedRevision:1};
+  assert.deepEqual(await writer.createLibraryFolder(make),folder);
+  response={...folder,revision:2};assert.deepEqual(await writer.renameLibraryFolder(id,rename),response);
+  response=move;
+  const placement={requestId:id,expectedRevision:1,folderId:null};
+  assert.deepEqual(await writer.moveLibraryMaterial(id,placement),move);
+  const fromLibrary={requestId:id,classId:id,classKind:'individual',materialId:id};
+  const attachLesson={requestId:id,lessonId:id,materialId:id};
+  const attachTopic={requestId:id,topicId:id,materialId:id};
+  status=201;response=classLink;assert.deepEqual(await writer.attachExistingClassMaterial({...fromLibrary,url:'https://example.invalid/not-a-create',title:'ignored'}),classLink);
+  response=lessonLink;assert.deepEqual(await writer.attachLessonMaterial(attachLesson),lessonLink);
+  status=200;response=topicLink;assert.deepEqual(await writer.attachTopicMaterial(attachTopic),topicLink);
+  assert.deepEqual(calls,[[base+'library-folders','POST',make],[base+`library-folders/${id}/rename`,'POST',rename],
+    [base+`materials/${id}/move`,'POST',placement],[base+'class-materials','POST',fromLibrary],
+    [base+'lesson-materials','POST',attachLesson],[base+'topic-materials','POST',attachTopic]]);
+  await assert.rejects(writer.moveLibraryMaterial(id,{requestId:id,expectedRevision:1}),TypeError);
+  await assert.rejects(writer.attachExistingClassMaterial({...fromLibrary,materialId:null}),TypeError);
+  status=409;await assert.rejects(writer.attachTopicMaterial(attachTopic),e=>e instanceof TasApiError&&e.status===409);
+  assert.equal(calls.length,7);
+});
+
+
+test('pupil report draft saves only the request fields and preserves the exact source timestamp',async()=>{
+  const generatedAt='2026-12-14T12:15:00.1234567+00:00';
+  const snapshot={generatedAt,membershipId:id,studentName:'Synthetic pupil',programName:'Math',
+    data:{lessons:[],assignments:[],nativeAssignments:[],tests:[],liveTests:[],mocks:[]}};
+  const draft={title:'Draft title',body:'Saved draft body\nNext line',revision:1,updatedAt:generatedAt,snapshot};
+  const requestId='00000000-0000-0000-0000-000000000002',input={requestId,expectedRevision:0,generatedAt,title:draft.title,body:draft.body};
+  const calls=[];
+  let response=draft,status=201;
+  const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,init)=>{
+    calls.push([url.pathname,init.method,init.headers.Authorization,JSON.parse(init.body)]);return Response.json(response,{status});
+  }});
+  assert.deepEqual(await writer.savePupilFeedbackDraft(id,{...input,snapshot,deliver:true}),draft);
+  status=200;
+  assert.deepEqual(await writer.savePupilFeedbackDraft(id,input),draft);
+  const expected=[`/api/v1/teacher/students/${id}/feedback`,'POST','Bearer synthetic',input];
+  assert.deepEqual(calls,[expected,expected]);
+  await assert.rejects(writer.savePupilFeedbackDraft('../feedback',input),TasContractError);
+  await assert.rejects(writer.savePupilFeedbackDraft(id,{...input,expectedRevision:-1}),TypeError);
+  await assert.rejects(writer.savePupilFeedbackDraft(id,{...input,body:null}),TypeError);
+  await assert.rejects(writer.savePupilFeedbackDraft(id,{...input,generatedAt:'2026-12-14'}),TypeError);
+  assert.equal(calls.length,2);
+  response={...draft,snapshot:{...snapshot,data:{...snapshot.data,tests:null}}};
+  await assert.rejects(writer.savePupilFeedbackDraft(id,input),TasContractError);
+  status=409;
+  await assert.rejects(writer.savePupilFeedbackDraft(id,input),e=>e instanceof TasApiError&&e.status===409);
+  assert.equal(calls.length,4,'a conflicting draft is not automatically repeated');
+});

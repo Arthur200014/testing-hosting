@@ -935,6 +935,60 @@ export interface TeacherLessonTopicRequest {
   topicIds: Array<string>;
 }
 
+export interface CreateLibraryFolderRequest {
+  requestId: string;
+  title: string;
+}
+
+export interface RenameLibraryFolderRequest {
+  requestId: string;
+  expectedRevision: number;
+  title: string;
+}
+
+export interface MoveMaterialRequest {
+  requestId: string;
+  expectedRevision: number;
+  folderId: string | null;
+}
+
+export interface LibraryFolderReceipt {
+  id: string;
+  revision: number;
+}
+
+export interface MaterialMoveReceipt {
+  materialId: string;
+  revision: number;
+}
+
+export interface AttachExistingClassMaterialRequest {
+  requestId: string;
+  classId: string;
+  classKind: "individual" | "group";
+  materialId: string;
+}
+
+export interface TeacherLessonMaterialWriteRequest {
+  requestId: string;
+  lessonId: string;
+  materialId: string;
+}
+
+export interface TeacherTopicMaterialRequest {
+  requestId: string;
+  topicId: string;
+  materialId: string;
+}
+
+export interface SaveFeedbackRequest {
+  requestId: string;
+  expectedRevision: number;
+  generatedAt: string;
+  title: string;
+  body: string;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -5879,6 +5933,225 @@ const schemas: Readonly<Record<string, Schema>> = {
       "topicIds"
     ],
     "description": "Replace only topic links. Lesson time, attendance and assignments are unchanged."
+  },
+  "CreateLibraryFolderRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string",
+        "description": "1–100 characters after trimming."
+      }
+    },
+    "required": [
+      "requestId",
+      "title"
+    ]
+  },
+  "RenameLibraryFolderRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1
+      },
+      "title": {
+        "type": "string",
+        "description": "1–100 characters after trimming."
+      }
+    },
+    "required": [
+      "requestId",
+      "expectedRevision",
+      "title"
+    ]
+  },
+  "MoveMaterialRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1
+      },
+      "folderId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid",
+            "description": "Destination folder. Explicit null puts the material in Without folder."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "requestId",
+      "expectedRevision",
+      "folderId"
+    ],
+    "description": "Moves an existing material; the folder is flat and is not itself moved."
+  },
+  "LibraryFolderReceipt": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1
+      }
+    },
+    "required": [
+      "id",
+      "revision"
+    ]
+  },
+  "MaterialMoveReceipt": {
+    "type": "object",
+    "properties": {
+      "materialId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1
+      }
+    },
+    "required": [
+      "materialId",
+      "revision"
+    ]
+  },
+  "AttachExistingClassMaterialRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classKind": {
+        "type": "string",
+        "enum": [
+          "individual",
+          "group"
+        ]
+      },
+      "materialId": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "required": [
+      "requestId",
+      "classId",
+      "classKind",
+      "materialId"
+    ],
+    "description": "Existing material attachment mode only. This typed operation does not create a new URL material."
+  },
+  "TeacherLessonMaterialWriteRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "lessonId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "materialId": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "required": [
+      "requestId",
+      "lessonId",
+      "materialId"
+    ]
+  },
+  "TeacherTopicMaterialRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "topicId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "materialId": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "required": [
+      "requestId",
+      "topicId",
+      "materialId"
+    ]
+  },
+  "SaveFeedbackRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0,
+        "description": "Use 0 for the first draft; otherwise use the current draft revision."
+      },
+      "generatedAt": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Exact current source or saved snapshot timestamp; do not normalize or truncate it."
+      },
+      "title": {
+        "type": "string",
+        "description": "1–200 characters after trimming."
+      },
+      "body": {
+        "type": "string",
+        "description": "1–20,000 characters after trimming."
+      }
+    },
+    "required": [
+      "requestId",
+      "expectedRevision",
+      "generatedAt",
+      "title",
+      "body"
+    ],
+    "description": "Existing draft save only. Stores the report without delivering it to anyone."
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -6410,17 +6683,48 @@ export class TasWriteClient extends TasTransport {
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<Array<string>>("/api/v1/teacher/homework/native/assignments", {"type":"array","items":{"type":"string","format":"uuid"}}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
   }
+  async createLibraryFolder(input: CreateLibraryFolderRequest, signal?: AbortSignal): Promise<LibraryFolderReceipt> {
+    const schema = {"$ref":"#/components/schemas/CreateLibraryFolderRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<LibraryFolderReceipt>("/api/v1/teacher/library-folders", {"$ref":"#/components/schemas/LibraryFolderReceipt"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async attachExistingClassMaterial(input: AttachExistingClassMaterialRequest, signal?: AbortSignal): Promise<TeacherClassMaterialView> {
+    const schema = {"$ref":"#/components/schemas/AttachExistingClassMaterialRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherClassMaterialView>("/api/v1/teacher/class-materials", {"$ref":"#/components/schemas/TeacherClassMaterialView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
+  async attachLessonMaterial(input: TeacherLessonMaterialWriteRequest, signal?: AbortSignal): Promise<TeacherLessonMaterialView> {
+    const schema = {"$ref":"#/components/schemas/TeacherLessonMaterialWriteRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherLessonMaterialView>("/api/v1/teacher/lesson-materials", {"$ref":"#/components/schemas/TeacherLessonMaterialView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
   async createClassTopic(input: TeacherClassTopicCreateRequest, signal?: AbortSignal): Promise<TeacherClassTopicView> {
     const schema = {"$ref":"#/components/schemas/TeacherClassTopicCreateRequest"};
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<TeacherClassTopicView>("/api/v1/teacher/class-topics", {"$ref":"#/components/schemas/TeacherClassTopicView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
   }
+  async attachTopicMaterial(input: TeacherTopicMaterialRequest, signal?: AbortSignal): Promise<TeacherTopicMaterialView> {
+    const schema = {"$ref":"#/components/schemas/TeacherTopicMaterialRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherTopicMaterialView>("/api/v1/teacher/topic-materials", {"$ref":"#/components/schemas/TeacherTopicMaterialView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
   async replaceLessonTopics(input: TeacherLessonTopicRequest, signal?: AbortSignal): Promise<TeacherLessonTopicSet> {
     const schema = {"$ref":"#/components/schemas/TeacherLessonTopicRequest"};
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<TeacherLessonTopicSet>("/api/v1/teacher/lesson-topics", {"$ref":"#/components/schemas/TeacherLessonTopicSet"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async savePupilFeedbackDraft(membershipId: string, input: SaveFeedbackRequest, signal?: AbortSignal): Promise<FeedbackDraftView> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/SaveFeedbackRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<FeedbackDraftView>(`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/feedback`, {"$ref":"#/components/schemas/FeedbackDraftView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
   }
   async correctLesson(lessonId: string, input: TeacherLessonCorrectionRequest, signal?: AbortSignal): Promise<TeacherLessonView> {
     if (!matches(lessonId, { type: "string", format: "uuid" })) throw new TasContractError();
@@ -6513,6 +6817,20 @@ export class TasWriteClient extends TasTransport {
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<TeacherClassTopicView>("/api/v1/teacher/class-topics/completion", {"$ref":"#/components/schemas/TeacherClassTopicView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async renameLibraryFolder(id: string, input: RenameLibraryFolderRequest, signal?: AbortSignal): Promise<LibraryFolderReceipt> {
+    if (!matches(id, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/RenameLibraryFolderRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<LibraryFolderReceipt>(`/api/v1/teacher/library-folders/${encodeURIComponent(id)}/rename`, {"$ref":"#/components/schemas/LibraryFolderReceipt"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async moveLibraryMaterial(id: string, input: MoveMaterialRequest, signal?: AbortSignal): Promise<MaterialMoveReceipt> {
+    if (!matches(id, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/MoveMaterialRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<MaterialMoveReceipt>(`/api/v1/teacher/materials/${encodeURIComponent(id)}/move`, {"$ref":"#/components/schemas/MaterialMoveReceipt"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
   }
 }
 
