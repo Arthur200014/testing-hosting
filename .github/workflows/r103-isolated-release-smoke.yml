@@ -1,0 +1,368 @@
+name: R1-03 independent synthetic release smoke
+
+# One review branch only; first push only. No PR, main, timer, or deployment trigger.
+on:
+  push:
+    branches: [review/r1-03-isolated-release-pin-20261215]
+    paths: ['.github/workflows/r103-isolated-release-smoke.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  isolated:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.event.created && !github.event.deleted && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /platform/
+            /.github/workflows/r103-isolated-release-smoke.yml
+      - name: Admit only the reviewed one-file candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS:$RUNNER_ENVIRONMENT:$GITHUB_EVENT_NAME" == true:github-hosted:push ]]
+          [[ "$RUNNER_OS:$RUNNER_ARCH" == Linux:X64 ]]
+          [[ "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/r103-isolated-release-smoke.yml@refs/heads/review/r1-03-isolated-release-pin-20261215" ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git show -s --format=%P HEAD)" == 2c3a8f6350c9c7a1c3ea411459ac59f957eb8e76 ]]
+          [[ "$(git diff-tree --no-commit-id --name-status -r HEAD)" == $'A\t.github/workflows/r103-isolated-release-smoke.yml' ]]
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '10.0.404'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.16.0'
+      - name: Run exact Release API, private PostgreSQL and one real Chromium session
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          phase=prereq-pg
+          box=''
+          runner_tmp=''
+          fail_check() { printf '::error::R1-03 check failed: %s\n' "$1"; exit 1; }
+          outer_cleanup() {
+            local rc=$? clean=not-needed
+            trap - EXIT
+            if [[ -n "$box" && ( -e "$box" || -L "$box" ) ]]; then
+              clean=not-confirmed
+              if [[ -d "$box" && ! -L "$box" && "$box" == "$runner_tmp"/r103-release.* &&
+                    ! -f "$box/pgdata/postmaster.pid" ]] && rm -rf -- "$box" && [[ ! -e "$box" && ! -L "$box" ]]; then
+                clean=complete
+              else
+                rc=1
+              fi
+            elif [[ -n "$box" ]]; then
+              clean=already-removed
+            fi
+            if (( rc != 0 )); then
+              printf '::error::R1-03 not verified (phase=%s cleanup=%s); no fallback to the host network.\n' "$phase" "$clean"
+            fi
+            exit "$rc"
+          }
+          trap outer_cleanup EXIT
+          pg=/usr/lib/postgresql/16/bin
+          for name in postgres initdb pg_ctl psql; do
+            binary="$pg/$name"
+            [[ -x "$binary" ]] || fail_check "pg-binary-missing:$name"
+            owner="$(stat -Lc '%u' "$binary" 2>/dev/null)" || fail_check "pg-owner-unreadable:$name"
+            [[ "$owner" == 0 ]] || fail_check "pg-owner-unsafe:$name"
+            writable="$(find -L "$binary" -maxdepth 0 -perm /022 -print 2>/dev/null)" || fail_check "pg-mode-unreadable:$name"
+            [[ -z "$writable" ]] || fail_check "pg-mode-unsafe:$name"
+          done
+          pg_version="$("$pg/postgres" --version 2>/dev/null)" || fail_check pg-version-unreadable
+          [[ "$pg_version" =~ ^postgres\ \(PostgreSQL\)\ 16\. ]] || fail_check pg-major-not-16
+          phase=prereq-source
+          source_id="$(bash platform/scripts/release-source-id.sh 2>/dev/null)" || fail_check source-fingerprint-unavailable
+          [[ "$source_id" =~ ^[0-9a-f]{64}$ ]] || fail_check source-fingerprint-format
+          git_tree="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)" || fail_check source-git-tree
+          phase=prereq-scratch
+          runner_tmp="$(realpath -e -- "$RUNNER_TEMP" 2>/dev/null)" || fail_check scratch-root
+          [[ -d "$runner_tmp" && -O "$runner_tmp" ]] || fail_check scratch-root-owner
+          box="$(mktemp -d "$runner_tmp/r103-release.XXXXXXXX" 2>/dev/null)" || fail_check scratch-create
+          pg_port=15643
+          api_port=18083
+          socket_set() { ss -H -ltn "sport = :$1" | awk '{ print $4 }'; }
+          phase=prereq-ports
+          pg_sockets="$(socket_set "$pg_port")" || fail_check pg-port-check
+          api_sockets="$(socket_set "$api_port")" || fail_check api-port-check
+          [[ -z "$pg_sockets$api_sockets" ]] || fail_check fixture-port-already-used
+          phase=prereq-sdk
+          dotnet_bin="$(command -v dotnet)" || fail_check dotnet-missing
+          node_bin="$(command -v node)" || fail_check node-missing
+          export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+          sdk_cwd="$box/compile"
+          mkdir "$sdk_cwd" "$box/browser-tools" "$box/home" || fail_check scratch-dirs
+          printf '%s\n' '{"sdk":{"version":"10.0.404","rollForward":"disable","allowPrerelease":false}}' > "$sdk_cwd/global.json"
+          # Both the CLI muxer (cwd) and MSBuild (project directory) see this
+          # exact anchor. Read the platform tree directly from Git, not the host.
+          git archive --format=tar HEAD platform 2>/dev/null | tar -xf - -C "$sdk_cwd" 2>/dev/null || fail_check source-archive
+          staged_source="$(bash "$sdk_cwd/platform/scripts/release-source-id.sh" 2>/dev/null)" || fail_check staged-source-fingerprint
+          [[ "$staged_source" == "$source_id" ]] || fail_check staged-source-differs
+          project="$sdk_cwd/platform/src/Platform.Api/Platform.Api.csproj"
+          sdk_cli="$(cd "$sdk_cwd" && "$dotnet_bin" --version 2>/dev/null)" || fail_check dotnet-exact-cli-unavailable
+          [[ "$sdk_cli" == 10.0.404 ]] || fail_check dotnet-exact-cli-mismatch
+          sdk_project="$(cd "$sdk_cwd" && "$dotnet_bin" msbuild "$project" -nologo -getProperty:NETCoreSdkVersion 2>"$box/sdk-evaluation.log")" || fail_check dotnet-exact-project-unavailable
+          [[ "$sdk_project" == 10.0.404 ]] || fail_check dotnet-exact-project-mismatch
+          printf 'R1-03 prerequisites accepted: PG16, exact source, .NET CLI and project SDK 10.0.404.\n'
+          export PLAYWRIGHT_BROWSERS_PATH="$box/browsers"
+          phase=build
+          ( cd "$sdk_cwd"; "$dotnet_bin" publish "$project" -c Release \
+            --artifacts-path "$box/build" -o "$box/api" --source https://api.nuget.org/v3/index.json \
+            -p:UseSharedCompilation=false ) >"$box/build.log" 2>&1 || fail_check release-publish
+          [[ "$(bash "$sdk_cwd/platform/scripts/release-source-id.sh" 2>/dev/null)" == "$source_id" &&
+             "$(bash "$GITHUB_WORKSPACE/platform/scripts/release-source-id.sh" 2>/dev/null)" == "$source_id" ]] || fail_check post-build-source-fingerprint
+          api_sha="$(sha256sum "$box/api/Platform.Api.dll" | cut -d' ' -f1)"
+          printf '{"schema":1,"commit":"%s","sourceId":"%s"}\n' "$GITHUB_SHA" "$source_id" > "$box/api/tas-release.json"
+          chmod 400 "$box/api/tas-release.json"
+          phase=browser-tooling
+          printf '{"private":true,"dependencies":{"playwright":"1.55.0"}}\n' > "$box/browser-tools/package.json"
+          npm --prefix "$box/browser-tools" install --package-lock-only --ignore-scripts \
+            --omit=optional --no-fund --registry=https://registry.npmjs.org/ >"$box/browser-install.log" 2>&1
+          python3 - "$box/browser-tools/package-lock.json" <<'PY'
+          import json, sys
+          expected = {
+              "playwright": "sha512-sdCWStblvV1YU909Xqx0DhOjPZE4/5lJsIS84IfN9dAZfcl/CIZ5O8l3o0j7hPMjDvqoTF8ZUcc+i/GL5erstA==",
+              "playwright-core": "sha512-GvZs4vU3U5ro2nZpeiwyb0zuFaqb9sUiAJuyrWpcGouD8y9/HLgGbNRjIph7zU9D3hnPaisMl9zG9CgFi/biIg==",
+          }
+          packages = json.load(open(sys.argv[1]))["packages"]
+          assert set(packages) - {"", "node_modules/fsevents"} == {"node_modules/" + n for n in expected}
+          for n, digest in expected.items():
+              p = packages["node_modules/" + n]
+              assert p.get("version") == "1.55.0" and p.get("integrity") == digest
+              assert p.get("resolved") == f"https://registry.npmjs.org/{n}/-/{n}-1.55.0.tgz"
+          assert "node_modules/fsevents" not in packages or packages["node_modules/fsevents"].get("optional") is True
+          PY
+          npm --prefix "$box/browser-tools" ci --omit=optional --ignore-scripts --no-fund \
+            --registry=https://registry.npmjs.org/ >>"$box/browser-install.log" 2>&1
+          "$node_bin" "$box/browser-tools/node_modules/playwright/cli.js" install chromium >>"$box/browser-install.log" 2>&1
+          chrome="$("$node_bin" -e 'console.log(require(process.argv[1]).chromium.executablePath())' "$box/browser-tools/node_modules/playwright")"
+          chrome="$(realpath "$chrome")"
+          [[ "$chrome" == "$box/browsers/"* && -x "$chrome" && -O "$chrome" ]]
+          test -z "$(find "$chrome" -maxdepth 0 -perm /022 -print)"
+          browser_sha="$(sha256sum "$chrome" | cut -d' ' -f1)"
+
+          cat >"$box/isolated.sh" <<'ISOLATED'
+          set -euo pipefail
+          set +x
+          umask 077
+          cd "$GITHUB_WORKSPACE"
+          test "$(readlink /proc/self/ns/net)" != "$outer_net"
+          [[ "$(/usr/sbin/ip -o link show | awk -F': ' '{print $2}')" == lo ]]
+          /usr/sbin/ip -j address show dev lo | python3 -c 'import json,sys; v=json.load(sys.stdin); a=[x["local"] for x in v[0]["addr_info"]]; assert len(v)==1 and "127.0.0.1" in a and set(a) <= {"127.0.0.1", "::1"}'
+          if /usr/sbin/ip -4 route get 192.0.2.1 >/dev/null 2>&1 ||
+             /usr/sbin/ip -6 route get 2001:db8::1 >/dev/null 2>&1; then
+            exit 1
+          fi
+          [[ "$(id -u)" == "$local_uid" && "$local_uid" != 0 ]]
+          [[ "$(awk '/^CapPrm:|^CapEff:/{print $2}' /proc/self/status | sort -u)" == 0000000000000000 ]]
+          grep -Eq '^NoNewPrivs:\s+1$' /proc/self/status
+          test ! -w /var/run/docker.sock
+          # After admission, all DB, API and Chromium network I/O stays on this lo.
+          phase=admitted
+          api_pid=''
+          socket_set() { ss -H -ltn "sport = :$1" | awk '{ print $4 }'; }
+          cleanup() {
+            local rc=$? clean=1
+            trap - EXIT
+            set +e
+            if [[ -n "$api_pid" ]]; then
+              kill -TERM "$api_pid" 2>/dev/null || true
+              for attempt in {1..20}; do kill -0 "$api_pid" 2>/dev/null || break; sleep .1; done
+              if kill -0 "$api_pid" 2>/dev/null; then
+                kill -KILL "$api_pid" 2>/dev/null || true
+                clean=0
+              fi
+              wait "$api_pid" 2>/dev/null || true
+            fi
+            if [[ -f "$box/pgdata/postmaster.pid" ]]; then
+              "$pg/pg_ctl" -D "$box/pgdata" -w -t 10 -m fast stop >/dev/null 2>&1 || clean=0
+            fi
+            if [[ "$box" == "$runner_tmp"/r103-release.* && -d "$box" && ! -L "$box" &&
+                  ! -f "$box/pgdata/postmaster.pid" ]]; then
+              rm -rf -- "$box" || clean=0
+            else
+              clean=0
+            fi
+            if [[ -e "$box" ]] || [[ -n "$(socket_set "$api_port")$(socket_set "$pg_port")" ]]; then clean=0; fi
+            if (( rc == 0 && clean == 1 )); then
+              {
+                echo "R1-03: SYNTHETIC_ISOLATED_RELEASE_SMOKE_PASS; Timeweb parity NOT_RUN"
+                printf 'Git SHA %s; tree %s; release source %s; API DLL SHA256 %s\n' "$GITHUB_SHA" "$git_tree" "$source_id" "$api_sha"
+                printf 'PG16 fixture identity hash %s; migrations %s; Chromium SHA256 %s; version %s\n' "$cluster" "$migration_count" "$browser_sha" "$browser_version"
+                echo 'Observed: restricted netns (only lo/no routes), fresh private PGDATA, separate roles, loopback listeners, browser authentication plus read-only program directory, cleanup complete.'
+              } | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            printf '::error::Synthetic release smoke did not pass (phase=%s cleanup=%s); provider parity NOT_RUN.\n' "$phase" "$clean"
+            exit 1
+          }
+          trap cleanup EXIT
+          # Generate only disposable credentials, after all dependency/build commands.
+          phase=postgres
+          super_pw="$(openssl rand -hex 24)"; migrate_pw="$(openssl rand -hex 24)"
+          api_pw="$(openssl rand -hex 24)"; teacher_pw="$(openssl rand -hex 24)"
+          jwt="$(openssl rand -base64 48)"; pepper="$(openssl rand -base64 48)"
+          test "$super_pw" != "$migrate_pw" && test "$super_pw" != "$api_pw" && test "$migrate_pw" != "$api_pw"
+          "$pg/initdb" -D "$box/pgdata" -U r103_admin -E UTF8 --locale=C -A scram-sha-256 \
+            --pwfile=<(printf '%s\n' "$super_pw") >"$box/pg-init.log" 2>&1
+          "$pg/pg_ctl" -D "$box/pgdata" -l "$box/pg.log" -w -t 15 \
+            -o "-h 127.0.0.1 -p $pg_port -c unix_socket_directories=''" start >/dev/null
+          [[ "$(socket_set "$pg_port")" == "127.0.0.1:$pg_port" ]]
+          db() {
+            local username="$1" password="$2" database="$3"; shift 3
+            env -i PATH=/usr/bin:/bin PGHOST=127.0.0.1 "PGPORT=$pg_port" "PGUSER=$username" "PGPASSWORD=$password" \
+              "$pg/psql" -X -Atq -v ON_ERROR_STOP=1 -d "$database" "$@"
+          }
+          db r103_admin "$super_pw" postgres >/dev/null 2>"$box/pg-roles.log" <<SQL
+          CREATE ROLE r103_migrator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '$migrate_pw';
+          CREATE ROLE r103_runtime LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '$api_pw';
+          CREATE DATABASE tas_r103_smoke OWNER r103_migrator;
+          REVOKE ALL ON DATABASE tas_r103_smoke FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tas_r103_smoke TO r103_runtime;
+          SQL
+          [[ "$(db r103_admin "$super_pw" postgres -c 'SHOW data_directory')" == "$box/pgdata" ]]
+          cluster="$(db r103_admin "$super_pw" postgres -c 'SELECT system_identifier FROM pg_control_system()' | sha256sum | cut -d' ' -f1)"
+          [[ "$(db r103_migrator "$migrate_pw" tas_r103_smoke -c "SELECT to_regnamespace('platform') IS NULL")" == t ]]
+          app() {
+            local username="$1" password="$2"; shift 2
+            local extras=()
+            if [[ "$1" == --bootstrap-teacher ]]; then
+              extras=(TeacherBootstrap__Email=teacher@r103.invalid "TeacherBootstrap__Password=$teacher_pw" TeacherBootstrap__Workspace=r103-stage)
+            fi
+            cd "$box/api"
+            exec env -i PATH=/usr/bin:/bin "HOME=$box/home" "DOTNET_ROOT=$(dirname "$(realpath "$dotnet_bin")")" \
+              DOTNET_NOLOGO=1 ASPNETCORE_ENVIRONMENT=Production "ASPNETCORE_URLS=http://127.0.0.1:$api_port" \
+              "Cors__AllowedOrigins__0=http://127.0.0.1:$api_port" "Jwt__SigningKey=$jwt" \
+              Jwt__Issuer=r103-stage Jwt__Audience=r103-stage "StudentCodes__Pepper=$pepper" \
+              "Database__ConnectionString=Host=127.0.0.1;Port=$pg_port;Database=tas_r103_smoke;Username=$username;Password=$password;Application Name=r103-$username" \
+              "${extras[@]}" "$dotnet_bin" Platform.Api.dll "$@"
+          }
+          phase=migration-and-fixture
+          (app r103_migrator "$migrate_pw" --migrate) >"$box/migrate.log" 2>&1
+          (app r103_migrator "$migrate_pw" --bootstrap-teacher) >"$box/bootstrap.log" 2>&1
+          db r103_migrator "$migrate_pw" tas_r103_smoke >/dev/null 2>"$box/fixture.log" <<'SQL'
+          INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActive","CreatedAt")
+          SELECT gen_random_uuid(),"Id",'R103_VISIBLE','Synthetic maths',true,now()
+          FROM platform."Workspaces" WHERE "Slug"='r103-stage';
+          WITH w AS (INSERT INTO platform."Workspaces" ("Id","Slug","IsActive","CreatedAt")
+            VALUES (gen_random_uuid(),'r103-control',true,now()) RETURNING "Id")
+          INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActive","CreatedAt")
+          SELECT gen_random_uuid(),"Id",'R103_CONTROL','Synthetic other',true,now() FROM w;
+          GRANT USAGE ON SCHEMA public,platform TO r103_runtime;
+          GRANT SELECT ON public."__EFMigrationsHistory" TO r103_runtime;
+          GRANT SELECT ON ALL TABLES IN SCHEMA platform TO r103_runtime;
+          GRANT UPDATE ON platform."WorkspaceMemberships",platform."TeacherUsers" TO r103_runtime;
+          GRANT INSERT ON platform."TeacherSessions" TO r103_runtime;
+          SQL
+          [[ "$(db r103_runtime "$api_pw" tas_r103_smoke -c "SELECT NOT pg_has_role(current_user,'r103_migrator','MEMBER') AND NOT has_schema_privilege('platform','CREATE') AND NOT has_table_privilege('platform.\"Programs\"','INSERT,UPDATE,DELETE,TRUNCATE')")" == t ]]
+          (app r103_runtime "$api_pw" --db-role-readonly) >"$box/role.json" 2>"$box/role.log"
+          migration_count="$(python3 - "$box/role.json" <<'PY'
+          import json, sys
+          r=json.load(open(sys.argv[1])); m=r["migrations"]
+          assert r["readOnly"] and not any(r["role"].values())
+          assert r["tables"] and all(t["ownedTables"] == 0 for t in r["tables"])
+          assert m["knownCount"] == m["appliedKnownCount"] > 0 and not m["unknownCount"] and not m["pending"]
+          print(m["knownCount"])
+          PY
+          )"
+          phase=runtime
+          (app r103_runtime "$api_pw" --serve-migrated) >"$box/api.log" 2>&1 & api_pid=$!
+          for attempt in {1..35}; do
+            [[ "$(curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$api_port/health/ready" 2>/dev/null || true)" != Healthy ]] || break
+            kill -0 "$api_pid" 2>/dev/null
+            sleep .25
+          done
+          [[ "$(socket_set "$api_port")" == "127.0.0.1:$api_port" ]]
+          phase=chromium
+          env -i PATH=/usr/bin:/bin "HOME=$box/home" "PLAYWRIGHT_BROWSERS_PATH=$box/browsers" \
+            "R103_BOX=$box" "R103_BROWSER=$chrome" "R103_ORIGIN=http://127.0.0.1:$api_port" \
+            "R103_TEACHER_PASSWORD=$teacher_pw" "R103_SHA=$GITHUB_SHA" "R103_SOURCE=$source_id" \
+            "$node_bin" >"$box/browser.log" 2>&1 <<'JS'
+          const { chromium } = require(process.env.R103_BOX + "/browser-tools/node_modules/playwright");
+          const origin = process.env.R103_ORIGIN;
+          function requireThat(ok, phase) { if (!ok) throw new Error("failed check: " + phase); }
+          (async () => {
+            const browser = await chromium.launch({executablePath: process.env.R103_BROWSER, headless: true, timeout: 10000});
+            try {
+              const ctx = await browser.newContext({serviceWorkers: "block"});
+              let external = 0;
+              await ctx.route("**/*", route => {
+                if (new URL(route.request().url()).origin === origin) return route.continue();
+                external++;
+                return route.abort();
+              });
+              const page = await ctx.newPage();
+              const first = await page.goto(origin + "/health/live", {timeout: 6000});
+              requireThat(first.status() === 200 && (await first.text()).trim() === "Healthy", "live");
+              const evidence = await page.evaluate(async password => {
+                const get = path => fetch(path, {redirect:"error", cache:"no-store"});
+                const readHealth = async path => {
+                  const r = await get(path);
+                  return r.status === 200 && (r.headers.get("content-type") || "").split(";")[0] === "text/plain" && (await r.text()).trim() === "Healthy";
+                };
+                const ready = await readHealth("/health/ready"), migrations = await readHealth("/health/migrations");
+                const version = await get("/health/version");
+                const release = await version.json();
+                const path = "/api/v1/teacher/programs";
+                const anonymous = await get(path);
+                const login = await fetch("/api/v1/teacher-sessions", {
+                  method:"POST", redirect:"error", headers:{"Content-Type":"application/json"},
+                  body:JSON.stringify({email:"teacher@r103.invalid",workspace:"r103-stage",password})
+                });
+                if (login.status !== 200) return {login: false};
+                const token = (await login.json()).accessToken;
+                const visible = await fetch(path, {redirect:"error", headers:{Authorization:"Bearer " + token}});
+                return {
+                  login: true, ready, migrations, release, versionStatus:version.status,
+                  commitHeader:version.headers.get("x-tas-commit"), sourceHeader:version.headers.get("x-tas-source"),
+                  anonymous:anonymous.status, status:visible.status, programs:await visible.json()
+                };
+              }, process.env.R103_TEACHER_PASSWORD);
+              requireThat(external === 0 && evidence.login && evidence.ready && evidence.migrations, "loopback/health/login");
+              requireThat(evidence.versionStatus === 200 && evidence.release.schema === 1 && evidence.release.status === "commit-declared" &&
+                evidence.release.commit === process.env.R103_SHA && evidence.commitHeader === process.env.R103_SHA &&
+                evidence.release.sourceId === process.env.R103_SOURCE && evidence.sourceHeader === process.env.R103_SOURCE, "identity");
+              requireThat(evidence.anonymous === 401 && evidence.status === 200 && evidence.programs.length === 1 &&
+                evidence.programs[0].code === "R103_VISIBLE", "read-only scope");
+              console.log(browser.version());
+            } finally { await browser.close(); }
+          })().catch(() => { console.error("synthetic Chromium check failed"); process.exitCode = 1; });
+          JS
+          browser_version="$(cat "$box/browser.log")"
+          [[ "$browser_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          phase=postconditions
+          [[ "$(db r103_admin "$super_pw" tas_r103_smoke -c "SELECT count(*) >= 1 FROM pg_stat_activity WHERE usename='r103_runtime' AND datname='tas_r103_smoke' AND client_addr='127.0.0.1'")" == t ]]
+          [[ "$(db r103_migrator "$migrate_pw" tas_r103_smoke -c 'SELECT count(*) FROM platform."TeacherSessions"')" == 1 ]]
+          [[ "$(db r103_migrator "$migrate_pw" tas_r103_smoke -c 'SELECT count(*) FROM platform."Programs"')" == 2 ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(bash platform/scripts/release-source-id.sh)" == "$source_id" ]]
+          phase=completed
+          ISOLATED
+          phase=admission
+          outer_net="$(readlink /proc/self/ns/net)"
+          local_uid="$(id -u)"; local_gid="$(id -g)"
+          [[ "$local_uid" =~ ^[0-9]+$ && "$local_uid" != 0 && "$local_gid" =~ ^[0-9]+$ ]]
+          # Standard hosted VM sudo only creates a private netns and brings up
+          # its own lo. No links to host/Internet; unprivileged user thereafter.
+          sudo -n /usr/bin/unshare --net --fork -- /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin \
+            "box=$box" "runner_tmp=$runner_tmp" "pg=$pg" "dotnet_bin=$dotnet_bin" "node_bin=$node_bin" \
+            "source_id=$source_id" "git_tree=$git_tree" "api_sha=$api_sha" "chrome=$chrome" \
+            "browser_sha=$browser_sha" "pg_port=$pg_port" "api_port=$api_port" \
+            "GITHUB_WORKSPACE=$GITHUB_WORKSPACE" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" "GITHUB_SHA=$GITHUB_SHA" \
+            "outer_net=$outer_net" "local_uid=$local_uid" "local_gid=$local_gid" /bin/bash -c '
+              set -euo pipefail
+              [[ "$(readlink /proc/self/ns/net)" != "$outer_net" ]]
+              /usr/sbin/ip link set dev lo up
+              exec /usr/bin/setpriv --reuid="$local_uid" --regid="$local_gid" --clear-groups \
+                --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
+                /bin/bash "$box/isolated.sh"
+            '
