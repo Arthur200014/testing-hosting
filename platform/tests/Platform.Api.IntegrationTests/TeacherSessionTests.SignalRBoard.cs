@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Boards;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.StudentSessions;
 using TestingHosting.Platform.Students;
@@ -22,10 +23,25 @@ public sealed partial class TeacherSessionTests
         builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["BoardSignalR:Enabled"] = "true",
+            ["BoardSignalR:AdmissionTest"] = "true",
             ["BoardPrototype:Enabled"] = "true",
             ["BoardPrototype:SigningKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x79, 32).ToArray()),
             ["BoardPrototype:SceneRootKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x7a, 32).ToArray())
         })));
+
+    [Fact]
+    public void SignalRBoardRt01Scale1000FixtureSelectsOnlyExplicitTestBudget()
+    {
+        using var normal=SignalRHost();
+        Assert.Equal(512,normal.Services.GetRequiredService<SignalRBoardPreviewStore>().ConnectionLimit);
+        using var scaled=normal.WithWebHostBuilder(builder=>builder.ConfigureAppConfiguration((_,c)=>
+            c.AddInMemoryCollection(new Dictionary<string,string?>
+            {
+                ["BoardSignalR:Scale1000Fixture"]="true",
+                ["BoardSignalR:PreviewDiagnostics"]="true"
+            })));
+        Assert.Equal(2048,scaled.Services.GetRequiredService<SignalRBoardPreviewStore>().ConnectionLimit);
+    }
 
     [Fact]
     public async Task SignalRBoardRt01IsOffByDefault()
@@ -131,6 +147,76 @@ public sealed partial class TeacherSessionTests
         Assert.Empty((await RtCall(studentPreview,"ExchangePreview",new object[]{null!})).GetProperty("result").GetProperty("previews").EnumerateArray());
         Assert.True((await RtCall(teacherPreview,"ExchangePreview",new{stroke.strokeId,sequence=2,ciphertext=new byte[8193],stroke.iv})).TryGetProperty("error",out _));
 
+        // Event-driven read and independent write use genuine authenticated
+        // sockets. Verify wake after new geometry, unchanged sequence does not
+        // advance revision, and a foreign workspace cannot receive the frame.
+        using var wakeReader=await RtConnect(host);
+        using var wakeWriter=await RtConnect(host);
+        Assert.Equal(1,(await RtCall(wakeReader,"JoinPreview",studentPermit)).GetProperty("result").GetProperty("previewWaitVersion").GetInt32());
+        Assert.False((await RtCall(wakeWriter,"JoinPreview",teacherPermit)).TryGetProperty("error",out _));
+        var baseline=(await RtCall(wakeReader,"WaitPreview",-1L)).GetProperty("result");
+        var wakeStroke=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
+        var waiting=RtCall(wakeReader,"WaitPreview",baseline.GetProperty("revision").GetInt64());
+        Assert.False((await RtCall(wakeWriter,"PublishPreview",wakeStroke)).TryGetProperty("error",out _));
+        var observed=(await waiting).GetProperty("result");
+        Assert.True(observed.GetProperty("revision").GetInt64()>baseline.GetProperty("revision").GetInt64());
+        Assert.Equal(wakeStroke.strokeId,Assert.Single(observed.GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        Assert.Empty((await RtCall(foreignPreview,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray());
+        var stableRevision=observed.GetProperty("revision").GetInt64();
+        Assert.False((await RtCall(wakeWriter,"PublishPreview",wakeStroke)).TryGetProperty("error",out _));
+        var unchanged=(await RtCall(wakeReader,"WaitPreview",stableRevision)).GetProperty("result");
+        Assert.Equal(stableRevision,unchanged.GetProperty("revision").GetInt64());
+        await RtCall(wakeWriter,"PublishPreview",new object[]{null!});
+        Assert.Empty((await RtCall(wakeReader,"WaitPreview",stableRevision)).GetProperty("result").GetProperty("previews").EnumerateArray());
+        Assert.True((await RtCall(wakeReader,"WaitPreview",-2L)).TryGetProperty("error",out _));
+        Assert.True((await RtCall(wakeWriter,"Replay",0)).TryGetProperty("error",out _));
+        Assert.Equal(0,(await RtCall(teacher,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());
+
+        // SCALE-02: separate real rooms and independent publishers/readers,
+        // new connections after disconnect, and no transient durable write.
+        using var roomAWriter=await RtConnect(host);
+        using var roomBWriter=await RtConnect(host);
+        using var roomAReader=await RtConnect(host);
+        using var roomBReader=await RtConnect(host);
+        var roomJoins=await Task.WhenAll(RtCall(roomAWriter,"JoinPreview",teacherPermit),
+            RtCall(roomBWriter,"JoinPreview",foreignPermit),RtCall(roomAReader,"JoinPreview",studentPermit),
+            RtCall(roomBReader,"JoinPreview",foreignPermit));
+        Assert.All(roomJoins,j=>Assert.False(j.TryGetProperty("error",out _)));
+        var inkA=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
+        var inkB=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
+        var roomPublishes=await Task.WhenAll(RtCall(roomAWriter,"PublishPreview",inkA),RtCall(roomBWriter,"PublishPreview",inkB));
+        Assert.All(roomPublishes,p=>Assert.False(p.GetProperty("result").GetProperty("limited").GetBoolean()));
+        var roomViews=await Task.WhenAll(RtCall(roomAReader,"WaitPreview",-1L),RtCall(roomBReader,"WaitPreview",-1L));
+        Assert.Equal(inkA.strokeId,Assert.Single(roomViews[0].GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        Assert.Equal(inkB.strokeId,Assert.Single(roomViews[1].GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        roomAWriter.Abort();
+        // Wait for the old transient state to disappear (disconnect or its
+        // bounded TTL). The new connection cannot inherit that stroke.
+        var disconnectedDeadline=DateTime.UtcNow.AddSeconds(5);
+        while(true)
+        {
+            var oldView=(await RtCall(roomAReader,"WaitPreview",-1L)).GetProperty("result");
+            if(oldView.GetProperty("previews").GetArrayLength()==0)break;
+            Assert.True(DateTime.UtcNow<disconnectedDeadline,"Disconnected preview was retained");
+            await Task.Delay(150);
+        }
+        using var reconnected=await RtConnect(host);
+        Assert.False((await RtCall(reconnected,"JoinPreview",teacherPermit)).TryGetProperty("error",out _));
+        var reconnectInk=new {strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12]};
+        Assert.False((await RtCall(reconnected,"PublishPreview",reconnectInk)).GetProperty("result").GetProperty("limited").GetBoolean());
+        Assert.Equal(reconnectInk.strokeId,Assert.Single((await RtCall(roomAReader,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        // Refresh the independent B frame after the disconnect wait; the
+        // old B entry may legitimately have expired under the same TTL.
+        var refreshB=new {inkB.strokeId,sequence=2,inkB.ciphertext,inkB.iv};
+        Assert.False((await RtCall(roomBWriter,"PublishPreview",refreshB)).GetProperty("result").GetProperty("limited").GetBoolean());
+        var bAfter=(await RtCall(roomBReader,"WaitPreview",-1L)).GetProperty("result");
+        var bFrame=Assert.Single(bAfter.GetProperty("previews").EnumerateArray());
+        Assert.Equal(inkB.strokeId,bFrame.GetProperty("strokeId").GetGuid());
+        Assert.Equal(2,bFrame.GetProperty("sequence").GetInt32());
+        await Task.WhenAll(RtCall(reconnected,"Leave"),RtCall(roomAReader,"Leave"),RtCall(roomBWriter,"Leave"),RtCall(roomBReader,"Leave"));
+        Assert.Equal(0,(await RtCall(teacher,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());
+        Assert.Equal(0,(await RtCall(foreign,"Replay",0)).GetProperty("result").GetProperty("head").GetInt32());
+
         var op = Guid.NewGuid();
         var data = new { protocolVersion = 1, operationId = op, ciphertext = new byte[32], iv = new byte[12] };
         var ack = (await RtCall(teacher, "Submit", data)).GetProperty("result");
@@ -171,6 +257,7 @@ public sealed partial class TeacherSessionTests
         Assert.True((await RtCall(student, "Replay", 0)).TryGetProperty("error", out _));
         Assert.True((await RtCall(student, "Submit", data)).TryGetProperty("error", out _));
         Assert.True((await RtCall(studentPreview,"ExchangePreview",new object[]{null!})).TryGetProperty("error",out _));
+        Assert.True((await RtCall(wakeReader,"WaitPreview",-1L)).TryGetProperty("error",out _));
     }
 
     [Fact]
@@ -343,6 +430,181 @@ public sealed partial class TeacherSessionTests
         Assert.True((await RtCall(socket, "GetLegacyFile", fileId)).TryGetProperty("error", out _));
         await RtCall(socket, "Leave");
         Assert.True((await RtCall(socket, "GetLegacyFile", fileId)).TryGetProperty("error", out _));
+
+        // Short-lived permits are already supported by the isolated fixture.
+        // Reproduce expiry on an otherwise valid connected reader, then renew
+        // through the normal authenticated endpoint and catch up from cursor 4.
+        // Neither the runtime permit lifetime nor access checks are relaxed.
+        using var shortHost=host.WithWebHostBuilder(builder=>builder.ConfigureAppConfiguration((_,cfg)=>
+            cfg.AddInMemoryCollection(new Dictionary<string,string?>{["BoardPrototype:PermitLifetimeSeconds"]="5"})));
+        using var shortClient=shortHost.CreateClient();
+        using var shortLogin=await LoginAsync(shortClient,"rt02-owner","rt02-owner@example.invalid",Password);
+        Assert.Equal(HttpStatusCode.OK,shortLogin.StatusCode);
+        var shortJwt=(await shortLogin.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken;
+        async Task<(string Token,long ExpiresAt)> IssueRecoveryPermit()
+        {
+            using var request=new HttpRequestMessage(HttpMethod.Post,$"/api/v1/teacher/board-prototype/lessons/{lesson}/permit");
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",shortJwt);
+            using var reply=await shortClient.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK,reply.StatusCode);
+            var body=await reply.Content.ReadFromJsonAsync<JsonElement>();
+            return (body.GetProperty("token").GetString()!,body.GetProperty("expiresAt").GetInt64());
+        }
+        var original=await IssueRecoveryPermit();
+        using var remainingReader=await RtConnect(shortHost);
+        using var expiredPreviewReader=await RtConnect(shortHost);
+        using var expiredPreviewWriter=await RtConnect(shortHost);
+        Assert.False((await RtCall(remainingReader,"Join",original.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(expiredPreviewReader,"JoinPreview",original.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(expiredPreviewWriter,"JoinPreview",original.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(expiredPreviewReader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        var before=await RtCall(remainingReader,"ReplayLegacy",5);
+        Assert.Equal(5,before.GetProperty("result").GetProperty("head").GetInt32());
+        var waitMs=Math.Max(0,original.ExpiresAt*1000-DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+200);
+        Assert.InRange(waitMs,0L,6000L);
+        await Task.Delay(TimeSpan.FromMilliseconds(waitMs));
+        var expired=await RtCall(remainingReader,"ReplayLegacy",4);
+        Assert.Contains("ACCESS_DENIED",expired.GetProperty("error").GetString());
+        Assert.False(expired.TryGetProperty("result",out _));
+        // All lanes fail closed on an expired binding, with no projection or
+        // durable write. These are normal authenticated disposable sessions.
+        var expiryInk=new { strokeId=Guid.NewGuid(),sequence=1,ciphertext=new byte[32],iv=new byte[12] };
+        foreach(var deniedCall in new[]{
+            await RtCall(expiredPreviewReader,"WaitPreview",-1L),
+            await RtCall(expiredPreviewWriter,"PublishPreview",expiryInk),
+            await RtCall(expiredPreviewWriter,"PublishPreview",new object[]{null!}),
+            await RtCall(remainingReader,"SubmitLegacy",new {messageId="expired-submit",ciphertext=tailBytes,iv,fileIds=new[]{fileId}}),
+            await RtCall(remainingReader,"GetLegacyFile",fileId),
+            await RtCall(remainingReader,"CheckpointLegacy",new {@base=5,messageId="expired-checkpoint",ciphertext=checkpointBytes,iv,fileIds=new[]{fileId}}),
+            await RtCall(remainingReader,"PutLegacyFile",new {id="expired-file",name="expired.pdf",mimeType="application/pdf",data=file})})
+        {
+            Assert.Contains("ACCESS_DENIED",deniedCall.GetProperty("error").GetString());
+            Assert.False(deniedCall.TryGetProperty("result",out _));
+        }
+        var renewed=await IssueRecoveryPermit();
+        Assert.True(renewed.ExpiresAt>original.ExpiresAt);
+        using var reconnected=await RtConnect(shortHost);
+        Assert.False((await RtCall(reconnected,"Join",renewed.Token)).TryGetProperty("error",out _));
+        var restored=(await RtCall(reconnected,"ReplayLegacy",4)).GetProperty("result");
+        Assert.Equal(5,restored.GetProperty("head").GetInt32());
+        Assert.Equal(5,restored.GetProperty("next").GetInt32());
+        Assert.False(restored.GetProperty("more").GetBoolean());
+        var restoredFrames=restored.GetProperty("frames");
+        Assert.Equal(1,restoredFrames.GetArrayLength());
+        Assert.Equal(5,restoredFrames[0].GetProperty("seq").GetInt32());
+        Assert.Equal(newTail.messageId,restoredFrames[0].GetProperty("messageId").GetString());
+        using var renewedPreviewReader=await RtConnect(shortHost);
+        using var renewedPreviewWriter=await RtConnect(shortHost);
+        Assert.False((await RtCall(renewedPreviewReader,"JoinPreview",renewed.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(renewedPreviewWriter,"JoinPreview",renewed.Token)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(renewedPreviewWriter,"PublishPreview",expiryInk)).GetProperty("result").GetProperty("limited").GetBoolean());
+        Assert.Equal(expiryInk.strokeId,Assert.Single((await RtCall(renewedPreviewReader,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray()).GetProperty("strokeId").GetGuid());
+        Assert.False((await RtCall(renewedPreviewWriter,"PublishPreview",new object[]{null!})).TryGetProperty("error",out _));
+        Assert.Empty((await RtCall(renewedPreviewReader,"WaitPreview",-1L)).GetProperty("result").GetProperty("previews").EnumerateArray());
+        // Refreshing one connection must not revive another expired binding.
+        Assert.Contains("ACCESS_DENIED",(await RtCall(remainingReader,"ReplayLegacy",4)).GetProperty("error").GetString());
+        Assert.Contains("ACCESS_DENIED",(await RtCall(expiredPreviewReader,"WaitPreview",-1L)).GetProperty("error").GetString());
+    }
+
+    // Exercise a live student's signed lesson permit through the combined
+    // revision/resource query; changes come from the disposable test DB only.
+    [Fact]
+    public async Task SignalRBoardRt01StudentLessonPermitTracksModeRevisionAndRevocation()
+    {
+        await ResetAsync(factory);
+        var owner=await SeedAsync(factory,"rt01-mode-owner","rt01-mode-owner@example.invalid","owner");
+        var pupil=await SeedStudentAsync(factory,owner.WorkspaceId,"Mode pupil",true);
+        await SeedHistoryAsync(factory,owner.WorkspaceId,[pupil]);
+        const string code="RT01-MODE-PUPIL";
+        Guid lesson;
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var hasher=scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
+            Assert.True(hasher.TryNormalizeWorkspace("rt01-mode-owner",out var slug));
+            Assert.True(hasher.TryNormalizeCode(code,out var normalized));
+            (await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupil)).CodeHash=hasher.Hash(slug,normalized);
+            await db.SaveChangesAsync();
+            lesson=await db.Lessons.Where(x=>x.WorkspaceId==owner.WorkspaceId).Select(x=>x.Id).FirstAsync();
+        }
+        using var host=SignalRHost();
+        using var client=host.CreateClient();
+        using var login=await client.PostAsJsonAsync("/api/v1/student-sessions",new{workspace="rt01-mode-owner",code,persistent=true});
+        Assert.Equal(HttpStatusCode.OK,login.StatusCode);
+        var jwt=(await login.Content.ReadFromJsonAsync<StudentSessionResponse>())!.AccessToken;
+        async Task<string> Permit()
+        {
+            using var request=new HttpRequestMessage(HttpMethod.Post,$"/api/v1/student/board-prototype/lessons/{lesson}/permit");
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",jwt);
+            using var reply=await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK,reply.StatusCode);
+            return (await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+        }
+        async Task AssertAccess(string token,bool allowed)
+        {
+            using var reply=await client.PostAsJsonAsync("/api/v1/board-prototype/access",new{token});
+            Assert.Equal(allowed?HttpStatusCode.NoContent:HttpStatusCode.NotFound,reply.StatusCode);
+        }
+        var original=await Permit();
+        using var reader=await RtConnect(host);
+        Assert.False((await RtCall(reader,"JoinPreview",original)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        await AssertAccess(original,true);
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(1,await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_by,changed_at)
+                VALUES ({owner.WorkspaceId},'restricted',1,{owner.MembershipId},now())
+                """));
+        }
+        await AssertAccess(original,false);
+        Assert.True((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        var restricted=await Permit();
+        await AssertAccess(restricted,true);
+        Assert.False((await RtCall(reader,"JoinPreview",restricted)).TryGetProperty("error",out _));
+        Assert.False((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(1,await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE platform."WorkspaceAccessModes" SET mode='legacy',revision=2
+                WHERE workspace_id={owner.WorkspaceId}
+                """));
+        }
+        await AssertAccess(restricted,false);
+        Assert.True((await RtCall(reader,"WaitPreview",-1L)).TryGetProperty("error",out _));
+        var current=await Permit();
+        await AssertAccess(current,true);
+        Assert.False((await RtCall(reader,"JoinPreview",current)).TryGetProperty("error",out _));
+        // Force a real preview invocation to wait in the admission lane.
+        // The fresh session check must run after, not before, the queue.
+        var admission=host.Services.GetRequiredService<SignalRBoardAdmission>();
+        Assert.True(admission.Enabled);
+        var slots=new List<IDisposable>();
+        Task<JsonElement>? queued=null;
+        using var queueDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            for(int i=0;i<SignalRBoardAdmission.PreviewSlots;i++)
+                slots.Add((await admission.EnterAsync(true,queueDeadline.Token))!);
+            queued=RtCall(reader,"WaitPreview",-1L);
+            while(admission.Queued(true)==0)
+            {
+                Assert.False(queued.IsCompleted,"Queued preview completed before admission");
+                await Task.Delay(10,queueDeadline.Token);
+            }
+            await using var scope=factory.Services.CreateAsyncScope();
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(1,await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE platform."StudentBrowserSessions" SET "RevokedAt"=now()
+                WHERE "MembershipId"={pupil} AND "RevokedAt" IS NULL
+                """));
+        }
+        finally{foreach(var slot in slots)slot.Dispose();}
+        Assert.True((await queued!.WaitAsync(TimeSpan.FromSeconds(5))).TryGetProperty("error",out _));
+        await AssertAccess(current,false);
+        Assert.Equal(0,admission.Queued(true));
     }
 
     private static async Task<WebSocket> RtConnect(WebApplicationFactory<Program> host)

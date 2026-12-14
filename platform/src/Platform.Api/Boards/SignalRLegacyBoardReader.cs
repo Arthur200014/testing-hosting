@@ -9,7 +9,7 @@ namespace TestingHosting.Platform.Boards;
 
 // RT-02 read compatibility slice. The fixture schema is provisioned only by
 // tests. No production table, migration, writer or fallback is selected.
-internal sealed class SignalRLegacyBoardReader(IConfiguration config, IWebHostEnvironment environment)
+internal sealed class SignalRLegacyBoardReader(IConfiguration config, IWebHostEnvironment environment, StaticBoardRoomRouting routing)
 {
     public sealed record Frame(string Workspace, string Board, string User, string MessageId,
         int Seq, byte[] Ciphertext, byte[] Iv, string[] FileIds, string? Kind = null);
@@ -51,6 +51,7 @@ internal sealed class SignalRLegacyBoardReader(IConfiguration config, IWebHostEn
         await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await routing.RequireWriteAsync(c,tx,permit,ct);
         int head;
         await using (var cmd = Command(c, tx, permit, """
             SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b
@@ -95,6 +96,7 @@ internal sealed class SignalRLegacyBoardReader(IConfiguration config, IWebHostEn
         await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        await routing.RequireWriteAsync(c,tx,permit,ct);
         FileDto file;
         await using (var cmd = Command(c, tx, permit, """
             SELECT id,name,mime_type,data,sha256,size,width,height,created_at

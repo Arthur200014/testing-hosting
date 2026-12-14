@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8">
+<style>svg{width:680px;height:370px}</style>
+<script type="importmap">{"imports":{"socket.io-client":"/board/editor/hosted-no-legacy.mjs","fractional-indexing":"/fractional.mjs"}}</script>
+<svg data-testid="board-preview-overlay"></svg>
+<script type=module>
+const board=document.querySelector('svg');
+const {t,member}=Object.fromEntries(new URL(location.href).searchParams);
+const who=Number(member),epoch=Number(t),lag=[0,597,1311,2095][who];
+const {connectScene}=await import('/board/editor/scene-client.mjs');
+const {bindRoomRoute}=await import('/board/editor/room-route.mjs');
+let current=[],drawing=null,serial=0;
+const hook=(kind,fn)=>{board.addEventListener(kind,fn);return ()=>board.removeEventListener(kind,fn)};
+window.__BOARD_TEST_CONFIG={metrics:true};window.__TAS_LOAD_WIRE=[];
+const log=window.log=[],now=()=>Date.now()-epoch,record=(kind,gen=serial)=>log.push({t:now(),kind,gen});
+const sleepUntil=ms=>new Promise(r=>setTimeout(r,Math.max(0,ms-now())));
+const make=(generation,exp)=>({workspace:'w',board:'b',role:'editor',token:[who,generation,exp].join(':'),expiresAt:exp,keyVersion:1,sceneKey:btoa(String.fromCharCode(...new Uint8Array(32)))});
+// Keep normal scene-client scheduling; stagger three successful renewals while down.
+const permit=make(0,epoch/1000+(who===0?60:14));
+const renew=async()=>{
+  const generation=++serial;record('request',generation);
+  if(generation===1)await sleepUntil(lag);
+  record('renew',generation);
+  return make(generation,Math.floor(Date.now()/1000)+(generation===1?10:60));
+};
+const api={
+ onPointerDown:fn=>hook('pointerdown',e=>{window.held=true;record('down');drawing={id:'draw_'+(current.length+1),type:'freedraw',index:'a'+current.length,version:1,versionNonce:7,isDeleted:false,points:[[e.clientX,e.clientY]]};fn({type:'freedraw'},null,e)}),
+ onPointerUp:fn=>hook('pointerup',e=>{window.held=false;record('up');fn(null,null,e);if(!window.invalid&&drawing){current=[...current,drawing];drawing=null;scene.changed(current)}}),
+ onChange:()=>()=>{},onScrollChange:()=>()=>{},
+ getSceneElementsIncludingDeleted:()=>current,getFiles:()=>({}),
+ getAppState:()=>({zoom:{value:1},scrollX:0,scrollY:0,currentItemStrokeColor:'#242631',currentItemStrokeWidth:2,currentItemOpacity:100,newElement:drawing}),
+ updateScene:({elements})=>{current=structuredClone(elements);if(window.invalid)drawing=null}
+};
+hook('pointermove',e=>{if(drawing)drawing.points.push([e.clientX,e.clientY])});
+window.journal=()=>current.map(e=>({id:e.id,points:e.points}));
+window.shapes=[];
+new MutationObserver(()=>{const d=board.querySelector('path')?.getAttribute('d');
+ if(d?.includes('L')&&!window.shapes.some(x=>x.d===d))window.shapes.push({t:now(),d})}).observe(board,{attributes:true,childList:true,subtree:true});
+window.scene=connectScene({...bindRoomRoute(permit,location.origin,true,renew),permit,sceneKey:permit.sceneKey,api,transport:'signalr',
+  CaptureUpdateAction:{NEVER:'never'},status:s=>window.lastStatus=s,
+  onReady:()=>{window.ready=true;record('ready')},
+  onAcknowledged:()=>record('ack'),onApplied:()=>record('applied'),
+  onRoleInvalidated:()=>{window.invalid=true;record('invalid')},previewOverlay:board});
+</script>

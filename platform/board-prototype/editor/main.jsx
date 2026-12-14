@@ -6,7 +6,8 @@ import '@excalidraw/excalidraw/index.css';
 import './board-shell.css';
 import {BoardChrome,BoardIcon,BoardStatus} from './board-shell.jsx';
 import { connectScene, lessonPermit } from './scene-client.mjs';
-import { hostedBoardPrefix } from '../../lesson-board-ui.mjs';
+import { bindRoomRoute } from './room-route.mjs';
+import { hostedBoardPrefix, boardDisplayContext } from '../../lesson-board-ui.mjs';
 // Local fonts only; no vendor/CDN subscription or remote asset dependency.
 window.EXCALIDRAW_ASSET_PATH = new URL('./excalidraw-assets/', document.baseURI).href;
 let client, starting = false;
@@ -36,7 +37,7 @@ function App() {
     return ()=>{window.removeEventListener('beforeunload',warn);delete window.__TAS_BOARD_HAS_PENDING;};
   },[]);
   if (!config) return <p>Откройте доску через изолированный тестовый runner.</p>;
-  return <div className={'tas-board'+(showSettings?' tas-tool-settings':'')}><Excalidraw theme="light" viewModeEnabled={!loaded||readOnly} excalidrawAPI={api => {
+  return <div className={'tas-board'+(showSettings?' tas-tool-settings':'')}><Excalidraw langCode="ru-RU" theme="light" viewModeEnabled={!loaded||readOnly} excalidrawAPI={api => {
     if (client || starting) return;
     starting = true;
     // Test harness can inspect the real editor state; no substitute scene model.
@@ -65,14 +66,17 @@ function App() {
       if (config.session && permit.keyVersion !== 1) throw new Error('Unsupported scene key version');
       setReadOnly(permit.role === 'viewer');
       const sceneKey = config.session ? permit.sceneKey : config.sceneKey;
-      client = connectScene({ ...config, permit, sceneKey, renewPermit:config.session?getPermit:undefined, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, previewOverlay:previewOverlay.current,onPresence:setPresence, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
+      const isolated=Boolean(config.session&&config.transport==='signalr'&&!hostedBoardPrefix()&&location.protocol==='http:'&&location.hostname==='127.0.0.1');
+      const routeBinding=bindRoomRoute(permit,config.url,isolated,config.session?getPermit:undefined);
+      client = connectScene({ ...config, ...routeBinding, permit, sceneKey, api, CaptureUpdateAction, convertToExcalidrawElements, status: setStatus, onHandoffPaused:paused=>flushSync(()=>setReadOnly(paused||permit.role==='viewer')), onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, previewOverlay:previewOverlay.current,onPresence:setPresence, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
+      if(isolated&&client.prepareHandoff&&client.completeHandoff)window.__TAS_BOARD_HANDOFF=Object.freeze({prepare:()=>client.prepareHandoff(),complete:()=>client.completeHandoff()});
     };
     start().catch(() => setStatus('Нет доступа к занятию'));
   }} onChange={(elements,appState,files) => client?.changed(elements,files)} initialData={{appState:{currentItemFontFamily:1,viewBackgroundColor:'transparent'}}}
     UIOptions={{canvasActions:{loadScene:false,saveAsImage:false,export:false,changeViewBackgroundColor:false,toggleTheme:false}}}/>
     <svg className="tas-preview-overlay" ref={previewOverlay} data-testid="board-preview-overlay" aria-hidden="true"/>
     <BoardStatus status={status}/>
-    <BoardChrome api={loaded?window.__BOARD_EDITOR:null} readOnly={readOnly} loaded={loaded} showSettings={showSettings} setShowSettings={setShowSettings} filesOpen={filesOpen} filesToggle={filesToggle} toggleFiles={()=>setFilesOpen(open=>!open)} attachments={attachments} presence={presence}/>
+    <BoardChrome api={loaded?window.__BOARD_EDITOR:null} readOnly={readOnly} loaded={loaded} showSettings={showSettings} setShowSettings={setShowSettings} filesOpen={filesOpen} filesToggle={filesToggle} toggleFiles={()=>setFilesOpen(open=>!open)} attachments={attachments} presence={presence} display={loaded?boardDisplayContext(config.display,config.session?.role):null}/>
     <aside id="files" className="tas-panel" aria-label="Вложения доски" data-open={filesOpen} hidden={!filesOpen}>
       <header><strong>Вложения доски</strong><button type="button" className="tas-icon-button" ref={filesClose} aria-label="Закрыть вложения" title="Закрыть вложения" onClick={closeFiles}><BoardIcon name="close"/><span className="tas-visually-hidden">Закрыть вложения</span></button></header>
       {config.session?.role==='teacher'&&<><button type="button" className="tas-file-action" data-testid="board-checkpoint" disabled={!loaded||readOnly||checkpointBusy} onClick={async()=>{setCheckpointBusy(true);try{const base=await client.checkpoint();setCheckpointStatus('Контрольная точка: '+base);}catch(e){setCheckpointStatus(e.message);}finally{setCheckpointBusy(false);}}}>Создать контрольную точку</button><output data-testid="checkpoint-status">{checkpointStatus}</output></>}
@@ -98,7 +102,7 @@ if (!config && window.parent !== window && (hostedPilot || location.hostname ===
       return;
     }
     if (config) return;
-    const { type, relay, session } = event.data ?? {};
+    const { type, relay, session, display } = event.data ?? {};
     if (type !== 'tas:open-lesson-board' || !['teacher','student'].includes(session?.role) || !session.accessToken) return;
     try {
       if (![relay, session.apiBase].every(value => {
@@ -111,7 +115,7 @@ if (!config && window.parent !== window && (hostedPilot || location.hostname ===
     const testTransport = !hostedPilot && location.protocol==='http:' && location.hostname==='127.0.0.1' && window.__BOARD_TEST_TRANSPORT==='signalr' ? 'signalr' : undefined;
     const marker=document.querySelector('meta[name="tas-board-transport"]')?.content;
     const selectedTransport=hostedPilot&&(marker==='signalr'||marker==='signalr-test')?'signalr':testTransport;
-    config = { url:relay, session, ...(selectedTransport ? {transport:selectedTransport} : {}) };
+    config = { url:relay, session, display:boardDisplayContext(display,session.role), ...(selectedTransport ? {transport:selectedTransport} : {}) };
     renderEditor();
   });
 }

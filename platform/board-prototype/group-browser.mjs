@@ -68,7 +68,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     });return p;
   }
   const at=i=>({x:260+(i%5)*110,y:150+Math.floor(i/5)*110});
-  async function draw(p,x,y){await p.getByTitle(/Rectangle/).first().click();await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+95,y+70,{steps:5});await p.mouse.up();}
+  async function draw(p,x,y){await p.getByTitle(/^Прямоугольник/).first().click();await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+95,y+70,{steps:5});await p.mouse.up();}
   const saved=p=>p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено',null,{timeout:45000});
   const count=(p,n)=>p.waitForFunction(n=>window.__BOARD_EDITOR.getSceneElements().length===n,n,{timeout:45000});
   // Hash every serialized element field, including versions/nonces/order and
@@ -88,7 +88,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   }
   async function select(p,id){
     const e=await p.evaluate(id=>window.__BOARD_EDITOR.getSceneElements().find(e=>e.id===id),id);assert.ok(e);
-    await p.keyboard.press('Escape');await p.getByTitle(/Selection/).first().click({noWaitAfter:true});
+    await p.keyboard.press('Escape');await p.getByTitle(/^Выделение области/).first().click({noWaitAfter:true});
     await p.waitForFunction(()=>window.__BOARD_EDITOR.getAppState().activeTool.type==='selection');
     // The synthetic grid leaves this canvas point empty. Clear the old selection
     // before touching a border: an existing selection exposes resize handles.
@@ -114,14 +114,14 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       assert.ok(after.version>before.version,'Shared element was not edited');
       await Promise.all([select(pages[3],own(3)),select(pages[4],own(4))]);
       await Promise.all([pages[3].keyboard.press('Backspace'),pages[4].keyboard.press('Backspace')]);await converge(19,2);
-      await pages[3].getByRole('button',{name:'Undo',exact:true}).click();await converge(20,1);
+      await pages[3].getByRole('button',{name:'Шаг назад',exact:true}).click();await converge(20,1);
       // Repeated native edits catch stale selections and accidental resize-handle
       // interaction; retain the original20/1 scene for the following phases.
-      await pages[4].getByRole('button',{name:'Undo',exact:true}).click();await converge(21,0);
+      await pages[4].getByRole('button',{name:'Шаг назад',exact:true}).click();await converge(21,0);
       for(let cycle=0;cycle<3;cycle++){
         await Promise.all([select(pages[3],own(3)),select(pages[4],own(4))]);
         await Promise.all([pages[3].keyboard.press('Backspace'),pages[4].keyboard.press('Backspace')]);await converge(19,2);
-        await Promise.all([pages[3].getByRole('button',{name:'Undo',exact:true}).click(),pages[4].getByRole('button',{name:'Undo',exact:true}).click()]);await converge(21,0);
+        await Promise.all([pages[3].getByRole('button',{name:'Шаг назад',exact:true}).click(),pages[4].getByRole('button',{name:'Шаг назад',exact:true}).click()]);await converge(21,0);
       }
       await select(pages[4],own(4));await pages[4].keyboard.press('Backspace');await converge(20,1);
     });

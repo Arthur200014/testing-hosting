@@ -11,15 +11,19 @@ internal static class SignalRBoardPilot
 {
     internal const string Path = "/hubs/board-rt01";
     internal const string Flag = "BoardSignalR:Enabled";
+    internal const string PreviewDiagnosticsFlag = "BoardSignalR:PreviewDiagnostics";
 
     internal static void Register(WebApplicationBuilder builder)
     {
         // Register inert DI services before WebApplicationFactory applies its final configuration.
         // The only network entry point and database guard remain in Map.
+        builder.Services.AddSingleton(sp=>StaticBoardRoomRouting.FromHost(sp.GetRequiredService<IConfiguration>(),sp.GetRequiredService<IWebHostEnvironment>()));
         builder.Services.AddSingleton<SignalRBoardJournal>();
         builder.Services.AddSingleton<SignalRLegacyBoardReader>();
         builder.Services.AddSingleton<SignalRLegacyBoardWriter>();
-        builder.Services.AddSingleton<SignalRBoardPreviewStore>();
+        builder.Services.AddSingleton<SignalRBoardPreviewStore>(sp=>SignalRBoardPreviewStore.ForHost(sp.GetRequiredService<TimeProvider>(),sp.GetRequiredService<IConfiguration>(),sp.GetRequiredService<IWebHostEnvironment>()));
+        builder.Services.AddSingleton<SignalRScaleDbMetrics>();
+        builder.Services.AddSingleton<SignalRBoardAdmission>();
         builder.Services.AddSignalR(options =>
         {
             // 2 MiB file/checkpoint plus base64 JSON overhead, bounded before deserialization.
@@ -42,6 +46,18 @@ internal static class SignalRBoardPilot
 
     internal static void Map(WebApplication app)
     {
+        // Reject partial or non-isolated static configuration before mapping any hub.
+        _=app.Services.GetRequiredService<StaticBoardRoomRouting>();
+        if(app.Configuration.GetValue<bool>(SignalRBoardPreviewStore.Scale1000FixtureFlag))
+            _=app.Services.GetRequiredService<SignalRBoardPreviewStore>();
+        if(app.Configuration.GetValue<bool>(SignalRBoardAdmission.TestFlag))
+            _=app.Services.GetRequiredService<SignalRBoardAdmission>();
+        if(app.Configuration.GetValue<bool>(PreviewDiagnosticsFlag))
+        {
+            ValidateTestDatabase(app.Configuration,app.Environment);
+            if(!app.Configuration.GetValue<bool>(Flag))throw new InvalidOperationException("Preview diagnostics require isolated SignalR mode.");
+            app.Services.GetRequiredService<SignalRScaleDbMetrics>().Start();
+        }
         if (app.Configuration.GetValue<bool>(HostedSignalRBoard.TestFlag) && !app.Environment.IsEnvironment("IntegrationTests"))
             throw new InvalidOperationException("Hosted contract test cannot run outside IntegrationTests.");
         if (HostedSignalRBoard.Enabled(app.Configuration, app.Environment))

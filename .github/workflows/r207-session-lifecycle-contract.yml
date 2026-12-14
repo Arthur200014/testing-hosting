@@ -1,0 +1,59 @@
+name: R2-07 deterministic session lifecycle
+on:
+  push:
+    branches: ['tas/release-02-r2-07-board-navigation']
+    paths:
+      - '.github/workflows/r207-session-lifecycle-contract.yml'
+      - 'platform/board-prototype/scale06-session.mjs'
+      - 'platform/board-prototype/scale06-session.test.mjs'
+      - 'platform/board-prototype/r207-scale06-first.mjs'
+      - 'platform/board-prototype/scale06-failure-evidence.mjs'
+      - 'platform/board-prototype/scale06-failure-evidence.test.mjs'
+      - 'platform/board-prototype/scale06-ink-evidence.mjs'
+      - 'platform/board-prototype/scale06-ink-evidence.test.mjs'
+      - 'platform/board-prototype/scale06-ink-browser-contract.test.mjs'
+      - 'platform/scripts/r207-scale-report-check.py'
+      - 'platform/scripts/r207-scale-report-check-test.py'
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    if: github.repository == 'Arthur200014/testing-hosting'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate affected synthetic adapter syntax
+        run: node --check platform/board-prototype/r207-scale06-first.mjs
+      - name: Verify deterministic lifecycle transition contract
+        run: node --test platform/board-prototype/scale06-session.test.mjs platform/board-prototype/scale06-failure-evidence.test.mjs platform/board-prototype/scale06-ink-evidence.test.mjs
+      - name: Verify server export parser on fictitious events
+        run: python3 platform/scripts/r207-scale-api-errors.py --self-test
+
+      - name: Verify exact split-artifact correlation CLI using fictional artifacts
+        run: python3 platform/scripts/r207-scale-report-check-test.py
+
+  ink-observer-browser:
+    if: github.repository == 'Arthur200014/testing-hosting'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing browser test dependencies
+        run: |
+          npm --prefix platform/board-prototype ci --ignore-scripts --no-audit --no-fund
+          cd platform/board-prototype && npx playwright install --with-deps chromium
+      - name: Verify ordinary-mode timeout evidence on four blank local pages
+        env:
+          TAS_SCALE06_DIAGNOSTIC: '0'
+        run: node --test platform/board-prototype/scale06-ink-browser-contract.test.mjs

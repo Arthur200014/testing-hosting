@@ -1,7 +1,8 @@
 import { io } from 'socket.io-client'; // Vite hosted build aliases this to a fail-closed test-only stub.
 import { createSignalRTransport } from './signalr-transport.mjs';
+import {readRoomRoute,requireStableRoute} from './room-route.mjs';
 import { createTransientPreview } from './transient-preview.mjs';
-import {reconcileScene,sceneFingerprint} from './reconcile.mjs';
+import {reconcileScene,createCanonicalProjection} from './reconcile.mjs';
 import {boardApiPath,hostedBoardPrefix} from '../../lesson-board-ui.mjs';
 const loopback = ['127.0.0.1','localhost'];
 const bytes=b=>Uint8Array.from(atob(b),x=>x.charCodeAt(0));
@@ -23,7 +24,7 @@ export async function lessonPermit({apiBase,lessonId,boardId,classId,classKind,a
   const r=await fetch(u.origin+path,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`},cache:'no-store',signal:AbortSignal.timeout(5000),redirect:'error'});
   if(!r.ok){const e=new Error([401,403,404].includes(r.status)?'Доступ к занятию отозван':'API временно недоступен');e.status=r.status;e.denied=[401,403,404].includes(r.status);throw e;}return r.json();
 }
-export function connectScene({url,permit,sceneKey,api,transport='socketio',reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{},onAcknowledged=()=>{},previewOverlay,onPresence=()=>{}}){
+export function connectScene({url,permit,sceneKey,api,transport='socketio',reconcileElements=reconcileScene,CaptureUpdateAction,convertToExcalidrawElements,renewPermit,requestHandoffPermit,onHandoffPaused=()=>{},status,onReady=()=>{},onRoleInvalidated=()=>{},onAttachments=()=>{},onApplied=()=>{},onAcknowledged=()=>{},previewOverlay,onPresence=()=>{}}){
   const relay=new URL(url);
   const hosted = typeof location !== 'undefined' ? hostedBoardPrefix() : '';
   if((!loopback.includes(relay.hostname) && !(hosted && url === location.origin)) || relay.protocol!==(globalThis.location?.protocol ?? 'http:')
@@ -36,11 +37,14 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   if(import.meta.env?.MODE==='hosted' && !hostedSignalR) throw new Error('Hosted editor requires SignalR');
   if(transport==='signalr'&&!hostedSignalR&&(!loopback.includes(relay.hostname)||!loopback.includes(globalThis.location?.hostname)))
     throw new Error('SignalR requires server-selected same-origin hosted mode or isolated loopback');
-  let preview;
+  let preview,handoffPhase=null,loopBusy=false,loopTimer,attachmentActions=0,cutoverHead=null;
+  const planned=typeof requestHandoffPermit==='function'&&Boolean(readRoomRoute(permit)?.generation)&&transport==='signalr'&&!hostedSignalR;
+  if(requestHandoffPermit&&!planned)throw new Error('Invalid isolated handoff binding');
   const disconnected=()=>{preview?.reset();status('Нет связи — правки не подтверждены');};
   const connectError=()=>status('Нет доступа или соединения');
   let network;
-  if(import.meta.env?.MODE==='hosted'||transport==='signalr') network=createSignalRTransport(url,{hosted:hostedSignalR,onDisconnect:disconnected,onConnectError:connectError});
+  const signalr=origin=>createSignalRTransport(origin,{hosted:hostedSignalR,onDisconnect:disconnected,onConnectError:connectError});
+  if(import.meta.env?.MODE==='hosted'||transport==='signalr') network=signalr(url);
   else {
     const socket=io(url,{path:hosted+'/socket.io',auth:{token:permit.token,workspace:permit.workspace,board:permit.board},transports:['websocket'],reconnection:false,autoConnect:false,timeout:5000});
     socket.on('disconnect',disconnected);socket.on('connect_error',connectError);
@@ -62,45 +66,80 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   }
   let after=0,ready=false,stopped=false,unsupported=false,inflight,dirty=new Map(),seen=new Map(),rpc=Promise.resolve();
   const uploads=new Map(),confirmed=new Set(),files=new Map(),attached=new Map(),pendingAttachments=new Set(),newImages=new Set(),decodedImages=new Set();
+  const canonicalProjection=createCanonicalProjection();
   let durableElements=[],checkpointTask,checkpointPayload;const durableAttachments=new Set();
   const checkpointAAD=base=>new TextEncoder().encode(`tas-board-checkpoint:v1:${permit.workspace}:${permit.board}:${base}`);
   const role = permit.role ?? 'editor';
-  let currentPermit=permit,retryAt=0,backoff=500,terminal;
+  const signalrSession=transport==='signalr'||hostedSignalR;
+  let currentPermit=permit,retryAt=0,backoff=500,terminal,expiryTimer;
+  const validUntil=p=>Number.isSafeInteger(p?.expiresAt)&&Number.isSafeInteger(p.expiresAt*1000)?p.expiresAt*1000:0;
+  // Close the old projection even when HTTP renewal or the next Join stalls.
+  // Check the deadline on use as well: background tabs can throttle timers.
+  function watchExpiry(scope){
+    clearTimeout(expiryTimer);
+    const remaining=validUntil(scope)-Date.now();
+    if(!preview||!validUntil(scope))return;
+    if(remaining<=0){preview.reset();return;}
+    expiryTimer=setTimeout(()=>watchExpiry(scope),Math.min(remaining,2147483647));
+  }
   const renewAt=p=>p.expiresAt ? p.expiresAt*1000-Math.min(15000,Math.max(1000,(p.expiresAt*1000-Date.now())/3)) : Infinity;
   let renewalAt=renewAt(permit),hasConnected=false,invalidated=false;
   // A definitive permission denial is not an ordinary network interruption.
   // Leave the last confirmed projection visible, never an unauthorized local edit.
   function invalidate(){
     if(invalidated)return;
-    invalidated=true;preview?.close();onRoleInvalidated();
+    invalidated=true;clearTimeout(expiryTimer);preview?.close();onRoleInvalidated();
     const canonical=structuredClone(durableElements);remember(canonical);
     api.updateScene({elements:canonical,appState:{newElement:null,editingTextElement:null,resizingElement:null,draggingElement:null,selectedElementIds:{}},captureUpdate:CaptureUpdateAction.NEVER});
   }
   async function ensureConnection(){
     if(stopped)throw new Error('Доска закрыта');
     if(terminal)throw terminal;
+    if(handoffPhase==='paused'||handoffPhase==='resolving')throw new Error('Передача комнаты');
     if(Date.now()<retryAt)throw new Error('Ожидание восстановления соединения');
     if(network.connected&&Date.now()<renewalAt)return;
+    let rotation;
     try{
       if(renewPermit&&(hasConnected||Date.now()>=renewalAt)){
         const next=await renewPermit();
         if(stopped)throw new Error('Доска закрыта');
-        if(next.workspace!==permit.workspace||next.board!==permit.board||next.keyVersion!==1||next.sceneKey!==sceneKey
-          ||!Number.isSafeInteger(next.expiresAt)||next.expiresAt*1000<=Date.now()){
-          terminal=new Error('Изменились область или ключ доски — требуется повторный вход');throw terminal;
+        if(handoffPhase==='paused'||handoffPhase==='resolving')throw new Error('Передача комнаты');
+        if(!next||next.workspace!==permit.workspace||next.board!==permit.board||next.keyVersion!==1||next.sceneKey!==sceneKey
+          ||validUntil(next)<=Date.now()||signalrSession&&(typeof next.token!=='string'||!next.token.trim()||
+            next.token===currentPermit.token&&next.expiresAt!==currentPermit.expiresAt)){
+          terminal=new Error('Изменились область или ключ доски — требуется повторный вход');
+          if(signalrSession)invalidate();
+          throw terminal;
         }
         if ((next.role ?? 'editor') !== role) {
           terminal=new Error('Права на доску изменились. Откройте её заново.');
           invalidate();
           throw terminal;
         }
+        if(signalrSession){
+          requireStableRoute(readRoomRoute(currentPermit),next);
+          if(next.actor!==currentPermit.actor||next.membership!==currentPermit.membership){
+            terminal=new Error('Изменился участник доски');invalidate();throw terminal;
+          }
+          // Only a scheduled renewal on a healthy owner may keep its already
+          // authorized preview lanes. A reconnect always starts cold.
+          if(preview&&network.connected&&network.previewVersion===1&&!handoffPhase&&validUntil(currentPermit)>Date.now())
+            rotation=preview.beginRenewal(next);
+          if(!rotation)preview?.reset();
+        }
         currentPermit=next;renewalAt=renewAt(next);
+        watchExpiry(next);
       }
       await network.connect(currentPermit);
-      if(stopped){network.disconnect();throw new Error('Доска закрыта');}
+      if(stopped||handoffPhase==='paused'||handoffPhase==='resolving'){network.disconnect();throw new Error('Соединение остановлено');}
+      // A late successful acknowledgement cannot extend a permit. The next
+      // attempt must acquire fresh authorization before sending any RPC.
+      if(signalrSession&&validUntil(currentPermit)<=Date.now())throw new Error('Истёк срок доступа к доске');
+      rotation?.(network.previewVersion===1);
       hasConnected=true;backoff=500;retryAt=0;
     }catch(e){
       if(e.denied){terminal=e;invalidate();}
+      if(!invalidated)preview?.reset();
       network.disconnect();retryAt=Date.now()+backoff;backoff=Math.min(10000,backoff*2);throw e;
     }
   }
@@ -109,6 +148,7 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
   function cancelReplay(){if(waitingReplay&&!cancelSent&&network.connected){cancelSent=true;network.cancelReplay();}}
   const request=(event,payload)=>{if(event!=='replay')cancelReplay();const result=rpc.catch(()=>{}).then(async()=>{
     await ensureConnection();
+    if(handoffPhase==='paused'||handoffPhase==='resolving')throw new Error('Передача комнаты');
     if(event==='replay'){
       waitingReplay=true;cancelSent=false;
       try{return await network.request(event,{...payload,wait:ready&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!checkpointTask});}
@@ -150,6 +190,8 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
     const file={...f,data};files.set(id,file);confirmed.add(id);return file;
   }
   async function addFile(file){
+    if(handoffPhase)throw new Error('Передача комнаты');
+    attachmentActions++;try{
     if(terminal||role==='viewer')throw new Error('Доска доступна только для просмотра');
     cancelReplay();
     if(!ready)throw new Error('Доска ещё загружается');
@@ -169,13 +211,16 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
       api.updateScene({elements:[...api.getSceneElementsIncludingDeleted(),...elements],captureUpdate:CaptureUpdateAction.IMMEDIATELY});
     }
     status('Не сохранено');cancelReplay();
+    }finally{attachmentActions--;}
   }
   async function downloadFile(id){
     const f=await getFile(id,true),u=URL.createObjectURL(new Blob([f.data],{type:f.mimeType}));
     const a=document.createElement('a');a.href=u;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
   }
+  function scheduleLoop(ms){clearTimeout(loopTimer);if(!stopped&&!terminal&&handoffPhase!=='paused')loopTimer=setTimeout(loop,ms);}
   async function loop(){
-    let failed=false;try{
+    if(stopped||terminal||loopBusy||handoffPhase==='paused')return;
+    loopBusy=true;let failed=false;try{
       if(!inflight&&(dirty.size||pendingAttachments.size)){
         const elements=[...dirty.values()],attachments=[...pendingAttachments],fileIds=refs(elements,attachments);
         for(const id of fileIds)if(!confirmed.has(id)){
@@ -233,8 +278,8 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
       if(ready)changed(api.getSceneElementsIncludingDeleted(),api.getFiles());
       const editing=api.getAppState();
       if(!dirty.size&&!inflight&&!pendingAttachments.size&&!unsupported&&!editing.editingTextElement&&!editing.resizingElement&&!editing.newElement){
-        const canonical=structuredClone(durableElements),current=api.getSceneElementsIncludingDeleted();
-        if(sceneFingerprint(current)!==sceneFingerprint(canonical)){
+        const canonical=canonicalProjection(durableElements,api.getSceneElementsIncludingDeleted());
+        if(canonical){
           remember(canonical);api.updateScene({elements:canonical,captureUpdate:CaptureUpdateAction.NEVER});
         }
       }
@@ -258,9 +303,14 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
           checkpointPayload=undefined; // stale base: catch up before generating a new checkpoint ID
         }
       }
-      if(network.connected&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!unsupported&&!checkpointTask)status('Сохранено');
+      if(network.connected&&!dirty.size&&!pendingAttachments.size&&!uploads.size&&!inflight&&!unsupported&&!checkpointTask){
+        if(handoffPhase==='recovering'&&after>=cutoverHead&&preview?.lanesReady){
+          handoffPhase=null;onHandoffPaused(false);
+        }
+        if(!handoffPhase)status('Сохранено');
+      }
     }catch(e){failed=true;if(e.denied){terminal=e;invalidate();network.disconnect();}if(terminal){checkpointTask?.reject(terminal);checkpointTask=undefined;}status('Не сохранено: '+e.message);}
-    finally{if(!stopped&&!terminal)setTimeout(loop,!failed&&(dirty.size||pendingAttachments.size||inflight||checkpointTask)?0:150);}
+    finally{loopBusy=false;scheduleLoop(!failed&&(dirty.size||pendingAttachments.size||inflight||checkpointTask)?0:150);}
   }
   // A read-only local check for navigation protection; it never submits data.
   function hasPendingChanges(){
@@ -268,12 +318,53 @@ export function connectScene({url,permit,sceneKey,api,transport='socketio',recon
     return Boolean(dirty.size||pendingAttachments.size||uploads.size||inflight||unsupported||
       (!terminal&&api.getSceneElementsIncludingDeleted().some(e=>seen.get(e.id)!==signature(e))));
   }
-  if(previewOverlay&&(hostedSignalR||transport==='signalr'))preview=createTransientPreview({api,overlay:previewOverlay,url,hosted:hostedSignalR,key,
-    permitSource:()=>currentPermit,enabled:()=>ready&&!terminal&&!stopped&&network.connected&&network.previewVersion===1,onPresence});
-  loop();return {changed,addFile,downloadFile,hasPendingChanges,checkpoint(){
+  function startPreview(origin){
+    if(previewOverlay&&signalrSession)preview=createTransientPreview({api,overlay:previewOverlay,url:origin,hosted:hostedSignalR,key,
+      permitSource:()=>currentPermit,canDraw:()=>ready&&!terminal&&!stopped&&!handoffPhase&&role==='editor',
+      allowPrewarm:()=>handoffPhase==='recovering'&&role==='editor',
+      enabled:()=>ready&&!terminal&&!stopped&&handoffPhase!=='paused'&&validUntil(currentPermit)>Date.now()&&
+        (preview?.renewing||network.connected&&network.previewVersion===1),onPresence});
+    watchExpiry(currentPermit);
+  }
+  // Controlled fixture boundary: no public command, no injected permit.
+  async function prepareHandoff(){
+    const a=api.getAppState();
+    if(!planned||role!=='editor'||!ready||terminal||stopped||handoffPhase||!preview||preview.drawing||
+      a.newElement||a.editingTextElement||a.resizingElement||a.draggingElement||attachmentActions)throw new Error('HANDOFF_NOT_QUIESCENT');
+    changed(api.getSceneElementsIncludingDeleted(),api.getFiles());
+    handoffPhase='paused';onHandoffPaused(true);status('Передача комнаты — правки приостановлены');
+    clearTimeout(loopTimer);clearTimeout(expiryTimer);preview.close();preview=undefined;network.disconnect();
+    const deadline=performance.now()+10000;
+    let rpcSettled=false;void rpc.then(()=>{rpcSettled=true;});
+    while((loopBusy||!rpcSettled)&&performance.now()<deadline)await new Promise(r=>setTimeout(r,25));
+    if(loopBusy||!rpcSettled||terminal||stopped)throw new Error('HANDOFF_DRAIN_UNPROVEN');
+    return {generation:readRoomRoute(currentPermit).generation,after,pending:hasPendingChanges()||Boolean(checkpointTask)};
+  }
+  async function completeHandoff(){
+    if(!planned||handoffPhase!=='paused'||loopBusy||terminal||stopped)throw new Error('HANDOFF_NOT_PAUSED');
+    handoffPhase='resolving';let next;
+    try{next=await requestHandoffPermit(currentPermit,after);}
+    catch(e){handoffPhase='paused';if(e.denied){terminal=e;invalidate();}throw e;}
+    if(stopped||terminal)throw new Error('HANDOFF_CANCELLED');
+    const target=readRoomRoute(next);
+    network.close();currentPermit=next;renewalAt=renewAt(next);retryAt=0;backoff=500;
+    cutoverHead=target.cutoverHead;network=signalr(target.origin);handoffPhase='recovering';
+    startPreview(target.origin);scheduleLoop(0);
+    const deadline=performance.now()+30000;
+    while(handoffPhase==='recovering'&&!terminal&&!stopped&&performance.now()<deadline)await new Promise(r=>setTimeout(r,50));
+    if(handoffPhase||terminal||stopped){
+      terminal??=new Error('HANDOFF_RECOVERY_UNPROVEN');handoffPhase='paused';clearTimeout(loopTimer);
+      preview?.close();network.disconnect();status('Передача не подтверждена');throw terminal;
+    }
+    return {generation:target.generation,head:after};
+  }
+  startPreview(url);
+  loop();return {changed,addFile,downloadFile,hasPendingChanges,
+    ...(planned?{prepareHandoff,completeHandoff}:{}),checkpoint(){
+    if(handoffPhase)return Promise.reject(new Error('Передача комнаты'));
     if(terminal||role==='viewer')return Promise.reject(new Error('Доска доступна только для просмотра'));
     if(!ready)return Promise.reject(new Error('Доска ещё загружается'));
     if(!checkpointTask){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});checkpointTask={promise,resolve,reject};status('Создание контрольной точки');cancelReplay();}
     return checkpointTask.promise;
-  },close(){stopped=true;preview?.close();checkpointTask?.reject(new Error('Доска закрыта'));network.close();},get ready(){return ready;}};
+  },close(){stopped=true;clearTimeout(loopTimer);clearTimeout(expiryTimer);preview?.close();checkpointTask?.reject(new Error('Доска закрыта'));network.close();},get ready(){return ready;}};
 }

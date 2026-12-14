@@ -81,7 +81,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     catch(e){console.error('Scene count mismatch',JSON.stringify(await p.evaluate(()=>({status:document.querySelector('#status')?.textContent,elements:window.__BOARD_EDITOR.getSceneElementsIncludingDeleted().map(e=>({id:e.id,type:e.type,version:e.version,isDeleted:e.isDeleted})),selected:window.__BOARD_EDITOR.getAppState().selectedElementIds}))));throw e;}};
   const active=p=>p.evaluate(()=>window.__BOARD_EDITOR.getSceneElements().map(e=>({id:e.id,x:e.x,y:e.y,type:e.type})).sort((a,b)=>a.id.localeCompare(b.id)));
   const saved=p=>p.waitForFunction(()=>document.querySelector('#status')?.textContent==='Сохранено');
-  async function draw(p,x,y){await p.getByTitle(/Rectangle/).first().click();await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+95,y+70,{steps:5});await p.mouse.up();}
+  async function draw(p,x,y){await p.getByTitle(/^Прямоугольник/).first().click();await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+95,y+70,{steps:5});await p.mouse.up();}
   const permitPath=(role,id=lesson.id)=>`${role}/board-prototype/lessons/${id}/permit`;
   try {
     const cabinet = await browser.newContext({viewport:{width:1200,height:900}});
@@ -118,13 +118,22 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
         await p.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
         assert.ok(await back.evaluate(node => document.activeElement === node), 'board opens with focus on the return button');
         await p.keyboard.press('Tab');
-        assert.equal(await p.evaluate(() => document.activeElement.tagName), 'IFRAME', 'Tab enters the board editor');
+        const collapse=p.getByRole('button',{name:'Свернуть верхнюю полосу',exact:true});
+        assert.ok(await collapse.evaluate(node=>document.activeElement===node),'Tab reaches the new accessible header control');
+        await p.keyboard.press('Space');
+        const expand=p.getByRole('button',{name:'Развернуть верхнюю полосу',exact:true});
+        assert.equal(await expand.getAttribute('aria-expanded'),'false');
+        assert.ok(await expand.evaluate(node=>document.activeElement===node),'Header collapse preserves keyboard focus');
+        await p.keyboard.press('Space');
+        assert.equal(await collapse.getAttribute('aria-expanded'),'true');
+        await p.keyboard.press('Tab');
+        assert.equal(await p.evaluate(() => document.activeElement.tagName), 'IFRAME', 'Tab enters the board editor after header controls');
         return frame();
       };
       const editor = await open();
       await count(editor,0);
       const bounds = await p.locator('dialog iframe').boundingBox();
-      await editor.getByTitle(/Rectangle/).first().click();
+      await editor.getByTitle(/^Прямоугольник/).first().click();
       await p.mouse.move(bounds.x+300,bounds.y+220);
       await p.mouse.down();
       await p.mouse.move(bounds.x+390,bounds.y+290,{steps:5});
@@ -132,14 +141,14 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await count(editor,1);
       await saved(editor);
       const original = await active(editor);
-      await editor.getByTitle(/Rectangle/).first().click();
+      await editor.getByTitle(/^Прямоугольник/).first().click();
       await p.mouse.move(bounds.x+550,bounds.y+320);
       await p.mouse.down();
       await p.mouse.move(bounds.x+630,bounds.y+375,{steps:5});
       await p.mouse.up();
       await count(editor,2);
       await saved(editor);
-      await editor.getByRole('button',{name:'Undo',exact:true}).click();
+      await editor.getByRole('button',{name:'Шаг назад',exact:true}).click();
       await count(editor,1);
       await saved(editor);
       await p.keyboard.press('Alt+Shift+ArrowUp');
@@ -262,10 +271,10 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     outage=false;journal.putFile=originalPut;
     for(const p of [teacher,a,b]){await count(p,5);await saved(p);}
     // Removing an image must retain its bytes for undo and previous revisions.
-    await teacher.getByTitle(/Selection/).first().click();await teacher.mouse.click(320,480);
+    await teacher.getByTitle(/^Выделение области/).first().click();await teacher.mouse.click(320,480);
     await teacher.waitForFunction(()=>{const x=window.__BOARD_EDITOR,e=x.getSceneElements().find(e=>e.type==='image'&&e.x===280);return e&&x.getAppState().selectedElementIds[e.id];});
     await teacher.keyboard.press('Backspace');for(const p of [teacher,a,b])await count(p,4);
-    await teacher.getByRole('button',{name:'Undo',exact:true}).click();for(const p of [teacher,a,b]){await count(p,5);await saved(p);}
+    await teacher.getByRole('button',{name:'Шаг назад',exact:true}).click();for(const p of [teacher,a,b]){await count(p,5);await saved(p);}
     // Dedicated runner uses real 12-second API permits, no forged credentials.
     await until(()=>[teacher,a,b].every(p=>p.permits.length>=2),'Actual-session permit renewal');
     await until(()=>Date.now()>=groupPermit.expiresAt*1000,'Original permit expiry');
@@ -304,7 +313,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     for(const p of [teacher,a,b]){await count(p,7);await saved(p);}
     console.log('PASS: actual API stop/expired permits, pending PNG/scene retained, restart and automatic recovery without page reload.');
     // Preserve a deletion tombstone in the checkpoint, not only visible objects.
-    await teacher.getByTitle(/Selection/).first().click();
+    await teacher.getByTitle(/^Выделение области/).first().click();
     await teacher.mouse.move(280,200);await teacher.mouse.down();await teacher.mouse.move(410,310,{steps:5});await teacher.mouse.up();
     await teacher.waitForFunction(()=>{const a=window.__BOARD_EDITOR,e=a.getSceneElements().find(e=>e.x===300&&e.y===220);return e&&a.getAppState().selectedElementIds[e.id]&&Object.values(a.getAppState().selectedElementIds).filter(Boolean).length===1;});
     await teacher.keyboard.press('Backspace');for(const p of [teacher,a,b]){await count(p,6);await saved(p);}
