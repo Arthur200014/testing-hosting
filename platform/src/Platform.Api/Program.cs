@@ -19,7 +19,17 @@ using TestingHosting.Platform.Students;
 using TestingHosting.Platform.Subscriptions;
 using TestingHosting.Platform.TestAttempts;
 
-var builder = WebApplication.CreateBuilder(args);
+// This private startup mode is passed by the entrypoint. Do not mix it with
+// administration commands or pass it as an ASP.NET configuration switch.
+var serveMigrated = args.Contains("--serve-migrated", StringComparer.Ordinal);
+if (serveMigrated && args.Length != 1)
+{
+    Console.Error.WriteLine("The migration-first startup command must be used alone.");
+    Environment.ExitCode = 2;
+    return;
+}
+
+var builder = WebApplication.CreateBuilder(serveMigrated ? [] : args);
 
 // This command is a private synthetic fixture coordinator, not a hosted API.
 if (args.Contains(TestingHosting.Platform.Boards.PlannedRoomOwnershipFixture.CommandName,StringComparer.Ordinal))
@@ -227,6 +237,14 @@ if (args.Contains("--activate-workspace-access", StringComparer.Ordinal))
         Console.Error.WriteLine("Activation failed. Inspect database admission and receipt using the private maintenance connection before resuming.");
         Environment.ExitCode=1;
     }
+    return;
+}
+
+// Verify with the runtime role before acquiring admission or opening a listener.
+if (serveMigrated && !await MigrationStartupGate.IsReadyAsync(app.Services))
+{
+    Console.Error.WriteLine("Migration-first startup blocked: database or migration readiness failed.");
+    Environment.ExitCode = 1;
     return;
 }
 
