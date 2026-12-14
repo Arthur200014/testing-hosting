@@ -11,3 +11,12 @@ export async function editorSnapshot(){
     return {status:document.querySelector('#status')?.textContent,active:e.filter(x=>!x.isDeleted).length,deleted:e.filter(x=>x.isDeleted).length,images:out.length,
       hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))),x=>x.toString(16).padStart(2,'0')).join('')};
   }
+
+export async function showBoardFiles(p){
+  if(!await p.locator('#files').isVisible())await p.getByRole('button',{name:/^Вложения/}).click();
+  await p.locator('#files').waitFor();
+}
+export async function hideBoardFiles(p){
+  if(await p.locator('#files').isVisible())await p.getByRole('button',{name:'Закрыть вложения',exact:true}).click();
+  await p.locator('#files').waitFor({state:'hidden'});
+}

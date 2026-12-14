@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><style>svg{width:600px;height:340px}</style>
+<svg id="board"></svg><script type="module">
+import {createTransientPreview} from './editor/transient-preview.mjs';
+const role=location.pathname.endsWith('/teacher')?'editor':'viewer',board=document.querySelector('#board');
+const hook=(type,fn)=>{board.addEventListener(type,fn);return ()=>board.removeEventListener(type,fn)};
+const api={onPointerDown:fn=>hook('pointerdown',e=>fn({type:'freedraw'},null,e)),
+  onPointerUp:fn=>hook('pointerup',e=>fn(null,null,e)),onChange:()=>()=>{},onScrollChange:()=>()=>{},
+  getSceneElementsIncludingDeleted:()=>[],getAppState:()=>({zoom:{value:1},scrollX:0,scrollY:0,
+    currentItemStrokeColor:'#103530',currentItemStrokeWidth:2,currentItemOpacity:100})};
+const key=await crypto.subtle.importKey('raw',new Uint8Array(32),'AES-GCM',false,['encrypt','decrypt']);
+window.paths=[];window.historyInk=[];window.userScope={workspace:'w',board:'b',role,token:role};window.enabledInk=true;window.__BOARD_TEST_CONFIG={metrics:true};window.__TAS_LOAD_WIRE=[];
+new MutationObserver(()=>{const d=board.querySelector('path')?.getAttribute('d');
+  if(d?.includes('L')&&window.paths.at(-1)!==d){window.paths.push(d);window.historyInk.push({at:performance.now(),d})}}).observe(board,{attributes:true,childList:true,subtree:true});
+window.preview=createTransientPreview({api,overlay:board,url:location.origin,hosted:false,
+  permitSource:()=>window.userScope,enabled:()=>window.enabledInk,canDraw:()=>role==='editor',
+  key,onPresence:p=>{if(p)window.ready=true}});
+</script>

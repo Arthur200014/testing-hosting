@@ -1,0 +1,41 @@
+# Inert review template. Activate ONLY by adding this exact file as
+# .github/workflows/split100-native-workload.yml in one technical-branch commit.
+name: Split100 native integrated workload
+on:
+  push:
+    branches: ['ci/split100-native-load-*']
+    paths: ['.github/workflows/split100-native-workload.yml']
+permissions:
+  contents: read
+jobs:
+  split100-workload:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact technical commit and parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Establish immutable feature source and one-file trigger
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="${GITHUB_REF_NAME#ci/split100-native-load-}"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ && "$GITHUB_REF_NAME" == "ci/split100-native-load-$sha" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD^)" == "$sha" ]]
+          file=.github/workflows/split100-native-workload.yml
+          template=platform/board-prototype/scale07-split100-native-workload.workflow.yml
+          [[ "$(git diff --name-status "$sha" "$GITHUB_SHA")" == $'A\t'"$file" ]]
+          [[ "$(git rev-parse "$sha:$template")" == "$(git rev-parse "$GITHUB_SHA:$file")" ]]
+          git checkout --quiet --detach "$sha"
+          [[ -z "$(git status --porcelain)" ]]
+          printf 'SPLIT100_INPUT_SHA=%s\n' "$sha" >> "$GITHUB_ENV"
+      - name: One native 100-participant profile and verified teardown
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "if (+process.versions.node.split('.')[0] < 22 || typeof WebSocket !== 'function') process.exit(1)"
+          node --test platform/board-prototype/scale07-split100-shape.test.mjs platform/board-prototype/scale07-split40-ordinary-setup.test.mjs
+          node platform/board-prototype/scale07-split40-native-provision.mjs --integrated-load-100

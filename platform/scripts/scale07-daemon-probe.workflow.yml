@@ -1,0 +1,37 @@
+# INACTIVE TEMPLATE. Copy only into an isolated one-workflow trigger tree after
+# separate authorization; replace the exact SHA placeholder. Never enable on PR.
+name: SCALE-07 isolated rootless daemon observation once
+on:
+  push:
+    branches: ['ci/scale07-daemon-observation-once']
+    paths: ['.github/workflows/scale07-daemon-observation-once.yml']
+permissions:
+  contents: read
+jobs:
+  daemon-observation:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.run_attempt == 1 && github.ref == 'refs/heads/ci/scale07-daemon-observation-once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout exact approved source
+        uses: actions/checkout@v4
+        with:
+          ref: '__EXACT_SOURCE_SHA__'
+          persist-credentials: false
+      - name: Observe only own unprivileged daemon lifetime
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '__EXACT_SOURCE_SHA__'
+          git log -1 --format='TESTED_SOURCE_SHA=%H'
+          node --input-type=module <<'JS'
+          try {
+            const {runObservedDaemonProbe}=await import('./platform/scripts/scale07-daemon-boundary.mjs');
+            const r=runObservedDaemonProbe();
+            console.log('DAEMON_OBSERVATION='+JSON.stringify(r));
+            if(r.status!=='OBSERVED_DAEMON_LIFECYCLE')process.exitCode=1;
+          } catch {
+            console.log('DAEMON_OBSERVATION=UNPROVEN');
+            process.exitCode=1;
+          }
+          JS

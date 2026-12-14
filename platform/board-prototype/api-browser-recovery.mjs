@@ -1,3 +1,4 @@
+import {showBoardFiles} from './browser-probes.mjs';
 // Fresh process: no old browser, crypto key, API JWT, room objects or pools survive.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -59,6 +60,7 @@ try {
     }return out.sort();
   });
   assert.deepEqual(images,fixture.files.imageHashes.sort());
+  await showBoardFiles(p);
   const download=p.waitForEvent('download');await p.getByRole('button',{name:fixture.files.pdfName,exact:true}).click();
   const parts=[],stream=await(await download).createReadStream();for await(const part of stream)parts.push(part);
   assert.equal(createHash('sha256').update(Buffer.concat(parts)).digest('hex'),fixture.files.pdfHash,'Restored PDF differs');

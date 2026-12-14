@@ -1,11 +1,12 @@
 name: RT-01 SignalR isolated
 on:
   push:
-    branches: ['realtime/rt-01-signalr-core']
+    branches: ['realtime/rt-01-signalr-core', 'tas/release-02-r2-07-board-navigation']
     paths:
       - 'platform/src/Platform.Api/Boards/**'
       - 'platform/src/Platform.Api/Program.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.SignalRBoard.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.SignalRBoardQueryProfile.cs'
       - '.github/workflows/rt01-signalr.yml'
       - 'platform/board-prototype/**'
       - 'platform/scripts/calendar-real-browser.sh'
@@ -22,18 +23,34 @@ jobs:
         with:
           node-version: '22'
       - name: SignalR wire adapter unit tests
-        run: node --test platform/board-prototype/signalr-transport.test.mjs
+        run: node --test platform/board-prototype/signalr-transport.test.mjs platform/board-prototype/scale06-session.test.mjs
       - run: docker compose --env-file .env.example --profile test build tests
       - name: Run focused SignalR and existing permit regressions
+        if: "!contains(github.event.head_commit.message, '[scale06-pool-profile]')"
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~SignalRBoardRt01|FullyQualifiedName~SignalRBoardRt02|FullyQualifiedName~BoardPrototypePermit|FullyQualifiedName~ClassBoardIsStable'
+          '--TestCaseFilter:FullyQualifiedName~SignalRBoardRt01|FullyQualifiedName~SignalRBoardRt02|FullyQualifiedName~BoardPrototypePermit|FullyQualifiedName~BoardPrototypeLiveAccess|FullyQualifiedName~ClassBoardIsStable'
           '--logger:console;verbosity=normal'
+      - name: Controlled lesson authorization query comparison
+        if: contains(github.event.head_commit.message, '[scale06-query-profile]')
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~Scale06LessonAuthorizationQueryShapeComparison'
+          '--logger:console;verbosity=detailed'
+      - name: Controlled connection acquisition versus SQL execution
+        if: contains(github.event.head_commit.message, '[scale06-pool-profile]')
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~Scale06LessonAuthorizationPoolComparison'
+          '--logger:console;verbosity=detailed'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
 
   rt02-browser:
+    if: github.ref == 'refs/heads/realtime/rt-01-signalr-core'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

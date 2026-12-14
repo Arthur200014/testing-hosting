@@ -12,7 +12,7 @@ namespace TestingHosting.Platform.Boards;
 
 // RT-02 compatibility writer. Only the dedicated test fixture schema is used.
 // This is NOT a production writer or a bridge to the current Node relay.
-internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEnvironment environment, TimeProvider clock)
+internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEnvironment environment, TimeProvider clock, StaticBoardRoomRouting routing)
 {
     public sealed record Submission(string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
     public sealed record Ack(bool Ok, int Seq, string MessageId, long? CommittedAtUnixMs = null, double? ServerAckMs = null);
@@ -78,6 +78,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await RequireWriter(c, tx, ct);
+        await routing.RequireWriteAsync(c,tx,permit,ct);
         await using (var create = Command(c, tx, permit, """
             INSERT INTO tas_board_rt02_test.board_heads(workspace,board,revision,bytes)
             VALUES(@w,@b,0,0) ON CONFLICT DO NOTHING
@@ -187,6 +188,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await RequireWriter(c, tx, ct);
+        await routing.RequireWriteAsync(c,tx,permit,ct);
         int head;
         await using (var locked = Command(c, tx, permit, """
             SELECT revision FROM tas_board_rt02_test.board_heads WHERE workspace=@w AND board=@b FOR UPDATE
@@ -298,6 +300,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await RequireWriter(c, tx, ct);
+        await routing.RequireWriteAsync(c,tx,permit,ct);
         await using (var create = Command(c, tx, permit, """
             INSERT INTO tas_board_rt02_test.board_heads(workspace,board,revision,bytes)
             VALUES(@w,@b,0,0) ON CONFLICT DO NOTHING
