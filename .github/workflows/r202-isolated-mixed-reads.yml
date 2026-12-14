@@ -1,0 +1,522 @@
+name: R2-02 independent synthetic mixed reads
+
+# One review branch only; first push only. No PR, main, timer, or deployment trigger.
+on:
+  push:
+    branches: [review/r2-02-mixed-read-20261215]
+    paths: ['.github/workflows/r202-isolated-mixed-reads.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  isolated:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.event.created && !github.event.deleted && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /platform/
+            /.github/workflows/r202-isolated-mixed-reads.yml
+      - name: Admit only the reviewed one-file candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS:$RUNNER_ENVIRONMENT:$GITHUB_EVENT_NAME" == true:github-hosted:push ]]
+          [[ "$RUNNER_OS:$RUNNER_ARCH" == Linux:X64 ]]
+          [[ "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/r202-isolated-mixed-reads.yml@refs/heads/review/r2-02-mixed-read-20261215" ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git show -s --format=%P HEAD)" == 992e55b92942e2429d6296d63d41cce6e97ce985 ]]
+          [[ "$(git diff-tree --no-commit-id --name-status -r HEAD)" == $'A\t.github/workflows/r202-isolated-mixed-reads.yml' ]]
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '10.0.404'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.16.0'
+      - name: Measure exact Release API on private PostgreSQL with seven Chromium actors
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          phase=prereq-pg
+          box=''
+          runner_tmp=''
+          fail_check() { printf '::error::R2-02 check failed: %s\n' "$1"; exit 1; }
+          outer_cleanup() {
+            local rc=$? clean=not-needed
+            trap - EXIT
+            if [[ -n "$box" && ( -e "$box" || -L "$box" ) ]]; then
+              clean=not-confirmed
+              if [[ -d "$box" && ! -L "$box" && "$box" == "$runner_tmp"/r103-release.* &&
+                    ! -f "$box/pgdata/postmaster.pid" ]] && rm -rf -- "$box" && [[ ! -e "$box" && ! -L "$box" ]]; then
+                clean=complete
+              else
+                rc=1
+              fi
+            elif [[ -n "$box" ]]; then
+              clean=already-removed
+            fi
+            if (( rc != 0 )); then
+              printf '::error::R2-02 not verified (phase=%s cleanup=%s); no fallback to the host network.\n' "$phase" "$clean"
+            fi
+            exit "$rc"
+          }
+          trap outer_cleanup EXIT
+          pg=/usr/lib/postgresql/16/bin
+          for name in postgres initdb pg_ctl psql; do
+            binary="$pg/$name"
+            [[ -x "$binary" ]] || fail_check "pg-binary-missing:$name"
+            owner="$(stat -Lc '%u' "$binary" 2>/dev/null)" || fail_check "pg-owner-unreadable:$name"
+            [[ "$owner" == 0 ]] || fail_check "pg-owner-unsafe:$name"
+            writable="$(find -L "$binary" -maxdepth 0 -perm /022 -print 2>/dev/null)" || fail_check "pg-mode-unreadable:$name"
+            [[ -z "$writable" ]] || fail_check "pg-mode-unsafe:$name"
+          done
+          pg_version="$("$pg/postgres" --version 2>/dev/null)" || fail_check pg-version-unreadable
+          [[ "$pg_version" =~ ^postgres\ \(PostgreSQL\)\ 16\. ]] || fail_check pg-major-not-16
+          phase=prereq-source
+          source_id="$(bash platform/scripts/release-source-id.sh 2>/dev/null)" || fail_check source-fingerprint-unavailable
+          [[ "$source_id" =~ ^[0-9a-f]{64}$ ]] || fail_check source-fingerprint-format
+          git_tree="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)" || fail_check source-git-tree
+          phase=prereq-scratch
+          runner_tmp="$(realpath -e -- "$RUNNER_TEMP" 2>/dev/null)" || fail_check scratch-root
+          [[ -d "$runner_tmp" && -O "$runner_tmp" ]] || fail_check scratch-root-owner
+          box="$(mktemp -d "$runner_tmp/r103-release.XXXXXXXX" 2>/dev/null)" || fail_check scratch-create
+          pg_port=15643
+          api_port=18083
+          socket_set() { ss -H -ltn "sport = :$1" | awk '{ print $4 }'; }
+          phase=prereq-ports
+          pg_sockets="$(socket_set "$pg_port")" || fail_check pg-port-check
+          api_sockets="$(socket_set "$api_port")" || fail_check api-port-check
+          [[ -z "$pg_sockets$api_sockets" ]] || fail_check fixture-port-already-used
+          phase=prereq-sdk
+          dotnet_bin="$(command -v dotnet)" || fail_check dotnet-missing
+          node_bin="$(command -v node)" || fail_check node-missing
+          export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+          sdk_cwd="$box/compile"
+          mkdir "$sdk_cwd" "$box/browser-tools" "$box/home" || fail_check scratch-dirs
+          printf '%s\n' '{"sdk":{"version":"10.0.404","rollForward":"disable","allowPrerelease":false}}' > "$sdk_cwd/global.json"
+          # Both the CLI muxer (cwd) and MSBuild (project directory) see this
+          # exact anchor. Read the platform tree directly from Git, not the host.
+          git archive --format=tar HEAD platform 2>/dev/null | tar -xf - -C "$sdk_cwd" 2>/dev/null || fail_check source-archive
+          staged_source="$(bash "$sdk_cwd/platform/scripts/release-source-id.sh" 2>/dev/null)" || fail_check staged-source-fingerprint
+          [[ "$staged_source" == "$source_id" ]] || fail_check staged-source-differs
+          project="$sdk_cwd/platform/src/Platform.Api/Platform.Api.csproj"
+          sdk_cli="$(cd "$sdk_cwd" && "$dotnet_bin" --version 2>/dev/null)" || fail_check dotnet-exact-cli-unavailable
+          [[ "$sdk_cli" == 10.0.404 ]] || fail_check dotnet-exact-cli-mismatch
+          sdk_project="$(cd "$sdk_cwd" && "$dotnet_bin" msbuild "$project" -nologo -getProperty:NETCoreSdkVersion 2>"$box/sdk-evaluation.log")" || fail_check dotnet-exact-project-unavailable
+          [[ "$sdk_project" == 10.0.404 ]] || fail_check dotnet-exact-project-mismatch
+          printf 'R2-02 prerequisites accepted: PG16, exact source, .NET CLI and project SDK 10.0.404.\n'
+          export PLAYWRIGHT_BROWSERS_PATH="$box/browsers"
+          phase=build
+          ( cd "$sdk_cwd"; "$dotnet_bin" publish "$project" -c Release \
+            --artifacts-path "$box/build" -o "$box/api" --source https://api.nuget.org/v3/index.json \
+            -p:UseSharedCompilation=false ) >"$box/build.log" 2>&1 || fail_check release-publish
+          [[ "$(bash "$sdk_cwd/platform/scripts/release-source-id.sh" 2>/dev/null)" == "$source_id" &&
+             "$(bash "$GITHUB_WORKSPACE/platform/scripts/release-source-id.sh" 2>/dev/null)" == "$source_id" ]] || fail_check post-build-source-fingerprint
+          api_sha="$(sha256sum "$box/api/Platform.Api.dll" | cut -d' ' -f1)"
+          printf '{"schema":1,"commit":"%s","sourceId":"%s"}\n' "$GITHUB_SHA" "$source_id" > "$box/api/tas-release.json"
+          chmod 400 "$box/api/tas-release.json"
+          phase=browser-tooling
+          printf '{"private":true,"dependencies":{"playwright":"1.55.0"}}\n' > "$box/browser-tools/package.json"
+          npm --prefix "$box/browser-tools" install --package-lock-only --ignore-scripts \
+            --omit=optional --no-fund --registry=https://registry.npmjs.org/ >"$box/browser-install.log" 2>&1
+          python3 - "$box/browser-tools/package-lock.json" <<'PY'
+          import json, sys
+          expected = {
+              "playwright": "sha512-sdCWStblvV1YU909Xqx0DhOjPZE4/5lJsIS84IfN9dAZfcl/CIZ5O8l3o0j7hPMjDvqoTF8ZUcc+i/GL5erstA==",
+              "playwright-core": "sha512-GvZs4vU3U5ro2nZpeiwyb0zuFaqb9sUiAJuyrWpcGouD8y9/HLgGbNRjIph7zU9D3hnPaisMl9zG9CgFi/biIg==",
+          }
+          packages = json.load(open(sys.argv[1]))["packages"]
+          assert set(packages) - {"", "node_modules/fsevents"} == {"node_modules/" + n for n in expected}
+          for n, digest in expected.items():
+              p = packages["node_modules/" + n]
+              assert p.get("version") == "1.55.0" and p.get("integrity") == digest
+              assert p.get("resolved") == f"https://registry.npmjs.org/{n}/-/{n}-1.55.0.tgz"
+          assert "node_modules/fsevents" not in packages or packages["node_modules/fsevents"].get("optional") is True
+          PY
+          npm --prefix "$box/browser-tools" ci --omit=optional --ignore-scripts --no-fund \
+            --registry=https://registry.npmjs.org/ >>"$box/browser-install.log" 2>&1
+          "$node_bin" "$box/browser-tools/node_modules/playwright/cli.js" install chromium >>"$box/browser-install.log" 2>&1
+          chrome="$("$node_bin" -e 'console.log(require(process.argv[1]).chromium.executablePath())' "$box/browser-tools/node_modules/playwright")"
+          chrome="$(realpath "$chrome")"
+          [[ "$chrome" == "$box/browsers/"* && -x "$chrome" && -O "$chrome" ]]
+          test -z "$(find "$chrome" -maxdepth 0 -perm /022 -print)"
+          browser_sha="$(sha256sum "$chrome" | cut -d' ' -f1)"
+
+          cat >"$box/isolated.sh" <<'ISOLATED'
+          set -euo pipefail
+          set +x
+          umask 077
+          cd "$GITHUB_WORKSPACE"
+          test "$(readlink /proc/self/ns/net)" != "$outer_net"
+          [[ "$(/usr/sbin/ip -o link show | awk -F': ' '{print $2}')" == lo ]]
+          /usr/sbin/ip -j address show dev lo | python3 -c 'import json,sys; v=json.load(sys.stdin); a=[x["local"] for x in v[0]["addr_info"]]; assert len(v)==1 and "127.0.0.1" in a and set(a) <= {"127.0.0.1", "::1"}'
+          if /usr/sbin/ip -4 route get 192.0.2.1 >/dev/null 2>&1 ||
+             /usr/sbin/ip -6 route get 2001:db8::1 >/dev/null 2>&1; then
+            exit 1
+          fi
+          [[ "$(id -u)" == "$local_uid" && "$local_uid" != 0 ]]
+          [[ "$(awk '/^CapPrm:|^CapEff:/{print $2}' /proc/self/status | sort -u)" == 0000000000000000 ]]
+          grep -Eq '^NoNewPrivs:\s+1$' /proc/self/status
+          test ! -w /var/run/docker.sock
+          # After admission, all DB, API and Chromium network I/O stays on this lo.
+          phase=admitted
+          api_pid=''
+          observer_pid=''
+          socket_set() { ss -H -ltn "sport = :$1" | awk '{ print $4 }'; }
+          cleanup() {
+            local rc=$? clean=1
+            trap - EXIT
+            set +e
+            if [[ -n "$observer_pid" ]]; then
+              : > "$box/workload.done"
+              wait "$observer_pid" 2>/dev/null || clean=0
+            fi
+            if [[ -n "$api_pid" ]]; then
+              kill -TERM "$api_pid" 2>/dev/null || true
+              for attempt in {1..20}; do kill -0 "$api_pid" 2>/dev/null || break; sleep .1; done
+              if kill -0 "$api_pid" 2>/dev/null; then
+                kill -KILL "$api_pid" 2>/dev/null || true
+                clean=0
+              fi
+              wait "$api_pid" 2>/dev/null || true
+            fi
+            if [[ -f "$box/pgdata/postmaster.pid" ]]; then
+              "$pg/pg_ctl" -D "$box/pgdata" -w -t 10 -m fast stop >/dev/null 2>&1 || clean=0
+            fi
+            if [[ "$box" == "$runner_tmp"/r103-release.* && -d "$box" && ! -L "$box" &&
+                  ! -f "$box/pgdata/postmaster.pid" ]]; then
+              rm -rf -- "$box" || clean=0
+            else
+              clean=0
+            fi
+            if [[ -e "$box" ]] || [[ -n "$(socket_set "$api_port")$(socket_set "$pg_port")" ]]; then clean=0; fi
+            if (( rc == 0 && clean == 1 )); then
+              {
+                echo "R2-02: SYNTHETIC_MIXED_READ_BASELINE_PASS; Timeweb parity and production SLO NOT_RUN"
+                printf 'Git SHA %s; tree %s; release source %s; API DLL SHA256 %s\n' "$GITHUB_SHA" "$git_tree" "$source_id" "$api_sha"
+                printf 'PG16 fixture identity hash %s; migrations %s; Chromium SHA256 %s; version %s\n' "$cluster" "$migration_count" "$browser_sha" "$browser_version"
+                echo 'Observed: restricted netns (only lo/no routes), fresh private PGDATA, separate roles, loopback listeners, bounded mixed browser reads, cleanup complete. The timed result excludes logins and UI rendering.'
+              } | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            printf '::error::Synthetic mixed read profile did not pass (phase=%s cleanup=%s); provider parity NOT_RUN.\n' "$phase" "$clean"
+            exit 1
+          }
+          trap cleanup EXIT
+          # Generate only disposable credentials, after all dependency/build commands.
+          phase=postgres
+          super_pw="$(openssl rand -hex 24)"; migrate_pw="$(openssl rand -hex 24)"
+          api_pw="$(openssl rand -hex 24)"; teacher_pw="$(openssl rand -hex 24)"
+          jwt="$(openssl rand -base64 48)"; pepper="$(openssl rand -base64 48)"
+          test "$super_pw" != "$migrate_pw" && test "$super_pw" != "$api_pw" && test "$migrate_pw" != "$api_pw"
+          "$pg/initdb" -D "$box/pgdata" -U r103_admin -E UTF8 --locale=C -A scram-sha-256 \
+            --pwfile=<(printf '%s\n' "$super_pw") >"$box/pg-init.log" 2>&1
+          "$pg/pg_ctl" -D "$box/pgdata" -l "$box/pg.log" -w -t 15 \
+            -o "-h 127.0.0.1 -p $pg_port -c unix_socket_directories=''" start >/dev/null
+          [[ "$(socket_set "$pg_port")" == "127.0.0.1:$pg_port" ]]
+          db() {
+            local username="$1" password="$2" database="$3"; shift 3
+            env -i PATH=/usr/bin:/bin PGHOST=127.0.0.1 PGCONNECT_TIMEOUT=2 "PGPORT=$pg_port" "PGUSER=$username" "PGPASSWORD=$password" \
+              "$pg/psql" -X -Atq -v ON_ERROR_STOP=1 -d "$database" "$@"
+          }
+          db r103_admin "$super_pw" postgres >/dev/null 2>"$box/pg-roles.log" <<SQL
+          CREATE ROLE r103_migrator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '$migrate_pw';
+          CREATE ROLE r103_runtime LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '$api_pw';
+          CREATE DATABASE tas_r103_smoke OWNER r103_migrator;
+          REVOKE ALL ON DATABASE tas_r103_smoke FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tas_r103_smoke TO r103_runtime;
+          SQL
+          [[ "$(db r103_admin "$super_pw" postgres -c 'SHOW data_directory')" == "$box/pgdata" ]]
+          cluster="$(db r103_admin "$super_pw" postgres -c 'SELECT system_identifier FROM pg_control_system()' | sha256sum | cut -d' ' -f1)"
+          [[ "$(db r103_migrator "$migrate_pw" tas_r103_smoke -c "SELECT to_regnamespace('platform') IS NULL")" == t ]]
+          app() {
+            local username="$1" password="$2"; shift 2
+            local extras=()
+            if [[ "$1" == --bootstrap-teacher ]]; then
+              local role_id="$2"
+              [[ "$role_id" =~ ^[123]$ ]]
+              extras=("TeacherBootstrap__Email=fixture-teacher-$role_id@r202.invalid" "TeacherBootstrap__Password=$teacher_pw" "TeacherBootstrap__Workspace=r202-$role_id")
+              set -- --bootstrap-teacher
+            fi
+            cd "$box/api"
+            exec env -i PATH=/usr/bin:/bin "HOME=$box/home" "DOTNET_ROOT=$(dirname "$(realpath "$dotnet_bin")")" \
+              DOTNET_NOLOGO=1 ASPNETCORE_ENVIRONMENT=Production "ASPNETCORE_URLS=http://127.0.0.1:$api_port" \
+              "Cors__AllowedOrigins__0=http://127.0.0.1:$api_port" "Jwt__SigningKey=$jwt" \
+              Jwt__Issuer=r103-stage Jwt__Audience=r103-stage "StudentCodes__Pepper=$pepper" \
+              "Database__ConnectionString=Host=127.0.0.1;Port=$pg_port;Database=tas_r103_smoke;Username=$username;Password=$password;Application Name=r103-$username" \
+              "${extras[@]}" "$dotnet_bin" Platform.Api.dll "$@"
+          }
+          phase=migration-and-fixture
+          (app r103_migrator "$migrate_pw" --migrate) >"$box/migrate.log" 2>&1
+          for role_id in 1 2 3; do
+            (app r103_migrator "$migrate_pw" --bootstrap-teacher "$role_id") >>"$box/bootstrap.log" 2>&1
+          done
+          db r103_migrator "$migrate_pw" tas_r103_smoke >/dev/null 2>"$box/fixture.log" <<'SQL'
+          INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActive","CreatedAt")
+          SELECT gen_random_uuid(),"Id",'R202_'||right("Slug",1),'Synthetic maths',true,now()
+          FROM platform."Workspaces" WHERE "Slug" IN ('r202-1','r202-2','r202-3');
+          GRANT USAGE ON SCHEMA public,platform TO r103_runtime;
+          GRANT SELECT ON public."__EFMigrationsHistory" TO r103_runtime;
+          GRANT SELECT ON ALL TABLES IN SCHEMA platform TO r103_runtime;
+          GRANT UPDATE ON platform."WorkspaceMemberships",platform."TeacherUsers" TO r103_runtime;
+          GRANT INSERT ON platform."TeacherSessions" TO r103_runtime;
+          CREATE TEMP TABLE workload_fixture AS
+          SELECT v.pupil,gen_random_uuid() AS student_id,gen_random_uuid() AS membership_id,gen_random_uuid() AS task_id,
+                 w."Id" AS workspace_id,p."Id" AS program_id,t."PasswordHash" AS password_hash
+          FROM (VALUES (1,1),(2,1),(3,2),(4,3)) AS v(pupil,teacher)
+          JOIN platform."Workspaces" w ON w."Slug"='r202-'||v.teacher
+          JOIN platform."Programs" p ON p."WorkspaceId"=w."Id" AND p."Code"='R202_'||v.teacher
+          JOIN platform."TeacherUsers" t ON t."NormalizedEmail"=upper('fixture-teacher-'||v.teacher||'@r202.invalid');
+          INSERT INTO platform."Students" ("Id","DisplayName","CreatedAt","IsActive")
+          SELECT student_id,'R202 Pupil '||pupil,now(),true FROM workload_fixture;
+          INSERT INTO platform."WorkspaceStudentMemberships" ("Id","WorkspaceId","ProgramId","StudentId","CreatedAt","IsActive","CodeHash")
+          SELECT membership_id,workspace_id,program_id,student_id,now(),true,
+                 decode(replace(gen_random_uuid()::text||gen_random_uuid()::text,'-',''),'hex') FROM workload_fixture;
+          -- Both normal password login paths use ASP.NET Identity's default hasher.
+          -- Reuse the freshly derived per-workspace synthetic hash only in this throwaway DB.
+          INSERT INTO platform."StudentLogins" ("MembershipId","WorkspaceId","StudentId","Login","PasswordHash","CreatedAt")
+          SELECT membership_id,workspace_id,student_id,'fixture-pupil-'||pupil,password_hash,now() FROM workload_fixture;
+          INSERT INTO platform."NativeHomeworkTasks" ("Id","WorkspaceId","ProgramId","RequestId","Title","Prompt","CreatedAt")
+          SELECT task_id,workspace_id,program_id,gen_random_uuid(),'R202 Assignment '||pupil,'Synthetic arithmetic exercise.',now() FROM workload_fixture;
+          INSERT INTO platform."NativeHomeworkAssignments" ("Id","WorkspaceId","TaskId","ProgramId","MembershipId","StudentId","RequestId","AssignedAt","DeadlineAt")
+          SELECT gen_random_uuid(),workspace_id,task_id,program_id,membership_id,student_id,gen_random_uuid(),now(),now()+interval '2 days' FROM workload_fixture;
+          -- SELECT ... FOR SHARE in password login requires an UPDATE column privilege;
+          -- no grant on credential hashes, identity keys or assignment rows.
+          GRANT UPDATE ("CreatedAt") ON platform."StudentLogins",platform."WorkspaceStudentMemberships",platform."Students",platform."Workspaces",platform."Programs" TO r103_runtime;
+          SQL
+          [[ "$(db r103_runtime "$api_pw" tas_r103_smoke -c "SELECT NOT pg_has_role(current_user,'r103_migrator','MEMBER') AND NOT has_schema_privilege('platform','CREATE') AND NOT has_table_privilege('platform.\"Programs\"','INSERT,UPDATE,DELETE,TRUNCATE')")" == t ]]
+          (app r103_runtime "$api_pw" --db-role-readonly) >"$box/role.json" 2>"$box/role.log"
+          migration_count="$(python3 - "$box/role.json" <<'PY'
+          import json, sys
+          r=json.load(open(sys.argv[1])); m=r["migrations"]
+          assert r["readOnly"] and not any(r["role"].values())
+          assert r["tables"] and all(t["ownedTables"] == 0 for t in r["tables"])
+          assert m["knownCount"] == m["appliedKnownCount"] > 0 and not m["unknownCount"] and not m["pending"]
+          print(m["knownCount"])
+          PY
+          )"
+          [[ "$(db r103_migrator "$migrate_pw" tas_r103_smoke -c 'SELECT count(*) FROM platform."StudentLogins"')" == 4 ]]
+          [[ "$(db r103_migrator "$migrate_pw" tas_r103_smoke -c 'SELECT count(*) FROM platform."NativeHomeworkAssignments"')" == 4 ]]
+          phase=runtime
+          (app r103_runtime "$api_pw" --serve-migrated) >"$box/api.log" 2>&1 & api_pid=$!
+          for attempt in {1..35}; do
+            [[ "$(curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$api_port/health/ready" 2>/dev/null || true)" != Healthy ]] || break
+            kill -0 "$api_pid" 2>/dev/null
+            sleep .25
+          done
+          [[ "$(socket_set "$api_port")" == "127.0.0.1:$api_port" ]]
+          observe_waits() {
+            for attempt in {1..300}; do
+              [[ ! -e "$box/workload.done" ]] || return 0
+              [[ ! -e "$box/workload.started" ]] || break
+              sleep .1
+            done
+            [[ -f "$box/workload.started" ]] || return 0
+            for attempt in {1..110}; do
+              [[ ! -e "$box/workload.done" ]] || return 0
+              db r103_admin "$super_pw" tas_r103_smoke -c "SET statement_timeout='1000ms'; SELECT count(*) FILTER (WHERE state='active'), count(*) FILTER (WHERE wait_event_type='Lock'), count(*) FILTER (WHERE wait_event_type='Lock' AND cardinality(pg_blocking_pids(pid))>0) FROM pg_stat_activity WHERE usename='r103_runtime' AND datname='tas_r103_smoke' AND client_addr='127.0.0.1'" || return 1
+              sleep .5
+            done
+          }
+          observe_waits >"$box/pg-observed.tsv" 2>"$box/pg-observed.log" & observer_pid=$!
+          phase=mixed-browser-reads
+          node_rc=0
+          timeout --kill-after=3s 86s env -i PATH=/usr/bin:/bin "HOME=$box/home" "PLAYWRIGHT_BROWSERS_PATH=$box/browsers" \
+            "R103_BOX=$box" "R103_BROWSER=$chrome" "R103_ORIGIN=http://127.0.0.1:$api_port" \
+            "R103_TEACHER_PASSWORD=$teacher_pw" "R103_SHA=$GITHUB_SHA" "R103_SOURCE=$source_id" \
+            "$node_bin" >"$box/browser.log" 2>"$box/browser.err" <<'JS' || node_rc=$?
+          const fs = require('node:fs');
+          const { setTimeout: sleep } = require('node:timers/promises');
+          const { performance } = require('node:perf_hooks');
+          const { chromium } = require(process.env.R103_BOX + '/browser-tools/node_modules/playwright');
+          const box = process.env.R103_BOX, origin = process.env.R103_ORIGIN;
+          const password = process.env.R103_TEACHER_PASSWORD;
+          const waves = 19, cadenceMs = 2500, budgetMs = 54000;
+          const paths = {
+            programs:'/api/v1/teacher/programs', pupils:'/api/v1/teacher/students?summary=dashboard',
+            homework:'/api/v1/homework/native/assignments',
+          };
+          const expected = {programs:57, pupils:57, homework:76};
+          const plans = [1,2,3].map(id=>({role:'teacher', id, mine:id===1?[1,2]:[id+1], paths:['programs','pupils']}))
+            .concat([1,2,3,4].map(id=>({role:'student',id,mine:[id],paths:['homework']})));
+          let outside = 0;
+          function need(test, step) { if (!test) throw new Error(step); }
+          function percentile(a,p) { return a.length ? Math.round(a[Math.ceil(p*a.length)-1]*100)/100 : null; }
+          (async () => {
+            const browser = await chromium.launch({executablePath:process.env.R103_BROWSER,headless:true,timeout:10000});
+            try {
+              for (const actor of plans) {
+                const ctx = await browser.newContext({serviceWorkers:'block'});
+                await ctx.route('**/*', route => {
+                  if (new URL(route.request().url()).origin === origin) return route.continue();
+                  outside++;
+                  return route.abort();
+                });
+                const page = actor.page = await ctx.newPage();
+                const first = await page.goto(origin+'/health/live',{timeout:6000});
+                need(first.status()===200 && (await first.text()).trim()==='Healthy','browser-health');
+                const info = await page.evaluate(async ({who,id,password,verify})=>{
+                  const get=path=>fetch(path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(2500)});
+                  const healthy=async path=>{
+                    const r=await get(path);
+                    return r.status===200 && (r.headers.get('content-type')||'').split(';')[0]==='text/plain' && (await r.text()).trim()==='Healthy';
+                  };
+                  let identity;
+                  if (verify) {
+                    const r = await get('/health/version');
+                    identity = {ready:await healthy('/health/ready'),migrations:await healthy('/health/migrations'),
+                      schema:(await r.clone().json()).schema,status:r.status, release:await r.json(),
+                      source:r.headers.get('x-tas-source'),commit:r.headers.get('x-tas-commit'),
+                      anonymous:(await get('/api/v1/teacher/programs')).status};
+                  }
+                  const credentials = who==='teacher' ? {email:`fixture-teacher-${id}@r202.invalid`,workspace:`r202-${id}`,password} : {login:`fixture-pupil-${id}`,password,persistent:false};
+                  const session = await fetch(who==='teacher'?'/api/v1/teacher-sessions':'/api/v1/student-sessions/login',{
+                    method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4000),headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify(credentials),
+                  });
+                  if (session.status!==200) return {login:false};
+                  const record = await session.json();
+                  if (typeof record.accessToken!=='string' || (who==='student' && record.student?.displayName!==`R202 Pupil ${id}`)) return {login:false};
+                  window.r202Get = async ({path,key,id,mine,timeoutMs})=>{
+                    const start=performance.now();
+                    let status=0;
+                    try {
+                      const r=await fetch(path,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(timeoutMs),headers:{Authorization:'Bearer '+record.accessToken}});
+                      status=r.status;
+                      const raw=await r.text(), elapsedMs=performance.now()-start;
+                      if (status!==200) return {key,kind:'http',status,elapsedMs};
+                      const body=JSON.parse(raw);
+                      if (!Array.isArray(body)) return {key,kind:'contract',status,elapsedMs};
+                      const exact = key==='programs' ? body.length===1 && body[0].code===`R202_${id}` :
+                        key==='pupils' ? body.length===mine.length && body.map(x=>x.studentName).sort().join('|')===mine.map(i=>`R202 Pupil ${i}`).sort().join('|') :
+                        key==='homework' && body.length===1 && body[0].title===`R202 Assignment ${id}`;
+                      return {key,kind:exact?'ok':'scope',status,elapsedMs};
+                    } catch (e) {
+                      return {key,kind:e.name==='TimeoutError'?'timeout':(status===200?'contract':'network'),status,elapsedMs:performance.now()-start};
+                    }
+                  };
+                  return {login:true,identity};
+                },{who:actor.role,id:actor.id,password,verify:actor.role==='teacher'&&actor.id===1});
+                need(info.login,actor.role+'-login');
+                if (info.identity) {
+                  const e=info.identity, c=process.env.R103_SHA, s=process.env.R103_SOURCE;
+                  need(e.ready&&e.migrations&&e.schema===1&&e.status===200&&e.release.status==='commit-declared'&&
+                    e.release.sourceId===s&&e.source===s&&e.release.commit===c&&e.commit===c&&e.anonymous===401,'release-identity');
+                }
+              }
+              // Actors never overlap their own requests. Only same-origin real browser
+              // fetch is timed; no UI render, synthetic logins, health or warmup measured.
+              const base=performance.now(), results=[];
+              fs.writeFileSync(box+'/workload.started','', {flag:'wx',mode:0o600});
+              let inFlight=0, peak=0;
+              for (let wave=0; wave<waves; wave++) {
+                const wait=base+wave*cadenceMs-performance.now();
+                if (wait>0) await sleep(wait);
+                if (performance.now()>=base+budgetMs) break;
+                await Promise.all(plans.map(async ({page,id,mine,paths:keys})=>{
+                  for (const key of keys) {
+                    const left=Math.floor(base+budgetMs-performance.now());
+                    if (left<=50) break;
+                    const timeoutMs=Math.min(2500,left);
+                    inFlight++; peak=Math.max(peak,inFlight);
+                    try { results.push(await page.evaluate(args=>window.r202Get(args),{path:paths[key],key,id,mine,timeoutMs})); }
+                    catch { results.push({key,kind:'browser',status:0,elapsedMs:0}); }
+                    finally {inFlight--;}
+                  }
+                }));
+              }
+              fs.writeFileSync(box+'/workload.done','', {flag:'wx',mode:0o600});
+              const routes={};
+              for (const key of Object.keys(expected)) {
+                const entries=results.filter(x=>x.key===key), ok=entries.filter(x=>x.kind==='ok').map(x=>x.elapsedMs).sort((a,b)=>a-b);
+                routes[key]={expected:expected[key],attempted:entries.length,ok:ok.length,http4xx:entries.filter(x=>x.kind==='http'&&x.status>=400&&x.status<500).length,
+                  http5xx:entries.filter(x=>x.kind==='http'&&x.status>=500&&x.status<600).length,timeouts:entries.filter(x=>x.kind==='timeout').length,
+                  scopeFailures:entries.filter(x=>x.kind==='scope').length,otherErrors:entries.filter(x=>x.kind!=='ok'&&x.kind!=='timeout'&&x.kind!=='scope'&&!(x.kind==='http'&&x.status>=400&&x.status<600)).length,
+                  p50Ms:percentile(ok,.5),p95Ms:percentile(ok,.95)};
+              }
+              console.log(JSON.stringify({version:browser.version(),actors:plans.length,attempted:results.length,peak,
+                seconds:Math.round((performance.now()-base)/10)/100,outside,routes}));
+            } finally { await browser.close(); }
+          })().catch(err=>{console.error('mixed browser stage did not finish: '+(/^(?:[a-z]+-login|browser-health|release-identity)$/.test(err.message)?err.message:'browser-run'));process.exitCode=1;});
+          JS
+          : > "$box/workload.done"
+          observation_ok=1
+          wait "$observer_pid" || observation_ok=0
+          observer_pid=''
+          phase=mixed-receipt
+          if (( node_rc != 0 )); then
+            reason="$(grep -Exe '^mixed browser stage did not finish: (teacher-login|student-login|browser-health|release-identity|browser-run)$' "$box/browser.err" || true)"
+            printf '::error::Mixed browser verifier stopped (code=%s). %s\n' "$node_rc" "$reason"
+            exit 1
+          fi
+          phase=mixed-verdict
+          python3 - "$box/browser.log" "$box/pg-observed.tsv" "$observation_ok" "$box/browser-version.txt" <<'REPORT'
+          import json, math, re, sys
+          v=json.load(open(sys.argv[1])); stats=[]
+          try:
+              for line in open(sys.argv[2]):
+                  a=line.strip().split('|'); assert len(a)==3 and all(re.fullmatch(r'\d+',x) for x in a)
+                  stats.append(tuple(map(int,a)))
+          except (OSError,ValueError,AssertionError):
+              stats=[]
+          expected={'programs':57,'pupils':57,'homework':76}
+          assert isinstance(v,dict) and set(v['routes'])==set(expected) and v['actors']==7
+          assert re.fullmatch(r'\d+\.\d+\.\d+\.\d+',v['version'])
+          assert type(v['seconds']) in (int,float) and math.isfinite(v['seconds']) and v['seconds']>=0
+          assert type(v['attempted']) is int and 0<=v['attempted']<=190 and type(v['peak']) is int and 0<=v['peak']<=12
+          assert type(v['outside']) is int and v['outside']>=0
+          fields=('expected','attempted','ok','http4xx','http5xx','timeouts','scopeFailures','otherErrors')
+          for key,n in expected.items():
+              r=v['routes'][key]; assert r['expected']==n and all(type(r[k]) is int and 0<=r[k]<=n for k in fields)
+              assert r['attempted']==sum(r[k] for k in fields[2:])
+              for k in ('p50Ms','p95Ms'):
+                  z=r[k]; assert (z is None and r['ok']==0) or (type(z) in (float,int) and math.isfinite(z) and z>=0)
+          print(f"Mixed read profile: actors=7 (3 teacher,4 pupil) attempts={v['attempted']}/190 peak={v['peak']}/12 elapsed_s={v['seconds']} browser_external_attempts={v['outside']}")
+          for key in expected:
+              r=v['routes'][key]
+              print(f"{key}: {r['ok']}/{r['attempted']} OK; HTTP4xx={r['http4xx']} HTTP5xx={r['http5xx']} timeout={r['timeouts']} scope={r['scopeFailures']} other={r['otherErrors']}; p50_ms={r['p50Ms']} p95_ms={r['p95Ms']}")
+          if stats and sys.argv[3]=='1':
+              print(f"PostgreSQL sampling (~500ms): samples={len(stats)} peak_active={max(x[0] for x in stats)} lock_wait_samples={sum(x[1]>0 for x in stats)} blocker_seen_samples={sum(x[2]>0 for x in stats)}; no claim about missed waits or pool acquisition.")
+          else:
+              print('PostgreSQL sampled waits: NOT_EVALUATED (no reliable samples).')
+          with open(sys.argv[4],'w') as f: f.write(v['version'])
+          assert v['outside']==0 and v['attempted']==190 and 1<=v['peak']<=7 and 40<=v['seconds']<=55
+          assert all(v['routes'][key]['attempted']==n and v['routes'][key]['ok']==n for key,n in expected.items())
+          REPORT
+          browser_version="$(cat "$box/browser-version.txt")"
+          phase=postconditions
+          [[ "$(db r103_admin "$super_pw" tas_r103_smoke -c "SELECT count(*) >= 1 FROM pg_stat_activity WHERE usename='r103_runtime' AND datname='tas_r103_smoke' AND client_addr='127.0.0.1'")" == t ]]
+          [[ "$(db r103_migrator "$migrate_pw" tas_r103_smoke -c 'SELECT count(*) FROM platform."TeacherSessions"')" == 3 ]]
+          [[ "$(db r103_migrator "$migrate_pw" tas_r103_smoke -c 'SELECT count(*) FROM platform."Programs"')" == 3 ]]
+          [[ "$(db r103_migrator "$migrate_pw" tas_r103_smoke -c 'SELECT count(*) FROM platform."NativeHomeworkAssignments" WHERE "Answer" IS NULL AND "SubmittedAt" IS NULL')" == 4 ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(bash platform/scripts/release-source-id.sh)" == "$source_id" ]]
+          phase=completed
+          ISOLATED
+          phase=admission
+          outer_net="$(readlink /proc/self/ns/net)"
+          local_uid="$(id -u)"; local_gid="$(id -g)"
+          [[ "$local_uid" =~ ^[0-9]+$ && "$local_uid" != 0 && "$local_gid" =~ ^[0-9]+$ ]]
+          # Standard hosted VM sudo only creates a private netns and brings up
+          # its own lo. No links to host/Internet; unprivileged user thereafter.
+          sudo -n /usr/bin/unshare --net --fork -- /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin \
+            "box=$box" "runner_tmp=$runner_tmp" "pg=$pg" "dotnet_bin=$dotnet_bin" "node_bin=$node_bin" \
+            "source_id=$source_id" "git_tree=$git_tree" "api_sha=$api_sha" "chrome=$chrome" \
+            "browser_sha=$browser_sha" "pg_port=$pg_port" "api_port=$api_port" \
+            "GITHUB_WORKSPACE=$GITHUB_WORKSPACE" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" "GITHUB_SHA=$GITHUB_SHA" \
+            "outer_net=$outer_net" "local_uid=$local_uid" "local_gid=$local_gid" /bin/bash -c '
+              set -euo pipefail
+              [[ "$(readlink /proc/self/ns/net)" != "$outer_net" ]]
+              /usr/sbin/ip link set dev lo up
+              exec /usr/bin/setpriv --reuid="$local_uid" --regid="$local_gid" --clear-groups \
+                --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
+                /bin/bash "$box/isolated.sh"
+            '
