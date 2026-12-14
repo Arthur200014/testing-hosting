@@ -34,6 +34,22 @@ public sealed class MigrationReadinessTests(ApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task MigrationStartupGateRequiresReadableCurrentHistory()
+    {
+        // This fixture is isolated PostgreSQL. No hosted database is targeted.
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        await db.Database.MigrateAsync();
+        Assert.True(await MigrationStartupGate.IsReadyAsync(factory.Services));
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync(
+            "LOCK TABLE public.\"__EFMigrationsHistory\" IN ACCESS EXCLUSIVE MODE");
+        Assert.False(await MigrationStartupGate.IsReadyAsync(factory.Services));
+        await transaction.RollbackAsync();
+    }
+
+    [Fact]
     public async Task MigrationHealthIsReadOnlyAndHealthyAfterCommittedMigrations()
     {
         await using var scope = factory.Services.CreateAsyncScope();

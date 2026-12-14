@@ -38,4 +38,24 @@ test "$status" -eq 42
 printf '/app/Platform.Api.dll --migrate\n' > "$task_dir/expected"
 cmp "$task_dir/expected" "$ENTRYPOINT_TEST_LOG"
 
-echo 'PASS: web startup migrates first; explicit commands bypass; migration failure blocks web startup'
+# Public defaults are unchanged; opting in must not execute a migrator.
+: > "$ENTRYPOINT_TEST_LOG"
+TAS_DB_STARTUP_MODE=migration-first sh "$entrypoint"
+printf '/app/Platform.Api.dll --serve-migrated\n' > "$task_dir/expected"
+cmp "$task_dir/expected" "$ENTRYPOINT_TEST_LOG"
+
+: > "$ENTRYPOINT_TEST_LOG"
+TAS_DB_STARTUP_MODE=migration-first ENTRYPOINT_TEST_FAIL_MIGRATE=0 sh "$entrypoint" --migrate
+printf '/app/Platform.Api.dll --migrate\n' > "$task_dir/expected"
+cmp "$task_dir/expected" "$ENTRYPOINT_TEST_LOG"
+
+: > "$ENTRYPOINT_TEST_LOG"
+set +e
+TAS_DB_STARTUP_MODE=misconfigured sh "$entrypoint" 2> "$task_dir/rejected"
+status=$?
+set -e
+test "$status" -eq 2
+test ! -s "$ENTRYPOINT_TEST_LOG"
+grep -Fxq 'Invalid TAS database startup mode.' "$task_dir/rejected"
+
+echo 'PASS: legacy auto-migrate, explicit commands, migration-first opt-in and fail-closed invalid mode'
