@@ -222,6 +222,7 @@
       if(response.status===401 && authorized && requestingToken && requestingToken===token) {
         sessionVersion++;
         clearWorksPilot();
+        setTasBusy($('assignments'),false);
         $('assignments').replaceChildren();
       }
       if (!response.ok) { const error = new Error(response.status === 401 ? 'Войдите заново.' :

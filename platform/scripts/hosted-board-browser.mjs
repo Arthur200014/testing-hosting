@@ -1,6 +1,7 @@
 import {registerPupil,loginPupil} from '../test-fixtures/student-password.mjs';
 import {hasInvitationRelease} from './hosted-student-version.mjs';
 import assert from 'node:assert/strict';
+import {spawnSync, execFileSync} from 'node:child_process';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
 
@@ -36,21 +37,29 @@ async function api(path, token, method = 'GET', body, status = 200) {
   return status === 204 || status === 404 ? null : response.json();
 }
 
-// Wait for the new hosted image before creating any fixtures.
-let deployed = false;
-for (let attempt = 0; attempt < 48; attempt++) {
-  try {
-    const response = await fetch(hosted + 'teacher.html', {signal:AbortSignal.timeout(15000), cache:'no-store'});
-    const html = await response.text();
-    deployed = response.ok && html.includes('aria-label="Доски классов"') && html.includes('id="sessionStartup"') && html.includes('name="tas-board-transport" content="signalr"') &&
-      await hasInvitationRelease(hosted,html);
-  } catch {}
-  if (deployed) break;
-  await new Promise(resolve => setTimeout(resolve, 10000));
+// Readiness is an admission gate, not a PASS of the published board or proof of a declared build SHA.
+const expectedCommit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const expectedSource=execFileSync('bash',['platform/scripts/release-source-id.sh'],{encoding:'utf8'}).trim();
+assert.match(expectedCommit,/^[0-9a-f]{40}$/);
+assert.match(expectedSource,/^[0-9a-f]{64}$/);
+if (process.env.GITHUB_ACTIONS==='true') {
+  assert.equal(process.env.GITHUB_REF,'refs/heads/main','Hosted board admission requires main');
+  assert.equal(process.env.GITHUB_SHA,expectedCommit,'Checkout is not the event head');
 }
-assert.ok(deployed, 'BLOCKED before synthetic signup: matching board and invitation release not confirmed on Timeweb');
+const gate=spawnSync('python3',['-B','platform/scripts/hosted-board-admission.py','--commit',expectedCommit,'--source',expectedSource],
+  {encoding:'utf8',timeout:330000,maxBuffer:16384});
+const gateNote=(gate.stdout||'').trim();
+assert.ok(gate.status===0 && /^ADMITTED: (?:COMMIT_AND_SOURCE|SOURCE_ONLY_COMMIT_UNVERIFIED); 2 consecutive exact-source snapshots x 9 probes; not a release verdict$/.test(gateNote),
+  'BLOCKED before synthetic signup: exact hosted release readiness was not stable');
+console.log(gateNote);
+const teacherEntry=await fetch(hosted + 'teacher.html',{signal:AbortSignal.timeout(15000),cache:'no-store',redirect:'error'});
+const teacherHtml=await teacherEntry.text();
+assert.ok(teacherEntry.ok && teacherEntry.headers.get('x-tas-source')===expectedSource && teacherHtml.includes('aria-label="Доски классов"') &&
+  teacherHtml.includes('id="sessionStartup"') && teacherHtml.includes('name="tas-board-transport" content="signalr"') &&
+  await hasInvitationRelease(hosted,teacherHtml),'BLOCKED before signup: hosted teacher and invitation assets disagree');
 const boardResponse = await fetch(origin + '/board-pilot/board/', {signal:AbortSignal.timeout(15000),cache:'no-store'});
 assert.equal(boardResponse.status,200);
+assert.equal(boardResponse.headers.get('x-tas-source'),expectedSource,'Board source changed before browser start');
 assert.ok((await boardResponse.text()).includes('name="tas-board-transport" content="signalr"'), 'Production editor must serve SignalR marker');
 const oldResponse = await fetch(origin + '/board-pilot/socket.io/?EIO=4&transport=polling', {signal:AbortSignal.timeout(15000)});
 assert.equal(oldResponse.status,404,'Legacy Socket.IO endpoint must be gone');
@@ -199,9 +208,44 @@ try {
   await count(restartedPage.frame({url:origin + '/board-pilot/board/'}), 2);
   await second.page.locator('#logout').click();
   await second.page.locator('#loginScreen:not([hidden])').waitFor();
-  await second.page.reload();
-  await second.page.locator('#loginForm button[type="submit"]:enabled').waitFor();
-  assert.equal(await second.page.locator('#app').isVisible(), false);
+  const finalPage=second.page;
+  const http={document:new Set(),current:new Set(),modules:new Set()};
+  const bucket=request=>{
+    const u=new URL(request.url());
+    if (u.origin!==origin || request.method()!=='GET') return null;
+    if (u.pathname==='/api/v1/teacher-sessions/current') return 'current';
+    if (u.pathname==='/board-pilot/cabinet/teacher.html' && request.resourceType()==='document') return 'document';
+    if (u.pathname.startsWith('/board-pilot/cabinet/') && request.resourceType()==='script') return 'modules';
+    return null;
+  };
+  const capture=(request,code)=>{
+    const category=bucket(request);
+    if (category && Number.isInteger(code) && code>=0 && code<=599) http[category].add(code);
+  };
+  const observeResponse=response=>capture(response.request(),response.status());
+  const observeFailure=request=>capture(request,0);
+  finalPage.on('response',observeResponse);
+  finalPage.on('requestfailed',observeFailure);
+  let finished=false;
+  try {
+    await finalPage.reload();
+    await finalPage.locator('#loginForm button[type="submit"]:enabled').waitFor();
+    const only=(group,valid)=>group.size>0 && [...group].every(valid);
+    finished=only(http.document,status=>status===200) && only(http.current,status=>status===204||status===401) &&
+      [...http.modules].every(status=>(status>=200&&status<300)||status===304) &&
+      !(await finalPage.locator('#app').isVisible()) && !(await finalPage.locator('#sessionStartupRetry').isVisible());
+  } catch { /* Report only allowlisted statuses and form state, never a body or raw browser error. */ }
+  finally {
+    finalPage.off('response',observeResponse);
+    finalPage.off('requestfailed',observeFailure);
+  }
+  if (!finished) {
+    const visible=selector=>finalPage.locator(selector).isVisible().catch(()=>false);
+    const diagnostics={...Object.fromEntries(Object.entries(http).map(([field,values])=>[field,[...values].sort((a,b)=>a-b)])),
+      login:await visible('#loginForm'),retry:await visible('#sessionStartupRetry'),app:await visible('#app')};
+    console.log('FINAL_LOGOUT_RELOAD_DIAGNOSTICS '+JSON.stringify(diagnostics));
+    throw new Error('Final logout/reload is not verified');
+  }
   assert.ok(signalrSockets.has(first.page) && signalrSockets.has(pupilPage) && signalrSockets.has(restartedPage), 'All editors must actually open production SignalR WSS');
   assert.equal(legacyRequests, 0, 'No Socket.IO requests or connections allowed');
   console.log('PASS: teacher, pupil and reopened session used SignalR WSS exclusively');

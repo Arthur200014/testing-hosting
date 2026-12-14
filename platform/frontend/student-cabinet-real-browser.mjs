@@ -28,7 +28,19 @@ export async function verifyStudentCabinets({context,accounts,call,api,output,er
   await form.locator('[name=answer]').fill('5 < 6');await student.locator('#refreshStudent').click();await student.locator('#refreshStudent:not(:disabled)').waitFor();assert.equal(await form.locator('[name=answer]').inputValue(),'5 < 6');
   await form.locator('button[type=submit]').click();await root.locator('[data-work-card="'+row.id+'"]').getByText('5 < 6',{exact:true}).waitFor();assert.equal((await call('teacher/homework/native/assignments',north.token)).find(x=>x.id===row.id).answer,'5 < 6');
   await student.reload();await root.waitFor();await root.locator('[data-work-card="'+row.id+'"]').waitFor({state:'attached'});
-  await student.setViewportSize({width:390,height:844});assert.equal(await student.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await student.screenshot({path:output+'/sa06-student-cabinet.png'});await student.locator('#logout').click();await student.locator('#login:not([hidden])').waitFor();assert.equal(await root.count(),0);assert.equal(await student.locator('[data-sa06-student-assets]').count(),0);
+  await student.setViewportSize({width:390,height:844});assert.equal(await student.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await student.screenshot({path:output+'/sa06-student-cabinet.png'});
+  const worksUrl=api+'/api/v1/homework/native/assignments';
+  const denied=route=>route.fulfill({status:401,contentType:'application/json',body:'{}'});
+  await student.route(worksUrl,denied);
+  try{
+   await student.locator('#refreshStudent').click();
+   await student.locator('#notice').filter({hasText:'Войдите заново.'}).waitFor();
+   const area=student.locator('#assignments');
+   assert.equal(await area.getAttribute('aria-busy'),'false');
+   assert.equal(await area.getAttribute('data-tas-busy'),null);
+   assert.equal(await area.locator('[data-work-card]').count(),0);
+  }finally{await student.unroute(worksUrl,denied);}
+  await student.locator('#logout').click();await student.locator('#login:not([hidden])').waitFor();assert.equal(await root.count(),0);assert.equal(await student.locator('[data-sa06-student-assets]').count(),0);
  }finally{await student.close();}
  const code=randomBytes(32).toString('hex'),path='teacher/class-representatives/individual/'+north.item.id;
  const invite=await call(path,north.token,{requestId:randomUUID(),membershipId:member.membershipId,name:'SA06 representative',code},201);await call(path,south.token,undefined,404);
