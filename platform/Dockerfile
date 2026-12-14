@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api-restore
+FROM ghcr.io/arthur200014/tas-dotnet-upstream-20261214@sha256:65009e1f81962737df8ef267112e201488fd8910541bfef9d3498a51988a03b4 AS api-restore
 WORKDIR /source
 COPY Directory.Build.props ./
 COPY src/Platform.Api/Platform.Api.csproj src/Platform.Api/
@@ -44,7 +44,7 @@ RUN dotnet build tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTes
       tests/Platform.Api.IntegrationTests/bin tests/Platform.Api.IntegrationTests/obj \
       tests/Platform.StudentImport.IntegrationTests/bin tests/Platform.StudentImport.IntegrationTests/obj
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS test-runner
+FROM ghcr.io/arthur200014/tas-dotnet-upstream-20261214@sha256:65009e1f81962737df8ef267112e201488fd8910541bfef9d3498a51988a03b4 AS test-runner
 WORKDIR /tests
 COPY --from=test-build /tmp/api-integration-tests.tgz /tmp/api-integration-tests.tgz
 COPY --from=test-build /tmp/import-integration-tests.tgz /tmp/import-integration-tests.tgz
@@ -54,7 +54,7 @@ RUN mkdir /tests/api /tests/import && \
     rm /tmp/api-integration-tests.tgz /tmp/import-integration-tests.tgz
 CMD ["dotnet", "vstest", "/tests/api/Platform.Api.IntegrationTests.dll", "/tests/import/Platform.StudentImport.IntegrationTests.dll", "--logger:console;verbosity=normal"]
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS importer-runtime
+FROM ghcr.io/arthur200014/tas-dotnet-upstream-20261214@sha256:95e74bfb57113003cdf4ead226c647d877545ce504dcb9f2043f6fa03b131cbe AS importer-runtime
 RUN apt-get update && \
     apt-get install --no-install-recommends -y libgssapi-krb5-2 && \
     rm -rf /var/lib/apt/lists/*
@@ -63,7 +63,7 @@ COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/student-importer ./
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Platform.StudentImport.dll"]
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS homework-importer-runtime
+FROM ghcr.io/arthur200014/tas-dotnet-upstream-20261214@sha256:95e74bfb57113003cdf4ead226c647d877545ce504dcb9f2043f6fa03b131cbe AS homework-importer-runtime
 RUN apt-get update && \
     apt-get install --no-install-recommends -y libgssapi-krb5-2 && \
     rm -rf /var/lib/apt/lists/*
@@ -84,7 +84,7 @@ COPY board-prototype/ ./
 RUN npm run editor:build -- --mode hosted
 
 # Identity is calculated from the exact Docker build context.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS release-identity
+FROM ghcr.io/arthur200014/tas-dotnet-upstream-20261214@sha256:65009e1f81962737df8ef267112e201488fd8910541bfef9d3498a51988a03b4 AS release-identity
 WORKDIR /identity
 COPY Dockerfile .dockerignore Directory.Build.props ./
 COPY src/ src/
@@ -98,7 +98,7 @@ RUN bash scripts/release-source-id.sh > /tmp/source-id && \
     fi && \
     printf '{"schema":1,"commit":"%s","sourceId":"%s"}\n' "$TAS_BUILD_COMMIT" "$(cat /tmp/source-id)" > /tmp/tas-release.json
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM ghcr.io/arthur200014/tas-dotnet-upstream-20261214@sha256:95e74bfb57113003cdf4ead226c647d877545ce504dcb9f2043f6fa03b131cbe AS runtime
 RUN apt-get update && \
     apt-get install --no-install-recommends -y libgssapi-krb5-2 libstdc++6 && \
     rm -rf /var/lib/apt/lists/*
