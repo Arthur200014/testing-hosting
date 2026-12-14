@@ -22,3 +22,26 @@ test('lesson shortcut scopes new assignments to actual approved lesson participa
  assert.equal(lessonInteractiveClass(data,{...item,isArchived:true},lesson),null);
  assert.equal(lessonInteractiveClass(data,item,{...lesson,participants:[]}),null);
 });
+
+test('formula entry keeps the same one-or-two approved learner boundary as the library',()=>{
+ const formula={id:'ege-task17-planimetry-kitchen-v1',version:1,launchReady:true};
+ const klass={kind:'group',id:a,members:[a,b,c].map(membershipId=>({membershipId,isApproved:true}))};
+ const assign=participantIds=>createAssignment({material:formula,klass,mode:'shared',participantIds,requestId:b});
+ assert.deepEqual(assign([a]).participantIds,[a]);
+ assert.deepEqual(assign([b,a]).participantIds,[a,b]);
+ assert.throws(()=>assign([]));
+ assert.throws(()=>assign([a,b,c]),/одного или двух/);
+ klass.members[2].isApproved=false;
+ assert.throws(()=>assign([c]),/доступных учеников/);
+});
+
+test('GitHub Pages cannot activate the trusted lesson parent, even with the pilot marker',()=>{
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'location');
+ try {
+  Object.defineProperty(globalThis,'location',{configurable:true,value:{origin:'https://arthur200014.github.io'}});
+  assert.equal(interactiveLibraryEnabled('https://arthur200014-testing-hosting-8c4e.twc1.net',{querySelector:()=>({})}),false);
+ } finally {
+  if(previous)Object.defineProperty(globalThis,'location',previous);
+  else delete globalThis.location;
+ }
+});
