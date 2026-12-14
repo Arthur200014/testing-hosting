@@ -356,3 +356,38 @@ test('native homework transport rejects malformed receipts and inputs, without r
   status=409;await assert.rejects(student.submitHomework({assignmentId:id,submissionId:id,answer:'4'}),e=>e instanceof TasApiError&&e.status===409);
   assert.equal(calls,3);
 });
+
+
+test('ordinary cabinet edits keep exact wire routes and project nested pupil snapshots',async()=>{
+  const date='2026-12-14T12:15:00Z';
+  const pupil={membershipId:id,studentId:id,studentName:'Synthetic',programId:id,programCode:'MATH',programName:'Math',importExternalId:null,
+    grade:'10',groupId:null,targetScore:null,targetGrade:null,initialScore:null,initialPrimaryScore:null,initialGrade:null,parentName:null,notes:null};
+  const base={id,title:'Edited class',description:'Ordinary edit',isArchived:false,createdAt:date,durationMinutes:75,priceAmount:0,
+    priceCurrency:'RUB',priceBasis:'lesson',allowLessonChat:false,allowPrivateMessages:false,revision:2,coverStyle:'lavender',invitationStatus:null,invitationExpiresAt:null};
+  const individual={...base,kind:'individual',studentMembershipId:id,studentName:pupil.studentName,programId:id,programName:pupil.programName,invitationAcceptedAt:null};
+  const group={...base,kind:'group',capacity:3,autoApproveInvites:false,members:[]};
+  let response=pupil,status=200;
+  const calls=[];
+  const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(u,i)=>{
+    calls.push([u.pathname,i.method,JSON.parse(i.body)]);return Response.json(response,{status});
+  }});
+  const edit={studentName:'Synthetic',expectedStudentName:'Original',profile:{grade:'10',unexpected:'ignored'},expectedProfile:{grade:'9',notes:null}};
+  assert.deepEqual(await writer.editStudent(id,edit),pupil);
+  response=individual;
+  const fields={expectedRevision:1,title:base.title,description:base.description,durationMinutes:75,priceAmount:0,priceCurrency:'RUB',priceBasis:'lesson',allowLessonChat:false,allowPrivateMessages:false};
+  assert.deepEqual(await writer.editIndividualClass(id,fields),individual);
+  response=group;
+  const groupFields={...fields,capacity:3,autoApproveInvites:false};
+  assert.deepEqual(await writer.editGroupClass(id,groupFields),group);
+  assert.deepEqual(calls,[[`/api/v1/teacher/students/${id}/edit`,'POST',{...edit,profile:{grade:'10'}}],
+    [`/api/v1/teacher/classes/${id}`,'PATCH',fields],[`/api/v1/teacher/groups/${id}`,'PATCH',groupFields]]);
+  assert.equal(Object.hasOwn(calls[2][2],'memberIds'),false);
+  await assert.rejects(writer.editGroupClass('invalid',groupFields),TasContractError);
+  await assert.rejects(writer.editIndividualClass(id,{...fields,expectedRevision:0}),TypeError);
+  await assert.rejects(writer.editStudent(id,{...edit,expectedProfile:null}),TypeError);
+  await assert.rejects(writer.editGroupClass(id,{...groupFields,capacity:21}),TypeError);
+  assert.equal(calls.length,3);
+  status=409;
+  await assert.rejects(writer.editGroupClass(id,groupFields),e=>e instanceof TasApiError&&e.status===409);
+  assert.equal(calls.length,4,'a stale class save is not automatically repeated');
+});

@@ -810,13 +810,61 @@ export interface NativeGradeReceipt {
   gradedAt: string;
 }
 
+export interface TeacherStudentProfile {
+  grade?: string | null;
+  groupId?: string | null;
+  targetScore?: string | null;
+  targetGrade?: string | null;
+  initialScore?: string | null;
+  initialPrimaryScore?: string | null;
+  initialGrade?: string | null;
+  parentName?: string | null;
+  notes?: string | null;
+}
+
+export interface TeacherEditStudentRequest {
+  studentName: string;
+  profile?: TeacherStudentProfile | null;
+  expectedStudentName: string;
+  expectedProfile: TeacherStudentProfile;
+}
+
+export interface TeacherUpdateClassRequest {
+  expectedRevision: number;
+  title: string;
+  description?: string | null;
+  durationMinutes?: number | null;
+  priceAmount?: number | null;
+  priceCurrency?: string | null;
+  priceBasis?: string | null;
+  allowLessonChat?: boolean;
+  allowPrivateMessages?: boolean;
+  coverStyle?: string | null;
+}
+
+export interface TeacherUpdateGroupRequest {
+  expectedRevision: number;
+  title: string;
+  description?: string | null;
+  durationMinutes?: number | null;
+  priceAmount?: number | null;
+  priceCurrency?: string | null;
+  priceBasis?: string | null;
+  allowLessonChat?: boolean;
+  allowPrivateMessages?: boolean;
+  coverStyle?: string | null;
+  memberIds?: Array<string> | null;
+  capacity?: number;
+  autoApproveInvites?: boolean;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
 export class TasContractError extends Error {
   constructor() { super("Incompatible TAS API response"); this.name = "TasContractError"; }
 }
-type Schema = { description?: string; const?: string; enum?: readonly (string | number)[]; pattern?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: boolean; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
+type Schema = { description?: string; const?: string; enum?: readonly (string | number)[]; pattern?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: boolean | number; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
 const schemas: Readonly<Record<string, Schema>> = {
   "ProgramLookup": {
     "type": "object",
@@ -5054,6 +5102,339 @@ const schemas: Readonly<Record<string, Schema>> = {
       "teacherFeedback",
       "gradedAt"
     ]
+  },
+  "TeacherStudentProfile": {
+    "type": "object",
+    "properties": {
+      "grade": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "groupId": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "targetScore": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "targetGrade": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "initialScore": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "initialPrimaryScore": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "initialGrade": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "parentName": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "notes": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [],
+    "description": "Student card text fields. Use the values from the last read unchanged as the expected profile."
+  },
+  "TeacherEditStudentRequest": {
+    "type": "object",
+    "properties": {
+      "studentName": {
+        "type": "string"
+      },
+      "profile": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TeacherStudentProfile"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "expectedStudentName": {
+        "type": "string"
+      },
+      "expectedProfile": {
+        "$ref": "#/components/schemas/TeacherStudentProfile"
+      }
+    },
+    "required": [
+      "studentName",
+      "expectedStudentName",
+      "expectedProfile"
+    ],
+    "description": "Replace ordinary pupil details using the original name and profile as the optimistic-concurrency snapshot. Omitted profile means all optional profile fields are cleared."
+  },
+  "TeacherUpdateClassRequest": {
+    "type": "object",
+    "properties": {
+      "expectedRevision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "durationMinutes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32",
+            "description": "15 to 240 minutes in increments of five."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceAmount": {
+        "anyOf": [
+          {
+            "type": "number",
+            "description": "Nonnegative currency amount with at most two fractional digits."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceCurrency": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceBasis": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "allowLessonChat": {
+        "type": "boolean",
+        "default": false
+      },
+      "allowPrivateMessages": {
+        "type": "boolean",
+        "default": false
+      },
+      "coverStyle": {
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "Omit or pass null to retain the selected cover."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "expectedRevision",
+      "title"
+    ],
+    "description": "Existing class full-form editing; omitted optional fields take API defaults; this is not a JSON merge patch. Read the current class and preserve fields you do not intend to change."
+  },
+  "TeacherUpdateGroupRequest": {
+    "type": "object",
+    "properties": {
+      "expectedRevision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "durationMinutes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32",
+            "description": "15 to 240 minutes in increments of five."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceAmount": {
+        "anyOf": [
+          {
+            "type": "number",
+            "description": "Nonnegative currency amount with at most two fractional digits."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceCurrency": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "priceBasis": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "allowLessonChat": {
+        "type": "boolean",
+        "default": false
+      },
+      "allowPrivateMessages": {
+        "type": "boolean",
+        "default": false
+      },
+      "coverStyle": {
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "Omit or pass null to retain the selected cover."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "memberIds": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Omit or pass null to retain current students; supplying a list replaces the editable membership list."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "capacity": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 20,
+        "default": 20
+      },
+      "autoApproveInvites": {
+        "type": "boolean",
+        "default": true
+      }
+    },
+    "required": [
+      "expectedRevision",
+      "title"
+    ],
+    "description": "Existing group full-form editing with current revision; omitted capacity and boolean settings take API defaults. Omit memberIds to preserve enrollment. No invitation command is available through this client."
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -5611,6 +5992,27 @@ export class TasWriteClient extends TasTransport {
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<NativeGradeReceipt>("/api/v1/teacher/homework/native/grades", {"$ref":"#/components/schemas/NativeGradeReceipt"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
+  async editStudent(membershipId: string, input: TeacherEditStudentRequest, signal?: AbortSignal): Promise<TeacherStudentView> {
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/TeacherEditStudentRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherStudentView>(`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/edit`, {"$ref":"#/components/schemas/TeacherStudentView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async editIndividualClass(classId: string, input: TeacherUpdateClassRequest, signal?: AbortSignal): Promise<TeacherClassView> {
+    if (!matches(classId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/TeacherUpdateClassRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherClassView>(`/api/v1/teacher/classes/${encodeURIComponent(classId)}`, {"$ref":"#/components/schemas/TeacherClassView"}, signal, { method: "PATCH", json: JSON.stringify(body), success: [200] });
+  }
+  async editGroupClass(groupId: string, input: TeacherUpdateGroupRequest, signal?: AbortSignal): Promise<TeacherGroupClassView> {
+    if (!matches(groupId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/TeacherUpdateGroupRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherGroupClassView>(`/api/v1/teacher/groups/${encodeURIComponent(groupId)}`, {"$ref":"#/components/schemas/TeacherGroupClassView"}, signal, { method: "PATCH", json: JSON.stringify(body), success: [200] });
   }
 }
 
