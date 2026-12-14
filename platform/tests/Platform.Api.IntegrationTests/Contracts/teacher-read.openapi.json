@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TAS cabinet OpenAPI contracts",
-    "version": "1.3.0",
-    "description": "Existing teacher reads, profile, lesson and native homework writes, plus the paired student homework read and submission. No new runtime endpoints."
+    "version": "1.4.0",
+    "description": "Existing teacher reads, profile, lesson, native homework, student-card and class edit contracts, plus native student homework read and submission. No new runtime endpoints."
   },
   "security": [
     {
@@ -3037,6 +3037,186 @@
           },
           "default": {
             "description": "Other error"
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/students/{membershipId}/edit": {
+      "post": {
+        "operationId": "editStudent",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Edit the visible pupil card without changing its ID, membership, program or access credentials.",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherEditStudentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated or unchanged row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherStudentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "The operation is not permitted for this session."
+          },
+          "404": {
+            "description": "The requested row is not available in your workspace."
+          },
+          "409": {
+            "description": "The original snapshot is stale and the requested edit differs, or the pupil name is shared between workspaces."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/classes/{classId}": {
+      "patch": {
+        "operationId": "editIndividualClass",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Edit the ordinary fields of an existing individual class.",
+        "parameters": [
+          {
+            "name": "classId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherUpdateClassRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated or unchanged row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherClassView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "The operation is not permitted for this session."
+          },
+          "404": {
+            "description": "The requested row is not available in your workspace."
+          },
+          "409": {
+            "description": "Class revision is stale or the class is archived. Reload even if the submitted form is identical."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/groups/{groupId}": {
+      "patch": {
+        "operationId": "editGroupClass",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Edit the ordinary fields of an existing group class.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherUpdateGroupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated or unchanged row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherGroupClassView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "The operation is not permitted for this session."
+          },
+          "404": {
+            "description": "The requested row is not available in your workspace."
+          },
+          "409": {
+            "description": "Group revision is stale or the group is archived. Reload even if the submitted form is identical."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
           }
         }
       }
@@ -7293,6 +7473,339 @@
           "teacherFeedback",
           "gradedAt"
         ]
+      },
+      "TeacherStudentProfile": {
+        "type": "object",
+        "properties": {
+          "grade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groupId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targetScore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targetGrade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initialScore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initialPrimaryScore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initialGrade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parentName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "description": "Student card text fields. Use the values from the last read unchanged as the expected profile."
+      },
+      "TeacherEditStudentRequest": {
+        "type": "object",
+        "properties": {
+          "studentName": {
+            "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeacherStudentProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedStudentName": {
+            "type": "string"
+          },
+          "expectedProfile": {
+            "$ref": "#/components/schemas/TeacherStudentProfile"
+          }
+        },
+        "required": [
+          "studentName",
+          "expectedStudentName",
+          "expectedProfile"
+        ],
+        "description": "Replace ordinary pupil details using the original name and profile as the optimistic-concurrency snapshot. Omitted profile means all optional profile fields are cleared."
+      },
+      "TeacherUpdateClassRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMinutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "description": "15 to 240 minutes in increments of five."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceAmount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "description": "Nonnegative currency amount with at most two fractional digits."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceCurrency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowLessonChat": {
+            "type": "boolean",
+            "default": false
+          },
+          "allowPrivateMessages": {
+            "type": "boolean",
+            "default": false
+          },
+          "coverStyle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Omit or pass null to retain the selected cover."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "title"
+        ],
+        "description": "Existing class full-form editing; omitted optional fields take API defaults; this is not a JSON merge patch. Read the current class and preserve fields you do not intend to change."
+      },
+      "TeacherUpdateGroupRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMinutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "description": "15 to 240 minutes in increments of five."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceAmount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "description": "Nonnegative currency amount with at most two fractional digits."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceCurrency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowLessonChat": {
+            "type": "boolean",
+            "default": false
+          },
+          "allowPrivateMessages": {
+            "type": "boolean",
+            "default": false
+          },
+          "coverStyle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Omit or pass null to retain the selected cover."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memberIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "Omit or pass null to retain current students; supplying a list replaces the editable membership list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capacity": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 20
+          },
+          "autoApproveInvites": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "title"
+        ],
+        "description": "Existing group full-form editing with current revision; omitted capacity and boolean settings take API defaults. Omit memberIds to preserve enrollment. No invitation command is available through this client."
       }
     }
   }
