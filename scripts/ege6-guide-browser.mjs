@@ -178,9 +178,13 @@ try {
   function checkResult(payload, code, correct) {
     const expected = {action:'submitTest',studentCode:code,studentId:'id-'+code,
       programId:'EGE_MATH',topicId:'task-06',testId:'EGE-06-GUIDE-EQUATIONS-01',
-      correctCount:correct,totalCount:7,scorePercent:Math.round(100*correct/7)};
+      correctCount:correct,totalCount:7,scorePercent:Math.round(100*correct/7),
+      correct,total:7,score:correct,maxScore:7,percent:Math.round(100*correct/7),
+      answeredCount:7,attemptCount:7};
     for (const [key,value] of Object.entries(expected)) assert.equal(payload[key],value,key);
     assert.equal(Number(payload.taskNumber),6);
+    assert.equal(payload.durationSec,payload.durationSeconds);
+    assert.equal(payload.completedAt,payload.finishedAt);
     assert.match(payload.eventId,/^[A-Za-z0-9._:-]{8,120}$/);
     assert.ok(payload.topicName?.trim());
     assert.ok(payload.durationSeconds>=1 && payload.durationSeconds<=86400);

@@ -1725,7 +1725,15 @@ function syncResultSeat() {
         if (JSON.stringify(payload) !== JSON.stringify(guidePayload(source))) {
           throw new Error('Result attempt changed');
         }
-        const receipt = await platformApi.submitResult({...payload,studentCode:student.code});
+        // Some GAS consumers use the older score/maxScore, percent and time
+        // names. Keep the queue canonical and mirror them only in the POST.
+        const receipt = await platformApi.submitResult({
+          ...payload, studentCode:student.code, testName:'Гайд №6 · Простейшие уравнения',
+          correct:payload.correctCount, total:payload.totalCount,
+          score:payload.correctCount, maxScore:payload.totalCount, percent:payload.scorePercent,
+          durationSec:payload.durationSeconds, completedAt:payload.finishedAt,
+          answeredCount:payload.totalCount, attemptCount:payload.totalCount
+        });
         // GAS may acknowledge an existing event or keep the monthly best
         // without inserting a new row. Never accept a bare saved:false.
         if (receipt?.ok !== true || receipt.success === false ||
