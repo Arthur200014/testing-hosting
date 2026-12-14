@@ -1,0 +1,43 @@
+name: Copy only official .NET bases for Timeweb
+on:
+  push:
+    branches: ['ci/tas-dotnet-mirror-20261214']
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: tas-dotnet-mirror-once-20261214
+  cancel-in-progress: false
+jobs:
+  mirror:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/ci/tas-dotnet-mirror-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Copy Microsoft Linux amd64 bases by verified manifest digest
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          command -v skopeo
+          dir="$(mktemp -d "$RUNNER_TEMP/tas-dotnet.XXXXXX")"
+          trap 'rm -rf "$dir"' EXIT
+          auth="$dir/auth.json"
+          printf '%s' "$GHCR_TOKEN" | skopeo login --authfile "$auth" --username "$GHCR_USER" --password-stdin ghcr.io
+          unset GHCR_TOKEN GHCR_USER
+          target='ghcr.io/arthur200014/tas-dotnet-upstream-20261214'
+          for item in             'sdk:65009e1f81962737df8ef267112e201488fd8910541bfef9d3498a51988a03b4:sdk-10.0.405-amd64'             'aspnet:95e74bfb57113003cdf4ead226c647d877545ce504dcb9f2043f6fa03b131cbe:aspnet-10.0.16-amd64'; do
+            IFS=: read -r name digest alias <<< "$item"
+            src="docker://mcr.microsoft.com/dotnet/$name@sha256:$digest"
+            dst="docker://$target:$alias"
+            skopeo inspect --raw "$src" > "$dir/upstream.json"
+            printf '%s  %s\n' "$digest" "$dir/upstream.json" | sha256sum --check
+            skopeo inspect --config "$src" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert (p["os"],p["architecture"]) == ("linux","amd64")'
+            skopeo copy --preserve-digests --retry-times 2 --dest-authfile "$auth" "$src" "$dst"
+            skopeo inspect --authfile "$auth" --raw "$dst" > "$dir/mirror.json"
+            printf '%s  %s\n' "$digest" "$dir/mirror.json" | sha256sum --check
+            cmp "$dir/upstream.json" "$dir/mirror.json"
+            printf 'TAS_DOTNET_UPSTREAM_MATCH %s %s@sha256:%s\n' "$name" "$target" "$digest"
+          done
