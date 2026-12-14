@@ -293,7 +293,7 @@ async function inkFixture(t){
   const key=await crypto.subtle.importKey('raw',Buffer.from(f.old.sceneKey,'base64'),'AES-GCM',false,['encrypt']);
   const sourceId=crypto.randomUUID(),strokeId=crypto.randomUUID();
   const element={type:'freedraw',id:'native',x:10,y:15,simulatePressure:true,version:1,versionNonce:1,
-    points:Array.from({length:384},(_,i)=>[i,i%15])};
+    points:Array.from({length:1400},(_,i)=>[i,i%15])};
   const stroke={points:[[10,15],[11,16]],color:'#1864ab',width:4,opacity:65};
   const envelope=async (bytes,sequence)=>{
     const iv=crypto.getRandomValues(new Uint8Array(12));
@@ -328,7 +328,7 @@ test('verified same-scope renewal keeps prefix and opacity until an authenticate
   assert.equal(path.getAttribute('stroke-width'),'0');
   await f.renew();await f.finish();
   assert.ok(f.ink.visible.has(path));
-  f.element.points.push([384,9]);await f.publish('second',2);
+  f.element.points.push(...Array.from({length:200},(_,i)=>[1400+i,i%15]));await f.publish('second',2);
   assert.ok(f.ink.visible.has(path));assert.deepEqual(f.ink.brush.points,f.element.points);
 });
 test('rotation without fresh projection cannot extend the prior ink lease',async t=>{
