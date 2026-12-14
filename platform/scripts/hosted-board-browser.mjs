@@ -1,3 +1,5 @@
+import {registerPupil,loginPupil} from '../test-fixtures/student-password.mjs';
+import {hasInvitationRelease} from './hosted-student-version.mjs';
 import assert from 'node:assert/strict';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
@@ -40,12 +42,13 @@ for (let attempt = 0; attempt < 48; attempt++) {
   try {
     const response = await fetch(hosted + 'teacher.html', {signal:AbortSignal.timeout(15000), cache:'no-store'});
     const html = await response.text();
-    deployed = response.ok && html.includes('aria-label="Доски классов"') && html.includes('id="sessionStartup"') && html.includes('name="tas-board-transport" content="signalr"');
+    deployed = response.ok && html.includes('aria-label="Доски классов"') && html.includes('id="sessionStartup"') && html.includes('name="tas-board-transport" content="signalr"') &&
+      await hasInvitationRelease(hosted,html);
   } catch {}
   if (deployed) break;
   await new Promise(resolve => setTimeout(resolve, 10000));
 }
-assert.ok(deployed, 'Waiting for Timeweb deployment: hosted cabinet did not serve the class-only board version');
+assert.ok(deployed, 'BLOCKED before synthetic signup: matching board and invitation release not confirmed on Timeweb');
 const boardResponse = await fetch(origin + '/board-pilot/board/', {signal:AbortSignal.timeout(15000),cache:'no-store'});
 assert.equal(boardResponse.status,200);
 assert.ok((await boardResponse.text()).includes('name="tas-board-transport" content="signalr"'), 'Production editor must serve SignalR marker');
@@ -105,7 +108,6 @@ try {
   const [program] = await api('/api/v1/teacher/programs', first.session.accessToken);
   const pupil = await api('/api/v1/teacher/students', first.session.accessToken, 'POST',
     {requestId:randomUUID(),programId:program.id,studentName:'Synthetic live board pupil'}, 201);
-  secretValues.push(pupil.inviteCode);
   const classroom = await api('/api/v1/teacher/classes', first.session.accessToken, 'POST',
     {requestId:randomUUID(),studentMembershipId:pupil.membershipId,title:'Synthetic permanent class ' + run.slice(0, 8),durationMinutes:60}, 201);
   const lessons = [];
@@ -152,9 +154,10 @@ try {
   pupilPage.setDefaultTimeout(30000);
   await pupilPage.goto(published + 'student.html');
   await pupilPage.waitForURL(hosted + 'student.html');
-  await pupilPage.locator('#loginForm [name="workspace"]').fill(first.session.workspace);
-  await pupilPage.locator('#loginForm [name="code"]').fill(pupil.inviteCode);
-  await pupilPage.locator('#loginForm button[type="submit"]').click();
+  const call=(path,token,body)=>api('/api/v1/'+path,token,body?'POST':'GET',body);
+  const {credentials}=await registerPupil(call,first.session.accessToken,classroom.id);
+  secretValues.push(credentials.password);
+  await loginPupil(pupilPage,credentials,{api:origin});
   const pupilBoards = pupilPage.locator('#studentBoardList');
   const pupilBoard = pupilBoards.locator('[data-open-class-board="individual/' + classroom.id + '"]');
   await pupilBoard.waitFor();
@@ -181,7 +184,7 @@ try {
   await count(first.page.frame({url:origin + '/board-pilot/board/'}), 2);
   await pupilPage.reload();
   await pupilPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
-  assert.equal(await pupilPage.locator('#loginForm').isVisible(), false);
+  assert.equal(await pupilPage.locator('#inviteAuth').isVisible(), false);
   assert.equal(await pupilPage.evaluate(() => window.loginWasVisible), false);
   await count(pupilPage.frame({url:origin + '/board-pilot/board/'}), 2);
   const storage = await first.context.storageState();
