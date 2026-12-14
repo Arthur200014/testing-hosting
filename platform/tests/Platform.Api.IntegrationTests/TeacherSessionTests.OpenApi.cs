@@ -5,12 +5,14 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Homework;
 using TestingHosting.Platform.Lessons;
+using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.Students;
 using TestingHosting.Platform.Subscriptions;
 using TestingHosting.Platform.TestAttempts;
@@ -38,6 +40,8 @@ public sealed partial class TeacherSessionTests
             return;
         }
         if(schema.TryGetProperty("const",out var constant)) Assert.Equal(constant.GetString(),value.GetString());
+        if(schema.TryGetProperty("enum",out var allowed))
+            Assert.Contains(value.GetString(), allowed.EnumerateArray().Select(x=>x.GetString()));
         switch (schema.GetProperty("type").GetString())
         {
             case "null": Assert.Equal(JsonValueKind.Null,value.ValueKind); break;
@@ -119,7 +123,10 @@ public sealed partial class TeacherSessionTests
             typeof(FeedbackNativeWork),typeof(FeedbackReportData),typeof(FeedbackInput),typeof(FeedbackDraftView),typeof(FeedbackEditorView)];
         // Anonymous wire projections have no named CLR DTO; the nonempty HTTP fixtures below verify every field instead.
         string[] projectionSchemas=["WorkspaceAccessView","RecordingSourceView","HistoryImportedAttempt","HistoryImportedDetails","HistoryImportedRow","HistoryImportedPage","HistoryTestsDetails","HistoryTestsRow","HistoryTestsPage","HistoryLiveTestsDetails","HistoryLiveTestsRow","HistoryLiveTestsPage","HistoryMocksDetails","HistoryMocksRow","HistoryMocksPage","HistoryMockTasksDetails","HistoryMockTasksRow","HistoryMockTasksPage","HistoryMockSessionsDetails","HistoryMockSessionsRow","HistoryMockSessionsPage"];
-        Assert.Equal(dtos.Select(x=>x.Name).Concat(projectionSchemas).Order(),definitions.EnumerateObject().Select(x=>x.Name).Order());
+        Type[] lessonMutationDtos = [typeof(TeacherLessonParticipantRequest), typeof(TeacherLessonWriteRequest),
+            typeof(TeacherLessonWriteResponse), typeof(TeacherLessonCorrectionRequest), typeof(TeacherLessonFeedbackRequest)];
+        Assert.Equal(dtos.Concat(lessonMutationDtos).Select(x=>x.Name).Concat(projectionSchemas).Order(),
+            definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
         foreach(var dto in dtos)
         {
@@ -139,7 +146,7 @@ public sealed partial class TeacherSessionTests
         }
         using var client=factory.CreateClient();
         var endpoints=factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToArray();
-        foreach(var path in paths.EnumerateObject())
+        foreach(var path in paths.EnumerateObject().Where(p=>p.Value.TryGetProperty("get",out _)))
         {
             var endpoint=Assert.Single(endpoints,e=>
                 ("/"+e.RoutePattern.RawText!.Trim('/')).Replace(":guid","")==path.Name &&
@@ -174,7 +181,7 @@ public sealed partial class TeacherSessionTests
         string[] libraryRoutes = [api+"library-folders",api+"materials",api+"class-materials",api+"lesson-materials",api+"class-topics",api+"topic-materials",api+"topic-tasks",api+"lesson-topics",api+"recordings"];
         string[] financeRoutes=[api+"finance/class-prices",api+"tuition-invoices",api+"tuition-invoices/{id}/payments"];
         string[] extendedRoutes=[api+"workspace-access",api+"recordings/{id}/source",api+"students/{membershipId}/feedback",api+"students/{membershipId}/history"];
-        foreach(var path in paths.EnumerateObject().Where(p=>!p.Name.EndsWith("/homework") && !libraryRoutes.Contains(p.Name) && !financeRoutes.Contains(p.Name) && !extendedRoutes.Contains(p.Name)))
+        foreach(var path in paths.EnumerateObject().Where(p=>p.Value.TryGetProperty("get",out _) && !p.Name.EndsWith("/homework") && !libraryRoutes.Contains(p.Name) && !financeRoutes.Contains(p.Name) && !extendedRoutes.Contains(p.Name)))
         {
             using var response=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);
@@ -513,6 +520,216 @@ public sealed partial class TeacherSessionTests
         using var logout=await client.PostAsync("/api/v1/teacher-sessions/logout",null);
         logout.EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync(api+"programs")).StatusCode);
+    }
+
+    [Fact]
+    public async Task TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses_ProfilePatch()
+    {
+        const string route = "/api/v1/teacher/profile";
+        const string email = "contract-profile@example.invalid";
+        const string workspace = "contract-profile";
+        await ResetAsync(factory);
+        var teacher = await SeedAsync(factory, workspace, email, "owner");
+        using var doc = ReadTeacherContract();
+        var paths = doc.RootElement.GetProperty("paths");
+        var definitions = doc.RootElement.GetProperty("components").GetProperty("schemas");
+        var operation = paths.GetProperty(route).GetProperty("patch");
+        Assert.Equal("updateProfile", operation.GetProperty("operationId").GetString());
+        var request = operation.GetProperty("requestBody");
+        Assert.True(request.GetProperty("required").GetBoolean());
+        var inputSchema = request.GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        Assert.Equal("displayName", Assert.Single(inputSchema.GetProperty("required").EnumerateArray()).GetString());
+        var responses = operation.GetProperty("responses");
+        var outputSchema = responses.GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        var endpoint = Assert.Single(factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+            e => "/" + e.RoutePattern.RawText!.Trim('/') == route &&
+                 e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("PATCH") == true);
+        Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(), a => a.Policy == "teacher");
+
+        using var client = factory.CreateClient();
+        using var anonymous = await client.PatchAsJsonAsync(route, new { displayName = "Anonymous" });
+        Assert.True(responses.TryGetProperty("401", out _));
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var login = await LoginAsync(client, workspace, email, Password);
+        login.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            (await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken);
+
+        void CheckProfile(JsonElement row, JsonElement schema, string? name)
+        {
+            AssertContractValue(row, schema, definitions);
+            Assert.Equal(email, row.GetProperty("email").GetString());
+            Assert.Equal(workspace, row.GetProperty("workspace").GetString());
+            Assert.Equal("owner", row.GetProperty("role").GetString());
+            Assert.Equal(name, row.GetProperty("displayName").GetString());
+        }
+
+        var getSchema = ReadOperationSchema(paths, route);
+        CheckProfile(await client.GetFromJsonAsync<JsonElement>(route), getSchema, null);
+        const string finalName = "Имя преподавателя";
+        foreach (var raw in new[] { "  " + new string('Я', 120) + "  ", "  " + finalName + "  ", "  " + finalName + "  " })
+        {
+            var input = new { displayName = raw };
+            AssertContractValue(JsonSerializer.SerializeToElement(input), inputSchema, definitions);
+            using var saved = await client.PatchAsJsonAsync(route, input);
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            Assert.True(saved.Headers.CacheControl?.NoStore == true);
+            CheckProfile(await saved.Content.ReadFromJsonAsync<JsonElement>(), outputSchema, raw.Trim());
+            CheckProfile(await client.GetFromJsonAsync<JsonElement>(route), getSchema, raw.Trim());
+        }
+
+        Assert.True(responses.TryGetProperty("400", out _));
+        foreach (var invalid in new object[] { new { }, new { displayName = (string?)null }, new { displayName = " " },
+                     new { displayName = "a\nb" }, new { displayName = new string('Я', 121) } })
+        {
+            using var rejected = await client.PatchAsJsonAsync(route, invalid);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+        CheckProfile(await client.GetFromJsonAsync<JsonElement>(route), getSchema, finalName);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        var rows = await db.Database.SqlQuery<string>($"""
+            SELECT "DisplayName" AS "Value" FROM platform."TeacherProfiles" WHERE "TeacherUserId"={teacher.TeacherId}
+            """).ToArrayAsync();
+        Assert.Equal(finalName, Assert.Single(rows));
+    }
+
+    [Fact]
+    public async Task TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses_LessonWrites()
+    {
+        await ResetAsync(factory);
+        var north = await SeedAsync(factory,"lessons-contract-north","lesson-contract-north@example.invalid","owner");
+        var south = await SeedAsync(factory,"lessons-contract-south","lesson-contract-south@example.invalid","owner");
+        var pupil = await SeedStudentAsync(factory,north.WorkspaceId,"Lesson pupil",true);
+        var other = await SeedStudentAsync(factory,south.WorkspaceId,"Other pupil",true);
+        using var doc = ReadTeacherContract();
+        var definitions = doc.RootElement.GetProperty("components").GetProperty("schemas");
+        var paths = doc.RootElement.GetProperty("paths");
+        const string lessons = "/api/v1/teacher/lessons";
+        const string correction = lessons + "/{lessonId}/correct";
+        const string feedback = lessons + "/{lessonId}/participants/{membershipId}/result";
+        var routes = new[] { lessons, correction, feedback };
+        string Resolve(string route, Guid id, Guid member) => route.Replace("{lessonId}",id.ToString())
+            .Replace("{membershipId}",member.ToString());
+        JsonElement Post(string route) => paths.GetProperty(route).GetProperty("post");
+        static JsonElement JsonSchema(JsonElement wrapper) => wrapper.GetProperty("content")
+            .GetProperty("application/json").GetProperty("schema");
+        using var client = factory.CreateClient();
+        foreach (var route in routes)
+        {
+            var endpoint = Assert.Single(factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+                e => ("/"+e.RoutePattern.RawText!.Trim('/')).Replace(":guid","")==route &&
+                    e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true);
+            Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(), a => a.Policy == "teacher");
+            Assert.True(Post(route).GetProperty("requestBody").GetProperty("required").GetBoolean());
+            var contractParameters = Post(route).TryGetProperty("parameters",out var parameters)
+                ? parameters.EnumerateArray().ToArray() : [];
+            Assert.Equal(endpoint.RoutePattern.Parameters.Select(x=>x.Name),
+                contractParameters.Select(p=>p.GetProperty("name").GetString()!));
+            foreach(var p in contractParameters)
+            {
+                Assert.True(p.GetProperty("required").GetBoolean());
+                Assert.Equal("path", p.GetProperty("in").GetString());
+                AssertContractType(typeof(Guid),p.GetProperty("schema"));
+            }
+            using var unauthorized = await client.PostAsJsonAsync(Resolve(route,Guid.NewGuid(),pupil),new { });
+            AssertStatus(route,HttpStatusCode.Unauthorized,unauthorized);
+        }
+        using var login=await LoginAsync(client,"lessons-contract-north","lesson-contract-north@example.invalid",Password);
+        login.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",
+            (await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken);
+        using var cls=await client.PostAsJsonAsync("/api/v1/teacher/classes",new { requestId=Guid.NewGuid(),studentMembershipId=pupil,title="Class for lesson" });
+        cls.EnsureSuccessStatusCode();
+        var classId=(await cls.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var date=new DateTimeOffset(2027,1,5,11,45,0,TimeSpan.FromHours(3));
+        var participant=new TeacherLessonParticipantRequest(pupil,60,null,null,"Unknown");
+        var create=new TeacherLessonWriteRequest(Guid.NewGuid(),date,[participant],IndividualClassId:classId,Title:"Synthetic calendar lesson");
+        Guid lessonId;
+        using (var saved=await Send(lessons,create,HttpStatusCode.Created))
+        {
+            var body=await AssertResponse(lessons,saved);
+            lessonId=body.GetProperty("lessonId").GetGuid();
+            Assert.Equal($"{lessons}/{lessonId}",saved.Headers.Location?.OriginalString);
+            Assert.Equal(1,body.GetProperty("participantCount").GetInt32());
+        }
+        using (var replay=await Send(lessons,create,HttpStatusCode.OK))
+            Assert.Equal(lessonId,(await AssertResponse(lessons,replay)).GetProperty("lessonId").GetGuid());
+        using (await Send(lessons,create with { Title="different and conflicting" },HttpStatusCode.Conflict)) { }
+        using (await Send(lessons,create with { RequestId=Guid.NewGuid(), Participants=[participant with { MembershipId=other }] },HttpStatusCode.NotFound)) { }
+        using (await Send(lessons,create with { RequestId=Guid.NewGuid(), Participants=[] },HttpStatusCode.BadRequest)) { }
+
+        var source=await Load();
+        Assert.Equal(date,source.LessonAt);
+        Assert.Equal(classId,source.IndividualClassId);
+        Assert.Null(source.CompletedAt);
+        var movedAt=date.AddMinutes(45);
+        var moved=new TeacherLessonCorrectionRequest(source.Revision,movedAt,[participant with { AttendanceStatus="Present" }],Complete:true);
+        string revision;
+        using (var saved=await Send(correction,moved,HttpStatusCode.OK,lessonId))
+        {
+            var value=await AssertResponse(correction,saved);
+            revision=value.GetProperty("revision").GetString()!;
+            Assert.NotEqual(source.Revision,revision);
+            Assert.Equal(movedAt,value.GetProperty("lessonAt").GetDateTimeOffset());
+            Assert.Equal("Present",value.GetProperty("participants")[0].GetProperty("attendanceStatus").GetString());
+            Assert.NotEqual(JsonValueKind.Null,value.GetProperty("completedAt").ValueKind);
+        }
+        using (var replay=await Send(correction,moved,HttpStatusCode.OK,lessonId))
+            Assert.Equal(revision,(await AssertResponse(correction,replay)).GetProperty("revision").GetString());
+        using (await Send(correction,moved with { LessonAt=movedAt.AddDays(1) },HttpStatusCode.Conflict,lessonId)) { }
+        using (await Send(correction,moved with { Participants=[participant with { MembershipId=other }] },HttpStatusCode.BadRequest,lessonId)) { }
+        using (await Send(correction,moved,HttpStatusCode.NotFound,Guid.NewGuid())) { }
+
+        var comment = new TeacherLessonFeedbackRequest(revision,"positive","  Good progress  ");
+        string reviewed;
+        using (var saved=await Send(feedback,comment,HttpStatusCode.OK,lessonId,pupil))
+        {
+            var value=await AssertResponse(feedback,saved);
+            reviewed=value.GetProperty("revision").GetString()!;
+            Assert.NotEqual(revision,reviewed);
+            Assert.Equal("Good progress",value.GetProperty("participants")[0].GetProperty("feedback").GetString());
+        }
+        using (var replay=await Send(feedback,comment,HttpStatusCode.OK,lessonId,pupil))
+            Assert.Equal(reviewed,(await AssertResponse(feedback,replay)).GetProperty("revision").GetString());
+        using (await Send(feedback,comment with { Feedback="Stale" },HttpStatusCode.Conflict,lessonId,pupil)) { }
+        using (await Send(feedback,comment,HttpStatusCode.NotFound,lessonId,other)) { }
+
+        var final=await Load();
+        Assert.Equal(movedAt,final.LessonAt);
+        Assert.Equal(reviewed,final.Revision);
+        Assert.Equal(classId,final.IndividualClassId);
+        var attendance=Assert.Single(final.Participants);
+        Assert.Equal(pupil,attendance.MembershipId);
+        Assert.Equal("Present",attendance.AttendanceStatus);
+        Assert.Equal("positive",attendance.Reaction);
+        Assert.Equal("Good progress",attendance.Feedback);
+        await using var scope=factory.Services.CreateAsyncScope();
+        var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        Assert.Equal(1,await db.Lessons.CountAsync(x=>x.WorkspaceId==north.WorkspaceId));
+        Assert.Equal(1,await db.LessonParticipants.CountAsync(x=>x.LessonId==lessonId && x.WorkspaceId==north.WorkspaceId));
+
+        void AssertStatus(string route,HttpStatusCode expected,HttpResponseMessage response)
+        {
+            Assert.True(Post(route).GetProperty("responses").TryGetProperty(((int)expected).ToString(),out _));
+            Assert.Equal(expected,response.StatusCode);
+        }
+        async Task<HttpResponseMessage> Send<T>(string route,T body,HttpStatusCode status, Guid id = default, Guid member = default)
+        {
+            AssertContractValue(JsonSerializer.SerializeToElement(body,new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                JsonSchema(Post(route).GetProperty("requestBody")),definitions);
+            var response=await client.PostAsJsonAsync(Resolve(route,id,member),body);
+            AssertStatus(route,status,response);
+            return response;
+        }
+        async Task<JsonElement> AssertResponse(string route,HttpResponseMessage http)
+        {
+            var value=await http.Content.ReadFromJsonAsync<JsonElement>();
+            AssertContractValue(value,JsonSchema(Post(route).GetProperty("responses").GetProperty(((int)http.StatusCode).ToString())),definitions);
+            return value;
+        }
+        async Task<TeacherLessonView> Load() => Assert.Single((await client.GetFromJsonAsync<List<TeacherLessonView>>(lessons))!);
     }
 
     private static void AssertContractType(Type type,JsonElement schema)

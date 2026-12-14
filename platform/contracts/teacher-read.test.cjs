@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { TasReadClient, TasApiError, TasContractError } = require(process.env.TAS_CLIENT_BUILD + '/teacher-read.generated.js');
+const { TasReadClient, TasWriteClient, TasApiError, TasContractError } = require(process.env.TAS_CLIENT_BUILD + '/teacher-read.generated.js');
 const id = '00000000-0000-0000-0000-000000000001';
 test('exact routes and auth, additive fields, no redirects and no cache',async()=>{
   let url, init;
@@ -34,6 +34,61 @@ test('profile and settings object reads preserve nulls and reject incompatible r
   payload={...settings,lessonReminders:'false'};await assert.rejects(client.getProfileSettings(),TasContractError);
   payload={email:profile.email,workspace:profile.workspace,role:profile.role};await assert.rejects(client.getProfile(),TasContractError);
   assert.deepEqual(calls,[['/api/v1/teacher/profile','GET'],['/api/v1/teacher/profile/settings','GET'],['/api/v1/teacher/profile/settings','GET'],['/api/v1/teacher/profile/settings','GET'],['/api/v1/teacher/profile','GET']]);
+});
+
+test('profile PATCH is explicit, sends only displayName and keeps GET read-only',async()=>{
+  const profile={email:'teacher@example.invalid',workspace:'synthetic',role:'owner',displayName:'Имя'};
+  const calls=[];
+  let token='first';
+  const options={origin:'https://test.invalid',getToken:()=>token,fetch:async(url,init)=>{
+    calls.push([url.href,init]);
+    return Response.json(profile);
+  }};
+  const reader=new TasReadClient(options), writer=new TasWriteClient(options);
+  assert.equal(reader.updateProfile,undefined);
+  const input={displayName:'  Имя ',role:'admin',toJSON(){throw new Error('do not serialize the input object');}};
+  const {signal}=new AbortController();
+  assert.deepEqual(await writer.updateProfile(input,signal),profile);
+  token='second';
+  assert.deepEqual(await writer.updateProfile(input),profile);
+  assert.deepEqual(await reader.getProfile(),profile);
+  assert.equal(calls.length,3);
+  assert.equal(calls[0][1].signal,signal);
+  for(const [index,[url,init]] of calls.entries()){
+    assert.equal(url,'https://test.invalid/api/v1/teacher/profile');
+    assert.equal(init.method,index===2?'GET':'PATCH');
+    assert.equal(init.headers.Authorization,'Bearer '+(index===0?'first':'second'));
+    assert.equal(init.headers.Accept,'application/json');
+    assert.equal(init.headers['Content-Type'],index===2?undefined:'application/json');
+    assert.equal(init.body,index===2?undefined:JSON.stringify({displayName:input.displayName}));
+    assert.equal(init.cache,'no-store');
+    assert.equal(init.credentials,'omit');
+    assert.equal(init.redirect,'error');
+  }
+});
+
+test('profile PATCH rejects malformed input locally and never retries failed saves',async()=>{
+  let token=null, calls=0, status=400;
+  const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=>token,fetch:async()=>{
+    calls++;
+    if(status===0) throw new Error('offline');
+    return Response.json({displayName:'Incomplete'},{status});
+  }});
+  const input={displayName:'Synthetic teacher'};
+  await assert.rejects(writer.updateProfile(input),e=>e instanceof TasApiError && e.status===401);
+  token='teacher';
+  for(const invalid of [null,{}, {displayName:null}, {displayName:42}]){
+    await assert.rejects(writer.updateProfile(invalid),TypeError);
+  }
+  assert.equal(calls,0);
+  for(status of [400,403,404,500]){
+    await assert.rejects(writer.updateProfile(input),e=>e instanceof TasApiError && e.status===status);
+  }
+  status=200;
+  await assert.rejects(writer.updateProfile(input),TasContractError);
+  status=0;
+  await assert.rejects(writer.updateProfile(input),/offline/);
+  assert.equal(calls,6);
 });
 
 test('native homework list contracts preserve nullable assignment fields and numeric scores',async()=>{
@@ -203,4 +258,55 @@ test('workspace access, recording source and feedback keep protected projections
   payload={current,draft:{title:'Report',body:'Text',revision:1,updatedAt:current.generatedAt,snapshot:current}};assert.deepEqual(await c.getPupilFeedback(id),payload);
   payload={current};await assert.rejects(c.getPupilFeedback(id),TasContractError);
   assert.deepEqual(calls.slice(0,3),['/api/v1/teacher/workspace-access','/api/v1/teacher/recordings/'+id+'/source','/api/v1/teacher/students/'+id+'/feedback']);
+});
+
+test('lesson mutations use exact POST routes, allow creation and replay, and project nested JSON',async()=>{
+  const lessonId='00000000-0000-0000-0000-000000000002',date='2026-12-14T12:15:00+03:00',revision='a'.repeat(64);
+  const row={membershipId:id,durationMinutes:60,taskNumbers:null,attendanceStatus:'Present'};
+  const member={...row,studentId:id,programId:id,topicComment:null,reaction:null,feedback:null};
+  const receipt={lessonId,legacyLessonId:'api:generated',participantCount:1};
+  const lesson={id:lessonId,legacyLessonId:receipt.legacyLessonId,lessonAt:date,participants:[member],revision,
+    individualClassId:id,groupClassId:null,title:'Lesson',description:null,completedAt:null,createdAt:date};
+  const calls=[];
+  let response=receipt,status=201;
+  const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,init)=>{
+    calls.push([url.pathname,init.method,JSON.parse(init.body)]);
+    return Response.json(response,{status});
+  }});
+  const externalFields={unrelated:'ignore',toJSON(){throw new Error('an input object was serialized directly');}};
+  const input={requestId:id,lessonAt:date,participants:[{...row,...externalFields}],individualClassId:id,title:'Lesson',...externalFields};
+  const projected={requestId:id,lessonAt:date,participants:[row],individualClassId:id,title:'Lesson'};
+  assert.deepEqual(await writer.createLesson(input),receipt);
+  status=200;
+  assert.deepEqual(await writer.createLesson(input),receipt);
+  response=lesson;
+  const correction={expectedRevision:revision,lessonAt:date,participants:[row],complete:false};
+  assert.deepEqual(await writer.correctLesson(lessonId,{...correction,...externalFields}),lesson);
+  const feedback={expectedRevision:revision,reaction:'positive',feedback:null};
+  assert.deepEqual(await writer.saveLessonParticipantFeedback(lessonId,id,{...feedback,...externalFields}),lesson);
+  assert.deepEqual(calls,[["/api/v1/teacher/lessons","POST",projected],["/api/v1/teacher/lessons","POST",projected],
+    [`/api/v1/teacher/lessons/${lessonId}/correct`,"POST",correction],
+    [`/api/v1/teacher/lessons/${lessonId}/participants/${id}/result`,"POST",feedback]]);
+});
+
+test('lesson mutation cannot send malformed IDs or nested payloads, and never retries a conflict',async()=>{
+  let calls=0,status=409;
+  const revision='b'.repeat(64);
+  const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async()=>{
+    calls++;return new Response('wrong or unavailable payload',{status});
+  }});
+  const input={expectedRevision:revision,lessonAt:'2026-12-14T12:15:00Z',participants:[{membershipId:id,durationMinutes:60,attendanceStatus:'Present'}]};
+  await assert.rejects(writer.correctLesson('invalid',input),TasContractError);
+  await assert.rejects(writer.saveLessonParticipantFeedback(id,'invalid',{expectedRevision:revision}),TasContractError);
+  await assert.rejects(writer.createLesson({requestId:id,lessonAt:input.lessonAt,participants:[{membershipId:id,durationMinutes:'60'}]}),TypeError);
+  await assert.rejects(writer.correctLesson(id,{...input,participants:new Array(1)}),TypeError);
+  await assert.rejects(writer.saveLessonParticipantFeedback(id,id,{expectedRevision:revision,reaction:'arbitrary'}),TypeError);
+  assert.equal(calls,0);
+  await assert.rejects(writer.correctLesson(id,input),e=>e instanceof TasApiError&&e.status===409);
+  assert.equal(calls,1);
+  status=201;
+  await assert.rejects(writer.correctLesson(id,input),e=>e instanceof TasApiError&&e.status===201);
+  status=200;
+  await assert.rejects(writer.correctLesson(id,input),TasContractError);
+  assert.equal(calls,3);
 });
