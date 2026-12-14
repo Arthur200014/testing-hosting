@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {chromium} from 'playwright';
+import {checkFormula17Entry} from './interactive-17-direct-browser.mjs';
 
 const childOrigin='https://arthur200014.github.io';
 const childPath='/testing-hosting/EGA/14/stereo-mini.html';
@@ -89,7 +90,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  const container=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,
   '--filter','label=com.docker.compose.service=api','--format','{{.ID}}'],{encoding:'utf8'}).trim();
  assert.match(container,/^[a-f0-9]{12,64}$/);
- async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
+ async function newFixture(realPage){
   const c=await browser.newContext({viewport:{width:1100,height:800}});
   const forbidden=[];
   await c.route('**/*',async route=>{
@@ -109,6 +110,10 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   });
   const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));
   p.on('websocket',ws=>sockets.push(ws.url()));
+  return {c,p,forbidden};
+ }
+ async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
+  const {c,p,forbidden}=await newFixture(realPage);
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
@@ -466,6 +471,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await shortcut.p.getByRole('heading',{name:'Кухня формул · №17'}).waitFor();
   await shortcut.c.close();
   console.log('PASS: lesson-context formula launch and return without navigating away');
+  await checkFormula17Entry({...await newFixture(true),api,north,group});
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
   assert.ok(sockets.length>=5&&sockets.every(s=>s===api.replace('http:','ws:')+'/hubs/interactives'));

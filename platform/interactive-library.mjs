@@ -28,7 +28,8 @@ export function createAssignment({material,klass,mode,participantIds,requestId})
  return {requestId,materialId:material.id,materialVersion:material.version,mode,classKind:klass.kind,classId:klass.id,participantIds:[...participantIds].sort()};
 }
 export const interactiveLibraryEnabled=(origin,doc=globalThis.document)=>origin===globalThis.location?.origin&&Boolean(doc?.querySelector('meta[name="tas-interactives"][content="1"]'));
-export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=async()=>{},enabled=interactiveLibraryEnabled(origin),doc=globalThis.document,lessonContext=false}){
+export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=async()=>{},enabled=interactiveLibraryEnabled(origin),doc=globalThis.document,lessonContext=false,directFormula17=false}){
+ const formulaOnly=lessonContext||directFormula17;
  let generation=0,request=0,root=null,catalog=null,rows=[],selection='',materialId='',mode='shared',members=[],pending=null,loading=false,saving=false,notice='',failure=false,dialog=null,frame=null,client=null,launch=0,pdfUrl=null;
  const classes=()=>getClasses().filter(validClass);
  const chosen=()=>classes().find(c=>key(c)===selection);
@@ -52,41 +53,60 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
   const b=node('button',text,cls);b.type='button';b.disabled=disabled;b.onclick=action;return b;
  }
  function announce(text,error=false){notice=text;failure=error;const n=root?.querySelector('[data-interactive-status]');if(n){n.textContent=text;n.setAttribute('role',error?'alert':'status');}}
+ function studentLinkButton(id,report=announce){
+  return button('Скопировать ссылку ученику',async()=>{
+   if(!uuid.test(id))return;
+   const link=origin+'/board-pilot/cabinet/student.html#interactive='+id;
+   try{await navigator.clipboard.writeText(link);report('Ссылка скопирована.');}catch{report(link);}
+  });
+ }
  function select(label,options,value,onchange,focus){
   const l=node('label',label),s=node('select');s.dataset.intFocus=focus;
   for(const [v,t] of options){const o=node('option',t);o.value=v;s.append(o);}s.value=value;s.disabled=saving;s.onchange=()=>onchange(s.value);l.append(s);return l;
  }
- function resetClass(value){selection=value;members=(chosen()?.members||[]).filter(m=>m.isApproved).map(m=>m.membershipId);if(lessonContext&&members.length>2)members=[];rows=[];pending=null;}
+ function resetClass(value){selection=value;members=(chosen()?.members||[]).filter(m=>m.isApproved).map(m=>m.membershipId);if(formulaOnly&&members.length>2)members=[];rows=[];pending=null;}
  function paint(){
   if(!root?.isConnected)return;
-  const focus=root.contains(doc.activeElement)?doc.activeElement.dataset.intFocus:null;
+  const active=doc.activeElement;
+  const proxy=directFormula17&&active?.matches('[data-tas-select-trigger]');
+  const focus=root.contains(active)?(proxy?active.parentElement.querySelector('select'):active)?.dataset.intFocus:null;
   const wrap=node('div',null,'stack'),head=node('div',null,'section-head');
-  head.append(node('h2',lessonContext?'Кухня формул · №17':role==='teacher'?'Интерактивные уроки':'Назначенные интерактивы'),button('Обновить',()=>load(true),saving||loading));wrap.append(head);
+  const refresh=()=>directFormula17&&!classes().length?doc.location.reload():load(true);
+  head.append(node(directFormula17?'h1':'h2',formulaOnly?'Кухня формул · №17':role==='teacher'?'Интерактивные уроки':'Назначенные интерактивы'),button('Обновить',refresh,saving||loading));wrap.append(head);
   const status=node('p',notice);status.dataset.interactiveStatus='';status.setAttribute('role',failure?'alert':'status');wrap.append(status);
   if(!catalog){if(loading)wrap.append(node('p','Загрузка каталога…','muted'));root.replaceChildren(wrap);return;}
+  if(directFormula17&&!materialId){wrap.append(node('p','Интерактив №17 недоступен. Повторите позже.'));root.replaceChildren(wrap);return;}
+  if(directFormula17&&!classes().length){wrap.append(node('p','Нет доступных классов. Добавьте класс с подтверждённым учеником в TAS и перезагрузите страницу.'));root.replaceChildren(wrap);return;}
   if(lessonContext)wrap.append(node('p','Участники текущего занятия. Запуски сохраняются в классе.','muted small'));else wrap.append(select('Класс',[['','Выберите класс'],...classes().map(c=>[key(c),c.title])],selection,v=>{resetClass(v);void load();},'class'));
   const klass=chosen();
-  if(role==='teacher'){
+  if(role==='teacher'&&(!directFormula17||klass)){
    const form=node('form',null,'stack');
-   if(!lessonContext)form.append(select('Учебный материал',[['','Выберите интерактив'],...catalog.map(m=>[m.id,m.title])],materialId,v=>{materialId=v;pending=null;paint();},'material'));
+   if(!formulaOnly)form.append(select('Учебный материал',[['','Выберите интерактив'],...catalog.map(m=>[m.id,m.title])],materialId,v=>{materialId=v;pending=null;paint();},'material'));
    form.append(select('Режим',Object.entries(modes),mode,v=>{mode=v;pending=null;},'mode'));
-   const fields=node('fieldset',null,'stack');fields.disabled=saving;fields.append(node('legend','Участники'));
+   const fields=node('fieldset',null,'stack');fields.disabled=saving;fields.append(node('legend',directFormula17?'Участники · 1 или 2 ученика':'Участники'));
+   const limitChoices=()=>{if(directFormula17)for(const box of fields.querySelectorAll('input'))box.disabled=!box.checked&&members.length>=2;};
    for(const m of klass?.members?.filter(m=>m.isApproved)||[]){
-    const label=node('label',null,'row'),box=node('input');box.type='checkbox';box.checked=members.includes(m.membershipId);box.onchange=()=>{members=box.checked?[...new Set([...members,m.membershipId])]:members.filter(x=>x!==m.membershipId);pending=null;save.disabled=!klass||!materialId||!members.length||saving||loading;};label.append(box,doc.createTextNode(m.studentName||'Ученик'));fields.append(label);
+    const label=node('label',null,'row'),box=node('input');box.type='checkbox';box.checked=members.includes(m.membershipId);
+    box.onchange=()=>{members=box.checked?[...new Set([...members,m.membershipId])]:members.filter(x=>x!==m.membershipId);pending=null;limitChoices();save.disabled=!klass||!materialId||!members.length||saving||loading;};
+    label.append(box,doc.createTextNode(m.studentName||'Ученик'));fields.append(label);
    }
-   const save=button(saving?'Сохранение…':lessonContext?'Создать и открыть':'Создать назначение',null,saving||loading||!klass||!materialId||!members.length,'primary');save.type='submit';save.dataset.intFocus='save';
-   form.append(fields,node('p','Назначения хранятся отдельно от ДЗ. Запуск доступен после проверки учебного материала.','muted small'),save);
+   limitChoices();
+   const save=button(saving?'Сохранение…':formulaOnly?'Создать и открыть':'Создать назначение',null,saving||loading||!klass||!materialId||!members.length,'primary');save.type='submit';save.dataset.intFocus='save';
+   const hint=rows.length?'Чтобы продолжить занятие, откройте сохранённый запуск ниже.':'После создания занятия скопируйте ссылку для учеников.';
+   form.append(fields,node('p',directFormula17?hint:'Назначения хранятся отдельно от ДЗ. Запуск доступен после проверки учебного материала.','muted small'),save);
    form.onsubmit=e=>{e.preventDefault();e.stopPropagation();void submit();};wrap.append(form);
   }
-  wrap.append(node('h3',lessonContext?'Сохранённые запуски класса':role==='teacher'?'Сохранённые запуски':'Ваши занятия'));
+  wrap.append(node(directFormula17?'h2':'h3',formulaOnly?'Сохранённые запуски класса':role==='teacher'?'Сохранённые запуски':'Ваши занятия'));
   if(!klass)wrap.append(node('p','Выберите класс.','muted'));
   else if(loading)wrap.append(node('p','Загрузка занятий…','muted'));
-  else if(!rows.some(r=>!lessonContext||r.materialId===formulaId))wrap.append(node('p','Назначений пока нет.','muted'));
-  else for(const row of rows.filter(r=>!lessonContext||r.materialId===formulaId)){
-   const m=material(row.materialId,row.materialVersion),card=node('article',null,'card stack');card.append(node('strong',m?.title||row.materialId),node('small',modes[row.mode]||row.mode));
+  else if(!rows.length)wrap.append(node('p','Назначений пока нет.','muted'));
+  else for(const row of rows){
+   const m=material(row.materialId,row.materialVersion),card=node('article',null,'card stack');
+   const title=directFormula17?(row===rows[0]?'Последний запуск · ':'Запуск · ')+row.id.slice(0,8):m?.title||row.materialId;
+   card.append(node('strong',title),node('small',modes[row.mode]||row.mode));
    if(m?.launchReady){
     const openButton=button('Открыть урок',()=>open(row.id,openButton));card.append(openButton);
-    if(role==='teacher')card.append(button('Скопировать ссылку ученику',async()=>{if(!uuid.test(row.id))return;const link=origin+'/board-pilot/cabinet/student.html#interactive='+row.id;try{await navigator.clipboard.writeText(link);announce('Ссылка скопирована.');}catch{announce(link);}}));
+    if(role==='teacher')card.append(studentLinkButton(row.id));
    }else card.append(node('small','Назначено · запуск после проверки учебного материала','muted'));
    if(row.materialId===formulaId&&m?.launchReady){
     const summary=node('div',null,'stack');summary.hidden=true;summary.setAttribute('aria-live','polite');
@@ -118,7 +138,13 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
    }
    wrap.append(card);
   }
-  root.replaceChildren(wrap);if(focus)root.querySelector('[data-int-focus="'+focus+'"]')?.focus({preventScroll:true});
+  root.replaceChildren(wrap);
+  if(focus){
+   const restore=()=>root?.querySelector('[data-int-focus="'+focus+'"]')?.focus({preventScroll:true});
+   // Let the cabinet's select enhancer replace the native field before focusing it.
+   if(proxy)requestAnimationFrame(()=>{if(doc.activeElement===doc.body)restore();});
+   else restore();
+  }
  }
  function closeLesson(){
   if(pdfUrl){URL.revokeObjectURL(pdfUrl);pdfUrl=null;}
@@ -140,9 +166,14 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
    if(role==='teacher'){
     const choices=[...(session.mode==='personal'?[]:[['','Вести урок']]),...roster.map(x=>[x.membershipId,'Работа · '+x.displayName])];
     header.append(select('Просмотр',choices,inspection?.membershipId||'',v=>void open(id,trigger,v||null),'inspection'));
+    if(directFormula17){
+     const copied=node('span');copied.setAttribute('role','status');
+     header.append(studentLinkButton(id,message=>{copied.textContent=message;}),copied);
+    }
    }
    header.append(back);d.append(header);doc.body.append(d);
-   d.addEventListener('close',()=>{if(dialog===d)closeLesson();if(trigger?.isConnected)trigger.focus();else if(lessonContext)root?.querySelector('[data-int-focus="save"]')?.focus();},{once:true});d.showModal();back.focus();
+   if(directFormula17)d.dataset.formula17Dialog='';
+   d.addEventListener('close',()=>{if(dialog===d)closeLesson();if(trigger?.isConnected)trigger.focus();else if(formulaOnly)root?.querySelector('[data-int-focus="save"]')?.focus();},{once:true});d.showModal();back.focus();
    const c=createInteractiveSessionClient({origin,sessionId:id,getAccessToken:async()=>{await fresh();return getToken();},onStatus:s=>{if(dialog!==d)return;state.textContent=({ready:inspection?'Только просмотр':'Сохранено',syncing:'Восстановление урока…',pending:'Сохранение…',offline:'Нет связи · ожидаем подтверждение',blocked:'Доступ закрыт',conflict:'Изменение не сохранено',closed:'Урок закрыт'})[s.state]||'Подключение…';frame?.status(s);}});client=c;
    const joined=await c.connect();if(g!==generation||seq!==launch||dialog!==d){c.leave();return;}
    if(joined.id!==session.id||joined.materialId!==session.materialId||joined.materialVersion!==session.materialVersion||joined.mode!==session.mode)throw new Error('Параметры урока изменились.');
@@ -152,15 +183,16 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
     pdfUrl=URL.createObjectURL(blob);download.href=pdfUrl;
     download.download=(session.materialId.includes('task17')?'planimetry':'stereometry')+'-'+mode+'.pdf';
     download.hidden=false;state.textContent='PDF готов к скачиванию.';
-   }});frame.frame.style.cssText='display:block;width:100%;height:calc(100% - 50px);border:0';d.append(frame.frame);
+   }});frame.frame.style.cssText='display:block;width:100%;height:calc(100% - 50px);border:0';if(directFormula17)frame.frame.style.height='100%';d.append(frame.frame);
   }catch(e){if(g===generation&&seq===launch){closeLesson();announce(e.message,true);}}
  }
  async function load(reload=false){
   if(!enabled||saving)return;const g=generation,seq=++request;loading=true;notice='';failure=false;paint();
   try{
-   if(!catalog||reload){const result=await api('catalog');if(g!==generation||seq!==request)return;catalog=result;if(lessonContext){catalog=catalog.filter(m=>m.id===formulaId&&m.launchReady);materialId=catalog[0]?.id||'';}}
+   if(!catalog||reload){const result=await api('catalog');if(g!==generation||seq!==request)return;catalog=result;if(formulaOnly){catalog=catalog.filter(m=>m.id===formulaId&&m.launchReady);materialId=catalog[0]?.id||'';}}
+   if(directFormula17&&!materialId){rows=[];return;}
    const c=chosen();const result=c?await api('sessions?classKind='+encodeURIComponent(c.kind)+'&classId='+encodeURIComponent(c.id)):[];
-   if(g!==generation||seq!==request)return;rows=result;
+   if(g!==generation||seq!==request)return;rows=formulaOnly?result.filter(r=>r.materialId===formulaId):result;
   }catch(e){if(g===generation&&seq===request){catalog=null;rows=[];notice=e.message;failure=true;}}
   finally{if(g===generation&&seq===request){loading=false;paint();}}
  }
@@ -170,7 +202,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
    pending??=createAssignment({material:catalog?.find(m=>m.id===materialId),klass:chosen(),mode,participantIds:members,requestId:crypto.randomUUID()});
    saving=true;notice='Сохранение назначения…';failure=false;paint();const saved=await api('sessions',pending);if(g!==generation)return;
    pending=null;rows=[saved,...rows.filter(x=>x.id!==saved.id)];notice='Назначение сохранено.';
-   if(lessonContext)void open(saved.id,root?.querySelector('[data-int-focus="save"]'));
+   if(formulaOnly)void open(saved.id,root?.querySelector('[data-int-focus="save"]'));
   }catch(e){if(g===generation){catalog=null;rows=[];notice=e.message;failure=true;}}
   finally{if(g===generation){saving=false;paint();}}
  }
