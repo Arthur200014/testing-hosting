@@ -165,6 +165,7 @@
     import {installTasSelects} from "./tas-select.mjs";
     import {createUiMotion} from './ui-motion.mjs';
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
+    import {createSa06SessionPilot} from './sa06-session-pilot.mjs';
     import { boardApiPath, boardIdFromLink, createLessonBoard } from './lesson-board-ui.mjs';
     import { createInteractiveLibrary } from './interactive-library.mjs';
     import { saveProtectedFile } from './material-file.mjs';
@@ -172,7 +173,10 @@
     import {recordingSourceLink} from './lesson-recordings.mjs';
     const SA06_STUDENT_CABINET_ENABLED = false;
     const sa06StudentBundle=SA06_STUDENT_CABINET_ENABLED?await import('./sa06-agenda-bundle.mjs').catch(()=>null):null;
-    let worksDispose=null,representativeDispose=null;
+    let worksDispose=null,representativeDispose=null,worksSnapshot=null;
+    const worksPilot=createSa06SessionPilot(()=>import('./sa06-agenda-bundle.mjs'),()=>queueMicrotask(()=>{
+      if(token&&worksSnapshot)renderWorks(worksSnapshot);
+    }));
     const assetDisposers=new Map();
     function disposeAsset(id){const stop=assetDisposers.get(id);assetDisposers.delete(id);if(stop)stop();}
     function showAssetRows(id,kind,rows){const root=$(id),m=studentAssetsModel(kind,rows,{date});disposeAsset(id);root.innerHTML=renderStudentAssets(m,safe);const stop=mountCabinetView(root,sa06StudentBundle?.mountStudentAssets,m);if(stop)assetDisposers.set(id,stop);}
@@ -210,10 +214,16 @@
         await browserSession.fresh();
         if (sessionVersion !== expected) throw new Error('Сессия завершилась. Войдите ещё раз.');
       }
+      const requestingToken=token;
       const response = await fetch(new URL(API).origin + boardApiPath(path), { method: body ? 'POST' : 'GET', cache: 'no-store',
         headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(authorized ? { Authorization: 'Bearer ' + token } : {}) },
         body: body ? JSON.stringify(body) : undefined });
       const data = await response.json().catch(() => null);
+      if(response.status===401 && authorized && requestingToken && requestingToken===token) {
+        sessionVersion++;
+        clearWorksPilot();
+        $('assignments').replaceChildren();
+      }
       if (!response.ok) { const error = new Error(response.status === 401 ? 'Войдите заново.' :
         response.status === 409 ? 'Ответ уже сдан. Обновите страницу.' : data?.title || 'Не удалось выполнить запрос.'); error.status = response.status; error.reason = data?.reason; throw error; }
       return data;
@@ -330,6 +340,22 @@
       }
     }
     $('assignments').addEventListener('click',event=>{const control=event.target.closest('[data-tas-page]');if(control&&!control.disabled){const key=control.dataset.tasPage;studentPages[key]=Number(control.dataset.page);applyStudentPages();restorePagerFocus($('assignments'),key,control.dataset.direction);}else if(event.target.closest('.student-work-next')){studentPages['student-pending']=1;applyStudentPages();}});
+    function renderWorks(items) {
+      const area=$('assignments');
+      const drafts = new Map([...$('assignments').querySelectorAll('[data-assignment]')]
+        .map(form => [form.dataset.assignment, form.elements.answer.value]));
+      const active=document.activeElement,activeForm=active?.closest('[data-assignment]'),focusId=activeForm&&active.name==='answer'?activeForm.dataset.assignment:null;
+      const selection=focusId?[active.selectionStart,active.selectionEnd]:null;
+      const model=studentWorksModel(items,{date,deadline:nativeHomeworkDeadlineStatus,historyOpen:$('submittedWorks')?.open!==false});
+      disposeWorks();
+      area.innerHTML=renderStudentWorks(model,safe);
+      worksDispose=mountCabinetView(area,(sa06StudentBundle||worksPilot.bundle)?.mountStudentWorks,model);
+      for (const form of $('assignments').querySelectorAll('[data-assignment]')) {
+        if (drafts.has(form.dataset.assignment)) form.elements.answer.value = drafts.get(form.dataset.assignment);
+      }
+      applyStudentPages();
+      if(focusId&&document.activeElement===document.body){const input=area.querySelector('[data-assignment="'+CSS.escape(focusId)+'"] [name="answer"]');if(input&&input.getClientRects().length){input.focus({preventScroll:true});if(selection)input.setSelectionRange(...selection);}}
+    }
     async function refresh() {
       const expected = sessionVersion;
       const area=$('assignments');
@@ -338,29 +364,26 @@
       try {
       const items = await api('homework/native/assignments');
       if (sessionVersion !== expected) return false;
-      const drafts = new Map([...$('assignments').querySelectorAll('[data-assignment]')]
-        .map(form => [form.dataset.assignment, form.elements.answer.value]));
-      const active=document.activeElement,activeForm=active?.closest('[data-assignment]'),focusId=activeForm&&active.name==='answer'?activeForm.dataset.assignment:null;
-      const selection=focusId?[active.selectionStart,active.selectionEnd]:null;
-      const model=studentWorksModel(items,{date,deadline:nativeHomeworkDeadlineStatus,historyOpen:$('submittedWorks')?.open!==false});
-      disposeWorks();
-      area.innerHTML=renderStudentWorks(model,safe);
-      worksDispose=mountCabinetView(area,sa06StudentBundle?.mountStudentWorks,model);
-      for (const form of $('assignments').querySelectorAll('[data-assignment]')) {
-        if (drafts.has(form.dataset.assignment)) form.elements.answer.value = drafts.get(form.dataset.assignment);
-      }
-      applyStudentPages();
-      if(focusId&&document.activeElement===document.body){const input=area.querySelector('[data-assignment="'+CSS.escape(focusId)+'"] [name="answer"]');if(input&&input.getClientRects().length){input.focus({preventScroll:true});if(selection)input.setSelectionRange(...selection);}}
+      worksSnapshot=items;
+      renderWorks(items);
       await Promise.all([loadFiles(),loadRecordings(), ...($('studentAnnouncements').open ? [loadAnnouncements()] : [])]);
       if (sessionVersion !== expected) return false;
       return true;
       } finally { if(sessionVersion===expected){setTasBusy(area,false);if(area.querySelector('.tas-loading-scene'))area.replaceChildren();} }
     }
+    function clearWorksPilot() {
+      worksPilot.clear(false);
+      worksSnapshot=null;
+      disposeWorks();
+    }
     function holdSession(session) {
+      clearWorksPilot();
+      sessionVersion++;
       browserSession.accept(session);
       token = session.accessToken;
     }
     function resetSession() {
+      clearWorksPilot();
       browserSession.stop();
       sessionVersion++;
       token = '';
@@ -371,8 +394,18 @@
       if (!response.ok) throw new Error();
     }
     const entry = createStudentEntry({api, browserSession, hold:holdSession, enter:enterSession, signOut, reset:resetSession});
-    async function enterSession(session, focus = false) {
+    function acceptWorksPilot(session) {
+      worksPilot.accept(browserSession.enabled && session.sa06WorksPilot===true,session.expiresAt);
+    }
+    async function enterSession(session, focus = false, restoring = false) {
       holdSession(session);
+      if(restoring)acceptWorksPilot(session);
+      else if(browserSession.enabled) {
+        const expected=sessionVersion;
+        void browserSession.previewCurrent().then(current=>{
+          if(current&&token&&sessionVersion===expected)acceptWorksPilot(current);
+        });
+      }
       $('studentName').textContent = session.student?.displayName || 'Ученик';
       $('login').hidden = true;
       $('sessionStartup').hidden = true;
@@ -461,8 +494,8 @@
       endSession('Вы вышли.');
     });
     browserSession.watch(session => {
-      if (token) { token = session.accessToken; sharedBoards.updateToken(); }
-    }, () => endSession('Сессия завершилась. Войдите ещё раз.'));
+      if (token) { token = session.accessToken; sharedBoards.updateToken(); acceptWorksPilot(session); }
+    }, () => endSession('Сессия завершилась. Войдите ещё раз.'), () => worksPilot.clear());
     const representativeCode = /^#representative=([a-f0-9]{64})$/i.exec(location.hash)?.[1];
     if (/^#invite=/i.test(location.hash)) {
       await entry.openLink(location.hash);
@@ -558,7 +591,7 @@
     } else {
       await startCabinetSession(browserSession, {
         loading: $('sessionStartup'), status: $('sessionStartupStatus'), retry: $('sessionStartupRetry'),
-        login: $('login'), enter: enterSession
+        login: $('login'), enter: session => enterSession(session,false,true)
       });
     }
   </script>

@@ -53,3 +53,11 @@ for attempt in {1..45}; do
 done
 python3 platform/scripts/verify-release.py --origin http://127.0.0.1:18081 --isolated-hosted-contract --commit "$TAS_BUILD_COMMIT" --source "$expected"
 "${compose[@]}" exec -T api sh -ec 'test ! -w /app/tas-release.json'
+
+# Release HTML remains default-off but the guarded module is present in the image.
+readonly cabinet_origin=http://127.0.0.1:18081/board-pilot/cabinet
+curl --silent --show-error --fail --max-time 5 "$cabinet_origin/sa06-agenda-bundle.mjs" -o "$temp/sa06-agenda-bundle.mjs"
+test -s "$temp/sa06-agenda-bundle.mjs"
+bundle_sha="$(sha256sum "$temp/sa06-agenda-bundle.mjs" | cut -d ' ' -f1)"
+packaged_sha="$("${compose[@]}" exec -T api sha256sum /app/board-cabinet/sa06-agenda-bundle.mjs | cut -d ' ' -f1)"
+[[ "$bundle_sha" == "$packaged_sha" ]]
