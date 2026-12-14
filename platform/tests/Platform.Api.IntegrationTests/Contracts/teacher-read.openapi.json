@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TAS cabinet OpenAPI contracts",
-    "version": "1.5.0",
-    "description": "Existing teacher reads, profile, lessons, native homework, cabinet edits and recurring class schedule contracts, plus native student homework read and submission. No new runtime endpoints."
+    "version": "1.6.0",
+    "description": "Existing teacher reads, profile, lessons, native homework, cabinet edits, recurring schedules and classroom curriculum contracts, plus native student homework read and submission. No new runtime endpoints."
   },
   "security": [
     {
@@ -1725,6 +1725,63 @@
             "description": "Other error; do not assume a JSON error body"
           }
         }
+      },
+      "post": {
+        "operationId": "createClassTopic",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Append a topic to the program of an existing class.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassTopicCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing topic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherClassTopicView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Topic created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherClassTopicView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested topic, class or lesson is unavailable in your scope."
+          },
+          "409": {
+            "description": "The request ID already refers to a different topic."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
       }
     },
     "/api/v1/teacher/topic-materials": {
@@ -1819,6 +1876,53 @@
           },
           "default": {
             "description": "Other error; do not assume a JSON error body"
+          }
+        }
+      },
+      "post": {
+        "operationId": "replaceLessonTopics",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Atomically replace topic links for an existing class-linked lesson.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherLessonTopicRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated or unchanged set; topic IDs are returned in canonical order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherLessonTopicSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested topic, class or lesson is unavailable in your scope."
+          },
+          "409": {
+            "description": "The topic set revision changed and this is not an identical immediate replay."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
           }
         }
       }
@@ -3489,6 +3593,104 @@
           },
           "409": {
             "description": "Preview no longer matches, the request ID conflicts, a lesson overlaps, or the class has no members for pending slots."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/class-topics/move": {
+      "post": {
+        "operationId": "moveClassTopic",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Move one position in an unchanged full topic order.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherTopicMoveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Moved topic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherClassTopicView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested topic, class or lesson is unavailable in your scope."
+          },
+          "409": {
+            "description": "The expected order no longer matches; reload before moving."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/class-topics/completion": {
+      "post": {
+        "operationId": "setClassTopicCompletion",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Mark a topic completed or back in progress, independent of lesson or attendance status.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherTopicCompletionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated or unchanged topic; identical immediate replay preserves the completion timestamp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherClassTopicView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested topic, class or lesson is unavailable in your scope."
+          },
+          "409": {
+            "description": "The completion revision changed and this is not an identical immediate replay."
           },
           "default": {
             "description": "Other error; do not assume a JSON error body."
@@ -8323,6 +8525,131 @@
           "skippedCount"
         ],
         "description": "IDs of newly created lessons and the count of existing starts skipped."
+      },
+      "TeacherClassTopicCreateRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classKind": {
+            "type": "string",
+            "enum": [
+              "individual",
+              "group"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "1–200 characters after trimming."
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "At most 2000 characters after trimming."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "classId",
+          "classKind",
+          "title"
+        ]
+      },
+      "TeacherTopicMoveRequest": {
+        "type": "object",
+        "properties": {
+          "topicId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "expectedOrder": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "Distinct topic IDs in the full order last read for this class."
+          }
+        },
+        "required": [
+          "topicId",
+          "direction",
+          "expectedOrder"
+        ]
+      },
+      "TeacherTopicCompletionRequest": {
+        "type": "object",
+        "properties": {
+          "topicId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "completed": {
+            "type": "boolean"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2147483646
+          }
+        },
+        "required": [
+          "topicId",
+          "completed",
+          "expectedRevision"
+        ]
+      },
+      "TeacherLessonTopicRequest": {
+        "type": "object",
+        "properties": {
+          "lessonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "topicIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50,
+            "description": "Distinct topic IDs belonging to the same saved class as the lesson. Empty explicitly removes all links."
+          }
+        },
+        "required": [
+          "lessonId",
+          "expectedRevision",
+          "topicIds"
+        ],
+        "description": "Replace only topic links. Lesson time, attendance and assignments are unchanged."
       }
     }
   }

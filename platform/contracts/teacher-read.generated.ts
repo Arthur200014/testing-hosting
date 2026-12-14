@@ -909,6 +909,32 @@ export interface TeacherPeriodPlanResponse {
   skippedCount: number;
 }
 
+export interface TeacherClassTopicCreateRequest {
+  requestId: string;
+  classId: string;
+  classKind: "individual" | "group";
+  title: string;
+  plan?: string | null;
+}
+
+export interface TeacherTopicMoveRequest {
+  topicId: string;
+  direction: "up" | "down";
+  expectedOrder: Array<string>;
+}
+
+export interface TeacherTopicCompletionRequest {
+  topicId: string;
+  completed: boolean;
+  expectedRevision: number;
+}
+
+export interface TeacherLessonTopicRequest {
+  lessonId: string;
+  expectedRevision: number;
+  topicIds: Array<string>;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -5728,6 +5754,131 @@ const schemas: Readonly<Record<string, Schema>> = {
       "skippedCount"
     ],
     "description": "IDs of newly created lessons and the count of existing starts skipped."
+  },
+  "TeacherClassTopicCreateRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classKind": {
+        "type": "string",
+        "enum": [
+          "individual",
+          "group"
+        ]
+      },
+      "title": {
+        "type": "string",
+        "description": "1–200 characters after trimming."
+      },
+      "plan": {
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "At most 2000 characters after trimming."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "requestId",
+      "classId",
+      "classKind",
+      "title"
+    ]
+  },
+  "TeacherTopicMoveRequest": {
+    "type": "object",
+    "properties": {
+      "topicId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "up",
+          "down"
+        ]
+      },
+      "expectedOrder": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "minItems": 1,
+        "maxItems": 200,
+        "description": "Distinct topic IDs in the full order last read for this class."
+      }
+    },
+    "required": [
+      "topicId",
+      "direction",
+      "expectedOrder"
+    ]
+  },
+  "TeacherTopicCompletionRequest": {
+    "type": "object",
+    "properties": {
+      "topicId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "completed": {
+        "type": "boolean"
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0,
+        "maximum": 2147483646
+      }
+    },
+    "required": [
+      "topicId",
+      "completed",
+      "expectedRevision"
+    ]
+  },
+  "TeacherLessonTopicRequest": {
+    "type": "object",
+    "properties": {
+      "lessonId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "expectedRevision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0,
+        "maximum": 2147483646
+      },
+      "topicIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "maxItems": 50,
+        "description": "Distinct topic IDs belonging to the same saved class as the lesson. Empty explicitly removes all links."
+      }
+    },
+    "required": [
+      "lessonId",
+      "expectedRevision",
+      "topicIds"
+    ],
+    "description": "Replace only topic links. Lesson time, attendance and assignments are unchanged."
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -6259,6 +6410,18 @@ export class TasWriteClient extends TasTransport {
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<Array<string>>("/api/v1/teacher/homework/native/assignments", {"type":"array","items":{"type":"string","format":"uuid"}}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
   }
+  async createClassTopic(input: TeacherClassTopicCreateRequest, signal?: AbortSignal): Promise<TeacherClassTopicView> {
+    const schema = {"$ref":"#/components/schemas/TeacherClassTopicCreateRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherClassTopicView>("/api/v1/teacher/class-topics", {"$ref":"#/components/schemas/TeacherClassTopicView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
+  async replaceLessonTopics(input: TeacherLessonTopicRequest, signal?: AbortSignal): Promise<TeacherLessonTopicSet> {
+    const schema = {"$ref":"#/components/schemas/TeacherLessonTopicRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherLessonTopicSet>("/api/v1/teacher/lesson-topics", {"$ref":"#/components/schemas/TeacherLessonTopicSet"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
   async correctLesson(lessonId: string, input: TeacherLessonCorrectionRequest, signal?: AbortSignal): Promise<TeacherLessonView> {
     if (!matches(lessonId, { type: "string", format: "uuid" })) throw new TasContractError();
     const schema = {"$ref":"#/components/schemas/TeacherLessonCorrectionRequest"};
@@ -6338,6 +6501,18 @@ export class TasWriteClient extends TasTransport {
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<TeacherPeriodPlanResponse>("/api/v1/teacher/schedule-rules/period-plan", {"$ref":"#/components/schemas/TeacherPeriodPlanResponse"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async moveClassTopic(input: TeacherTopicMoveRequest, signal?: AbortSignal): Promise<TeacherClassTopicView> {
+    const schema = {"$ref":"#/components/schemas/TeacherTopicMoveRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherClassTopicView>("/api/v1/teacher/class-topics/move", {"$ref":"#/components/schemas/TeacherClassTopicView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async setClassTopicCompletion(input: TeacherTopicCompletionRequest, signal?: AbortSignal): Promise<TeacherClassTopicView> {
+    const schema = {"$ref":"#/components/schemas/TeacherTopicCompletionRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherClassTopicView>("/api/v1/teacher/class-topics/completion", {"$ref":"#/components/schemas/TeacherClassTopicView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
   }
 }
 
