@@ -1,0 +1,286 @@
+name: SCALE-08 unsaved Back and one retry once
+on:
+  push:
+    branches: ['ci/scale08-native-back-1e313d50-20261214-v4']
+    paths: ['.github/workflows/scale07-native-ordinary-once.yml', '.github/scale07-native/ordinary.mjs', '.github/scale07-native/overlay.py']
+permissions:
+  contents: read
+jobs:
+  ordinary:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' &&
+      github.event.repository.private == false && github.event.repository.fork == false &&
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/ci/scale08-native-back-1e313d50-20261214-v4' &&
+      github.event.created == true && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == 'ci(scale08): check unsaved board Back and one saved retry on private Jammy'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 14
+    steps:
+      - name: Fetch isolated three-file trigger
+        timeout-minutes: 1
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: trigger
+          fetch-depth: 2
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Fetch only the exact product revision
+        timeout-minutes: 1
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '1e313d50b17209f2ffce99834417bd0b56c8458b'
+          path: product
+          fetch-depth: 1
+          sparse-checkout: platform
+          persist-credentials: false
+      - name: Verify unsaved Back and one retry with a private native cluster
+        shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+        run: |
+          set -euo pipefail
+          umask 077
+          SECONDS=0
+          export PATH=/usr/bin:/bin TZ=UTC0 TZDIR=/dev/null
+          export GIT_NO_REPLACE_OBJECTS=1
+          phase=scope
+          scratch=''
+          finish() {
+            local rc=$? disposed=NOT_CREATED
+            trap - EXIT
+            if [[ -n "$scratch" ]]; then
+              disposed=INCOMPLETE
+              if [[ "$scratch" == "$RUNNER_TEMP"/s07-?????? && -d "$scratch" && ! -L "$scratch" &&
+                    "${stamp:-}" == "$UID":*:700 && "$(/usr/bin/stat -c '%u:%d:%i:%a' -- "$scratch")" == "$stamp" ]] &&
+                 cd "$RUNNER_TEMP" && /usr/bin/rm -rf --one-file-system -- "$scratch" &&
+                 [[ ! -e "$scratch" && ! -L "$scratch" ]]; then disposed=REMOVED; fi
+            fi
+            if ((rc==0)); then
+              if [[ "$phase" == finished && "$disposed" == REMOVED ]]; then
+                echo 'S08_NATIVE_BACK_MATCH contexts=2 warns=1 cancel=1 cleanBack=1 saves=1 coldRead=1 cleanup=PASS compose=NOT_RUN'
+              else rc=1; fi
+            fi
+            echo "S07_NATIVE_EXIT phase=$phase rc=$rc scratch=$disposed"
+            exit "$rc"
+          }
+          trap finish EXIT
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(id -u)" -ne 0
+          test "$GITHUB_REPOSITORY" = Arthur200014/testing-hosting
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_JOB" = ordinary
+          test "$GITHUB_REF" = 'refs/heads/ci/scale08-native-back-1e313d50-20261214-v4'
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$ImageOS" = ubuntu22
+          test "$ImageVersion" = '20261207.385.1'
+          test "$(git -C trigger rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C trigger show -s --format=%P HEAD)" = 'b3f884328df0a3e2bb0c3497f30cde8f04967ed7'
+          test "$(git -C trigger diff --name-status --no-renames HEAD^ HEAD)" = $'A\t.github/scale07-native/ordinary.mjs\nA\t.github/scale07-native/overlay.py\nA\t.github/workflows/scale07-native-ordinary-once.yml'
+          test "$(git -C trigger rev-parse HEAD:platform)" = 'b17ba41b16af19793c388e9ded715426fd999c53'
+          test -z "$(git -C trigger status --porcelain --untracked-files=all)"
+          entry='trigger/.github/scale07-native/ordinary.mjs'
+          test -f "$entry"
+          test ! -L "$entry"
+          script=af2914e8552f9a02e0f5281c1006d4f8bc0b4f4b93661236f994be3bf0595937
+          test "$(sha256sum "$entry" | cut -d' ' -f1)" = "$script"
+          source=1e313d50b17209f2ffce99834417bd0b56c8458b
+          tree=ba554a31f57696a0ea47ea6e9274080e95cedbe1
+          phase=source
+          test "$(git -C product rev-parse HEAD)" = "$source"
+          test "$(git -C product rev-parse 'HEAD^{tree}')" = "$tree"
+          test "$(git -C product rev-parse HEAD:platform)" = 'b17ba41b16af19793c388e9ded715426fd999c53'
+          test -z "$(git -C product status --porcelain --untracked-files=all)"
+          test "$(git -C product rev-parse HEAD:compose.yaml)" = 'b677866048b68f2afcc6ca763533d126847d4368'
+          test "$(git -C product rev-parse HEAD:platform/Dockerfile)" = '849d441bf465bfbfb964437a8c61040eae1ca238'
+          test "$(git -C product rev-parse HEAD:platform/scripts/runtime-entrypoint.sh)" = '8d467eeb4794bd7e99c744df4495d9fb2a3fa2a1'
+          test "$(git -C product rev-parse HEAD:platform/scripts/r207-one-room-fixture.mjs)" = 'c34dfd83e226f1a661891b923efd25850d299b0d'
+          test "$(git -C product rev-parse HEAD:platform/src/Platform.Api)" = '69c9bb9120f2f53f891388741e71192046c581fc'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/postgres.mjs)" = 'a49f9a078c0beb1efdbc2e5c41a04fc60aaf09b6'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/scale06-connection-budget-plan.mjs)" = '26e24f81413b15d2d5b51be2845e9c4d951cd29e'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/main.jsx)" = 'e923c62e33ba93475512f041821c2c5c69912bb4'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/room-route.mjs)" = 'c158846095722309a9c15a6e5900efb89fa41aa3'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/signalr-transport.mjs)" = '1b1588e706d26d0a512044a45cb56f37ec1177f3'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/scene-client.mjs)" = 'b81be57a075024fc78015fac34ce61641e1fcbe3'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype/editor/transient-preview.mjs)" = '68b63c0a5f6bda0e912726de7b053e08b0a7aec8'
+          test "$(git -C product rev-parse HEAD:platform/board-prototype)" = '55cc109e3097ff8f75bffe78440c2f3dd00a7f0e'
+          test "$(git -C product rev-parse HEAD:platform/scripts)" = '4e6f606be333451c760f098e6b0f7ce7e0134ef4'
+          test "$(git -C product rev-parse HEAD:platform/Directory.Build.props)" = 'e81074b3841f08626080c06e6824bd59f5988e4e'
+          test "$(git -C product rev-parse HEAD:platform/lesson-board-ui.mjs)" = '4de9818002bfc1dc60309f5bc747e1af7c8498a0'
+          test "$(git -C product rev-parse HEAD:platform/scripts/scale07-two-instance-offline.mjs)" = '9aaeb31bf5b55865c64c1bc5daeed00f0f2cc4e8'
+          echo "S07_NATIVE_EXACT source=$source tree=$tree trigger=$GITHUB_SHA script=$script"
+          test "$(realpath "$RUNNER_TEMP")" = "$RUNNER_TEMP"
+          scratch="$(mktemp -d "$RUNNER_TEMP/s07-XXXXXX")"
+          stamp="$(stat -c '%u:%d:%i:%a' "$scratch")"
+          mkdir "$scratch/home" "$scratch/cache" "$scratch/tmp"
+          common=(env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" LANG=C.UTF-8 CI=true
+            DOTNET_ROOT="$scratch/sdk" DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+            DOTNET_CLI_HOME="$scratch/home" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+            NUGET_PACKAGES="$scratch/cache" NPM_CONFIG_USERCONFIG=/dev/null)
+          selected=(platform/board-prototype platform/scripts platform/src/Platform.Api platform/Directory.Build.props platform/lesson-board-ui.mjs)
+          git -C product ls-tree -r HEAD -- "${selected[@]}" | awk '$1!="100644" && $1!="100755" {exit 1} END{if(NR!=453)exit 1}'
+          git -C product archive --format=tar --prefix=platform/ HEAD:platform -- board-prototype scripts src/Platform.Api Directory.Build.props lesson-board-ui.mjs | tar -xf - -C "$scratch"
+          board="$scratch/platform/board-prototype"
+          test "$(find "$scratch/platform" -type f | wc -l)" = 453
+          cp "$entry" "$board/ordinary.mjs"
+          overlay='trigger/.github/scale07-native/overlay.py'
+          test -f "$overlay" && test ! -L "$overlay"
+          test "$(sha256sum "$overlay" | cut -d' ' -f1)" = 'f2bc9af197feb9875612f491f70af330da98bf7fc07a277c3836ca0ae5519f97'
+          /usr/bin/python3 -ISB "$overlay" "$board"
+          phase=private-toolchain
+          cd "$scratch"
+          ((SECONDS<330))
+          /usr/bin/timeout -k 4 "$((330-SECONDS))" "${common[@]}" PATH=/usr/bin:/bin TZ=UTC0 TZDIR=/dev/null PKG_CONFIG_LIBDIR=/usr/lib/x86_64-linux-gnu/pkgconfig /bin/bash -eu -o pipefail <<'SETUP'
+          umask 077
+          export LC_ALL=C
+          stable=/usr/local/share/chromium/chrome-linux/chrome
+          check() {
+            /usr/bin/python3 -ISB - "$@" <<'VERIFY'
+          import os,sys,subprocess,re,pathlib
+          P=pathlib.Path
+          seen=set()
+          def need(x):
+              if not x: raise SystemExit('S07_TOOL_TRUST:'+scope)
+          def check(p):
+              p=P(p).resolve(strict=True)
+              if p in seen:return
+              seen.add(p)
+              r=p.stat()
+              own=p.is_relative_to(P.cwd())
+              need(r.st_uid==(os.getuid() if own else 0) and not r.st_mode&0o022 and (p.is_file() or p.is_dir()))
+              if p not in [P('/'),P.cwd()]:check(p.parent)
+          def tree(p):
+              check(p)
+              for f in p.rglob('*'):
+                  need(f.resolve(strict=True).is_relative_to(p))
+                  check(f)
+          def deps(f):
+              check(f)
+              out=subprocess.check_output(['/usr/bin/ldd',f],text=True)
+              need('not found' not in out and 'ld-linux' in out)
+              for p in re.findall(r'(?:^|\s)(/\S+)',out):check(p)
+          if sys.argv[1]=='host':
+              scope='compiler'
+              for name in 'ldd gcc g++ make bzip2 gzip xz tar bash sh false env python3 curl ld as ar nm ranlib pkg-config openssl'.split():check('/usr/bin/'+name)
+              for name in 'zlib.h openssl/ssl.h unicode/ucnv.h'.split():check('/usr/include/'+name)
+              scope='compilerInputs'
+              pc=P('/usr/lib/x86_64-linux-gnu/pkgconfig')
+              need(os.environ['PKG_CONFIG_LIBDIR']==str(pc) and 'PKG_CONFIG_PATH' not in os.environ)
+              check(pc)
+              for name in ('icu-uc','icu-i18n'):
+                  p=pc/(name+'.pc')
+                  need(p.resolve(strict=True)==p)
+                  check(p)
+              for name in ('icuuc','icui18n','icudata','ssl','crypto','z'):
+                  check(pc.parent/('lib'+name+'.so'))
+              scope='browserTree'
+              stable=P(sys.argv[2])
+              need(stable.resolve(strict=True)==stable)
+              tree(stable.parent)
+              scope='compilerLinkage'
+              for p in ['gcc','make','ld','as','curl','openssl','pkg-config']:deps('/usr/bin/'+p)
+              for name in ('cc1','collect2'):deps(subprocess.check_output(['/usr/bin/gcc','-print-prog-name='+name],text=True).strip())
+              scope='browserLinkage'
+              deps(stable)
+          else:
+              scope='privateTree'
+              for name in ['pgsql16','node22','sdk']:tree(P.cwd()/name)
+              scope='privateLinkage'
+              for p in ['pgsql16/bin/initdb','pgsql16/bin/postgres','pgsql16/lib/plpgsql.so','node22/bin/node','sdk/dotnet']:deps(p)
+          print('S07_TRUST_OK',sys.argv[1],len(seen))
+          VERIFY
+          }
+          check host "$stable"
+          test "$(dpkg-query -W -f='${Version}' libicu-dev)" = 70.1-2ubuntu1.2
+          test "$(dpkg-query -W -f='${Version}' libssl-dev)" = 3.0.2-0ubuntu1.31
+          test "$(gcc -dumpversion)" = 11
+          for name in icu-uc icu-i18n; do
+            test "$(pkg-config --modversion "$name")" = 70.1
+            test "$(pkg-config --variable=pcfiledir "$name")" = "$PKG_CONFIG_LIBDIR"
+          done
+          download() {
+            curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --connect-timeout 15 --max-time 100 --max-filesize "$3" --output "$2" "$1"
+            test "$(stat -c '%s' "$2")" = "$3"
+            echo "$4  $2" | "$5" -c -
+          }
+          download https://ftp.postgresql.org/pub/source/v16.16/postgresql-16.16.tar.bz2 pg.tar.bz2 25628437 9d5cd8633043b75740d5d59749c6b7365e6aeb53c47098b1a5e80bb18f87881a sha256sum & pg=$!
+          download https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz node.txz 31062912 cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8 sha256sum & nodepid=$!
+          download https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.404/dotnet-sdk-10.0.404-linux-x64.tar.gz sdk.tgz 243138887 577d0eb17fec33d029104c5c63a1ab0accc3e28776274abef2218dbac5af18d2109b5406d26b31d76f5c245215e3ba0926a94c20246c672c41847c9e1eb1dc50 sha512sum & sd=$!
+          rc=0
+          for pid in "$pg" "$nodepid" "$sd"; do wait "$pid" || rc=1; done
+          test "$rc" = 0
+          mkdir node22 sdk
+          tar -xJf node.txz --strip-components=1 -C node22
+          tar -xzf sdk.tgz -C sdk
+          prefix="$PWD/pgsql16"
+          start=$SECONDS
+          tar -xjf pg.tar.bz2
+          (
+            cd postgresql-16.16
+            generators=(PERL=/usr/bin/false BISON=/usr/bin/false FLEX=/usr/bin/false)
+            env "${generators[@]}" ./configure --prefix="$prefix" --without-readline --with-ssl=openssl --with-icu CFLAGS='-O2 -g0' >../configure.log 2>&1
+            make -j4 "${generators[@]}" >../make.log 2>&1
+            make -j4 "${generators[@]}" install >../install.log 2>&1
+          )
+          echo "S07_PG_BUILD_SECONDS=$((SECONDS-start))"
+          check private
+          test "$(pgsql16/bin/pg_config --sharedir)" = "$prefix/share"
+          test "$(pgsql16/bin/pg_config --pkglibdir)" = "$prefix/lib"
+          test "$(pgsql16/bin/pg_config --version)" = 'PostgreSQL 16.16'
+          test -f "$prefix/share/timezone/UTC"
+          test -f "$prefix/share/postgres.bki"
+          grep -Eq '^with_system_tzdata = *$' postgresql-16.16/src/Makefile.global
+          for d in USE_OPENSSL USE_ICU; do grep -qx "#define $d 1" postgresql-16.16/src/include/pg_config.h; done
+          echo 'S07_PG_SOURCE version=16.16 ssl=OpenSSL icu=70.1 timezone=bundled'
+          SETUP
+          safe=("${common[@]}" PATH="$scratch/node22/bin:$scratch/sdk:/usr/bin:/bin" TZ=UTC TZDIR="$scratch/pgsql16/share/timezone")
+          test "$("${safe[@]}" node --version)" = v22.23.5
+          test "$("${safe[@]}" npm --version)" = 10.9.9
+          printf '%s\n' '{"sdk":{"version":"10.0.404","rollForward":"disable","allowPrerelease":false}}' > global.json
+          test "$("${safe[@]}" dotnet --version)" = 10.0.404
+          for n in ordinary native-inputs native-ack; do "${safe[@]}" node --check "$board/$n.mjs"; done
+          phase=locked-modules
+          ((SECONDS<330))
+          /usr/bin/timeout -k 4 "$((330-SECONDS))" "${safe[@]}" npm --prefix "$board" ci --ignore-scripts --no-audit --no-fund > "$scratch/locked.log" 2>&1
+          phase=build
+          ((SECONDS<330))
+          /usr/bin/timeout -k 4 "$((330-SECONDS))" "${safe[@]}" dotnet publish platform/src/Platform.Api/Platform.Api.csproj -c Release --disable-build-servers --artifacts-path "$scratch/artifacts" -o "$scratch/publish" /p:UseAppHost=false --source https://api.nuget.org/v3/index.json --verbosity quiet > "$scratch/build.log" 2>&1
+          phase=reserve
+          echo "S07_NATIVE_PREP_SECONDS=$SECONDS"
+          ((SECONDS<=330))
+          phase=observation
+          code=0
+          /usr/bin/timeout -k 8 320 "${safe[@]}" RUNNER_TEMP="$RUNNER_TEMP" ImageVersion="$ImageVersion" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_JOB="$GITHUB_JOB" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_REF="$GITHUB_REF" NATIVE_PARENT='b3f884328df0a3e2bb0c3497f30cde8f04967ed7' \
+            NATIVE_SOURCE="$source" NATIVE_TREE="$tree" NATIVE_SCRIPT="$script" SCALE07_NATIVE_PUBLISH="$scratch/publish" \
+            node "$board/ordinary.mjs" > "$scratch/observation.log" 2>&1 || code=$?
+          /usr/bin/python3 -ISB - "$scratch/observation.log" "$code" "$GITHUB_SHA" "$script" <<'PY'
+          import json,sys,re,pathlib
+          path,code,trigger,script=sys.argv[1:]
+          text=pathlib.Path(path).read_text(errors='replace').splitlines()
+          def one(label):
+              lines=[line[len(label)+1:] for line in text if line.startswith(label+' ')]
+              if len(lines)!=1: raise SystemExit('S07_NATIVE_RECEIPT_MISSING')
+              return json.loads(lines[0])
+          stages='runner toolchain sourcePins sandbox ack editor privateCluster dbBinding migration seed budgetA apiA budgetB apiB journal browserInputs uiOpen offlineWrite cancelBack durableRetry cleanBack coldRead criterion cleanup'.split()
+          for line in text:
+              if re.fullmatch(r'NATIVE_STAGE ('+'|'.join(stages)+r')=(PASS|BLOCKED)',line): print(line)
+          r=one('NATIVE_RESULT')
+          scope=dict(source='1e313d50b17209f2ffce99834417bd0b56c8458b',tree='ba554a31f57696a0ea47ea6e9274080e95cedbe1',parent='b3f884328df0a3e2bb0c3497f30cde8f04967ed7',trigger=trigger,ref='refs/heads/ci/scale08-native-back-1e313d50-20261214-v4',script=script,composeAcceptance='NOT_RUN',capacity='NOT_RUN')
+          if any(r.get(k)!=v for k,v in scope.items()) or set(r)!=set(scope)|{'status','failure','stages'}:raise SystemExit('S07_NATIVE_BINDING')
+          if set(r['stages'])!=set(stages) or any(x not in ('PASS','BLOCKED','NOT_RUN') for x in r['stages'].values()):raise SystemExit('S07_NATIVE_PHASE')
+          if r['status'] not in ('NATIVE_BACK_PASS','BLOCKED') or not (r['failure'] is None or re.fullmatch('[A-Z][A-Z_0-9]{2,99}',r['failure'])): raise SystemExit('S07_NATIVE_ENUM')
+          print('S07_NATIVE_BOUNDARY='+json.dumps(r,sort_keys=True,separators=(',',':')))
+          if code!='0' or r['status']!='NATIVE_BACK_PASS' or r['failure'] is not None or any(x!='PASS' for x in r['stages'].values()): raise SystemExit('S07_NATIVE_INCOMPLETE')
+          markers=[line for line in text if line.startswith('NATIVE_UI_CRITERION')]
+          if markers!=['NATIVE_UI_CRITERION contexts=2 offline=1 warns=1 dismiss=1 sameFrame=1 lost=1 replay=1 ack=1 pg=1 cleanBack=1 coldRead=1 neighbor=0']:raise SystemExit('S08_UI_PROOF')
+          print(markers[0])
+          if text.count('HANDOFF_ACK_METER_REAL_BROWSER=PASS baseline=1 serverAck=1 suppressed=1 browserAck=0 retryAck=1')!=1: raise SystemExit('S07_NATIVE_ACK')
+          if text.count('NATIVE_TEARDOWN cleanExits=3 dbClients=0 portsFree=4 privateData=REMOVED')!=1: raise SystemExit('S07_NATIVE_TEARDOWN_MISSING')
+          print('NATIVE_TEARDOWN cleanExits=3 dbClients=0 portsFree=4 privateData=REMOVED')
+          PY
+          phase=finished
