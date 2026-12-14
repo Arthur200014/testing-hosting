@@ -41,7 +41,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     name:'isolated-teacher-cabinet',
     configureServer(server) {
       server.middlewares.use(async (req,res,next) => {
-        const match = /^\/cabinet\/(teacher\.html|student\.html|[a-z-]+\.(?:mjs|css))$/.exec(req.url);
+        const match = /^\/cabinet\/(teacher\.html|student\.html|[a-z0-9-]+\.(?:mjs|css))$/.exec(req.url);
         if (req.method !== 'GET' || !match) return next();
         const name = match[1];
         try {

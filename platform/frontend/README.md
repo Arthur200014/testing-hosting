@@ -11,12 +11,12 @@ reads or create a second token owner. Expand those contracts when needed.
 
 Run `npm ci && npm run typecheck && npm run build` here using the
 committed lock file. Vite uses a relative base and outputs
-`dist/sa06-agenda-bundle.mjs`. The current runtime does not publish this bundle.
-Only isolated CI copies it into the temporary cabinet root and flips the literal
-default-off flag. Missing bundle or mount failure retains the original renderer.
-No URL parameter, local storage flag, production configuration or workspace
-admission change. Do not remove legacy or activate live before acceptance and
-explicit admission.
+`dist/sa06-agenda-bundle.mjs`. The release image build includes this module from
+this lock file, but the broad legacy pilot flags are still default OFF. Isolated
+CI flips literal flags only for broader parity fixtures, not for staged users.
+Missing bundle or mount failure retains the original renderer. No URL parameter
+or browser storage can enable release behaviour. Do not remove legacy or activate
+live before acceptance and explicit admission.
 
 Threat boundaries: all read data are server authorized by the unchanged loader;
 React renders strings as text, uses no injected HTML and has no access to tokens,
@@ -72,12 +72,17 @@ Student assets follow-up: typed board class choices, file list, recording metada
 
 TanStack Query first read slice: pinned @tanstack/query-core (no React hook provider or mutation owner), default-off flag in teacher.html. Only homeStudents/homeDebts and bounded calendar ranges; existing normalized request function and scope/version fences retained. QueryClient owns freshness for these keys, state.data is a shared-reference display projection. No retry/focus/reconnect polling, no persistence, no tokens or unnormalized responses. Exact removal on write/prune, full clear on login/logout/workspace change; restricted roles and other keys stay legacy. Strict CI dependency audit/lock integrity, existing real dashboard/calendar plus focused QueryClient fencing test. Full migration and live rollout not accepted by this slice.
 
-Server cohort admission (backend only): the existing authenticated persistent
+Server cohort admission: the existing authenticated persistent
 session restore can return `sa06HomeworkPilot: true` for a teacher or
 `sa06WorksPilot: true` for a student. A missing field is OFF. This capability is
 not a data permission, is not in tokens, and is not emitted on login, for
-restricted teachers, or for representatives. No UI reads it yet; current
-production static flags remain OFF and the cabinet bundle is not published.
+restricted teachers, or for representatives. The hosted cabinet reads it only
+from the validated same-origin `/current` response. A positive teacher grant
+uses the homework queue and detail renderers; a student grant uses `My work`
+only. Recipients/templates/compose, class tabs, assets and the representative
+cabinet are not part of this grant. A missing or expired grant, a failed
+validation/import or a changed session leaves the original renderer. Grants
+stay in memory and never create or change data access.
 
 For an isolated synthetic test only, set `Sa06Pilot__Enabled=true` and
 `Sa06Pilot__Cohort` to a semicolon-separated list of up to 24 exact
@@ -87,5 +92,4 @@ workspace student membership, not student ID). Empty, malformed, duplicate or
 missing entries fail closed for the entire cohort. Disable via
 `Sa06Pilot__Enabled=false`; the next authenticated restore omits the capability
 without ending the session. Do not copy test IDs or enable this in a deployed
-service. Building the bundle into the immutable artifact and applying the
-capability in a scoped UI pilot are separate acceptance steps.
+service. This wiring and isolated evidence do not authorize a live rollout.

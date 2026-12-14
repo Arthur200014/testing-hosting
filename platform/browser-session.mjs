@@ -2,7 +2,7 @@
 export function createBrowserSession(apiOrigin, role) {
   const enabled = apiOrigin === location.origin;
   let current = null, pending = null, timer, renewAt = 0, version = 0;
-  let onRenew = () => {}, onEnd = () => {};
+  let onRenew = () => {}, onEnd = () => {}, onUnavailable = () => {};
   const path = apiOrigin + '/api/v1/' + role + '-sessions/';
   function schedule(delay) {
     clearTimeout(timer);
@@ -32,14 +32,27 @@ export function createBrowserSession(apiOrigin, role) {
       ? [session.teacherId, session.workspaceId, session.workspaceRole].join('/')
       : [session.student?.id, session.student?.workspaceId].join('/');
   }
+  async function readCurrent() {
+    const response = await fetch(path + 'current', {credentials:'same-origin', cache:'no-store', signal:AbortSignal.timeout(10000)});
+    if (!response.ok && response.status !== 401) throw new Error('Не удалось восстановить вход. Повторите попытку.');
+    return response.status === 204 || response.status === 401 ? null : response.json();
+  }
+  // An optional UI capability check must not end a working bearer-session login
+  // just because the browser did not keep its persistent cookie.
+  async function previewCurrent() {
+    if(!enabled || !current) return null;
+    const expected=current;
+    try {
+      const restored=await readCurrent();
+      return current===expected && restored && account(restored)===account(expected)?restored:null;
+    } catch {return null;}
+  }
   function restore() {
     if (!enabled) return Promise.resolve(null);
     if (pending) return pending;
     const expected = version;
-    const operation = fetch(path + 'current', {credentials:'same-origin', cache:'no-store', signal:AbortSignal.timeout(10000)})
-      .then(async response => {
-        if (!response.ok && response.status !== 401) throw new Error('Не удалось восстановить вход. Повторите попытку.');
-        const session = response.status === 204 || response.status === 401 ? null : await response.json();
+    const operation = readCurrent()
+      .then(session => {
         if (version !== expected) return null;
         if (session && current && account(session) !== account(current)) {
           stop();
@@ -49,6 +62,9 @@ export function createBrowserSession(apiOrigin, role) {
         if (session) { accept(session); onRenew(session); }
         else if (current) { stop(); onEnd(); }
         return session;
+      }).catch(error => {
+        if(version===expected) onUnavailable();
+        throw error;
       }).finally(() => { if (pending === operation) pending = null; });
     pending = operation;
     return operation;
@@ -56,8 +72,8 @@ export function createBrowserSession(apiOrigin, role) {
   async function fresh() {
     if (enabled && current && Date.now() >= renewAt) await restore();
   }
-  function watch(renew, end) { onRenew = renew; onEnd = end; }
-  return {enabled, accept, stop, restore, fresh, watch};
+  function watch(renew, end, unavailable = () => {}) { onRenew = renew; onEnd = end; onUnavailable = unavailable; }
+  return {enabled, accept, stop, restore, previewCurrent, fresh, watch};
 }
 
 // Keep the sign-in form hidden until the server confirms there is no session.

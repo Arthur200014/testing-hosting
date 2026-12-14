@@ -83,12 +83,27 @@ RUN --mount=type=secret,id=build_ca,required=false \
 COPY board-prototype/ ./
 RUN npm run editor:build -- --mode hosted
 
+# Existing SA-06 lock file, no new npm dependencies or lifecycle hooks.
+FROM node:24-bookworm-slim AS sa06-cabinet-build
+WORKDIR /cabinet/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN --mount=type=secret,id=build_ca,required=false \
+    if [ -s /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi && \
+    npm ci --ignore-scripts --no-audit --no-fund
+COPY frontend/tsconfig.json frontend/vite.config.mjs ./
+COPY frontend/src/ src/
+COPY contracts/teacher-read.generated.ts /cabinet/contracts/
+RUN npm run typecheck && npm run build
+
 # Identity is calculated from the exact Docker build context.
 FROM ghcr.io/arthur200014/tas-dotnet-upstream-20261214@sha256:65009e1f81962737df8ef267112e201488fd8910541bfef9d3498a51988a03b4 AS release-identity
 WORKDIR /identity
 COPY Dockerfile .dockerignore Directory.Build.props ./
 COPY src/ src/
 COPY board-prototype/ board-prototype/
+COPY frontend/package.json frontend/package-lock.json frontend/tsconfig.json frontend/vite.config.mjs frontend/
+COPY frontend/src/ frontend/src/
+COPY contracts/teacher-read.generated.ts contracts/
 COPY teacher.html student.html *.mjs *.css ./
 COPY scripts/runtime-entrypoint.sh scripts/release-source-id.sh scripts/
 ARG TAS_BUILD_COMMIT=""
@@ -107,6 +122,7 @@ COPY --chown=$APP_UID:$APP_UID --from=build /app/publish ./
 COPY --from=release-identity --chmod=444 /tmp/tas-release.json /app/tas-release.json
 COPY --chown=$APP_UID:$APP_UID teacher.html student.html *.mjs *.css /app/board-cabinet/
 COPY --chown=$APP_UID:$APP_UID --from=board-editor-build /cabinet/board-prototype/editor/dist/ /app/board-cabinet/board-prototype/editor/dist/
+COPY --chown=$APP_UID:$APP_UID --from=sa06-cabinet-build /cabinet/frontend/dist/sa06-agenda-bundle.mjs /app/board-cabinet/sa06-agenda-bundle.mjs
 # Opt-in admin console importers; never execute when the web app starts.
 COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/student-importer /app/importers/students/
 COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/homework-importer /app/importers/homework/
