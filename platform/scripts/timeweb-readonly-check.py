@@ -9,12 +9,18 @@ import urllib.request
 from dataclasses import dataclass
 
 PRODUCTION_ORIGIN = "https://arthur200014-testing-hosting-8c4e.twc1.net"
-CHECKS = (
-    ("/health/live", {200}),
-    ("/health/ready", {200}),
-    ("/health/migrations", {200}),
+# Program.cs uses the default ASP.NET Core health writer: text/plain and
+# the health status name, not the JSON used by /health/version.
+HEALTH_PATHS = ("/health/live", "/health/ready", "/health/migrations")
+CHECKS = tuple((path, {200}) for path in HEALTH_PATHS) + (
     ("/api/v1/teacher/students", {401, 403}),
 )
+BODY_LIMIT = 4096
+
+
+class NoHealthRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 NEW_API_PROBE = "/api/v1/teacher/schedule-rules/period-preview"
 # This route returns the editor's public HTML only when the hosted Node relay is running.
 # Health 200 alone did not catch the previous HTTP 502 relay failure.
@@ -41,12 +47,18 @@ def probe(origin: str, path: str, allowed: set[int], *, timeout: float = 12,
         headers={"Content-Type": "application/json"} if method == "POST" else {},
         method=method,
     )
+    health = path in HEALTH_PATHS
     body = b""
+    content_types = []
+    open_request = (urllib.request.build_opener(NoHealthRedirect()).open
+                    if health else urllib.request.urlopen)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with open_request(request, timeout=timeout) as response:
             ttfb = (time.perf_counter() - start) * 1000
             status = response.status
-            body = response.read(4096)
+            body = response.read(BODY_LIMIT + int(health))
+            if health:
+                content_types = response.headers.get_all("Content-Type", [])
     except urllib.error.HTTPError as error:
         ttfb = (time.perf_counter() - start) * 1000
         status = error.code
@@ -56,8 +68,13 @@ def probe(origin: str, path: str, allowed: set[int], *, timeout: float = 12,
         print(f"{path}: transport failure ({type(error).__name__})", file=sys.stderr)
         return Probe(path, None, None, round(total, 1), False)
     total = (time.perf_counter() - start) * 1000
+    healthy = not health or (
+        status == 200 and len(content_types) == 1
+        and content_types[0].partition(";")[0].strip().lower() == "text/plain"
+        and len(body) <= BODY_LIMIT and body.strip() == b"Healthy"
+    )
     return Probe(path, status, round(ttfb, 1), round(total, 1),
-                 status in allowed and (contains is None or contains in body))
+                 status in allowed and healthy and (contains is None or contains in body))
 
 def check_all(origin: str = PRODUCTION_ORIGIN) -> list[Probe]:
     results = [probe(origin, path, expected) for path, expected in CHECKS]
@@ -78,6 +95,7 @@ def main() -> int:
                      f"{result.total_ms} | {label} |")
     table = "\n".join(lines)
     print(table)
+    print("Health checks require HTTP 200 with a plain-text Healthy response (no redirect).")
     print("Anonymous UI-03 period-preview POST expects 401/403; 404/405 indicates missing or stale route.")
     print("Hosted board HTML 200 with the expected page title is required; 502, 404 and unrelated 200 pages fail.")
     print("No login or data writes; the running API revision and authenticated save/reload remain unverified.")
