@@ -95,7 +95,8 @@ try {
     await frame.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   }
   async function draw(page, frame, offset = 0) {
-    await frame.getByTitle(/Rectangle/).first().click();
+    await frame.getByTitle(/^Прямоугольник/).first().click();
+    await frame.waitForFunction(() => window.__BOARD_EDITOR?.getAppState().activeTool.type === 'rectangle');
     const bounds = await page.locator('dialog iframe').boundingBox();
     await page.mouse.move(bounds.x + 310 + offset, bounds.y + 225);
     await page.mouse.down();

@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate as turn} from 'node:timers/promises';
+import {previewBytes} from './transient-preview.mjs';
 import {connectScene} from './scene-client.mjs';
 import {bindRoomRoute} from './room-route.mjs';
 const realTimer=globalThis.setTimeout;
 
 // Real client, SignalR adapter, scheduled renewal, publication and cursor logic.
 // A deterministic loopback peer controls only delivery order. No real accounts.
-async function fixture(t,{role='editor',patch={},holdIssue=false,planned=false,scene}={}){
+async function fixture(t,{role='editor',patch={},holdIssue=false,planned=false,scene,ink}={}){
   const origin='http://127.0.0.1:18081',start=1800000000000;
   t.mock.timers.enable({apis:['Date','setTimeout','setInterval'],now:start});
   const old={workspace:'w',board:'b',role,token:'first',keyVersion:1,
@@ -45,7 +46,7 @@ async function fixture(t,{role='editor',patch={},holdIssue=false,planned=false,s
       if(target==='JoinPreview'&&this.token==='moved')return; // manual arrival for each lane
       if(target==='JoinPreview'||target==='Join'&&this.token==='first')reply(join);
       else if(scene&&target==='SubmitLegacy')reply({ok:true,messageId:args[0].messageId,seq:calls.filter(c=>c.target===target).length});
-      else if(target==='ReplayLegacy')reply({ok:true,frames:[],more:false});
+      else if(target==='ReplayLegacy')reply({ok:true,frames:ink?.replay.splice(0)??[],more:false});
       else assert.ok(['Join','WaitPreview','PublishPreview'].includes(target));
     }
     close(){if(this.readyState===3)return;this.readyState=3;this.dispatchEvent(new Event('close'));this.onclose?.();}
@@ -58,7 +59,16 @@ async function fixture(t,{role='editor',patch={},holdIssue=false,planned=false,s
   };
   install('window',new EventTarget());install('location',new URL(origin));install('WebSocket',Peer);
   install('document',{querySelector:()=>null});install('performance',{now:()=>Date.now()-start});
-  const api={getFiles:()=>({}),getSceneElementsIncludingDeleted:()=>scene?.elements??[],updateScene:()=>{},
+  if(ink){
+    install('requestAnimationFrame',fn=>setTimeout(fn,1));install('cancelAnimationFrame',clearTimeout);
+    document.createElementNS=()=>({
+      attrs:new Map(),getAttribute(k){return this.attrs.get(k);},setAttribute(k,v){this.attrs.set(k,v);},
+      append(path){ink.visible.add(path);},remove(){ink.events.push('detach');ink.visible.delete(this);}
+    });
+  }
+  const api={getFiles:()=>({}),getSceneElementsIncludingDeleted:()=>scene?.elements??[],updateScene:({elements})=>{
+      if(ink){scene.elements=elements;ink.events.push('apply');}
+    },
     getAppState:()=>({newElement:scene?.current,zoom:{value:1},scrollX:0,scrollY:0,currentItemStrokeColor:'#000000',currentItemStrokeWidth:1,currentItemOpacity:100}),
     onPointerDown:fn=>{down=fn;return ()=>{};},onPointerUp:()=>()=>{},onChange:()=>()=>{},onScrollChange:()=>()=>{}};
   const find=(target,token='first')=>calls.filter(c=>c.target===target&&c.socket.token===token);
@@ -68,7 +78,9 @@ async function fixture(t,{role='editor',patch={},holdIssue=false,planned=false,s
   const renewPermit=async()=>transferred?moved:holdIssue?new Promise(r=>issue=r):next;
   const binding=planned?bindRoomRoute(old,origin,true,renewPermit):{url:origin,renewPermit};
   client=connectScene({...binding,permit:old,sceneKey:old.sceneKey,api,transport:'signalr',
-    status:()=>{},CaptureUpdateAction:{NEVER:0},previewOverlay:{replaceChildren(){}},
+    status:()=>{},CaptureUpdateAction:{NEVER:0},previewOverlay:{replaceChildren(){ink?.visible.clear();}},
+    ...(ink?{getFreeDrawSvgPath:brush=>{ink.brush=brush;return 'M0 0 L1 1 Z';},
+      flushInk:apply=>{apply();ink.events.push('flush');}}:{}),
     onRoleInvalidated:()=>invalid++,onHandoffPaused:paused=>pauses.push(paused)});
   await tick(0);assert.ok(client.ready);
   await tick(85);await tick(0);
@@ -271,4 +283,74 @@ test('full preview window coalesces geometry and picks the next stroke without t
   assert.deepEqual((await decode(submits()[1])).elements,[scene.elements[1]]);
   await f.tick(410);
   assert.equal(publications().length,7);assert.equal(submits().length,2);
+});
+
+// Exercise the actual encrypted reader, socket rotation, ordered replay and
+// original lease. Browser tests separately sample the visible canvas pixels.
+async function inkFixture(t){
+  const ink={visible:new Set(),events:[],replay:[]},scene={elements:[]};
+  const f=await fixture(t,{role:'viewer',ink,scene});
+  const key=await crypto.subtle.importKey('raw',Buffer.from(f.old.sceneKey,'base64'),'AES-GCM',false,['encrypt']);
+  const sourceId=crypto.randomUUID(),strokeId=crypto.randomUUID();
+  const element={type:'freedraw',id:'native',x:10,y:15,simulatePressure:true,version:1,versionNonce:1,
+    points:Array.from({length:384},(_,i)=>[i,i%15])};
+  const stroke={points:[[10,15],[11,16]],color:'#1864ab',width:4,opacity:65};
+  const envelope=async (bytes,sequence)=>{
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const algorithm={name:'AES-GCM',iv};
+    if(sequence)algorithm.additionalData=new TextEncoder().encode('tas-board-preview:v1:w:b:'+strokeId+':'+sequence);
+    const data=await crypto.subtle.encrypt(algorithm,key,bytes);
+    return {ciphertext:Buffer.from(data).toString('base64'),iv:Buffer.from(iv).toString('base64')};
+  };
+  const publish=async (token,sequence)=>{
+    const frame={sourceId,strokeId,sequence,...await envelope(previewBytes(stroke,element),sequence)};
+    f.find('WaitPreview',token).at(-1).reply({ok:true,revision:sequence,previews:[frame]});
+    for(let i=0;i<50&&ink.brush?.points.length!==element.points.length;i++){
+      await new Promise(r=>realTimer(r,2));await f.tick(1);
+    }
+    assert.equal(ink.brush.points.length,element.points.length);
+    assert.equal(ink.visible.size,1);
+  };
+  const replay=async isDeleted=>{
+    const bytes=new TextEncoder().encode(JSON.stringify({elements:[{...element,isDeleted}]}));
+    ink.replay.push({seq:1,...await envelope(bytes)});
+    await f.tick(151);
+    for(let i=0;i<50&&!ink.events.includes('detach');i++)await new Promise(r=>realTimer(r,2));
+  };
+  await publish('first',1);
+  return {...f,ink,element,publish,replay};
+}
+test('verified same-scope renewal keeps prefix and opacity until an authenticated new projection',async t=>{
+  const f=await inkFixture(t);
+  const [path]=f.ink.visible;
+  assert.equal(path.getAttribute('opacity'),'0.65');
+  assert.equal(path.getAttribute('fill'),'#1864ab');
+  assert.equal(path.getAttribute('stroke-width'),'0');
+  await f.renew();await f.finish();
+  assert.ok(f.ink.visible.has(path));
+  f.element.points.push([384,9]);await f.publish('second',2);
+  assert.ok(f.ink.visible.has(path));assert.deepEqual(f.ink.brush.points,f.element.points);
+});
+test('rotation without fresh projection cannot extend the prior ink lease',async t=>{
+  const f=await inkFixture(t);
+  await f.renew();await f.finish();
+  assert.equal(f.ink.visible.size,1);
+  await f.tick(152);assert.equal(f.ink.visible.size,0);
+});
+for(const phase of ['denied','closed','drop','mismatch'])test('live ink clears immediately on '+phase,async t=>{
+  const f=await inkFixture(t);await f.renew();
+  if(phase==='closed')f.client.close();
+  if(phase==='drop')f.main().socket.close();
+  if(phase==='denied')f.main().reply(undefined,'ACCESS_DENIED');
+  if(phase==='mismatch')f.main().reply({...f.join,board:'changed'});
+  await f.tick(0);assert.equal(f.ink.visible.size,0);
+});
+for(const deleted of [false,true])test('projection clear waits only for matching ordered '+(deleted?'deletion':'drawing'),async t=>{
+  const f=await inkFixture(t);
+  await f.tick(45);
+  f.find('WaitPreview').at(-1).reply({ok:true,revision:2,previews:[]});await f.tick(0);await f.tick(2);
+  assert.equal(f.ink.visible.size,1);
+  f.ink.events.length=0;await f.replay(deleted);
+  assert.deepEqual(f.ink.events.slice(0,3),['apply','flush','detach']);
+  assert.equal(f.ink.visible.size,0);
 });

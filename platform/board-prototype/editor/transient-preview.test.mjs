@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendPreviewPoint,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt,publishWakeAction,shouldPrewarmPreviewPublisher} from './transient-preview.mjs';
+import {appendPreviewPoint,previewBytes,previewBrush,stitchInk,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt,publishWakeAction,shouldPrewarmPreviewPublisher} from './transient-preview.mjs';
 import {classifyPreviewCadence} from '../preview-cadence-metrics.mjs';
 test('preview points are bounded, finite and preserve endpoints',()=>{
  const points=[];for(let i=0;i<1000;i++)appendPreviewPoint(points,i,i/2);
@@ -60,4 +60,55 @@ test('authorized editors prewarm the isolated publisher before the first pointer
  assert.equal(shouldPrewarmPreviewPublisher(false,'editor'),false);
  assert.equal(shouldPrewarmPreviewPublisher(true,'viewer'),false);
  assert.equal(shouldPrewarmPreviewPublisher(true,'student'),false);
+});
+
+for(const simulatePressure of [false,true])test('native '+(simulatePressure?'mouse':'pen')+' keeps every sample beyond both preview caps',()=>{
+  const stroke={points:[],color:'#1864ab',width:4,opacity:58};
+  const element={type:'freedraw',id:'native',x:12.25,y:-7.5,simulatePressure,points:[],pressures:[]};
+  let previous;
+  for(let i=0;i<650;i++){
+    element.points.push([i,i%17]);
+    if(!simulatePressure)element.pressures.push(i%10/10);
+    appendPreviewPoint(stroke.points,element.x+i,element.y+i%17);
+    if(i%13!==0&&![95,96,97,128,184,383,384,649].includes(i))continue;
+    const bytes=previewBytes(stroke,element);assert.ok(bytes.byteLength+16<=8192);
+    const row=JSON.parse(new TextDecoder().decode(bytes));assert.ok(validPreview(row));
+    const {ink,...legacy}=row;
+    assert.ok(validPreview(legacy));assert.ok(legacy.points.length<=96);
+    if(i===184)assert.equal(ink.start,0,'ordinary strokes are independent of previous source');
+    if(i===649)assert.equal(stitchInk(row,undefined),undefined,'no artificial prefix on late join');
+    row.ink=stitchInk(row,previous);
+    assert.ok(row.ink);
+    const brush=previewBrush(row);
+    assert.deepEqual(brush.points,element.points);
+    assert.deepEqual(brush.pressures,element.pressures);
+    assert.equal(brush.simulatePressure,simulatePressure);
+    assert.equal(brush.strokeWidth,4);
+    assert.deepEqual([brush.x,brush.y],[element.x,element.y]);
+    assert.deepEqual([row.color,row.opacity],[stroke.color,stroke.opacity]);
+    previous=row;
+  }
+});
+test('native preview fits GCM budget with worst case coordinates and rejects malformed geometry',()=>{
+  const max=-9999999.99;
+  const stroke={points:Array(96).fill([max,max]),color:'#1864ab',width:16,opacity:99};
+  const element={type:'freedraw',id:'n'.repeat(128),x:max,y:max,simulatePressure:false,
+    points:Array(512).fill([max,max]),pressures:Array(512).fill(.9876)};
+  const bytes=previewBytes(stroke,element);assert.ok(bytes.byteLength+16<=8192);
+  const row=JSON.parse(new TextDecoder().decode(bytes));
+  assert.ok(validPreview(row));assert.ok(row.ink.points.length>=128);assert.ok(row.ink.start>0);
+  for(const patch of [{points:[]},{points:[[0,1,1.1]]},{points:[[Infinity,0,1]]},{points:[[1,2]]},
+      {simulatePressure:1},{start:-1},{start:4096},{points:Array(385).fill([0,0,0])}]){
+    assert.ok(!validPreview({...row,ink:{...row.ink,...patch}}));
+  }
+  assert.equal(stitchInk(row,{...row,elementId:'different'}),undefined);
+});
+test('capture includes the newest observed point without waiting for editor RAF; no duplicate at rest',()=>{
+  const stroke={points:[[10,10],[11,12]],color:'#1864ab',width:1,opacity:100,lastInput:{pressure:.75}};
+  const element={type:'freedraw',id:'native',x:10,y:10,simulatePressure:false,points:[[0,0]],pressures:[.1]};
+  const read=()=>JSON.parse(new TextDecoder().decode(previewBytes(stroke,element))).ink.points;
+  assert.deepEqual(read(),[[0,0,.1],[1,2,.75]]);
+  assert.deepEqual(element.points,[[0,0]]);
+  element.points.push([1,2]);element.pressures.push(.75);
+  assert.deepEqual(read(),[[0,0,.1],[1,2,.75]]);
 });

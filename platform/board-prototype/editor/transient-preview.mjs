@@ -1,6 +1,10 @@
 import {createSignalRTransport,PREVIEW_PUBLISH_WINDOW,SignalRTransportInterrupted} from './signalr-transport.mjs';
 
 const MAX_POINTS=96,MAX_BYTES=8192,MAX_COORD=1e7;
+// Existing server lease. A pointer-up clears the projection independently of
+// the ordered scene RPC. Never hold the last visible sample past this deadline.
+const PREVIEW_LEASE_MS=1200;
+const NATIVE_WINDOW=384,MAX_RENDER_POINTS=4096;
 export const ACTIVE_PREVIEW_MS=40,IDLE_PREVIEW_MS=80;
 // The isolated 1000 profile measured successful preview admission up to 1.85s.
 // Bound only the oldest publish RPC on its socket; read and ink deadlines are separate.
@@ -37,10 +41,76 @@ export function appendPreviewPoint(points,x,y){
   }
   points.push(point);return points;
 }
+// Old clients still receive their bounded absolute polyline. Also carry a
+// rolling window of the editor's actual, relative samples. Each packet can
+// stand alone; consecutive windows preserve the prefix across the 96-point
+// legacy thinning boundary. Never derive pressure from a coalesced polyline.
+function validInk(ink){
+  return ink&&finite(ink.x)&&finite(ink.y)&&typeof ink.simulatePressure==='boolean'&&
+    Number.isSafeInteger(ink.start)&&ink.start>=0&&ink.start<MAX_RENDER_POINTS&&
+    Array.isArray(ink.points)&&ink.points.length>0&&ink.points.length<=NATIVE_WINDOW&&
+    ink.start+ink.points.length<=MAX_RENDER_POINTS&&
+    ink.points.every(p=>Array.isArray(p)&&p.length===(ink.simulatePressure?2:3)&&
+      finite(p[0])&&finite(p[1])&&(ink.simulatePressure||(Number.isFinite(p[2])&&p[2]>=0&&p[2]<=1)));
+}
+export function nativeInk(element,stroke){
+  if(element?.type!=='freedraw'||!Array.isArray(element.points)||!element.points.length||
+      element.points.length>MAX_RENDER_POINTS||typeof element.simulatePressure!=='boolean')return;
+  const {x,y,simulatePressure}=element;
+  let start=Math.max(0,element.points.length-NATIVE_WINDOW);
+  const points=element.points.slice(start).map(([dx,dy],i)=>simulatePressure
+    ?[round(dx),round(dy)]:[round(dx),round(dy),Math.round(element.pressures?.[start+i]*10000)/10000]);
+  // Capture fires before the native RAF. Include the observed endpoint now,
+  // without delaying dispatch or predicting motion. The next editor snapshot
+  // replaces it with the editor's exact sampled point(s).
+  const last=stroke?.points.at(-1),tail=points.at(-1),pressure=stroke?.lastInput?.pressure;
+  if(stroke?.lastInput&&last&&(simulatePressure||Number.isFinite(pressure))&&
+      (round(x+tail[0])!==last[0]||round(y+tail[1])!==last[1])){
+    points.push([round(last[0]-x),round(last[1]-y),...(simulatePressure?[]:[pressure])]);
+    if(points.length>NATIVE_WINDOW){points.shift();start++;}
+  }
+  const ink={x,y,simulatePressure,start,points};
+  if(validInk(ink))return ink;
+}
+export function previewBytes(stroke,element){
+  const payload={points:stroke.points,color:stroke.color,width:stroke.width,opacity:stroke.opacity,
+    elementId:element?.id??null};
+  const ink=nativeInk(element,stroke);
+  if(ink){
+    // Fit as much of the original path as possible, including the complete
+    // prefix on ordinary strokes even when a publisher changes its source ID.
+    // 128 rows always fit alongside the bounded fallback and the GCM tag.
+    for(;;){
+      const data=encoder.encode(JSON.stringify({...payload,ink}));
+      if(data.length+16<=MAX_BYTES)return data;
+      if(ink.points.length<=128)break;
+      ink.start+=ink.points.splice(0,Math.min(64,ink.points.length-128)).length;
+    }
+  }
+  return encoder.encode(JSON.stringify(payload));
+}
+export function stitchInk(row,prior){
+  const next=row.ink;
+  if(!next?.start)return next;
+  const prev=prior?.ink;
+  if(!prev||prev.start!==0||prior.elementId!==row.elementId||prev.x!==next.x||prev.y!==next.y||
+      prev.simulatePressure!==next.simulatePressure||next.start>prev.points.length)return;
+  return {...next,start:0,points:prev.points.slice(0,next.start).concat(next.points)};
+}
+export function previewBrush(row){
+  // A legacy sender or a late join without the prefix still has the complete
+  // bounded v1 polyline. Keep scene-space origin separate for native paths.
+  const ink=row.ink;
+  const [x,y]=ink?[ink.x,ink.y]:row.points[0];
+  return {x,y,strokeWidth:row.width,simulatePressure:ink?.simulatePressure??true,
+    points:ink?ink.points.map(([dx,dy])=>[dx,dy]):row.points.map(([px,py])=>[px-x,py-y]),
+    pressures:ink&&!ink.simulatePressure?ink.points.map(p=>p[2]):[],lastCommittedPoint:null};
+}
 export function validPreview(value){
   return value&&Array.isArray(value.points)&&value.points.length>=1&&value.points.length<=MAX_POINTS&&
     value.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(finite))&&colorPattern.test(value.color)&&
     Number.isFinite(value.width)&&value.width>=.5&&value.width<=16&&Number.isFinite(value.opacity)&&value.opacity>=0&&value.opacity<=100&&
+    (value.ink===undefined||validInk(value.ink))&&
     (value.elementId===null||typeof value.elementId==='string'&&idPattern.test(value.elementId));
 }
 export function scenePoint(app,event){
@@ -76,7 +146,7 @@ function presenceShape(p){
 // Local optimistic ink comes from Excalidraw, never from this layer. The
 // overlay only shows authenticated, encrypted transient peer strokes. It is
 // not an Excalidraw element, is never replayed/acknowledged, and is never saved.
-export function createTransientPreview({api,overlay,url,hosted,permitSource:ownerPermit,enabled:ownerEnabled,canDraw=ownerEnabled,allowPrewarm=()=>false,key,onPresence=()=>{}}){
+export function createTransientPreview({api,overlay,getFreeDrawSvgPath,flushInk,url,hosted,permitSource:ownerPermit,enabled:ownerEnabled,canDraw=ownerEnabled,allowPrewarm=()=>false,key,onPresence=()=>{}}){
   // During a scheduled Join the existing preview sockets retain exactly
   // their own credential, never the incoming one. No second reader, publisher
   // or cursor transfer. Both the timer and the operation guard use the OLD exp.
@@ -89,6 +159,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
   // the liveness of a particular receive socket.
   let scopeToken,waitCapable=false;
   const paths=new Map();
+  let expiryTimer;
   let decoded=new Map(),cursor=-1;
   let publishTimer,publishDue=Infinity,publishBusy=false,publishStart=-Infinity,publishDelay=ACTIVE_PREVIEW_MS,pubToken;
   let hasPublished=false,lastPublished=null,lastPublishAt=-Infinity,publishEpoch=0;
@@ -166,7 +237,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
   function presence(p){
     const next=JSON.stringify(p);if(next!==lastPresence){lastPresence=next;onPresence(p);}
   }
-  function clearRemote(){if(raf){cancelAnimationFrame(raf);raf=undefined;}remote=[];decoded.clear();paths.clear();group=null;presence(null);overlay.replaceChildren();}
+  function clearRemote(){clearTimeout(expiryTimer);if(raf){cancelAnimationFrame(raf);raf=undefined;}remote=[];decoded.clear();paths.clear();group=null;presence(null);overlay.replaceChildren();}
   // A socket/permit renewal is not the end of a physical pointer gesture.
   // Keep the bounded local geometry while no preview can be sent. A new
   // exchange still requires the same checked permit and ordinary server auth.
@@ -182,9 +253,17 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
     const now=permitSource();return now?.token===scope.token&&now?.role===scope.role&&
       now?.workspace===scope.workspace&&now?.board===scope.board;
   }
-  function resetReceiver(){
+  function resetReceiver(keepInk=false){
     if(standby)dismissSpare(standby);
-    slowReadEpisode=false;boundToken=undefined;cursor=-1;net.disconnect();clearRemote();
+    slowReadEpisode=false;boundToken=undefined;cursor=-1;net.disconnect();
+    if(!keepInk){clearRemote();return;}
+    // A validated rotation closes both old sockets. Never reuse their
+    // cursor, credentials or presence; keep only the visible geometry until
+    // its original expiry or the new reader's matching projection/replay.
+    if(raf){cancelAnimationFrame(raf);raf=undefined;}
+    remote=[];decoded.clear();presence(null);
+    for(const entry of paths.values())entry.pending=true;
+    expirePending();
   }
   const receiveSoftMs=1500,receiveHardMs=5000;
   async function readProjection(scope,generation){
@@ -235,15 +314,26 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
       (scope.role!=='viewer'&&(!publisher.connected||pubToken!==scope.token)))return;
     const until=scope.expiresAt*1000;
     if(!Number.isSafeInteger(until)||until<=Date.now())return;
-    const handoff=renewal={scope,until,draining:false};
+    const handoff=renewal={scope,next,until,draining:false};
     handoff.timer=setTimeout(()=>{if(renewal===handoff)reset();},until-Date.now());
     return joined=>{
       if(renewal!==handoff)return;
       // Do not block durable replay or wait for pointerup. Once authenticated,
       // stop queuing new frames, drain the bounded FIFO, then rejoin cold.
-      if(!joined||!enabled()||!publishPending.size){reset();return;}
+      if(!joined||!enabled()){reset();return;}
+      if(!publishPending.size){completeRotation();return;}
       handoff.draining=true;
     };
+  }
+  function completeRotation(){
+    // scene-client has accepted the main Join, stable route, key, identity
+    // and role. A failed drain, expired permit or unexpected peer change
+    // must reset immediately, not use the visual bridge.
+    const {scope,next}=renewal;
+    if(!enabled()||ownerPermit()!==next||!net.connected||
+       ['workspace','board','actor','membership','role'].some(k=>scope[k]!==next[k])){reset();return;}
+    clearTimeout(renewal.timer);renewal=undefined;serial++;scopeToken=next.token;waitCapable=false;
+    resetReceiver(true);stopPublisher();publishDelay=ACTIVE_PREVIEW_MS;
   }
   // Outside a renewal an ordinary receive interruption only replaces the
   // receiver. During renewal any loss invalidates the entire old binding.
@@ -315,6 +405,32 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
   const blur=()=>end();
   window.addEventListener('pointermove',move,{passive:true,capture:true});
   window.addEventListener('pointerup',end,true);window.addEventListener('pointercancel',cancel,true);window.addEventListener('blur',blur);
+  function removePath(id,entry){
+    entry.path.remove();
+    paths.delete(id);
+  }
+  function applyReplay(elements,apply){
+    if(!paths.size||!flushInk)return apply();
+    const ids=new Set(elements.map(e=>e.id));
+    const replacing=[...paths].filter(([,entry])=>ids.has(entry.elementId));
+    if(!replacing.length)return apply();
+    // Excalidraw 0.18.1 draws the static canvas in its React effect. Flush
+    // only a matching ink handoff, before detaching its SVG in the same task.
+    // The durable scene still comes exclusively from ordered replay.
+    flushInk(apply);
+    for(const [id,entry] of replacing)removePath(id,entry);
+  }
+  function expirePending(){
+    clearTimeout(expiryTimer);
+    const now=performance.now();
+    let next=Infinity;
+    for(const [id,entry] of paths){
+      if(!entry.pending)continue;
+      if(entry.until<=now)removePath(id,entry);
+      else next=Math.min(next,entry.until);
+    }
+    if(next<Infinity)expiryTimer=setTimeout(expirePending,Math.ceil(next-now));
+  }
   function paint(){
     if(raf||(!remote.length&&!paths.size))return;
     const queuedAt=performance.now();
@@ -343,30 +459,47 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
         }
         // Stable DOM nodes and unchanged attributes avoid needless layout and
         // flicker on the animation frame. A stale packet cannot replace new ink.
+        entry.pending=false;
         if(row.sequence<=entry.sequence)continue;
         entry.sequence=row.sequence;
-        entry.path.setAttribute('d',previewPath(row.points));
+        entry.elementId=row.elementId;
+        entry.row=row;
+        entry.until=row.receivedAt+PREVIEW_LEASE_MS;
+        const brush=previewBrush(row);
+        const outline=getFreeDrawSvgPath?.(brush);
+        entry.path.setAttribute('d',outline||previewPath(row.points));
+        entry.path.setAttribute('transform',outline?'translate('+brush.x+' '+brush.y+')':'');
+        entry.path.setAttribute('fill',outline?row.color:'none');
         entry.path.setAttribute('stroke',row.color);
-        entry.path.setAttribute('stroke-width',String(row.width*2));
-        entry.path.setAttribute('stroke-opacity',String(row.opacity/100));
+        entry.path.setAttribute('stroke-width',outline?'0':String(row.width*2));
+        entry.path.setAttribute('opacity',String(row.opacity/100));
         trace('dom',row.id.split('/').at(-1),row.sequence,{rafWaitMs:paintStart-queuedAt,domMs:performance.now()-paintStart});
       }
-      for(const [id,entry] of paths)if(!live.has(id)){entry.path.remove();paths.delete(id);}
+      for(const [id,entry] of paths){
+        if(live.has(id))continue;
+        // A rejoined publisher has a new server source ID. Its independent
+        // full snapshot can replace the old SVG. Never splice peer data.
+        const replaced=remote.some(row=>row.elementId===entry.elementId&&row.ink?.start===0&&
+          row.sequence>=entry.sequence&&row.id.split('/')[1]===id.split('/')[1]);
+        if(!entry.elementId||actual.has(entry.elementId)||replaced||paths.size>64)removePath(id,entry);
+        else entry.pending=true;
+      }
+      expirePending();
 
     });
   }
-  const offScroll=api.onScrollChange(()=>{if(remote.length)paint();});
-  const offChange=api.onChange(()=>{if(remote.length)paint();if(eventDriven()&&publisherNeeded())wakePublisher();});
-  const resize=()=>{if(remote.length)paint();};window.addEventListener('resize',resize);
+  const offScroll=api.onScrollChange(()=>{if(remote.length||paths.size)paint();});
+  const offChange=api.onChange(()=>{if(remote.length||paths.size)paint();if(eventDriven()&&publisherNeeded())wakePublisher();});
+  const resize=()=>{if(remote.length||paths.size)paint();};window.addEventListener('resize',resize);
   function aad(scope,id,sequence){return encoder.encode('tas-board-preview:v1:'+scope.workspace+':'+scope.board+':'+id+':'+sequence);}
   async function encode(scope){
     const stroke=local;if(!stroke?.points.length)return null;
     const app=api.getAppState(),elementId=app.newElement?.type==='freedraw'&&idPattern.test(app.newElement.id)?app.newElement.id:null;
     const revision=stroke.revision,encodeStart=performance.now(),sampleAt=stroke.sampleAt;
     if(stroke.encoded?.revision===revision&&stroke.encoded.elementId===elementId)return stroke.encoded.frame;
-    const payload={points:stroke.points.map(p=>[...p]),color:stroke.color,width:stroke.width,opacity:stroke.opacity,elementId};
+    const payload=previewBytes(stroke,elementId?app.newElement:null);
     const sequence=++stroke.sequence,iv=crypto.getRandomValues(new Uint8Array(12));
-    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(scope,stroke.id,sequence)},await key,encoder.encode(JSON.stringify(payload)));
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(scope,stroke.id,sequence)},await key,payload);
     if(local!==stroke||data.byteLength>MAX_BYTES)return null;
     const frame={strokeId:stroke.id,sequence,iv,ciphertext:new Uint8Array(data)};
     stroke.encoded={revision,elementId,frame};
@@ -436,7 +569,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
       hasPublished=!!update;lastPublished=update;lastPublishAt=publishStart;
       const settle=failed=>{
         if(!publishPending.delete(ticket)||closed||generation!==serial||epoch!==publishEpoch)return;
-        if(renewal?.draining&&!publishPending.size){reset();return;}
+        if(renewal?.draining&&!publishPending.size&&!failed){completeRotation();return;}
         if(failed)failPublisher();
         else publishDelay=ACTIVE_PREVIEW_MS;
         schedulePublish(publishInterval());
@@ -466,7 +599,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
       if(scopeToken!==scope.token){reset();generation=serial;scopeToken=scope.token;}
       if(!net.connected||boundToken!==scope.token){
         if(renewal){reset();return;}
-        resetReceiver();
+        if(boundToken!==undefined)resetReceiver();
         if(net.retiring&&!await net.retired())return;
         if(closed||generation!==serial||!enabled()||!sameScope(scope))return;
         await net.connect(scope);
@@ -485,7 +618,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
       if(!enabled()||!sameScope(scope)){reset();return;}
       if(eventMode)cursor=response.revision;
       if(!Array.isArray(response.previews)||response.previews.length>64)throw new Error('Invalid transient projection');
-      const previous=decoded,next=new Map();
+      const previous=decoded,next=new Map(),receivedAt=performance.now();
       const rows=await Promise.all(response.previews.map(async frame=>{
         if(ownStrokes.has(frame?.strokeId))return null;
         const id=frame?.sourceId+'/'+frame?.strokeId,prior=previous.get(id);
@@ -493,7 +626,13 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
         // matching sequence supplied by an untrusted message.
         if(prior&&prior.sequence===frame.sequence&&prior.iv===frame.iv&&prior.ciphertext===frame.ciphertext){next.set(id,prior);return prior.row;}
         const row=await decode(scope,frame);
-        if(row&&(!prior||row.sequence>prior.sequence)){next.set(id,{sequence:frame.sequence,iv:frame.iv,ciphertext:frame.ciphertext,row});return row;}
+        if(row&&(!prior||row.sequence>prior.sequence)){
+          row.receivedAt=receivedAt;
+          const held=paths.get(id);
+          const prefix=held?.until>receivedAt?held.row:undefined;
+          row.ink=stitchInk(row,prior?.row??prefix);
+          next.set(id,{sequence:frame.sequence,iv:frame.iv,ciphertext:frame.ciphertext,row});return row;
+        }
         return null;
       }));
       if(closed||generation!==serial||!enabled())return;
@@ -516,7 +655,7 @@ export function createTransientPreview({api,overlay,url,hosted,permitSource:owne
   return {
     get drawing(){return !!local&&canDraw();},
     get lanesReady(){const token=permitSource()?.token;return !!token&&net.connected&&publisher.connected&&boundToken===token&&pubToken===token;},
-    beginRenewal,get renewing(){return !!renewal;},reset,
+    applyReplay,beginRenewal,get renewing(){return !!renewal;},reset,
     close(){if(closed)return;closed=true;local=null;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);reset();net.close();publisher.close();ownStrokes.clear();offDown();offUp();offScroll();offChange();window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('blur',blur);window.removeEventListener('resize',resize);}
   };
 }
