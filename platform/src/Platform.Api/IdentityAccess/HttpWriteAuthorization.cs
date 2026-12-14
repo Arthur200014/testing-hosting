@@ -46,6 +46,12 @@ internal static class HttpWriteAuthorization
         Guid workspace,TimeProvider clock,CancellationToken ct)
     {
         if(!await db.IsRestrictedWorkspaceAsync(workspace,ct))return true;
+        return await LockStudentAsync(p, db, workspace, clock, ct);
+    }
+
+    internal static async Task<bool> LockStudentAsync(ClaimsPrincipal p, PlatformDbContext db,
+        Guid workspace, TimeProvider clock, CancellationToken ct)
+    {
         try
         {
             var (c,tx)=Current(db);

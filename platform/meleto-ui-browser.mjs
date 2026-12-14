@@ -40,11 +40,14 @@ let archiveWrites = 0;
 let restoreWrites = 0;
 let inviteWrites = 0;
 let revokeWrites = 0;
-const syntheticInviteCode = 'B'.repeat(64);
+const revokedInviteCode = 'B'.repeat(64);
+const syntheticInviteCode = 'D'.repeat(64);
 const classes = [];
 const groups = [];
 const createdGroupId = '99999999-9999-4999-8999-999999999999';
 const groupInviteCode = 'C'.repeat(64);
+const memberInviteCode = 'E'.repeat(64);
+let memberInvites = 0, memberRevokes = 0;
 let groupWrites = 0;
 let groupEdits = 0;
 let groupArchives = 0;
@@ -162,7 +165,19 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
       item.isArchived ? groupArchives++ : groupRestores++;
       return send(item);
     }
+    if (body.membershipId && ['invitation', 'invitation/revoke'].includes(groupMatch[2])) {
+      assert.equal(request.method(), 'POST');
+      assert.deepEqual(body, {expectedRevision:item.revision, quickLink:true, membershipId:students[2].membershipId});
+      if (groupMatch[2] === 'invitation/revoke') {
+        memberRevokes++;
+        return send({status:'revoked', revision:item.revision});
+      }
+      memberInvites++;
+      return send({code:memberInviteCode, expiresAt:new Date(Date.now() + 86400000).toISOString(), revision:item.revision});
+    }
     if (groupMatch[2] === 'invitation') {
+      assert.equal(request.method(), 'POST');
+      assert.equal(body.quickLink, true);
       item.invitationStatus = 'pending';
       item.invitationExpiresAt = new Date(Date.now() + 86400000).toISOString();
       item.revision++; groupInvites++;
@@ -213,11 +228,12 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
     if (!item) return send({ title: 'Not found' }, 404);
     if (body.expectedRevision !== item.revision) return send({ title: 'Conflict' }, 409);
     if (request.method() === 'POST' && classRoute[2] === 'invitation') {
+      assert.equal(body.quickLink, true);
       item.invitationStatus = 'pending';
       item.invitationExpiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
       item.revision++;
       inviteWrites++;
-      return send({ code: syntheticInviteCode, expiresAt: item.invitationExpiresAt, revision: item.revision });
+      return send({ code: inviteWrites === 1 ? revokedInviteCode : syntheticInviteCode, expiresAt: item.invitationExpiresAt, revision: item.revision });
     }
     if (request.method() === 'POST' && classRoute[2] === 'invitation/revoke') {
       item.invitationStatus = 'revoked';
@@ -479,16 +495,27 @@ try {
   await page.getByText(/120 мин/).waitFor();
   assert.equal(await page.locator('.class-detail-banner.cover-mint').count(), 1);
 
-  page.once('dialog', dialog => dialog.dismiss());
-  await page.locator('[data-issue-class-invite]').click();
-  assert.equal(inviteWrites, 0, 'cancelled invitation should not write');
-  page.once('dialog', dialog => dialog.accept());
-  await page.locator('[data-issue-class-invite]').click();
-  const codeField = page.locator('[data-invite-code]');
-  await codeField.waitFor();
-  assert.equal(await codeField.textContent(), syntheticInviteCode);
+  const linkField = page.locator('#quickInviteUrl');
+  async function issueLink(code) {
+    await page.locator('#quickInviteOpen').click();
+    await linkField.waitFor();
+    assert.equal(await linkField.isEditable(), false);
+    assert.ok(await page.locator('#quickInviteCopy').isVisible());
+    const href = await linkField.inputValue();
+    assert.ok(href === base + '/platform/student.html#invite=' + code, 'invite opens the student page with a fragment');
+    await page.locator('#quickInviteClose').click();
+    assert.equal(await linkField.inputValue(), '', 'closing the dialog clears the link');
+    return href;
+  }
+  const revokedLink = await issueLink(revokedInviteCode);
   assert.equal(inviteWrites, 1);
-  await codeField.scrollIntoViewIfNeeded();
+  // An existing link is replaced only on explicit confirmation.
+  await page.locator('#quickInviteOpen').click();
+  await page.locator('#quickInviteReplace').waitFor();
+  assert.equal(await linkField.inputValue(), '');
+  await page.keyboard.press('Escape');
+  await page.locator('#quickInviteDialog').waitFor({state:'hidden'});
+  assert.equal(inviteWrites, 1, 'cancelled replacement should not write');
   await page.screenshot({ path: output + '/03_class_cover_invite.png' });
 
   await page.reload();
@@ -500,16 +527,22 @@ try {
   await page.locator(`[data-open-class="${createdClassId}"]`).click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
   await page.getByText('Ожидает подтверждения').waitFor();
-  assert.equal(await page.locator('[data-invite-code]').count(), 0, 'secret never returned on read');
+  assert.equal(await page.locator('[data-invite-code]').count(), 0);
+  assert.equal(await linkField.inputValue(), '', 'no link on reload');
+  assert.ok(!(await page.locator('body').innerText()).includes(revokedInviteCode));
   page.once('dialog', dialog => dialog.accept());
   await page.locator('[data-revoke-class-invite]').click();
   await page.getByText('Отозвано', { exact: true }).waitFor();
   assert.equal(revokeWrites, 1);
   assert.equal(unexpectedWrites, 0);
 
-  // Student-facing flow: a separate login is required before confirming an invite.
+  // The student sees the offer first. Merely opening the link never joins the class.
   const studentPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  let acceptedByStudent = 0;
+  let registrations = 0, logins = 0, groupRequests = 0;
+  const credentials = {login:'synthetic.student', password:'synthetic-password', persistent:false};
+  const existingCredentials = {...credentials, login:'existing.student'};
+  const session = {accessToken:'synthetic-student-token', tokenType:'Bearer',
+    expiresAt:new Date(Date.now() + 300000).toISOString(), student:{displayName:'Алексей Смирнов'}};
   await studentPage.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**', async route => {
     const request = route.request();
     const routePath = new URL(request.url()).pathname.replace('/api/v1/', '');
@@ -520,35 +553,73 @@ try {
     };
     const respond = (data, status = 200) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    if (routePath === 'student-sessions' && request.method() === 'POST')
-      return respond({ accessToken: 'synthetic-student-token', student: { displayName: 'Алексей Смирнов' } });
-    if ((routePath === 'files' || routePath === 'recordings') && request.method() === 'GET') return respond([]);
-    if (routePath === 'homework/native/assignments' && request.method() === 'GET')
-      return respond([]);
-    if (routePath === 'student/groups/invitations/accept' && request.method() === 'POST') {
-      assert.equal(request.headers().authorization, 'Bearer synthetic-student-token');
-      assert.equal(request.postDataJSON().code, groupInviteCode);
-      return respond({status:'pending'});
+    if (routePath === 'student-invitations/preview' && request.method() === 'POST') {
+      const {code} = request.postDataJSON();
+      if (code === revokedInviteCode) return respond(null, 404);
+      if (code === memberInviteCode) {
+        if (memberRevokes) return respond(null, 404);
+        return respond({kind:'group', personal:true, title:groups[0].title, teacherDisplayName:'Преподаватель',
+          expiresAt:groups[0].invitationExpiresAt, canRegister:true, autoApprove:true, full:false});
+      }
+      const group = code === groupInviteCode;
+      assert.ok(group || code === syntheticInviteCode);
+      return respond({kind:group ? 'group' : 'individual', title:group ? groups[0].title : 'Индивидуальный класс',
+        teacherDisplayName:'Преподаватель', expiresAt:(group ? groups : classes)[0].invitationExpiresAt,
+        canRegister:true, autoApprove:!group, full:false});
     }
-    if (routePath === 'student/classes/invitations/accept' && request.method() === 'POST') {
+    if (routePath === 'student-invitations/register' && request.method() === 'POST') {
+      assert.deepEqual(request.postDataJSON(), {code:syntheticInviteCode, ...credentials});
+      registrations++;
+      return respond({session, kind:'individual', classId:createdClassId, status:'accepted'});
+    }
+    if (routePath === 'student-sessions/login' && request.method() === 'POST') {
+      assert.deepEqual(request.postDataJSON(), existingCredentials);
+      logins++;
+      return respond({...session, student:{displayName:students[1].studentName}});
+    }
+    if (routePath === 'student-invitations/accept' && request.method() === 'POST') {
       assert.equal(request.headers().authorization, 'Bearer synthetic-student-token');
-      assert.equal(request.postDataJSON().code, syntheticInviteCode);
-      acceptedByStudent++;
-      return respond({ status: 'accepted', revision: 7, acceptedAt: new Date().toISOString() });
+      assert.deepEqual(request.postDataJSON(), {code:groupInviteCode});
+      groupRequests++;
+      return respond({kind:'group', classId:createdGroupId, status:'pending'});
+    }
+    if (['files', 'recordings', 'homework/native/assignments'].includes(routePath) && request.method() === 'GET') {
+      assert.equal(request.headers().authorization, 'Bearer synthetic-student-token');
+      return respond([]);
     }
     throw new Error('Unexpected student request: ' + routePath);
   });
-  await studentPage.goto(base + '/platform/student.html');
-  await studentPage.locator('#loginForm [name="workspace"]').fill('synthetic');
-  await studentPage.locator('#loginForm [name="code"]').fill('synthetic-login-code');
-  await studentPage.locator('#loginForm [type="submit"]').click();
-  await studentPage.locator('details:has(#classInvitationForm) > summary').click();
-  await studentPage.locator('#classInvitationForm').waitFor();
-  await studentPage.locator('#classInvitationForm [name="code"]').fill(syntheticInviteCode);
-  await studentPage.locator('#classInvitationForm [type="submit"]').click();
-  await studentPage.getByText('Приглашение в класс подтверждено.').waitFor();
-  assert.equal(acceptedByStudent, 1);
-  assert.equal(await studentPage.locator('#classInvitationForm [name="code"]').inputValue(), '');
+  async function openInvitation(href, title) {
+    await studentPage.goto(href);
+    await studentPage.locator('#inviteAccept').waitFor();
+    assert.equal(await studentPage.locator('#inviteTitle').innerText(), title);
+    assert.equal(await studentPage.locator('#inviteAuth').isVisible(), false);
+    assert.equal(await studentPage.locator('#loginForm, #classInvitationForm, #groupInvitationForm, #inviteUseLegacy').count(), 0);
+    assert.equal(studentPage.url(), base + '/platform/student.html');
+    await studentPage.locator('#inviteAccept').click();
+    await studentPage.locator('#invitePassword[autocomplete=new-password]').waitFor();
+    assert.equal(await studentPage.locator('#inviteSubmit').innerText(), 'Зарегистрироваться');
+  }
+  async function submitStudent(account) {
+    await studentPage.locator('#inviteLogin').fill(account.login);
+    await studentPage.locator('#invitePassword').fill(account.password);
+    await studentPage.locator('#inviteSubmit').click();
+    await studentPage.locator('#dashboard:not([hidden]) #joinedClass').waitFor();
+    assert.equal(await studentPage.locator('#invitePassword').inputValue(), '');
+  }
+  await studentPage.goto(revokedLink);
+  await studentPage.locator('#inviteTitle').filter({hasText:'Приглашение недоступно'}).waitFor();
+  assert.equal(await studentPage.locator('#inviteAccept').isVisible(), false);
+  assert.equal(await studentPage.locator('#inviteAuth').isVisible(), false);
+  const individualLink = await issueLink(syntheticInviteCode);
+  assert.equal(inviteWrites, 2);
+  await openInvitation(individualLink, 'Индивидуальный класс');
+  assert.equal(registrations + logins + groupRequests, 0);
+  assert.equal(await studentPage.locator('#inviteName').isVisible(), false);
+  await submitStudent(credentials);
+  await studentPage.locator('#joinedClassStatus').filter({hasText:'Приглашение принято.'}).waitFor();
+  assert.equal(registrations, 1);
+  assert.equal(logins + groupRequests, 0);
   // Group classes remain distinct from individual classes and are persistent.
   await page.locator('[data-back-classes]').click();
   await page.locator('[data-open-learning]').click();
@@ -613,10 +684,7 @@ try {
   assert.equal(groupRestores,1);
   await page.locator('[data-open-class="'+createdGroupId+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
-  page.once('dialog',d=>d.accept());
-  await page.locator('[data-issue-class-invite]').click();
-  await page.locator('[data-invite-code]').waitFor();
-  assert.equal(await page.locator('[data-invite-code]').textContent(),groupInviteCode);
+  const groupLink = await issueLink(groupInviteCode);
   assert.equal(groupInvites,1);
   await page.reload();
   await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
@@ -626,13 +694,45 @@ try {
   await page.locator('[data-view="overview"]').click();
   await page.locator('[data-open-class="'+createdGroupId+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
-  assert.equal(await page.locator('[data-invite-code]').count(),0,'group invite secret must not leak on refresh');
+  assert.equal(await page.locator('[data-invite-code]').count(),0);
+  assert.equal(await linkField.inputValue(), '', 'no group link on reload');
+  assert.ok(!(await page.locator('body').innerText()).includes(groupInviteCode));
   assert.equal(unexpectedWrites,0);
 
-  await studentPage.locator('details:has(#groupInvitationForm) > summary').click();
-  await studentPage.locator('#groupInvitationForm [name="code"]').fill(groupInviteCode);
-  await studentPage.locator('#groupInvitationForm button[type="submit"]').click();
-  await studentPage.getByText('Заявка на вступление отправлена преподавателю на подтверждение.').waitFor();
+  // Issuing and revoking a personal link must not rotate the general group link.
+  await page.locator('[data-invite-group-member="'+students[2].membershipId+'"]').click();
+  await page.locator('#quickInviteReplace').waitFor();
+  assert.equal(memberInvites, 0);
+  assert.ok((await page.locator('#quickInviteClass').innerText()).includes(students[2].studentName));
+  await page.locator('#quickInviteReplace').click();
+  await linkField.waitFor();
+  const personalLink = await linkField.inputValue();
+  assert.ok(personalLink === base + '/platform/student.html#invite=' + memberInviteCode);
+  assert.equal(memberInvites, 1);
+  await openInvitation(personalLink, groups[0].title);
+  assert.equal(await studentPage.locator('#inviteName').isVisible(), false, 'a pupil in the roster already has a name');
+  page.once('dialog', d=>d.accept());
+  await page.locator('#quickInviteRevoke').click();
+  await page.locator('#quickInviteStatus').filter({hasText:'Личная ссылка отозвана.'}).waitFor();
+  assert.equal(await linkField.inputValue(), '');
+  await page.locator('#quickInviteClose').click();
+  assert.equal(memberRevokes, 1);
+  assert.equal(groupInvites, 1);
+  await studentPage.goto(personalLink);
+  await studentPage.locator('#inviteTitle').filter({hasText:'Приглашение недоступно'}).waitFor();
+  await page.locator('.class-invite-card').getByText('Приглашение активно').waitFor();
+
+  await openInvitation(groupLink, groups[0].title);
+  assert.ok(await studentPage.locator('#inviteName').isVisible());
+  await studentPage.locator('#inviteSwitch').click();
+  await studentPage.locator('#invitePassword[autocomplete=current-password]').waitFor();
+  assert.equal(await studentPage.locator('#inviteName').isVisible(), false);
+  assert.equal(groupRequests + logins, 0);
+  await submitStudent(existingCredentials);
+  await studentPage.locator('#joinedClassStatus').filter({hasText:'Заявка отправлена. Преподаватель должен подтвердить ваше участие.'}).waitFor();
+  assert.equal(logins, 1);
+  assert.equal(groupRequests, 1);
+  assert.equal(registrations, 1, 'existing student is not registered twice');
   await studentPage.close();
   // An individual class directly opens the matching one-lesson planning form.
   await page.locator('[data-back-classes]').click();

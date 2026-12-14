@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
   <script>
     if (location.origin === 'https://arthur200014.github.io' &&
         location.pathname === '/testing-hosting/platform/student.html') {
@@ -48,6 +49,7 @@
   <link rel="stylesheet" href="./tas-select.css">
   <link rel="stylesheet" href="./tas-experience.css">
   <link rel="stylesheet" href="./tas-collection.css">
+  <link rel="stylesheet" href="./class-invitation.css">
 </head>
 <body class="student-cabinet">
   <main><a class="entry-link" href="./">О платформе</a><h1 id="studentHeading">Вход ученика</h1><p id="notice" hidden role="status" tabindex="-1" class="muted"></p>
@@ -56,11 +58,74 @@
       <button id="sessionStartupRetry" type="button" hidden>Повторить</button>
       <noscript><p>Для входа в кабинет включите JavaScript.</p></noscript>
     </section>
-    <section id="login" class="card" hidden><h2>Войти по коду ученика</h2><p class="muted">Название пространства и код входа выдаёт преподаватель. Код приглашения в класс или группу используется уже после входа.</p>
-      <p id="boardLoginHint" class="muted" hidden>Войдите по коду ученика, чтобы открыть доску.</p>
-      <form id="loginForm"><label>Пространство преподавателя<input name="workspace" required autocomplete="off"></label>
-        <label>Код ученика<input name="code" required autocomplete="off"></label><button type="submit">Войти</button></form>
-      <p><a href="?view=representative">Вход для представителя ученика</a></p>
+    <section id="invitePreview" aria-labelledby="inviteTitle" hidden>
+      <a class="invite-brand" href="./" aria-label="О платформе"><span aria-hidden="true">T</span> Teacher AI Student</a>
+      <div id="inviteTeacherLine" hidden>
+        <span id="inviteInitials" aria-hidden="true"></span>
+        <div><p>Преподаватель</p><strong id="inviteTeacher"></strong></div>
+      </div>
+      <div class="invite-offer">
+        <div>
+          <p id="inviteKind">Приглашение в класс</p>
+          <h1 id="inviteTitle" tabindex="-1">Открываем приглашение…</h1>
+          <p id="inviteHint"></p>
+          <p id="inviteAccount" hidden></p>
+          <button type="button" class="invite-primary" id="inviteAccept" hidden>Принять приглашение</button>
+          <button type="button" class="invite-link" id="inviteChange" hidden>Выйти и сменить аккаунт</button>
+          <button type="button" class="invite-primary" id="inviteRetry" hidden>Повторить</button>
+          <a href="./student.html" id="inviteExit" hidden>Открыть кабинет ученика</a>
+        </div>
+        <svg class="invite-illustration" aria-hidden="true" viewBox="0 0 270 250" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="142" cy="127" r="115" fill="#d9d2fa"/>
+          <g transform="rotate(-11 116 122)">
+            <rect x="36" y="46" width="147" height="174" rx="12" fill="#6a4ec5"/>
+            <rect x="42" y="35" width="147" height="174" rx="12" fill="white" stroke="#382979" stroke-width="2.5"/>
+            <path d="M66 38V206M43 69H188M43 96H188M43 123H188M43 150H188M43 177H188" stroke="#ded9f7" stroke-width="1.5"/>
+            <path d="M36 60h16M36 91h16M36 122h16M36 153h16M36 184h16" stroke="#382979" stroke-width="6" stroke-linecap="round"/>
+            <path d="M86 147h75M90 151V85" stroke="#8073aa" stroke-width="2" stroke-linecap="round"/>
+            <path d="M92 94Q129 191 166 75" stroke="#674bc5" stroke-width="5" stroke-linecap="round"/>
+            <path d="M86 176h15m-7-8v16m13-11h14m-14 8h14" stroke="#453385" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <g transform="rotate(32 204 126)">
+            <path d="M185 55h32v131l-16 32-16-32Z" fill="#ffcf54" stroke="#382979" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M196 58h9v126h-9Z" fill="#fff3ba"/>
+            <path d="M185 63V42q0-9 9-9h14q9 0 9 9v21Z" fill="#f3a5c1" stroke="#382979" stroke-width="2.5"/>
+            <path d="M185 186h32l-16 32Z" fill="#fff1d9" stroke="#382979" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M195 206h12l-6 12Z" fill="#382979"/>
+          </g>
+        </svg>
+      </div>
+      <p id="inviteStatus" role="status" tabindex="-1"></p>
+    </section>
+    <section id="login" aria-labelledby="entryTitle" hidden>
+      <a class="invite-brand" href="./" aria-label="О платформе"><span aria-hidden="true">T</span> Teacher AI Student</a>
+      <h1 id="entryTitle" tabindex="-1">Вход ученика</h1>
+      <p id="inviteContext">Впервые здесь? Откройте ссылку от преподавателя, чтобы зарегистрироваться.</p>
+      <p id="boardLoginHint" hidden>Войдите, чтобы открыть доску.</p>
+      <form id="inviteAuth" method="post">
+        <label id="inviteNameField" hidden>Имя и фамилия
+          <input id="inviteName" name="displayName" autocomplete="name" maxlength="80" disabled>
+        </label>
+        <label>Логин
+          <input id="inviteLogin" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+        </label>
+        <p id="inviteLoginTip" class="entry-tip" hidden>От 3 символов. Начните с латинской буквы или цифры. Также можно использовать точку, дефис и знак _.</p>
+        <label for="invitePassword">Пароль</label>
+        <div class="entry-password">
+          <input id="invitePassword" type="password" name="password" autocomplete="current-password" maxlength="128" required>
+          <button type="button" id="inviteReveal" class="invite-link" aria-label="Показать пароль" aria-pressed="false">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="inviteEyeSlash" d="M4 4L20 20"/>
+            </svg>
+          </button>
+        </div>
+        <p id="invitePasswordTip" class="entry-tip" hidden>Не менее 12 символов.</p>
+        <button id="inviteSubmit" class="invite-primary" type="submit">Войти</button>
+      </form>
+      <p id="inviteError" role="alert" tabindex="-1" hidden></p>
+      <button id="inviteSwitch" type="button" class="invite-link" hidden>У меня уже есть аккаунт</button>
+      <button id="inviteBack" type="button" class="invite-link" hidden>Назад к приглашению</button>
+      <a id="representativeLink" href="?view=representative">Вход для представителя ученика</a>
     </section>
     <section id="representative" class="card" aria-label="Кабинет представителя" hidden>
       <p id="representativeStatus" role="status"></p>
@@ -77,17 +142,14 @@
       <p><a href="./student.html">Вход ученика</a></p>
     </section>
     <section id="dashboard" aria-label="Кабинет ученика" tabindex="-1" hidden><p><strong id="studentName"></strong></p>
+      <section id="joinedClass" aria-labelledby="joinedClassTitle" hidden>
+        <div><p id="joinedClassStatus" role="status"></p><h2 id="joinedClassTitle"></h2></div>
+        <button id="joinedBoard" type="button" class="invite-primary" hidden>Открыть доску класса</button>
+      </section>
       <nav class="student-mobile-links" aria-label="Быстрые переходы"><a href="#assignments">Задания</a><a href="#studentMaterials">Материалы</a><a href="#studentAccount">Аккаунт</a></nav>
       <div id="assignments" tabindex="-1"></div>
       <details class="card" id="studentAnnouncements"><summary>Объявления классов</summary>
         <div id="studentAnnouncementRows" aria-live="polite"></div>
-      </details>
-      <details class="card"><summary>Приглашение в класс</summary><p class="muted">После входа введите полученный от преподавателя код приглашения. Это не код доступа к кабинету.</p><form id="classInvitationForm"><label>Одноразовый код приглашения<input name="code" maxlength="64" minlength="64" pattern="[A-Fa-f0-9]{64}" autocomplete="off" required></label><button type="submit">Подтвердить приглашение</button></form></details>
-      <details class="card"><summary>Приглашение в группу</summary>
-        <p class="muted">Код группы передаёт преподаватель. Авторизация ученика остаётся прежней; места ограничены настройками группы.</p>
-        <form id="groupInvitationForm"><label>Код приглашения группы
-          <input name="code" maxlength="64" minlength="64" pattern="[A-Fa-f0-9]{64}" autocomplete="off" required></label>
-          <button type="submit">Вступить в группу</button></form>
       </details>
       <section class="card" id="studentBoards" hidden><h2>Доски классов</h2>
         <button type="button" data-refresh-student-boards>Обновить доски</button><p id="boardLinkStatus" role="status" tabindex="-1" hidden></p><div id="studentBoardList"></div>
@@ -96,6 +158,7 @@
       <section class="card" id="studentMaterials" tabindex="-1"><h2>Файлы от преподавателя</h2><button type="button" data-refresh-files>Обновить файлы</button><div id="studentFiles"></div></section><section class="card"><h2>Записи занятий</h2><p class="muted">Ссылки на внешний источник. Права просмотра у источника настраиваются отдельно.</p><button type="button" data-refresh-recordings>Обновить записи</button><div id="studentRecordings"></div></section><div class="card student-account-actions" id="studentAccount" tabindex="-1"><button id="refreshStudent" class="secondary" type="button">Обновить данные</button><button id="logout" class="secondary" type="button">Выйти</button></div></section>
   </main>
   <script type="module">
+    import {createStudentEntry} from './student-entry.mjs';
     import {studentWorksModel,renderStudentWorks,representativeLessonsModel,renderRepresentativeLessons,studentAssetsModel,renderStudentAssets} from './student-cabinet-view.mjs';
     import {collectionPage,collectionPager,restorePagerFocus} from "./tas-collection.mjs";
     import {showTasLoading,setTasBusy} from "./tas-experience.mjs";
@@ -151,8 +214,8 @@
         headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(authorized ? { Authorization: 'Bearer ' + token } : {}) },
         body: body ? JSON.stringify(body) : undefined });
       const data = await response.json().catch(() => null);
-      if (!response.ok) { const error = new Error(response.status === 401 ? 'Проверьте код или войдите заново.' :
-        response.status === 409 ? 'Ответ уже сдан. Обновите страницу.' : data?.title || 'Не удалось выполнить запрос.'); error.status = response.status; throw error; }
+      if (!response.ok) { const error = new Error(response.status === 401 ? 'Войдите заново.' :
+        response.status === 409 ? 'Ответ уже сдан. Обновите страницу.' : data?.title || 'Не удалось выполнить запрос.'); error.status = response.status; error.reason = data?.reason; throw error; }
       return data;
     }
     async function loadFiles() {
@@ -212,17 +275,20 @@
         if (sessionVersion !== expected || version !== boardLoadVersion) return;
         classBoards.clear();
         for (const item of classes) classBoards.set(item.kind + '/' + item.id, item);
+        entry.updateClass(classBoards);
         showAssetRows('studentBoardList','boards',classes);
         sharedBoards.restoreClass();
         if(interactiveLibrary.enabled){$('studentInteractives').hidden=false;interactiveLibrary.mount($('studentInteractives'));await interactiveLibrary.openLink(location.hash);}
       } catch {
         if (sessionVersion !== expected || version !== boardLoadVersion) return;
         classBoards.clear();
+        entry.updateClass(classBoards);
         disposeAsset('studentBoardList');$('studentBoardList').textContent = 'Не удалось загрузить доски классов.';
       }
       if (sessionVersion === expected && version === boardLoadVersion) await openSharedLink();
     }
     window.addEventListener('hashchange', () => {
+      if (/^#invite=/i.test(location.hash)) { location.reload(); return; }
       if(interactiveLibrary.enabled&&token&&location.hash.startsWith('#interactive=')){void interactiveLibrary.openLink(location.hash);return;}
       if (!sharedBoards.enabled) return;
       pendingBoardId = boardIdFromLink(location.hash);
@@ -290,9 +356,23 @@
       return true;
       } finally { if(sessionVersion===expected){setTasBusy(area,false);if(area.querySelector('.tas-loading-scene'))area.replaceChildren();} }
     }
-    async function enterSession(session, focus = false) {
+    function holdSession(session) {
       browserSession.accept(session);
       token = session.accessToken;
+    }
+    function resetSession() {
+      browserSession.stop();
+      sessionVersion++;
+      token = '';
+    }
+    async function signOut() {
+      if (!browserSession.enabled) return;
+      const response = await fetch(API + 'student-sessions/logout', {method:'POST',credentials:'same-origin'});
+      if (!response.ok) throw new Error();
+    }
+    const entry = createStudentEntry({api, browserSession, hold:holdSession, enter:enterSession, signOut, reset:resetSession});
+    async function enterSession(session, focus = false) {
+      holdSession(session);
       $('studentName').textContent = session.student?.displayName || 'Ученик';
       $('login').hidden = true;
       $('sessionStartup').hidden = true;
@@ -311,37 +391,8 @@
       catch (error) { message(error.message, true); }
       finally { button.disabled = false; }
     });
-    $('loginForm').addEventListener('submit', async event => {
-      event.preventDefault(); const form = event.currentTarget; const button = form.querySelector('button'); button.disabled = true;
-      try {
-        const session = await api('student-sessions', { workspace: form.elements.workspace.value.trim(), code: form.elements.code.value.trim(), ...(browserSession.enabled ? {persistent:true} : {}) }, false);
-        form.elements.code.value = '';
-        await enterSession(session, true);
-      } catch (error) { message(error.message, true); $('notice').focus(); } finally { button.disabled = false; }
-    });
     $('dashboard').addEventListener('submit', async event => {
       event.preventDefault(); const form = event.target;
-      if (form.id === 'groupInvitationForm') {
-        const button = form.querySelector('button'); button.disabled = true;
-        try {
-          const result = await api('student/groups/invitations/accept', { code: form.elements.code.value.trim() });
-          form.elements.code.value = '';
-          message(result.status === 'pending'
-            ? 'Заявка на вступление отправлена преподавателю на подтверждение.'
-            : 'Вы присоединились к группе.');
-          if (result.status !== 'pending') await loadSharedBoards();
-        } catch (error) { message(error.message, true); }
-        finally { button.disabled = false; }
-        return;
-      }
-      if (form.id === 'classInvitationForm') {
-        const button = form.querySelector('button'); button.disabled = true;
-        try { await api('student/classes/invitations/accept', { code: form.elements.code.value.trim() });
-          form.elements.code.value = ''; message('Приглашение в класс подтверждено.'); await loadSharedBoards(); }
-        catch (error) { message(error.message, true); }
-        finally { button.disabled = false; }
-        return;
-      }
       const id = form.dataset.assignment;
       if (!id) return;
       const answer = form.elements.answer.value.trim();
@@ -388,10 +439,8 @@
       }
     });
     function endSession(text) {
-      browserSession.stop();
-      sessionVersion++;
+      resetSession();
       setTasBusy($('assignments'),false);
-      token = '';
       sharedBoards.close();interactiveLibrary.reset();$('studentInteractives').hidden=true;
       classBoards.clear();
       pendingBoardId = sharedBoards.enabled ? boardIdFromLink(location.hash) : null;
@@ -403,27 +452,21 @@
       $('studentAnnouncementRows').replaceChildren();
       $('dashboard').hidden = true;
       $('studentHeading').textContent = 'Вход ученика';
-      $('login').hidden = false;
+      entry.signedOut();
       message(text);
-      $('loginForm').elements.workspace.focus();
     }
     $('logout').addEventListener('click', async () => {
-      if (browserSession.enabled) {
-        try {
-          const response = await fetch(API + 'student-sessions/logout', {method:'POST',credentials:'same-origin'});
-          if (!response.ok) throw new Error();
-        } catch {
-          message('Не удалось завершить сессию. Повторите выход.',true);
-          return;
-        }
-      }
+      try { await signOut(); }
+      catch { message('Не удалось завершить сессию. Повторите выход.',true); return; }
       endSession('Вы вышли.');
     });
     browserSession.watch(session => {
       if (token) { token = session.accessToken; sharedBoards.updateToken(); }
     }, () => endSession('Сессия завершилась. Войдите ещё раз.'));
     const representativeCode = /^#representative=([a-f0-9]{64})$/i.exec(location.hash)?.[1];
-    if (representativeCode || new URLSearchParams(location.search).get('view') === 'representative') {
+    if (/^#invite=/i.test(location.hash)) {
+      await entry.openLink(location.hash);
+    } else if (representativeCode || new URLSearchParams(location.search).get('view') === 'representative') {
       const storageKey = 'tas.representative.session';
       const form = $('representativeForm');
       const cabinet = $('representativeCabinet');

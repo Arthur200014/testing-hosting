@@ -1,3 +1,4 @@
+import {registerPupil,loginPupil} from './test-fixtures/student-password.mjs';
 // Real hosted cabinet + Excalidraw + SignalR + PostgreSQL.
 // Dedicated restricted fixture: no production endpoints or mocked API responses.
 import assert from 'node:assert/strict';
@@ -69,14 +70,13 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     return (await response.json()).accessToken;
   }
   async function studentLogin(x,member){
+    const personal=member===pupil;
+    const {credentials}=await registerPupil(call,north.token,personal?assigned:group.id,personal?undefined:member.membershipId);
+    x.credentials=credentials;
     await x.p.goto(cabinet+'student.html');
-    await x.p.locator('#loginForm [name="workspace"]').fill(north.workspace);
-    await x.p.locator('#loginForm [name="code"]').fill(member.inviteCode);
-    const pending=x.p.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions'&&r.request().method()==='POST');
-    await x.p.locator('#loginForm button[type="submit"]').click();
-    const response=await pending;assert.equal(response.status(),200);
+    const session=await loginPupil(x.p,credentials,{api});
     await x.p.locator('#dashboard:not([hidden])').waitFor();
-    return (await response.json()).accessToken;
+    return session.accessToken;
   }
   async function openClassBoard(x,selector){
     await x.p.locator(selector).click();
@@ -676,8 +676,8 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       await call('teacher/groups/'+group.id,north.token,groupUpdate(removal,[pupil.membershipId,other.membershipId]),200,'PATCH');
       console.log('PASS: authorized pupil event commits before waiting enrollment removal');
 
-      // Owner does not need teacher assignment grants. Direct legacy pupil
-      // code clients still have no persisted session and retain legal access.
+      // Owner does not need teacher assignment grants. Direct password clients
+      // can also request a nonpersistent session and retain legal access.
       assert.notEqual(ownerToken,north.token);
       const ownerClassPermit=await boardCall(permitPath,ownerToken,{});
       const ownerLessonPermit=await boardCall(boardPath+'lessons/'+lesson+'/permit',ownerToken,{});
@@ -687,21 +687,21 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       const ownerBoardPermit=await boardCall(boardPath+'boards/'+ownerBoardId+'/permit',ownerToken,{});
       await seedRoom(ownerBoardPermit);
       await boardCall(boardPath+'boards/'+ownerBoardId+'/members/'+other.membershipId,ownerToken,{role:'editor'},204,'PUT');
-      const legacyPupil=(await call('student-sessions',null,{workspace:north.workspace,code:other.inviteCode})).accessToken;
-      const legacyClaims=JSON.parse(Buffer.from(legacyPupil.split('.')[1],'base64url'));
-      assert.ok(!legacyClaims.jti&&!legacyClaims.credential_stamp,'Direct legacy credential must remain nonpersistent');
-      const legacyPermit=await boardCall(pupilBoardPath+'boards/'+ownerBoardId+'/permit',legacyPupil,{});
-      await seedRoom(legacyPermit);
+      const directPupil=(await call('student-sessions/login',null,{...b.credentials,persistent:false})).accessToken;
+      const directClaims=JSON.parse(Buffer.from(directPupil.split('.')[1],'base64url'));
+      assert.ok(!directClaims.jti&&!directClaims.credential_stamp,'Direct password credential must remain nonpersistent');
+      const directPermit=await boardCall(pupilBoardPath+'boards/'+ownerBoardId+'/permit',directPupil,{});
+      await seedRoom(directPermit);
       const ownerSessionId=randomUUID();
       await call('teacher/interactive-lessons/sessions',ownerToken,createPayload(ownerSessionId,[pupil.membershipId,other.membershipId]));
       const ownerSeedOp=randomUUID();
       assert.equal((await unwrap(invokeHub('/hubs/interactives',[ownerToken,ownerSessionId],'Submit',{
         protocolVersion:1,operationId:ownerSeedOp,baseRevision:0,stream:'shared',kind:'page',target:'planimetry:page',value:'2'
       }))).result?.revision,1);
-      assert.equal((await unwrap(invokeHub('/hubs/interactives',[legacyPupil,ownerSessionId],'Submit',{
+      assert.equal((await unwrap(invokeHub('/hubs/interactives',[directPupil,ownerSessionId],'Submit',{
         protocolVersion:1,operationId:randomUUID(),baseRevision:0,stream:'personal',kind:'object',target:'sa02:legacy-probe',value:{probe:true}
       }))).result?.revision,1);
-      console.log('PASS: owner class, lesson, personal board and interactive writes; legacy pupil owner-share and private stream compatibility');
+      console.log('PASS: owner class, lesson, personal board and interactive writes; nonpersistent pupil owner-share and private stream compatibility');
       const pupilPermit=await boardCall(pupilBoardPath+'classes/individual/'+assigned+'/permit',pupilToken,{});
       const pupilIds=[pupilPermit.workspace,pupilPermit.board],pupilOp=randomUUID(),pupilBefore=await snapshot(pupilIds,pupilOp);
       const pupilIntOp=randomUUID(),pupilIntBefore=await interactiveSnapshot(pupilIntOp,personalStream);

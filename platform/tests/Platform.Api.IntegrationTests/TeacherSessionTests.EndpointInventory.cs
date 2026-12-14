@@ -91,6 +91,7 @@ public sealed partial class TeacherSessionTests
         var publicPaths=new HashSet<string>(StringComparer.Ordinal)
         {
             "/api/v1/student-sessions","/api/v1/teacher-sessions",
+            "/api/v1/student-sessions/login","/api/v1/student-invitations/preview","/api/v1/student-invitations/register",
             "/api/v1/student-sessions/current","/api/v1/teacher-sessions/current",
             "/api/v1/student-sessions/logout","/api/v1/teacher-signups","/api/v1/teacher-registrations",
             "/api/v1/teacher-invitation-acceptance","/api/v1/representative/accept",

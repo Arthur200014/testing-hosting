@@ -173,6 +173,15 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromSeconds(studentSessionOptions.RateLimitWindowSeconds),
             QueueLimit = 0, AutoReplenishment = true
         }));
+    // One classroom can be behind a single NAT. Opening a link must not
+    // spend a password attempt. Registration still requires a valid grant.
+    foreach (var (policy, limit) in new[] { ("student-link-preview", 90), ("student-link-register", 30), ("student-link-accept", 60) })
+        options.AddPolicy(policy, context => RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true
+            }));
     options.AddPolicy("student-sessions", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions

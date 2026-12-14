@@ -136,7 +136,10 @@ try {
   await page.getByRole('button', { name: 'Показать высоту' }).click();
   assert.equal(await page.getByRole('button', { name: 'Скрыть высоту' }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('link', { name: 'Войти ученику' }).click();
-  await page.locator('#loginForm [name="code"]').waitFor();
+  await page.locator('#inviteAuth #inviteLogin[autocomplete="username"]').waitFor();
+  await page.locator('#inviteAuth #invitePassword[autocomplete="current-password"]').waitFor();
+  assert.equal(await page.locator('#loginForm, #inviteUseLegacy, #login [name=code], #login [name=workspace]').count(), 0);
+  assert.equal(await page.locator('#inviteSwitch').isVisible(), false);
   await page.getByRole('link', { name: 'О платформе' }).press('Enter');
   await page.getByRole('link', { name: 'Войти преподавателю' }).click();
   const loginForm = page.locator('#loginForm');

@@ -63,9 +63,14 @@ export async function verifyRoster({teacher}){
  assert.ok(await form.locator('[name="contactPhone"]').isVisible());
  for(const [name,value] of Object.entries({studentName:'Новый синтетический ученик',grade:'11',targetScore:'90+',initialScore:'45',targetGrade:'5',parentName:'Тестовый родитель',notes:'Пробное занятие',contactPhone:'000-TEST',contactMessenger:'@synthetic',contactSource:'Тест',priceAmount:'1500',durationMinutes:'90'}))await form.locator('[name="'+name+'"]').fill(value);
  await form.locator('button[type="submit"]').click();
- await teacher.locator('.roster-created code').filter({hasText:'SYNTHETIC-NEW-CODE'}).waitFor();
- await teacher.locator('[data-roster-new-class]').click();
+ const created=teacher.locator('.roster-created[role=status]');
+ await created.getByRole('heading',{name:'Ученик создан',exact:true}).waitFor();
+ assert.equal(await created.locator('code').count(),0);
+ assert.doesNotMatch(await created.innerText(),/SYNTHETIC-NEW-CODE/);
+ await created.getByRole('button',{name:'Создать класс',exact:true}).click();
  await teacher.locator('#classForm').waitFor();
+ assert.equal(await teacher.locator('#classForm [name="studentMembershipId"]').inputValue(),'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+ assert.equal(await teacher.locator('#classForm [name="title"]').inputValue(),'Новый синтетический ученик');
  assert.equal(await teacher.locator('#classForm [name="priceAmount"]').inputValue(),'1500');
  assert.equal(await teacher.locator('#classForm [name="durationMinutes"]').inputValue(),'90');
  assert.equal(await teacher.locator('#classForm [name="priceCurrency"]').inputValue(),'RUB');
@@ -120,5 +125,5 @@ export async function verifyRoster({teacher}){
  assert.equal(await teacher.locator('.home-journey-card').count(),3);
  assert.equal(await teacher.evaluate(()=>window.scrollY),0);
  await shot('home-return-from-students');
- console.log('PASS: roster screenshot geometry, search, archive, group jump/create, real student form payload, one write, invite code, keyboard cancel/focus, invoices/subscriptions, card navigation and responsive drawer');
+ console.log('PASS: roster screenshot geometry, search, archive, group jump/create, real student form payload, one write, class handoff without a code, keyboard cancel/focus, invoices/subscriptions, card navigation and responsive drawer');
 }

@@ -5,6 +5,7 @@ using TestingHosting.Platform.Persistence;
 namespace TestingHosting.Platform.Classes;
 
 public sealed record AcceptClassInvitationRequest(string? Code);
+public sealed record TeacherInvitationRequest(int ExpectedRevision, bool QuickLink = false, Guid? ProgramId = null, Guid? MembershipId = null);
 public sealed record ClassInviteIssueResponse(string Code, DateTimeOffset ExpiresAt, int Revision);
 public sealed record ClassInviteStateResponse(string Status, int Revision, DateTimeOffset? AcceptedAt);
 public enum ClassInviteStatus { Created, Updated, NotFound, Conflict, Invalid }

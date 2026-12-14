@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-export async function verifyMobile({teacher,student,browser,base}) {
+export async function verifyMobile({teacher,student,loginStudent,browser,base}) {
   const out=process.env.TAS_DESIGN_ARTIFACTS;
   const shot=async(page,name)=>{if(out){await mkdir(out,{recursive:true});await page.screenshot({path:out+'/mobile-'+name+'.png',animations:'disabled'});}};
   const widths=[320,375,390,768,1440];
@@ -96,10 +96,9 @@ export async function verifyMobile({teacher,student,browser,base}) {
   }
   await student.setViewportSize({width:320,height:568});
   await student.goto(base+'/platform/student.html');
-  await student.locator('#loginForm').waitFor();
-  await student.locator('#loginForm [name="workspace"]').fill('synthetic');
-  await student.locator('#loginForm [name="code"]').fill('SYNTHETIC-CODE');
-  await student.locator('#loginForm button').tap();
+  await student.locator('#inviteAuth').waitFor();
+  await noOverflow(student,'student-entry');
+  await loginStudent(student,{touch:true});
   await student.locator('#dashboard:not([hidden])').waitFor();
   for(const width of mobile){
     await student.setViewportSize({width,height:width===320?568:844});
