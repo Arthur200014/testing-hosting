@@ -1,0 +1,105 @@
+name: SCALE-08 exact offline delta once
+on:
+  push:
+    branches: ['ci/scale08-pins-26472bb0-20261214-v1']
+    paths: ['.github/workflows/scale08-exact-offline-once.yml']
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: >-
+      github.repository == 'Arthur200014/testing-hosting' && github.repository_id == '1307680370' &&
+      github.event.repository.private == false && github.event.repository.fork == false &&
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/ci/scale08-pins-26472bb0-20261214-v1' &&
+      github.event.created == true && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == 'ci(scale08): check offline pin delta on 26472bb0 once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch CI-only commit and parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: trigger
+          fetch-depth: 2
+          sparse-checkout: .github/workflows
+          persist-credentials: false
+      - name: Fetch exact PR source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '26472bb0bff64cec694b78c174aebd612920de1d'
+          path: product
+          fetch-depth: 1
+          sparse-checkout: platform
+          persist-credentials: false
+      - name: Verify the changed preflight and its two direct consumers
+        working-directory: product
+        shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+        run: |
+          set -euo pipefail
+          umask 077
+          export PATH=/usr/bin:/bin GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$GITHUB_REPOSITORY:$GITHUB_RUN_ATTEMPT" = Arthur200014/testing-hosting:1
+          test "$GITHUB_REF" = 'refs/heads/ci/scale08-pins-26472bb0-20261214-v1'
+          test "$UID" != 0
+          source=26472bb0bff64cec694b78c174aebd612920de1d
+          test "$(git -C ../trigger rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C ../trigger show -s --format=%P HEAD)" = "$source"
+          test "$(git -C ../trigger diff --name-status --no-renames HEAD^ HEAD)" = $'A\t.github/workflows/scale08-exact-offline-once.yml'
+          test "$(git rev-parse HEAD)" = "$source"
+          test "$(git rev-parse 'HEAD^{tree}')" = 1de0dea7f733bae0a257dc5864e4ec1f9cd171b5
+          test "$(git rev-parse HEAD:platform)" = e911d877be2c773ae88e72cec561c85e082233a6
+          file=platform/scripts/scale07-two-instance-offline.mjs
+          test "$(git rev-parse HEAD:$file)" = 5e7924e330eabd10ae7032e772a1f3463db147e3
+          git diff --quiet --no-ext-diff HEAD -- platform compose.yaml
+          state=$(git ls-files --others -- platform compose.yaml)
+          test -z "$state"
+          echo 'f69c4b5a8934c3dfabd796f0f1df312e299b18eda87ff6daf5dff494624484a4  platform/board-prototype/package-lock.json' | sha256sum --check --status
+          echo "S08_SOURCE trigger=$GITHUB_SHA source=$source platform=e911d877be2c773ae88e72cec561c85e082233a6 lock=MATCH"
+
+          scratch=$(mktemp -d "$RUNNER_TEMP/s08-XXXXXXXX")
+          stamp=$(stat -c '%u:%d:%i:%a' "$scratch")
+          clean() {
+            local rc=$?
+            trap - EXIT
+            if [[ "$scratch" == "$RUNNER_TEMP"/s08-???????? && -d "$scratch" && ! -L "$scratch" &&
+                  "$stamp" == "$UID":*:700 && "$(stat -c '%u:%d:%i:%a' "$scratch")" == "$stamp" ]] &&
+               rm -rf --one-file-system -- "$scratch" && [[ ! -e "$scratch" && ! -L "$scratch" ]]; then
+              echo "S08_EXIT rc=$rc scratch=REMOVED"
+            else echo 'S08_EXIT scratch=INCOMPLETE'; rc=1; fi
+            exit "$rc"
+          }
+          trap clean EXIT
+          curl -q --proto '=https' --proto-redir '=https' -fsSL --max-redirs 2 --connect-timeout 10 --max-time 60 --max-filesize 32331820 \
+            -o "$scratch/node.txz" https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
+          test "$(stat -c '%s' "$scratch/node.txz")" = 32331820
+          (cd "$scratch" && echo 'e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  node.txz' | sha256sum --check --status)
+          tar -xJf "$scratch/node.txz" -C "$scratch" --strip-components=2 node-v24.24.0-linux-x64/bin/node
+          (cd "$scratch" && echo '33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f  node' | sha256sum --check --status)
+          node=(env -i HOME="$scratch" TMPDIR="$scratch" PATH=/usr/bin:/bin LANG=C GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 "$scratch/node")
+          test "$("${node[@]}" --version)" = v24.24.0
+          "${node[@]}" "$file" > "$scratch/receipt.json"
+          python3 -ISB - "$file" "$scratch/receipt.json" <<'PY'
+          import json, pathlib, re, sys
+          block=pathlib.Path(sys.argv[1]).read_text().split('const sourcePins={',1)[1].split('};',1)[0]
+          assert len(set(re.findall(r"^  '([^']+)':'[a-f0-9]{40}'",block,re.M)))==12
+          result=json.loads(pathlib.Path(sys.argv[2]).read_bytes())
+          assert result['status']=='PASS_OFFLINE_CONFIG_AND_DECLARED_BUDGET' and result['sourceAudit']=='MATCHED'
+          assert (result['positiveCases'],result['negativeCases'])==(2,11)
+          assert [p['allocated'] for p in result['phases']]==[49,49,76,88,88,88]
+          assert (result['servicesStarted'],result['runtimeAdmission'],result['composeEngine'])==(0,'BLOCKED','NOT_RUN')
+          print('S08_PINS node=24.24.0 pins=12/12 positive=2 negative=11 servicesStarted=0 runtimeAdmission=BLOCKED')
+          PY
+          "${node[@]}" --test --test-reporter=tap --test-concurrency=2 \
+            platform/scripts/scale07-{compose-adapter,sequence}.test.mjs > "$scratch/tests.tap"
+          for tally in 'tests 34' 'pass 34' 'fail 0' 'cancelled 0' 'skipped 0' 'todo 0'; do
+            grep -Fxq "# $tally" "$scratch/tests.tap"
+          done
+          git diff --quiet --no-ext-diff HEAD -- platform compose.yaml
+          state=$(git ls-files --others -- platform compose.yaml)
+          test -z "$state"
+          echo "S08_OFFLINE_DELTA_PASS source=$source adapterAndSequence=34/34 compose=NOT_RUN capacity=NOT_RUN"
