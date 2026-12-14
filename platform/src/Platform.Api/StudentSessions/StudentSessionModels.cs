@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TestingHosting.Platform.StudentSessions;
 
 public sealed record StudentSessionRequest(string? Workspace, string? Code, bool Persistent = false);
@@ -8,7 +10,11 @@ public sealed record StudentSessionResponse(
     string AccessToken,
     string TokenType,
     DateTimeOffset ExpiresAt,
-    StudentSessionStudent Student);
+    StudentSessionStudent Student)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Sa06WorksPilot { get; init; }
+}
 
 public sealed record StudentSessionIdentity(
     Guid MembershipId,

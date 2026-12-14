@@ -71,3 +71,21 @@ Student/representative first slice: shared works and representative lesson proje
 Student assets follow-up: typed board class choices, file list, recording metadata and announcements; protected download and recording source issuance remain existing delegated actions, source URL never projected. Root disposal precedes replacement and session end. Shared date/action models retain legacy markup, native fallback and existing security. No new motion, API or dependency. Targeted isolated student asset checks and DOM parity.
 
 TanStack Query first read slice: pinned @tanstack/query-core (no React hook provider or mutation owner), default-off flag in teacher.html. Only homeStudents/homeDebts and bounded calendar ranges; existing normalized request function and scope/version fences retained. QueryClient owns freshness for these keys, state.data is a shared-reference display projection. No retry/focus/reconnect polling, no persistence, no tokens or unnormalized responses. Exact removal on write/prune, full clear on login/logout/workspace change; restricted roles and other keys stay legacy. Strict CI dependency audit/lock integrity, existing real dashboard/calendar plus focused QueryClient fencing test. Full migration and live rollout not accepted by this slice.
+
+Server cohort admission (backend only): the existing authenticated persistent
+session restore can return `sa06HomeworkPilot: true` for a teacher or
+`sa06WorksPilot: true` for a student. A missing field is OFF. This capability is
+not a data permission, is not in tokens, and is not emitted on login, for
+restricted teachers, or for representatives. No UI reads it yet; current
+production static flags remain OFF and the cabinet bundle is not published.
+
+For an isolated synthetic test only, set `Sa06Pilot__Enabled=true` and
+`Sa06Pilot__Cohort` to a semicolon-separated list of up to 24 exact
+`role|workspace-guid|membership-guid` entries (`teacher` or `student`;
+teacher uses the workspace membership, not teacher user ID; pupil uses the
+workspace student membership, not student ID). Empty, malformed, duplicate or
+missing entries fail closed for the entire cohort. Disable via
+`Sa06Pilot__Enabled=false`; the next authenticated restore omits the capability
+without ending the session. Do not copy test IDs or enable this in a deployed
+service. Building the bundle into the immutable artifact and applying the
+capability in a scoped UI pilot are separate acceptance steps.

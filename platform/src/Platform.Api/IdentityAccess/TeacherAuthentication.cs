@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,11 @@ public sealed record TeacherLoginRequest(string? Workspace, string? Email, strin
 
 public sealed record TeacherLoginResponse(
     string AccessToken, string TokenType, DateTimeOffset ExpiresAt,
-    Guid TeacherId, Guid WorkspaceId, string WorkspaceRole, string Workspace, bool RestrictedPilot = false);
+    Guid TeacherId, Guid WorkspaceId, string WorkspaceRole, string Workspace, bool RestrictedPilot = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Sa06HomeworkPilot { get; init; }
+}
 
 public sealed record TeacherWorkspaceChoice(string Slug, string Role);
 public sealed record TeacherLoginResult(

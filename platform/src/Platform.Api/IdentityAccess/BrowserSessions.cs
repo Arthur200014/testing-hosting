@@ -9,7 +9,7 @@ using TestingHosting.Platform.StudentSessions;
 namespace TestingHosting.Platform.IdentityAccess;
 
 public sealed class BrowserSessions(PlatformDbContext db, JwtOptions options, TimeProvider clock,
-    TeacherTokenIssuer teachers, StudentTokenIssuer students, IWebHostEnvironment environment)
+    TeacherTokenIssuer teachers, StudentTokenIssuer students, IWebHostEnvironment environment, IConfiguration configuration)
 {
     public const int LifetimeDays = 14;
     private const string AudienceSuffix = ":browser-session:v1";
@@ -113,7 +113,10 @@ public sealed class BrowserSessions(PlatformDbContext db, JwtOptions options, Ti
                 x.Membership.Role == role && (role == "teacher" || role == "owner")).SingleOrDefaultAsync(ct);
         if (session is null) return null;
         var restricted = role == "teacher" && await db.IsRestrictedWorkspaceAsync(session.Membership.WorkspaceId, ct);
-        return teachers.Issue(session, session.Membership, restricted);
+        var restored = teachers.Issue(session, session.Membership, restricted);
+        return !restricted && Sa06CabinetPilot.Allows(configuration, "teacher", session.Membership.WorkspaceId, membership)
+            ? restored with { Sa06HomeworkPilot = true }
+            : restored;
     }
     public async Task<StudentSessionResponse?> RestoreStudentAsync(HttpContext http, CancellationToken ct)
     {
@@ -130,7 +133,12 @@ public sealed class BrowserSessions(PlatformDbContext db, JwtOptions options, Ti
             x.Workspace.IsActive && x.Program.IsActive && x.Student.IsActive)
             .Select(x => new {x.CodeHash, Identity = new StudentSessionIdentity(x.Id, x.StudentId, x.Student.DisplayName, x.Program.Code, x.WorkspaceId, x.CodeHash)})
             .SingleOrDefaultAsync(ct);
-        return row is null || principal!.FindFirstValue("credential_stamp") != StudentTokenIssuer.CredentialStamp(row.CodeHash) ? null : students.Issue(row.Identity, session);
+        if (row is null || principal.FindFirstValue("credential_stamp") != StudentTokenIssuer.CredentialStamp(row.CodeHash))
+            return null;
+        var restored = students.Issue(row.Identity, session);
+        return Sa06CabinetPilot.Allows(configuration, "student", row.Identity.WorkspaceId, row.Identity.MembershipId)
+            ? restored with { Sa06WorksPilot = true }
+            : restored;
     }
     public async Task RevokeStudentAsync(HttpContext http, CancellationToken ct)
     {
