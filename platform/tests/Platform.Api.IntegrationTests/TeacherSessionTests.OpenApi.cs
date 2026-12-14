@@ -136,7 +136,7 @@ public sealed partial class TeacherSessionTests
         Type[] curriculumMutationDtos = [typeof(TeacherClassTopicCreateRequest),typeof(TeacherTopicMoveRequest),
             typeof(TeacherTopicCompletionRequest),typeof(TeacherLessonTopicRequest)];
         Type[] libraryMutationDtos = [typeof(CreateLibraryFolderRequest),typeof(RenameLibraryFolderRequest),
-            typeof(MoveMaterialRequest),typeof(TeacherLessonMaterialWriteRequest),typeof(TeacherTopicMaterialRequest)];
+            typeof(MoveMaterialRequest),typeof(TeacherLessonMaterialWriteRequest),typeof(TeacherTopicMaterialRequest),typeof(TeacherTopicTaskRequest)];
         string[] libraryProjections = ["LibraryFolderReceipt","MaterialMoveReceipt","AttachExistingClassMaterialRequest"];
         Assert.Equal(dtos.Concat(lessonMutationDtos).Concat(homeworkMutationDtos).Concat(cabinetEditDtos)
             .Concat(scheduleMutationDtos).Concat(curriculumMutationDtos).Concat(libraryMutationDtos).Append(typeof(SaveFeedbackRequest)).Select(x=>x.Name)
@@ -1346,6 +1346,74 @@ public sealed partial class TeacherSessionTests
             var result=await response.Content.ReadFromJsonAsync<JsonElement>();
             AssertContractValue(result,JsonSchema(declared),definitions);
             return result;
+        }
+    }
+
+    [Fact]
+    public async Task TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses_TopicHomeworkTemplateLink()
+    {
+        await ResetAsync(factory);
+        var owner=await SeedAsync(factory,"contract-template","contract-template@example.invalid","owner");
+        var pupil=await SeedStudentAsync(factory,owner.WorkspaceId,"Topic template pupil",true);
+        var programId=await SeedProgramAsync(factory,owner.WorkspaceId);
+        var template=new NativeHomeworkTask{Id=Guid.NewGuid(),RequestId=Guid.NewGuid(),WorkspaceId=owner.WorkspaceId,
+            ProgramId=programId,Title="Existing template",Prompt="Existing task text",CreatedAt=DateTimeOffset.UtcNow};
+        await using(var seed=factory.Services.CreateAsyncScope())
+        {
+            var database=seed.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            // The template already exists before the link. No creation/assignment request or file is used.
+            database.NativeHomeworkTasks.Add(template);
+            await database.SaveChangesAsync();
+        }
+        using var teacher=factory.CreateClient();
+        using var doc=ReadTeacherContract();
+        var definitions=doc.RootElement.GetProperty("components").GetProperty("schemas");
+        const string prefix="/api/v1/teacher/",route=prefix+"topic-tasks";
+        var post=doc.RootElement.GetProperty("paths").GetProperty(route).GetProperty("post");
+        var endpoint=Assert.Single(factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+            e=>("/"+e.RoutePattern.RawText!.Trim('/'))==route && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST")==true);
+        Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy=="teacher");
+        Assert.True(post.GetProperty("requestBody").GetProperty("required").GetBoolean());
+        using(var unauthenticated=await teacher.PostAsJsonAsync(route,new TeacherTopicTaskRequest(Guid.NewGuid(),Guid.NewGuid(),template.Id)))
+            Assert.Equal(HttpStatusCode.Unauthorized,unauthenticated.StatusCode);
+        using var login=await LoginAsync(teacher,"contract-template","contract-template@example.invalid",Password);
+        login.EnsureSuccessStatusCode();
+        teacher.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken);
+        using var cls=await teacher.PostAsJsonAsync(prefix+"classes",new TeacherCreateClassRequest(Guid.NewGuid(),pupil,"Topic template class"));
+        cls.EnsureSuccessStatusCode();
+        var classId=(await cls.Content.ReadFromJsonAsync<TeacherClassView>())!.Id;
+        using var topic=await teacher.PostAsJsonAsync(prefix+"class-topics",new TeacherClassTopicCreateRequest(Guid.NewGuid(),classId,"individual","Topic"));
+        topic.EnsureSuccessStatusCode();
+        var topicId=(await topic.Content.ReadFromJsonAsync<TeacherClassTopicView>())!.Id;
+        var write=new TeacherTopicTaskRequest(Guid.NewGuid(),topicId,template.Id);
+        AssertContractValue(JsonSerializer.SerializeToElement(write,new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+            JsonSchema(post.GetProperty("requestBody")),definitions);
+        var created=await Save(write,HttpStatusCode.Created);
+        var replay=await Save(write,HttpStatusCode.OK);
+        Assert.Equal(created,replay);
+        Assert.Equal(topicId,created!.TopicId);
+        Assert.Equal(template.Id,created.TaskId);
+        Assert.Equal(template.ProgramId,created.ProgramId);
+        Assert.Equal(template.Title,created.Title);
+        Assert.Equal(template.Prompt,created.Prompt);
+        await Save(write with {RequestId=Guid.NewGuid()},HttpStatusCode.Conflict);
+        Assert.Equal(created,Assert.Single((await teacher.GetFromJsonAsync<List<TeacherTopicTaskView>>(route))!));
+        await using var scope=factory.Services.CreateAsyncScope();
+        var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        Assert.Equal(1,await db.TeacherTopicTaskLinks.CountAsync(x=>x.WorkspaceId==owner.WorkspaceId));
+        Assert.Equal(template.Id,await db.NativeHomeworkTasks.Where(x=>x.WorkspaceId==owner.WorkspaceId).Select(x=>x.Id).SingleAsync());
+        Assert.Equal(0,await db.NativeHomeworkAssignments.CountAsync(x=>x.WorkspaceId==owner.WorkspaceId));
+
+        static JsonElement JsonSchema(JsonElement wrapper)=>wrapper.GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        async Task<TeacherTopicTaskView?> Save(TeacherTopicTaskRequest request,HttpStatusCode status)
+        {
+            using var response=await teacher.PostAsJsonAsync(route,request);
+            Assert.Equal(status,response.StatusCode);
+            var contract=post.GetProperty("responses").GetProperty(((int)status).ToString());
+            if(!response.IsSuccessStatusCode)return null;
+            var value=await response.Content.ReadFromJsonAsync<JsonElement>();
+            AssertContractValue(value,JsonSchema(contract),definitions);
+            return value.Deserialize<TeacherTopicTaskView>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
         }
     }
 

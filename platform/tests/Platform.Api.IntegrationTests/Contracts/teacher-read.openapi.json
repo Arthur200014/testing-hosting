@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TAS cabinet OpenAPI contracts",
-    "version": "1.8.0",
-    "description": "Existing teacher reads, profile, lessons, native homework, cabinet edits, recurring schedules, class curriculum, library organization/attachment and pupil report draft contracts, plus native student homework read and submission. No new runtime endpoints."
+    "version": "1.9.0",
+    "description": "Existing teacher reads, profile, lessons, native homework, cabinet edits, recurring schedules, class curriculum, library organization, existing material/template links and pupil report draft contracts, plus native student homework read and submission. No new runtime endpoints."
   },
   "security": [
     {
@@ -2062,6 +2062,63 @@
           },
           "default": {
             "description": "Other error; do not assume a JSON error body"
+          }
+        }
+      },
+      "post": {
+        "operationId": "attachHomeworkTemplateToTopic",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Link an existing native homework template to an active class topic. This does not assign homework to pupils or set a deadline.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherTopicTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; the existing link is returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherTopicTaskView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Link created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherTopicTaskView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid request fields."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The topic or template is unavailable in your scope."
+          },
+          "409": {
+            "description": "Template is already linked to this topic by another request, or the request conflicts."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
           }
         }
       }
@@ -9275,6 +9332,30 @@
           "body"
         ],
         "description": "Existing draft save only. Stores the report without delivering it to anyone."
+      },
+      "TeacherTopicTaskRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "topicId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ID of an existing native homework template, not an assignment."
+          }
+        },
+        "required": [
+          "requestId",
+          "topicId",
+          "taskId"
+        ],
+        "description": "Attach an existing template to a topic. IDs must be nonempty; no task or pupil assignment is created."
       }
     }
   }

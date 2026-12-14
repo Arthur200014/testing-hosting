@@ -514,3 +514,27 @@ test('pupil report draft saves only the request fields and preserves the exact s
   await assert.rejects(writer.savePupilFeedbackDraft(id,input),e=>e instanceof TasApiError&&e.status===409);
   assert.equal(calls.length,4,'a conflicting draft is not automatically repeated');
 });
+
+
+test('linking an existing homework template to a topic posts only the three IDs',async()=>{
+  const taskId='00000000-0000-0000-0000-000000000002',topicId='00000000-0000-0000-0000-000000000003';
+  const link={id,topicId,taskId,programId:id,title:'Existing title',prompt:'Existing prompt',createdAt:'2026-12-14T12:15:00Z'};
+  const input={requestId:id,topicId,taskId};
+  const calls=[];
+  let response=link,status=201;
+  const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,init)=>{
+    calls.push([url.pathname,init.method,JSON.parse(init.body)]);return Response.json(response,{status});
+  }});
+  assert.deepEqual(await writer.attachHomeworkTemplateToTopic({...input,deadlineHours:24,membershipIds:[id],title:'ignored'}),link);
+  status=200;
+  assert.deepEqual(await writer.attachHomeworkTemplateToTopic(input),link);
+  const expected=['/api/v1/teacher/topic-tasks','POST',input];
+  assert.deepEqual(calls,[expected,expected]);
+  await assert.rejects(writer.attachHomeworkTemplateToTopic({...input,taskId:'invalid'}),TypeError);
+  assert.equal(calls.length,2);
+  response={...link,prompt:null};
+  await assert.rejects(writer.attachHomeworkTemplateToTopic(input),TasContractError);
+  status=409;
+  await assert.rejects(writer.attachHomeworkTemplateToTopic(input),e=>e instanceof TasApiError&&e.status===409);
+  assert.equal(calls.length,4,'a conflicting topic link is not automatically repeated');
+});

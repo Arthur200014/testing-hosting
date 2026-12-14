@@ -989,6 +989,12 @@ export interface SaveFeedbackRequest {
   body: string;
 }
 
+export interface TeacherTopicTaskRequest {
+  requestId: string;
+  topicId: string;
+  taskId: string;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -6152,6 +6158,30 @@ const schemas: Readonly<Record<string, Schema>> = {
       "body"
     ],
     "description": "Existing draft save only. Stores the report without delivering it to anyone."
+  },
+  "TeacherTopicTaskRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "topicId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "taskId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "ID of an existing native homework template, not an assignment."
+      }
+    },
+    "required": [
+      "requestId",
+      "topicId",
+      "taskId"
+    ],
+    "description": "Attach an existing template to a topic. IDs must be nonempty; no task or pupil assignment is created."
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -6712,6 +6742,12 @@ export class TasWriteClient extends TasTransport {
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<TeacherTopicMaterialView>("/api/v1/teacher/topic-materials", {"$ref":"#/components/schemas/TeacherTopicMaterialView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
+  async attachHomeworkTemplateToTopic(input: TeacherTopicTaskRequest, signal?: AbortSignal): Promise<TeacherTopicTaskView> {
+    const schema = {"$ref":"#/components/schemas/TeacherTopicTaskRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherTopicTaskView>("/api/v1/teacher/topic-tasks", {"$ref":"#/components/schemas/TeacherTopicTaskView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
   }
   async replaceLessonTopics(input: TeacherLessonTopicRequest, signal?: AbortSignal): Promise<TeacherLessonTopicSet> {
     const schema = {"$ref":"#/components/schemas/TeacherLessonTopicRequest"};
