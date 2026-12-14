@@ -27,6 +27,9 @@ internal static class SessionEndpoints
     internal static void Register(IServiceCollection services)
     {
         services.AddScoped<StudentSessionService>();
+        services.AddScoped<StudentInvitations>();
+        services.AddScoped<StudentAccounts>();
+        services.AddScoped<IPasswordHasher<StudentAccounts.Account>, PasswordHasher<StudentAccounts.Account>>();
         services.AddScoped<TeacherSessionService>();
         services.AddScoped<TeacherOwnerRegistration>();
         services.AddScoped<TeacherSignup>();
@@ -35,6 +38,7 @@ internal static class SessionEndpoints
 
     internal static void MapSignIn(WebApplication app)
     {
+        StudentAccountEndpoints.Map(app);
         app.MapPost("/api/v1/student-sessions", async (
             StudentSessionRequest request,
             StudentSessionService sessions,

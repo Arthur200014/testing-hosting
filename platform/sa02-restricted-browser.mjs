@@ -1,3 +1,4 @@
+import {pupilCredentials,loginPupil} from './test-fixtures/student-password.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
@@ -114,27 +115,30 @@ try{
   });
   const pupilPage=await pupilContext.newPage();
   const pupilErrors=[];pupilPage.on('pageerror',e=>pupilErrors.push(e.message));
-  await pupilPage.goto(site+'/platform/student.html');
-  await pupilPage.locator('#loginForm [name="workspace"]').fill(workspace);
-  assert.ok(pupils[0].inviteCode);
-  await pupilPage.locator('#loginForm [name="code"]').fill(pupils[0].inviteCode);
-  const pupilLogin=pupilPage.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions'&&r.request().method()==='POST');
-  await pupilPage.locator('#loginForm button[type="submit"]').click();
-  assert.equal((await pupilLogin).status(),200);
-  const classInvitation=await call('teacher/classes/'+assigned.id+'/invitation',owner.accessToken,{expectedRevision:assigned.revision});
+  const credentials=pupilCredentials();
+  const classInvitation=await call('teacher/classes/'+assigned.id+'/invitation',owner.accessToken,{expectedRevision:assigned.revision,quickLink:true});
   const joinGroup=await call('teacher/groups',owner.accessToken,{requestId:randomUUID(),title:'SA02 pupil invitation group',memberIds:[pupils[1].membershipId]},201);
-  const groupInvitation=await call('teacher/groups/'+joinGroup.id+'/invitation',owner.accessToken,{expectedRevision:joinGroup.revision});
-  for(const [formId,invitation,route] of [
-    ['classInvitationForm',classInvitation,'classes'],
-    ['groupInvitationForm',groupInvitation,'groups']
+  const groupInvitation=await call('teacher/groups/'+joinGroup.id+'/invitation',owner.accessToken,{expectedRevision:joinGroup.revision,quickLink:true});
+  for(const [invitation,action,classId] of [
+    [classInvitation,'register',assigned.id],
+    [groupInvitation,'accept',joinGroup.id]
   ]){
-    const form=pupilPage.locator('#'+formId);
-    await form.locator('xpath=..').locator('summary').click();
-    await form.locator('[name="code"]').fill(invitation.code);
-    const accepted=pupilPage.waitForResponse(r=>r.url()===api+'/api/v1/student/'+route+'/invitations/accept'&&r.request().method()==='POST');
-    await form.locator('button[type="submit"]').click();
-    assert.equal((await accepted).status(),200);
-    await pupilPage.locator('#notice').getByText(route==='classes'?'Приглашение в класс подтверждено.':'Вы присоединились к группе.',{exact:true}).waitFor();
+    await pupilPage.goto('about:blank');
+    await pupilPage.goto(site+'/platform/student.html#invite='+invitation.code);
+    await pupilPage.locator('#inviteAccept').click();
+    const accepted=pupilPage.waitForResponse(r=>r.url()===api+'/api/v1/student-invitations/'+action&&r.request().method()==='POST');
+    if(action==='register'){
+      await pupilPage.locator('#inviteLogin').fill(credentials.login);
+      await pupilPage.locator('#invitePassword').fill(credentials.password);
+      await pupilPage.locator('#inviteSubmit').click();
+    }else{
+      await pupilPage.locator('#inviteSwitch').click();
+      await loginPupil(pupilPage,credentials,{api});
+    }
+    const result=await accepted;
+    assert.equal(result.status(),200);
+    assert.equal((await result.json()).classId,classId);
+    await pupilPage.locator('#joinedClassStatus').filter({hasText:'Приглашение принято.'}).waitFor();
   }
   assert.equal((await call('teacher/classes',owner.accessToken)).find(x=>x.id===assigned.id).invitationStatus,'accepted');
   assert.ok((await call('teacher/groups',owner.accessToken)).find(x=>x.id===joinGroup.id).members.some(x=>x.membershipId===pupils[0].membershipId&&x.isApproved));

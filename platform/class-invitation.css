@@ -1,0 +1,189 @@
+/* Shared invitation surfaces, scoped away from the editor, assignments and representative. */
+#quickInviteDialog, #invitePreview, #login, #joinedClass {
+  --invite-ink:var(--tas-ink);
+  --invite-muted:#56536e;
+  --invite-purple:var(--tas-accent-hover);
+  color:var(--invite-ink);
+  overflow-wrap:anywhere;
+  min-width:0;
+}
+:is(#quickInviteDialog, #invitePreview, #login, #joinedClass) :is(p,h1,h2) {margin:0}
+:is(#quickInviteDialog, #invitePreview, #login, #joinedClass) button, #quickInviteOpen {
+  font:600 1rem/1.35 var(--tas-font);
+  min-height:var(--tas-target);
+  white-space:normal;
+}
+:is(#quickInviteDialog, #invitePreview, #login, #joinedClass) .invite-primary,
+.teacher-cabinet #content #quickInviteOpen {
+  padding:13px 20px;
+  color:#fff;
+  border:1px solid transparent;
+  background:var(--tas-ink);
+  border-radius:var(--tas-radius-action);
+}
+:is(#quickInviteDialog, #login) .invite-primary {width:100%;margin-top:22px}
+:is(#quickInviteDialog, #invitePreview, #login) input {
+  width:100%;
+  min-width:0;
+  height:50px;
+  border:1px solid #aaa2bc;
+  border-radius:var(--tas-radius-control);
+  background:white;
+  color:var(--tas-ink);
+  font-size:1rem;
+  padding:12px 14px;
+}
+:is(#login, #invitePreview) .invite-link, #quickInviteClose {
+  border:0;
+  background:transparent;
+  color:#5939ae;
+  padding:10px 6px;
+  font-size:0.9375rem;
+  font-weight:600;
+}
+:is(#login, #invitePreview) a {color:#5536a6;display:inline-flex;align-items:center;min-height:44px}
+:is(#login, #invitePreview, #quickInviteDialog) .is-error {color:#a12739;font-weight:600}
+:is(#quickInviteDialog, #invitePreview, #login, #joinedClass) :is(input,button,a):focus-visible, #quickInviteOpen:focus-visible {
+  outline:3px solid #6645c5;
+  outline-offset:3px;
+}
+#quickInviteDialog {
+  width:min(660px, calc(100% - 24px));
+  max-width:none;
+  max-height:calc(100dvh - 24px);
+  margin:auto;
+  padding:clamp(20px,4vw,32px);
+  border:none;
+  border-radius:var(--tas-radius-panel);
+  background:var(--tas-surface);
+  box-shadow:0 20px 70px #17102d30;
+  overscroll-behavior:contain;
+}
+#quickInviteDialog::backdrop {background:#17152d80}
+#quickInviteDialog header, .quick-invite-info, #inviteTeacherLine, #joinedClass {display:flex;align-items:center;gap:14px}
+#quickInviteDialog header {justify-content:space-between}
+#quickInviteRevoke {display:block;margin:10px auto 0}
+#quickInviteProgramField {color:var(--tas-ink);text-align:left}
+#inviteTitle:focus {outline:0}
+.teacher-cabinet #content .group-roster {grid-template-columns:minmax(0,1fr)}
+.teacher-cabinet #content .group-roster-member:has([data-invite-group-member]) {flex-wrap:wrap}
+.teacher-cabinet #content .group-roster-member > span:nth-child(2) {flex:1 1 124px;overflow-wrap:anywhere}
+.teacher-cabinet #content .group-roster-member button {min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#quickInviteTitle {font-size:clamp(1.2rem,4vw,1.56rem);letter-spacing:-.025em;line-height:1.2}
+#quickInviteClose {
+  display:grid;
+  place-items:center;
+  width:44px;
+  min-width:44px;
+  color:var(--invite-ink);
+  margin-right:-9px;
+  border-radius:50%;
+}
+.quick-invite-info {margin:20px auto}
+.quick-invite-info span, #inviteInitials {
+  width:46px;
+  height:46px;
+  flex:none;
+  display:grid;
+  place-items:center;
+  background:#ede7ff;
+  color:#52369e;
+  border-radius:50%;
+  font-weight:700;
+}
+#quickInviteHint, #inviteHint {color:var(--invite-muted);font-size:.95rem;margin-top:3px}
+#quickInviteValidity, #quickInviteStatus {font-size:.875rem;line-height:1.55;color:var(--invite-muted)}
+#quickInviteValidity:not(:empty), #quickInviteStatus:not(:empty) {margin-top:12px}
+#quickInviteStatus:not(.is-error) {color:#43376a}
+#quickInviteDialog #quickInviteStatus.is-error {color:#a12739}
+body.student-cabinet:has(#login:not([hidden])) {
+  background:var(--tas-canvas);
+  display:grid;
+  align-items:center;
+  min-height:100svh;
+}
+body.student-cabinet:has(#login:not([hidden])) main {width:min(100%,460px);min-width:0}
+body.student-cabinet:has(#login:not([hidden])) #notice:not([hidden]) {
+  padding:12px 16px;
+  border-radius:12px;
+  background:#fff;
+  margin:0 auto 12px;
+}
+body.student-cabinet:has(:is(#login,#invitePreview):not([hidden])) :is(#studentHeading,main>.entry-link) {display:none}
+#login {
+  background:var(--tas-surface);
+  border-radius:var(--tas-radius-panel);
+  padding:clamp(20px,5vw,36px);
+  border:1px solid var(--tas-surface-edge);
+  text-align:center;
+}
+.invite-brand {text-decoration:none;display:flex;align-items:center;gap:10px;color:#553aae;font-weight:700;font-size:1.125rem;line-height:1.2}
+.invite-brand span {flex:none;display:grid;place-items:center;background:var(--invite-purple);color:white;width:38px;height:38px;border-radius:12px;font-size:1.35rem}
+#login .invite-brand {justify-content:center;margin-bottom:24px}
+#login h1 {font-size:clamp(1.35rem,4vw,1.65rem);letter-spacing:-.025em;line-height:1.25}
+#login label {font-size:.94rem;line-height:1.4;color:var(--invite-ink);font-weight:600;text-align:left;margin:16px 0 6px}
+#login .entry-tip {text-align:left;color:var(--invite-muted);font-size:.84rem;margin-top:6px;line-height:1.5}
+#login #inviteContext, #login #boardLoginHint, #login #inviteError {margin-top:12px;font-size:.94rem}
+#login #inviteContext {color:var(--invite-muted);text-wrap:pretty}
+#login .entry-password {position:relative}
+#login #invitePassword {padding-right:52px}
+#login #inviteReveal {position:absolute;right:4px;top:3px;width:44px;display:grid;place-items:center;color:var(--invite-muted);padding:0}
+#login > .invite-link, #representativeLink {display:flex;align-items:center;justify-content:center;margin-inline:auto;max-width:100%}
+#login > .invite-link, #invitePreview .invite-link {margin-top:4px}
+#login #representativeLink {font-size:.875rem;color:var(--invite-muted);border-top:1px solid var(--tas-line);margin-top:6px;padding-top:10px}
+#invitePreview {padding-top:clamp(10px,6vh,60px)}
+#inviteTeacherLine {margin-top:32px;background:#fff;border-radius:20px;padding:20px 24px}
+#inviteTeacherLine p {color:var(--invite-muted);font-size:.875rem}
+#inviteTeacherLine strong {display:block;font-size:1.125rem}
+#inviteInitials {background:#ffdf75;color:#513313}
+.invite-offer {
+  margin-top:20px;
+  padding:clamp(20px,4vw,38px);
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 32%;
+  gap:20px;
+  align-items:center;
+  border-radius:var(--tas-radius-panel);
+  background:linear-gradient(115deg,#f6f2ff,#e7e2ff);
+  border:1px solid #dcd5f5;
+}
+#inviteKind {font-size:.875rem;color:#5a4491;font-weight:600}
+#invitePreview #inviteTitle {font-size:clamp(1.7rem,4vw,2.25rem);line-height:1.15;letter-spacing:-.03em;margin:10px 0 16px;text-wrap:balance}
+#invitePreview #inviteAccount {margin-top:12px;font-weight:600}
+#invitePreview .invite-primary {margin-top:22px;display:block}
+#inviteStatus {padding-top:16px}
+#inviteExit {margin-top:10px}
+.invite-illustration {display:block;width:100%;height:auto}
+#joinedClass {padding:20px;justify-content:space-between;flex-wrap:wrap;border-radius:18px;background:#e6dfff;margin-bottom:16px}
+#joinedClassStatus {font-size:.91rem;color:#473783}
+#joinedClass #joinedClassTitle {margin-top:4px}
+@media (hover:hover) and (pointer:fine) {
+  :is(#quickInviteDialog, #invitePreview, #login, #joinedClass) .invite-primary:not(:disabled):hover,
+  .teacher-cabinet #content #quickInviteOpen:not(:disabled):hover {background:#383838}
+  :is(#login,#invitePreview) .invite-link:not(:disabled):hover, #quickInviteClose:hover {background:#eee9ff}
+}
+@media (max-width:600px) {
+  #invitePreview {padding-top:10px}
+  .teacher-cabinet #content .class-detail:has(#quickInviteOpen) .class-nearest {flex-wrap:wrap}
+  .teacher-cabinet #content .class-detail:has(#quickInviteOpen) .class-nearest > div {min-width:0;overflow-wrap:anywhere}
+  .teacher-cabinet #content .class-detail:has(#quickInviteOpen) .class-nearest > button {flex:1 0 100%}
+  .teacher-cabinet #content .class-detail:has(#quickInviteOpen) .class-detail-tabs {padding:6px;border-radius:20px;gap:6px}
+  .teacher-cabinet #content .class-detail:has(#quickInviteOpen) .class-detail-tabs button {color:#56536e;padding-inline:8px}
+  .teacher-cabinet #content .class-detail-banner:has(#quickInviteOpen) {padding-top:66px}
+  .teacher-cabinet #content .class-detail-banner:has(#quickInviteOpen) .class-back {left:15px;top:12px;width:44px;height:44px}
+  .teacher-cabinet #content .class-detail-banner:has(#quickInviteOpen) summary {width:44px;height:44px}
+  .teacher-cabinet #content .class-detail-banner:has(#quickInviteOpen) .class-banner-buttons {margin-top:12px}
+  .teacher-cabinet #content .class-detail-banner:has(#quickInviteOpen) .class-banner-buttons button {width:100%;min-width:0;padding-inline:8px;white-space:normal}
+  .teacher-cabinet #content .group-roster-member:has([data-invite-group-member]) .group-roster-status {width:100%}
+  .invite-offer {display:block;position:relative}
+  #invitePreview #inviteKind {min-height:44px;display:flex;align-items:center;padding-right:66px}
+  .invite-illustration {position:absolute;top:12px;right:16px;width:64px}
+  #inviteTeacherLine {padding:16px;margin-top:24px}
+  #invitePreview button,#joinedClass button {width:100%}
+  .quick-invite-info {align-items:flex-start}
+  #quickInviteDialog .quick-invite-info span {width:36px;height:36px}
+}
+@media (max-width:370px) {
+  #quickInviteDialog .quick-invite-info span {display:none}
+  #invitePreview .invite-primary {padding-inline:10px}
+}

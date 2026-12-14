@@ -1,3 +1,4 @@
+import {registerPupil,loginPupil} from '../test-fixtures/student-password.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -14,10 +15,9 @@ export async function verifyStudentCabinets({context,accounts,call,api,output,er
  await call('teacher/class-announcements/individual/'+north.item.id,north.token,announcement,201);
  const student=await context.newPage();student.on('pageerror',e=>errors.push(e.message));
  try{
-  await student.goto(url);await student.locator('#loginForm [name=workspace]').fill(north.workspace);
-  const login=async()=>{await student.locator('#loginForm [name=code]').fill(member.inviteCode);const pending=student.waitForResponse(r=>r.url().endsWith('/api/v1/student-sessions')&&r.request().method()==='POST');await student.locator('#loginForm button[type=submit]').click();return pending;};
-  let reply=await login();if(reply.status()===429){const retry=Number(reply.headers()['retry-after']);await student.waitForTimeout((Number.isFinite(retry)&&retry>0?Math.min(retry,60):60)*1000);reply=await login();}
-  assert.equal(reply.status(),200);const session=await reply.json();
+  await student.goto(url);
+  const {credentials}=await registerPupil(call,north.token,north.item.id);
+  const session=await loginPupil(student,credentials,{api,retryRateLimit:true});
   const files=student.locator('#studentFiles[data-sa06-student-assets="files"]');await files.locator('[data-file-download="'+material.fileId+'"]').waitFor();const [download]=await Promise.all([student.waitForEvent('download'),files.locator('[data-file-download="'+material.fileId+'"]').click()]);await download.saveAs(output+'/sa06-student-file.txt');assert.equal((await readFile(output+'/sa06-student-file.txt')).toString(),'Синтетический файл SA06');
   const recordings=student.locator('#studentRecordings[data-sa06-student-assets="recordings"]'),recordRow=recordings.locator('[data-recording-row="'+record.id+'"]');await recordRow.waitFor();assert.equal(await recordRow.locator('a').count(),0);await recordRow.locator('[data-recording-open]').click();await recordRow.locator('[data-recording-source-link]').waitFor();assert.equal(await recordRow.locator('[data-recording-source-link]').getAttribute('href'),'https://example.org/sa06-recording');
   await student.locator('#studentAnnouncements summary').click();const announcements=student.locator('#studentAnnouncementRows[data-sa06-student-assets="announcements"]');await announcements.getByText(announcement.body,{exact:true}).waitFor();assert.equal(await announcements.locator('script').count(),0);

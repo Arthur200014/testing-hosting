@@ -1,3 +1,4 @@
+import {registerPupil,loginPupil} from '../test-fixtures/student-password.mjs';
 import {showBoardFiles,hideBoardFiles} from './browser-probes.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -23,7 +24,9 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
   const north=accounts.north,south=accounts.south;
   const lesson=beforeLessons.find(x=>x.groupClassId===group.id);assert.ok(lesson);
   const solo=beforeLessons.find(x=>x.individualClassId===north.item.id);assert.ok(solo);
-  const learners=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
+  const {credentials,session}=await registerPupil(call,north.token,north.item.id);
+  const second=await registerPupil(call,north.token,group.id,north.students[1].membershipId);
+  const learners=[session,second.session];
   let dropAcks=false,dropped=0,dropCheckpointAck=false,checkpointAckLost=0;
   // Identity selects this isolated fault target; authorization stays server-side.
   const teacherId=JSON.parse(Buffer.from(north.token.split('.')[1],'base64url').toString()).sub.replaceAll('-','');
@@ -189,9 +192,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       assert.equal(await cards.locator('[data-open-class-board="'+north.item.id+'"]').count(),0);
       const pupil = await cabinet.newPage();
       await pupil.goto('http://127.0.0.1:8768/cabinet/student.html');
-      await pupil.locator('[name="workspace"]').fill(north.workspace);
-      await pupil.locator('#loginForm [name="code"]').fill(north.students[0].inviteCode);
-      await pupil.locator('#loginForm button').click();
+      await loginPupil(pupil,credentials,{api});
       const pupilBoards = pupil.locator('#studentBoardList');
       const pupilTrigger = pupilBoards.locator('[data-open-class-board="individual/'+north.item.id+'"]');
       await pupilTrigger.click();
@@ -390,7 +391,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
     let ready=false;for(let i=0;i<45;i++){try{if((await fetch(api+'/health/ready',{signal:AbortSignal.timeout(2000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,1000));}assert.ok(ready);
     await call('board-prototype/access',null,{token:oldTeacher.token},404);
     const fixture=join(recoveryDir,'fixture.json');
-    await writeFile(fixture,JSON.stringify({api,lessonId:lesson.id,workspace:north.workspace,code:north.students[1].inviteCode,revokedCode:north.students[0].inviteCode,expected,expectedDeleted,checkpointBase,files:expectedFiles}),{mode:0o600,flag:'wx'});
+    await writeFile(fixture,JSON.stringify({api,lessonId:lesson.id,activeLogin:second.credentials,archivedLogin:credentials,expected,expectedDeleted,checkpointBase,files:expectedFiles}),{mode:0o600,flag:'wx'});
     const result=execFileSync(process.execPath,[new URL('./api-browser-recovery.mjs',import.meta.url).pathname,fixture],{encoding:'utf8',timeout:60000,env:{...process.env,BOARD_TEST_DATABASE_URL:restoreConnection}});
     assert.ok(result.includes('PASS: fresh harness process'),'Recovery worker did not finish');
     console.log(result.trim());

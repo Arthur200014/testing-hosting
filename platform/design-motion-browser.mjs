@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 
 // Use the real screens and intercepted synthetic API from native-homework-browser.
-export async function verifyDesignMotion({teacher, student, browser, base}) {
+export async function verifyDesignMotion({teacher, student, loginStudent, browser, base}) {
   const out=process.env.TAS_DESIGN_ARTIFACTS;
   const shot=async(page,name)=>{if(out){await mkdir(out,{recursive:true});await page.screenshot({path:out+'/'+name+'.png',fullPage:true,animations:'disabled'});}};
   const widths=[320,375,390,768,1440];
@@ -149,11 +149,9 @@ export async function verifyDesignMotion({teacher, student, browser, base}) {
   await measure(teacher,'profile');
   assert.equal(await teacher.locator('#content > .grid.two').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'desktop profile retains two columns');
   await student.goto(base+'/platform/student.html');
-  await student.locator('#loginForm').waitFor();
+  await student.locator('#inviteAuth').waitFor();
   await measure(student,'student-entry');
-  await student.locator('#loginForm [name="workspace"]').fill('synthetic');
-  await student.locator('#loginForm [name="code"]').fill('SYNTHETIC-CODE');
-  await student.locator('#loginForm button').click();
+  await loginStudent(student);
   await student.locator('#dashboard:not([hidden])').waitFor();
   await measure(student,'student-dashboard');
   const landing=await browser.newPage({viewport:{width:1440,height:900}});

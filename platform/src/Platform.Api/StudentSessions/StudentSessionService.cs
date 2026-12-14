@@ -19,8 +19,13 @@ public sealed class StudentSessionService(PlatformDbContext dbContext, IStudentC
         var lookupCode = codeValid ? normalizedCode : "INVALID-CODE";
         var hash = codeHasher.Hash(lookupWorkspace, lookupCode);
 
-        var identity = await dbContext.WorkspaceStudentMemberships
-            .AsNoTracking()
+        // Compatibility only for unmigrated clients. Once the student has
+        // picked a password, the old code can no longer mint a new session.
+        // Already-issued sessions keep their original lifetime and revocation.
+        var identity = await dbContext.WorkspaceStudentMemberships.FromSqlRaw("""
+            SELECT m.* FROM platform."WorkspaceStudentMemberships" m
+            WHERE NOT EXISTS (SELECT 1 FROM platform."StudentLogins" l WHERE l."MembershipId"=m."Id")
+            """).AsNoTracking()
             .Where(membership =>
                 membership.Workspace.Slug == lookupWorkspace &&
                 membership.CodeHash == hash &&

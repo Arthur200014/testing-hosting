@@ -303,6 +303,7 @@
   <link rel="stylesheet" href="./tas-experience.css">
   <link rel="stylesheet" href="./teacher-class-stats.css">
   <link rel="stylesheet" href="./tas-collection.css">
+  <link rel="stylesheet" href="./class-invitation.css">
 </head>
 <body class="teacher-cabinet">
   <main id="sessionStartup" class="login-screen">
@@ -401,6 +402,27 @@
     </main>
   </div>
 
+  <dialog id="quickInviteDialog" aria-labelledby="quickInviteTitle" aria-describedby="quickInviteHint">
+    <header>
+      <h2 id="quickInviteTitle">Пригласить ученика</h2>
+      <button type="button" id="quickInviteClose" aria-label="Закрыть приглашение" autofocus>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M5 19L19 5"/></svg>
+      </button>
+    </header>
+    <div class="quick-invite-info">
+      <span aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 13.4a4 4 0 0 0 5.7 0l4-4a4 4 0 0 0-5.7-5.7l-2 2M14 10.6a4 4 0 0 0-5.7 0l-4 4A4 4 0 0 0 10 20.3l2-2"/></svg></span>
+      <div><strong id="quickInviteClass"></strong><p id="quickInviteHint"></p></div>
+    </div>
+    <label id="quickInviteProgramField" hidden>Программа для новых учеников
+      <select id="quickInviteProgram" aria-label="Программа для новых учеников" disabled></select>
+    </label>
+    <input id="quickInviteUrl" type="text" aria-label="Ссылка на приглашение" readonly autocomplete="off" spellcheck="false" hidden>
+    <p id="quickInviteValidity"></p>
+    <button id="quickInviteCopy" type="button" class="invite-primary" hidden>Скопировать ссылку</button>
+    <button id="quickInviteReplace" type="button" class="invite-primary" hidden>Создать новую ссылку</button>
+    <button id="quickInviteRevoke" type="button" class="secondary" hidden>Отозвать личную ссылку</button>
+    <p id="quickInviteStatus" role="status"></p>
+  </dialog>
   <dialog id="classAnnouncementsDialog" aria-labelledby="classAnnouncementsTitle"
     style="box-sizing:border-box;width:min(600px,calc(100% - 24px));max-height:calc(100dvh - 24px);border:1px solid #dedde8;border-radius:12px;background:white;color:#302939;padding:20px">
     <header class="section-head"><h2 id="classAnnouncementsTitle">Объявления класса</h2>
@@ -440,6 +462,7 @@
     import {buildClassStats,renderClassStats,archiveCardModel,renderArchiveCard} from "./teacher-class-stats.mjs";
     import {showTasLoading,setTasBusy} from "./tas-experience.mjs";
     import {installTasSelects} from "./tas-select.mjs";
+    import {createQuickInvite} from './teacher-quick-invite.mjs';
     import {createUiMotion} from './ui-motion.mjs';
     import {createBrowserSession, startCabinetSession} from './browser-session.mjs';
     import {pupilFeedbackKey, feedbackEditor, feedbackSave} from './pupil-feedback.mjs';
@@ -559,7 +582,7 @@
       }
       const API = 'https://arthur200014-testing-hosting-8c4e.twc1.net';
       const browserSession = createBrowserSession(API, 'teacher');
-      const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, inviteCode: '', resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: calendarDay().slice(0,7), classStatsType: 'all', classStatsSort:'attention',classStatsMobile:'summary',classStatsAttention:false,classStatsPage:1,classStatsMemberPage:1,classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, lastClassInvitation: null, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', calendarHistoryOpen:false, periodPreview: null };
+      const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: calendarDay().slice(0,7), classStatsType: 'all', classStatsSort:'attention',classStatsMobile:'summary',classStatsAttention:false,classStatsPage:1,classStatsMemberPage:1,classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', calendarHistoryOpen:false, periodPreview: null };
       if(SA06_QUERY_READS_ENABLED&&sa06Bundle?.createTeacherQueryReads)state.queryReads=sa06Bundle.createTeacherQueryReads();
       const lessonBoard = createLessonBoard(API, () => state.token, 'teacher', ({id,classKind,independent})=>{
         if(classKind==='individual'){const row=(state.data.classes||[]).find(x=>x.id===id);return row?{title:row.title,roster:[row.studentName]}:null;}
@@ -649,13 +672,14 @@
         setTasBusy($('teacherMain'),false);
         $('notice').hidden=true; delete $('notice').dataset.tasQuiet;
         lessonBoard.close();interactiveLibrary.reset();lessonInteractives.reset();lessonInteractiveKey='';lessonInteractiveTarget=null;
+        quickInvite.close();
         $('classAnnouncementsDialog').close();
         $('classRepresentativesDialog').close();
         resetCollections(...Object.keys(collectionPages));Object.assign(boardFilters, { search:'', classId:'' });Object.assign(workspaceFilters,{classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30});
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
         state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
-        state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.pending = {}; state.inviteCode = ''; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = calendarDay().slice(0,7); state.classStatsType='all';state.classStatsSort='attention';state.classStatsMobile='summary';state.classStatsAttention=false;resetClassStatsPage(); state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.classDraftStudent=null;state.classCreatedInvite=null;state.classCreationBusy=false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.calendarHistoryOpen=false; state.periodPreview=null;
+        state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.pending = {}; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = calendarDay().slice(0,7); state.classStatsType='all';state.classStatsSort='attention';state.classStatsMobile='summary';state.classStatsAttention=false;resetClassStatsPage(); state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.classDraftStudent=null;state.classCreatedInvite=null;state.classCreationBusy=false; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.calendarHistoryOpen=false; state.periodPreview=null;
         document.body.classList.remove('calendar-plan-open','roster-drawer-open','hw-drawer-open','finance-dialog-open');
         $('app').classList.remove('home-rail-collapsed');
         $('collapseRail').setAttribute('aria-expanded','true'); $('collapseRail').setAttribute('aria-label','Свернуть меню'); $('collapseRail').textContent='«';
@@ -709,7 +733,7 @@
               'Конфликт с уже сохранённой записью. Обновите данные.'
             : response.status === 400 ? Object.values(data?.errors || {}).flat().join(' ') || 'Проверьте заполненные поля.'
             : data?.title || 'Сервер временно недоступен.';
-          const error = new Error(reason); error.status = response.status; throw error;
+          const error = new Error(reason); error.status = response.status; error.reason = data?.reason; throw error;
         }
         return data;
       }
@@ -786,7 +810,7 @@
         setTasBusy($('teacherMain'),false);
         const failed = results.find(result => result.status === 'rejected');
         if (failed) showNotice(failed.reason.message, true);
-        else if (state.inviteCode) showNotice('Ученик создан. Код доступа: ' + state.inviteCode + ' — скопируйте его сейчас.');
+        else if (state.createdStudentMembership) showNotice('Ученик создан. Настройте класс и отправьте ссылку.');
         else { $('notice').hidden = true; delete $('notice').dataset.tasQuiet; }
         render();
       }
@@ -801,7 +825,7 @@
         if(state.view==='report'&&view!=='report'&&state.finance.dialog){state.finance.dialog='';uiMotion.cancel($('financeDialog'));}
         if(state.view==='homework'&&view!=='homework'&&state.hwDraft&&!closeHomeworkDrawer())return Promise.resolve();
         if(state.view==='homework'&&view!=='homework'&&document.querySelector('.reference-homework form[data-dirty="1"]')&&!confirm('Отменить несохранённое задание?'))return Promise.resolve();
-        if(state.view==='students'&&view!=='students'&&(state.newStudentOpen||state.inviteCode)&&!closeNewStudent()) return Promise.resolve();
+        if(state.view==='students'&&view!=='students'&&(state.newStudentOpen||state.createdStudentMembership)&&!closeNewStudent()) return Promise.resolve();
         if (state.view !== view && document.querySelector('#teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"]') &&
             !confirm('Отменить несохранённые изменения?')) return Promise.resolve();
         if (view === 'boards' && !lessonBoard.enabled) return Promise.resolve();
@@ -834,7 +858,7 @@
         syncHomeChrome();
         if (view !== 'lessons') state.lessonPlan = null;
         if (view !== 'overview') state.scheduleEdit = null;
-        if (view !== 'overview') { state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.lastClassInvitation = null; state.learningModal = false; state.classCreate = false; }
+        if (view !== 'overview') { state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.learningModal = false; state.classCreate = false; }
         document.querySelectorAll('[data-view]').forEach(button => {
           const current = button.dataset.view === view || (button.dataset.view === 'invoices' && view === 'subscriptions');
           button.classList.toggle('active', current);
@@ -920,46 +944,47 @@
         return Object.entries(classCoverNames).map(([value,label]) =>
           `<label class="class-cover-choice"><span class="class-cover-preview cover-${value}" aria-hidden="true"></span><span>${label}</span><input type="radio" name="coverStyle" value="${value}" ${selected === value ? 'checked' : ''}></label>`).join('');
       }
+      const quickInvite = createQuickInvite({
+        api, state, motion: uiMotion,
+        changed(root, id, revision, result) {
+          // Don't redraw the whole cabinet and discard an unsaved class form.
+          const rows = state.data[root];
+          if (!rows?.some(row => row.id === id && row.revision === revision)) return;
+          const updated = rows.map(row => row.id === id ? { ...row, revision:result.revision,
+            invitationStatus:'pending', invitationExpiresAt:result.expiresAt, invitationAcceptedAt:null } : row);
+          invalidate([root]);
+          state.data[root] = updated;
+          if (state.selectedClass !== id) return;
+          const panel = document.querySelector('#content .class-invite-card');
+          const item = teacherClasses().find(row => row.id === id);
+          if (panel && item) panel.outerHTML = classInvitePanel(item);
+        }
+      });
+      function quickInviteAction(item) {
+        if (state.restrictedPilot || item.isArchived) return '';
+        if (!item.persistent) return '<button class="primary" type="button" data-class-for-pupil>Создать класс</button>';
+        return '<button class="invite-primary" id="quickInviteOpen" type="button" aria-haspopup="dialog" aria-controls="quickInviteDialog">Пригласить ученика</button>';
+      }
       function classInvitePanel(item) {
-        if(state.restrictedPilot)return '';
-        if (!item.persistent) return '';
-        const rawStatus = item.invitationStatus;
-        const expired = rawStatus === 'pending' && item.invitationExpiresAt && new Date(item.invitationExpiresAt) <= new Date();
-        const status = rawStatus === 'accepted' ? 'Принято учеником'
-          : rawStatus === 'revoked' ? 'Отозвано'
-          : expired ? 'Срок истёк' : rawStatus === 'pending' ? 'Ожидает подтверждения' : 'Не создано';
-        const issued = state.lastClassInvitation?.id === item.id ? state.lastClassInvitation : null;
-        return `<section class="card stack class-invite-card"><h3>Приглашение ученика</h3><p class="muted">Статус: <strong>${status}</strong>${item.invitationExpiresAt && rawStatus === 'pending' ? ` · до ${safe(new Date(item.invitationExpiresAt).toLocaleDateString('ru-RU'))}` : ''}</p>
-          <p class="muted small">Ученик уже привязан к этому классу. Это отдельный одноразовый код подтверждения, а не код входа. Передайте его вручную; сообщения автоматически не отправляются.</p>
-          ${issued ? `<code class="class-invite-code" data-invite-code>${safe(issued.code)}</code><button class="secondary" type="button" data-copy-class-invite>Скопировать код</button><p class="muted small">Код показывается только сейчас. При перезагрузке получить его повторно нельзя — можно выпустить новый.</p>` : ''}
-          ${item.isArchived ? '<p class="muted small">Для приглашения восстановите класс из архива.</p>'
-            : `<div class="row"><button class="primary" type="button" data-issue-class-invite="${safe(item.id)}">${rawStatus === 'pending' ? 'Выпустить новый код' : 'Создать приглашение'}</button>
-            ${rawStatus === 'pending' ? `<button class="secondary" type="button" data-revoke-class-invite="${safe(item.id)}">Отозвать</button>` : ''}</div>`}
+        if (state.restrictedPilot || !item.persistent) return '';
+        const group = item.kind === 'group';
+        const pending = item.invitationStatus === 'pending';
+        const expired = pending && Date.parse(item.invitationExpiresAt) <= Date.now();
+        const status = item.invitationStatus === 'accepted' ? 'Принято учеником'
+          : item.invitationStatus === 'revoked' ? 'Отозвано'
+          : expired ? 'Срок истёк' : pending ? (group ? 'Приглашение активно' : 'Ожидает подтверждения') : 'Не создано';
+        return `<section class="class-invite-card ${group ? 'group-invite-panel' : 'card stack'}">
+          <h3>${group ? 'Приглашение в группу' : 'Приглашение ученика'}</h3>
+          <p class="muted">Статус: <strong>${status}</strong>${pending && !expired && item.invitationExpiresAt ? ' · до ' + safe(date(item.invitationExpiresAt)) : ''}</p>
+          ${item.isArchived ? '<p class="muted">Чтобы пригласить ученика, восстановите класс из архива.</p>' :
+            `<div class="row"><button class="secondary" type="button" data-quick-invite aria-haspopup="dialog" aria-controls="quickInviteDialog">${pending && !expired ? 'Заменить ссылку' : 'Создать ссылку'}</button>
+              ${pending ? `<button class="secondary" type="button" data-revoke-class-invite="${safe(item.id)}">Отозвать</button>` : ''}</div>`}
         </section>`;
       }
       const classDetailTabs = [
         ['summary','Сводка'], ['schedule','Расписание'], ['materials','Материалы'],
         ['program','Программа'], ['homework','Задания'], ['payment','Оплата'], ['information','Информация']
       ];
-      function groupInvitePanel(item) {
-        if(state.restrictedPilot)return '';
-        const issued = state.lastClassInvitation?.id === item.id ? state.lastClassInvitation : null;
-        const expired = item.invitationStatus === 'pending' && item.invitationExpiresAt && new Date(item.invitationExpiresAt) <= new Date();
-        const status = item.invitationStatus === 'pending' && !expired ? 'Приглашение активно'
-          : expired ? 'Срок приглашения истёк' : item.invitationStatus === 'revoked' ? 'Приглашение отозвано' : 'Не создано';
-        return `<section class="class-invite-card group-invite-panel">
-          <h3>Приглашение в группу</h3>
-          <p class="muted">Статус: <strong>${status}</strong>${item.invitationExpiresAt && item.invitationStatus === 'pending' ?
-            ' · до ' + safe(new Date(item.invitationExpiresAt).toLocaleDateString('ru-RU')) : ''}</p>
-          <p class="muted small">Код позволяет существующим ученикам вступить в группу после входа в кабинет. Допуск: ${item.autoApproveInvites ? 'автоматически' : 'после подтверждения преподавателем'}. Код не является паролем ученика и действует семь дней.</p>
-          ${issued ? `<code class="class-invite-code" data-invite-code>${safe(issued.code)}</code>
-            <button type="button" class="secondary" data-copy-class-invite>Скопировать код</button>
-            <p class="muted small">Сохраните код сейчас: он не возвращается при повторной загрузке.</p>` : ''}
-          ${item.isArchived ? '<p class="muted">Чтобы пригласить ученика, сначала восстановите группу.</p>' :
-            `<div class="row"><button class="primary" type="button" data-issue-class-invite="${safe(item.id)}">${item.invitationStatus === 'pending' ? 'Перевыпустить код' : 'Создать код'}</button>
-              ${item.invitationStatus === 'pending' ? `<button class="secondary" type="button" data-revoke-class-invite="${safe(item.id)}">Отозвать</button>` : ''}</div>`}
-        </section>`;
-      }
       const scheduleDays = [['Пн',1],['Вт',2],['Ср',4],['Чт',8],['Пт',16],['Сб',32],['Вс',64]];
       const scheduleTime = minutes => String(Math.floor(minutes/60)).padStart(2,'0') + ':' +
         String(minutes%60).padStart(2,'0');
@@ -1063,13 +1088,14 @@
             <span class="group-roster-avatar" style="--avatar:${member.color}">${safe(member.initial)}</span>
             <span><button type="button" class="class-text-link" data-open-student="${safe(member.id)}">${safe(member.name)}</button><small>${safe(member.program)}</small></span>
             <span class="group-roster-status">${member.approved?'Допущен':'Ожидает подтверждения'}</span>
+            ${rosterModel.editable?`<button class="secondary" type="button" data-invite-group-member="${safe(member.id)}" aria-label="Пригласить: ${safe(member.name)}" aria-haspopup="dialog" aria-controls="quickInviteDialog">Пригласить</button>`:''}
             ${rosterModel.editable&&!member.approved?`<button class="secondary small-button" type="button" data-approve-group="${safe(member.id)}" data-group-id="${safe(item.id)}">Подтвердить</button>`:''}</div>`).join(''):'<p class="muted">В группе пока нет учеников.</p>'}
           ${rosterModel.editable?`<button type="button" class="secondary" data-edit-group="${safe(item.id)}">Изменить состав</button>`:''}
         </section>`;
         const metadata = `<div class="class-info-grid">
           <div class="class-info-panel"><h3>Об обучении</h3>
             <p>Тип: групповое обучение</p><p>Участники: ${members.length} / ${item.capacity}</p>
-            <p>Допуск по коду: ${item.autoApproveInvites ? 'автоматический' : 'после подтверждения'}</p>
+            <p>Допуск по ссылке: ${item.autoApproveInvites ? 'автоматический' : 'после подтверждения'}</p>
             ${item.description ? `<p>Описание: <span data-class-description>${safe(item.description)}</span></p>` : ''}
           </div>
           <div class="class-info-panel"><h3>Настройки класса</h3>
@@ -1086,7 +1112,7 @@
                 <button class="secondary" type="button" data-schedule-class="${safe(item.id)}">Запланировать</button>
               </div></section>${roster}`
           : tab === 'information'
-            ? `<section class="class-subsection">${metadata}${roster}${groupInvitePanel(item)}${representativesShortcut(item)}</section>`
+            ? `<section class="class-subsection">${metadata}${roster}${classInvitePanel(item)}${representativesShortcut(item)}</section>`
           : tab === 'materials'
             ? renderClassMaterials(item, state.data, safe, list, captureSa06Detail('materials'))
           : tab === 'program'
@@ -1110,6 +1136,7 @@
                 <button class="primary" type="button" data-class-detail-tab="information">Участники · ${members.length}/${item.capacity}</button>
                 <button class="secondary" type="button" data-class-detail-tab="schedule">Расписание</button>
                 ${classBoardShortcut(item)}
+                ${quickInviteAction(item)}
                 ${classAnnouncementShortcut(item)}
               </div></div>
             <div class="class-detail-banner-art" aria-hidden="true"></div>
@@ -1472,7 +1499,7 @@
             <p>${item.priceAmount == null ? 'Стоимость не задана.' : 'Условие: ' + safe(item.priceAmount) + ' ' + safe(item.priceCurrency) + (item.priceBasis === 'month' ? ' в месяц' : ' за занятие')}</p>
             <button type="button" class="secondary" data-invoices-for="${safe(item.studentMembershipId)}">Счета ученика</button></section>`,
           information: `<section class="class-subsection">${metadata}
-            ${item.persistent ? classInvitePanel(item) : '<p class="muted small">Этот класс отображается из существующей карточки ученика.</p>'}
+            ${item.persistent ? classInvitePanel(item) : '<p class="muted small">Это карточка ученика. Нажмите «Создать класс», чтобы пригласить его по ссылке и сохранить историю.</p>'}
             ${representativesShortcut(item)}
             <p class="class-archive-note">Архивирование класса не удаляет ученика, занятия и историю.</p></section>`
         };
@@ -1484,6 +1511,7 @@
               <div class="class-banner-buttons">
                 <button type="button" class="primary" data-schedule-class="${safe(item.id)}">＋ Добавить занятие</button>
                 ${classBoardShortcut(item)}
+                ${quickInviteAction(item)}
                 ${classAnnouncementShortcut(item)}
               </div>
             </div>
@@ -1527,14 +1555,10 @@
             </div>
             <section class="class-ref-section class-invitation-section">
               <div class="class-section-top">
-                <label class="class-switch"><input type="checkbox" name="inviteEnabled" checked><span>Пригласить ученика</span></label>
+                <h3>Ученик</h3>
                 <p class="class-setting-note">ⓘ Приглашение создаётся вручную после сохранения класса. Оно не отправляется автоматически.</p>
               </div>
               <div class="class-section-contents">
-                <div data-invite-display>
-                  <div class="class-section-label">Приглашение по ссылке</div>
-                  <div class="class-invite-link"><input type="text" aria-label="Ссылка приглашения" value="Код приглашения будет доступен после создания класса" disabled><button class="secondary" type="button" disabled>Скопировать ссылку</button></div>
-                </div>
                 <div class="class-student-picker">
                   <div class="class-section-label">Приглашения</div>
                   <div class="class-student-select"><label><span class="visually-hidden">Выберите ученика</span><select name="studentMembershipId" required>${choices}</select></label><button class="primary" type="button" data-choose-student>Добавить</button></div>
@@ -1594,8 +1618,8 @@
         preview.className = 'class-cover-display cover-' + (item.coverStyle || 'lavender');
         // Editing cannot reassign a student. The actual invite workflow is in the Information tab.
         const inviteSection = form.querySelector('.class-invitation-section');
-        inviteSection.innerHTML = '<div class="class-section-top"><label class="class-switch"><input type="checkbox" disabled><span>Пригласить ученика</span></label>' +
-          '<p class="class-setting-note">Список приглашений и управление участниками доступны на вкладке «Информация» в карточке класса.</p></div>';
+        inviteSection.innerHTML = '<div class="class-section-top"><h3>Приглашение ученика</h3>' +
+          '<p class="class-setting-note">Нажмите «Пригласить ученика» в шапке класса. Отозвать ссылку можно на вкладке «Информация».</p></div>';
         form.querySelectorAll('.class-field').forEach(label => {
           const counter = label.querySelector('[data-char-count]');
           if (!counter) return;
@@ -1642,13 +1666,10 @@
         form.id = 'groupForm';
         form.querySelector('.class-invitation-section').innerHTML = `
           <div class="class-section-top">
-            <label class="class-switch"><input type="checkbox" name="inviteEnabled" checked><span>Пригласить учеников</span></label>
-            <p class="class-setting-note">ⓘ Приглашение формируется вручную после создания группы. Автоматическая отправка сообщений не выполняется.</p>
+            <h3>Участники группы</h3>
+            <p class="class-setting-note">Личную ссылку можно создать в списке участников, общую для новых учеников — в шапке класса.</p>
           </div>
           <div class="class-section-contents">
-            <div data-invite-display><div class="class-section-label">Приглашение по коду</div>
-              <div class="class-invite-link"><input type="text" value="Код появится после создания группы" disabled aria-label="Приглашение будет после создания"><button class="secondary" type="button" disabled>Скопировать</button></div>
-            </div>
             <div class="class-student-picker">
               <div class="class-section-label">Добавить существующих учеников</div>
               <div class="class-student-select"><label><span class="visually-hidden">Ученик</span>
@@ -1686,7 +1707,6 @@
         root.querySelector('.class-create-head').insertAdjacentHTML('afterbegin','<button type="button" class="secondary class-create-back" data-back-class-create>‹ К классам</button>');
         root.querySelector('h1').insertAdjacentHTML('afterend','<p class="class-create-kind">'+(group?'Групповое обучение':'Индивидуальное обучение')+'</p>');
         form.querySelector('.class-record-section')?.remove();
-        form.querySelector('[data-invite-display]')?.remove();
         const section=form.querySelector('.class-invitation-section');
         section.querySelector('.class-section-top').innerHTML='<h3>'+(group?'Участники группы':'Ученик')+'</h3><p class="class-setting-note">'+(group?'Добавьте уже созданных учеников или пригласите их после сохранения.':'Выберите ученика из списка или заполните данные нового.')+'</p>';
         if(group){const firstSettings=form.querySelector('[data-settings-toggle="price"]')?.closest('.class-ref-section');const capacity=form.querySelector('.group-settings');if(firstSettings){form.insertBefore(section,firstSettings);if(capacity)form.insertBefore(capacity,firstSettings);}}
@@ -1712,7 +1732,7 @@
         }
         // The form is compact, with no unavailable recording or invitation placeholders.
         form.querySelector('.class-create-actions [type="submit"]').textContent='Создать класс';
-        form.querySelector('.class-end-note').textContent=group?'Класс и выбранные участники сохраняются вместе. Счёт не выставляется автоматически.':'Класс и условия обучения сохраняются. Если выбрали нового ученика, код входа появится после создания.';
+        form.querySelector('.class-end-note').textContent=group?'Чтобы добавить новых учеников, отправьте им ссылку после создания класса. Счёт автоматически не выставляется.':'После создания класса нажмите «Пригласить ученика» и отправьте ссылку ученику.';
         return wrapper.innerHTML;
       }
       function syncClassStudentMode(form) {
@@ -1827,7 +1847,7 @@
               : `<div class="empty">${query ? 'По запросу ничего не найдено.' : 'В архиве пока нет классов.'}</div>`);
         const nextToday = todayLessons.find(x=>new Date(x.lessonAt) >= new Date());
         return `<div class="classes-layout work-classes ${state.classTab==='statistics'?'stats-mode':''}"><section class="classes-main">
-          ${state.classCreatedInvite?`<aside class="class-created-code" role="status"><strong>Ученик создан</strong><span>Код входа ученика: <code>${safe(state.classCreatedInvite.inviteCode)}</code></span><button type="button" class="secondary" data-dismiss-class-code>Готово</button></aside>`:''}<div class="classes-heading"><h1>Мои классы <span class="work-count">${classes.length}</span></h1>${state.restrictedPilot?'':'<button class="primary" type="button" data-open-learning>Создать класс ＋</button>'}</div>
+          ${state.classCreatedInvite?`<aside class="class-created-code" role="status"><strong>Ученик создан</strong><span>Откройте класс и нажмите «Пригласить ученика», чтобы отправить ссылку.</span><button type="button" class="secondary" data-dismiss-class-code>Готово</button></aside>`:''}<div class="classes-heading"><h1>Мои классы <span class="work-count">${classes.length}</span></h1>${state.restrictedPilot?'':'<button class="primary" type="button" data-open-learning>Создать класс ＋</button>'}</div>
           <div class="classes-toolbar"><div class="class-tabs"><button type="button" data-class-tab="classes" class="${state.classTab === 'classes' ? 'active' : ''}">Активные</button><button type="button" data-class-tab="statistics" class="${state.classTab === 'statistics' ? 'active' : ''}">Статистика</button><button type="button" data-class-tab="archive" class="${state.classTab === 'archive' ? 'active' : ''}">Архив</button></div>
             <label class="class-search"><span class="small">Поиск класса</span><input id="classSearch" type="search" value="${safe(state.classSearch)}" placeholder="Название или ученик"></label></div>
           ${state.classTab==='classes'?`<div class="work-filter-row"><label>Тип<select id="workClassKind">${[['all','Все классы'],['individual','Индивидуальные'],['group','Групповые'],['unscheduled','Без ближайшего занятия']].map(([id,label])=>`<option value="${id}" ${workspaceFilters.classKind===id?'selected':''}>${label}</option>`).join('')}</select></label><label>Сортировка<select id="workClassOrder"><option value="next" ${workspaceFilters.classOrder==='next'?'selected':''}>Ближайшее занятие</option><option value="title" ${workspaceFilters.classOrder==='title'?'selected':''}>По названию</option></select></label><p class="work-filter-count" role="status">Показано ${visible.length} из ${classes.length}</p></div>`:''}
@@ -1849,7 +1869,7 @@
         const input = (key, label, max) => `<label><span>${label}</span><input name="${key}" maxlength="${max}" value="${safe(x[key])}"></label>`;
         return `<div class="card stack" style="margin-top:18px"><div class="section-head">
           <h2>Редактирование ученика</h2><button class="secondary small-button" type="button" data-cancel-edit>Отмена</button></div>
-          <p class="muted small">Программа и код доступа не меняются. При конфликте данных обновите страницу.</p>
+          <p class="muted small">Программа и данные для входа не меняются. При конфликте данных обновите страницу.</p>
           <form id="studentEditForm" class="stack" data-student-id="${safe(x.membershipId)}">
             <label><span>Имя ученика</span><input name="studentName" maxlength="200" required value="${safe(x.studentName)}"></label>
             <div class="form-row three">${input('grade', 'Класс', 32)}${input('groupId', 'Группа', 128)}${input('targetScore', 'Цель', 32)}</div>
@@ -1882,8 +1902,8 @@
         const form=$('studentForm');
         if(!force && form?.dataset.dirty==='1'&&!confirm('Отменить несохранённого ученика?')) return false;
         if(form) delete form.dataset.dirty;
-        if(state.inviteCode) $('notice').hidden=true;
-        state.newStudentOpen=false; state.inviteCode='';state.createdStudentMembership='';state.createdStudentPricing=null; uiMotion.cancel($('newStudentDialog'));
+        if(state.createdStudentMembership) $('notice').hidden=true;
+        state.newStudentOpen=false; state.createdStudentMembership='';state.createdStudentPricing=null; uiMotion.cancel($('newStudentDialog'));
         render(); focusCabinetReturn('[data-new-student]'); return true;
       }
       function participantList() {
@@ -2581,7 +2601,7 @@
         if(oldDialog) uiMotion.cancel(oldDialog);
         const planning = state.view==='lessons' && !!state.lessonPlan?.fromCalendar;
         const choosing = state.view==='overview' && state.learningModal;
-        const creatingStudent=state.view==='students'&&!state.studentCard&&Boolean(state.newStudentOpen||state.inviteCode);
+        const creatingStudent=state.view==='students'&&!state.studentCard&&Boolean(state.newStudentOpen||state.createdStudentMembership);
         const homeworkOpen=state.view==='homework'&&Boolean(state.hwDraft);
         const financeOpen=state.view==='report'&&Boolean(state.finance.dialog);document.body.classList.toggle('finance-dialog-open',financeOpen);
         document.body.classList.toggle('hw-drawer-open',homeworkOpen);
@@ -2744,7 +2764,7 @@
             [...document.querySelectorAll('#studentRows button:not(:disabled)')].find(el=>rosterFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
-        if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-copy-code]'))?.focus({preventScroll:true}); }
+        if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-new-class]'))?.focus({preventScroll:true}); }
         if (choosing) document.querySelector('#content > .classes-layout')?.setAttribute('inert', '');
         const dialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
         if (dialog) {
@@ -3264,11 +3284,6 @@
           picker?.querySelector('[data-toggle-covers]')?.setAttribute('aria-expanded', 'false');
           return;
         }
-        if (event.target.matches('#classForm [name="inviteEnabled"], #classEditForm [name="inviteEnabled"], #groupForm [name="inviteEnabled"], #groupEditForm [name="inviteEnabled"]')) {
-          const link = event.target.closest('form')?.querySelector('[data-invite-display]');
-          if (link) link.hidden = !event.target.checked;
-          return;
-        }
         const toggle = event.target;
         if(toggle.matches('#classForm [name="studentMode"]')){syncClassStudentMode(toggle.form);return;}
         if (toggle.matches('#classForm [data-settings-toggle], #classEditForm [data-settings-toggle], #groupForm [data-settings-toggle], #groupEditForm [data-settings-toggle]')) {
@@ -3321,7 +3336,6 @@
         if(addStudent){state.rosterArchived=false;state.newStudentOpen=true;render();uiMotion.enter($('newStudentDialog'),'drawer');return;}
         if(event.target.closest('[data-close-new-student]')||event.target.id==='newStudentPanel'){closeNewStudent();return;}
         if(event.target.closest('[data-roster-new-class]')){const id=state.createdStudentMembership,pricing=state.createdStudentPricing;if(!id||!closeNewStudent())return;state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.classCreate=true;render();const form=$('classForm');if(form){form.elements.studentMembershipId.value=id;form.elements.title.value=studentName(id).slice(0,50);form.querySelector('[data-choose-student]')?.click();if(pricing){for(const [name,enabled] of [['price',pricing.amount!==''],['duration',true]]){const toggle=form.elements[name+'Enabled'];toggle.checked=enabled;toggle.dispatchEvent(new Event('change',{bubbles:true}));}form.elements.priceAmount.value=pricing.amount||'0';form.elements.priceCurrency.value=pricing.currency;form.elements.durationMinutes.value=pricing.duration;}form.elements.title.focus();}}return;}
-        if(event.target.closest('[data-roster-copy-code]')){try{await navigator.clipboard.writeText(state.inviteCode);showNotice('Код скопирован');}catch{showNotice('Выделите и скопируйте код вручную.',true);}return;}
         const filter=event.target.closest('[data-roster-filter]');
         if(filter){resetCollections('students','groups');state.rosterArchived=filter.dataset.rosterFilter==='archive';render();document.querySelector('[data-roster-filter="'+filter.dataset.rosterFilter+'"]')?.focus();return;}
         if(event.target.closest('[data-roster-hide-hint]')){state.rosterHintHidden=true;render();$('studentSearch')?.focus();return;}
@@ -3859,7 +3873,7 @@
           focusCabinetReturn('[data-class-tab="'+state.classTab+'"]');return;
         }
         const openClass = event.target.closest('[data-open-class]');
-        if (openClass) { state.selectedLesson=null; state.editLesson=null; state.lessonFilter='all'; state.scheduleEdit = null; state.selectedClass = openClass.dataset.openClass; state.classEdit = ''; state.groupEdit = ''; state.classDetailTab = 'summary'; state.lastClassInvitation = null; render(); focusCabinetReturn('[data-back-classes]'); return; }
+        if (openClass) { state.selectedLesson=null; state.editLesson=null; state.lessonFilter='all'; state.scheduleEdit = null; state.selectedClass = openClass.dataset.openClass; state.classEdit = ''; state.groupEdit = ''; state.classDetailTab = 'summary'; render(); focusCabinetReturn('[data-back-classes]'); return; }
         if (event.target.closest('[data-back-classes]')) {
           if (document.querySelector('#classNativeTaskForm[data-dirty="1"], #classNativeAssignForm[data-dirty="1"], #groupNativeAssignForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"]') &&
               !confirm('Отменить несохранённое задание?')) return;
@@ -3870,34 +3884,57 @@
           if (document.querySelector('#classScheduleRuleForm[data-dirty="1"]') &&
               !confirm('Отменить изменения расписания без сохранения?')) return;
           const previous = state.selectedClass;
-          state.scheduleEdit = null; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.classDetailTab = 'summary'; state.lastClassInvitation = null; render();
+          state.scheduleEdit = null; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.classDetailTab = 'summary'; render();
           focusCabinetReturn(previous ? `[data-open-class="${CSS.escape(previous)}"]` : '[data-open-learning]');
           return;
         }
-        if (event.target.closest('[data-copy-class-invite]')) {
-          const code = state.lastClassInvitation?.code;
-          if (!code) return;
-          try { await navigator.clipboard.writeText(code); showNotice('Код скопирован. Передайте его ученику вручную.'); }
-          catch (_) { showNotice('Скопируйте код вручную из поля.', true); }
+        if (event.target.closest('[data-class-for-pupil]')) {
+          const pupil = teacherClasses().find(item => item.id === state.selectedClass && !item.persistent);
+          if (!pupil || state.restrictedPilot) return;
+          const generation = state.generation;
+          try { if (!state.data.programs) await loadKey('programs'); }
+          catch (error) { showNotice(error.message, true); return; }
+          if (state.generation !== generation || state.view !== 'overview' || state.selectedClass !== pupil.id) return;
+          state.classCreate = true;
+          render();
+          const form = $('classForm');
+          form.elements.studentMembershipId.value = pupil.studentMembershipId;
+          form.elements.studentMembershipId.dispatchEvent(new Event('change', {bubbles:true}));
+          form.querySelector('[data-choose-student]').click();
+          form.elements.title.value = pupil.student.studentName.slice(0,50);
+          form.elements.title.focus();
           return;
         }
-        const issueInvite = event.target.closest('[data-issue-class-invite], [data-revoke-class-invite]');
-        if (issueInvite) {
-          const id = issueInvite.dataset.issueClassInvite || issueInvite.dataset.revokeClassInvite;
-          const individual = (state.data.classes || []).find(x => x.id === id);
-          const groupItem = (state.data.groups || []).find(x => x.id === id);
-          const item = individual || groupItem;
-          if (!item || item.isArchived) return;
-          const root = groupItem ? 'groups' : 'classes';
-          const revoke = issueInvite.hasAttribute('data-revoke-class-invite');
-          if (!confirm(revoke ? 'Отозвать приглашение? Этот код больше нельзя будет использовать.' : 'Выпустить одноразовый код для текущего ученика? Прежний код перестанет действовать.')) return;
-          issueInvite.disabled = true;
+        const personalInvite = event.target.closest('[data-invite-group-member]');
+        if (personalInvite) {
+          const group = teacherClasses().find(row => row.kind === 'group' && row.id === state.selectedClass);
+          const member = group?.members?.find(row => row.membershipId === personalInvite.dataset.inviteGroupMember);
+          if (member) quickInvite.open(group, member);
+          return;
+        }
+        if (event.target.closest('#quickInviteOpen, [data-quick-invite]')) {
+          quickInvite.open(teacherClasses().find(row => row.id === state.selectedClass));
+          return;
+        }
+        const revokeInvite = event.target.closest('[data-revoke-class-invite]');
+        if (revokeInvite) {
+          const id = revokeInvite.dataset.revokeClassInvite;
+          const item = teacherClasses().find(row => row.id === id);
+          if (!item?.persistent || item.isArchived || state.restrictedPilot) return;
+          const root = item.kind === 'group' ? 'groups' : 'classes';
+          if (!confirm('Отозвать приглашение? Ссылка перестанет действовать.')) return;
+          revokeInvite.disabled = true;
+          const generation = state.generation;
           try {
-            const result = await api('teacher/' + root + '/' + encodeURIComponent(id) + (revoke ? '/invitation/revoke' : '/invitation'), { method: 'POST', body: { expectedRevision: item.revision } });
-            state.lastClassInvitation = revoke ? null : { id, code: result.code };
+            await api('teacher/' + root + '/' + encodeURIComponent(id) + '/invitation/revoke',
+              {method:'POST', body:{expectedRevision:item.revision}});
+            if (generation !== state.generation) return;
             invalidate([root]);
             await refresh(true);
-          } catch (error) { showNotice(error.message, true); if (issueInvite.isConnected) issueInvite.disabled = false; }
+          } catch (error) {
+            if (generation === state.generation) showNotice(error.message, true);
+            if (revokeInvite.isConnected) revokeInvite.disabled = false;
+          }
           return;
         }
         const statusButton = event.target.closest('[data-archive-class], [data-restore-class]');
@@ -4140,7 +4177,7 @@
         const archive = event.target.closest('[data-archive]');
         if (archive) {
           const student = state.data.students.find(x => x.membershipId === archive.dataset.archive);
-          if (!student || !confirm(`Перенести «${student.studentName}» в архив? История сохранится, код перестанет работать.`)) return;
+          if (!student || !confirm(`Перенести «${student.studentName}» в архив? История сохранится, доступ к занятиям закроется.`)) return;
           archive.disabled = true;
           try { await api('teacher/students/' + encodeURIComponent(student.membershipId) + '/archive', { method: 'POST' }); if(state.studentCard?.membershipId===student.membershipId) state.studentCard=null; invalidate(['students']); await refresh(); focusCabinetReturn('#studentSearch'); }
           catch (error) { showNotice(error.message, true); archive.disabled = false; }
@@ -4416,8 +4453,8 @@
               const result=await mutation('studentForClass','students',()=>({studentName:formValue(form,'studentName'),programId:formValue(form,'programId'),profile}));
               if(generation!==state.generation)return;
               if(!result.membershipId)throw new Error('Ученик создан, но идентификатор не получен. Обновите список учеников.');
-              state.classDraftStudent=result;member=result.membershipId;invalidate(['students']);
-              const hint=form.querySelector('[data-class-recovery]');if(hint){hint.hidden=false;hint.textContent='Ученик создан. Код входа: '+result.inviteCode+'. Повторное сохранение не создаст второго ученика.';}
+              state.classDraftStudent={membershipId:result.membershipId};member=result.membershipId;invalidate(['students']);
+              const hint=form.querySelector('[data-class-recovery]');if(hint){hint.hidden=false;hint.textContent='Ученик создан. Повторное сохранение не создаст второго ученика.';}
               form.querySelector('[data-class-new]').disabled=true;form.elements.studentMode.disabled=true;
             }
             await mutation('class','classes',()=>({...classFields(form),studentMembershipId:member}));
@@ -4609,7 +4646,7 @@
           const generation=state.generation; state.studentSaving=true;
           try {const result = await mutation('student', 'students', () => ({ studentName: formValue(form, 'studentName'), programId: formValue(form, 'programId'), profile }));
             if(generation!==state.generation)return;
-            state.inviteCode=result.inviteCode;state.createdStudentMembership=result.membershipId||'';state.createdStudentPricing=pricing;state.rosterArchived=false;state.studentSearch='';form.reset();
+            state.createdStudentMembership=result.membershipId||'';state.createdStudentPricing=pricing;state.rosterArchived=false;state.studentSearch='';form.reset();
           } finally {if(generation===state.generation)state.studentSaving=false;}
         });
         if (form.id === 'classScheduleRuleForm') onForm(form, async () => {

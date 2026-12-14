@@ -14,6 +14,10 @@ for(const address of [api,site]) {
   assert.equal(url.protocol,'http:'); assert.equal(url.hostname,'127.0.0.1');
 }
 assert.ok(password?.length>=16,'isolated credentials required');
+if (process.env.TAS_STUDENT_INVITE_ONLY === '1') {
+  await import('./student-invite-real-browser.mjs');
+  process.exit(0);
+}
 const output=process.env.TAS_SCREENSHOT_DIR || 'test-results/calendar-real';
 await mkdir(output,{recursive:true});
 async function call(path,token,body,expected=200,method=body?'POST':'GET') {
@@ -1041,7 +1045,8 @@ try {
   assert.equal((await fetch(api+'/api/v1/'+downloadPath,{headers:{Authorization:'Bearer '+south.token}})).status,404);
   const [teacherDownload]=await Promise.all([page.waitForEvent('download'),page.locator('[data-library-detail] [data-file-download]').click()]);
   await teacherDownload.saveAs(output+'/download-teacher.txt');assert.deepEqual(await readFile(output+'/download-teacher.txt'),fileBytes);
-  const fileLearner=await call('student-sessions',null,{workspace:north.workspace,code:north.students[0].inviteCode});
+  const {registerPupil,loginPupil}=await import('./test-fixtures/student-password.mjs');
+  const {credentials:pupilCredentials,session:fileLearner}=await registerPupil(call,north.token,north.item.id);
   const otherLearner=await call('student-sessions',null,{workspace:north.workspace,code:north.students[1].inviteCode});
   assert.deepEqual(await call('files',fileLearner.accessToken),[],'unbound file is private');
   assert.equal((await fetch(api+'/api/v1/files/'+uploaded.fileId+'/content',{headers:{Authorization:'Bearer '+fileLearner.accessToken}})).status,404);
@@ -1064,9 +1069,7 @@ try {
   await page.locator('[data-class-materials] [data-file-download="'+uploaded.fileId+'"]').waitFor();
   const studentPage=await context.newPage();studentPage.on('pageerror',e=>errors.push(e.message));
   await studentPage.goto(site+'/platform/student.html');
-  await studentPage.locator('#loginForm [name="workspace"]').fill(north.workspace);
-  await studentPage.locator('#loginForm [name="code"]').fill(north.students[0].inviteCode);
-  await studentPage.locator('#loginForm button[type="submit"]').click();
+  await loginPupil(studentPage,pupilCredentials,{api});
   await studentPage.locator('#studentFiles [data-file-download="'+uploaded.fileId+'"]').waitFor();
   const [studentDownload]=await Promise.all([studentPage.waitForEvent('download'),studentPage.locator('#studentFiles [data-file-download]').click()]);
   await studentDownload.saveAs(output+'/download-student.txt');assert.deepEqual(await readFile(output+'/download-student.txt'),fileBytes);
@@ -1103,9 +1106,7 @@ try {
   assert.equal(await page.locator('#libraryRenameForm [name="title"]').inputValue(),'Название из другого окна');
   const managementStudent=await context.newPage();managementStudent.on('pageerror',e=>errors.push(e.message));
   await managementStudent.goto(site+'/platform/student.html');
-  await managementStudent.locator('#loginForm [name="workspace"]').fill(north.workspace);
-  await managementStudent.locator('#loginForm [name="code"]').fill(north.students[0].inviteCode);
-  await managementStudent.locator('#loginForm button[type="submit"]').click();
+  await loginPupil(managementStudent,pupilCredentials,{api});
   await managementStudent.locator('#studentFiles strong').filter({hasText:'Название из другого окна'}).waitFor();
   await page.locator('#libraryRenameForm [name="title"]').fill('Итоговое название файла');
   await page.locator('#libraryRenameForm button[type="submit"]').click();
@@ -1254,7 +1255,8 @@ try {
   await page.locator('#recordingForm [name="title"]').fill('Итоговая запись занятия');await page.locator('#recordingForm button[type="submit"]').click();await page.locator('#recordingForm').waitFor({state:'detached'});
   const recordingStudent=await context.newPage();recordingStudent.on('pageerror',e=>errors.push(e.message));
   async function enterRecordingStudent() {
-    await recordingStudent.goto(site+'/platform/student.html');await recordingStudent.locator('#loginForm [name="workspace"]').fill(north.workspace);await recordingStudent.locator('#loginForm [name="code"]').fill(north.students[0].inviteCode);await recordingStudent.locator('#loginForm button[type="submit"]').click();await recordingStudent.locator('#studentRecordings [data-recording-row="'+recording.id+'"]').waitFor();
+    await recordingStudent.goto(site+'/platform/student.html');
+    await loginPupil(recordingStudent,pupilCredentials,{api});await recordingStudent.locator('#studentRecordings [data-recording-row="'+recording.id+'"]').waitFor();
   }
   await enterRecordingStudent();
   assert.equal(await recordingStudent.locator('#studentRecordings [data-recording-row]').count(),2);
@@ -1310,7 +1312,8 @@ try {
   const contextualIndividual=await createContextRecording(individualCard,'Запись из индивидуальной карточки','https://example.org/context-individual');
   await individualCard.locator('[data-recording-open="'+contextualIndividual+'"]').click();await individualCard.locator('[data-recording-source-link]').waitFor();assert.equal(await individualCard.locator('[data-recording-source-link]').getAttribute('href'),'https://example.org/context-individual');
   const contextStudent=await context.newPage();contextStudent.on('pageerror',e=>errors.push(e.message));
-  await contextStudent.goto(site+'/platform/student.html');await contextStudent.locator('#loginForm [name="workspace"]').fill(north.workspace);await contextStudent.locator('#loginForm [name="code"]').fill(north.students[0].inviteCode);await contextStudent.locator('#loginForm button[type="submit"]').click();await contextStudent.locator('[data-recording-row="'+contextualIndividual+'"]').waitFor();
+  await contextStudent.goto(site+'/platform/student.html');
+  await loginPupil(contextStudent,pupilCredentials,{api});await contextStudent.locator('[data-recording-row="'+contextualIndividual+'"]').waitFor();
   await page.screenshot({path:output+'/24_individual_lesson_recordings_real.png'});
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'individual recording card fits mobile');await page.setViewportSize({width:1348,height:926});
   await individualCard.locator('[data-lesson-recording-edit="'+contextualIndividual+'"]').click();assert.equal(await page.locator('#recordingForm [name="lessonId"]').isDisabled(),true);
@@ -1336,7 +1339,8 @@ try {
   const archivedGroup=(await call('teacher/groups',north.token)).find(g=>g.id===group.id);await call('teacher/groups/'+group.id+'/restore',north.token,{expectedRevision:archivedGroup.revision});await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});await groupCard.locator('[data-lesson-recording-new]').waitFor();
   await page.reload();await login(north);await openRecordingLesson(group.id,grouped.id);await groupCard.locator('[data-recording-row="'+contextualGroup+'"]').waitFor();assert.equal(await groupCard.locator('[data-recording-row]').count(),2,'group lesson records persist after reload/login');
   await page.screenshot({path:output+'/24_group_lesson_recordings_real.png'});await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'group recording card fits mobile');await page.setViewportSize({width:1348,height:926});
-  await contextStudent.reload();await contextStudent.locator('#loginForm [name="workspace"]').fill(north.workspace);await contextStudent.locator('#loginForm [name="code"]').fill(north.students[0].inviteCode);await contextStudent.locator('#loginForm button[type="submit"]').click();await contextStudent.locator('[data-recording-row="'+contextualGroup+'"]').waitFor();assert.equal(await contextStudent.locator('[data-recording-row="'+contextualIndividual+'"]').count(),0);
+  await contextStudent.reload();
+  await loginPupil(contextStudent,pupilCredentials,{api});await contextStudent.locator('[data-recording-row="'+contextualGroup+'"]').waitFor();assert.equal(await contextStudent.locator('[data-recording-row="'+contextualIndividual+'"]').count(),0);
   const groupAnnouncementsPath = 'teacher/class-announcements/group/' + group.id;
   const individualAnnouncementsPath = 'teacher/class-announcements/individual/' + north.item.id;
   await call(groupAnnouncementsPath, south.token, undefined, 404);
@@ -1497,16 +1501,8 @@ try {
     const assigned=await call('teacher/homework/native/group-assignments',north.token,{requestId:randomUUID(),taskId:workTask.id,membershipIds:i===0?[pupilCardId,pupilTwo.membershipId]:[pupilCardId],deadlineHours:48,groupClassId:group.id},201);
     workId=assigned[0];if(i===0) secondWorkId=(await call('teacher/students/'+pupilTwo.membershipId+'/homework',north.token)).items.find(x=>x.taskId===workTask.id).id;
   }
-  const profileStudentPage=await context.newPage();profileStudentPage.on('pageerror',e=>errors.push(e.message));await profileStudentPage.goto(site+'/platform/student.html');await profileStudentPage.locator('#loginForm [name="workspace"]').fill(north.workspace);await profileStudentPage.locator('#loginForm [name="code"]').fill(north.students[0].inviteCode);async function submitProfileStudentLogin() {
-    const reply=profileStudentPage.waitForResponse(r=>r.url().endsWith('/api/v1/student-sessions') && r.request().method()==='POST');
-    await profileStudentPage.locator('#loginForm button[type="submit"]').click();return reply;
-  }
-  let profileLoginReply=await submitProfileStudentLogin();
-  if(profileLoginReply.status()===429) {
-    const retry=Number(profileLoginReply.headers()['retry-after']);await profileStudentPage.waitForTimeout((Number.isFinite(retry) && retry>0?Math.min(retry,60):60)*1000);
-    await profileStudentPage.locator('#loginForm [name="code"]').fill(north.students[0].inviteCode);profileLoginReply=await submitProfileStudentLogin();
-  }
-  assert.equal(profileLoginReply.status(),200,'student login succeeds after respecting the rate window');const profileSession=await profileLoginReply.json();assert.equal(profileSession.student.displayName,finalPupilName,'student session uses persisted display name');
+  const profileStudentPage=await context.newPage();profileStudentPage.on('pageerror',e=>errors.push(e.message));await profileStudentPage.goto(site+'/platform/student.html');
+  const profileSession=await loginPupil(profileStudentPage,pupilCredentials,{api,retryRateLimit:true});assert.equal(profileSession.student.displayName,finalPupilName,'student session uses persisted display name');
   await profileStudentPage.locator('#studentName').filter({hasText:finalPupilName}).waitFor();
   const answerForm = profileStudentPage.locator('[data-assignment="'+workId+'"]');
   // The pending list is paginated (four cards per page). Reach this exact

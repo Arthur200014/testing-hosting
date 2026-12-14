@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {homeworkCards} from './teacher-homework.mjs';
-export async function verifyHomeworkReference({teacher,student,base,memberId,rosterGroups,assignments,tasks,counts,auditRendered}){
+export async function verifyHomeworkReference({teacher,student,loginStudent,base,memberId,rosterGroups,assignments,tasks,counts,auditRendered}){
  const shot=async(name)=>{if(process.env.TAS_DESIGN_ARTIFACTS){await mkdir(process.env.TAS_DESIGN_ARTIFACTS,{recursive:true});await teacher.screenshot({path:process.env.TAS_DESIGN_ARTIFACTS+'/'+name+'.png',animations:'disabled'});}};
  const pageErrors=[];teacher.on('pageerror',e=>{pageErrors.push(e.message);console.error('HOMEWORK PAGE ERROR',e.message);});
  const dialog=teacher.locator('#hwDrawer'),open=teacher.locator('[data-hw-add]');
@@ -46,7 +46,7 @@ export async function verifyHomeworkReference({teacher,student,base,memberId,ros
  assert.equal(counts().hwAssignWrites,2);assert.equal(counts().hwTaskWrites,1);
  await shot('homework-reference-current');
  // Student receives the actual assigned prompt and a clickable HTTPS link.
- await student.goto(base+'/platform/student.html');await student.locator('#loginForm [name=workspace]').fill('synthetic');await student.locator('#loginForm [name=code]').fill('SYNTHETIC-CODE');await student.locator('#loginForm button').click();
+ await student.goto(base+'/platform/student.html');await loginStudent(student);
  await student.locator('#assignments .prompt a[href="https://example.org/task"]').first().waitFor();
  const first=assignments[0];first.submittedAt=new Date().toISOString();first.answer='Решение ученика';await teacher.locator('#refresh').click();
  const card=teacher.locator('[data-hw-card="native:'+first.id+'"]');await card.waitFor();await card.locator('[data-hw-open]').last().click();

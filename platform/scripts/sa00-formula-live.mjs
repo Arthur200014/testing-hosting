@@ -1,3 +1,5 @@
+import {registerPupil,loginPupil} from '../test-fixtures/student-password.mjs';
+import {waitForInvitationRelease} from './hosted-student-version.mjs';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
@@ -43,6 +45,7 @@ try{
  const response=await fetch(hosted+'teacher.html',{cache:'no-store',signal:AbortSignal.timeout(20000)});
  assert.equal(response.status,200);
  const html=await response.text();
+ assert.ok(await waitForInvitationRelease(hosted),'BLOCKED before synthetic signup: matching invitation release not confirmed on Timeweb');
  assert.match(html,/<meta name="tas-interactives" content="1">/,'published interactive feature marker');
  assert.ok(html.includes('lessonInteractiveSection'),'published lesson shortcut');
  const material=await fetch('https://arthur200014.github.io/testing-hosting/EGA/17/formula.html',{cache:'no-store',signal:AbortSignal.timeout(20000)});
@@ -62,7 +65,6 @@ try{
  const initialFeed=await api('teacher/interactive-lessons/practice-results',session.accessToken);
  assert.equal(initialFeed.enabled,true);assert.equal(initialFeed.rows.length,0);
  const pupil=await api('teacher/students',session.accessToken,{requestId:randomUUID(),programId:program.id,studentName:'Synthetic SA-00 formula pupil'},201);
- secrets.push(pupil.inviteCode);
  const klass=await api('teacher/classes',session.accessToken,{requestId:randomUUID(),studentMembershipId:pupil.membershipId,title:'Synthetic SA-00 formula class',durationMinutes:60},201);
  const lesson=await api('teacher/lessons',session.accessToken,{requestId:randomUUID(),title:'Synthetic SA-00 formula lesson',lessonAt:'2030-01-02T10:00:00Z',individualClassId:klass.id,participants:[{membershipId:pupil.membershipId,durationMinutes:60,attendanceStatus:'Unknown'}]},201);
  console.log('PASS: fresh synthetic workspace only; authenticated catalog and empty initial practice feed');
@@ -99,12 +101,9 @@ try{
  const pupilContext=await browser.newContext({viewport:{width:1348,height:926},locale:'ru-RU'});await guard(pupilContext);
  const learner=await pupilContext.newPage();watch(learner);
  await learner.goto(hosted+'student.html#interactive='+assignment.id);
- await learner.locator('#loginForm [name="workspace"]').fill(session.workspace);
- await learner.locator('#loginForm [name="code"]').fill(pupil.inviteCode);
- const exchange=learner.waitForResponse(r=>r.url().endsWith('/api/v1/student-sessions')&&r.request().method()==='POST');
- await learner.locator('#loginForm button[type="submit"]').click();
- const learnerReply=await exchange;assert.equal(learnerReply.status(),200);
- const studentSession=await learnerReply.json();secrets.push(studentSession.accessToken);
+ const {credentials}=await registerPupil(api,session.accessToken,klass.id);
+ secrets.push(credentials.password);
+ const studentSession=await loginPupil(learner,credentials,{api:origin});secrets.push(studentSession.accessToken);
  const ff=learner.frameLocator('dialog iframe');
  await ff.locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
  await ff.locator('#formula-launch').click();

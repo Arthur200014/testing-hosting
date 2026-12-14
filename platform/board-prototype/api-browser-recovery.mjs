@@ -19,7 +19,7 @@ assert.equal(dirname(dirname(file)),resolve(tmpdir()));
 assert.match(basename(dirname(file)),/^tas-board-recovery-/);
 assert.equal((await stat(file)).mode & 0o077,0);
 const fixture=JSON.parse(await readFile(file,'utf8'));
-assert.deepEqual(Object.keys(fixture).sort(),['api','checkpointBase','code','expected','expectedDeleted','files','lessonId','revokedCode','workspace']);
+assert.deepEqual(Object.keys(fixture).sort(),['activeLogin','api','archivedLogin','checkpointBase','expected','expectedDeleted','files','lessonId']);
 const api=new URL(fixture.api);assert.equal(api.protocol,'http:');assert.equal(api.hostname,'127.0.0.1');
 const key=Buffer.from(process.env.TAS_BOARD_SIGNING_KEY??'','base64');assert.equal(key.length,32);
 const journal=await openPostgresJournal(process.env.BOARD_TEST_DATABASE_URL);
@@ -28,7 +28,7 @@ process.chdir(new URL('.',import.meta.url).pathname);
 const site=await createServer({server:{host:'127.0.0.1',port:8768,strictPort:true}});await site.listen();
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 try {
-  const response=await fetch(api.origin+'/api/v1/student-sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace:fixture.workspace,code:fixture.code})});
+  const response=await fetch(api.origin+'/api/v1/student-sessions/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...fixture.activeLogin,persistent:false})});
   assert.equal(response.status,200,'Fresh student session required');
   const {accessToken}=await response.json();
   const scopeReply=await fetch(api.origin+'/api/v1/student/board-prototype/lessons/'+fixture.lessonId+'/permit',{method:'POST',headers:{Authorization:'Bearer '+accessToken}});assert.ok(scopeReply.ok);
@@ -64,8 +64,8 @@ try {
   const download=p.waitForEvent('download');await p.getByRole('button',{name:fixture.files.pdfName,exact:true}).click();
   const parts=[],stream=await(await download).createReadStream();for await(const part of stream)parts.push(part);
   assert.equal(createHash('sha256').update(Buffer.concat(parts)).digest('hex'),fixture.files.pdfHash,'Restored PDF differs');
-  const revoked=await fetch(api.origin+'/api/v1/student-sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace:fixture.workspace,code:fixture.revokedCode})});
-  assert.ok(!revoked.ok,'Archived pupil cannot obtain a fresh session');
+  const revoked=await fetch(api.origin+'/api/v1/student-sessions/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...fixture.archivedLogin,persistent:false})});
+  assert.equal(revoked.status,401,'Archived pupil cannot obtain a fresh session');
   assert.deepEqual(errors,[]);
   console.log('PASS: fresh harness process and browser obtain an authorized scene key after API/room/pool restart; checkpoint, post-checkpoint tail, deletion tombstones and PNG/PDF bytes restored from separate backup database without an old key/token; room handshake contains permit scope only.');
 }finally{await browser.close();await site.close();await room.close();await journal.close();}

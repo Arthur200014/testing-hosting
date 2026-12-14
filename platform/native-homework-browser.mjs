@@ -76,6 +76,17 @@ const setTextArea = (locator, value) => locator.evaluate((input, next) => {
 }, value);
 const browser = await chromium.launch({ headless: true, ...(process.env.TAS_IMPECCABLE?{args:['--remote-debugging-port=9222','--remote-debugging-address=127.0.0.1']}: {}) });
 
+async function loginStudent(page, { password = 'synthetic-password', touch = false } = {}) {
+  await page.locator('#inviteAuth').waitFor();
+  assert.equal(await page.locator('#loginForm, #inviteUseLegacy, #login [name=workspace], #login [name=code]').count(), 0);
+  assert.equal(await page.locator('#inviteSwitch').isVisible(), false);
+  await page.locator('#inviteLogin').fill('synthetic.student');
+  await page.locator('#invitePassword').fill(password);
+  const submit = page.locator('#inviteSubmit');
+  if (touch) await submit.tap();
+  else await submit.click();
+}
+
 async function mockApi(page) {
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
@@ -92,11 +103,14 @@ async function mockApi(page) {
     if(navMode&&path==='teacher/tests/history'&&request.method()==='GET'&&navReadFail){navReadFail=false;await new Promise(resolve=>setTimeout(resolve,850));return send({title:'Synthetic results read failure'},503);}
     if (path === 'teacher-sessions' && request.method() === 'POST')
       return send({ accessToken: 'teacher-test-token', workspace: 'synthetic', expiresAt: new Date(Date.now() + 300000).toISOString() });
-    if (path === 'student-sessions' && request.method() === 'POST') {
-      assert.equal(body.workspace, 'synthetic');
-      if (body.code === 'incorrect') return send({ title: 'Invalid synthetic student code' }, 401);
-      assert.equal(body.code, 'SYNTHETIC-CODE');
-      return send({ accessToken: 'student-test-token', student: { displayName: 'Test Student' } });
+    if (path === 'student-sessions/login' && request.method() === 'POST') {
+      assert.deepEqual(Object.keys(body).sort(), ['login', 'password', 'persistent']);
+      assert.equal(body.login, 'synthetic.student');
+      assert.equal(body.persistent, false);
+      if (body.password === 'incorrect') return send({ title: 'Invalid synthetic login' }, 401);
+      assert.equal(body.password, 'synthetic-password');
+      return send({ accessToken: 'student-test-token', tokenType: 'Bearer', expiresAt: new Date(Date.now() + 300000).toISOString(),
+        student: { id: studentId, displayName: 'Test Student', programId, workspaceId: '66666666-6666-4666-8666-666666666666' } });
     }
     if(financeMode&&path==='teacher/tuition-invoices/'+homeInvoices[0].id+'/payments'){
       if(request.method()==='GET'){if(financeReadFail){financeReadFail=false;return send({title:'Synthetic payment read failure'},503);}return send(financePayments);}
@@ -277,12 +291,12 @@ try {
   await teacher.locator('#loginForm button[type="submit"]').click();
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
-  if(navMode){await verifyUnifiedNavigation({teacher,student,base,auditRendered,folderWrites:()=>navFolderWrites,seedStats:()=>{const at=new Date(Date.now()-1000).toISOString();for(let i=0;i<14;i++){const uid='a0000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),cid='b0000000-0000-4000-8000-'+String(i+1).padStart(12,'0');const pupil={...students[0],membershipId:uid,studentId:uid,studentName:'Ученик '+String(i+1).padStart(2,'0')};students.push(pupil);statsClasses.push({id:cid,title:'Класс '+String(i+1).padStart(2,'0'),studentMembershipId:uid,studentName:pupil.studentName,programId,programName:pupil.programName,isArchived:false,revision:1});lessons.push({id:'stat-lesson-'+i,individualClassId:cid,lessonAt:at,participants:[{membershipId:uid,attendanceStatus:i%3?'Present':'Absent',durationMinutes:60}]});assignments.push({id:'stat-task-'+i,membershipId:uid,individualClassId:cid,assignedAt:at,deadlineAt:at,submittedAt:i%3?at:null});if(i<4)rosterGroups[0].members.push({...pupil,isApproved:true});}const group=rosterGroups[0];lessons.push({id:'stat-group-lesson',groupClassId:group.id,lessonAt:at,participants:group.members.map((m,i)=>({membershipId:m.membershipId,attendanceStatus:i? 'Present':'Absent',durationMinutes:60}))});},seedCollections:()=>{const at=new Date().toISOString();for(let i=0;i<13;i++){const id='c0000000-0000-4000-8000-'+String(i+1).padStart(12,'0');tasks.push({id,programId,title:'Материал '+(i+1),prompt:'Решите задачу',createdAt:at});homeInvoices.push({id,membershipId:memberId,studentName:students[0].studentName,description:'Счёт '+(i+1),amount:1000,paid:0,dueOn:'2020-01-01'});navTests.push({membershipId:memberId,testId:'page-'+i,topicName:'Тест '+i,taskNumber:15,testDate:calendarDay(),scorePercent:i});}},seedMoreStudentWorks:()=>{for(let i=0;i<8;i++)navStudentWorks.push({id:'nav-extra-'+i,title:'Задание '+i,prompt:'Решите задачу',assignedAt:new Date().toISOString(),deadlineAt:new Date(Date.now()+86400000*(i+2)).toISOString()});},seedStudentWorks:()=>{const now=Date.now();const task=(id,title,offset,submitted=false)=>({id,title,prompt:'Решите задачу',assignedAt:new Date(now-172800000).toISOString(),deadlineAt:new Date(now+offset).toISOString(),submittedAt:submitted?new Date(now-86400000).toISOString():null,answer:submitted?'Решение':null,scorePercent:submitted?85:null,gradedAt:submitted?new Date(now-3600000).toISOString():null,teacherFeedback:submitted?'Хорошая работа':null});navStudentWorks.push(task('nav-overdue','Просроченная работа',-3600000),task('nav-next','Следующая работа',86400000),task('nav-graded','Проверенная работа',-86400000,true));}});} else if(rosterMode) {
+  if(navMode){await verifyUnifiedNavigation({teacher,student,loginStudent,base,auditRendered,folderWrites:()=>navFolderWrites,seedStats:()=>{const at=new Date(Date.now()-1000).toISOString();for(let i=0;i<14;i++){const uid='a0000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),cid='b0000000-0000-4000-8000-'+String(i+1).padStart(12,'0');const pupil={...students[0],membershipId:uid,studentId:uid,studentName:'Ученик '+String(i+1).padStart(2,'0')};students.push(pupil);statsClasses.push({id:cid,title:'Класс '+String(i+1).padStart(2,'0'),studentMembershipId:uid,studentName:pupil.studentName,programId,programName:pupil.programName,isArchived:false,revision:1});lessons.push({id:'stat-lesson-'+i,individualClassId:cid,lessonAt:at,participants:[{membershipId:uid,attendanceStatus:i%3?'Present':'Absent',durationMinutes:60}]});assignments.push({id:'stat-task-'+i,membershipId:uid,individualClassId:cid,assignedAt:at,deadlineAt:at,submittedAt:i%3?at:null});if(i<4)rosterGroups[0].members.push({...pupil,isApproved:true});}const group=rosterGroups[0];lessons.push({id:'stat-group-lesson',groupClassId:group.id,lessonAt:at,participants:group.members.map((m,i)=>({membershipId:m.membershipId,attendanceStatus:i? 'Present':'Absent',durationMinutes:60}))});},seedCollections:()=>{const at=new Date().toISOString();for(let i=0;i<13;i++){const id='c0000000-0000-4000-8000-'+String(i+1).padStart(12,'0');tasks.push({id,programId,title:'Материал '+(i+1),prompt:'Решите задачу',createdAt:at});homeInvoices.push({id,membershipId:memberId,studentName:students[0].studentName,description:'Счёт '+(i+1),amount:1000,paid:0,dueOn:'2020-01-01'});navTests.push({membershipId:memberId,testId:'page-'+i,topicName:'Тест '+i,taskNumber:15,testDate:calendarDay(),scorePercent:i});}},seedMoreStudentWorks:()=>{for(let i=0;i<8;i++)navStudentWorks.push({id:'nav-extra-'+i,title:'Задание '+i,prompt:'Решите задачу',assignedAt:new Date().toISOString(),deadlineAt:new Date(Date.now()+86400000*(i+2)).toISOString()});},seedStudentWorks:()=>{const now=Date.now();const task=(id,title,offset,submitted=false)=>({id,title,prompt:'Решите задачу',assignedAt:new Date(now-172800000).toISOString(),deadlineAt:new Date(now+offset).toISOString(),submittedAt:submitted?new Date(now-86400000).toISOString():null,answer:submitted?'Решение':null,scorePercent:submitted?85:null,gradedAt:submitted?new Date(now-3600000).toISOString():null,teacherFeedback:submitted?'Хорошая работа':null});navStudentWorks.push(task('nav-overdue','Просроченная работа',-3600000),task('nav-next','Следующая работа',86400000),task('nav-graded','Проверенная работа',-86400000,true));}});} else if(rosterMode) {
     await verifyRoster({teacher}); assert.equal(createCount,1,'one create request');
   } else if(financeMode){
     await verifyFinanceReference({teacher,invoice:homeInvoices[0],counts:()=>({financeWrites,financeWriteAttempts}),auditRendered});
   } else if(hwMode){
-    await verifyHomeworkReference({teacher,student,base,memberId,rosterGroups,assignments,tasks,counts:()=>({hwTaskWrites,hwAssignAttempts,hwAssignWrites,hwGradeWrites}),auditRendered});
+    await verifyHomeworkReference({teacher,student,loginStudent,base,memberId,rosterGroups,assignments,tasks,counts:()=>({hwTaskWrites,hwAssignAttempts,hwAssignWrites,hwGradeWrites}),auditRendered});
   } else if(catalogMode) {
     await teacher.locator('[data-view="library"]').click();
     await teacher.locator('[data-library-cursor="1"]').waitFor();
@@ -372,9 +386,9 @@ try {
     assert.equal(homeSummaryReads.find(u=>u.pathname.endsWith('tuition-invoices')).searchParams.get('day'),calendarDay());
     await verifyTeacherHome({teacher});
   } else if(process.env.TAS_MOBILE_ONLY==='1') {
-    await verifyMobile({teacher,student,browser,base});
+    await verifyMobile({teacher,student,loginStudent,browser,base});
   } else if(process.env.TAS_MOTION_ONLY==='1') {
-    await verifyDesignMotion({teacher,student,browser,base});
+    await verifyDesignMotion({teacher,student,loginStudent,browser,base});
   } else {
   await teacher.locator('[data-view="students"]').click();
   await teacher.locator('[data-roster-student="'+memberId+'"]').hover();
@@ -430,23 +444,17 @@ try {
   await teacher.locator('#content').getByText('Домашние задания').waitFor({ state: 'attached' });
 
   await student.goto(base + '/platform/student.html');
-  await student.locator('#loginForm [name="workspace"]').fill('synthetic');
-  await student.locator('#loginForm [name="code"]').fill('incorrect');
-  await student.locator('#loginForm button').click();
-  await student.locator('#notice.error').waitFor();
-  assert.equal(await student.evaluate(() => document.activeElement.id), 'notice');
+  await loginStudent(student, { password: 'incorrect' });
+  await student.locator('#inviteError[role=alert].is-error').filter({ hasText: 'Неверный логин или пароль.' }).waitFor();
+  assert.equal(await student.evaluate(() => document.activeElement.id), 'inviteError');
   assert.equal(await student.locator('#dashboard').isVisible(), false);
-  await student.locator('#loginForm [name="workspace"]').fill('synthetic');
-  await student.locator('#loginForm [name="code"]').fill('SYNTHETIC-CODE');
-  await student.locator('#loginForm button').click();
+  await loginStudent(student);
   await student.locator('#assignments form[data-assignment]').waitFor();
   await student.locator('#assignments').getByText('Ожидает сдачи').waitFor({ state: 'attached' });
   // Simulate an expired deadline without writing to any live database.
   assignments[0].deadlineAt = new Date(Date.now() - 60_000).toISOString();
   await student.locator('#logout').click();
-  await student.locator('#loginForm [name="workspace"]').fill('synthetic');
-  await student.locator('#loginForm [name="code"]').fill('SYNTHETIC-CODE');
-  await student.locator('#loginForm button').click();
+  await loginStudent(student);
   await student.locator('#assignments').getByText('Просрочено · можно сдать').waitFor({ state: 'attached' });
   await teacher.locator('#refresh').click();
   await teacher.locator('#content').getByText('Просрочено · можно сдать').waitFor({ state: 'attached' });
@@ -508,9 +516,7 @@ try {
   assert.equal(gradingCount, 1);
   assert.deepEqual(teacherReads.slice(readsBeforeGrade), ['teacher/homework/native/assignments']);
   await student.locator('#logout').click();
-  await student.locator('#loginForm [name="workspace"]').fill('synthetic');
-  await student.locator('#loginForm [name="code"]').fill('SYNTHETIC-CODE');
-  await student.locator('#loginForm button').click();
+  await loginStudent(student);
   await student.locator('#assignments').getByText('Well explained').waitFor({ state: 'attached' });
   assert.match(await student.locator('#assignments').textContent(), /85%/);
   await teacher.locator('[data-view="report"]').click();

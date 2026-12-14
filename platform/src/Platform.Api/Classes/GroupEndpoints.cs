@@ -81,11 +81,16 @@ internal static class GroupEndpoints
         }).RequireAuthorization("teacher");
 
         app.MapPost("/api/v1/teacher/groups/{groupId:guid}/invitation", async (
-            Guid groupId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-            TeacherGroupService groups, CancellationToken ct) =>
+            Guid groupId, TeacherInvitationRequest request, ClaimsPrincipal principal,
+            TeacherGroupService groups, StudentInvitations links, HttpContext http, CancellationToken ct) =>
         {
+            http.Response.Headers.CacheControl = "no-store";
+            if (request.MembershipId.HasValue)
+                return await links.MemberAsync(principal, groupId, request, false, ct);
+            if (request.QuickLink)
+                return await links.IssueAsync(principal, groupId, true, request, ct);
             var result = await groups.InviteAsync(
-                Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, request, false, ct);
+                Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, new(request.ExpectedRevision), false, ct);
             return result.Status switch
             {
                 TeacherGroupStatus.Updated => Results.Ok(result.Response),
@@ -98,11 +103,13 @@ internal static class GroupEndpoints
         }).RequireAuthorization("teacher");
 
         app.MapPost("/api/v1/teacher/groups/{groupId:guid}/invitation/revoke", async (
-            Guid groupId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-            TeacherGroupService groups, CancellationToken ct) =>
+            Guid groupId, TeacherInvitationRequest request, ClaimsPrincipal principal,
+            TeacherGroupService groups, StudentInvitations links, CancellationToken ct) =>
         {
+            if (request.MembershipId.HasValue)
+                return await links.MemberAsync(principal, groupId, request, true, ct);
             var result = await groups.InviteAsync(
-                Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, request, true, ct);
+                Guid.Parse(principal.FindFirstValue("workspace_id")!), groupId, new(request.ExpectedRevision), true, ct);
             return result.Status switch
             {
                 TeacherGroupStatus.Updated => Results.Ok(result.Response),

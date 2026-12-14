@@ -94,9 +94,13 @@ internal static class IndividualClassEndpoints
 
 
         app.MapPost("/api/v1/teacher/classes/{classId:guid}/invitation", async (
-            Guid classId, TeacherClassRevisionRequest request, ClaimsPrincipal principal,
-            TeacherClassInvitationService invitations, CancellationToken ct) =>
+            Guid classId, TeacherInvitationRequest request, ClaimsPrincipal principal,
+            TeacherClassInvitationService invitations, StudentInvitations links, HttpContext http, CancellationToken ct) =>
         {
+            http.Response.Headers.CacheControl = "no-store";
+            if (request.MembershipId.HasValue || request.ProgramId.HasValue) return Results.BadRequest();
+            if (request.QuickLink)
+                return await links.IssueAsync(principal, classId, false, request, ct);
             var result = await invitations.IssueAsync(
                 Guid.Parse(principal.FindFirstValue("workspace_id")!), classId, request.ExpectedRevision, ct);
             return result.Status switch

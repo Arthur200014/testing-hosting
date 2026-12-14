@@ -237,12 +237,20 @@ public sealed class TeacherGroupService(PlatformDbContext db, TimeProvider clock
         if (group is null) return new(TeacherGroupStatus.NotFound);
         if (group.Revision != request.ExpectedRevision) return new(TeacherGroupStatus.Conflict);
         if (group.IsArchived == archived) return new(TeacherGroupStatus.Unchanged, View(group));
+        await using var tx = archived && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct) : null;
         group.IsArchived = archived;
         if (archived && group.InvitationStatus == "pending")
         { group.InvitationStatus = "revoked"; group.InvitationCodeHash = null; }
         group.Revision++;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return new(TeacherGroupStatus.Conflict); }
+        if (archived)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DELETE FROM platform."StudentInvitationLinks" l USING platform."TeacherGroupEnrollments" e
+                WHERE l."EnrollmentId"=e."Id" AND e."GroupClassId"={id} AND e."WorkspaceId"={workspaceId}
+                """, ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return new(TeacherGroupStatus.Updated, View(group));
     }
 
@@ -269,7 +277,7 @@ public sealed class TeacherGroupService(PlatformDbContext db, TimeProvider clock
         catch (DbUpdateConcurrencyException) { return new(TeacherGroupStatus.Conflict); }
         return new(TeacherGroupStatus.Updated, revoke
             ? new { status = "revoked", revision = group.Revision }
-            : new { code, expiresAt = group.InvitationExpiresAt, revision = group.Revision });
+            : new ClassInviteIssueResponse(code!, group.InvitationExpiresAt!.Value, group.Revision));
     }
 
     public async Task<GroupInviteResult> JoinAsync(
