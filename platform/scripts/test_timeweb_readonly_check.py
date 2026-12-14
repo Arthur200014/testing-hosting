@@ -3,6 +3,7 @@ import importlib.util
 import pathlib
 import sys
 import threading
+import time
 import unittest
 
 SCRIPT = pathlib.Path(__file__).with_name("timeweb-readonly-check.py")
@@ -18,13 +19,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
     board_status = 200
     teacher_board_status = 200
     board_signature = True
+    health_reply = (200, (("Content-Type", "text/plain"),), b"Healthy", 0)
 
     def do_GET(self):
         Handler.calls.append((self.command, self.path))
+        if self.path in mod.HEALTH_PATHS:
+            code, headers, body, delay = Handler.health_reply
+            if delay:
+                time.sleep(delay)
+            self.send_response(code)
+            for name, value in headers:
+                self.send_header(name, value)
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except BrokenPipeError:
+                pass  # The timeout case deliberately closes the client first.
+            return
         if self.path == "/api/v1/teacher/students":
             code = 401 if Handler.unauthorized else 200
-        elif self.path in {"/health/live", "/health/ready", "/health/migrations"}:
-            code = 200
         elif self.path == mod.BOARD_CHECKS[0][0]:
             code = Handler.board_status
         elif self.path == mod.BOARD_CHECKS[1][0]:
@@ -73,6 +86,38 @@ class ReadOnlyProbeTests(unittest.TestCase):
         Handler.board_status = 200
         Handler.teacher_board_status = 200
         Handler.board_signature = True
+        Handler.health_reply = (200, (("Content-Type", "text/plain"),), b"Healthy", 0)
+
+    def test_health_requires_the_actual_plaintext_contract(self):
+        plain = (("Content-Type", "text/plain"),)
+        html = (("Content-Type", "text/html"),)
+        json_type = (("Content-Type", "application/json"),)
+        cases = (
+            ("default writer", 200, plain, b"Healthy", 0, True),
+            ("explicit charset", 200, (("Content-Type", "text/plain; charset=utf-8"),), b"Healthy\n", 0, True),
+            ("HTML containing Healthy", 200, html, b"<html>Healthy</html>", 0, False),
+            ("HTML mislabeled as plain text", 200, plain, b"<html>Healthy</html>", 0, False),
+            ("literal with wrong type", 200, html, b"Healthy", 0, False),
+            ("missing Content-Type", 200, (), b"Healthy", 0, False),
+            ("contradictory Content-Type", 200, plain + html, b"Healthy", 0, False),
+            ("empty", 200, plain, b"", 0, False),
+            ("invalid JSON", 200, json_type, b'{"status": "Healthy"', 0, False),
+            ("JSON is not the health contract", 200, json_type, b'{"schema":1,"status":"Healthy"}', 0, False),
+            ("nested JSON", 200, json_type, b'{"details":{"status":"Healthy"}}', 0, False),
+            ("quoted string", 200, plain, b'"Healthy"', 0, False),
+            ("degraded despite 200", 200, plain, b"Degraded", 0, False),
+            ("unavailable despite healthy body", 503, plain, b"Healthy", 0, False),
+            ("truncated prefix must not pass", 200, plain, b"Healthy" + b" " * mod.BODY_LIMIT + b"other", 0, False),
+            ("redirect", 302, (("Location", "/health/live"),), b"", 0, False),
+            ("timeout", None, plain, b"Healthy", 0.5, False),
+        )
+        for name, status, headers, body, delay, ok in cases:
+            with self.subTest(case=name):
+                Handler.health_reply = (status if status is not None else 200, headers, body, delay)
+                result = mod.probe(self.origin, "/health/ready", {200},
+                                   timeout=0.1 if status is None else 2)
+                self.assertEqual(status, result.status)
+                self.assertEqual(ok, result.ok)
 
     def test_hosted_editor_and_cabinet_are_readable_without_writes(self):
         results = mod.check_all(self.origin)
