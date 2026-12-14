@@ -15,15 +15,28 @@ window.events=[];window.mount=(readOnly=false)=>{
  };document.body.append(f);
 };window.addEventListener('DOMContentLoaded',()=>mount());
 </script>`;
+const launch=()=>chromium.launch({headless:true,executablePath:process.env.GUIDE_CHROMIUM||undefined,
+ args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+// The common facade imports these ESM bindings even if a legacy outbox
+// is the only resource requested. Solo mode must never open an RTDB room.
+const sdkApp='export const initializeApp=()=>({});';
+const sdkHelpers=`
+ export const connectDatabaseEmulator=()=>{},serverTimestamp=()=>Date.now(),push=()=>({key:'fixture'});
+ export const update=async(p,v)=>set(p,{...(await get(p)).val(),...v}),remove=async p=>set(p,null);`;
+const offlineSDK=sdkHelpers+`
+ const unexpected=()=>{throw Error('Unexpected room access in standalone outbox');};
+ export const getDatabase=()=>({}),ref=unexpected,get=unexpected,set=unexpected,onValue=unexpected,
+  onDisconnect=unexpected,runTransaction=unexpected,onChildAdded=unexpected,onChildChanged=unexpected,onChildRemoved=unexpected;`;
+const sdkResponse=body=>({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
 const html=await readFile(new URL('../EGA/17/formula.html',import.meta.url),'utf8');
 
 test('same formula URL: standalone outbox only; authenticated TAS channel personal save and replay; no fallback', {timeout:90000}, async()=>{
- const browser=await chromium.launch({headless:true});
+ const browser=await launch();
  const legacyCalls=[],tasCalls=[],errors=[];
  try{
   const c=await browser.newContext({viewport:{width:1500,height:950}});
   let mode='legacy';
-  await c.addInitScript(({url})=>{if(window===window.top&&location.href===url)localStorage.setItem('ege-task17-planimetry-kitchen-v1:pendingTestResults',JSON.stringify([{action:'submitTest',eventId:'synthetic-legacy-only',studentId:'synthetic'}]));},{url});
+  await c.addInitScript(({url})=>{if(window===window.top&&location.href===url)localStorage.setItem('ege-task17-planimetry-kitchen-v1:pendingTestResults',JSON.stringify([{action:'submitTest',testId:'EGE-17-KITCHEN-FORMULAS',eventId:'synthetic-legacy-only',studentId:'synthetic'}]));},{url});
   await c.route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.origin===parent)return r.fulfill({contentType:'text/html',body:parentHtml});
@@ -31,6 +44,10 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
    if(u.origin===origin&&u.pathname.startsWith(root+'shared/interactive/v1/')&&/^[a-z0-9-]+\.(?:js|mjs)$/.test(u.pathname.split('/').pop())){
     const body=await readFile(new URL('../shared/interactive/v1/'+u.pathname.split('/').pop(),import.meta.url),'utf8');
     return r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
+   }
+   if(mode==='legacy'&&u.hostname==='www.gstatic.com'){
+    if(u.pathname.endsWith('/firebase-app.js'))return r.fulfill(sdkResponse(sdkApp));
+    if(u.pathname.endsWith('/firebase-database.js'))return r.fulfill(sdkResponse(offlineSDK));
    }
    if(/firebase|gstatic\.com\/firebase|script\.google\.com|script\.googleusercontent\.com/.test(u.href)){
     const list=mode==='legacy'?legacyCalls:tasCalls;list.push({method:r.request().method(),body:r.request().postData()});
@@ -90,8 +107,10 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
 
 
 test('legacy Firebase joint room completes a wrong-then-correct round and submits exactly one GAS result', {timeout:90000}, async()=>{
- const browser=await chromium.launch({headless:true});
+ const browser=await launch();
  const posts=[],firebaseImports=[],errors=[];
+ const verification=Promise.withResolvers();
+ let requests=0;
  const code='SYNTHETIC-FORMULA-ONLY',student='synthetic-formula-id';
  let h=2166136261;for(const ch of code){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}const player='p_'+(h>>>0).toString(36);
  const card=JSON.parse(html.match(/const cards=(\[.*?\]);\n/)[1])[0];
@@ -101,7 +120,7 @@ test('legacy Firebase joint room completes a wrong-then-correct round and submit
   pool:[card.id],card:card.id,cardOptions:{[card.id]:[card.a,...card.wrong]},options:[card.a,...card.wrong],selected:null,nonce:1,shelf:0,
   done:{},mistakes:{},attempted:{},first:{},stats:{[player]:{attempts:0,first:0,completed:0,answered:0}},
   board:{},reveals:{},boardMeta:{},roundResults:{},view:'kitchen',page:1,startedAt:Date.now()-10000,finishedAt:0};
- const dbModule=`
+ const dbModule=sdkHelpers+`
  const stateRoot='sharedInteractives/ege-task17-planimetry-kitchen-v1/currentSession';
  const data=new Map([[stateRoot+'/state',${JSON.stringify(state)}],[stateRoot+'/members',{}],['.info/connected',true]]);
  const subs=new Map(),copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
@@ -116,28 +135,45 @@ test('legacy Firebase joint room completes a wrong-then-correct round and submit
  `;
  try{
   const c=await browser.newContext({viewport:{width:1500,height:950}});
-  await c.addInitScript(({code,student})=>{if(window===window.top){localStorage.setItem('egeStudentCode',code);localStorage.setItem('egeStudentName','Synthetic student');localStorage.setItem('egeStudentId',student);}},{code,student});
+  await c.addInitScript(({code})=>{if(window===window.top){localStorage.setItem('egeStudentCode',code);localStorage.setItem('egeStudentName','Synthetic student');localStorage.setItem('egeStudentId','stale-id');}},{code});
   await c.route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.origin===origin&&u.pathname===path)return r.fulfill({contentType:'text/html',body:html});
    if(u.origin===origin&&u.pathname.startsWith(root+'shared/interactive/v1/')&&/^[a-z0-9-]+\.(?:js|mjs)$/.test(u.pathname.split('/').pop())){
     return r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(new URL('../shared/interactive/v1/'+u.pathname.split('/').pop(),import.meta.url),'utf8')});
    }
-   if(u.hostname==='www.gstatic.com'&&u.pathname.endsWith('/firebase-app.js')){firebaseImports.push('app');return r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:'export const initializeApp=()=>({});'});}
-   if(u.hostname==='www.gstatic.com'&&u.pathname.endsWith('/firebase-database.js')){firebaseImports.push('database');return r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:dbModule});}
+   if(u.hostname==='www.gstatic.com'&&u.pathname.endsWith('/firebase-app.js')){firebaseImports.push('app');return r.fulfill(sdkResponse(sdkApp));}
+   if(u.hostname==='www.gstatic.com'&&u.pathname.endsWith('/firebase-database.js')){firebaseImports.push('database');return r.fulfill(sdkResponse(dbModule));}
    if(/script\.google(?:usercontent)?\.com/.test(u.hostname)){
+    if(r.request().method()==='GET'){
+     const callback=u.searchParams.get('callback');
+     assert.equal(u.searchParams.get('action'),'validateStudent');assert.equal(u.searchParams.get('code'),code);
+     assert.match(callback,/^[A-Za-z_]\w*$/);
+     requests++;
+     await verification.promise;
+     return r.fulfill(sdkResponse(callback+'('+JSON.stringify({ok:true,student:{studentId:student,studentName:'Synthetic student'}})+');'));
+    }
     if(r.request().method()==='POST')posts.push(JSON.parse(r.request().postData()));
     return r.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"ok":true}'});
    }
    return r.abort();
   });
   const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(url);
-  await p.locator('#shared-launch').click();await p.locator('#j-student').click();await p.locator('#j-join').click();
+  await p.locator('#shared-launch').click();
+  const actions=p.locator('#lessonActions');
+  await actions.getByRole('button',{name:'Войти как ученик'}).click();
+  await actions.getByRole('button',{name:'Подключиться как Synthetic student'}).click();
   await p.locator('#fq.open').waitFor();
   await p.locator('#k-options .k-option').nth(1).click();await p.locator('#k-feedback.bad').waitFor();
   await p.locator('#k-continue').click();await p.locator('#k-feedback').waitFor({state:'hidden'});
   await p.locator('#k-options .k-option').first().click();await p.locator('#k-feedback:not(.bad)').waitFor();
   await p.locator('#k-continue').click();
+  await p.locator('#k-question').filter({hasText:'Суп готов'}).waitFor();
+  // Neither cached identity nor a previous occupant's verified:true in
+  // Firebase authorizes a result until the validation response returns.
+  assert.equal(requests,1);assert.deepEqual(posts,[]);
+  assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.getItem('ege-task17-planimetry-kitchen-v1:pendingTestResults')||'[]')),[]);
+  verification.resolve();
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('ege-task17-planimetry-kitchen-v1:saved')||'{}')['33333333-3333-4333-8333-333333333333-'+
     (()=>{let h=2166136261;for(const ch of 'SYNTHETIC-FORMULA-ONLY'){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}return'p_'+(h>>>0).toString(36)})()]===true);
   assert.deepEqual(firebaseImports.sort(),['app','database']);assert.equal(posts.length,1);

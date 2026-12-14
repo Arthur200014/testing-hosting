@@ -1,0 +1,306 @@
+// Exercise the real #17 HTML in isolated browser contexts. Only the disposable
+// RTDB emulator receives traffic. Teacher, pupils and GAS receipts are fixtures.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { chromium } from 'playwright';
+
+const deps = process.argv[2], port = 19017;
+const origin = 'http://127.0.0.1:8717', root = origin + '/testing-hosting/';
+const url = root + 'EGA/17/formula.html', base = 'http://127.0.0.1:' + port;
+const app = 'ege-task17-planimetry-kitchen-v1';
+const prefix = '/sharedInteractives/' + app + '/currentSession';
+const ns = 'demo-formula-' + randomUUID().slice(0, 8);
+const teacherCode = 'SYNTHETIC-' + randomUUID();
+const hash = createHash('sha256').update(teacherCode).digest('hex');
+const html = await readFile('EGA/17/formula.html', 'utf8');
+const cards = JSON.parse(html.match(/const cards=(\[.*?\]);\n/)[1]);
+assert.ok(/\bcreateInteractiveLessonRuntime\s*\(/.test(html),'Missing shared runtime');
+assert.equal(html.match(/interactive-lesson-runtime\.js/g)?.length, 1, 'Expected one shared import');
+assert.ok(!/www\.gstatic\.com\/firebasejs|script\.google\.com/.test(html),'Unexpected direct dependency');
+const fixture = html.replace(/const JCONFIG=\{[^;]*\};/, 'const JCONFIG=' + JSON.stringify({
+  projectId:ns, apiKey:'demo', appId:'demo', databaseURL:'https://' + ns + '.firebaseio.com'
+}) + ';');
+assert.ok(fixture !== html && !fixture.includes('.firebasedatabase.app'), 'No live DB config allowed');
+const api = (await readFile('shared/interactive/v1/platform-api.js', 'utf8'))
+  .replace(/teacherCodeHash: '[a-f0-9]+'/, "teacherCodeHash: '" + hash + "'")
+  .replace(/url: 'https:\/\/script\.google\.com\/[^']+'/, "url: '" + origin + "/validate'");
+assert.ok(api.includes(hash) && api.includes(origin + '/validate'));
+const blocked = [], errors = [], verified = [], posts = [];
+const names = {PUPIL1:'Тест Первый', PUPIL2:'Тест Второй'};
+const db = async (path = '') => {
+  const request = await fetch(base + prefix + path + '.json?ns=' + ns, {signal:AbortSignal.timeout(3000)});
+  assert.equal(request.status,200);
+  return request.json();
+};
+async function until(query, label) {
+  for (let i = 0; i < 120; i++) {
+    if (await query()) return;
+    await sleep(100);
+  }
+  throw Error('Timed out: ' + label);
+}
+const emulator = spawn('java', ['-jar', join(deps, 'firebase-database-emulator-v4.11.2.jar'),
+  '--host', '127.0.0.1', '--port', String(port)], {stdio:'inherit'});
+let browser;
+try {
+  await until(async () => {
+    assert.equal(emulator.exitCode,null);
+    try { return await db() === null; } catch { return false; }
+  }, 'start RTDB emulator');
+  browser = await chromium.launch({executablePath:process.env.GUIDE_CHROMIUM || undefined,
+    args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  async function visit(client) {
+    const context = await browser.newContext({serviceWorkers:'block',viewport:{width:1500,height:950},
+      reducedMotion:client==='PUPIL2'?'reduce':'no-preference'});
+    context.setDefaultTimeout(12000);
+    await context.addInitScript(port => {window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port};}, port);
+    await context.route('**/*', async r => {
+      const u = new URL(r.request().url()), name = u.pathname.slice('/testing-hosting/'.length);
+      const js = body => r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
+      if (u.origin===base) return r.continue();
+      if (u.href===url) return r.fulfill({contentType:'text/html',body:fixture});
+      if (u.href.startsWith(root) && /^shared\/interactive\/v1\/[a-z0-9-]+\.m?js$/.test(name)) {
+        return js(name.endsWith('/platform-api.js') ? api : await readFile(name));
+      }
+      if (/^https:\/\/www\.gstatic\.com\/firebasejs\/12\.18\.0\/firebase-(app|database)\.js$/.test(u.href))
+        return js(await readFile(join(deps, u.pathname.split('/').pop())));
+      if (u.origin===origin && u.pathname==='/validate' && r.request().method()==='GET') {
+        const callback = u.searchParams.get('callback'), code = u.searchParams.get('code');
+        if (/^[A-Za-z_]\w*$/.test(callback) && u.searchParams.get('action')==='validateStudent') {
+          if (code==='INVALID') return js(callback + '({"ok":false,"error":"Код не найден"});');
+          if (Object.hasOwn(names,code)) {
+            verified.push(code);
+            return js(callback + '(' + JSON.stringify({ok:true,student:{studentId:'id-'+code,studentName:names[code]}}) + ');');
+          }
+        }
+      }
+      if (u.origin===origin && u.pathname==='/validate' && r.request().method()==='POST') {
+        const payload = JSON.parse(r.request().postData()), {eventId} = payload;
+        posts.push({client,payload});
+        // A receipt for an unrelated event must not silently clear the queue.
+        if (client==='PUPIL2' && posts.filter(p=>p.client===client).length===1)
+          return r.fulfill({json:{ok:true,saved:true,eventId:'other-event'}});
+        if (client==='PUPIL2') return r.fulfill({json:{ok:true,saved:false,keptBest:true,eventId}});
+        return r.fulfill({json:{ok:true,saved:true,eventId}});
+      }
+      blocked.push(u.origin===origin ? u.pathname : u.hostname);
+      return r.abort();
+    });
+    const page = await context.newPage();
+    page.on('pageerror', e => { errors.push(e.name); console.error(client,e.name,e.message.slice(0,100)); });
+    page.on('websocket', ws => { if (!ws.url().startsWith('ws://127.0.0.1:' + port + '/')) blocked.push('websocket'); });
+    await page.goto(url);
+    return page;
+  }
+  const action = (p,name) => p.locator('#lessonActions').getByRole('button',{name,exact:true}).click();
+  async function host(p,restore=false) {
+    await p.locator('#shared-launch').click();
+    await action(p,'Войти как учитель');
+    if (!restore) {
+      await p.locator('#teacherCode').fill('WRONG');
+      await p.keyboard.press('Enter');
+      await p.locator('#lessonMessage').filter({hasText:'Неверный код'}).waitFor();
+      assert.equal(await db(),null,'invalid teacher code created a room');
+    }
+    await p.locator('#teacherCode').fill(teacherCode);
+    await p.keyboard.press('Enter');
+    if (restore) return p.locator('#j-restore').click();
+    await p.locator('#j-new').click();
+    await p.locator('#j-two').click();
+    await p.locator('#j-start:disabled').waitFor();
+  }
+  async function student(p,code) {
+    await p.locator('#shared-launch').click();
+    await action(p,'Войти как ученик');
+    assert.equal(await p.locator('#studentCode').getAttribute('type'),'password');
+    await p.locator('#studentCode').fill(code);
+    await action(p,'Подключиться');
+    await p.locator('#j-change').waitFor();
+  }
+  async function presence(p) {
+    await p.locator('#sessionCount').filter({hasText:'2/2'}).waitFor();
+    for (const name of [names.PUPIL1,names.PUPIL2])
+      await p.locator('#sessionMembers').filter({hasText:name}).waitFor();
+    await p.locator('#boardToolbar.connected').waitFor();
+    for (const id of ['sessionPanel','boardToolbar','lessonModal'])
+      assert.equal(await p.locator('#'+id).count(),1,id);
+    assert.equal(await p.locator('#joint-tools').isVisible(),false,'duplicate drawing tools');
+  }
+  async function checkLayers(p) {
+    await p.waitForFunction(()=>{
+      const boxes = ['sessionPanel','boardToolbar','joint-ink'].map(id=>document.getElementById(id).getBoundingClientRect());
+      const apart = (a,b)=>a.bottom<=b.top+1 || b.bottom<=a.top+1 || a.right<=b.left+1 || b.right<=a.left+1;
+      return boxes.every((r,i)=>r.width>0 && r.height>0 && r.left>=-1 && r.top>=-1 &&
+        r.right<=innerWidth+1 && r.bottom<=innerHeight+1 && boxes.slice(i+1).every(b=>apart(r,b)));
+    });
+  }
+  async function checkMobile(p) {
+    await p.setViewportSize({width:390,height:810});
+    await checkLayers(p);
+    // A visible toolbar must also be operable above the material's fixed layers.
+    await p.locator('#boardCollapse').click();
+    await p.locator('#boardTools').waitFor({state:'hidden'});
+    await p.locator('#boardCollapse').click();
+    await p.locator('#boardTools').waitFor({state:'visible'});
+    await checkLayers(p);
+    await p.setViewportSize({width:1500,height:950});
+    await checkLayers(p);
+  }
+  async function draw(p,peers,n) {
+    await p.locator('[data-board-tool="pen"]').click();
+    const box = await p.locator('#joint-ink').boundingBox();
+    const x = box.x+box.width*.4, y = box.y+box.height*.4+n*20;
+    await p.mouse.move(x,y);
+    await p.mouse.down();
+    await p.mouse.move(x+85,y+40,{steps:6});
+    // Observe remote ink while the author is still holding the pointer.
+    for (const peer of peers) await peer.locator('#joint-ink path[data-stroke]').nth(n-1).waitFor({state:'attached'});
+    await p.mouse.up();
+    await p.locator('[data-board-tool="cursor"]').click();
+  }
+  async function answer(p,correct) {
+    await p.locator('#k-options .k-option:enabled').first().waitFor();
+    const {card,options} = await db('/state');
+    const key = cards.find(c=>c.id===card).a;
+    const i = options.findIndex(option => (option===key)===correct);
+    assert.ok(i>=0);
+    await p.locator('#k-options .k-option').nth(i).click();
+    await p.locator(correct?'#k-feedback:not(.bad)':'#k-feedback.bad').waitFor();
+    return {card,options};
+  }
+  const queued = p => p.evaluate(app=>JSON.parse(localStorage.getItem(app+':pendingTestResults')||'[]'),app);
+  const saved = (p,id) => p.evaluate(([app,id])=>JSON.parse(localStorage.getItem(app+':saved')||'{}')[id],[app,id]);
+  const online = p => p.evaluate(()=>window.dispatchEvent(new Event('online')));
+  const t = await visit('teacher');
+  await t.locator('#next').click();
+  assert.equal(await t.locator('#page').inputValue(),'2');
+  await t.locator('#formula-launch').click();
+  await t.locator('#k-joint').click();
+  await action(t,'Войти как ученик');
+  const field = t.locator('#studentCode');
+  await field.pressSequentially('a1234B');
+  assert.equal(await field.inputValue(),'a1234B','game intercepted the student code');
+  await t.keyboard.press('Escape');
+  await t.locator('#lessonModal').waitFor({state:'hidden'});
+  await t.locator('#fq.open').waitFor();
+  assert.equal(await t.locator('#k-options button:enabled').count(),4,'game answered while typing');
+  await t.locator('#k-options button').first().click();
+  await t.locator('#k-feedback').waitFor();
+  await t.locator('#fq-close').click();
+  assert.equal(await db(),null);
+  assert.deepEqual(posts,[]);
+  console.log('PASS solo worksheets and formula game, no room or result');
+  await host(t);
+  const a = await visit('PUPIL1'), b = await visit('PUPIL2');
+  await student(a,'INVALID');
+  await a.locator('#j-status').filter({hasText:'код не найден'}).waitFor();
+  assert.deepEqual(posts,[]);
+  await a.locator('#j-change').click();
+  await a.locator('#studentCode').fill('PUPIL1');
+  await action(a,'Подключиться');
+  await t.locator('.joint-slot').filter({hasText:names.PUPIL1}).waitFor();
+  assert.equal(await t.locator('#j-start').isEnabled(),false);
+  await student(b,'PUPIL2');
+  await t.locator('.joint-slot').filter({hasText:names.PUPIL2}).waitFor();
+  const extra = await visit('extra');
+  await extra.locator('#shared-launch').click();
+  await action(extra,'Войти как ученик');
+  await extra.locator('#studentCode').fill('PUPIL3');
+  await action(extra,'Подключиться');
+  await extra.locator('#lessonMessage').filter({hasText:'Все места заняты'}).waitFor();
+  await extra.context().close();
+  await t.locator('#j-start').click();
+  for (const p of [t,a,b]) await presence(p);
+  assert.equal(await t.locator('#changeStudentBtn').isVisible(),false);
+  for (const p of [a,b]) {
+    assert.equal(await p.locator('#changeStudentBtn').isVisible(),true);
+    assert.equal(await p.locator('#boardClear').isVisible(),false);
+  }
+  assert.deepEqual(verified,['PUPIL1','PUPIL2']);
+  await checkMobile(t); await checkMobile(b);
+  const start = await db('/state');
+  assert.equal(start.status,'playing');
+  assert.equal(start.order.length,2);
+  assert.deepEqual(start.order.map(key=>start.players[key].name),[names.PUPIL1,names.PUPIL2]);
+  assert.ok(!JSON.stringify(await db()).includes('PUPIL'),'student code in shared state');
+  console.log('PASS incorrect codes, teacher + two verified pupils, full room, roles and mobile toolbar');
+  await t.locator('#next').click();
+  for (const p of [t,a,b]) await p.waitForFunction(()=>document.querySelector('#page').value==='2');
+  await draw(t,[a,b],1);
+  await draw(a,[t,b],2);
+  await a.locator('#boardUndo').click();
+  for (const p of [t,a,b]) {
+    await p.locator('#joint-ink path[data-stroke]').nth(1).waitFor({state:'detached'});
+    assert.equal(await p.locator('#joint-ink path[data-stroke]').count(),1);
+  }
+  await t.reload();
+  await host(t,true);
+  await presence(t);
+  await t.waitForFunction(()=>document.querySelector('#page').value==='2');
+  await t.locator('#joint-ink path[data-stroke]').waitFor({state:'attached'});
+  assert.equal((await db('/state')).sessionId,start.sessionId);
+  console.log('PASS synchronized page, pre-release teacher and pupil strokes, undo, teacher restore');
+  await t.locator('#joint-back-kitchen').click();
+  await t.locator('#j-recipe-start').click();
+  for (const p of [t,a,b]) {
+    await p.locator('#fq.open').waitFor();
+    assert.equal(await p.locator('#controls').isVisible(),false,'navigation overlaps game');
+  }
+  await checkMobile(a);
+  for (const p of [t,b]) assert.equal(await p.locator('#k-options button:enabled').count(),0);
+  const first = await answer(a,false);
+  for (const p of [t,a]) await p.locator('#k-continue').click({trial:true});
+  await a.locator('#k-continue').click();
+  assert.deepEqual(await answer(a,true),first,'retry must keep question and option order');
+  await a.locator('#k-continue').click();
+  await answer(b,true);
+  assert.equal(await a.locator('#k-options button:enabled').count(),0);
+  assert.deepEqual(posts,[]);
+  t.once('dialog',d=>d.accept());
+  await t.locator('#j-finish').click();
+  await until(()=>posts.length>=2,'two distinct results');
+  const round = await db('/state');
+  assert.equal(round.status,'finished');
+  for (const [i,client] of ['PUPIL1','PUPIL2'].entries()) {
+    const expected = {studentId:'id-'+client,studentCode:client,studentName:names[client],
+      action:'submitTest',eventId:round.roundId+'-'+start.order[i],testId:'EGE-17-KITCHEN-FORMULAS',
+      taskNumber:17,topicId:'task-17',programId:'EGE_MATH',mode:'two',studentMode:2,
+      attemptCount:i===0?2:1,correct:i,total:1,score:i,maxScore:1,correctCount:i,answeredCount:1,totalCount:1,percent:100*i,scorePercent:100*i};
+    const payload = posts.find(p=>p.client===client)?.payload;
+    assert.ok(payload);
+    for (const [field,value] of Object.entries(expected)) assert.equal(payload[field],value,field);
+    assert.ok(!JSON.stringify(payload).includes(i===0?'PUPIL2':'PUPIL1'));
+  }
+  const retry = posts.find(p=>p.client==='PUPIL2').payload;
+  await a.locator('#sessionStatus').filter({hasText:'Результат принят'}).waitFor();
+  assert.equal(await saved(a,round.roundId+'-'+start.order[0]),true);
+  assert.deepEqual(await queued(a),[]);
+  assert.equal((await queued(b))[0].eventId,retry.eventId);
+  assert.ok(!await saved(b,retry.eventId));
+  await b.locator('#sessionStatus').filter({hasText:'в очереди'}).waitFor();
+  await online(b);
+  await until(()=>saved(b,retry.eventId),'retry accepted with same event');
+  await b.locator('#sessionStatus').filter({hasText:'Результат принят'}).waitFor();
+  assert.deepEqual(await queued(b),[]);
+  await online(a); await online(b);
+  await t.locator('#fq-close').click();
+  await a.locator('#fq.open').waitFor({state:'hidden'});
+  await b.locator('#fq.open').waitFor({state:'hidden'});
+  await a.locator('#changeStudentBtn').click();
+  await a.locator('#studentCode').waitFor();
+  assert.equal(await a.locator('#studentCode').inputValue(),'');
+  await t.locator('#sessionCount').filter({hasText:'1/2'}).waitFor();
+  const current = await t.locator('#sessionMembers').innerText();
+  assert.ok(current.includes(names.PUPIL2) && !current.includes(names.PUPIL1));
+  assert.deepEqual(posts.filter(p=>p.client==='PUPIL2').map(x=>x.payload),[retry,retry]);
+  assert.equal(posts.length,3,'unexpected teacher or repeated submission');
+  assert.deepEqual(blocked,[]);
+  assert.deepEqual(errors,[]);
+  console.log('PASS first-attempt scoring 0% and 100%, isolated journal receipts, idempotent retry and sign-out');
+} finally {
+  try { await browser?.close(); } finally { emulator.kill(); }
+}
