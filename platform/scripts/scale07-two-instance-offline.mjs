@@ -11,15 +11,15 @@ const sourcePins={
   'compose.yaml':'b677866048b68f2afcc6ca763533d126847d4368',
   'platform/Dockerfile':'849d441bf465bfbfb964437a8c61040eae1ca238',
   'platform/scripts/runtime-entrypoint.sh':'8d467eeb4794bd7e99c744df4495d9fb2a3fa2a1',
-  'platform/scripts/r207-one-room-fixture.mjs':'ac08294226b32a5e34311c43dae5dc44e692bdbf',
-  'platform/src/Platform.Api':'de476ba30757ef98ffe04d89de7f2221439096fa',
+  'platform/scripts/r207-one-room-fixture.mjs':'c34dfd83e226f1a661891b923efd25850d299b0d',
+  'platform/src/Platform.Api':'69c9bb9120f2f53f891388741e71192046c581fc',
   'platform/board-prototype/postgres.mjs':'a49f9a078c0beb1efdbc2e5c41a04fc60aaf09b6',
   'platform/board-prototype/scale06-connection-budget-plan.mjs':'26e24f81413b15d2d5b51be2845e9c4d951cd29e',
-  'platform/board-prototype/editor/main.jsx':'e2dcbd649cb28e8c1f508241a1d700f27ec5a5da',
-  'platform/board-prototype/editor/room-route.mjs':'dc7b522e8a387a9f8ea7e3639992ff47c30169e8',
-  'platform/board-prototype/editor/signalr-transport.mjs':'cd34909c0e0900e444f187e519c83e5615921662',
-  'platform/board-prototype/editor/scene-client.mjs':'c85431ecd2e24a5afb27ce17ddfdd93e17efc3e7',
-  'platform/board-prototype/editor/transient-preview.mjs':'f42ee1789a924a0a3af6f2fad78eeec17baa90be'
+  'platform/board-prototype/editor/main.jsx':'e923c62e33ba93475512f041821c2c5c69912bb4',
+  'platform/board-prototype/editor/room-route.mjs':'c158846095722309a9c15a6e5900efb89fa41aa3',
+  'platform/board-prototype/editor/signalr-transport.mjs':'1b1588e706d26d0a512044a45cb56f37ec1177f3',
+  'platform/board-prototype/editor/scene-client.mjs':'b81be57a075024fc78015fac34ce61641e1fcbe3',
+  'platform/board-prototype/editor/transient-preview.mjs':'68b63c0a5f6bda0e912726de7b053e08b0a7aec8'
 };
 const poolMax=12, journalMax=12, margin=20;
 const dbSettings={max_connections:100,superuser_reserved_connections:3,reserved_connections:0};
