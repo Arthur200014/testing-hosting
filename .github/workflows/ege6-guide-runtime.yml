@@ -11,6 +11,7 @@ on:
       - 'shared/interactive/v1/interactive-lesson-ui*.js'
       - 'shared/interactive/v1/interactive-lesson-runtime.test.mjs'
       - 'shared/interactive/v1/platform-*.js'
+      - 'shared/interactive/v1/legacy-api-client.js'
       - 'shared/interactive/v1/realtime-*.js'
       - 'shared/interactive/v1/firebase-transport.js'
       - 'shared/interactive/v1/drawing-transport.js'
@@ -53,5 +54,5 @@ jobs:
           HASHES
       - name: Standalone shared lesson controls
         run: node scripts/interactive-lesson-ui-browser.mjs
-      - name: Keyboard and mobile lesson UI, paired students and durable room with local RTDB and simulated GAS
+      - name: Lesson UI, paired students and individual results with local RTDB and simulated GAS
         run: node scripts/ege6-guide-browser.mjs "$RUNNER_TEMP"
