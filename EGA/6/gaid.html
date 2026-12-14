@@ -427,6 +427,18 @@ body.drawing-now{touch-action:none}
  .music-dock button::before{content:'♫';font-size:20px!important}
  .music-dock label{display:none!important}
 }
+#guideResults[hidden]{display:none}
+@media (max-width:360px){#guideResultDialog.lesson-modal{font-size:16px;line-height:1.28}}
+#guideResults{font-variant-numeric:tabular-nums}
+#guideResultClose{float:right;width:44px;margin-left:8px;line-height:1}
+#guideResultTitle{font:bold clamp(22px,6vw,32px)/1.2 var(--lesson-displayFont);color:var(--lesson-ink);text-align:left;margin:0 0 16px}
+#guideResultRules{clear:both}
+#guideResultDialog p,#guideResultTopics{font:inherit;margin:10px 0}
+#guideResultTopics{padding-left:1.5em}
+#guideResultDialog #guideResultSummary{font-weight:bold}
+#guideResultDialog #guideResultSubmit:disabled{cursor:default;opacity:1;color:#594b33;background:#decda5;box-shadow:none}
+#guideResultDialog .lesson-actions button{white-space:normal}
+.pair-generator [data-my-card] .pair-card-head>b{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
 @media print{.pair-generator .pair-shared-workpad{resize:none;height:620px}}
 </style>
 </head><body><svg aria-label="Общая доска поверх всего гайда" class="global-board-layer" id="globalBoard" preserveaspectratio="none"></svg><div class="global-teacher-cursor" id="globalTeacherCursor"><i></i><span>Учитель</span></div>
@@ -452,12 +464,29 @@ body.drawing-now{touch-action:none}
 
 <div class="mystic-overlay" id="mysticOverlay"></div><div class="floating-scrap a"></div><div class="floating-scrap b"></div>
 <div class="music-dock" id="musicDock" title="Музыка запускается после первого действия на странице — так требуют браузеры"><button id="musicToggle" type="button">▶ музыка</button><label>громкость <input id="musicVolume" max="100" min="0" type="range" value="35"/></label><output id="musicVolumeOut">35%</output><audio id="guideMusic" loop="" preload="auto" data-original-audio="remote"></audio></div>
+<!-- Local summary: never put a learner's scores in the shared drawing surface. -->
+<button type="button" class="sys-mini" id="guideResults" aria-haspopup="dialog" aria-controls="guideResultDialog" hidden>
+  <span id="guideResultStatus" role="status"></span>
+</button>
+<dialog id="guideResultDialog" class="lesson-modal" aria-labelledby="guideResultTitle">
+  <form method="dialog" class="lesson-card">
+    <button id="guideResultClose" aria-label="Закрыть итог" type="submit" autofocus>×</button>
+    <h2 id="guideResultTitle">Мой итог</h2>
+    <p id="guideResultRules"></p>
+    <ol id="guideResultTopics"></ol>
+    <p id="guideResultSummary" role="status"></p>
+    <div class="lesson-actions">
+      <button id="guideResultSubmit" class="ink-btn" type="button">Отправить результат</button>
+      <button id="guideResultNew" type="button" hidden>Новая попытка</button>
+    </div>
+  </form>
+</dialog>
 <main class="guide-wrap">
 <section class="journal-page intro-page" data-board-anchor="intro" data-section="intro" id="intro"><span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
 <div class="cover-head"><div class="seal-big"><span>6</span></div><div><span class="eyebrow">Дневник №6 · ЕГЭ профиль</span><h1>Уравнения: вижу вид — знаю метод</h1><p>Гайд перестроен по порядку прототипов: от дробных уравнений к степенным, иррациональным, показательным, логарифмическим и тригонометрическим. После каждого блока — самостоятельная отработка.</p></div></div>
-<div class="howto"><div><b>1</b><span>Разбери правило и визуальную модель</span></div><div><b>2</b><span>Пройди пошаговый пример</span></div><div><b>3</b><span>Реши 6 задач на клетчатом листе</span></div></div>
+<div class="howto"><div><b>1</b><span>Разбери правило и визуальную модель</span></div><div><b>2</b><span>Пройди пошаговый пример</span></div><div><b>3</b><span>Проверь свой ответ в каждой из 7 тем</span></div></div>
 <div class="method-map"><h3>Навигатор по типу уравнения</h3><div class="method-grid"><button class="method-card" data-go="theory-rational"><span>🍕</span><b>1. Дробные</b><small>ОДЗ → убрать знаменатели → проверить</small></button><button class="method-card" data-go="theory-powers"><span>⚡</span><b>2. Степенные</b><small>чётная/нечётная степень → решить</small></button><button class="method-card" data-go="theory-roots"><span>☂️</span><b>3. Иррациональные</b><small>ограничения → степень → проверка</small></button><button class="method-card" data-go="theory-exponential"><span>🚀</span><b>4. Показательные</b><small>одно основание → приравнять показатели</small></button><button class="method-card" data-go="theory-logs"><span>🔍</span><b>5. Логарифмические</b><small>перевести в степень → решить → ОДЗ</small></button><button class="method-card" data-go="theory-trig"><span>⏰</span><b>6. Тригонометрические</b><small>ось → координата → прямая → точки</small></button></div></div>
-<div class="warning-note">Совместный урок не отправляет ответы или прогресс в таблицу. Учитель и до двух учеников видят одни и те же действия, интерактивы и рисунки.</div></section><section class="journal-page topic-page unified-topic-page" data-board-anchor="theory-rational" data-section="theory-rational" id="theory-rational"><span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
+<div class="warning-note">На совместном уроке учитель и два ученика видят общую доску. После подтверждения кода в зачёт идёт первая проверка вашего числового ответа в каждой из 7 тем. Решайте на выделенной карточке. В таблицу уходит только итог по кнопке «Отправить результат».</div></section><section class="journal-page topic-page unified-topic-page" data-board-anchor="theory-rational" data-section="theory-rational" id="theory-rational"><span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
 <div class="page-head"><span class="page-number">01</span><div><h2>🍕 Дробные уравнения</h2><p>сначала ОДЗ, потом убираем знаменатели · теория → интерактив → самостоятельная отработка</p></div></div>
 <div class="chapter-phase phase-learn"><span>1</span><div><b>Разберись в методе</b><small>Сначала алгоритм, затем прототипы и интерактивный разбор.</small></div></div><p class="section-lead compact-lead"><b>Дроби:</b> сначала запрет для знаменателя, потом убираем дроби, в конце проверяем ответ.</p><div class="quick-proto-theory"><div class="quick-proto-head"><span>✦</span><div><b>Свойства прототипов · что знать до решения</b><small>короткая памятка перед примерами</small></div></div><div class="quick-proto-grid"><article class="quick-proto-card"><b>ОДЗ знаменателя</b><div class="quick-proto-math">\(B(x)\ne0\)</div><p>Сначала выпиши все запреты для знаменателей.</p></article><article class="quick-proto-card"><b>Пропорция</b><div class="quick-proto-math">\(\frac{a}{b}=\frac{c}{d}\Rightarrow ad=bc\)</div><p>Крест-накрест можно только после учёта ОДЗ.</p></article><article class="quick-proto-card"><b>Общий знаменатель</b><div class="quick-proto-math">\(\mathrm{НОЗ}\cdot(\text{каждый член})\)</div><p>Домножается всё уравнение, а не одна дробь.</p></article></div></div><div class="prototype-theory"><h3>Что делать по прототипам</h3><div class="prototype-theory-grid">
 <div class="prototype-card"><div class="prototype-card-head"><span>1</span><strong>Одинаковые числители</strong></div><div class="prototype-pattern"><svg aria-label="1 делённое на x − 2 = 1 делённое на 5" class="frac-vector" role="img" viewbox="0 0 300 86">
@@ -1193,7 +1222,7 @@ const PAIR_STARTERS={
 };
 function pairStarter(topic,first,proto){
  const spec=PAIR_STARTERS[topic];
- if(spec&&String(first.id||'').endsWith('-default')&&proto===PAIR_PROTOTYPES[topic][0]){
+ if(spec&&String(first.id||'').endsWith('-default')&&proto===pairPrototype(topic,DEFAULT_GENERATORS[topic].task.prototype)){
    const solutions={
      rational:[stepObj('ОДЗ',`3x+5\\ne0`),stepObj('Умножаем крест-накрест',`14=3x+5`),stepObj('Находим корень',`3x=9\\Rightarrow x=3`)],
      powers:[stepObj('Извлекаем кубический корень',`x-6=10`),stepObj('Находим x',`x=16`)],
@@ -1350,6 +1379,7 @@ document.addEventListener('click',e=>{
  const check=e.target.closest?.('[data-pair-check]');if(check){const [topic,s]=check.dataset.pairCheck.split(':'),slot=Number(s),state=generatorState[topic],lane=pairLane(state||{},slot);if(!lane?.task)return;
    const input=$(`[data-pair-answer="${topic}:${slot}"]`);lane.answerText=input?.value||'';
    lane.checked=answerIsCorrect(lane.answerText,lane.task.answer);lane.error=Number.isFinite(parseAnswerValue(lane.answerText))?'':'Введи числовой ответ: например, -2, 1/2 или 3.';
+   if(e.isTrusted)window.GuideApp?.onPairCheck?.(topic,slot,lane);
    lane.checkRev=Math.max(Date.now(),(Number(lane.checkRev)||0)+1);renderPairGenerator(topic);showPairFeedback(lane.checked);emitPairLane(topic,slot);return;}
  const next=e.target.closest?.('[data-pair-next]');if(next){const [topic,s]=next.dataset.pairNext.split(':'),slot=Number(s),lane=pairLane(generatorState[topic]||{},slot);if(!lane?.task)return;const steps=lane.task.solution?.length?lane.task.solution:defaultSolution(topic,lane.task);lane.solutionStep=lane.solutionStep>=steps.length?0:lane.solutionStep+1;renderPairGenerator(topic);emitPairLane(topic,slot);return;}
  const prev=e.target.closest?.('[data-pair-prev]');if(prev){const topic=prev.dataset.pairPrev,idx=PAIR_PROTOTYPES[topic].indexOf(pairPrototype(topic,generatorState[topic]?.task?.prototype));setPairPrototype(topic,idx-1);return;}
@@ -1360,6 +1390,7 @@ document.addEventListener('input',e=>{
  const input=e.target.closest?.('[data-pair-answer]');if(!input)return;
  const [topic,s]=input.dataset.pairAnswer.split(':'),slot=Number(s),lane=pairLane(generatorState[topic]||{},slot);if(!lane?.task)return;
  lane.answerText=input.value;lane.checked=null;lane.error='';renderPairGenerator(topic);
+ if(e.isTrusted)window.GuideApp?.onPairInput?.(topic,slot,lane.task,input.value);
  const key=`pair-${topic}-${slot}`;clearTimeout(generatorInputTimers[key]);generatorInputTimers[key]=setTimeout(()=>emitPairLane(topic,slot),110);
 });
 
@@ -1517,13 +1548,12 @@ let boardWidth=Math.max(2,Math.min(14,Number(localStorage.getItem(`${APP_ID}:wid
 const runtime=createInteractiveLessonRuntime({
  data:{identity:{key:STUDENT_SAVE_KEY,decode:(saved,legacy)=>{const raw=saved||legacy,realId=String(raw?.studentId||'').trim(),name=String(raw?.name||'').trim(),code=String(raw?.code||'').trim();return realId&&name&&code&&!/^Ученик(?:\s+\d+)?$/i.test(name)?{studentId:code,verifiedStudentId:realId,name,code,verified:true}:null},encode:s=>({studentId:s.verifiedStudentId||s.studentId,name:s.name,code:s.code}),legacyProjection:s=>({egeStudentId:s.verifiedStudentId||s.studentId,egeStudentName:s.name,egeStudentCode:s.code})}},
  realtime:{config:firebaseConfig,namespace:'sharedGuides',appId:APP_ID,sessionId:FIXED_SESSION_ID,onReconnect:registerPresence},
- // The guide syncs exercises, not graded submissions. No new writer.
- results:false,
+ // A results-only channel is opened separately for the confirmed seat.
  ui:{
    storageKey:TOOLBAR_POSITION_KEY,studentLimit:STUDENT_LIMIT,color:boardColor,width:boardWidth,
    labels:{
      description:'Одна общая сессия без комнат. Подключиться можно как учитель или ученик.',
-     studentHint:'Введите личный код. Сначала откроется совместное занятие, затем имя проверится в фоне.',
+     studentHint:'Введите личный код. До подтверждения имени можно тренироваться без зачёта.',
      newLesson:'Начать новую игру',restoreLesson:'Восстановить прошлую игру'
    },
    callbacks:{
@@ -1545,6 +1575,243 @@ realtime.createTeacherCursor({getRole:()=>role==='teacher'&&joined&&boardTool===
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)],clone=o=>o?JSON.parse(JSON.stringify(o)):o,uuid=()=>crypto.randomUUID?.()||('id-'+Date.now()+'-'+Math.random().toString(36).slice(2));
 let role="",me=null,student=null,studentKey="",joined=false,joining=false,localState=null,lastStateVersion=-1,liveMembers={},stateUnsub=null,strokesUnsub=null,membersUnsub=null,messagesUnsub=null,interactionsUnsub=null,waitingUnsub=null,memberPath=null,browserClientId=sessionStorage.getItem(CLIENT_ID_KEY),verificationRun=0,verificationStatus="",studentJoinReady=false;
 if(!browserClientId){browserClientId='client-'+uuid();sessionStorage.setItem(CLIENT_ID_KEY,browserClientId)}
+// The score belongs to the verified pupil on this device. Shared exercise
+// snapshots contain both lanes, including teacher edits, and are not attempts.
+const resultTopics = {
+  rational:'Дробные', powers:'Степенные', quadratic:'Квадратные', roots:'Иррациональные',
+  exponential:'Показательные', logs:'Логарифмические', trig:'Тригонометрические'
+};
+const topicKeys = Object.keys(resultTopics), seriesLength = topicKeys.length;
+const resultButton = $('#guideResults'), resultDialog = $('#guideResultDialog');
+const resultSend = $('#guideResultSubmit'), resultNew = $('#guideResultNew');
+$('#changeStudentBtn').after(resultButton);
+$('#lessonModal').after(resultDialog);
+let resultSession = null, resultRoom = '', unwatchRoom = null;
+
+function seriesKey(room,id) { return APP_ID+':series:v1:'+JSON.stringify([room,id]); }
+function freshSeries() {
+  return {eventId:uuid(), checks:{}, startedAt:0, finishedAt:0, submittedAt:0, saved:false};
+}
+function loadSeries(key) {
+  const d = JSON.parse(localStorage.getItem(key) || 'null');
+  if (!d) return freshSeries();
+  if (typeof d.eventId !== 'string' || !/^[A-Za-z0-9._:-]{8,120}$/.test(d.eventId) ||
+      !d.checks || Array.isArray(d.checks) || typeof d.checks !== 'object' ||
+      !Object.entries(d.checks).every(([k,v])=>topicKeys.includes(k) && typeof v === 'boolean') ||
+      ![d.startedAt,d.finishedAt,d.submittedAt].every(Number.isSafeInteger) ||
+      ((d.submittedAt || d.saved) && (!d.finishedAt || Object.keys(d.checks).length !== seriesLength))) {
+    throw new Error('Invalid guide attempt');
+  }
+  return d;
+}
+function persistSeries(ctx) {
+  try {
+    localStorage.setItem(ctx.key, JSON.stringify(ctx.draft));
+    ctx.storageError = false;
+  } catch { ctx.storageError = true; }
+  renderSeries(ctx);
+}
+function seriesTotals(draft) {
+  const marks = Object.values(draft.checks);
+  return {count:marks.length, correct:marks.filter(Boolean).length};
+}
+function renderSeries(ctx) {
+  if (resultSession !== ctx) return;
+  const {draft:d,slot} = ctx, {count,correct} = seriesTotals(d);
+  const state = d.saved ? 'saved' : ctx.busy ? 'sending' : ctx.storageError ? 'error'
+    : d.submittedAt ? 'queued' : count === seriesLength ? 'ready' : 'progress';
+  const label = $('#guideResultStatus');
+  Object.assign(label.dataset, {state, count, correct});
+  label.textContent = ({
+    progress:'Итог '+count+'/'+seriesLength, ready:'Сдать '+count+'/'+seriesLength,
+    sending:'Отправка…', queued:'В очереди', saved:'✓ Принято', error:'Ошибка записи'
+  })[state];
+  resultButton.hidden = false;
+  $('#guideResultRules').textContent = 'Ваша карточка: «Ученик '+(slot+1)+'». Введите ответ сами. В каждой теме засчитывается только первая проверка числа.';
+  $('#guideResultTopics').replaceChildren(...topicKeys.map(key=>{
+    const item = document.createElement('li');
+    item.textContent = resultTopics[key]+' · '+(d.checks[key] === true ? 'верно' : d.checks[key] === false ? 'ошибка' : 'ещё нет ответа');
+    return item;
+  }));
+  const detail = {
+    progress:'Для отправки пройдите все темы.', ready:'Отправьте итог в таблицу «Тесты».',
+    sending:'Ждём подтверждения сервера.',
+    queued:'Подтверждения нет. Повторим при восстановлении связи. Можно повторить вручную.',
+    error:'Не удалось сохранить попытку на устройстве. Проверьте доступ к хранилищу.',
+    saved:d.keptBest ? 'Сервер принял итог и оставил лучшую попытку месяца.'
+      : d.duplicate ? 'Сервер уже принял этот итог.' : 'Сервер подтвердил приём результата.'
+  };
+  $('#guideResultSummary').textContent = 'Пройдено: '+count+'/'+seriesLength+'. Верно: '+correct+'. '+detail[state];
+  resultSend.hidden = d.saved;
+  resultSend.disabled = ctx.busy || d.saved || count !== seriesLength;
+  resultSend.textContent = d.submittedAt ? (ctx.busy ? 'Отправляем…' : 'Повторить отправку') : 'Отправить результат';
+  resultNew.hidden = !d.saved;
+}
+function guidePayload(ctx) {
+  const d = ctx.draft, {count,correct} = seriesTotals(d);
+  if (!d.submittedAt || !d.finishedAt || count !== seriesLength) throw new Error('Incomplete series');
+  const iso = t=>new Date(t).toISOString();
+  const testDate = new Intl.DateTimeFormat('sv-SE', {
+    timeZone:'Europe/Moscow', year:'numeric', month:'2-digit', day:'2-digit'
+  }).format(d.finishedAt);
+  return {
+    action:'submitTest', eventId:d.eventId, studentId:ctx.id, testId:'EGE-06-GUIDE-EQUATIONS-01',
+    testDate, topicId:'task-06', topicName:'Гайд №6 · Простейшие уравнения', taskNumber:6,
+    correctCount:correct, totalCount:count, scorePercent:Math.round(100*correct/count),
+    startedAt:iso(d.startedAt), finishedAt:iso(d.finishedAt), serverSubmittedAt:iso(d.submittedAt),
+    durationSeconds:Math.max(1,Math.min(86400,Math.round((d.finishedAt-d.startedAt)/1000))),
+    programId:'EGE_MATH', schemaVersion:1
+  };
+}
+function resultSeat() {
+  const seat = localState?.students?.[studentKey];
+  return joined && role === 'student' && student?.verified && student.verifiedStudentId?.trim() &&
+    resultRoom && seat && [1,2].includes(seat.slot) && String(seat.studentId) === student.studentId &&
+    String(seat.verifiedStudentId) === student.verifiedStudentId ? seat.slot-1 : null;
+}
+function ownsSeries(ctx) {
+  return ctx && resultSession === ctx && ctx.slot === resultSeat() && ctx.room === resultRoom &&
+    ctx.id === student.verifiedStudentId && ctx.run === verificationRun;
+}
+function stopSeries() {
+  resultSession?.channel.dispose();
+  resultSession = null;
+  if (resultDialog.open) resultDialog.close();
+  resultButton.hidden = true;
+  const status = $('#guideResultStatus');
+  delete status.dataset.state; delete status.dataset.count; delete status.dataset.correct;
+  $('#guideResultStatus').textContent = $('#guideResultSummary').textContent = $('#guideResultTopics').textContent = '';
+  $$('[data-my-card]').forEach(card=>card.removeAttribute('data-my-card'));
+}
+function stopResultWatch() {
+  unwatchRoom?.(); unwatchRoom = null; resultRoom = '';
+  stopSeries();
+}
+realtime.track(stopResultWatch);
+function watchResultRoom() {
+  if (role !== 'student') return;
+  const run = verificationRun;
+  unwatchRoom = realtime.subscribeValue('meta/sessionId',snap=>{
+    if (run !== verificationRun) return;
+    resultRoom = String(snap.val() || '');
+    syncResultSeat();
+  },()=>{ if (run === verificationRun) stopResultWatch(); });
+}
+
+// Each freshly verified profile gets an independent outbox, without another
+// toolbar, login service or Firebase connection. No code is stored in it.
+function syncResultSeat() {
+  const slot = resultSeat();
+  if (ownsSeries(resultSession)) return;
+  if (resultSession) stopSeries();
+  if (slot === null) return;
+  const id = student.verifiedStudentId;
+  const key = seriesKey(resultRoom,id);
+  let draft;
+  try { draft = loadSeries(key); }
+  catch { setVerificationStatus('Не удалось открыть итог · пока без зачёта'); return; }
+  const ctx = {id, slot, room:resultRoom, run:verificationRun, key, draft, inputs:new Map()};
+  ctx.channel = createInteractiveLessonRuntime({
+    ui:false, data:{studentAuth:false},
+    results:{
+      queueKey:APP_ID+':outbox:v1:'+JSON.stringify(id),
+      // seriesRoom is only a local pointer to the exact draft; it is not
+      // sent to GAS. A previous lesson may be pending when a new one opens.
+      toPayload:()=>({...guidePayload(ctx),seriesRoom:ctx.room}),
+      async submit({seriesRoom,...payload}) {
+        if (!ownsSeries(ctx) || !seriesRoom) throw new Error('Result owner changed');
+        const key = seriesKey(seriesRoom,id);
+        const source = {id,key,draft:loadSeries(key)};
+        if (JSON.stringify(payload) !== JSON.stringify(guidePayload(source))) {
+          throw new Error('Result attempt changed');
+        }
+        const receipt = await platformApi.submitResult({...payload,studentCode:student.code});
+        // GAS may acknowledge an existing event or keep the monthly best
+        // without inserting a new row. Never accept a bare saved:false.
+        if (receipt?.ok !== true || receipt.success === false ||
+            (receipt.eventId != null && receipt.eventId !== payload.eventId) ||
+            (receipt.saved === false && receipt.keptBest !== true && receipt.duplicate !== true)) {
+          throw new Error('Result not acknowledged');
+        }
+        // The channel suppresses UI callbacks after a switch. Persist the
+        // verified receipt for its original attempt even if the pupil left.
+        const current = loadSeries(key);
+        if (current.eventId === payload.eventId) {
+          Object.assign(current,{saved:true, keptBest:receipt.keptBest===true, duplicate:receipt.duplicate===true});
+          if (resultSession?.key === key && resultSession.draft.eventId === payload.eventId) {
+            resultSession.draft = current;
+            persistSeries(resultSession);
+          } else {
+            localStorage.setItem(key,JSON.stringify(current));
+          }
+        }
+        return {...receipt,saved:true};
+      }
+    }
+  });
+  resultSession = ctx;
+  $$('[data-pair-slot="'+slot+'"]').forEach(card=>card.setAttribute('data-my-card',''));
+  persistSeries(ctx);
+  if (draft.submittedAt && !draft.saved) void sendSeries(ctx);
+  else if (ctx.channel.results.pendingCount()) void ctx.channel.results.resume().catch(()=>{});
+}
+// Keep the same in-progress attempt across tabs of this verified profile.
+window.addEventListener('storage',e=>{
+  const ctx = resultSession;
+  if (!ownsSeries(ctx) || e.key !== ctx.key || !e.newValue) return;
+  try {
+    const next = loadSeries(ctx.key);
+    if (ctx.draft.eventId !== next.eventId) ctx.inputs.clear();
+    ctx.draft = next;
+    renderSeries(ctx);
+  } catch { stopSeries(); }
+});
+async function sendSeries(ctx) {
+  if (!ownsSeries(ctx) || ctx.busy || ctx.draft.saved || !ctx.draft.finishedAt) return;
+  ctx.busy = true;
+  ctx.draft.submittedAt ||= Date.now();
+  persistSeries(ctx);
+  try {
+    if (ctx.storageError) return;
+    await ctx.channel.results.submit(ctx.draft);
+  } catch { ctx.storageError = true; }
+  finally {
+    ctx.busy = false;
+    renderSeries(ctx);
+  }
+}
+resultButton.onclick = ()=>{ if (ownsSeries(resultSession)) resultDialog.showModal(); };
+resultSend.onclick = ()=>sendSeries(resultSession);
+resultNew.onclick = ()=>{
+  const ctx = resultSession;
+  if (!ownsSeries(ctx) || !ctx.draft.saved) return;
+  ctx.draft = freshSeries(); ctx.inputs.clear();
+  persistSeries(ctx);
+  $('#guideResultClose').focus();
+};
+
+// Only a local input followed by a local check qualifies. A Firebase replay,
+// a teacher typing, or clicking Check on a pre-populated field cannot score.
+GuideApp.onPairInput = (topic,slot,task,value)=>{
+  const ctx = resultSession;
+  if (!ownsSeries(ctx) || slot !== ctx.slot || !topicKeys.includes(topic) || ctx.draft.finishedAt) return;
+  ctx.inputs.set(topic,{id:task.id,value});
+  ctx.draft.startedAt ||= Date.now();
+};
+GuideApp.onPairCheck = (topic,slot,lane)=>{
+  const ctx = resultSession;
+  if (!ownsSeries(ctx) || slot !== ctx.slot || ctx.draft.finishedAt || lane.error ||
+      !topicKeys.includes(topic) || Object.hasOwn(ctx.draft.checks,topic)) return;
+  const own = ctx.inputs.get(topic);
+  if (!own || own.id !== lane.task.id || own.value !== lane.answerText) return;
+  ctx.draft.checks[topic] = lane.checked === true;
+  if (Object.keys(ctx.draft.checks).length === seriesLength) {
+    ctx.draft.finishedAt = Math.max(ctx.draft.startedAt,Date.now());
+    GuideApp.toast('Все темы пройдены. Нажмите «Сдать 7/7» в панели урока.');
+  }
+  persistSeries(ctx);
+};
+
 function freshState(){return{version:1,schemaVersion:SCHEMA_VERSION,boardEpoch:0,studentLimit:STUDENT_LIMIT,students:{},ui:{currentSection:'intro',practice:{},revealedAnswers:{}}}}
 function freshInteractions(){return{
  powers:{value:{m:2,n:3}},roots:{value:{mode:'sqrt',index:4}},logs:{value:{base:2,exp:3,law:'power',direction:'out',graphBase:2,graphTarget:1}},rational:{value:{a:2,n:5}},quadratic:{value:{r1:2,r2:3,a:1,b:-5,c:6,discStep:0}},exponential:{value:{base:2,target:4}},trig:{value:{angle:0,mode:'coords',fn:'sin',target:.5}},trigPetal:{value:{den:6,index:5}},
@@ -1565,8 +1832,8 @@ function clearStudent(){identityStore.clear();student=null;studentKey=''}
 function parseStudent(data,code){const src=(data&&(data.student||data.data||data.result))||data||{},studentId=src.studentId??src.id??data?.studentId,name=src.studentName??src.name??src.fullName??data?.studentName??data?.name,bad=data&&(data.success===false||data.valid===false||data.ok===false);if(bad||studentId===undefined||studentId===null||studentId==='')throw new Error((data&&(data.message||data.error))||'Личный код не найден');return{studentId:String(studentId),name:String(name||'Ученик'),code:String(code)}}
 function validateStudent(code){return requestStudentJsonp({code,callbackNamePrefix:'egeGuide',timeoutError:()=>Object.assign(new Error('Сервер не ответил в течение 60 секунд.'),{transient:true}),networkError:()=>Object.assign(new Error('Не удалось связаться с сервером'),{transient:true})}).then(data=>{try{return parseStudent(data,code)}catch(error){throw Object.assign(error,{terminal:true})}})}function saveEnteredCode(code){code=String(code||'').trim();const old=String(localStorage.getItem('egeStudentCode')||'').trim();if(old&&old!==code){localStorage.removeItem('egeStudentId');localStorage.removeItem('egeStudentName');localStorage.removeItem(STUDENT_SAVE_KEY)}localStorage.setItem('egeStudentCode',code)}
 function setVerificationStatus(text){verificationStatus=String(text||'');if(role==='student'&&lessonConnected())lessonUI.setVerification(verificationStatus||'синхронизация активна')}
-function onStudentJoined(){if(role!=='student'||!joined||!studentKey||!student||studentJoinReady)return;studentJoinReady=true;if(student.verified){setVerificationStatus('✓ подтверждён');return}const run=verificationRun,code=String(student.code||student.studentId||'');requestAnimationFrame(()=>setTimeout(()=>{if(run===verificationRun&&role==='student'&&joined&&studentKey)startBackgroundValidation(code,run)},0))}
-async function startBackgroundValidation(code,run){let attempt=0;while(run===verificationRun&&role==='student'&&joined&&studentKey&&student&&!student.verified){attempt++;setVerificationStatus(`проверяем имя · попытка ${attempt}`);try{const verified=await validateStudent(code);if(run!==verificationRun||role!=='student'||!joined)return;const realId=String(verified.studentId),realName=String(verified.name||'Ученик');student={studentId:code,verifiedStudentId:realId,name:realName,code,verified:true};saveStudent(student);me={...me,name:realName,verifiedStudentId:realId};setVerificationStatus('✓ подтверждён');showPanel();await sharedTransport.update(`state/students/${studentKey}`,{name:realName,verifiedStudentId:realId,code,joinedAt:Date.now()}).catch(()=>{});if(run!==verificationRun||role!=='student'||!joined)return;if(localState?.students?.[studentKey]){localState.students[studentKey].name=realName;localState.students[studentKey].verifiedStudentId=realId}if(memberPath)sharedTransport.update(memberPath,{name:realName,verifiedStudentId:realId}).catch(()=>{});renderMembers();return}catch(err){if(run!==verificationRun||role!=='student'||!joined)return;if(err?.terminal){setVerificationStatus('код не найден · работа продолжается');return}setVerificationStatus('сервер не ответил · повторяем');await new Promise(r=>setTimeout(r,1500))}}}
+function onStudentJoined(){if(role!=='student'||!joined||!studentKey||!student||studentJoinReady)return;studentJoinReady=true;const run=verificationRun,code=String(student.code||student.studentId||'');requestAnimationFrame(()=>setTimeout(()=>{if(run===verificationRun&&role==='student'&&joined&&studentKey)startBackgroundValidation(code,run)},0))}
+async function startBackgroundValidation(code,run){let attempt=0;while(run===verificationRun&&role==='student'&&joined&&studentKey&&student&&!student.verified){attempt++;setVerificationStatus(`пока без зачёта · проверяем имя · попытка ${attempt}`);try{const verified=await validateStudent(code);if(run!==verificationRun||role!=='student'||!joined)return;const realId=String(verified.studentId),realName=String(verified.name||'Ученик');student={studentId:code,verifiedStudentId:realId,name:realName,code,verified:true};saveStudent(student);me={...me,name:realName,verifiedStudentId:realId};setVerificationStatus('✓ подтверждён');showPanel();await sharedTransport.update(`state/students/${studentKey}`,{name:realName,verifiedStudentId:realId,code,joinedAt:Date.now()}).catch(()=>{});if(run!==verificationRun||role!=='student'||!joined)return;syncResultSeat();if(memberPath)sharedTransport.update(memberPath,{name:realName,verifiedStudentId:realId}).catch(()=>{});renderMembers();return}catch(err){if(run!==verificationRun||role!=='student'||!joined)return;if(err?.terminal){setVerificationStatus('код не найден · пока без зачёта');return}setVerificationStatus('пока без зачёта · повторяем проверку');await new Promise(r=>setTimeout(r,1500))}}}
 
 function showPanel(visible=true){
   lessonUI.setSession({role,name:me?.name||role,joined,visible});
@@ -1634,12 +1901,15 @@ async function joinStudent(identity){
   if(joining)return false;
   joining=true;
   const run=++verificationRun;
+  // A cached name opens the lesson but is not proof of identity for grading.
+  stopResultWatch();
+  identity={...identity,verified:false,verifiedStudentId:''};
   student=identity;
   role='student';
   me={id:'student-'+identity.studentId,studentId:identity.studentId,verifiedStudentId:identity.verifiedStudentId||'',name:identity.name,role:'student',color:'#356f6d'};
   studentKey=pkey(identity.studentId);
   studentJoinReady=false;
-  verificationStatus=identity.verified?'✓ подтверждён':'подключено · проверяем имя';
+  verificationStatus='проверяем имя · пока без зачёта';
   lessonUI.setStatus('connecting','подключаем ученика…');
   try{
     const snap=await sharedTransport.get('state');
@@ -1686,7 +1956,7 @@ async function joinStudent(identity){
         throw new Error('Не удалось занять место. Попробуйте ещё раз.');
       }
     }
-    joined=true;lessonUI.closeModal();connectRealtime();prepareConnected();
+    joined=true;lessonUI.closeModal();connectRealtime();watchResultRoom();prepareConnected();
     requestAnimationFrame(()=>{if(run===verificationRun)onStudentJoined()});
     return true;
   }catch(e){
@@ -1732,7 +2002,7 @@ function prepareConnected(){
   });
 }
 function saveHostBackup(){if(role!=='teacher'||!localState)return;try{localStorage.setItem(HOST_SAVE_KEY,JSON.stringify({schemaVersion:SCHEMA_VERSION,updatedAt:Date.now(),state:localState}))}catch{}}
-async function connectRealtime(){stateUnsub?.();strokesUnsub?.();membersUnsub?.();messagesUnsub?.();interactionsUnsub?.();const opened=Date.now();stateUnsub=realtime.subscribeValue('state',snap=>{const s=normalizeState(snap.val());if(!s)return;if(s.schemaVersion!==SCHEMA_VERSION){GuideApp.toast('Сессия создана другой версией гайда. Учителю нужно начать новое занятие.','bad');return}localState=s;if(role==='student'&&joined&&studentKey&&!s.students?.[studentKey]&&!joining){joined=false;joinStudent(student).catch(()=>{});return}if(Number(s.version)!==lastStateVersion){lastStateVersion=Number(s.version);GuideApp.applySharedUi(s.ui);if(role==='teacher')saveHostBackup()}if(Number(s.boardEpoch)!==boardEpoch){boardEpoch=Number(s.boardEpoch);renderBoard()}},()=>lessonUI.setStatus('offline','нет доступа к общей сессии'));strokeCache={};renderBoard();const strokeUnsubs=[realtime.subscribeChildAdded('strokes',snap=>{const id=snap.key,v=snap.val();if(!id||!v)return;strokeCache[id]=v;upsertRemoteStroke(id,v)}),realtime.subscribeChildChanged('strokes',snap=>{const id=snap.key,v=snap.val();if(!id||!v)return;strokeCache[id]=v;upsertRemoteStroke(id,v)}),realtime.subscribeChildRemoved('strokes',snap=>{const id=snap.key;if(!id)return;delete strokeCache[id];removeRemoteStroke(id)})];strokesUnsub=()=>strokeUnsubs.forEach(fn=>{try{fn?.()}catch{}});membersUnsub=realtime.subscribeValue('members',snap=>{liveMembers=snap.val()||{};renderMembers()});messagesUnsub=realtime.subscribeChildAdded('messages',snap=>{const env=snap.val();if(!env||env.senderId===browserClientId||Number(env.clientAt||0)<opened-5000)return;const p=env.payload||{};if(p.type==='teacherCursor'&&role==='student')renderTeacherCursor(p);if(p.type==='pullScroll'&&role==='student')applyTeacherPull(p)});interactionsUnsub=realtime.subscribeValue('interactions',snap=>{const all=snap.val()||{};for(const [id,p] of Object.entries(all))if(p&&'value'in p)GuideApp.applyInteraction(id,p.value,true)});memberPath=`members/${browserClientId}`;registerPresence().catch(()=>lessonUI.setStatus('offline','нет связи с общей сессией'))}
+async function connectRealtime(){stateUnsub?.();strokesUnsub?.();membersUnsub?.();messagesUnsub?.();interactionsUnsub?.();const opened=Date.now();stateUnsub=realtime.subscribeValue('state',snap=>{const s=normalizeState(snap.val());if(!s)return;if(s.schemaVersion!==SCHEMA_VERSION){GuideApp.toast('Сессия создана другой версией гайда. Учителю нужно начать новое занятие.','bad');return}localState=s;syncResultSeat();if(role==='student'&&joined&&studentKey&&!s.students?.[studentKey]&&!joining){joined=false;joinStudent(student).catch(()=>{});return}if(Number(s.version)!==lastStateVersion){lastStateVersion=Number(s.version);GuideApp.applySharedUi(s.ui);if(role==='teacher')saveHostBackup()}if(Number(s.boardEpoch)!==boardEpoch){boardEpoch=Number(s.boardEpoch);renderBoard()}},()=>lessonUI.setStatus('offline','нет доступа к общей сессии'));strokeCache={};renderBoard();const strokeUnsubs=[realtime.subscribeChildAdded('strokes',snap=>{const id=snap.key,v=snap.val();if(!id||!v)return;strokeCache[id]=v;upsertRemoteStroke(id,v)}),realtime.subscribeChildChanged('strokes',snap=>{const id=snap.key,v=snap.val();if(!id||!v)return;strokeCache[id]=v;upsertRemoteStroke(id,v)}),realtime.subscribeChildRemoved('strokes',snap=>{const id=snap.key;if(!id)return;delete strokeCache[id];removeRemoteStroke(id)})];strokesUnsub=()=>strokeUnsubs.forEach(fn=>{try{fn?.()}catch{}});membersUnsub=realtime.subscribeValue('members',snap=>{liveMembers=snap.val()||{};renderMembers()});messagesUnsub=realtime.subscribeChildAdded('messages',snap=>{const env=snap.val();if(!env||env.senderId===browserClientId||Number(env.clientAt||0)<opened-5000)return;const p=env.payload||{};if(p.type==='teacherCursor'&&role==='student')renderTeacherCursor(p);if(p.type==='pullScroll'&&role==='student')applyTeacherPull(p)});interactionsUnsub=realtime.subscribeValue('interactions',snap=>{const all=snap.val()||{};for(const [id,p] of Object.entries(all))if(p&&'value'in p)GuideApp.applyInteraction(id,p.value,true)});memberPath=`members/${browserClientId}`;registerPresence().catch(()=>lessonUI.setStatus('offline','нет связи с общей сессией'))}
 let memberPresence=null;
 async function registerPresence(){
  if(!joined||!role||!me||!memberPath)return;
@@ -1826,7 +2096,7 @@ function pullEveryone(){if(role!=='teacher'||!joined)return;const a=currentScrol
 async function sendMessage(payload){const path=`messages/${sharedTransport.newKey('messages')}`;await sharedTransport.set(path,{senderId:browserClientId,clientAt:Date.now(),serverAt:realtime.timestamp(),payload});setTimeout(()=>sharedTransport.remove(path).catch(()=>{}),6000)}
 function renderTeacherCursor(p){if(!p||role==='teacher'||!joined){teacherCursor.classList.remove('show');return}teacherCursor.style.left=`${Number(p.x)||0}px`;teacherCursor.style.top=`${Number(p.y)||0}px`;teacherCursor.classList.add('show');clearTimeout(cursorHideTimer);cursorHideTimer=setTimeout(()=>teacherCursor.classList.remove('show'),900)}
 
-async function switchStudent(){if(role!=='student')return;verificationRun++;stopConnectionWatch();const oldKey=joined?studentKey:null,oldStudent=student,oldMember=memberPath;studentJoinReady=false;verificationStatus='';clearStudent();role='';joined=false;joining=false;me=null;studentKey='';memberPath=null;waitingUnsub?.();waitingUnsub=null;stateUnsub?.();strokesUnsub?.();membersUnsub?.();messagesUnsub?.();interactionsUnsub?.();stateUnsub=strokesUnsub=membersUnsub=messagesUnsub=interactionsUnsub=null;liveMembers={};renderMembers();setTool('cursor');showPanel(false);lessonUI.showJoin(true);lessonUI.showRoles();if(oldMember)sharedTransport.update(oldMember,{online:false,lastSeen:realtime.timestamp()}).catch(()=>{});if(oldKey&&oldStudent){sharedTransport.transaction('state',current=>{const st=normalizeState(current);if(!st?.students?.[oldKey]||String(st.students[oldKey].studentId)!==String(oldStudent.studentId))return st;delete st.students[oldKey];st.version++;return st},{applyLocally:false}).catch(()=>{})}}
+async function switchStudent(){if(role!=='student')return;verificationRun++;stopResultWatch();stopConnectionWatch();const oldKey=joined?studentKey:null,oldStudent=student,oldMember=memberPath;studentJoinReady=false;verificationStatus='';clearStudent();role='';joined=false;joining=false;me=null;studentKey='';memberPath=null;waitingUnsub?.();waitingUnsub=null;stateUnsub?.();strokesUnsub?.();membersUnsub?.();messagesUnsub?.();interactionsUnsub?.();stateUnsub=strokesUnsub=membersUnsub=messagesUnsub=interactionsUnsub=null;liveMembers={};renderMembers();setTool('cursor');showPanel(false);lessonUI.showJoin(true);lessonUI.showRoles();if(oldMember)sharedTransport.update(oldMember,{online:false,lastSeen:realtime.timestamp()}).catch(()=>{});if(oldKey&&oldStudent){sharedTransport.transaction('state',current=>{const st=normalizeState(current);if(!st?.students?.[oldKey]||String(st.students[oldKey].studentId)!==String(oldStudent.studentId))return st;delete st.students[oldKey];st.version++;return st},{applyLocally:false}).catch(()=>{})}}
 // controls
 window.addEventListener('online',()=>{browserOnline=true;refreshConnection()});
 window.addEventListener('offline',()=>{browserOnline=false;refreshConnection()});
