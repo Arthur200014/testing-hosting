@@ -391,3 +391,34 @@ test('ordinary cabinet edits keep exact wire routes and project nested pupil sna
   await assert.rejects(writer.editGroupClass(id,groupFields),e=>e instanceof TasApiError&&e.status===409);
   assert.equal(calls.length,4,'a stale class save is not automatically repeated');
 });
+
+
+test('recurring schedule uses existing command routes and preserves the exact period snapshot',async()=>{
+  const rule={id,classId:id,classKind:'individual',daysMask:1,startMinute:0,durationMinutes:60,timeZoneId:'Europe/Moscow',isActive:true,revision:1};
+  const period={classId:id,classKind:'individual',from:'2027-01-04',to:'2027-01-04'};
+  const candidate={ruleId:id,lessonAt:'2027-01-04T00:00:00+03:00',durationMinutes:60,timeZoneId:'Europe/Moscow',existingLessonIds:[id]};
+  const fields={daysMask:1,startMinute:0,durationMinutes:60,timeZoneId:'Europe/Moscow',isActive:true};
+  let response=rule,status=201;
+  const calls=[];
+  const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,init)=>{
+    calls.push([url.pathname,init.method,JSON.parse(init.body)]);return Response.json(response,{status});
+  }});
+  assert.deepEqual(await writer.createScheduleRule({requestId:id,classId:id,classKind:'individual',...fields}),rule);
+  status=200;
+  const edit={expectedRevision:1,...fields};
+  assert.deepEqual(await writer.updateScheduleRule(id,edit),rule);
+  response=[candidate];assert.deepEqual(await writer.previewSchedulePeriod(period),[candidate]);
+  const batch={requestId:id,period,expectedCandidates:[candidate]};
+  response={createdLessonIds:[],skippedCount:1};assert.deepEqual(await writer.saveSchedulePeriod(batch),response);
+  response={...rule,isActive:false,revision:2};assert.deepEqual(await writer.disableScheduleRule(id,{expectedRevision:1}),response);
+  const base='/api/v1/teacher/schedule-rules';
+  assert.deepEqual(calls,[[base,'POST',{requestId:id,classId:id,classKind:'individual',...fields}],
+    [`${base}/${id}`,'PATCH',edit],[base+'/period-preview','POST',period],[base+'/period-plan','POST',batch],
+    [`${base}/${id}/disable`,'POST',{expectedRevision:1}]]);
+  status=409;
+  await assert.rejects(writer.saveSchedulePeriod(batch),e=>e instanceof TasApiError&&e.status===409);
+  await assert.rejects(writer.previewSchedulePeriod({...period,from:'2027-02-31'}),TypeError);
+  await assert.rejects(writer.createScheduleRule({requestId:id,classId:id,classKind:'individual',...fields,daysMask:0}),TypeError);
+  await assert.rejects(writer.saveSchedulePeriod({...batch,expectedCandidates:[{...candidate,existingLessonIds:['invalid']}]}),TypeError);
+  assert.equal(calls.length,6);
+});

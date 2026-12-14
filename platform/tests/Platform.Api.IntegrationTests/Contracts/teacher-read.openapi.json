@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TAS cabinet OpenAPI contracts",
-    "version": "1.4.0",
-    "description": "Existing teacher reads, profile, lesson, native homework, student-card and class edit contracts, plus native student homework read and submission. No new runtime endpoints."
+    "version": "1.5.0",
+    "description": "Existing teacher reads, profile, lessons, native homework, cabinet edits and recurring class schedule contracts, plus native student homework read and submission. No new runtime endpoints."
   },
   "security": [
     {
@@ -260,6 +260,63 @@
           },
           "default": {
             "description": "Other error; do not assume a JSON error body"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createScheduleRule",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Create one recurring rule for an existing class.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherScheduleRuleCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical replay; existing rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherScheduleRuleView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Rule created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherScheduleRuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested rule, class or resource is unavailable in your scope."
+          },
+          "409": {
+            "description": "Request already describes a different rule, or the new rule overlaps an existing active slot, or the class uses a different zone."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
           }
         }
       }
@@ -3214,6 +3271,224 @@
           },
           "409": {
             "description": "Group revision is stale or the group is archived. Reload even if the submitted form is identical."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/schedule-rules/{ruleId}": {
+      "patch": {
+        "operationId": "updateScheduleRule",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Edit one existing rule without moving previously saved lessons.",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherScheduleRuleUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated or unchanged rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherScheduleRuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested rule, class or resource is unavailable in your scope."
+          },
+          "409": {
+            "description": "Rule revision is stale, class is archived, or the updated slot overlaps."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/schedule-rules/{ruleId}/disable": {
+      "post": {
+        "operationId": "disableScheduleRule",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Disable recurrence without deleting already planned lessons.",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherClassRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Disabled or already inactive rule at current revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherScheduleRuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested rule, class or resource is unavailable in your scope."
+          },
+          "409": {
+            "description": "Revision is stale."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/schedule-rules/period-preview": {
+      "post": {
+        "operationId": "previewSchedulePeriod",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Compute candidates and mark existing starts. This POST is read-only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherPeriodPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ordered preview candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherPeriodCandidate"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested rule, class or resource is unavailable in your scope."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/schedule-rules/period-plan": {
+      "post": {
+        "operationId": "saveSchedulePeriod",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Commit the unchanged preview in one operation, skipping linked lessons already at the exact start.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherPeriodPlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved result or identical replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherPeriodPlanResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested rule, class or resource is unavailable in your scope."
+          },
+          "409": {
+            "description": "Preview no longer matches, the request ID conflicts, a lesson overlaps, or the class has no members for pending slots."
           },
           "default": {
             "description": "Other error; do not assume a JSON error body."
@@ -7806,6 +8081,248 @@
           "title"
         ],
         "description": "Existing group full-form editing with current revision; omitted capacity and boolean settings take API defaults. Omit memberIds to preserve enrollment. No invitation command is available through this client."
+      },
+      "TeacherScheduleRuleCreateRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classKind": {
+            "type": "string",
+            "enum": [
+              "individual",
+              "group"
+            ]
+          },
+          "daysMask": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 127,
+            "description": "Bit 0 (1) is Monday; bit 6 (64) is Sunday."
+          },
+          "startMinute": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 1439,
+            "description": "Local minute of the day in five-minute increments. A slot cannot run past midnight."
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 15,
+            "maximum": 240,
+            "description": "Duration in five-minute increments."
+          },
+          "timeZoneId": {
+            "type": "string",
+            "description": "A valid IANA zone; all active slots in the class must use one zone."
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "requestId",
+          "classId",
+          "classKind",
+          "daysMask",
+          "startMinute",
+          "durationMinutes",
+          "timeZoneId"
+        ],
+        "description": "Saves a repeating schedule rule only; no lesson or attendance is created."
+      },
+      "TeacherScheduleRuleUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "daysMask": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 127,
+            "description": "Bit 0 (1) is Monday; bit 6 (64) is Sunday."
+          },
+          "startMinute": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 1439,
+            "description": "Local minute of the day in five-minute increments. A slot cannot run past midnight."
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 15,
+            "maximum": 240,
+            "description": "Duration in five-minute increments."
+          },
+          "timeZoneId": {
+            "type": "string",
+            "description": "A valid IANA zone; all active slots in the class must use one zone."
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "daysMask",
+          "startMinute",
+          "durationMinutes",
+          "timeZoneId",
+          "isActive"
+        ]
+      },
+      "TeacherClassRevisionRequest": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ]
+      },
+      "TeacherPeriodCandidate": {
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lessonAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timeZoneId": {
+            "type": "string"
+          },
+          "existingLessonIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "ruleId",
+          "lessonAt",
+          "durationMinutes",
+          "timeZoneId",
+          "existingLessonIds"
+        ],
+        "description": "Reuse these complete values (including ordered existingLessonIds and the timestamp string) in the period save."
+      },
+      "TeacherPeriodPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "classId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classKind": {
+            "type": "string",
+            "enum": [
+              "individual",
+              "group"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 1,
+                "maximum": 31
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "classId",
+          "classKind",
+          "from"
+        ],
+        "description": "Dates are local; range mode requires to and includes 1–31 calendar days. With count, preview the next 1–31 slots from from and to may be omitted."
+      },
+      "TeacherPeriodPlanRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "period": {
+            "$ref": "#/components/schemas/TeacherPeriodPreviewRequest"
+          },
+          "expectedCandidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherPeriodCandidate"
+            }
+          }
+        },
+        "required": [
+          "requestId",
+          "period",
+          "expectedCandidates"
+        ],
+        "description": "Pass the same period and the exact ordered preview candidates. Reuse requestId only for an identical normalized request."
+      },
+      "TeacherPeriodPlanResponse": {
+        "type": "object",
+        "properties": {
+          "createdLessonIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "skippedCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "createdLessonIds",
+          "skippedCount"
+        ],
+        "description": "IDs of newly created lessons and the count of existing starts skipped."
       }
     }
   }
