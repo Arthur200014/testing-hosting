@@ -2598,6 +2598,8 @@
         const activeCreate=document.querySelector('.unified-class-create');const keepCreate=activeCreate&&state.view==='overview'&&(state.classCreate||state.groupCreate)&&activeCreate.querySelector('form')?.dataset.dirty==='1';const createFocus=keepCreate&&activeCreate.contains(document.activeElement)?document.activeElement:null;
         const oldDialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
         const focusIndex = oldDialog ? dialogFields(oldDialog).indexOf(document.activeElement) : -1;
+        const lessonFeedbackField = document.activeElement?.closest('#lessonResultForm textarea[name="feedback"]');
+        const lessonFeedbackSelection = lessonFeedbackField && [lessonFeedbackField.selectionStart,lessonFeedbackField.selectionEnd,lessonFeedbackField.selectionDirection];
         if(oldDialog) uiMotion.cancel(oldDialog);
         const planning = state.view==='lessons' && !!state.lessonPlan?.fromCalendar;
         const choosing = state.view==='overview' && state.learningModal;
@@ -2770,6 +2772,8 @@
         if (dialog) {
           const preferred = dialogFields(dialog)[focusIndex] || dialog.querySelector('[name="title"], .modal-close');
           preferred?.focus();
+          if (lessonFeedbackSelection && preferred?.matches('#lessonResultForm textarea[name="feedback"]'))
+            preferred.setSelectionRange(...lessonFeedbackSelection);
           if(!oldDialog || oldDialog.id!==dialog.id) uiMotion.enter(dialog, planning ? 'drawer' : 'dialog');
         }
         const nextWeekScroll=document.querySelector('.calendar-week-scroll');if(nextWeekScroll&&calendarScroll){nextWeekScroll.scrollTop=calendarScroll.top;nextWeekScroll.scrollLeft=calendarScroll.left;}
@@ -3141,6 +3145,11 @@
       $('openTeacherProfile').addEventListener('click', () => setView('profile'));
       $('content').addEventListener('input', event => {
         const target = event.target;
+        // Lesson detail reads can re-render the modal while the teacher is typing.
+        if (state.resultDraft && !state.resultDraft.saving && target.closest('#lessonResultForm') &&
+            (target.name === 'feedback' || target.name === 'reaction')) {
+          state.resultDraft[target.name] = target.value;
+        }
         if(target.closest('#nativeTaskForm,#nativeAssignForm,#homeworkForm,#catalogForm'))target.form.dataset.dirty='1';
         if(target.closest('#hwDrawer')){if(target.closest('[data-native-grade]')){target.form.dataset.dirty='1';state.hwDraft.dirty=true;state.hwDraft.grades||={};const g=state.hwDraft.grades[target.form.dataset.nativeGrade]||={};g[target.name]=target.value;}else updateHomeworkDraft(target);return;}
         if (target.matches('[data-sub-search]')) {

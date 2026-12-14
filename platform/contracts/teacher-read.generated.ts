@@ -731,13 +731,50 @@ export interface HistoryMockSessionsPage {
   pageSize: number;
 }
 
+export interface TeacherLessonParticipantRequest {
+  membershipId: string;
+  durationMinutes: number;
+  taskNumbers?: string | null;
+  topicComment?: string | null;
+  attendanceStatus: string;
+}
+
+export interface TeacherLessonWriteRequest {
+  requestId: string;
+  lessonAt: string;
+  participants: Array<TeacherLessonParticipantRequest>;
+  individualClassId?: string | null;
+  groupClassId?: string | null;
+  title?: string | null;
+  description?: string | null;
+}
+
+export interface TeacherLessonWriteResponse {
+  lessonId: string;
+  legacyLessonId: string;
+  participantCount: number;
+}
+
+export interface TeacherLessonCorrectionRequest {
+  expectedRevision: string;
+  lessonAt: string;
+  participants: Array<TeacherLessonParticipantRequest>;
+  complete?: boolean;
+}
+
+export interface TeacherLessonFeedbackRequest {
+  expectedRevision: string;
+  reaction?: "positive" | "neutral" | "negative" | null;
+  feedback?: string | null;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
 export class TasContractError extends Error {
   constructor() { super("Incompatible TAS API response"); this.name = "TasContractError"; }
 }
-type Schema = { const?: string; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
+type Schema = { description?: string; const?: string; enum?: readonly string[]; pattern?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: boolean; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
 const schemas: Readonly<Record<string, Schema>> = {
   "ProgramLookup": {
     "type": "object",
@@ -4568,19 +4605,222 @@ const schemas: Readonly<Record<string, Schema>> = {
       "page",
       "pageSize"
     ]
+  },
+  "TeacherLessonParticipantRequest": {
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 1440
+      },
+      "taskNumbers": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "topicComment": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "attendanceStatus": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "membershipId",
+      "durationMinutes",
+      "attendanceStatus"
+    ]
+  },
+  "TeacherLessonWriteRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "lessonAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "participants": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherLessonParticipantRequest"
+        },
+        "minItems": 1,
+        "maxItems": 100
+      },
+      "individualClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "groupClassId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "description": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "requestId",
+      "lessonAt",
+      "participants"
+    ],
+    "description": "Link to at most one class. Replaying a requestId only succeeds if the normalized saved lesson matches."
+  },
+  "TeacherLessonWriteResponse": {
+    "type": "object",
+    "properties": {
+      "lessonId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "legacyLessonId": {
+        "type": "string"
+      },
+      "participantCount": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "required": [
+      "lessonId",
+      "legacyLessonId",
+      "participantCount"
+    ]
+  },
+  "TeacherLessonCorrectionRequest": {
+    "type": "object",
+    "properties": {
+      "expectedRevision": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{64}$"
+      },
+      "lessonAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "participants": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherLessonParticipantRequest"
+        },
+        "minItems": 1,
+        "maxItems": 100
+      },
+      "complete": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "required": [
+      "expectedRevision",
+      "lessonAt",
+      "participants"
+    ],
+    "description": "Use the last read revision and the full original membership set. Changing time or attendance preserves the lesson ID and class links. complete marks the lesson finished; it does not cancel it."
+  },
+  "TeacherLessonFeedbackRequest": {
+    "type": "object",
+    "properties": {
+      "expectedRevision": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{64}$"
+      },
+      "reaction": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "positive",
+              "neutral",
+              "negative"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "feedback": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "expectedRevision"
+    ],
+    "description": "Null or omitted feedback/reaction clears the corresponding field."
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
   if (schema.const !== undefined && value !== schema.const) return false;
+  if (schema.enum && !schema.enum.some(item => item === value)) return false;
   if (schema.$ref) { const target = schemas[schema.$ref.split("/").pop() ?? ""]; return !!target && matches(value, target); }
   if (schema.anyOf) return schema.anyOf.some(s => matches(value, s));
   switch (schema.type) {
     case "null": return value === null;
-    case "string": return typeof value === "string" && (schema.format !== "uuid" || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) && (schema.format !== "date-time" || (value.includes("T") && Number.isFinite(Date.parse(value)))) && (schema.format !== "date" || (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) && !value.startsWith("0000-") && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value));
+    case "string": return typeof value === "string" && (!schema.pattern || new RegExp(schema.pattern).test(value)) && (schema.format !== "uuid" || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) && (schema.format !== "date-time" || (value.includes("T") && Number.isFinite(Date.parse(value)))) && (schema.format !== "date" || (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) && !value.startsWith("0000-") && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value));
     case "boolean": return typeof value === "boolean";
-    case "integer": return typeof value === "number" && Number.isInteger(value) && (schema.format !== "int32" || (value >= -2147483648 && value <= 2147483647)) && (schema.format !== "int64" || Number.isSafeInteger(value));
+    case "integer": return typeof value === "number" && Number.isInteger(value) && (schema.format !== "int32" || (value >= -2147483648 && value <= 2147483647)) && (schema.format !== "int64" || Number.isSafeInteger(value)) && (schema.minimum === undefined || value >= schema.minimum) && (schema.maximum === undefined || value <= schema.maximum);
     case "number": return typeof value === "number" && Number.isFinite(value);
-    case "array": return Array.isArray(value) && !!schema.items && value.every(v => matches(v, schema.items!));
+    case "array": return Array.isArray(value) && !!schema.items && (schema.minItems === undefined || value.length >= schema.minItems) && (schema.maxItems === undefined || value.length <= schema.maxItems) && value.every(v => matches(v, schema.items!));
     case "object": {
       if (!value || typeof value !== "object" || Array.isArray(value)) return false;
       const row = value as Record<string, unknown>;
@@ -4590,13 +4830,29 @@ function matches(value: unknown, schema: Schema): boolean {
     default: return false;
   }
 }
+// Project only contract-declared own properties, including nested array items.
+function requestBody(value: unknown, schema: Schema): unknown {
+  if (value === null || value === undefined) return value;
+  if (schema.$ref) return requestBody(value, schemas[schema.$ref.split("/").pop() ?? ""]);
+  if (schema.anyOf) return requestBody(value, schema.anyOf[0]);
+  if (schema.type === "object" && typeof value === "object" && !Array.isArray(value)) {
+    const input = value as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(schema.properties ?? {}).flatMap(([key, field]) => {
+      const val = Object.hasOwn(input,key) ? input[key] : undefined;
+      return val === undefined ? [] : [[key, requestBody(val,field)]];
+    }));
+  }
+  if (schema.type === "array" && Array.isArray(value) && schema.items)
+    return Array.from(value, item => requestBody(item, schema.items!));
+  return value;
+}
 export interface TasReadClientOptions {
   /** Trusted configured origin, not user-provided or returned by an API. */
   origin: string;
   getToken: () => string | null;
   fetch?: typeof globalThis.fetch;
 }
-export class TasReadClient {
+class TasTransport {
   private readonly origin: string;
   private readonly fetcher: typeof globalThis.fetch;
   constructor(private readonly options: TasReadClientOptions) {
@@ -4606,15 +4862,25 @@ export class TasReadClient {
     this.origin = url.origin;
     this.fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
   }
-  private async read<T>(path: string, schema: Schema, signal?: AbortSignal): Promise<T> {
+  protected async request<T>(path: string, schema: Schema, signal?: AbortSignal, mutation?: { method: "PATCH" | "POST"; json: string; success: readonly number[] }): Promise<T> {
     const token = this.options.getToken();
     if (!token) throw new TasApiError(401);
-    const response = await this.fetcher(new URL(path,this.origin), { method: "GET", headers: { Authorization: "Bearer " + token, Accept: "application/json" }, cache: "no-store", credentials: "omit", redirect: "error", signal });
-    if (!response.ok) throw new TasApiError(response.status);
+    const headers: Record<string,string> = { Authorization: "Bearer " + token, Accept: "application/json" };
+    if (mutation) headers["Content-Type"] = "application/json";
+    const response = await this.fetcher(new URL(path,this.origin), {
+      ...(mutation ? { method: mutation.method, body: mutation.json } : { method: "GET" }),
+      headers, cache: "no-store", credentials: "omit", redirect: "error", signal
+    });
+    if (!response.ok || (mutation && !mutation.success.includes(response.status))) throw new TasApiError(response.status);
     let value: unknown;
     try { value = await response.json(); } catch { throw new TasContractError(); }
     if (!matches(value,schema)) throw new TasContractError();
     return value as T;
+  }
+}
+export class TasReadClient extends TasTransport {
+  private read<T>(path: string, schema: Schema, signal?: AbortSignal): Promise<T> {
+    return this.request<T>(path, schema, signal);
   }
   listPrograms(signal?: AbortSignal): Promise<Array<ProgramLookup>> {
     return this.read<Array<ProgramLookup>>("/api/v1/teacher/programs", {"type":"array","items":{"$ref":"#/components/schemas/ProgramLookup"}}, signal);
@@ -5038,5 +5304,35 @@ export class TasReadClient {
     }
     const search = params.toString();
     return this.read<HistoryMockSessionsPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/history` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/HistoryMockSessionsPage"}, signal);
+  }
+}
+
+export class TasWriteClient extends TasTransport {
+  async createLesson(input: TeacherLessonWriteRequest, signal?: AbortSignal): Promise<TeacherLessonWriteResponse> {
+    const schema = {"$ref":"#/components/schemas/TeacherLessonWriteRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherLessonWriteResponse>("/api/v1/teacher/lessons", {"$ref":"#/components/schemas/TeacherLessonWriteResponse"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
+  async updateProfile(input: { displayName: string }, signal?: AbortSignal): Promise<ProfileRow> {
+    const schema = {"type":"object","required":["displayName"],"properties":{"displayName":{"type":"string","description":"The server trims whitespace and requires 1–120 UTF-16 code units without control characters after trimming."}}};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<ProfileRow>("/api/v1/teacher/profile", {"$ref":"#/components/schemas/ProfileRow"}, signal, { method: "PATCH", json: JSON.stringify(body), success: [200] });
+  }
+  async correctLesson(lessonId: string, input: TeacherLessonCorrectionRequest, signal?: AbortSignal): Promise<TeacherLessonView> {
+    if (!matches(lessonId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/TeacherLessonCorrectionRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherLessonView>(`/api/v1/teacher/lessons/${encodeURIComponent(lessonId)}/correct`, {"$ref":"#/components/schemas/TeacherLessonView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async saveLessonParticipantFeedback(lessonId: string, membershipId: string, input: TeacherLessonFeedbackRequest, signal?: AbortSignal): Promise<TeacherLessonView> {
+    if (!matches(lessonId, { type: "string", format: "uuid" })) throw new TasContractError();
+    if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/TeacherLessonFeedbackRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherLessonView>(`/api/v1/teacher/lessons/${encodeURIComponent(lessonId)}/participants/${encodeURIComponent(membershipId)}/result`, {"$ref":"#/components/schemas/TeacherLessonView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
   }
 }
