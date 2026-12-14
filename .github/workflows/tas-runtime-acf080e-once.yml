@@ -1,0 +1,54 @@
+name: TAS standalone runtime build for acf080e
+on:
+  push:
+    branches: ['ci/tas-runtime-acf080e-20261214']
+permissions:
+  contents: read
+concurrency:
+  group: tas-runtime-acf080e-20261214
+  cancel-in-progress: false
+jobs:
+  image:
+    if: github.repository == 'Arthur200014/testing-hosting' && github.ref == 'refs/heads/ci/tas-runtime-acf080e-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'acf080ea529ee54c561fee287530e2a2d7f01dfc'
+          persist-credentials: false
+      - name: Build exact audited release without production access
+        shell: bash
+        env:
+          CHECKED_SHA: acf080ea529ee54c561fee287530e2a2d7f01dfc
+          CHECKED_SOURCE: 4f11465a1628bf0f53531f15e964d2a58c020053ea2f38b1e7feee074be06c0b
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CHECKED_SHA"
+          test "$(cd platform && bash scripts/release-source-id.sh)" = "$CHECKED_SOURCE"
+          docker build --platform linux/amd64 --target runtime --build-arg "TAS_BUILD_COMMIT=$CHECKED_SHA" --tag tas-runtime:acf080e ./platform
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' tas-runtime:acf080e)" = linux/amd64
+          test "$(docker image inspect --format '{{json .Config.Entrypoint}}' tas-runtime:acf080e)" = '["/app/runtime-entrypoint.sh"]'
+          docker run --rm --network none --read-only --entrypoint sh tas-runtime:acf080e -ec '
+            test -s /app/Platform.Api.dll
+            test -s /app/board-cabinet/student-entry.mjs
+            test -s /app/board-cabinet/teacher-quick-invite.mjs
+            test -s /app/board-cabinet/board-prototype/editor/dist/index.html
+            grep -q "inviteAuth" /app/board-cabinet/student.html
+            cat /app/tas-release.json
+          ' | python3 -c 'import json,os,sys; p=json.load(sys.stdin); assert p=={"schema":1,"commit":os.environ["CHECKED_SHA"],"sourceId":os.environ["CHECKED_SOURCE"]}; print(p)'
+          d="$RUNNER_TEMP/tas-runtime-acf080e"
+          mkdir "$d"
+          docker image inspect --format '{{.Id}}' tas-runtime:acf080e > "$d/image-id.txt"
+          cd "$d"
+          docker image save tas-runtime:acf080e | gzip -1 > tas-runtime-acf080e.tar.gz
+          sha256sum tas-runtime-acf080e.tar.gz > sha256.txt
+          sha256sum -c sha256.txt
+          cat image-id.txt sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tas-runtime-acf080e-linux-amd64
+          path: ${{ runner.temp }}/tas-runtime-acf080e
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
