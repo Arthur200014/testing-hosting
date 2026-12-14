@@ -63,6 +63,11 @@ if(pairGroup) {
   await pairGroup.runPairGroup({api,accounts,group,beforeLessons,call});
   process.exit(0);
 }
+if(process.env.TAS_INK_VISUAL_ONLY==='1') {
+  const {runInkVisual}=await import('./board-prototype/ink-visual-handoff-browser.mjs');
+  await runInkVisual({api,accounts,call});
+  process.exit(0);
+}
 if(process.env.TAS_SA06_REAL_ONLY==='1') {
   const {runAgendaReal}=await import('./frontend/agenda-real-browser.mjs');
   await runAgendaReal({api,accounts,call,password,output});

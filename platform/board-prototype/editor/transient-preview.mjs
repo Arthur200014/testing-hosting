@@ -45,10 +45,10 @@ export function appendPreviewPoint(points,x,y){
 // rolling window of the editor's actual, relative samples. Each packet can
 // stand alone; consecutive windows preserve the prefix across the 96-point
 // legacy thinning boundary. Never derive pressure from a coalesced polyline.
-function validInk(ink){
+function validInk(ink,limit){
   return ink&&finite(ink.x)&&finite(ink.y)&&typeof ink.simulatePressure==='boolean'&&
     Number.isSafeInteger(ink.start)&&ink.start>=0&&ink.start<MAX_RENDER_POINTS&&
-    Array.isArray(ink.points)&&ink.points.length>0&&ink.points.length<=NATIVE_WINDOW&&
+    Array.isArray(ink.points)&&ink.points.length>0&&ink.points.length<=limit&&
     ink.start+ink.points.length<=MAX_RENDER_POINTS&&
     ink.points.every(p=>Array.isArray(p)&&p.length===(ink.simulatePressure?2:3)&&
       finite(p[0])&&finite(p[1])&&(ink.simulatePressure||(Number.isFinite(p[2])&&p[2]>=0&&p[2]<=1)));
@@ -57,37 +57,87 @@ export function nativeInk(element,stroke){
   if(element?.type!=='freedraw'||!Array.isArray(element.points)||!element.points.length||
       element.points.length>MAX_RENDER_POINTS||typeof element.simulatePressure!=='boolean')return;
   const {x,y,simulatePressure}=element;
-  let start=Math.max(0,element.points.length-NATIVE_WINDOW);
-  const points=element.points.slice(start).map(([dx,dy],i)=>simulatePressure
-    ?[round(dx),round(dy)]:[round(dx),round(dy),Math.round(element.pressures?.[start+i]*10000)/10000]);
+  const points=element.points.map(([dx,dy],i)=>simulatePressure
+    ?[round(dx),round(dy)]:[round(dx),round(dy),Math.round(element.pressures?.[i]*10000)/10000]);
   // Capture fires before the native RAF. Include the observed endpoint now,
   // without delaying dispatch or predicting motion. The next editor snapshot
   // replaces it with the editor's exact sampled point(s).
   const last=stroke?.points.at(-1),tail=points.at(-1),pressure=stroke?.lastInput?.pressure;
-  if(stroke?.lastInput&&last&&(simulatePressure||Number.isFinite(pressure))&&
+  if(stroke?.lastInput&&last&&points.length<MAX_RENDER_POINTS&&(simulatePressure||Number.isFinite(pressure))&&
       (round(x+tail[0])!==last[0]||round(y+tail[1])!==last[1])){
     points.push([round(last[0]-x),round(last[1]-y),...(simulatePressure?[]:[pressure])]);
-    if(points.length>NATIVE_WINDOW){points.shift();start++;}
   }
-  const ink={x,y,simulatePressure,start,points};
-  if(validInk(ink))return ink;
+  const ink={x,y,simulatePressure,start:0,points};
+  if(validInk(ink,MAX_RENDER_POINTS))return ink;
+}
+// Long paths: encode the same hundredths of a scene unit and pressure
+// samples without thinning. Walk backwards so the tail always fits even
+// when the path cannot fit a single packet. Start from absolute coordinates
+// in every frame: no decoder state, identity or cursor needed to unpack.
+function packedPreview(payload,{x,y,simulatePressure,points}){
+  const ink={x,y,simulatePressure,start:MAX_RENDER_POINTS,packed:''};
+  const bytes=[],budget=3*Math.floor((MAX_BYTES-16-encoder.encode(JSON.stringify({...payload,ink})).length)/4);
+  const write=n=>{
+    while(n>=128){bytes.push((n&127)|128);n>>>=7;}
+    bytes.push(n);
+  };
+  const signed=n=>write(n<0?-2*n-1:2*n);
+  let px=0,py=0;
+  for(let i=points.length-1;i>=0;i--){
+    const [dx,dy,pressure]=points[i],cx=Math.round(dx*100),cy=Math.round(dy*100);
+    const before=bytes.length;
+    signed(cx-px);signed(cy-py);
+    if(!simulatePressure)write(Math.round(pressure*10000));
+    if(bytes.length>budget){bytes.length=before;break;}
+    ink.start=i;px=cx;py=cy;
+  }
+  if(!bytes.length)return;
+  ink.packed=btoa(String.fromCharCode(...bytes));
+  return encoder.encode(JSON.stringify({...payload,ink}));
 }
 export function previewBytes(stroke,element){
   const payload={points:stroke.points,color:stroke.color,width:stroke.width,opacity:stroke.opacity,
     elementId:element?.id??null};
   const ink=nativeInk(element,stroke);
   if(ink){
-    // Fit as much of the original path as possible, including the complete
-    // prefix on ordinary strokes even when a publisher changes its source ID.
-    // 128 rows always fit alongside the bounded fallback and the GCM tag.
-    for(;;){
+    if(ink.points.length<=NATIVE_WINDOW){
       const data=encoder.encode(JSON.stringify({...payload,ink}));
       if(data.length+16<=MAX_BYTES)return data;
-      if(ink.points.length<=128)break;
-      ink.start+=ink.points.splice(0,Math.min(64,ink.points.length-128)).length;
     }
+    const data=packedPreview(payload,ink);
+    if(data&&data.length+16<=MAX_BYTES)return data;
   }
   return encoder.encode(JSON.stringify(payload));
+}
+export function previewPacket(plain){
+  if(plain.byteLength+16>MAX_BYTES)return null;
+  try{
+    const row=JSON.parse(decoder.decode(plain));
+    if(row?.ink?.packed===undefined)return validPreview(row)?row:null;
+    const {packed,simulatePressure,start}=row.ink;
+    if(typeof packed!=='string'||row.ink.points!==undefined||typeof simulatePressure!=='boolean'||
+        !Number.isSafeInteger(start)||start<0||start>=MAX_RENDER_POINTS)return null;
+    const bytes=from64(packed),points=[];
+    let i=0,x=0,y=0;
+    const read=()=>{
+      let result=0;
+      for(let bits=0;bits<=28;bits+=7){
+        const n=bytes[i++];
+        if(n===undefined||bits===28&&n>15)throw new Error('Invalid preview sample');
+        result+=(n&127)*2**bits;
+        if(n<128)return result;
+      }
+    };
+    const delta=n=>n%2?-(n+1)/2:n/2;
+    while(i<bytes.length){
+      if(start+points.length>=MAX_RENDER_POINTS)return null;
+      x+=delta(read());y+=delta(read());
+      points.push(simulatePressure?[x/100,y/100]:[x/100,y/100,read()/10000]);
+    }
+    row.ink.points=points.reverse();
+    delete row.ink.packed;
+    return validPreview(row,MAX_RENDER_POINTS)?row:null;
+  }catch{return null;}
 }
 export function stitchInk(row,prior){
   const next=row.ink;
@@ -106,11 +156,11 @@ export function previewBrush(row){
     points:ink?ink.points.map(([dx,dy])=>[dx,dy]):row.points.map(([px,py])=>[px-x,py-y]),
     pressures:ink&&!ink.simulatePressure?ink.points.map(p=>p[2]):[],lastCommittedPoint:null};
 }
-export function validPreview(value){
+export function validPreview(value,limit=NATIVE_WINDOW){
   return value&&Array.isArray(value.points)&&value.points.length>=1&&value.points.length<=MAX_POINTS&&
     value.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(finite))&&colorPattern.test(value.color)&&
     Number.isFinite(value.width)&&value.width>=.5&&value.width<=16&&Number.isFinite(value.opacity)&&value.opacity>=0&&value.opacity<=100&&
-    (value.ink===undefined||validInk(value.ink))&&
+    (value.ink===undefined||validInk(value.ink,limit))&&
     (value.elementId===null||typeof value.elementId==='string'&&idPattern.test(value.elementId));
 }
 export function scenePoint(app,event){
@@ -514,9 +564,9 @@ export function createTransientPreview({api,overlay,getFreeDrawSvgPath,flushInk,
       const data=from64(frame.ciphertext),iv=from64(frame.iv);
       if(data.length<16||data.length>MAX_BYTES||iv.length!==12)return null;
       const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad(scope,frame.strokeId,frame.sequence)},await key,data);
-      const value=JSON.parse(decoder.decode(plain));
+      const value=previewPacket(plain);
       trace('decode',frame.strokeId,frame.sequence,{ms:performance.now()-decodeStart});
-      return validPreview(value)?{...value,id:frame.sourceId+'/'+frame.strokeId,sequence:frame.sequence}:null;
+      return value?{...value,id:frame.sourceId+'/'+frame.strokeId,sequence:frame.sequence}:null;
     }catch{return null;}
   }
   function publishInterval(){

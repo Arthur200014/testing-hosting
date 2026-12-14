@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendPreviewPoint,previewBytes,previewBrush,stitchInk,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt,publishWakeAction,shouldPrewarmPreviewPublisher} from './transient-preview.mjs';
+import {appendPreviewPoint,previewPacket,previewBytes,previewBrush,stitchInk,validPreview,scenePoint,previewPath,ACTIVE_PREVIEW_MS,IDLE_PREVIEW_MS,publishDueAt,publishWakeAction,shouldPrewarmPreviewPublisher} from './transient-preview.mjs';
 import {classifyPreviewCadence} from '../preview-cadence-metrics.mjs';
 test('preview points are bounded, finite and preserve endpoints',()=>{
  const points=[];for(let i=0;i<1000;i++)appendPreviewPoint(points,i,i/2);
@@ -72,11 +72,11 @@ for(const simulatePressure of [false,true])test('native '+(simulatePressure?'mou
     appendPreviewPoint(stroke.points,element.x+i,element.y+i%17);
     if(i%13!==0&&![95,96,97,128,184,383,384,649].includes(i))continue;
     const bytes=previewBytes(stroke,element);assert.ok(bytes.byteLength+16<=8192);
-    const row=JSON.parse(new TextDecoder().decode(bytes));assert.ok(validPreview(row));
+    const row=previewPacket(bytes);assert.ok(row);
     const {ink,...legacy}=row;
     assert.ok(validPreview(legacy));assert.ok(legacy.points.length<=96);
     if(i===184)assert.equal(ink.start,0,'ordinary strokes are independent of previous source');
-    if(i===649)assert.equal(stitchInk(row,undefined),undefined,'no artificial prefix on late join');
+    if(i===649)assert.equal(ink.start,0,'long stroke fully reconstructed without prior source');
     row.ink=stitchInk(row,previous);
     assert.ok(row.ink);
     const brush=previewBrush(row);
@@ -93,15 +93,22 @@ test('native preview fits GCM budget with worst case coordinates and rejects mal
   const max=-9999999.99;
   const stroke={points:Array(96).fill([max,max]),color:'#1864ab',width:16,opacity:99};
   const element={type:'freedraw',id:'n'.repeat(128),x:max,y:max,simulatePressure:false,
-    points:Array(512).fill([max,max]),pressures:Array(512).fill(.9876)};
+    points:Array.from({length:2048},(_,i)=>i%2?[max,max]:[-max,-max]),pressures:Array(2048).fill(.9876)};
   const bytes=previewBytes(stroke,element);assert.ok(bytes.byteLength+16<=8192);
-  const row=JSON.parse(new TextDecoder().decode(bytes));
-  assert.ok(validPreview(row));assert.ok(row.ink.points.length>=128);assert.ok(row.ink.start>0);
+  const row=previewPacket(bytes);
+  assert.ok(row);assert.ok(row.ink.points.length>=128);assert.ok(row.ink.start>0);
   for(const patch of [{points:[]},{points:[[0,1,1.1]]},{points:[[Infinity,0,1]]},{points:[[1,2]]},
       {simulatePressure:1},{start:-1},{start:4096},{points:Array(385).fill([0,0,0])}]){
     assert.ok(!validPreview({...row,ink:{...row.ink,...patch}}));
   }
   assert.equal(stitchInk(row,{...row,elementId:'different'}),undefined);
+  assert.equal(stitchInk(row,undefined),undefined,'no artificial prefix on late join');
+  assert.deepEqual(row.ink.points,element.points.slice(row.ink.start).map(([x,y])=>[x,y,.9876]));
+  const raw=JSON.parse(new TextDecoder().decode(bytes));
+  for(const packed of ['!','',btoa('x'),btoa(String.fromCharCode(255,255,255,255,128)),btoa('x'.repeat(8200))]){
+    raw.ink.packed=packed;
+    assert.equal(previewPacket(new TextEncoder().encode(JSON.stringify(raw))),null);
+  }
 });
 test('capture includes the newest observed point without waiting for editor RAF; no duplicate at rest',()=>{
   const stroke={points:[[10,10],[11,12]],color:'#1864ab',width:1,opacity:100,lastInput:{pressure:.75}};
@@ -111,4 +118,39 @@ test('capture includes the newest observed point without waiting for editor RAF;
   assert.deepEqual(element.points,[[0,0]]);
   element.points.push([1,2]);element.pressures.push(.75);
   assert.deepEqual(read(),[[0,0,.1],[1,2,.75]]);
+});
+
+test('same-source overlap preserves a longer-than-packet prefix; no cross-element splice',()=>{
+  const stroke={points:[[10,10],[11,12]],color:'#1864ab',width:1,opacity:100};
+  const element={type:'freedraw',id:'native',x:10,y:10,simulatePressure:false,points:[],pressures:[]};
+  let prior;
+  for(let j=0;j<20;j++){
+    for(let i=0;i<130;i++){element.points.push([i*2,j*2]);element.pressures.push(.73);}
+    const bytes=previewBytes(stroke,element);assert.ok(bytes.byteLength+16<=8192);
+    const row=previewPacket(bytes);assert.ok(row);
+    if(j===19){
+      assert.ok(row.ink.start>0);
+      assert.equal(stitchInk(row,{...prior,elementId:'different'}),undefined);
+    }
+    row.ink=stitchInk(row,prior);
+    assert.deepEqual(previewBrush(row).points,element.points);
+    prior=row;
+  }
+});
+test('650 moves with varying pressure survive a new source at samples 433 and 488',()=>{
+  const stroke={points:[],width:4,color:'#2563eb',opacity:100};
+  const element={id:'isolated-long-ink',type:'freedraw',x:240,y:720,
+    simulatePressure:false,points:[],pressures:[]};
+  const expected=[];
+  for(let i=0;i<=650;i++){
+    const dx=552*i/650,dy=Math.round(21*Math.sin(i/9)+13*Math.sin(i/3.15)),pressure=.47+.30*Math.sin(i/11);
+    appendPreviewPoint(stroke.points,element.x+dx,element.y+dy);
+    element.points.push([dx,dy]);element.pressures.push(pressure);
+    expected.push([Math.round(dx*100)/100,dy+0,Math.round(pressure*10000)/10000]);
+    if(i%11!==0&&![383,384,385,433,488,650].includes(i))continue;
+    const bytes=previewBytes(stroke,element);assert.ok(bytes.byteLength+16<=8192);
+    const row=previewPacket(bytes);assert.ok(row);
+    assert.deepEqual(stitchInk(row,undefined).points,expected);
+    const {ink,...legacy}=JSON.parse(new TextDecoder().decode(bytes));assert.ok(validPreview(legacy));
+  }
 });
