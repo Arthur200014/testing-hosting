@@ -858,6 +858,57 @@ export interface TeacherUpdateGroupRequest {
   autoApproveInvites?: boolean;
 }
 
+export interface TeacherScheduleRuleCreateRequest {
+  requestId: string;
+  classId: string;
+  classKind: "individual" | "group";
+  daysMask: number;
+  startMinute: number;
+  durationMinutes: number;
+  timeZoneId: string;
+  isActive?: boolean;
+}
+
+export interface TeacherScheduleRuleUpdateRequest {
+  expectedRevision: number;
+  daysMask: number;
+  startMinute: number;
+  durationMinutes: number;
+  timeZoneId: string;
+  isActive: boolean;
+}
+
+export interface TeacherClassRevisionRequest {
+  expectedRevision: number;
+}
+
+export interface TeacherPeriodCandidate {
+  ruleId: string;
+  lessonAt: string;
+  durationMinutes: number;
+  timeZoneId: string;
+  existingLessonIds: Array<string>;
+}
+
+export interface TeacherPeriodPreviewRequest {
+  classId: string;
+  classKind: "individual" | "group";
+  from: string;
+  to?: string;
+  count?: number | null;
+}
+
+export interface TeacherPeriodPlanRequest {
+  requestId: string;
+  period: TeacherPeriodPreviewRequest;
+  expectedCandidates: Array<TeacherPeriodCandidate>;
+}
+
+export interface TeacherPeriodPlanResponse {
+  createdLessonIds: Array<string>;
+  skippedCount: number;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -5435,6 +5486,248 @@ const schemas: Readonly<Record<string, Schema>> = {
       "title"
     ],
     "description": "Existing group full-form editing with current revision; omitted capacity and boolean settings take API defaults. Omit memberIds to preserve enrollment. No invitation command is available through this client."
+  },
+  "TeacherScheduleRuleCreateRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classKind": {
+        "type": "string",
+        "enum": [
+          "individual",
+          "group"
+        ]
+      },
+      "daysMask": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 127,
+        "description": "Bit 0 (1) is Monday; bit 6 (64) is Sunday."
+      },
+      "startMinute": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0,
+        "maximum": 1439,
+        "description": "Local minute of the day in five-minute increments. A slot cannot run past midnight."
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 15,
+        "maximum": 240,
+        "description": "Duration in five-minute increments."
+      },
+      "timeZoneId": {
+        "type": "string",
+        "description": "A valid IANA zone; all active slots in the class must use one zone."
+      },
+      "isActive": {
+        "type": "boolean",
+        "default": true
+      }
+    },
+    "required": [
+      "requestId",
+      "classId",
+      "classKind",
+      "daysMask",
+      "startMinute",
+      "durationMinutes",
+      "timeZoneId"
+    ],
+    "description": "Saves a repeating schedule rule only; no lesson or attendance is created."
+  },
+  "TeacherScheduleRuleUpdateRequest": {
+    "type": "object",
+    "properties": {
+      "expectedRevision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1
+      },
+      "daysMask": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 127,
+        "description": "Bit 0 (1) is Monday; bit 6 (64) is Sunday."
+      },
+      "startMinute": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0,
+        "maximum": 1439,
+        "description": "Local minute of the day in five-minute increments. A slot cannot run past midnight."
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 15,
+        "maximum": 240,
+        "description": "Duration in five-minute increments."
+      },
+      "timeZoneId": {
+        "type": "string",
+        "description": "A valid IANA zone; all active slots in the class must use one zone."
+      },
+      "isActive": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "expectedRevision",
+      "daysMask",
+      "startMinute",
+      "durationMinutes",
+      "timeZoneId",
+      "isActive"
+    ]
+  },
+  "TeacherClassRevisionRequest": {
+    "type": "object",
+    "properties": {
+      "expectedRevision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1
+      }
+    },
+    "required": [
+      "expectedRevision"
+    ]
+  },
+  "TeacherPeriodCandidate": {
+    "type": "object",
+    "properties": {
+      "ruleId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "lessonAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "timeZoneId": {
+        "type": "string"
+      },
+      "existingLessonIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "required": [
+      "ruleId",
+      "lessonAt",
+      "durationMinutes",
+      "timeZoneId",
+      "existingLessonIds"
+    ],
+    "description": "Reuse these complete values (including ordered existingLessonIds and the timestamp string) in the period save."
+  },
+  "TeacherPeriodPreviewRequest": {
+    "type": "object",
+    "properties": {
+      "classId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classKind": {
+        "type": "string",
+        "enum": [
+          "individual",
+          "group"
+        ]
+      },
+      "from": {
+        "type": "string",
+        "format": "date"
+      },
+      "to": {
+        "type": "string",
+        "format": "date"
+      },
+      "count": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 31
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "classId",
+      "classKind",
+      "from"
+    ],
+    "description": "Dates are local; range mode requires to and includes 1–31 calendar days. With count, preview the next 1–31 slots from from and to may be omitted."
+  },
+  "TeacherPeriodPlanRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "period": {
+        "$ref": "#/components/schemas/TeacherPeriodPreviewRequest"
+      },
+      "expectedCandidates": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherPeriodCandidate"
+        }
+      }
+    },
+    "required": [
+      "requestId",
+      "period",
+      "expectedCandidates"
+    ],
+    "description": "Pass the same period and the exact ordered preview candidates. Reuse requestId only for an identical normalized request."
+  },
+  "TeacherPeriodPlanResponse": {
+    "type": "object",
+    "properties": {
+      "createdLessonIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "skippedCount": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "createdLessonIds",
+      "skippedCount"
+    ],
+    "description": "IDs of newly created lessons and the count of existing starts skipped."
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -5936,6 +6229,12 @@ export class TasReadClient extends TasTransport {
 }
 
 export class TasWriteClient extends TasTransport {
+  async createScheduleRule(input: TeacherScheduleRuleCreateRequest, signal?: AbortSignal): Promise<TeacherScheduleRuleView> {
+    const schema = {"$ref":"#/components/schemas/TeacherScheduleRuleCreateRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherScheduleRuleView>("/api/v1/teacher/schedule-rules", {"$ref":"#/components/schemas/TeacherScheduleRuleView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
+  }
   async createLesson(input: TeacherLessonWriteRequest, signal?: AbortSignal): Promise<TeacherLessonWriteResponse> {
     const schema = {"$ref":"#/components/schemas/TeacherLessonWriteRequest"};
     const body = requestBody(input, schema);
@@ -6013,6 +6312,32 @@ export class TasWriteClient extends TasTransport {
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<TeacherGroupClassView>(`/api/v1/teacher/groups/${encodeURIComponent(groupId)}`, {"$ref":"#/components/schemas/TeacherGroupClassView"}, signal, { method: "PATCH", json: JSON.stringify(body), success: [200] });
+  }
+  async updateScheduleRule(ruleId: string, input: TeacherScheduleRuleUpdateRequest, signal?: AbortSignal): Promise<TeacherScheduleRuleView> {
+    if (!matches(ruleId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/TeacherScheduleRuleUpdateRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherScheduleRuleView>(`/api/v1/teacher/schedule-rules/${encodeURIComponent(ruleId)}`, {"$ref":"#/components/schemas/TeacherScheduleRuleView"}, signal, { method: "PATCH", json: JSON.stringify(body), success: [200] });
+  }
+  async disableScheduleRule(ruleId: string, input: TeacherClassRevisionRequest, signal?: AbortSignal): Promise<TeacherScheduleRuleView> {
+    if (!matches(ruleId, { type: "string", format: "uuid" })) throw new TasContractError();
+    const schema = {"$ref":"#/components/schemas/TeacherClassRevisionRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherScheduleRuleView>(`/api/v1/teacher/schedule-rules/${encodeURIComponent(ruleId)}/disable`, {"$ref":"#/components/schemas/TeacherScheduleRuleView"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async previewSchedulePeriod(input: TeacherPeriodPreviewRequest, signal?: AbortSignal): Promise<Array<TeacherPeriodCandidate>> {
+    const schema = {"$ref":"#/components/schemas/TeacherPeriodPreviewRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<Array<TeacherPeriodCandidate>>("/api/v1/teacher/schedule-rules/period-preview", {"type":"array","items":{"$ref":"#/components/schemas/TeacherPeriodCandidate"}}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async saveSchedulePeriod(input: TeacherPeriodPlanRequest, signal?: AbortSignal): Promise<TeacherPeriodPlanResponse> {
+    const schema = {"$ref":"#/components/schemas/TeacherPeriodPlanRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherPeriodPlanResponse>("/api/v1/teacher/schedule-rules/period-plan", {"$ref":"#/components/schemas/TeacherPeriodPlanResponse"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
   }
 }
 
