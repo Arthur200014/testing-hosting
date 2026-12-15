@@ -12,7 +12,8 @@ export function createInteractiveRuntime(options) {
 }`);
 const ui = moduleUrl(`export function createInteractiveLessonUI(options) { if (options.mountError) throw Error('mount failed'); return { dispose: options.dispose }; }`);
 const { createInteractiveLessonRuntime } = await import(moduleUrl((await read('interactive-lesson-runtime.js'))
-  .replace('./interactive-runtime.js', runtime).replace('./interactive-lesson-ui.js', ui)));
+  .replace('./interactive-runtime.js', runtime).replace('./interactive-lesson-ui.js', ui)
+  .replace('./realtime-result-queue.js', nested)));
 function config(overrides = {}) {
   const local = new Map();
   return { queueKey:'guide:results', toPayload:(n,{ round })=>({eventId:round, score:n}),

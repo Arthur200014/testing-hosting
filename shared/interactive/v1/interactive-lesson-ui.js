@@ -564,5 +564,23 @@ export async function createStandaloneLesson({ ui = {}, ...options } = {}) {
       .catch(error => { active = null; throw error; });
     return active;
   }
-  return { ui: controls, createInkPointerController, loadRuntime };
+  // Authentication and results never import or initialize Firebase.
+  async function loadResults(resultOptions = false) {
+    const [{ createPlatformData }, { createResultChannel }] = await Promise.all([
+      import('./platform-data.js'), import('./realtime-result-queue.js')
+    ]);
+    const data = createPlatformData({ ...options.data, studentAuth: false });
+    let disposed = false;
+    const results = resultOptions === false ? null : createResultChannel(data, resultOptions, () => disposed);
+    return {
+      data, results,
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        results?.dispose();
+        data.dispose?.();
+      }
+    };
+  }
+  return { ui: controls, createInkPointerController, loadRuntime, loadResults };
 }

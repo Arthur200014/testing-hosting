@@ -1,5 +1,5 @@
-// No guide, host CSS, accounts, remote assets or backend. Exercises the optional
-// UI in isolation, including mounting and tearing it down on another page.
+// Exercises the shared lesson UI in isolation, then the #18 result flow
+// using only a mock student profile and a mock result provider.
 import { strict as assert } from 'node:assert';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -133,6 +133,81 @@ try {
   assert.deepEqual(await page.evaluate(() => window.events), ['pen', 'undo', 'clear', 'restore', 2, 'clear']);
   assert.deepEqual(errors, []);
   console.log('PASS: standalone lesson UI, names, access by role, connectivity, scoped undo and disposal');
+  // Open the real #18 guide without loading Firebase or writing to GAS.
+  const quizPage = await browser.newPage({ viewport: { width: 390, height: 810 }, reducedMotion: 'reduce' });
+  quizPage.setDefaultTimeout(7500);
+  const guidePath = '/testing-hosting/EGA/18/gaid.html';
+  const guide = await readFile(new URL('../EGA/18/gaid.html', import.meta.url), 'utf8');
+  const results = [], remote = [], guideErrors = [];
+  let validations = 0;
+  quizPage.on('pageerror', e => guideErrors.push(e.name));
+  quizPage.on('websocket', () => remote.push('websocket'));
+  await quizPage.route('**/*', async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.origin === origin) {
+      if (url.pathname === guidePath) return route.fulfill({ contentType: 'text/html;charset=UTF-8', body: guide });
+      const module = /^\/testing-hosting\/(shared\/interactive\/v1\/[a-z0-9-]+\.js)$/.exec(url.pathname);
+      if (module) return route.fulfill({
+        contentType: 'text/javascript;charset=UTF-8',
+        body: await readFile(new URL('../' + module[1], import.meta.url), 'utf8')
+      });
+    }
+    if (url.hostname === 'script.google.com') {
+      if (request.method() === 'GET') {
+        const callback = url.searchParams.get('callback');
+        assert.equal(url.searchParams.get('action'), 'validateStudent');
+        assert.equal(url.searchParams.get('code'), 'SYN18');
+        assert.match(callback, /^[a-zA-Z0-9_]+$/);
+        validations++;
+        return route.fulfill({ contentType: 'text/javascript', body:
+          callback + '({"ok":true,"student":{"studentId":"qa18","studentName":"Тестовый профиль"}});' });
+      }
+      if (request.method() === 'POST') {
+        const row = request.postDataJSON();
+        results.push(row);
+        return route.fulfill({ json: { ok: true, saved: true, eventId: row.eventId },
+          headers: { 'Access-Control-Allow-Origin': origin } });
+      }
+    }
+    if (['document','script','fetch','xhr'].includes(request.resourceType()))
+      remote.push(url.hostname);
+    return route.abort();
+  });
+  await quizPage.goto(origin + guidePath, { waitUntil: 'domcontentloaded' });
+  await quizPage.locator('#guideResultSolo').click();
+  await quizPage.locator('#guideResultCode').fill('SYN18');
+  await quizPage.locator('#guideResultSignIn').click();
+  const answerKey = [2,0,3,1,1,2,0,1,2,1,0,2,1,0,1,0,2,1,0,1,1,2,1,0,1,1,1,1,1,1,1,2];
+  const send = quizPage.locator('#guideResultSend');
+  const selectAnswer = i => quizPage.locator(
+    '#guideResultDialog input[data-result-question="' + (5 + Math.floor(i / 4)) + ':' + (i % 4) + '"][value="' + answerKey[i] + '"]'
+  ).check();
+  for (let i = 0; i < 32; i++) {
+    await selectAnswer(i);
+    await quizPage.waitForFunction(count =>
+      document.querySelector('#guideResultStatus')?.textContent?.startsWith('Отвечено: ' + count + '/32.'), i + 1);
+    if (i === 30) {
+      assert.equal(await send.isDisabled(), true);
+      assert.equal(results.length, 0);
+    }
+  }
+  assert.equal(await send.isEnabled(), true);
+  assert.equal(results.length, 0);
+  const receipt = quizPage.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).hostname === 'script.google.com');
+  await send.evaluate(button => { button.click(); button.click(); });
+  await receipt;
+  await quizPage.locator('#guideResultNew').waitFor();
+  assert.ok(validations >= 2, 'Verify the owner again before sending grade');
+  assert.equal(results.length, 1);
+  const expected = { action:'submitTest', studentCode:'SYN18', studentId:'qa18', testId:'EGE-18-GUIDE-PARAMETERS-01',
+    programId:'EGE_MATH', topicId:'task-18', correct:32, total:32, score:32, maxScore:32, percent:100,
+    correctCount:32, totalCount:32, scorePercent:100 };
+  for (const [k,v] of Object.entries(expected)) assert.equal(results[0][k],v,k);
+  assert.equal(Number(results[0].taskNumber),18);
+  assert.match(results[0].eventId,/^[a-zA-Z0-9._:-]{8,120}$/);
+  assert.deepEqual(remote,[]);
+  assert.deepEqual(guideErrors,[]);
+  console.log('PASS: EGE 18 standalone 32-question result, one verified score, no Firebase');
 } finally {
   await browser.close();
 }
