@@ -39,6 +39,24 @@ if (args.Contains(TestingHosting.Platform.Boards.PlannedRoomOwnershipFixture.Com
     return;
 }
 
+// Private operator CLI. Input is two lines: the exact teacher email and workspace slug (blank requires a unique active match).
+if (args.Contains("--own-teacher-ids-readonly", StringComparer.Ordinal))
+{
+    try
+    {
+        if (args.Length != 1) throw new InvalidOperationException();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await OwnTeacherIds.WriteAsync(StartupConfiguration.GetConnectionString(builder.Configuration),
+            Console.In, Console.Out, Console.IsInputRedirected, timeout.Token);
+    }
+    catch (Exception)
+    {
+        Console.Error.WriteLine("Teacher ID lookup failed or did not match exactly one active membership.");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 // Private CLI only: no web host, migrations, bootstrap or arbitrary SQL.
 if (args.Contains("--db-role-readonly", StringComparer.Ordinal))
 {
