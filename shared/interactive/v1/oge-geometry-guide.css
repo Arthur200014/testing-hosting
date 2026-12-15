@@ -1,6 +1,10 @@
 /* A worksheet fills the viewport. All drawing surfaces use the same local box
    for the diagram and strokes; no transform or zoom on the slide or its parents. */
+html:has(> body.oge-guide) {
+  inline-size: 100%; block-size: 100%; overflow: hidden; overscroll-behavior: none;
+}
 body.oge-guide {
+  inline-size: 100%; max-inline-size: 100%; min-inline-size: 0;
   --ink: #16344a;
   --muted: #48635e;
   --paper: #fffdf3;
@@ -24,7 +28,7 @@ body.oge-guide {
   --badge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath d='M4 37 23 5l20 32H4ZM12 37l10-17 10 17m-4-25 5-7m0 14 9-5' fill='none' stroke='black' stroke-linejoin='round' stroke-linecap='round' stroke-width='3'/%3E%3C/svg%3E");
   height: var(--h);
   margin: 0;
-  overflow: hidden;
+  overflow: hidden; overflow: clip;
   color: var(--ink);
   background: var(--paper);
   font: 16px/1.4 var(--font-body);

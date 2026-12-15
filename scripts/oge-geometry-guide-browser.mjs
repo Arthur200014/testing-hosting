@@ -202,6 +202,9 @@ async function solo(n){
     assert.notEqual(first.sourceId,alternative.sourceId);
     for(const [width,height] of sizes){
       await p.setViewportSize({width,height});
+      // Check the final viewport frame, not the former desktop layout before
+      // the browser has dispatched resize and recalculated dynamic viewport units.
+      await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       // Check the longest text per family; all tasks also go through the actual slide renderer below.
       const failures=await p.evaluate(()=>{
         const $=s=>document.querySelector(s), tasks=JSON.parse($('#ogeData').textContent).tasks;
@@ -222,7 +225,9 @@ async function solo(n){
             check(!/\$|\\[A-Za-z]+|\*\*/.test($('#ogeStatement').textContent),t.id,'raw markup');
             if(t!==longest)continue;
             const doc=document.documentElement;
-            check(doc.scrollHeight<=innerHeight+1 && doc.scrollWidth<=innerWidth+1,t.id,'scroll');
+            check(doc.scrollHeight<=innerHeight+1 && doc.scrollWidth<=innerWidth+1,t.id,
+              'scroll '+doc.scrollWidth+'×'+doc.scrollHeight+' in '+innerWidth+'×'+innerHeight+
+              ', app='+Math.round($('#ogeApp').getBoundingClientRect().height));
             const statement=$('#ogeStatement'),footer=$('.oge-footer').getBoundingClientRect();
             const checkText=()=>check(statement.scrollWidth<=statement.clientWidth+1 && statement.getBoundingClientRect().bottom<=footer.top+1,t.id,'text clipped');
             checkText();
