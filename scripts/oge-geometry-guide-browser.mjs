@@ -240,7 +240,11 @@ async function solo(n){
         select(tasks[0].prototypeId);
         for(const q of ['#ogeRoom','#ogeInput','#ogeCheck','#ogeNext','#ogePrev','#ogeHelp','#ogePuzzle','#ogePdf','#ogeVariant','#ogePad']){
           const el=$(q),r=el.getBoundingClientRect();
-          check(r.bottom<=innerHeight+1 && r.left>=-1 && r.right<=innerWidth+1 && r.top>=-1 && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),q,'hidden control');
+          const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+          check(r.bottom<=innerHeight+1 && r.left>=-1 && r.right<=innerWidth+1 && r.top>=-1 && el.contains(hit),q,
+            'hidden control '+[r.left,r.right,r.top,r.bottom,innerWidth,innerHeight].map(Math.round).join('/')+
+            ' hit='+(hit?.id||hit?.className||hit?.localName||'none')+' app='+$('#ogeApp').clientWidth);
+
         }
         return failures.slice(0,12);
       });

@@ -105,8 +105,11 @@ body.oge-guide {
 
 .oge-guide #ogeApp {
   width: 100%; height: 100%; min-width: 0; min-height: 0;
-  display: grid; grid-template-rows: auto minmax(0,1fr) auto;
+  display: grid; grid-template-columns: minmax(0,1fr);
+  grid-template-rows: auto minmax(0,1fr) auto;
 }
+.oge-guide #ogeApp > :is(header,main,footer) { min-inline-size: 0; max-inline-size: 100% }
+
 .oge-guide :is(.oge-header,.oge-footer) {
   display: flex; align-items: center; justify-content: space-between;
   padding-inline: calc(var(--gutter) + var(--safe-l)) calc(var(--gutter) + var(--safe-r));
@@ -667,4 +670,11 @@ body.oge-guide {
   .oge-guide #ogeDialogBody .oge-formula math { font-size: 16px }
   .oge-guide #ogeDialogBody .oge-options { row-gap: 10px }
   .oge-guide #ogeDialogBody .oge-options button[data-piece] { min-height: 44px; padding: 6px }
+}
+
+@media (max-width: 360px) {
+  .oge-guide .oge-header .oge-progress { min-inline-size: 0; flex: 1 1 0; }
+  .oge-guide .oge-header .oge-room { min-inline-size: 0; max-inline-size: 46%; }
+  .oge-guide .oge-header #ogeRoom { inline-size: 100%; white-space: normal; }
+  .oge-guide .oge-footer > :is(.oge-nav,.oge-tools,.oge-answer) { min-inline-size: 0; inline-size: 100%; }
 }
