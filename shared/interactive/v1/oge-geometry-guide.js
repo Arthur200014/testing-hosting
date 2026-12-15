@@ -1,4 +1,6 @@
 import {createStandaloneLesson,captureWorksheetJpeg} from './interactive-lesson-ui.js';
+import {createFuelRace} from './oge-fuel-race.js';
+import {createFormulaMatch} from './oge-formula-match.js';
 import {createLocalInkStream,createSvgInkLayer,smoothInkPath} from './drawing-transport.js';
 
 const $=(id,root=document)=>root.querySelector(id);
@@ -101,13 +103,6 @@ function diagram(svg,token){
  const result=copy(parsed);result.removeAttribute('width');result.removeAttribute('height');
  result.setAttribute('role','img');result.setAttribute('aria-label',label||'Чертёж к задаче');return result;
 }
-const samplePuzzles={
- 15:{prompt:'Заверши формулу: в треугольнике сумма внутренних углов…',formula:'$\\angle A+\\angle B+\\angle C$',choices:['$180^\\circ$','$90^\\circ$','$360^\\circ$'],correct:0,why:'Углы любого треугольника в сумме дают 180°.'},
- 16:{prompt:'Как вписанный угол связан с дугой, на которую он опирается?',formula:'$\\angle ACB = \\square \\cdot \\angle AOB$',choices:['$\\frac{1}{2}$','$1$','$2$'],correct:0,why:'Вписанный угол равен половине центрального, опирающегося на ту же дугу.'},
- 17:{prompt:'Восстанови площадь трапеции. a и b — основания, h — высота.',formula:'$S=\\square$',choices:['$\\frac{a+b}{2}h$','$abh$','$(a+b)h$'],correct:0,why:'Площадь равна произведению полусуммы оснований и высоты.'},
- 18:{prompt:'Составь правило для длины наклонного отрезка на клетчатой бумаге.',formula:'$d=\\square$',choices:['$\\sqrt{a^2+b^2}$','$a+b$','$ab$'],correct:0,why:'Горизонтальный и вертикальный шаги образуют катеты прямоугольного треугольника.'},
- 19:{prompt:'Как опровергнуть утверждение «все ромбы — квадраты»?',formula:'Контрпример',choices:['Ромб с углом 60°','Квадрат','Любой прямоугольник'],correct:0,why:'Ромб с непрямым углом удовлетворяет условию, но не заключению.'}
-};
 export async function bootGeometryGuide(config){
  const all=config.tasks;
  if(!Array.isArray(all)||!all.length)throw Error('Нет проверенных заданий');
@@ -122,6 +117,17 @@ export async function bootGeometryGuide(config){
  let roomOwner='', seatOwners={}, roomMembers={}, profileKey='', lastCanvas=0, tool='cursor',brush='#a32b3c',thickness=4,rendered='',feedbackTimer,dialogFocus,loading=false;
  const memberSlots=new Set(['A','B']),joined=()=>!!role,teacher=()=>role==='teacher',writing=()=>role!=='observer';
  const input=$('#ogeInput'), dialog=$('#ogeDialog'), dlgBody=$('#ogeDialogBody'), result=$('#ogeResult');
+ // Pages may briefly serve cached guide markup while shared modules update.
+ const former=$('#ogePuzzle');
+ if(former&&!$('#ogeDrive')){
+  former.id='ogeDrive';former.dataset.action='drive';former.removeAttribute('aria-label');
+  former.setAttribute('aria-haspopup','dialog');former.textContent='Заезд';
+ }
+ if(!$('#ogeFormulas')){
+  const button=create('button','Формулы');button.id='ogeFormulas';button.type='button';
+  button.dataset.action='formulas';button.setAttribute('aria-haspopup','dialog');$('.oge-tools').append(button);
+ }
+
  const layers=[$('#ogeInk'),$('#ogePadInk')].map(svg=>createSvgInkLayer({svg}));
  const prefixSurface=(id,zone,view)=>id+'__'+zone+'__'+view;
  const sec=()=>seat||'A';
@@ -298,57 +304,92 @@ export async function bootGeometryGuide(config){
    }
   });
  }
- function puzzle(){
-  const p=current.puzzle||samplePuzzles[config.exam];
-  openDialog(config.puzzleName,body=>{
-   const title=create('p');rich(title,p.prompt);body.append(title);
-   const formula=create('p');formula.className='oge-formula';rich(formula,p.formula);body.append(formula);
-   const options=create('div');options.className='oge-options';body.append(options);
-   const note=create('p');note.setAttribute('role','status');
-   function place(i){
-    if(!Number.isSafeInteger(i)||i<0||i>=p.choices.length)return;
-    const good=i===p.correct;
-    for(const c of options.querySelectorAll('button')){
-     c.removeAttribute('data-answer');c.setAttribute('aria-pressed',String(Number(c.dataset.piece)===i));
-    }
-    const chip=options.querySelector('[data-piece="'+i+'"]');chip.dataset.answer=good?'good':'bad';
-    rich(formula,p.formula);
-    const cell=formula.querySelector('mphantom')||Array.from(formula.querySelectorAll('mo')).find(x=>['□','?'].includes(x.textContent));
-    const chosen=String(p.choices[i]).replace(/^\$|\$$/g,'');
-    if(cell){
-     const isMath=String(p.choices[i]).startsWith('$');
-     const host=cell.closest('math');
-     if(!isMath&&['□','?'].includes(host?.textContent.trim())){
-      const piece=create('span',chosen);piece.className='oge-puzzle-piece';piece.style.display='inline';
-      host.replaceWith(piece);
-     }else{
-      const piece=isMath?math(chosen).firstElementChild:document.createElementNS(mathNS,'mtext');
-      if(!isMath)piece.textContent=chosen;
-      piece.style.color=good?'#235244':'#982d3c';
-      cell.replaceWith(piece);
-     }
-    }else{
-     const placed=create('span');placed.className='oge-puzzle-piece';
-     rich(placed,' → '+p.choices[i]);formula.append(placed);
-    }
-    formula.dataset.answer=good?'good':'bad';
-    if(good)rich(note,p.why||'Верно.');else note.textContent='Не эта деталь. Попробуйте другую.';
-   }
-   formula.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('text/x-oge-piece'))e.preventDefault();});
-   formula.addEventListener('drop',e=>{
-    const v=e.dataTransfer?.getData('text/x-oge-piece');
-    if(!/^[0-9]+$/.test(v||''))return;
-    e.preventDefault();place(Number(v));
-   });
-   p.choices.forEach((choice,i)=>{
-    const b=create('button');b.type='button';b.dataset.piece=String(i);b.draggable=true;rich(b,choice);
-    b.setAttribute('aria-pressed','false');
-    b.onclick=()=>place(i);
-    b.addEventListener('dragstart',e=>e.dataTransfer?.setData('text/x-oge-piece',String(i)));
-    options.append(b);
-   });
-   body.append(note);
+ // Practice stays local: neither activity uses the lesson writer, alters the
+ // active slide or contributes to the worksheet's saved answers/progress.
+ const activity=create('dialog'),activityHost=create('div');
+ let activityController,activityReturn;
+ activity.className='oge-activity';activityHost.className='oge-activity-host';
+ activity.append(activityHost);document.body.append(activity);
+ function closeActivity(){if(activity.open)activity.close();}
+ function disposeActivity(){
+  activityController?.destroy();activityController=null;activityHost.replaceChildren();
+ }
+ activity.addEventListener('close',()=>{
+  if(activity.open)return;
+  disposeActivity();
+  if(activityReturn?.isConnected)activityReturn.focus({preventScroll:true});
+  activityReturn=null;
+ });
+ function startActivity(kind,title,trigger,setup){
+  if(activity.open)return;
+  disposeActivity();
+  activityReturn=trigger;
+  activity.dataset.kind=kind;
+  activity.setAttribute('aria-label',title);
+  activity.showModal();
+  try{activityController=setup();}catch(error){
+   closeActivity();notify('Не удалось открыть «'+title+'».');console.error(error);
+  }
+ }
+ function formulas(){
+  startActivity('formulas','Формулы',$('#ogeFormulas'),()=>{
+   const close=create('button','×');
+   close.className='oge-activity-close';close.type='button';
+   close.setAttribute('aria-label','Закрыть формулы');close.onclick=closeActivity;
+   const panel=create('div');panel.className='oge-formula-host';activityHost.append(close,panel);
+   const match=createFormulaMatch({host:panel,task:config.exam,renderMath:rich});
+   close.focus({preventScroll:true});
+   return match;
   });
+ }
+ function renderFuelQuestion(container,task){
+  const card=create('article');card.className='oge-fuel-question';card.dataset.bankId=task.id;
+  const source=create('p','Банк MathStart · '+task.sourceId);
+  source.className='oge-fuel-source';card.append(source);
+  const statement=create('div');statement.className='ogr-question-text';card.append(statement);
+  const claims=config.exam===19?task.statement.split(/(?:^|\n)\s*([123])[).]\s*/):[];
+  if(claims.length===7){
+   const intro=create('p');rich(intro,claims[0].trim());statement.append(intro);
+   const list=create('ol');
+   for(let i=1;i<claims.length;i+=2){
+    const item=create('li');item.value=Number(claims[i]);rich(item,claims[i+1].trim());list.append(item);
+   }
+   const instruction=create('p',task.answers[0]?.length===2?'Запишите два номера подряд, без пробелов.':'Запишите номер верного утверждения.');
+   statement.append(list,instruction);
+  }else rich(statement,task.statement);
+  const figure=config.exam===19?null:diagram(task.svg,'fuel');
+  if(figure){const frame=create('figure');frame.className='ogr-question-diagram';frame.append(figure);card.append(frame);}
+  container.append(card);
+ }
+ function drive(){
+  // A launch snapshots a route of distinct bank cards. Start with the
+  // current concept, then mix in others (№19 has only two prototypes).
+  const start=current;
+  let route=[];
+  function makeRoute(){
+   const previous=new Set(route.map(t=>t.id)),seen=new Set(),prototypes=new Set();
+   route=[];
+   function add(t){if(!t||seen.has(t.id)||route.length>=3)return;seen.add(t.id);prototypes.add(t.prototypeId);route.push(t);}
+   const sample=items=>{
+    const fresh=items.filter(t=>!previous.has(t.id)),choices=fresh.length?fresh:items;
+    return choices[Math.floor(Math.random()*choices.length)];
+   };
+   const alternatives=groups.get(start.prototypeId).filter(t=>t.id!==start.id);
+   add(sample(alternatives)||start);
+   while(route.length<3){
+    const others=all.filter(t=>!prototypes.has(t.prototypeId));
+    const candidates=others.length?others:all.filter(t=>!seen.has(t.id));
+    if(!candidates.length)break;
+    add(sample(candidates));
+   }
+  }
+  makeRoute();
+  startActivity('race','Георалли',$('#ogeDrive'),()=>createFuelRace({
+   host:activityHost,getQuestion:index=>route[index],onRestart:makeRoute,
+   renderQuestion:renderFuelQuestion,
+   checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
+   onClose:closeActivity,theme:config.theme,exam:config.exam
+  }));
  }
  function caption(target,t){const p=create('p');rich(p,t);target.append(p);}
  function imageStroke(records){
@@ -591,7 +632,7 @@ export async function bootGeometryGuide(config){
     onTool:t=>{tool=t;pointer.forEach(p=>p.setTool(t));},
     onColor:c=>{brush=c;pointer.forEach(p=>p.setColor(c));},
     onWidth:w=>{thickness=w;pointer.forEach(p=>p.setWidth(w));},
-    onUndo:()=>{const other=1-lastCanvas,svg=other?$('#ogePadInk'):$('#ogeInk');if(!pointer[lastCanvas].undo()&&svg.getClientRects().length)pointer[other].undo();},
+    onUndo:()=>{if(activity.open)return;const other=1-lastCanvas,svg=other?$('#ogePadInk'):$('#ogeInk');if(!pointer[lastCanvas].undo()&&svg.getClientRects().length)pointer[other].undo();},
     onClear:()=>{const i=lastCanvas,s=authorizedSurface(i);if(joined()&&!teacher())return;for(const r of active().getRecords(s))active().erase(r.id);}
    }},
   pdf:{getRole:()=>role,getSessionKey:()=>[epoch,member,seat].join(':'),getPages:snapshot,capture,
@@ -605,7 +646,7 @@ export async function bootGeometryGuide(config){
  $('#ogeInk').addEventListener('pointerdown',()=>lastCanvas=0);
  $('#ogePadInk').addEventListener('pointerdown',()=>lastCanvas=1);
  for(const [id,fn] of Object.entries({
-  ogePrev:()=>step(-1),ogeNext:()=>step(1),ogeVariant:variant,ogeHelp:help,ogePuzzle:puzzle,ogePad:()=>resizePane(document.body.dataset.focus==='ink'?'work':'ink'),
+  ogePrev:()=>step(-1),ogeNext:()=>step(1),ogeVariant:variant,ogeHelp:help,ogeDrive:drive,ogeFormulas:formulas,ogePad:()=>resizePane(document.body.dataset.focus==='ink'?'work':'ink'),
   ogePdf:()=>openDialog('PDF по уроку',body=>{
    const notes=create('button','Листы с записями');notes.onclick=()=>void exportPdf('notes');body.append(notes);
    if(lesson.pdf.canExport('all')){const all=create('button','Все чистые листы');all.onclick=()=>void exportPdf('all');body.append(all);}
@@ -638,7 +679,7 @@ export async function bootGeometryGuide(config){
   if(e.defaultPrevented||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||document.querySelector('dialog[open]')||e.target?.closest?.('input,textarea,select,button,summary,[contenteditable=true]'))return;
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();step(e.key==='ArrowRight'?1:-1);}
  });
- addEventListener('pagehide',()=>{pointer.forEach(p=>p.flush());if(joined())void leave();});
+ addEventListener('pagehide',()=>{closeActivity();disposeActivity();pointer.forEach(p=>p.flush());if(joined())void leave();});
  roomUI();setTask(current,true);
  return lesson;
 }
