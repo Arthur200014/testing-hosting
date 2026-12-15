@@ -291,7 +291,7 @@ try {
   assert.deepEqual(await snapshots(),[]);
   const workbook={lesson:5,notes:{5:'PDF_TEST_NOTE',6:'   '},
     ink:{'-1':[{id:'test1',color:'#bb1122',space:'page',w:5,points:[{x:0.1,y:0.1},{x:0.2,y:0.2}]}]}};
-  workbook.ink.bank=[{...workbook.ink['-1'][0],id:'bank-test'}];
+  workbook.ink.bank=[{...workbook.ink['-1'][0],id:'bank-test',points:[{x:0.1,y:0.005},{x:0.2,y:0.006}]}];
   for (const teacher of [false,true]) {
     await quizPage.evaluate(({teacher,workbook})=>{
       const role=teacher?'Учитель':'Ученик';
