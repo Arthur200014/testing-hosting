@@ -1,3 +1,7 @@
+// The PDF adapter is also available in standalone/TAS without the realtime SDK.
+import { createWorksheetPdfExporter as createLessonPdf, captureWorksheetJpeg } from './worksheet-pdf.js';
+export { createLessonPdf, captureWorksheetJpeg };
+
 // Shared visual shell for a single collaborative lesson per document.
 // All transport, identity verification and content decisions stay in the host.
 const SHELL = `
@@ -551,11 +555,28 @@ export function createInteractiveLessonUI({
   };
 }
 
-// One entry point for standalone guides. The pointer controller is local;
-// only an explicit sign-in (or restoring a lesson) loads the Firebase SDK.
-// Use studentLimit: null for a common board without reserved seats.
-export async function createStandaloneLesson({ ui = {}, ...options } = {}) {
+/**
+ * One import for standalone guides. Only joining/restoring a lesson loads Firebase.
+ * Use studentLimit: null for a common board without reserved seats.
+ *
+ * @example
+ * import { createStandaloneLesson, captureWorksheetJpeg } from './interactive-lesson-ui.js';
+ * const { pdf } = await createStandaloneLesson({
+ *   ui, pdf: { getRole, getSessionKey, getPages, capture }
+ * });
+ * notesButton.onclick = () => pdf.download('notes');
+ * allButton.onclick = () => pdf.download('all');
+ *
+ * getPages(mode) snapshots the material without navigating; mark pages with
+ * notes as hasInk: true. capture(page, { includeInk }) can use
+ * captureWorksheetJpeg. With cross-origin images, supply a print adapter
+ * instead of capture and call assertActive() from its options before printing.
+ * Existing guides can use createLessonPdf(pdfOptions) from the same import.
+ * Use pdf.canExport('all') for visibility; refresh it on session changes.
+ */
+export async function createStandaloneLesson({ ui = {}, pdf = false, ...options } = {}) {
   const { createInkPointerController } = await import('./drawing-transport.js');
+  const lessonPdf = pdf === false ? null : createLessonPdf(pdf);
   const controls = createInteractiveLessonUI({ ...ui, standaloneTools: true });
   let active;
   function loadRuntime() {
@@ -582,5 +603,5 @@ export async function createStandaloneLesson({ ui = {}, ...options } = {}) {
       }
     };
   }
-  return { ui: controls, createInkPointerController, loadRuntime, loadResults };
+  return { ui: controls, pdf: lessonPdf, createInkPointerController, loadRuntime, loadResults };
 }

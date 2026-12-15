@@ -9,6 +9,7 @@ on:
       - 'platform/rt05-formula-dual-browser.test.mjs'
       - 'scripts/ege17-formula-browser.mjs'
       - 'shared/interactive/v1/interactive-*.js'
+      - 'shared/interactive/v1/worksheet-pdf.js'
       - 'shared/interactive/v1/platform-*.js'
       - 'shared/interactive/v1/legacy-api-client.js'
       - 'shared/interactive/v1/realtime-*.js'

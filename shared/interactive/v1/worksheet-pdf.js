@@ -34,29 +34,100 @@ export async function captureWorksheetJpeg({node,width,height,css='',scale=2,bac
   const result={bytes:new Uint8Array(await blob.arrayBuffer()),w:canvas.width,h:canvas.height};canvas.width=canvas.height=0;return result;
 }
 
-export function createWorksheetPdfExporter({getRole=()=>null,getPages,capture,onProgress=()=>{},buildPdf=buildJpegPdf}={}) {
-  if(typeof getPages!=='function'||typeof capture!=='function')throw new TypeError('PDF needs page and capture adapters');
-  let busy=false;
-  return {
-    get busy(){return busy;},
-    async export(mode='notes'){
-      if(mode!=='notes'&&mode!=='all')throw new TypeError('Unknown PDF mode');
-      if(mode==='all'&&getRole()!=='teacher')throw Error('Teacher required');
-      if(busy)throw Error('PDF export already running');
-      busy=true;
-      try{
-        // getPages must snapshot page IDs/content and authoritative ink, not change live navigation.
-        const pages=await getPages(mode);
-        const selected=mode==='notes'?pages.filter(p=>p.hasInk===true):pages;
-        if(!selected.length)return null;
-        const images=[];
-        for(let i=0;i<selected.length;i++){
-          if(mode==='all'&&getRole()!=='teacher')throw Error('Teacher required');
-          images.push(await capture(selected[i],{mode,includeInk:mode==='notes'}));
-          onProgress(i+1,selected.length);
+// A guide supplies a snapshot of its own pages. Notes may be freehand strokes
+// or text entries; mark only nonempty pages hasInk: true. For clean sheets
+// capture must omit ink/answers. A print adapter is for cross-origin images
+// which the browser can print but cannot read back from a canvas.
+export function createWorksheetPdfExporter({
+  getRole = () => null, getSessionKey = () => null, getTasChannel = () => null,
+  getPages, capture, print, onProgress = () => {}, buildPdf = buildJpegPdf,
+  filename = mode => mode === 'all' ? 'lesson.pdf' : 'notes.pdf', save
+} = {}) {
+  if (typeof getPages !== 'function' || (typeof capture !== 'function' && typeof print !== 'function')) {
+    throw new TypeError('PDF needs page and capture or print adapters');
+  }
+  let busy = false, disposed = false;
+
+  // For rendering buttons; run() rechecks live role, room and delivery path.
+  function canExport(mode = 'notes') {
+    return !disposed && (mode === 'notes' || (mode === 'all' && getRole() === 'teacher'));
+  }
+
+  async function run(mode, deliver) {
+    if (mode !== 'notes' && mode !== 'all') throw new TypeError('Unknown PDF mode');
+    if (disposed) throw Error('PDF adapter disposed');
+    if (busy) throw Error('PDF export already running');
+    busy = true;
+    try {
+      const role = getRole(), session = getSessionKey(), channel = getTasChannel();
+      // Recheck identity after every asynchronous stage. Do not send a snapshot
+      // to another student, or switch from a closed TAS channel to a local file.
+      function assertActive() {
+        if (disposed) throw Error('PDF adapter disposed');
+        const current = getRole();
+        if (mode === 'all' && current !== 'teacher') throw Error('Teacher required');
+        if (role !== current || session !== getSessionKey() || channel !== getTasChannel()) {
+          throw Error('PDF session changed');
         }
-        return await buildPdf(images);
-      }finally{busy=false;}
+      }
+      assertActive();
+      if (!capture && (!deliver || channel)) throw Error('PDF capture required');
+      const pages = await getPages(mode);
+      assertActive();
+      if (!Array.isArray(pages)) throw new TypeError('PDF needs a page list');
+      const selected = mode === 'notes' ? pages.filter(p => p.hasInk === true) : pages;
+      if (!selected.length) return null;
+      const options = { mode, includeInk: mode === 'notes', assertActive };
+      if (!capture) {
+        // The adapter must call assertActive immediately before opening print.
+        return await print(selected, options);
+      }
+      const images = [];
+      for (let i = 0; i < selected.length; i++) {
+        assertActive();
+        const image = await capture(selected[i], options);
+        assertActive();
+        if (Array.isArray(image)) {
+          if (!image.length) throw Error('PDF capture returned no pages');
+          images.push(...image);
+        } else {
+          images.push(image);
+        }
+        onProgress(i + 1, selected.length);
+      }
+      assertActive();
+      const blob = await buildPdf(images);
+      assertActive();
+      if (deliver) {
+        if (channel) await channel.exportPdf(blob, mode);
+        else if (save) await save(blob, mode);
+        else downloadPdf(blob, filename(mode));
+      }
+      return blob;
+    } finally {
+      busy = false;
     }
+  }
+
+  return {
+    get busy() { return busy; },
+    canExport,
+    export: (mode = 'notes') => run(mode, false),
+    download: (mode = 'notes') => run(mode, true),
+    dispose() { disposed = true; }
   };
+}
+
+function downloadPdf(blob, name) {
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  try {
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
 }

@@ -71,9 +71,8 @@ header h1{color:#fcf1db}header .eyebrow{color:#91d9c0}header p{color:#b6c9cb}hea
 </dialog>
 <div id="answer-effect" class="answer-effect" aria-hidden="true"></div>
 <section class="task" id="task"><svg class="sheet-ink" id="inkA" aria-label="Доска на всём листе"></svg><div class="taskhead"><div><div class="eyebrow" id="chapter"></div><b id="tasknum"></b></div><div class="task-nav"><button id="method-open" hidden>Метод следов</button><select id="modules" aria-label="Раздел"></select><select id="jumper" aria-label="Задача"></select></div></div><div class="grid"><div class="visual"><div class="ink-paper" id="paperA"><svg class="figure" tabindex="0" aria-label="Чертёж. Перетаскивайте для поворота или используйте стрелки" id="svg" viewBox="0 0 520 400"></svg><span class="writing-label">Поле для записей</span><svg class="ink-layer" id="legacyInkA" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg><div class="figure-answer" id="figureAnswerA" hidden></div><div class="figure-tools"><button id="showA" aria-pressed="false">Показать итог</button><button id="resetViewA" title="Исходный ракурс" aria-label="Исходный ракурс">⟲</button></div></div><div class="variant-b" id="variantB" hidden><svg class="sheet-ink" id="inkB" aria-label="Доска варианта Б"></svg><h3 id="variantTitle"></h3><p id="variantQuestion"></p><p id="variantProgress" class="sub" aria-live="polite"></p><div id="variantOptions" style="font-size:12px;margin:8px 0"></div><div class="ink-paper" id="paperB"><svg class="figure" tabindex="0" aria-label="Чертёж. Перетаскивайте для поворота или используйте стрелки" id="svgB" viewBox="0 0 520 400"></svg><span class="writing-label">Поле варианта Б</span><svg class="ink-layer" id="legacyInkB" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg><div class="figure-answer" id="figureAnswerB" hidden></div><div class="figure-tools"><button id="showB" aria-pressed="false">Показать итог</button><button id="resetViewB" title="Исходный ракурс" aria-label="Исходный ракурс">⟲</button></div></div></div></div><div class="content"><div id="section-meta" hidden><p id="section-title"></p><p id="section-bank"></p></div><div class="problem-meta"><span class="sub" id="mode"></span><span class="sub" id="shape"></span></div><h2 id="question"></h2><div id="answers"></div><div class="actions"><button class="secondary" id="hint">Теория / подсказка</button><button class="secondary" id="solution">Шаги решения</button></div><div class="theory hidden" id="theory"></div><div class="feedback hidden" id="feedback" aria-live="polite"></div></div></div><div class="footer"><button id="prev">← Предыдущая</button><span class="sub" id="position"></span><button class="primary" id="next">Следующая →</button></div></section><details class="source" id="facts"><summary>Справочник: все 49 фактов из банка</summary><div id="theoryall"></div></details><div class="source">Основа: предоставленный HTML-банк MathM №14 (64 уникальных задачи). Упражнения новые, с упрощёнными условиями, а не копии оригиналов. Некоторые формулировки теорем уточнены для математической точности. Номера исходных задач приведены в подсказках как тематические ориентиры, не как совпадающие условия. В самостоятельном режиме прогресс сохраняется в браузере. Для совместного урока требуется подключение к сети.</div></main><script type="module">
-import {createInteractiveLessonUI} from "../../shared/interactive/v1/interactive-lesson-ui.js";
+import {createInteractiveLessonUI,createLessonPdf,captureWorksheetJpeg} from "../../shared/interactive/v1/interactive-lesson-ui.js";
 import {createLessonInk,createSvgInkLayer,readLessonInk,smoothInkPath} from "../../shared/interactive/v1/drawing-transport.js";
-import {captureWorksheetJpeg,createWorksheetPdfExporter} from "../../shared/interactive/v1/worksheet-pdf.js";
 import {acceptTasLessonChannel} from "../../shared/interactive/v1/tas-lesson-channel.mjs";
 import {createStereoTasAdapter} from "../../shared/interactive/v1/stereo-tas-adapter.mjs";
 import {tasUuid} from "../../shared/interactive/v1/tas-ink-adapter.mjs";
@@ -431,7 +430,8 @@ function updateLegacyInk(){
 }
 
 function finishInk(){for(const b of [inkA,inkB]){b?.pointer.flush();b?.stream.flush()}}
-function disposeInk(){finishInk();for(const b of [inkA,inkB]){b?.pointer.dispose();b?.stream.dispose()}inkA=inkB=null}
+let inkSession=0;
+function disposeInk(){inkSession++;finishInk();for(const b of [inkA,inkB]){b?.pointer.dispose();b?.stream.dispose()}inkA=inkB=null}
 function attachInk(){disposeInk();const scope=room||'solo',author=role?member:'solo';
  const make=(svg,n)=>createLessonInk({svg:$(svg),scope,storageKey:APP+':ink:'+scope+':'+author+':'+n, getSurface:()=>sheetSurface(n==='A'?mainPanel():n),getAuthor:()=>author,getMetadata:()=>({rotation:n==='B'?-32:rotation}),
  storage:tasActive?null:undefined,
@@ -801,13 +801,55 @@ const oldStore=store;store=function(){if(!role){soloSaved=saved;oldStore()}};
 $('solution').onclick=()=>result(false,true);
 function pdfNode(page,withInk){const t=page.task,node=document.createElement('div');node.style.cssText='position:relative;width:1100px;height:760px;background:#fffaf2;color:#292329;padding:36px;font:22px Arial;box-sizing:border-box';node.innerHTML='<h2 style="font-size:24px;margin:0 0 14px">ЕГЭ №14 · лист '+page.number+' · вариант '+page.variant+'</h2><div style="font-size:23px;margin-bottom:12px">'+esc(t.q)+'</div><div style="display:flex;gap:24px"><div style="position:relative;width:570px;height:548px;border:1px solid #ddd"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 400" style="width:100%;height:80%;display:block">'+diagram(t,page.angle)+'</svg></div><div style="flex:1">'+(t.steps?.map(step=>step.q)||t.options||[]).map(o=>'<div style="padding:8px;border-bottom:1px solid #ddd">'+mathText(o)+'</div>').join('')+'</div></div>';if(withInk){paintPdfInk(node.querySelector('div[style*="position:relative"]'),page.strokes);paintPdfInk(node,page.sheetStrokes);}return node}
 function paintPdfInk(target,strokes){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 1000 1000');svg.setAttribute('preserveAspectRatio','none');svg.style.cssText='position:absolute;inset:0;width:100%;height:100%';for(const r of Object.values(strokes||{})){const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',smoothInkPath(r.pts.map(q=>[q.x,q.y])));p.setAttribute('stroke',r.color);p.setAttribute('stroke-width',r.width);p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');p.setAttribute('fill','none');p.setAttribute('vector-effect','non-scaling-stroke');svg.append(p)}target.append(svg)}
-const exporter=createWorksheetPdfExporter({getRole:()=>role,getPages:async mode=>{finishInk();const a=readLessonInk(inkA?.stream),b=readLessonInk(inkB?.stream);const board={},metadata={...a.metadata,...b.metadata};for(const k of new Set([...Object.keys(a.board),...Object.keys(b.board)])){board[k]={...(a.board[k]||{}),...(b.board[k]||{})};}const pages=[];for(const t of tasks){for(const variant of role==='teacher'&&roomState?.limit===2?['A','B']:role==='student'&&slot===2?['B']:['A']){const key='task-'+t.id+'-'+variant,strokes=board[key],sheetStrokes=board[key+'-sheet'];pages.push({number:t.id,variant,task:variant==='B'?taskB(t.id):t,angle:mode==='notes'?(metadata[key+'-sheet']?.rotation??metadata[key]?.rotation??-32):-32,strokes,sheetStrokes,hasInk:!!(Object.keys(strokes||{}).length||Object.keys(sheetStrokes||{}).length)})}}return pages},capture:(page,{includeInk})=>captureWorksheetJpeg({node:pdfNode(page,includeInk),width:1100,height:760,scale:1.5,css:'.fraction{display:inline-flex;vertical-align:middle;flex-direction:column;align-items:center;line-height:1.15}.fraction span:first-child{border-bottom:1px solid currentColor;padding:0 .18em}'}),onProgress:(n,total)=>pdfNotice('PDF '+n+' / '+total)});
+// Read the available A/B workspaces once. Rendering never navigates the live lesson.
+function stereoPdfPages(mode){
+ finishInk();
+ const variants=role==='teacher'&&roomState?.limit===2?['A','B']:[mainPanel()];
+ const board={},metadata={};
+ if(mode==='notes'){
+  for(const panel of [inkA,inkB]){
+   const snapshot=readLessonInk(panel?.stream);
+   Object.assign(metadata,snapshot.metadata);
+   for(const [key,strokes] of Object.entries(snapshot.board))board[key]={...board[key],...strokes};
+  }
+ }
+ return tasks.flatMap(t=>variants.map(variant=>{
+  const key='task-'+t.id+'-'+variant,strokes=board[key],sheetStrokes=board[key+'-sheet'];
+  return {
+   number:t.id,variant,task:variant==='B'?taskB(t.id):t,
+   angle:metadata[key+'-sheet']?.rotation??metadata[key]?.rotation??-32,
+   strokes,sheetStrokes,hasInk:!!(Object.keys(strokes||{}).length||Object.keys(sheetStrokes||{}).length)
+  };
+ }));
+}
+const exporter=createLessonPdf({
+ getRole:()=>role,
+ getSessionKey:()=>[inkSession,slot,roomState?.limit].join(':'),
+ getTasChannel:()=>tasChannel,
+ filename:mode=>'stereometry-'+mode+'.pdf',
+ getPages:stereoPdfPages,
+ capture:(page,{includeInk})=>captureWorksheetJpeg({
+  node:pdfNode(page,includeInk),width:1100,height:760,
+  // TAS caps the blob at 32 MiB; two variants can mean 338 sheets.
+  scale:tasRequested?1.25:1.5,quality:tasRequested ? .84 : .94,
+  css:'.fraction{display:inline-flex;vertical-align:middle;flex-direction:column;align-items:center;line-height:1.15}.fraction span:first-child{border-bottom:1px solid currentColor;padding:0 .18em}'
+ }),
+ onProgress:(n,total)=>pdfNotice('PDF '+n+' / '+total)
+});
 let pdfNoticeTimer;
 function pdfNotice(message){
  const notice=$('lesson-notice');notice.textContent=message;notice.hidden=false;
  clearTimeout(pdfNoticeTimer);pdfNoticeTimer=setTimeout(()=>{notice.hidden=true;},4000);
 }
-async function pdf(mode){if(mode==='all'&&role!=='teacher')return;try{const blob=await exporter.export(mode);if(!blob){pdfNotice('Нет листов с записями');return}if(tasChannel){await tasChannel.exportPdf(blob,mode);pdfNotice('PDF готов в кабинете TAS');return}const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='stereometry-'+mode+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);pdfNotice('PDF сформирован')}catch(e){pdfNotice('Ошибка PDF: '+e.message)}}
+async function pdf(mode){
+ if(exporter.busy||mode==='all'&&role!=='teacher')return;
+ $('pdfNotes').disabled=$('pdfAll').disabled=true;
+ try{
+  const blob=await exporter.download(mode);
+  pdfNotice(!blob?'Нет листов с записями':tasChannel?'PDF готов в кабинете TAS':'PDF сформирован');
+ }catch(e){pdfNotice('Ошибка PDF: '+e.message)}
+ finally{$('pdfNotes').disabled=$('pdfAll').disabled=false}
+}
 $('pdfNotes').onclick=()=>pdf('notes');$('pdfAll').onclick=()=>pdf('all');
 function publishCamera(panel,view){
  if(!role||!rt)return;

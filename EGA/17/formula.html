@@ -63,6 +63,7 @@ body.capture #course-actions,body.joint-student-theory #course-actions{display:n
 @media(max-width:480px){#course-actions{top:6px;gap:5px}#course-actions #formula-launch,#course-actions #shared-launch{font-size:12px;min-height:34px;padding:7px 10px}#course-actions #shared-launch svg{width:15px;height:15px}}
 @media print{#course-actions{display:none!important}}
 </style><style>.j-remove-place{margin-left:auto;white-space:nowrap;font-size:12px!important;padding:6px 9px!important;border:1px solid #b98b78!important;border-radius:8px!important;background:#fff3e4!important;color:#883e43!important}.joint-slot{flex-wrap:wrap;gap:8px}</style><style>/* Whole-course lesson and persistent ink. */
+body:has(#joint-ink.draw):not(:has(#fq.open)) #course-actions{z-index:10009}
 #course-actions #export-pdf{font:800 12px Arial;background:#fff3db;color:#73454c;border:1px solid #cba97b;border-radius:8px;padding:9px 12px;cursor:pointer;white-space:nowrap;box-shadow:0 2px 8px #0002}
 #joint-theory-hud{top:auto;bottom:65px;max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center;z-index:10011}
 #joint-theory-label{max-width:48vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -692,7 +693,7 @@ const jJson=(k,d)=>{try{return JSON.parse(jGet(k))||d}catch{return d}};
 const jSleep=t=>new Promise(r=>setTimeout(r,t));const jCard=id=>cards.find(c=>c.id===Number(id));const jChapter=()=>jState?.chapter||'all';
 function jPlayerKey(code){let h=2166136261;for(const ch of String(code)){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return'p_'+(h>>>0).toString(36)}
 // Dynamic by design: TAS must never evaluate Firebase/GAS, and the standalone
-// worksheets, local kitchen, ink and PDF also run without the network.
+// local worksheets and kitchen use no remote SDK. PDF needs only the local UI module.
 async function jConnect(){
  if(tasRequested)throw Error('Legacy lesson disabled in TAS');
  if(!jInit)jInit=import('../../shared/interactive/v1/interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
@@ -761,7 +762,7 @@ async function jTeacher(code){
  const run=++jRun,valid=await jRuntime.data.verifyTeacher(code);
  if(run!==jRun)return;
  if(!valid){jUi.message('Неверный код учителя.',true);return}
- jAuth=true;jUi.closeModal();jTeacherChoice();
+ archive=null;jAuth=true;jUi.closeModal();jTeacherChoice();
 }
 function jNewChoice(reviewIds=null){reviewIds=Array.isArray(reviewIds)&&reviewIds.length?reviewIds:null;jDialog(reviewIds?'Повторяем ошибки':'Новый урок','<p>Выберите количество учеников. Урок начнётся с рабочих листов.</p><label>Раздел для будущей игры<select id="j-topic">'+[...select.options].map(o=>'<option value="'+esc(o.value)+'">'+esc(o.textContent)+'</option>').join('')+'</select></label><div class="joint-actions"><button class="primary" id="j-one">1 ученик</button><button class="primary" id="j-two">2 ученика</button><button id="j-back">Назад</button></div>');el('j-topic').value=select.value;if(reviewIds){el('j-topic').value=jState?.chapter||'all';el('j-topic').disabled=true;}el('j-one').onclick=()=>jNew(1,el('j-topic').value,reviewIds);el('j-two').onclick=()=>jNew(2,el('j-topic').value,reviewIds);el('j-back').onclick=jTeacherChoice;}
 function jDeck(ch,ids){return shuffle(cards.filter(c=>(ch==='all'||c.chapter===ch)&&(!ids||ids.includes(c.id)))).map(c=>c.id)}
@@ -772,7 +773,7 @@ function jLobby(s,notice=''){const n=Object.keys(s.players||{}).length;let rows=
 async function jFreePlace(key){if(jRole!=='teacher'||jState?.status!=='lobby'||!jState.players[key])return;if(!confirm('Освободить место ученика «'+jState.players[key].name+'»?'))return;await jMutate(st=>{if(st.status!=='lobby'||!st.players[key])return false;delete st.players[key];return true});}
 async function jNew(limit,ch,ids=null){if(!jAuth||jBusy)return;jBusy=true;jUnsub?.();jConnUnsub?.();jPresenceUnsub?.();jDisconnect?.cancel().catch(()=>{});let s=jFresh(limit,ch,ids);jRole='teacher';jState=s;jLobby(s,'Подключаем занятие…');if(el('j-start'))el('j-start').disabled=true;try{await jConnect();await jTransport.set('',{meta:{sessionId:s.sessionId,appId:JAPP,openedAt:Date.now()},state:s});jSession=s.sessionId;jListen();}catch(e){jRole='';jState=null;jDialog('Не удалось открыть занятие','<p>Проверьте подключение к интернету.</p><div class="joint-actions"><button id="j-retry">Повторить</button></div>');el('j-retry').onclick=()=>jNew(limit,ch,ids)}finally{jBusy=false}}
 async function jRestore(){if(!jAuth||jBusy)return;jBusy=true;jStatus('Восстанавливаем занятие…');try{await jConnect();let snap=await jTransport.get('state');if(!snap.exists()){jStatus('Прошлая игра не найдена.');return}jState=jNorm(snap.val());jSession=jState.sessionId;jRole='teacher';jSeen='';jEffect=jState.event?.id||'';jListen();jRender()}catch{jStatus('Не удалось восстановить занятие.')}finally{jBusy=false}}
-function jClearPerson(){try{jRuntime.data.identity.clear()}catch{}jPerson=null;jRun++}
+function jClearPerson(){archive=null;try{jRuntime.data.identity.clear()}catch{}jPerson=null;jRun++}
 async function jJoin(code){
  if(tasRequested||jBusy||jRole||jLeaving)return;
  code=String(code||'').trim();
@@ -844,6 +845,7 @@ function jValidateCode(code){
 }
 async function jValidate(run,code,key,session){let attempt=0;while(run===jRun&&jRole==='student'&&jKey===key&&jSession===session){jVerify='проверяем имя · попытка '+(++attempt);jHud();if(jState?.status==='lobby')jStatus(jVerify);try{const p=await jValidateCode(code);if(run!==jRun||jSession!==session)return;Object.assign(jPerson,p,{verified:true});jSaveProfile(jPerson);jVerify='✓ подтверждён';await jMutate(s=>{if(!s.players[key])return false;Object.assign(s.players[key],{name:p.name,verified:true});return true});if(run===jRun&&jSession===session){jHud();jAllResults(jState)}return}catch(e){if(run!==jRun)return;if(e.terminal){jVerify='код не найден · игра продолжается';jHud();if(jState?.status==='lobby')jStatus(jVerify);return}jVerify='сервер не ответил · повторяем';jHud();if(jState?.status==='lobby')jStatus(jVerify);await jSleep(1200)}}}
 function jListen(){
+ archive=null;
  jUnsub?.();jConnUnsub?.();jPresenceUnsub?.();jPresence={};jOnline=false;jUi.setBrush({color:el('joint-color').value,width:el('joint-width').value});jSelectTool('cursor');inkListen();
  const sid=jSession,pk=jRole==='teacher'?'teacher':jKey;const memberKey='conn_'+jUUID();jMemberKey=memberKey;
  jUnsub=jRealtime.subscribeValue('state',snap=>{if(jLeaving||jSession!==sid)return;const st=jNorm(snap.val());if(!st||st.sessionId!==sid||(jRole==='student'&&!st.players[jKey])){jLeave(false).then(()=>jGate('Занятие изменилось или место освобождено. Подключитесь заново.'));return}jState=st;jRender()},()=>{jOnline=false;jHud();jControls()});
@@ -973,7 +975,7 @@ update=function(){jSoloUpdate();jControls()};
 el('formula-launch').onclick=()=>open();el('fq-close').onclick=()=>close();el('k-continue').onclick=()=>next();el('k-prev').onclick=()=>{if(jRole)jShelf(-1);else{shelf--;renderShelf()}};el('k-next-shelf').onclick=()=>{if(jRole)jShelf(1);else{shelf++;renderShelf()}};el('k-errors').onclick=()=>{if(!jRole)start(mode==='errors'?'all':'errors');else if(jRole==='teacher'&&jState?.status==='finished'&&jReviewIds(jState).length)jNewChoice(jReviewIds(jState))};el('k-reset').onclick=()=>{if(!jRole)start('all')};select.onchange=()=>{if(!jRole)start('all')};el('k-source').onclick=()=>{if(jRole)jTheory();else if(current){window.jLocalGo(pagePosition(current.page)-1);jSoloClose()}};
 el('k-joint').onclick=()=>{if(!jRole)jGate();else if(jState?.status==='lobby')jLobby(jState);else{jDialog('Совместный урок','<p>'+esc(jRole==='teacher'?'Вы ведёте занятие.':'Вы подключены к занятию.')+'</p><div class="joint-actions"><button id="j-return" class="primary">Продолжить</button><button id="j-exit">Выйти из урока</button>'+(jRole==='student'?'<button id="j-swap">Сменить ученика</button>':'')+'</div>');el('j-return').onclick=()=>el('joint-dialog').classList.remove('open');el('j-exit').onclick=()=>jLeave();if(el('j-swap'))el('j-swap').onclick=jChange}};
 el('shared-launch').onclick=()=>el('k-joint').click();
-el('j-finish').onclick=jFinish;el('j-switch').onclick=jChange;el('j-new-round').onclick=()=>{jAuth=true;jNewChoice()};el('j-exit-hud').onclick=()=>jLeave();el('joint-exit-theory').onclick=()=>jLeave();el('joint-back-kitchen').onclick=jBackKitchen;
+el('j-finish').onclick=jFinish;el('j-switch').onclick=jChange;el('j-new-round').onclick=()=>{if(jRole==='teacher')jNewChoice()};el('j-exit-hud').onclick=()=>jLeave();el('joint-exit-theory').onclick=()=>jLeave();el('joint-back-kitchen').onclick=jBackKitchen;
 // Preserve offline mistakes when leaving a shared lesson, and never let the old presence delete a new session's member.
 
 // Whole-course session. A recipe is a round within a lesson, not the lesson itself.
@@ -1107,34 +1109,90 @@ const origOpenCard=openCard;openCard=function(c,fixed){if(jDraw)jEndDraw();origO
 const oldStartSolo=jSoloStart;start=function(m){if(jRole)return;jEndDraw();soloKitchenId=jUUID();oldStartSolo(m);requestAnimationFrame(jBoard);};
 // Allow a completed game to be reopened for its summary, or replayed without replacing the lesson.
 el('j-finish').onclick=jFinish;el('joint-finish-theory').onclick=jFinish;el('joint-back-kitchen').onclick=jBackKitchen;el('j-new-round').onclick=()=>chooseRecipe();el('joint-exit-theory').onclick=()=>jLeave();el('j-exit-hud').onclick=()=>jLeave();el('k-errors').onclick=()=>{if(!jRole)start(mode==='errors'?'all':'errors');else if(jRole==='teacher'&&jGamePhase(jState)==='finished'&&jReviewIds(jState).length)chooseRecipe(jReviewIds(jState));};
-// Native raster PDF export, no CDN. ForeignObject captures the original worksheet HTML and SVG.
+// Only №17 layout and ink snapshots live here. PDF, role checks and delivery are shared.
 function inkOnClone(host,list,w,h){let ink=makeInk(list);Object.assign(ink.style,{position:'absolute',inset:'0',width:w+'px',height:h+'px',pointerEvents:'none',zIndex:'9999',overflow:'hidden'});host.append(ink);}
 const captureCSS=[...document.querySelectorAll('style')].map(x=>x.textContent).join('\n')+`\n*{animation:none!important;transition:none!important} .slide{box-shadow:none!important;transform:none!important;position:relative!important;display:flex!important}.slide .mini-hint button,.slide .statement-jump{visibility:hidden!important}#fq{position:relative!important;inset:auto!important;width:1440px!important;height:920px!important;display:block!important;overflow:hidden!important;padding:0!important}#fq.lesson-fixed .k-shell{top:0!important;left:0!important;transform:none!important;box-shadow:none!important}#fq .k-toolbar button,#fq .k-toolbar select,#fq #joint-hud button{visibility:hidden!important}#k-fx,#k-flash,.ta-motion,.k-rat-fireworks,.k-rat-tears{display:none!important}`;
 function clonePage(n,reveals){const node=slides[n-1].cloneNode(true);node.classList.add('active');node.style.transform='none';if(reveals){[...node.querySelectorAll('[data-act="key"]')].forEach((b,i)=>{const t=b.closest('.mini-hint')?.querySelector('.key-text')||node.querySelector('.key-text');if(t)t.classList.toggle('hidden',!reveals['p'+pageId(n)+'_'+i]);});}return node;}
 function restoreKitchenClone(key,meta){const tmp=document.createElement('template');if(shotCache.has(key)){tmp.innerHTML=shotCache.get(key);return tmp.content.firstElementChild;}const node=modal.cloneNode(true),c=meta?.cardId!=null?jCard(meta.cardId):null;const q=id=>node.querySelector('#'+id);if(!c){q('k-meta').textContent='КНИГА РЕЦЕПТОВ';q('k-question').textContent='Игра завершена';q('k-drawing').innerHTML='<div style="font-size:74px">🍲</div>';q('k-options').replaceChildren();q('k-feedback').hidden=false;q('k-feedback').textContent='Собрано '+(meta?.done||[]).length+' из '+(meta?.pool||[]).length+' ингредиентов.';return node;}q('k-meta').textContent=c.chapter+' · ингредиент '+String(c.id+1).padStart(2,'0')+' · лист '+pagePosition(c.page);q('k-question').innerHTML=fmt(c.q);q('k-current-icon').textContent=icon(c);q('k-drawing').innerHTML=c.diagram;q('k-options').replaceChildren();const opts=meta?.options?.length?meta.options:[c.a,...c.wrong];opts.forEach((o,i)=>{const b=document.createElement('button');b.className='k-option';b.innerHTML='<span class="letter">'+(i+1)+'</span><span>'+fmt(o)+'</span>';if(meta.selected!=null){if(o===c.a)b.classList.add('correct');else if(i===meta.selected)b.classList.add('incorrect');}q('k-options').append(b);});q('k-feedback').hidden=meta?.selected==null;q('k-feedback').innerHTML=meta?.selected==null?'':'<b>Правильная формула</b>'+fmt(c.a);q('k-feedback').classList.toggle('bad',meta?.selected!=null&&opts[meta.selected]!==c.a);const p=(meta?.pool||[]).map(jCard).filter(Boolean),d=new Set(meta?.done||[]),m=new Set(meta?.mistakes||[]);q('k-count').textContent=d.size+' / '+p.length;q('k-fill').style.width=(p.length?100*d.size/p.length:0)+'%';q('k-streak').textContent='Серия: '+(meta?.streak||0);q('k-first').textContent='С первого раза: '+(meta?.first||[]).length;q('k-shelf').replaceChildren();p.slice((meta?.shelf||0)*per,((meta?.shelf||0)+1)*per).forEach(card=>{const b=document.createElement('button');b.className='k-ingredient'+(d.has(card.id)?' done':m.has(card.id)?' err':'')+(card.id===c.id?' selected':'');b.innerHTML='<span class="num">'+String(card.id+1).padStart(2,'0')+'</span><span class="emoji">'+(d.has(card.id)?'✓':icon(card))+'</span><span class="state">'+(d.has(card.id)?'✓':m.has(card.id)?'↻':'')+'</span><span class="lab">'+esc(shortNames[card.block]||card.title)+'</span>';q('k-shelf').append(b);});q('k-shelf-count').textContent=((meta?.shelf||0)+1)+' / '+Math.max(1,Math.ceil(p.length/per));q('k-fx')?.replaceChildren();return node;}
 function exportPage(key,source){const list=source.board[key];if(key.startsWith('p')){const n=tasRequested?Number(key.slice(1)):pagePosition(Number(key.slice(1))),node=clonePage(n,source.reveals);inkOnClone(node,list,PAGE_W,PAGE_H);return {node,w:PAGE_W,h:PAGE_H};}const node=restoreKitchenClone(key,source.boardMeta?.[key]);node.classList.add('lesson-fixed','open');const host=node.querySelector('.k-shell');host.style.transform='none';inkOnClone(host,list,KITCHEN_W,KITCHEN_H);return{node,w:KITCHEN_W,h:KITCHEN_H};}
-async function jpegOf({node,w,h,scale=1,clean=false}){const root=document.createElement('div');root.setAttribute('xmlns','http://www.w3.org/1999/xhtml');if(clean)root.classList.add('capture');root.style.cssText=`position:relative;width:${w}px;height:${h}px;overflow:hidden;background:#fff8eb;color:#283c43;font-family:Arial,sans-serif;`;const style=document.createElement('style');style.textContent=captureCSS;root.append(style,node);const markup=new XMLSerializer().serializeToString(root),svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject width="${w}" height="${h}">${markup}</foreignObject></svg>`;const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await img.decode();const canvas=document.createElement('canvas');canvas.width=w*scale;canvas.height=h*scale;const ctx=canvas.getContext('2d');ctx.scale(scale,scale);ctx.fillStyle='#fff8eb';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0);const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Снимок не создан')),'image/jpeg',.94));return{bytes:new Uint8Array(await blob.arrayBuffer()),w:w*scale,h:h*scale};}
-function makePdf(images){const enc=new TextEncoder(),parts=[],offsets=[0];let pos=0;function add(x){const b=typeof x==='string'?enc.encode(x):x;parts.push(b);pos+=b.length;}function obj(id,body){offsets[id]=pos;add(id+' 0 obj\n');add(body);add('\nendobj\n');}add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Count '+images.length+' /Kids ['+images.map((_,i)=>(3+3*i)+' 0 R').join(' ')+'] >>');images.forEach((im,i)=>{const page=3+3*i,image=page+1,content=page+2,w=im.w*.6,h=im.h*.6;obj(page,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Im0 ${image} 0 R >> >> /Contents ${content} 0 R >>`);offsets[image]=pos;add(`${image} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`);add(im.bytes);add('\nendstream\nendobj\n');const stream=`q\n${w} 0 0 ${h} 0 0 cm\n/Im0 Do\nQ\n`;obj(content,`<< /Length ${enc.encode(stream).length} >>\nstream\n${stream}endstream`);});const xref=pos;add('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');for(let i=1;i<offsets.length;i++)add(String(offsets[i]).padStart(10,'0')+' 00000 n \n');add('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');return new Blob(parts,{type:'application/pdf'});}
-async function exportNotes(){if(exporting)return;exporting=true;const buttons=['export-pdf','k-export-pdf','k-export-top','joint-export-theory'].map(el);buttons.forEach(b=>b.disabled=true);try{await flushInk();let source=tasRequested?{board:jClone(boardData()),boardMeta:jClone(metaData()),reveals:tasRuntime.reveals()}:jRole&&jState?{board:jClone(boardData()),boardMeta:jClone(metaData()),reveals:jClone(jState.reveals||{})}:{board:jClone(soloBoard),boardMeta:jClone(soloMeta),reveals:null};if(!tasRequested&&!jRole&&!Object.values(source.board).some(x=>Object.keys(x||{}).length)){const last=archive||jJson(JAPP+':lastNotes',null);if(last)source=last;}const keys=Object.keys(source.board).filter(k=>Object.values(source.board[k]||{}).some(st=>Object.keys(st.pts||{}).length)).sort((a,b)=>{const ap=a.startsWith('p'),bp=b.startsWith('p');return ap&&bp?(tasRequested?Number(a.slice(1))-Number(b.slice(1)):pagePosition(Number(a.slice(1)))-pagePosition(Number(b.slice(1)))):ap?-1:bp?1:0;});if(!keys.length){notice('Пока нет листов с записями. Сделайте запись карандашом.');return;}if(kitchenOpen())cacheKitchen(jBoardKey());let images=[];for(let i=0;i<keys.length;i++){notice('Собираем конспект: '+(i+1)+' / '+keys.length);images.push(await jpegOf(exportPage(keys[i],source)));}const blob=makePdf(images);if(tasRequested){await tasRuntime.channel.exportPdf(blob,'notes');notice('PDF готов в кабинете TAS.');return;}const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Планиметрия-конспект-'+new Date().toLocaleDateString('sv-SE')+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);notice('Конспект готов: '+keys.length+' стр.');}catch(e){console.error('Export PDF',e);notice('Не удалось создать PDF. Попробуйте открыть файл в Chrome или Edge.');}finally{exporting=false;buttons.forEach(b=>b.disabled=false);}};
-['export-pdf','k-export-pdf','k-export-top','joint-export-theory'].forEach(id=>el(id).onclick=exportNotes);
-function canExportAll(){return tasRequested?!!tasRuntime?.teacher:jAuth&&jRole!=='student';}
-function syncAllExportButtons(){document.querySelectorAll('.teacher-export-all').forEach(b=>{b.hidden=!canExportAll();b.disabled=exporting;});syncTeacherProof();}
-async function exportAllSheets(){
- if(!canExportAll()||exporting)return;
- exporting=true;const buttons=[...document.querySelectorAll('.teacher-export-all,#j-export-all,#export-pdf,#k-export-pdf,#k-export-top,#joint-export-theory')];buttons.forEach(b=>b.disabled=true);
- try{
-  const images=[];
-  for(let i=0;i<slides.length;i++){
-   if(!canExportAll())throw Error('Экспорт прерван: выход из режима учителя');
-   notice('Экспорт всех листов: '+(i+1)+' / '+slides.length);
-   const node=clonePage(i+1,{});node.classList.remove('capture');node.querySelectorAll('.concealed,.faded').forEach(x=>x.classList.remove('concealed','faded'));node.querySelectorAll('.key-text').forEach(x=>x.classList.add('hidden'));
-   images.push(await jpegOf({node,w:PAGE_W,h:PAGE_H,scale:2,clean:true}));
-   if(i%4===0)await new Promise(r=>setTimeout(r,0));
-  }
-  const blob=makePdf(images);if(tasRequested){await tasRuntime.channel.exportPdf(blob,'all');notice('PDF готов в кабинете TAS.');return;}const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Планиметрия-все-листы-'+slides.length+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);notice('Готово: '+slides.length+' листов PDF.');
- }catch(e){console.error('Export all sheets',e);notice('Не удалось выгрузить все листы. Попробуйте Chrome или Edge.');}
- finally{exporting=false;buttons.forEach(b=>b.disabled=false);syncAllExportButtons();}
+function canExportAll(){return tasRequested?!!tasRuntime?.teacher:!jLeaving&&jAuth&&jRole!=='student';}
+function syncAllExportButtons(){
+ document.querySelectorAll('.teacher-export-all,#j-export-all').forEach(b=>{b.hidden=!canExportAll();b.disabled=exporting;});
+ document.querySelectorAll('#export-pdf,#k-export-pdf,#k-export-top,#joint-export-theory').forEach(b=>b.disabled=exporting);
+ syncTeacherProof();
 }
+function pdfSession(){
+ return tasRequested?tasRuntime?.channel.session.id:[jRun,jSession,jKey,jRole,jAuth,jLeaving].join(':');
+}
+async function pdfPages(mode){
+ if(mode==='all')return slides.map((_,i)=>({number:i+1}));
+ await flushInk();
+ let source;
+ if(tasRequested){
+  const {board,metadata}=tasRuntime.readInk();
+  source={board:jClone(board),boardMeta:jClone(metadata),reveals:tasRuntime.reveals()};
+ }else if(jRole){
+  source={board:jClone(boardData()),boardMeta:jClone(metaData()),reveals:jClone(jState?.reveals||{})};
+ }else{
+  source={board:jClone(soloBoard),boardMeta:jClone(soloMeta),reveals:null};
+  const hasNotes=board=>Object.values(board||{}).some(list=>Object.values(list||{}).some(stroke=>inkCount(stroke)>0));
+  if(!hasNotes(source.board)){
+   // No anonymous access to persisted notes from another user of this device.
+   // Offer only the lesson just left in the current document, before a new sign-in.
+   const last=archive;
+   if(last&&hasNotes(last.board)){
+    if(!confirm('На этой доске нет записей. Скачать конспект последнего совместного урока на этом устройстве?'))
+     throw new DOMException('Отменено','AbortError');
+    source=last;
+   }
+  }
+ }
+ if(kitchenOpen())cacheKitchen(jBoardKey());
+ const order=k=>k.startsWith('p')?(tasRequested?Number(k.slice(1)):pagePosition(Number(k.slice(1)))):Infinity;
+ return Object.keys(source.board).sort((a,b)=>order(a)-order(b)).map(key=>({
+  key,source,hasInk:Object.values(source.board[key]||{}).some(stroke=>inkCount(stroke)>0)
+ }));
+}
+function pdfSheet(page){
+ const node=clonePage(page.number,{});
+ node.classList.remove('capture');
+ node.querySelectorAll('.concealed,.faded').forEach(x=>x.classList.remove('concealed','faded'));
+ node.querySelectorAll('.key-text').forEach(x=>x.classList.add('hidden'));
+ return {node,w:PAGE_W,h:PAGE_H};
+}
+async function downloadLessonPdf(mode){
+ if(exporting||jLeaving||(mode==='all'&&!canExportAll())||(tasRequested&&!tasRuntime))return;
+ const session=pdfSession();
+ exporting=true;syncAllExportButtons();
+ try{
+  // This entry point has no static Firebase/GAS imports, including in TAS.
+  const {createLessonPdf,captureWorksheetJpeg}=await import('../../shared/interactive/v1/interactive-lesson-ui.js');
+  if(session!==pdfSession())return;
+  let count=0;
+  const pdf=createLessonPdf({
+   getRole:()=>canExportAll()?'teacher':'student',
+   getSessionKey:pdfSession,
+   getTasChannel:()=>tasRequested?tasRuntime.channel:null,
+   getPages:pdfPages,
+   async capture(page,{includeInk}){
+    const {node,w,h}=includeInk?exportPage(page.key,page.source):pdfSheet(page);
+    // Keep all 98 pages within the TAS channel's size limit.
+    const scale=includeInk||tasRequested?1:2;
+    const image=await captureWorksheetJpeg({node,width:w,height:h,scale,clean:!includeInk,
+     css:captureCSS,background:'#fff8eb',quality:tasRequested ? .90 : .94,rootCss:'color:#283c43;font-family:Arial,sans-serif;'});
+    return {...image,pageWidth:image.w*.6};
+   },
+   filename:kind=>kind==='all'?'Планиметрия-все-листы-'+slides.length+'.pdf':'Планиметрия-конспект-'+new Date().toLocaleDateString('sv-SE')+'.pdf',
+   onProgress(done,total){count=total;notice((mode==='all'?'Экспорт всех листов: ':'Собираем конспект: ')+done+' / '+total);}
+  });
+  const result=await pdf.download(mode);
+  if(!result)notice('Пока нет листов с записями. Сделайте запись карандашом.');
+  else notice(tasRequested?'PDF готов в кабинете TAS.':mode==='all'?'Готово: '+count+' листов PDF.':'Конспект готов: '+count+' стр.');
+ }catch(e){if(e.name==='AbortError')return;console.error('Export PDF',e);notice('Не удалось создать PDF. Проверьте подключение и повторите попытку.');}
+ finally{exporting=false;syncAllExportButtons();}
+}
+function exportAllSheets(){return downloadLessonPdf('all');}
+['export-pdf','k-export-pdf','k-export-top','joint-export-theory'].forEach(id=>el(id).onclick=()=>downloadLessonPdf('notes'));
 document.querySelectorAll('.teacher-export-all').forEach(b=>b.onclick=exportAllSheets);
 // On every view change, repaint after layout. Preserve the local board when disconnected.
 new MutationObserver(()=>requestAnimationFrame(jBoard)).observe(modal,{attributes:true,attributeFilter:['class']});

@@ -10,8 +10,10 @@ export function createInteractiveRuntime(options) {
   return { data: { createResultQueue: createRealtimeNestedResultQueue, submitResult: options.data?.submitResult },
     realtime: options.realtime, dispose: () => options.data?.onDispose?.() };
 }`);
-const ui = moduleUrl(`export function createInteractiveLessonUI(options) { if (options.mountError) throw Error('mount failed'); return { dispose: options.dispose }; }`);
-const { createInteractiveLessonRuntime } = await import(moduleUrl((await read('interactive-lesson-runtime.js'))
+const worksheet = moduleUrl(await read('worksheet-pdf.js'));
+const ui = moduleUrl(`export {createWorksheetPdfExporter as createLessonPdf, captureWorksheetJpeg} from '${worksheet}';
+export function createInteractiveLessonUI(options) { if (options.mountError) throw Error('mount failed'); return { dispose: options.dispose }; }`);
+const { createInteractiveLessonRuntime, createLessonPdf } = await import(moduleUrl((await read('interactive-lesson-runtime.js'))
   .replace('./interactive-runtime.js', runtime).replace('./interactive-lesson-ui.js', ui)
   .replace('./realtime-result-queue.js', nested)));
 function config(overrides = {}) {
@@ -25,6 +27,7 @@ test('one entry combines the technical and visual layer, with results disabled b
   const lesson = createInteractiveLessonRuntime({ data:{onDispose:()=>disposal.push('data')},
     realtime:{ marker:'room' }, ui:{dispose:()=>disposal.push('UI')} });
   assert.equal(lesson.results,null);
+  assert.equal(lesson.pdf,null);
   assert.equal(lesson.realtime.marker,'room');
   lesson.dispose();lesson.dispose();
   assert.deepEqual(disposal,['UI','data']);
@@ -109,4 +112,85 @@ test('a provider refusal is queued, never mistaken for a receipt', async () => {
   assert.equal(lesson.results.pendingCount(),1);
   assert.deepEqual(refusals,[['refused','Result provider did not confirm delivery']]);
   lesson.dispose();
+});
+
+const jpeg = {w:2,h:1,bytes:Uint8Array.of(255,216,255,217)};
+test('PDF is opt-in: teacher gets all clean sheets; notes include only marked sheets and reach TAS', async () => {
+  let role='student';
+  const snapshots=[], rendered=[], progress=[], deliveries=[];
+  const channel={exportPdf:async (blob,mode)=>deliveries.push({blob,mode})};
+  const lesson=createInteractiveLessonRuntime({ui:false,pdf:{
+    getRole:()=>role, getTasChannel:()=>channel,
+    getPages:async mode=>{
+      snapshots.push(mode);
+      return [{id:'A',hasInk:true},{id:'B',hasInk:false},{id:'C',hasInk:true}];
+    },
+    capture:async ({id},{mode,includeInk})=>{
+      rendered.push([id,mode,includeInk]);
+      return id==='C'?[jpeg,jpeg]:jpeg;
+    },
+    onProgress:(i,n)=>progress.push([i,n])
+  }});
+  assert.equal(lesson.pdf.canExport('all'),false);
+  assert.equal(lesson.pdf.canExport('notes'),true);
+  await assert.rejects(lesson.pdf.download('all'));
+  await assert.rejects(lesson.pdf.export('unknown'));
+  assert.deepEqual(snapshots,[]);
+  const notes=await lesson.pdf.download('notes');
+  assert.equal(notes.type,'application/pdf');
+  assert.match(await notes.text(),/\/Count 3\b/);
+  assert.deepEqual(deliveries,[{blob:notes,mode:'notes'}]);
+  assert.deepEqual(progress,[[1,2],[2,2]]);
+  assert.deepEqual(rendered,[['A','notes',true],['C','notes',true]]);
+  role='teacher';
+  assert.equal(lesson.pdf.canExport('all'),true);
+  const all=await lesson.pdf.download('all');
+  assert.match(await all.text(),/\/Count 4\b/);
+  assert.deepEqual(rendered.slice(2),[['A','all',false],['B','all',false],['C','all',false]]);
+  assert.deepEqual(snapshots,['notes','all']);
+  assert.deepEqual(deliveries[1],{blob:all,mode:'all'});
+  lesson.dispose();
+  assert.equal(lesson.pdf.canExport('notes'),false);
+  await assert.rejects(lesson.pdf.download('notes'));
+  assert.equal(deliveries.length,2);
+});
+
+test('PDF: empty, busy, revoked, switched or disposed exports never deliver stale work', async () => {
+  let role='teacher', session='one', saves=0, marked=false;
+  const make=()=>createLessonPdf({
+    getRole:()=>role,getSessionKey:()=>session,
+    getPages:()=>[{hasInk:marked}],
+    capture:async()=>jpeg,
+    save:()=>{saves++;}
+  });
+  const pdf=make();
+  assert.equal(await pdf.download('notes'),null);
+  assert.equal(pdf.busy,false);
+  marked=true;
+  for (const change of ['role','session','channel','dispose']) {
+    let channel=null;
+    role='teacher';
+    let resume, started;
+    const ready=new Promise(r=>{started=r;});
+    const pending=createLessonPdf({
+      getRole:()=>role,getSessionKey:()=>session,getTasChannel:()=>channel,
+      getPages:()=>[{hasInk:true}],
+      capture:()=>new Promise(resolve=>{resume=()=>resolve(jpeg);started();}),
+      save:()=>{saves++;}
+    });
+    const job=pending.download(change==='role'?'all':'notes');
+    await ready;
+    assert.equal(pending.busy,true);
+    await assert.rejects(pending.download('notes'));
+    if(change==='role')role='student';
+    if(change==='session')session='two';
+    if(change==='channel')channel={exportPdf:()=>{saves++;}};
+    if(change==='dispose')pending.dispose();
+    resume();
+    await assert.rejects(job);
+    assert.equal(pending.busy,false);
+  }
+  assert.equal(saves,0);
+  assert.ok(await pdf.download('notes'));
+  assert.equal(saves,1);
 });
