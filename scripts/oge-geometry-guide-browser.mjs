@@ -396,7 +396,33 @@ async function quest(p,n,tasks){
     if(n===19){
       assert.equal(await card.locator('li').count(),3);
       await noSpoilers();
-    }else assert.ok(await card.locator('svg').isVisible(),'missing quest diagram '+id);
+      assert.equal(await field('zoom').count(),0,'claim tasks lack drawings');
+    }else{
+      const svg=card.locator('.ogr-question-diagram > svg');
+      assert.ok(await svg.isVisible(),'missing quest diagram '+id);
+      if(i<2){
+        const draft='5,5', trigger=field('zoom');
+        const original=await svg.elementHandle();
+        const view=host.locator('dialog.gq-zoom[open]');
+        await answers.fill(draft);
+        if(i===0)await trigger.press('Enter');
+        else await trigger.tap();
+        await view.waitFor();
+        assert.ok(await view.evaluate(el=>el.matches(':modal')));
+        assert.ok(await original.evaluate(el=>el.closest('dialog')?.matches('.gq-zoom[open]')),'zoom must reuse the original drawing');
+        assert.equal(await view.locator('svg').count(),1);
+        assert.equal(await card.locator('svg').count(),0);
+        await field('zoom-close').and(p.locator(':focus')).waitFor();
+        if(i===0)await p.keyboard.press('Escape');
+        else await field('zoom-close').tap();
+        await view.waitFor({state:'detached'});
+        await trigger.and(p.locator(':focus')).waitFor();
+        assert.ok(await original.evaluate(el=>el.parentElement.matches('.ogr-question-diagram')));
+        assert.equal(await card.getAttribute('data-bank-id'),id);
+        assert.equal(await answers.inputValue(),draft);
+        await original.dispose();
+      }
+    }
     await checkLayout();
     if(i===1){
       skipped=t;

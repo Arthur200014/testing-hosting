@@ -128,7 +128,7 @@ export function createGeometryQuest({
   const body = element('div','gq-body'), bar = element('div','gq-bar');
   const badge = element('div','gq-badge'), notice = element('span','gq-notice');
   notice.setAttribute('role','status');
-  let journey, queue, index, state, disposed = false;
+  let journey, queue, index, state, closeZoom, disposed = false;
   function reset() {
     const cards = typeof questions === 'function' ? questions() : questions;
     if (!Array.isArray(cards) || new Set(cards.slice(0,3).map(t => t.id)).size !== 3)
@@ -166,6 +166,7 @@ export function createGeometryQuest({
     else node.textContent = value;
   };
   function stage(value) {
+    closeZoom?.(false);
     state = host.dataset.questState = value;
     host.dataset.questIndex = String(index);
     host.dataset.questSolved = String(solved());
@@ -350,6 +351,53 @@ export function createGeometryQuest({
     select(0,false);
     return {review,first:tabs[0]};
   }
+  function offerDiagramZoom(exercise,task) {
+    const source = exercise.querySelector('.oge-fuel-source');
+    const svg = exercise.querySelector('.ogr-question-diagram > svg');
+    if (!source || !svg) return;
+    const original = svg.parentNode;
+    const caption = element('div','gq-question-caption');
+    const title = 'Чертёж · ' + task.sourceId;
+    const trigger = button('zoom','Чертёж крупно',() => {
+      if (disposed || closeZoom || state !== 'question' || !trigger.isConnected) return;
+      const zoom = element('dialog','gq-zoom');
+      const header = element('header','gq-zoom-bar');
+      const view = element('div','gq-zoom-view');
+      const heading = element('h2',null,title);
+      heading.id = id + '-zoom-title';
+      zoom.setAttribute('aria-labelledby',heading.id);
+      const back = button('zoom-close','К задаче',()=>cleanup(true));
+      header.append(heading,back);
+      view.setAttribute('role','region');
+      view.setAttribute('aria-label','Увеличенный чертёж');
+      view.tabIndex = 0;
+      const box = svg.viewBox.baseVal;
+      if (box.height > box.width * 1.12) view.dataset.tall = 'true';
+      zoom.append(header,view);
+      let closed = false;
+      function cleanup(restoreFocus) {
+        if (closed) return;
+        closed = true;
+        closeZoom = undefined;
+        if (zoom.open) zoom.close();
+        original.append(svg);
+        zoom.remove();
+        if (restoreFocus && !disposed && trigger.isConnected) focus(trigger);
+      }
+      zoom.addEventListener('cancel',e => { e.preventDefault(); cleanup(true); });
+      zoom.addEventListener('close',()=>cleanup(true));
+      closeZoom = cleanup;
+      host.append(zoom);
+      // Move the existing safe SVG, keeping its unique ids and fragment links.
+      view.append(svg);
+      try { zoom.showModal(); }
+      catch { cleanup(true); return; }
+      focus(back);
+    },'gq-zoom-open');
+    trigger.setAttribute('aria-haspopup','dialog');
+    source.replaceWith(caption);
+    caption.append(source,trigger);
+  }
   function advance() {
     if (disposed) return;
     if (!queue.length) return finish();
@@ -362,6 +410,7 @@ export function createGeometryQuest({
     exercise.setAttribute('aria-label',world.stages[index] + '. Условие задачи');
     exercise.tabIndex = 0;
     renderQuestion(exercise,task);
+    if (exam >= 15 && exam <= 18) offerDiagramZoom(exercise,task);
     const hints = exam === 19 && threeHints(task.claimHints);
     const note = hints ? targetedHints(item,hints) : element('div','gq-hint');
     note.hidden = true;
@@ -544,6 +593,7 @@ export function createGeometryQuest({
     destroy() {
       if (disposed) return;
       disposed = true;
+      closeZoom?.(false);
       audio.destroy();
       host.replaceChildren();
       host.classList.remove('gq');
