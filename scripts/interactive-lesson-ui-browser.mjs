@@ -90,6 +90,47 @@ try {
   assert.equal(await page.locator('#boardToolbar').evaluate(node=>getComputedStyle(node).zIndex),'10010');
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.formUI.dispose());
+  // A standalone sheet may draw before any session exists. This grants no
+  // teacher-only session actions, and a joined student must lose clear access.
+  await page.evaluate(async () => {
+    const {createInteractiveLessonUI} = await import('/ui.js');
+    window.events = [];
+    window.sheet = createInteractiveLessonUI({
+      standaloneTools: true,
+      callbacks: {
+        onCreateLesson(limit) { window.events.push(limit); window.sheet.closeModal(); },
+        onRestoreLesson() { window.events.push('restore'); window.sheet.closeModal(); },
+        onTool(tool) { window.events.push(tool); },
+        onUndo() { window.events.push('undo'); },
+        onClear() { window.events.push('clear'); },
+        onPull() { window.events.push('pull'); }
+      }
+    });
+  });
+  assert.equal(await page.isVisible('#boardToolbar'), true);
+  assert.equal(await page.isVisible('#sessionPanel'), false);
+  assert.equal(await page.isVisible('#boardPull'), false);
+  await page.click('[data-board-tool="pen"]');
+  await page.keyboard.press('Control+z');
+  await page.getByRole('button', {name:'Очистить записи листа'}).click();
+  for (const create of [false, true]) {
+    await page.click('#joinFab');
+    await page.getByRole('button', {name:'Войти как учитель'}).click();
+    assert.equal(await page.locator('#roomLimit').inputValue(), '1');
+    assert.equal(await page.locator('#teacherCode').count(), 0);
+    await page.selectOption('#roomLimit', '2');
+    await page.getByRole('button', {name:create ? 'Создать урок' : 'Восстановить урок'}).click();
+  }
+  await page.evaluate(() => {
+    window.sheet.setSession({ role:'student', joined:true });
+    document.getElementById('boardClear').click();
+    document.getElementById('boardPull').click();
+  });
+  assert.equal(await page.isVisible('#boardClear'), false);
+  await page.evaluate(() => window.sheet.setSession({role:'', joined:false, visible:false}));
+  await page.click('#boardClear');
+  await page.evaluate(() => window.sheet.dispose());
+  assert.deepEqual(await page.evaluate(() => window.events), ['pen', 'undo', 'clear', 'restore', 2, 'clear']);
   assert.deepEqual(errors, []);
   console.log('PASS: standalone lesson UI, names, access by role, connectivity, scoped undo and disposal');
 } finally {

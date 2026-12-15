@@ -4,17 +4,16 @@
 .lesson-controls{position:sticky;top:0;z-index:10;background:#24191e;border:1px solid #60444e;border-radius:12px;padding:9px;display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:8px 0}.lesson-controls button{font-size:12px;padding:8px}.lesson-controls input,.lesson-controls select{max-width:135px;font:inherit}.lesson-controls [aria-pressed=true]{background:#8e2e4b}.ink-paper{position:relative;width:100%;aspect-ratio:520/500;background:#fffcf7;border:1px solid #e4d9ce;border-radius:14px;overflow:hidden}.ink-paper .figure{display:block;width:100%;height:80%}.ink-paper .ink-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.ink-paper .writing-label{position:absolute;bottom:8px;left:12px;font-size:11px;color:#8b7773;pointer-events:none}.variant-b{margin:12px 0;padding:12px;border:1px solid #e4d9ce;border-radius:12px;background:#fffaf2;color:#292329}.variant-b h3{font-size:15px;margin:0 0 8px}.variant-b .ink-paper{max-width:520px;margin:auto}.lesson-clean header,.lesson-clean .modules,.lesson-clean .toolbar,.lesson-clean .jumper,.lesson-clean .source,.lesson-clean .meter{display:none}.lesson-clean main{padding-top:8px}.fraction{display:inline-flex;vertical-align:middle;flex-direction:column;align-items:center;line-height:1.1;margin:0 .12em}.fraction span:first-child{border-bottom:1px solid currentColor;padding:0 .2em}.lesson-status{font-size:12px;color:#efc886}.lesson-controls button[hidden],.variant-b[hidden]{display:none!important}
 
 body{background:#f4f0e9;color:#30282a}header,.page-header,main{max-width:1200px}header{padding-block:24px 14px}header h1{color:#322a2d}header .eyebrow{color:#8e2e4b}header p{color:#68595d}header .headercount strong{color:#8e2e4b;font-size:22px}
-.lesson-controls{justify-content:space-between;gap:10px;background:#f4f0e9;border:0;border-radius:0;padding:7px 0;margin:0}
-.ink-tools,.lesson-actions{display:flex;align-items:center;gap:5px}.ink-tools{padding:4px;border:1px solid #e3d9ce;background:#fffaf4;border-radius:12px}.lesson-controls button,.menu summary{color:#533741;background:#fffaf4;border:1px solid #dfd3c8;padding:8px 12px;border-radius:8px;font:650 13px/1.15 system-ui}.ink-tools button{min-width:35px;height:34px;padding:3px;font-size:18px;border-color:transparent}.lesson-controls [aria-pressed=true]{background:#8e2e4b;color:#fff}.ink-tools input[type=color]{width:29px;height:30px;padding:3px;border:0;background:transparent}.ink-tools input[type=range]{width:64px;accent-color:#8e2e4b}
-#shared-launch[data-active]{background:#e5eee5;color:#24583b;border-color:#c3d3c6}.menu{position:relative}.menu summary{list-style:none;cursor:pointer}.menu summary::-webkit-details-marker{display:none}.menu-panel{position:absolute;z-index:12;top:calc(100% + 5px);right:0;min-width:190px;padding:5px;border:1px solid #e3d9ce;border-radius:9px;background:#fffaf4;box-shadow:0 12px 30px #39222a24}.menu-panel button{display:block;width:100%;text-align:left;border-color:transparent}.meter{height:3px;margin:2px 0 12px;background:#e3d9ce}.meter i{background:#8e2e4b}
-.task{box-shadow:0 10px 35px #422d2512}.taskhead{padding:13px 18px;flex-wrap:wrap}.task-nav,.problem-meta{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.task-nav select,.room-create select,#roomCode{min-height:36px;max-width:100%;padding:5px 9px;border:1px solid #dbcdc0;border-radius:8px;background:#fffaf4;color:#42343a;font:inherit}.task-nav select:first-child{max-width:min(52vw,230px)}.content{padding:24px}.visual{justify-content:flex-start}.ink-paper .figure{touch-action:none}.ink-paper[data-orbit] .figure{cursor:grab}.ink-paper[data-dragging] .figure{cursor:grabbing}.ink-paper .clickable{cursor:pointer}.ink-paper .clickable:focus-visible{outline:2px solid #8e2e4b}.figure-answer{pointer-events:none;position:absolute;top:9px;left:9px;max-width:calc(100% - 18px);padding:5px 9px;border:1px solid #afc9b5;border-radius:8px;background:#e4f0e7;color:#23563b;font-size:13px;overflow-wrap:anywhere}.figure-tools{position:absolute;right:9px;bottom:9px;display:flex;gap:5px}.figure-tools button{background:#fffaf5;color:#593744;border:1px solid #e1d2c7;padding:6px 9px;font-size:12px;min-height:34px}.figure-tools button[aria-pressed=true]{color:#23563b;background:#e4f0e7;border-color:#afc9b5}.ink-paper[data-preview-angle] .ink-layer{visibility:hidden}.writing-label{max-width:44%;bottom:12px}
-#room-dialog{width:min(440px,calc(100% - 24px));padding:20px;border:1px solid #e2d5c9;border-radius:16px;background:#fffbf5;color:#3a2c31}#room-dialog::backdrop{background:#28202588}.room-head,.room-buttons,.room-create{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.room-head{justify-content:space-between}.room-head button,#room-dialog button,.room-create select{padding:8px 11px}.room-status{margin:12px 0;font-size:13px;overflow-wrap:anywhere;color:#5c494f}.room-create{margin-bottom:14px}.room-create label{display:flex;align-items:center;gap:8px}#roomCode{width:100%;margin:4px 0 10px}.room-buttons[hidden]{display:none}.source{color:#625257}.source summary{color:#694254}#theoryall div{background:#fffbf6}#theoryall b{color:#8e2e4b}.lesson-clean .progress-line{display:none}#lesson-notice{color:#65424e;margin:4px 0;font-size:13px}.menu-panel button[hidden]{display:none}
-@media(max-width:640px){header{padding-block:12px 7px}header h1{font-size:26px}header p{display:none}.lesson-controls{row-gap:6px}.ink-tools{gap:2px}.taskhead{gap:7px}.visual,.content{padding:12px}.content{gap:10px}.footer{padding:8px 12px}.footer button{padding:7px 9px}.lesson-controls button,.menu summary{padding-inline:8px}.ink-tools button{padding:3px}}
+.lesson-controls{justify-content:flex-end;gap:10px;background:#f4f0e9;border:0;border-radius:0;padding:7px 0;margin:0}
+.lesson-controls button,.menu summary{color:#533741;background:#fffaf4;border:1px solid #dfd3c8;padding:8px 12px;border-radius:8px;font:650 13px/1.15 system-ui}.menu{position:relative}.menu summary{list-style:none;cursor:pointer}.menu summary::-webkit-details-marker{display:none}.menu-panel{position:absolute;z-index:12;top:calc(100% + 5px);right:0;min-width:190px;padding:5px;border:1px solid #e3d9ce;border-radius:9px;background:#fffaf4;box-shadow:0 12px 30px #39222a24}.menu-panel button{display:block;width:100%;text-align:left;border-color:transparent}.meter{height:3px;margin:2px 0 12px;background:#e3d9ce}.meter i{background:#8e2e4b}
+.task{box-shadow:0 10px 35px #422d2512}.taskhead{padding:13px 18px;flex-wrap:wrap}.task-nav,.problem-meta{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.task-nav select,.interactive-lesson-ui #lessonBody #studentCode,.interactive-lesson-ui #roomLimit{min-height:36px;max-width:100%;padding:5px 9px;border:1px solid #dbcdc0;border-radius:8px;background:#fffaf4;color:#42343a;font:inherit}.task-nav select:first-child{max-width:min(52vw,230px)}.content{padding:24px}.visual{justify-content:flex-start}.ink-paper .figure{touch-action:none}.ink-paper[data-orbit] .figure{cursor:grab}.ink-paper[data-dragging] .figure{cursor:grabbing}.ink-paper .clickable{cursor:pointer}.ink-paper .clickable:focus-visible{outline:2px solid #8e2e4b}.figure-answer{pointer-events:none;position:absolute;top:9px;left:9px;max-width:calc(100% - 18px);padding:5px 9px;border:1px solid #afc9b5;border-radius:8px;background:#e4f0e7;color:#23563b;font-size:13px;overflow-wrap:anywhere}.figure-tools{position:absolute;right:9px;bottom:9px;display:flex;gap:5px}.figure-tools button{background:#fffaf5;color:#593744;border:1px solid #e1d2c7;padding:6px 9px;font-size:12px;min-height:34px}.figure-tools button[aria-pressed=true]{color:#23563b;background:#e4f0e7;border-color:#afc9b5}.ink-paper[data-preview-angle] .ink-layer{visibility:hidden}.writing-label{max-width:44%;bottom:12px}
+.room-head,.room-buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.room-head{justify-content:space-between}.room-head button{padding:8px 11px}.source{color:#625257}.source summary{color:#694254}#theoryall div{background:#fffbf6}#theoryall b{color:#8e2e4b}.lesson-clean .progress-line{display:none}#lesson-notice{color:#65424e;margin:4px 0;font-size:13px}.menu-panel button[hidden]{display:none}
+@media(max-width:640px){header{padding-block:12px 7px}header h1{font-size:26px}header p{display:none}.lesson-controls{row-gap:6px}.taskhead{gap:7px}.visual,.content{padding:12px}.content{gap:10px}.footer{padding:8px 12px}.footer button{padding:7px 9px}.lesson-controls button,.menu summary{padding-inline:8px}}
 @media print{.lesson-controls,.task-nav,.figure-tools{display:none}}
 
 body{background:radial-gradient(ellipse at 25% 0%,#203344,#111c28 60%);color:#edf1e9}
 header h1{color:#fcf1db}header .eyebrow{color:#91d9c0}header p{color:#b6c9cb}header .headercount strong{color:#a8dfc5}
-.lesson-controls{background:#142330}.ink-tools{background:#1d3140;border-color:#385361}.lesson-controls button,.menu summary{background:#203745;color:#edf6ec;border-color:#3d5961}.lesson-controls [aria-pressed=true]{background:#8fceba;color:#142c29}.menu-panel{background:#213744;border-color:#46646a}.meter{background:#3a4e55}.meter i{background:#91d9c0}
+.lesson-controls{background:#142330}.lesson-controls button,.menu summary{background:#203745;color:#edf6ec;border-color:#3d5961}.lesson-controls [aria-pressed=true]{background:#8fceba;color:#142c29}.menu-panel{background:#213744;border-color:#46646a}.meter{background:#3a4e55}.meter i{background:#91d9c0}
 .task{position:relative;isolation:isolate;border-color:#6c7775;background:#f1e6cf}.taskhead{background:#e9d8b9;border-color:#cdb994}.visual{background:#e5d7bc;border-color:#ccb991}.content{background:#f6ebd4}#section-bank a{color:#315a4f;margin-right:7px}.footer{background:#e9d8b9;border-color:#cdb994}.ink-paper{background-color:#f5ead4;background-image:linear-gradient(#99835820 1px,transparent 1px),linear-gradient(90deg,#99835820 1px,transparent 1px);background-size:24px 24px;border-color:#c5ae86}.figure-tools button,.task-nav select{background:#f9eed8;border-color:#c7ae88}.source{color:#b8c8c9}.source summary{color:#a8dfc5}#theoryall div{background:#20313e}#theoryall b{color:#a8dfc5}
 #section-meta{padding:0 0 9px;border-bottom:1px solid #d7c6a4;color:#34554b}#section-title{font-size:16px;font-weight:800}#section-bank{color:#545438;font-size:12px}#lesson-notice{color:#edf1e9}
 .sheet-ink{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}.sheet-ink[data-preview-angle]{visibility:hidden}.variant-b{position:relative;z-index:4;background:#ebdcc0}.figure-tools{z-index:5}.figure-tools button{position:relative}.ink-paper{overflow:visible}.ink-paper .ink-layer{visibility:visible;pointer-events:none}.ink-paper[data-preview-angle] .ink-layer{visibility:hidden}
@@ -32,35 +31,35 @@ header h1{color:#fcf1db}header .eyebrow{color:#91d9c0}header p{color:#b6c9cb}hea
 .step-question{font-size:16px;font-weight:700;line-height:1.4;margin:0 0 10px;color:#493436}
 .step-options{grid-template-columns:1fr}.step-options button{min-height:43px;padding:8px 12px;font-size:14px}
 .step-next{margin-top:11px}.feedback ol{margin:8px 0 0;padding-left:20px}.feedback li+li{margin-top:5px}
+/* The shared lesson is a floating overlay, not a container around the sheet. */
+.interactive-lesson-ui #joinFab{font-size:15px;min-height:44px;background:#8fceba;color:#142c29;border:1px solid #46646a;border-radius:10px;box-shadow:0 6px 16px #101a2733}
+.interactive-lesson-ui #lessonBody #roomLimit{width:100%;min-height:44px}
+#lesson-controls .interactive-lesson-ui{order:-1}
+@media(max-width:640px){
+ .interactive-lesson-ui #joinFab{position:absolute;top:2px;right:60px;bottom:auto;padding:6px 11px}
+ .interactive-lesson-ui .collapsed #boardCollapse::after{content:' ✎';letter-spacing:normal}
+}
+.interactive-lesson-ui #lessonModal{width:min(440px,calc(100% - 24px));border:1px solid #e2d5c9;border-radius:16px;background:#fffbf5;color:#3a2c31;box-shadow:none;font-size:16px}
+.interactive-lesson-ui #lessonModal::backdrop{background:#28202588;backdrop-filter:none}
+.interactive-lesson-ui #lessonModal .lesson-card{padding:20px}
+.interactive-lesson-ui #lessonModal #lessonTitle{color:inherit;font:700 24px/1.35 system-ui,sans-serif}
+.interactive-lesson-ui #lessonModal button{border:1px solid #60444e;border-radius:11px;background:#33242b;color:#fff8ef;padding:8px 11px;font-weight:650;box-shadow:none}
+.interactive-lesson-ui #lessonModal .ink-btn{background:var(--wine);border-color:var(--wine)}
+.interactive-lesson-ui #lessonModal #lessonActions{justify-content:flex-start}
+.interactive-lesson-ui #lessonBody #studentCode{min-height:44px}
+.interactive-lesson-ui #lessonMessage{font-size:14px;min-height:0}
+.interactive-lesson-ui :is(#boardToolbar,#sessionPanel){border:1px solid #46646a;color:#edf6ec}
+.interactive-lesson-ui #sessionPanel .sys-mini{background:#8fceba;color:#142c29;border:1px solid #8fceba}
+.interactive-lesson-ui #sessionPanel #sessionStatus{color:#b6c9cb}
+.interactive-lesson-ui #boardTools .active{border-color:#b9efda}
+@media(max-width:640px){.interactive-lesson-ui #sessionPanel{gap:4px;padding:5px 7px}.interactive-lesson-ui #sessionPanel :is(small,button){font-size:12px}}
 </style></head><body><header><div><div class="eyebrow">ЕГЭ · профильная математика · №14</div><h1>Стереометрия. Мини-тренажёр</h1><p>Сначала один факт — затем его применение на чертеже.</p></div><div class="headercount"><strong id="totalstat">0 / 169</strong><p>освоено задач</p></div></header><main><div class="lesson-controls" id="lesson-controls">
- <div class="ink-tools" role="group" aria-label="Инструменты доски">
-  <button data-tool="cursor" aria-pressed="true" aria-label="Курсор" title="Курсор">↖</button>
-  <button data-tool="pen" aria-pressed="false" aria-label="Карандаш" title="Карандаш">✎</button>
-  <button data-tool="eraser" aria-pressed="false" aria-label="Ластик" title="Ластик">⌫</button>
-  <input id="inkColor" type="color" value="#8e2e4b" aria-label="Цвет" title="Цвет">
-  <input id="inkWidth" type="range" min="1" max="30" value="4" aria-label="Толщина" title="Толщина">
-  <button id="inkUndo" aria-label="Отменить штрих" title="Отменить штрих · Ctrl+Z / Cmd+Z">↶</button>
-  <button id="inkClear" aria-label="Очистить доску" title="Очистить доску">×</button>
- </div>
- <div class="lesson-actions">
-  <button id="shared-launch" aria-haspopup="dialog">Совместный урок</button>
   <details class="menu" id="lesson-menu"><summary>Ещё</summary><div class="menu-panel">
    <button id="pdfNotes">PDF с записями</button><button id="pdfAll" hidden>Все листы PDF</button><button id="cleanScreen" aria-pressed="false">Чистый экран</button>
    <button id="construct">Только построения</button><button id="errors">Повторить ошибки</button><button id="shuffle">Перемешать</button><button id="reset">Сбросить прогресс</button>
    <label class="sound-option"><input type="checkbox" id="sound-toggle" checked> Звук</label><button id="openFacts">Справочник по теории</button>
   </div></details>
- </div>
 </div>
-<dialog id="room-dialog" aria-labelledby="room-title">
- <div class="room-head"><h2 id="room-title">Совместный урок</h2><form method="dialog"><button aria-label="Закрыть">×</button></form></div>
- <div class="room-status" role="status" id="roomStatus">Самостоятельно</div>
- <div id="roomEntry">
-  <div class="room-create"><label>Учеников <select id="roomLimit"><option value="1">Один</option><option value="2">Двое</option></select></label><button id="roomCreate" class="primary">Создать урок</button></div>
-  <label for="roomCode">Личный код ученика</label><input id="roomCode" type="password" autocomplete="off" spellcheck="false" placeholder="Введите код ученика">
-  <div class="room-buttons"><button id="roomJoin">Войти как ученик</button><button id="roomRestore">Восстановить урок</button></div>
- </div>
- <div class="room-buttons" id="roomActive" hidden><button id="roomLeave">Выйти</button></div>
-</dialog>
 <div id="lesson-notice" role="status" hidden></div>
 <div class="progress-line"><div class="meter" aria-hidden="true"><i id="progress"></i></div></div>
 <dialog id="method-dialog" aria-labelledby="method-title">
@@ -72,8 +71,8 @@ header h1{color:#fcf1db}header .eyebrow{color:#91d9c0}header p{color:#b6c9cb}hea
 </dialog>
 <div id="answer-effect" class="answer-effect" aria-hidden="true"></div>
 <section class="task" id="task"><svg class="sheet-ink" id="inkA" aria-label="Доска на всём листе"></svg><div class="taskhead"><div><div class="eyebrow" id="chapter"></div><b id="tasknum"></b></div><div class="task-nav"><button id="method-open" hidden>Метод следов</button><select id="modules" aria-label="Раздел"></select><select id="jumper" aria-label="Задача"></select></div></div><div class="grid"><div class="visual"><div class="ink-paper" id="paperA"><svg class="figure" tabindex="0" aria-label="Чертёж. Перетаскивайте для поворота или используйте стрелки" id="svg" viewBox="0 0 520 400"></svg><span class="writing-label">Поле для записей</span><svg class="ink-layer" id="legacyInkA" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg><div class="figure-answer" id="figureAnswerA" hidden></div><div class="figure-tools"><button id="showA" aria-pressed="false">Показать итог</button><button id="resetViewA" title="Исходный ракурс" aria-label="Исходный ракурс">⟲</button></div></div><div class="variant-b" id="variantB" hidden><svg class="sheet-ink" id="inkB" aria-label="Доска варианта Б"></svg><h3 id="variantTitle"></h3><p id="variantQuestion"></p><p id="variantProgress" class="sub" aria-live="polite"></p><div id="variantOptions" style="font-size:12px;margin:8px 0"></div><div class="ink-paper" id="paperB"><svg class="figure" tabindex="0" aria-label="Чертёж. Перетаскивайте для поворота или используйте стрелки" id="svgB" viewBox="0 0 520 400"></svg><span class="writing-label">Поле варианта Б</span><svg class="ink-layer" id="legacyInkB" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg><div class="figure-answer" id="figureAnswerB" hidden></div><div class="figure-tools"><button id="showB" aria-pressed="false">Показать итог</button><button id="resetViewB" title="Исходный ракурс" aria-label="Исходный ракурс">⟲</button></div></div></div></div><div class="content"><div id="section-meta" hidden><p id="section-title"></p><p id="section-bank"></p></div><div class="problem-meta"><span class="sub" id="mode"></span><span class="sub" id="shape"></span></div><h2 id="question"></h2><div id="answers"></div><div class="actions"><button class="secondary" id="hint">Теория / подсказка</button><button class="secondary" id="solution">Шаги решения</button></div><div class="theory hidden" id="theory"></div><div class="feedback hidden" id="feedback" aria-live="polite"></div></div></div><div class="footer"><button id="prev">← Предыдущая</button><span class="sub" id="position"></span><button class="primary" id="next">Следующая →</button></div></section><details class="source" id="facts"><summary>Справочник: все 49 фактов из банка</summary><div id="theoryall"></div></details><div class="source">Основа: предоставленный HTML-банк MathM №14 (64 уникальных задачи). Упражнения новые, с упрощёнными условиями, а не копии оригиналов. Некоторые формулировки теорем уточнены для математической точности. Номера исходных задач приведены в подсказках как тематические ориентиры, не как совпадающие условия. В самостоятельном режиме прогресс сохраняется в браузере. Для совместного урока требуется подключение к сети.</div></main><script type="module">
+import {createInteractiveLessonUI} from "../../shared/interactive/v1/interactive-lesson-ui.js";
 import {createLessonInk,createSvgInkLayer,readLessonInk,smoothInkPath} from "../../shared/interactive/v1/drawing-transport.js";
-import {createStudentJsonpTransport} from "../../shared/interactive/v1/realtime-auth.js";
 import {captureWorksheetJpeg,createWorksheetPdfExporter} from "../../shared/interactive/v1/worksheet-pdf.js";
 import {acceptTasLessonChannel} from "../../shared/interactive/v1/tas-lesson-channel.mjs";
 import {createStereoTasAdapter} from "../../shared/interactive/v1/stereo-tas-adapter.mjs";
@@ -408,7 +407,15 @@ const APP='ege-task14-stereo-mini-v1',CONFIG={apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq
 let role='',room='',member='',slot=1,roomState=null,runtime=null,rt=null,unsub=null,connUnsub=null,connected=false,inkA=null,inkB=null,tool='cursor',busy=false,roomProgress={};
 let soloSaved=saved;const uuid=()=>tasUuid();const validRoom=x=>/^[a-zA-Z0-9-]{12,64}$/.test(x);
 const roleName=()=>role==='teacher'?'Учитель':'Ученик '+(slot===2?'Б':'А');
-const status=t=>{$('roomStatus').textContent=t;$('shared-launch').title=t;};
+let auth=null,boardUi=null,createRuntime=null;
+let inkColor='#8e2e4b',inkWidth=4,lastPanel='A';
+function status(text){
+ if(role&&!tasRequested)boardUi.setStatus(connected?'online':'offline',text);
+ else if(!tasRequested)pdfNotice(text);
+}
+function connectionStatus(){
+ boardUi?.setStatus(connected?'online':'offline',connected?'В сети':'Нет связи');
+}
 const basePage=()=>roomState?.page||pool[idx];
 const taskB=id=>{const t=tasks.find(x=>x.id===id);if(t?.group===6)return sectionTasks[(sectionTasks.indexOf(t)+1)%sectionTasks.length];if(t?.steps){const group=trainingTasks.filter(x=>x.group===t.group);return group[(group.indexOf(t)+1)%group.length];}return tasks.find(x=>x.id!==id&&x.key===t?.key&&!!x.order===!!t.order)||tasks.find(x=>x.id!==id&&x.group===t?.group&&!!x.order===!!t.order)||t};
 const surface=(n)=>'task-'+basePage()+'-'+n;
@@ -429,10 +436,10 @@ function attachInk(){disposeInk();const scope=room||'solo',author=role?member:'s
  const make=(svg,n)=>createLessonInk({svg:$(svg),scope,storageKey:APP+':ink:'+scope+':'+author+':'+n, getSurface:()=>sheetSurface(n==='A'?mainPanel():n),getAuthor:()=>author,getMetadata:()=>({rotation:n==='B'?-32:rotation}),
  storage:tasActive?null:undefined,
  firebase:rt?{push:p=>({key:rt.transport.newKey(p)}),update: (p,x)=>rt.transport.update(p,x),onChildAdded:(p,cb,err)=>rt.transport.subscribeChildAdded(p,cb,err),onChildChanged:(p,cb,err)=>rt.transport.subscribeChildChanged(p,cb,err),onChildRemoved:(p,cb,err)=>rt.transport.subscribeChildRemoved(p,cb,err)}:null,
- ref:p=>p,tool,color:$('inkColor').value,width:$('inkWidth').value,canDraw:()=>!busy&&(!role||!!roomState),onError:()=>status('Ошибка сохранения · очередь сохранена')});
+ ref:p=>p,tool,color:inkColor,width:inkWidth,canDraw:()=>!busy&&(!role||!!roomState),onError:()=>status('Ошибка сохранения · очередь сохранена')});
  inkA=make('inkA','A');if(role==='teacher'&&roomState?.limit===2)inkB=make('inkB','B');updateInk();
 }
-function updateInk(){inkA?.stream.setSurface(sheetSurface(mainPanel()));inkB?.stream.setSurface(sheetSurface('B'));updateLegacyInk();const inRoom=!!role;const teacher=role==='teacher';$('roomEntry').hidden=inRoom;$('roomActive').hidden=!inRoom;$('shared-launch').toggleAttribute('data-active',inRoom);$('roomCreate').disabled=inRoom||busy;$('roomJoin').disabled=inRoom||busy;$('roomRestore').disabled=inRoom||busy;$('pdfAll').hidden=!teacher;for(const id of ['construct','errors','shuffle','reset'])$(id).hidden=inRoom;$('modules').disabled=role==='student'&&!tasPersonal;$('jumper').disabled=role==='student'&&!tasPersonal;$('prev').disabled=role==='student'&&!tasPersonal||idx===0;$('next').disabled=role==='student'&&!tasPersonal;$('jumper').value=idx;$('solution').disabled=role==='student'||locked;show.hidden=Boolean(current().steps&&(!current().order||current().control&&!trainingRun?.complete))||role==='student'&&!roomState?.reveals?.[basePage()+(slot===2?'B':'A')];$('inkClear').disabled=role==='student';$('variantB').hidden=!(teacher&&roomState?.limit===2);updatePerspective();
+function updateInk(){inkA?.stream.setSurface(sheetSurface(mainPanel()));inkB?.stream.setSurface(sheetSurface('B'));updateLegacyInk();const inRoom=!!role;const teacher=role==='teacher';$('pdfAll').hidden=!teacher;for(const id of ['construct','errors','shuffle','reset'])$(id).hidden=inRoom;$('modules').disabled=role==='student'&&!tasPersonal;$('jumper').disabled=role==='student'&&!tasPersonal;$('prev').disabled=role==='student'&&!tasPersonal||idx===0;$('next').disabled=role==='student'&&!tasPersonal;$('jumper').value=idx;$('solution').disabled=role==='student'||locked;show.hidden=Boolean(current().steps&&(!current().order||current().control&&!trainingRun?.complete))||role==='student'&&!roomState?.reveals?.[basePage()+(slot===2?'B':'A')];$('variantB').hidden=!(teacher&&roomState?.limit===2);updatePerspective();
  if(!$('variantB').hidden){const b=taskB(basePage());$('variantTitle').textContent='Вариант Б · задача '+b.id;$('variantQuestion').textContent=b.q;$('variantOptions').innerHTML=(b.options||[]).map(mathText).join(' · ');$('showB').hidden=Boolean(b.steps&&!b.order);drawVariantB(b);}
 }
 function render(){finishInk();rotation=role?-32:(inkA?.stream.getRecords(sheetSurface('A'))[0]?.meta?.rotation??inkA?.stream.getRecords(surface('A'))[0]?.meta?.rotation??-32);resetPreview(previewA,rotation);resetPreview(previewB,-32);previewB.open=!!roomState?.reveals?.[basePage()+'B'];renderTask();updateInk()}
@@ -447,56 +454,221 @@ if(old?.page!==s.page||Boolean(s.reveals?.[s.page+'B'])!==Boolean(old?.reveals?.
   if(tasPersonal&&!reveal)rotation=camera.angle;else Object.assign(previewA,{angle:camera.angle,tilt:camera.tilt});draw();
  }
  if(tasPersonal){for(const work of Object.values(s.work||{})){if(work.training?.complete||!work.training&&work.feedback?.ok===true)saved[work.task]='ok';else if(work.feedback?.ok===false&&saved[work.task]!=='ok')saved[work.task]='no';}stats();$('modules').disabled=false;$('jumper').disabled=false;}
- receiveMethod(s.method,old?.method);pullProgress();status((connected?'В сети':'Нет связи')+' · '+roleName())}
-const validateStudent=createStudentJsonpTransport({api:'https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec',timeoutMs:15000});
-const runtimeFor=(create,sessionId)=>create({data:false,realtime:{config:CONFIG,namespace:'sharedInteractives',appId:APP,sessionId}});
-async function activeLesson(create,id){
- const lobby=runtimeFor(create,'active-lesson');
+ receiveMethod(s.method,old?.method);pullProgress();connectionStatus()}
+// Shared actions drive this trainer's two ink surfaces in solo, direct lessons and TAS.
+const boardOptions={
+ standaloneTools:true,storageKey:APP+':toolbar',widthMin:1,widthMax:30,color:inkColor,width:inkWidth,
+ theme:{panel:'#142330f7',ink:'#142c29',accent:'#8fceba',paper:'#fffbf5',font:'system-ui,sans-serif',displayFont:'system-ui,sans-serif',layerPresence:110,layerToolbar:120}
+};
+const boardActions={
+ onTool:selectTool,
+ onColor:value=>{inkColor=value;for(const b of [inkA,inkB])b?.pointer.setColor(value)},
+ onWidth:value=>{inkWidth=value;for(const b of [inkA,inkB])b?.pointer.setWidth(value)},
+ onUndo:()=>{if(!document.body.inert)(lastPanel==='B'&&inkB?inkB:inkA)?.pointer.undo()},
+ onClear:clearInk
+};
+function mountTools(options){
+ boardUi=createInteractiveLessonUI({mount:$('lesson-controls'),...options});
+ if(matchMedia('(max-width:640px)').matches)$('boardCollapse').click();
+}
+async function startDirect(){
+ mountTools({
+  ...boardOptions,maskStudentCode:true,
+  labels:{studentHint:'Введите личный код ученика.',leave:'Выйти'},
+  callbacks:{
+   ...boardActions,
+   onStudentCode:code=>enter('student',{studentCode:code}),
+   onCreateLesson:limit=>enter('teacher',{limit}),
+   onRestoreLesson:()=>{
+    const restoreCode=sessionStorage.getItem(APP+':last-teacher');
+    if(validRoom(restoreCode||''))return enter('teacher',{restoreCode});
+    boardUi.message('В этом браузере ещё нет сохранённого урока',true);
+   },
+   onDismiss:()=>{busy=false;boardUi.showJoin();updateInk()},
+   onLeave:leave,onSwitchStudent:()=>{leave();boardUi.showStudentCode()}
+  }
+ });
+ let previous;
+ try{previous=JSON.parse(sessionStorage.getItem(APP+':active')||'null')}catch{}
+ if(previous&&['teacher','student'].includes(previous.kind)&&validRoom(previous.code)){
+  boardUi.showJoin(false);
+  await enter(previous.kind,{restoreCode:previous.code});
+ }
+}
+// No RTDB connection, validation or writes are made by standalone mode.
+const runtimeFor=sessionId=>createRuntime({ui:false,data:false,realtime:{config:CONFIG,namespace:'sharedInteractives',appId:APP,sessionId}});
+// A reserved A/B seat is not online presence. Use a disposable connection key, never a pupil code.
+function watchRoom(live){
+ const {transport}=live;
+ const path='members/'+uuid();
+ const seat=role==='teacher'?'teacher':slot===2?'B':'A';
+ const dropped=transport.onDisconnect(path);
+ const unavailable=()=>{if(rt===live)status('Список участников недоступен')};
+ live.track(()=>transport.remove(path).then(()=>dropped.cancel()));
+ live.track(transport.subscribe('members',snap=>{
+  if(rt!==live)return;
+  const seats=new Set(Object.values(snap.val()||{}).map(x=>x?.seat));
+  const people={};
+  if(seats.has('teacher'))people.teacher={role:'teacher',name:'Учитель',online:true};
+  if(seats.has('A'))people.A={role:'student',name:'Ученик А',online:true};
+  if(seats.has('B')&&roomState?.limit===2)people.B={role:'student',name:'Ученик Б',online:true};
+  boardUi.setMembers(people);
+ },unavailable));
+ connUnsub=transport.subscribeConnection(snap=>{
+  if(rt!==live)return;
+  connected=!!snap.val();
+  if(connected){
+   inkA?.stream.flush();inkB?.stream.flush();
+   dropped.remove().then(()=>{if(rt===live&&connected)return transport.set(path,{seat})}).catch(unavailable);
+  }else boardUi.setMembers();
+  connectionStatus();
+ });
+}
+async function activeLesson(id){
+ const lobby=runtimeFor('active-lesson');
  try{
   if(id){await lobby.realtime.transport.set('state',{id});return id;}
   return (await lobby.realtime.transport.get('state')).val()?.id;
  }finally{lobby.dispose();}
 }
 async function identifyStudent(code){
- const data=await validateStudent({code});
+ const data=await auth.data.studentAuth({code});
  const profile=data?.student||data?.data||data;
  const id=profile?.studentId||profile?.id||profile?.studentID||profile?.student_id;
  if(data?.ok===false||!id)throw Error('Код ученика не подтверждён');
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(id)));
  return 'student-'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
-async function enter(kind,restoreCode=null,studentCode=null){if(busy||role)return;busy=true;try{
- const {createInteractiveRuntime}=await import('../../shared/interactive/v1/interactive-runtime.js');
- status('Подключение…');
- if(kind==='student'&&!restoreCode&&!studentCode){status('Введите личный код ученика');return;}
- const studentId=kind==='student'&&!restoreCode?await identifyStudent(studentCode):null;
- const code=restoreCode||(kind==='teacher'?uuid():await activeLesson(createInteractiveRuntime));
- if(!validRoom(code||''))throw Error('Учитель ещё не начал урок');
- const lim=Number($('roomLimit').value);
- room=code;member=studentId||sessionStorage.getItem(APP+':member:'+code)||uuid();sessionStorage.setItem(APP+':member:'+code,member);
- runtime=createInteractiveRuntime({data:false,realtime:{config:CONFIG,namespace:'sharedInteractives',appId:APP,sessionId:code,onReconnect:()=>{inkA?.stream.flush();inkB?.stream.flush()}}});rt=runtime.realtime;
- if(kind==='teacher'&&restoreCode){const snap=await rt.transport.get('state');roomState=snap.val();if(!roomState||roomState.owner!==member)throw Error('Восстановление недоступно');slot=1;await activeLesson(createInteractiveRuntime,code);sessionStorage.setItem(APP+':last-teacher',code)}else if(kind==='teacher'){const tx=await rt.transport.transaction('state',s=>s?undefined:{page:pool[idx],section:typeof active==='number'?active:'all',limit:lim,owner:member,players:{},reveals:{}},{applyLocally:false});if(!tx.committed)throw Error('Комната уже существует');roomState=tx.snapshot.val();slot=1;await activeLesson(createInteractiveRuntime,code);sessionStorage.setItem(APP+':last-teacher',code)}
- else {const tx=await rt.transport.transaction('state',s=>{if(!s)return null;const players=s.players||{};if(players[member])return s;const used=Object.values(players).map(x=>x.slot);const n=[1,2].find(x=>x<=s.limit&&!used.includes(x));if(!n)return;return {...s,players:{...players,[member]:{slot:n}}}},{applyLocally:false});roomState=tx.snapshot.val();if(!tx.committed||!roomState?.players?.[member])throw Error('Комната не найдена или заполнена');slot=roomState.players[member].slot}
- role=kind;sessionStorage.setItem(APP+':active',JSON.stringify({kind,code}));roomProgress={};saved=roomProgress;rotation=-32;attachInk();const first=roomState;roomState=null;receive(first);
- unsub=rt.transport.subscribe('state',snap=>receive(snap.val()),()=>status('Нет доступа к комнате'));
- connUnsub=rt.transport.subscribeConnection(snap=>{connected=!!snap.val();if(connected){inkA?.stream.flush();inkB?.stream.flush()}status((connected?'В сети':'Нет связи')+' · '+roleName())});
- $('roomCode').value='';if($('room-dialog').open)$('room-dialog').close();
- }catch(e){await leave();status('Комната недоступна: '+e.message)}finally{busy=false;updateInk()}}
-async function leave(){sessionStorage.removeItem(APP+':active');disposeInk();unsub?.();connUnsub?.();unsub=connUnsub=null;runtime?.dispose();runtime=rt=null;role=room=member='';slot=1;roomState=null;connected=false;saved=soloSaved;pool=tasks.map(t=>t.id);active='all';idx=0;attachInk();render();status('Самостоятельно')}
-$('shared-launch').onclick=()=>$('room-dialog').showModal();
-$('roomCreate').onclick=()=>enter('teacher');
-$('roomJoin').onclick=()=>enter('student',null,$('roomCode').value.trim());
-$('roomRestore').onclick=()=>{
- const code=sessionStorage.getItem(APP+':last-teacher');
- if(validRoom(code||''))enter('teacher',code);else status('В этом браузере ещё нет сохранённого урока');
-};
-$('roomCode').onkeydown=e=>{if(e.key==='Enter')$('roomJoin').click();};
-$('roomLeave').onclick=leave;
-document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{finishInk();tool=b.dataset.tool;if(tool!=='cursor'){resetPreview(previewA,rotation);resetPreview(previewB,-32);draw();drawVariantB();}for(const x of [inkA,inkB])x?.pointer.setTool(tool);document.querySelectorAll('[data-tool]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));updateInk()});
-$('inkColor').oninput=e=>{for(const b of [inkA,inkB])b?.pointer.setColor(e.target.value)};$('inkWidth').oninput=e=>{for(const b of [inkA,inkB])b?.pointer.setWidth(e.target.value)};
-let lastPanel='A';$('inkA').addEventListener('pointerdown',()=>lastPanel='A');$('inkB').addEventListener('pointerdown',()=>lastPanel='B');$('inkUndo').onclick=()=>{(lastPanel==='B'&&inkB?inkB:inkA)?.pointer.undo()};
-$('inkClear').onclick=()=>{if(role==='student'||!confirm('Очистить записи этого листа?'))return;finishInk();for(const [b,k] of [[inkA,'A'],[inkB,'B']])for(const key of [surface(k),sheetSurface(k)])for(const record of b?.stream.getRecords(key)||[])b.stream.erase(record.id);updateLegacyInk()};
-document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.repeat&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='z'&&!e.target.closest?.('input,textarea,select,[contenteditable]')){if((lastPanel==='B'&&inkB?inkB:inkA)?.pointer.undo())e.preventDefault()}});
+async function reserveSeat(transport,id,cancelled){
+ // A slow transaction may finish after Escape. Only a fresh seat gets a claim;
+ // a successful second tab confirms the same seat and invalidates any old claim.
+ const claim=uuid();
+ const tx=await transport.transaction('state',state=>{
+  if(cancelled())return;
+  if(!state)return null;
+  const players=state.players||{},mine=players[id];
+  if(mine){
+   if(!mine.claim)return state;
+   const confirmed={...mine};delete confirmed.claim;
+   return {...state,players:{...players,[id]:confirmed}};
+  }
+  const used=Object.values(players).map(x=>x.slot);
+  const seat=[1,2].find(n=>n<=state.limit&&!used.includes(n));
+  if(!seat)return;
+  return {...state,players:{...players,[id]:{slot:seat,claim}}};
+ },{applyLocally:false});
+ const state=tx.snapshot.val(),seat=state?.players?.[id];
+ if(!tx.committed||!seat)throw Error('Комната не найдена или заполнена');
+ if(seat.claim===claim){
+  const release=cancelled();
+  // Never block the UI on cleanup. A later successful join also normalizes the seat.
+  transport.transaction('state/players/'+id,current=>{
+   if(!current)return null;
+   if(current.claim!==claim)return;
+   if(release)return null;
+   const confirmed={...current};delete confirmed.claim;return confirmed;
+  },{applyLocally:false}).catch(()=>{});
+ }
+ return state;
+}
+async function enter(kind,{restoreCode,studentCode,limit=1}){
+ if(busy||role||tasRequested)return;
+ const login=kind==='student'&&!restoreCode;
+ const attempt=Symbol(),cancelled=()=>busy!==attempt;
+ let pending=null;
+ busy=attempt;updateInk();
+ try{
+  boardUi.message('Подключение…');
+  if(login&&!studentCode)throw Error('Введите личный код ученика');
+  // Only an explicit joint lesson or restoration loads Firebase. Local pen and
+  // navigation remain available even when the SDK cannot be reached.
+  if(!createRuntime){
+   try{
+    const {createInteractiveLessonRuntime}=await import('../../shared/interactive/v1/interactive-lesson-runtime.js');
+    createRuntime=createInteractiveLessonRuntime;
+   }catch{throw Error('Проверьте соединение и обновите страницу')}
+  }
+  if(cancelled())return;
+  if(login){
+   auth??=createRuntime({ui:false,data:{studentAuth:{timeoutMs:15000}},results:false});
+   boardUi.message('Проверяем код…');
+  }
+  const studentId=login?await identifyStudent(studentCode):null;
+  if(cancelled())return;
+  const code=restoreCode||(kind==='teacher'?uuid():await activeLesson());
+  if(cancelled())return;
+  if(!validRoom(code||''))throw Error('Учитель ещё не начал урок');
+  const id=studentId||(restoreCode?sessionStorage.getItem(APP+':member:'+code):uuid());
+  if(!id)throw Error('Восстановление недоступно');
+  pending=runtimeFor(code);
+  const transport=pending.realtime.transport;
+  let first;
+  if(kind==='teacher'){
+   if(restoreCode){
+    first=(await transport.get('state')).val();
+    if(!first||first.owner!==id)throw Error('Восстановление недоступно');
+   }else{
+    const tx=await transport.transaction('state',s=>s?undefined:{
+     page:pool[idx],section:typeof active==='number'?active:'all',limit,owner:id,players:{},reveals:{}
+    },{applyLocally:false});
+    if(!tx.committed)throw Error('Комната уже существует');
+    first=tx.snapshot.val();
+   }
+   if(cancelled())return;
+   await activeLesson(code);
+   if(cancelled())return;
+   sessionStorage.setItem(APP+':last-teacher',code);
+  }else{
+   if(login)boardUi.message('Подключаем к уроку…');
+   first=await reserveSeat(transport,id,cancelled);
+   if(cancelled())return;
+  }
+  sessionStorage.setItem(APP+':member:'+code,id);
+  sessionStorage.setItem(APP+':active',JSON.stringify({kind,code}));
+  runtime=pending;pending=null;rt=runtime.realtime;
+  room=code;member=id;role=kind;slot=role==='teacher'?1:first.players[id].slot;
+  roomProgress={};saved=roomProgress;rotation=-32;
+  roomState=first;attachInk();roomState=null;receive(first);
+  unsub=rt.transport.subscribe('state',snap=>receive(snap.val()),()=>status('Нет доступа к комнате'));
+  boardUi.showJoin(false);
+  boardUi.closeModal();
+  boardUi.setSession({role,name:roleName(),studentLimit:roomState.limit,joined:true});
+  boardUi.setTool(tool);
+  watchRoom(rt);
+ }catch(e){
+  if(cancelled())return;
+  if(role)leave();
+  if(restoreCode)sessionStorage.removeItem(APP+':active');
+  const text='Комната недоступна: '+e.message;
+  boardUi.showJoin();
+  if($('lessonModal').open)boardUi.message(text,true);else status(text);
+ }finally{
+  pending?.dispose();
+  if(!cancelled()){busy=false;updateInk()}
+ }
+}
+function leave(){
+ sessionStorage.removeItem(APP+':active');disposeInk();unsub?.();connUnsub?.();unsub=connUnsub=null;
+ runtime?.dispose();runtime=rt=null;role=room=member='';slot=1;roomState=null;connected=false;
+ boardUi.setSession({role:'',joined:false,visible:false});boardUi.showJoin();
+ saved=soloSaved;pool=tasks.map(t=>t.id);active='all';idx=0;attachInk();render()
+}
+function selectTool(next){
+ finishInk();tool=next;
+ if(tool!=='cursor'){resetPreview(previewA,rotation);resetPreview(previewB,-32);draw();drawVariantB();}
+ for(const x of [inkA,inkB])x?.pointer.setTool(tool);
+ boardUi?.setTool(tool);updateInk();
+}
+$('inkA').addEventListener('pointerdown',()=>lastPanel='A');
+$('inkB').addEventListener('pointerdown',()=>lastPanel='B');
+function clearInk(){
+ if(role==='student'||document.body.inert||!confirm('Очистить записи этого листа?'))return;
+ finishInk();
+ for(const [b,k] of [[inkA,'A'],[inkB,'B']]){
+  for(const key of [surface(k),sheetSurface(k)])for(const record of b?.stream.getRecords(key)||[])b.stream.erase(record.id);
+ }
+ updateLegacyInk();
+}
 window.addEventListener('pagehide',finishInk);window.addEventListener('online',finishInk);
 
 $('cleanScreen').onclick=()=>{const clean=document.body.classList.toggle('lesson-clean');$('cleanScreen').setAttribute('aria-pressed',clean);$('cleanScreen').textContent=clean?'Выйти из чистого экрана':'Чистый экран';};
@@ -558,7 +730,7 @@ function setPreview(panel){
  if(role==='teacher'){
   rt.transport.update('state/reveals',{[key]:!opened}).catch(()=>status('Не удалось показать итог'));
  }
- if(!opened&&tool!=='cursor')document.querySelector('[data-tool=cursor]').click();
+ if(!opened&&tool!=='cursor')selectTool('cursor');
  resetPreview(view,isB?-32:rotation);
  if(isB){view.open=!opened;drawVariantB();}else{reveal=!opened;draw();}
 }
@@ -764,16 +936,20 @@ async function startTas(){
   tasActive=true;tasPersonal=adapter.personal;runtime=adapter;rt=adapter;role=channel.role;room=adapter.scope;member=adapter.member;slot=adapter.slot;
   saved=roomProgress={};roomState=adapter.initialState();attachInk();const first=roomState;roomState=null;receive(first);
   unsub=rt.transport.subscribe('state',s=>receive(s.val()));connUnsub=rt.transport.subscribeConnection(s=>{connected=s.val();if(connected){inkA?.stream.flush();inkB?.stream.flush();}});
-  for(const id of ['shared-launch','roomCreate','roomJoin','roomRestore','roomLeave','construct','errors','shuffle','reset'])$(id).hidden=true;
-  $('shared-launch').onclick=$('roomCreate').onclick=$('roomJoin').onclick=$('roomRestore').onclick=$('roomLeave').onclick=null;
+  // Only UI is loaded here: TAS owns authorization, state, and transport.
+  mountTools({...boardOptions,callbacks:{...boardActions,onClear:role==='teacher'?clearInk:null}});
+  boardUi.showJoin(false);
   channel.onStatus(s=>{
    indicator.textContent=({ready:channel.capabilities.readOnly?'TAS · Только просмотр':'TAS · Сохранено',pending:'TAS · Сохранение…',syncing:'TAS · Восстановление…',offline:'TAS · Нет связи',blocked:'TAS · Доступ закрыт',conflict:'TAS · Изменение не сохранено',closed:'TAS · Урок закрыт'})[s.state]||'TAS';
    if(s.state==='ready')document.body.inert=!!channel.capabilities.readOnly;
    if(s.state==='blocked'||s.state==='closed')document.body.inert=true;
   });
-  window.addEventListener('pagehide',()=>{disposeInk();adapter.dispose();channel.close();},{once:true});
+  window.addEventListener('pagehide',()=>{disposeInk();boardUi.dispose();adapter.dispose();channel.close();},{once:true});
  }catch(e){indicator.textContent='TAS · '+e.message;document.body.inert=true;}
 }
-if(tasRequested){void startTas();}else{attachInk();render();try{const previous=JSON.parse(sessionStorage.getItem(APP+':active')||'null');if(previous&&['teacher','student'].includes(previous.kind)&&validRoom(previous.code))enter(previous.kind,previous.code)}catch{}}
+if(tasRequested){void startTas()}else{
+ attachInk();render();
+ startDirect().catch(()=>pdfNotice('Не удалось загрузить инструменты урока. Проверьте соединение и обновите страницу.'));
+}
 
 </script></body></html>
