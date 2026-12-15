@@ -332,13 +332,16 @@ try {
   await checkPdf(a,'#joint-export-theory',1,1,true);
   await checkPdf(t,'#joint-export-theory',1,1,true);
   console.log('PASS #17 actual teacher/pupil notes with the expected stroke color');
-  await checkPdf(t,'#export-all-hud',98,2,false);
+  const completeGuideSheetCount=(html.match(/<section\b[^>]*\bdata-page-key="\d+"/g)||[]).length;
+  assert.ok(completeGuideSheetCount>98,'the expanded guide must include new real sheets');
+  assert.equal(await t.locator('#deck > .slide').count(),completeGuideSheetCount);
+  await checkPdf(t,'#export-all-hud',completeGuideSheetCount,2,false);
   for(const p of [t,a,b]) {
     assert.equal(await p.locator('#page').inputValue(),'2');
     assert.equal(await p.locator('#joint-ink path[data-stroke]').count(),1);
   }
   assert.deepEqual(posts,[]);
-  console.log('PASS #17 actual teacher/pupil notes with ink, clean 98 sheets, unchanged lesson');
+  console.log(`PASS #17 actual teacher/pupil notes with ink, clean ${completeGuideSheetCount} sheets, unchanged lesson`);
   await t.reload();
   await host(t,true);
   await presence(t);

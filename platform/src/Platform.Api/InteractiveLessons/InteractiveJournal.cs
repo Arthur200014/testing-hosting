@@ -347,6 +347,8 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
     private static async Task CheckFormulaState(NpgsqlConnection c,NpgsqlTransaction tx,Guid workspace,Guid session,
         string stream,Submission request,CancellationToken ct)
     {
+        // EGA/17/formula.html, ege-task17-planimetry-kitchen-v1. IDs 0–97 are unchanged.
+        const int lastFormulaCardId=163;
         var v=request.Value;
         if(!v.TryGetProperty("roundId",out var id)||id.ValueKind!=JsonValueKind.String||
             !Guid.TryParseExact(id.GetString(),"D",out var round)||round==Guid.Empty||
@@ -369,7 +371,7 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
         {
             if(values.Count!=0||selected.ValueKind!=JsonValueKind.Null)throw new HubException("INVALID_EVENT");
         }
-        else if(finished||!IntField(v,"cardId",out var cardNumber)||cardNumber is <0 or >97||values.Count!=4||values.Distinct().Count()!=4||
+        else if(finished||!IntField(v,"cardId",out var cardNumber)||cardNumber is <0 or >lastFormulaCardId||values.Count!=4||values.Distinct().Count()!=4||
             selected.ValueKind!=JsonValueKind.Null&&(!IntField(v,"selected",out var answer)||answer is <0 or >3))
             throw new HubException("INVALID_EVENT");
         if(!finished)

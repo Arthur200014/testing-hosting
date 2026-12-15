@@ -190,10 +190,11 @@ public sealed partial class TeacherSessionTests
         using var ft=await InteractiveConnect(host);using var fa=await InteractiveConnect(host);using var fb=await InteractiveConnect(host);
         await Join(ft,teacher,formula);var fslot=(await Join(fa,a,formula)).GetProperty("participantSlot").GetInt32();await Join(fb,b,formula);
         var fr=Guid.NewGuid();
+        const int lastFormulaCardId=163;
         object Public(int revision,int nonce,int? card,bool finished,int[] order)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream="shared",kind="object",target="planimetry:game-public",
             value=new{roundId=fr,nonce,cardId=card,turn=fslot,open=true,finished,order,selected=(int?)null,attempted=Array.Empty<int>(),first=Array.Empty<int>(),mistakes=Array.Empty<int>()}};
         object Attempt(int revision,int nonce,int selected)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream="personal",kind="object",target="planimetry:attempt:"+fr.ToString("D")+":"+nonce,
-            value=new{roundId=fr,nonce,cardId=0,selected}};
+            value=new{roundId=fr,nonce,cardId=lastFormulaCardId,selected}};
         var malformedPublic=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="shared",kind="object",target="planimetry:game-public",
             value=new{roundId=fr,nonce=1,cardId=0,turn=fslot,open=true,finished=false,order=new[]{0,1,2,3},selected=1,attempted=Array.Empty<int>(),first=Array.Empty<int>(),mistakes=Array.Empty<int>()}};
         await Error(ft,"Submit",malformedPublic);
@@ -202,13 +203,14 @@ public sealed partial class TeacherSessionTests
         await Error(fa,"Submit",studentPublic);
         var teacherPrivateGame=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="shared",kind="object",target="planimetry:game",value=new{roundId=fr}};
         await Error(ft,"Submit",teacherPrivateGame);
-        Assert.Equal(1,(await RtCall(ft,"Submit",Public(0,1,0,false,[0,1,2,3]))).GetProperty("result").GetProperty("revision").GetInt32());
-        await Error(ft,"Submit",Public(1,1,0,false,[1,0,2,3]));
+        await Error(ft,"Submit",Public(0,1,lastFormulaCardId+1,false,[0,1,2,3]));
+        Assert.Equal(1,(await RtCall(ft,"Submit",Public(0,1,lastFormulaCardId,false,[0,1,2,3]))).GetProperty("result").GetProperty("revision").GetInt32());
+        await Error(ft,"Submit",Public(1,1,lastFormulaCardId,false,[1,0,2,3]));
         await Error(fb,"Submit",Attempt(0,1,1));
         var wrong=Attempt(0,1,1);
         Assert.Equal(1,(await RtCall(fa,"Submit",wrong)).GetProperty("result").GetProperty("revision").GetInt32());
         Assert.Equal(1,(await RtCall(fa,"Submit",wrong)).GetProperty("result").GetProperty("revision").GetInt32());
-        Assert.Equal(2,(await RtCall(ft,"Submit",Public(1,2,0,false,[0,1,2,3]))).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(2,(await RtCall(ft,"Submit",Public(1,2,lastFormulaCardId,false,[0,1,2,3]))).GetProperty("result").GetProperty("revision").GetInt32());
         Assert.Equal(2,(await RtCall(fa,"Submit",Attempt(1,2,0))).GetProperty("result").GetProperty("revision").GetInt32());
         Assert.Equal(3,(await RtCall(ft,"Submit",Public(2,2,null,true,[]))).GetProperty("result").GetProperty("revision").GetInt32());
         await Error(ft,"Submit",Public(3,3,0,false,[0,1,2,3]));
@@ -236,6 +238,11 @@ public sealed partial class TeacherSessionTests
         var personalGame=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="personal",kind="object",
             target="planimetry:game",value=new{roundId=personalRound,cardId=(int?)null,selected=(int?)null,order=Array.Empty<int>()}};
         Assert.Equal(1,(await RtCall(personalFormulaSocket,"Submit",personalGame)).GetProperty("result").GetProperty("revision").GetInt32());
+        object PersonalCard(int id,int revision=1)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream="personal",kind="object",
+            target="planimetry:game",value=new{roundId=personalRound,cardId=id,selected=0,order=new[]{0,1,2,3}}};
+        await Error(personalFormulaSocket,"Submit",PersonalCard(lastFormulaCardId+1));
+        Assert.Equal(2,(await RtCall(personalFormulaSocket,"Submit",PersonalCard(lastFormulaCardId))).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(3,(await RtCall(personalFormulaSocket,"Submit",PersonalCard(0,2))).GetProperty("result").GetProperty("revision").GetInt32());
         var summary=await client.GetFromJsonAsync<JsonElement[]>(api+"/sessions/"+formula+"/formula-results");
         var score=Assert.Single(summary!);Assert.Equal(first,score.GetProperty("membershipId").GetGuid());
         Assert.Equal(2,score.GetProperty("attemptCount").GetInt32());Assert.Equal(1,score.GetProperty("answeredCount").GetInt32());
