@@ -257,6 +257,7 @@ export async function bootGeometryGuide(config){
  }
  function remember(){
   drafts[current.id]=input.value.slice(0,40);
+  if(config.exam===19)for(const choice of document.querySelectorAll('[data-oge-choice]'))choice.setAttribute('aria-pressed',String(input.value.includes(choice.dataset.ogeChoice)));
   if(!joined())save(prefix+':drafts',drafts);else if(profileKey)save(profileKey+':drafts',drafts);
  }
  function answer(e){

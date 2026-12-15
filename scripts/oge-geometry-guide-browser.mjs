@@ -257,6 +257,7 @@ async function solo(n){
     const input=p.locator('#ogeInput');
     const wrong=n===19?(first.answers.includes('1')?'2':'1'):'-999';
     await input.fill(wrong);await click(p,'#ogeCheck');
+    if(n===19)assert.equal(await p.locator('[data-oge-choice="'+wrong+'"]').getAttribute('aria-pressed'),'true');
     assert.equal(await bar(),0);
     assert.equal(await p.locator('#ogeResult').getAttribute('data-result'),'bad');
     assert.equal(await p.locator('#ogeFeedback').getAttribute('data-result'),'bad');
