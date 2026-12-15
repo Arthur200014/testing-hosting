@@ -305,6 +305,43 @@ async function quest(p,n,tasks){
   const state=name=>dialog.locator('[data-quest-state="'+name+'"]').waitFor();
   const count=async expected=>assert.equal(await host.getAttribute('data-quest-solved'),String(expected));
   const answers=field('answer'), seen=new Set();
+  const claimHints=n===19?(await import('../shared/interactive/v1/oge-quest-claims.js')).questClaimHints:null;
+  const choice=(kind,i)=>field('claim-'+kind).and(host.locator('[data-claim="'+i+'"]'));
+  async function noSpoilers(){
+    assert.equal(await field('claim-explain').count(),0);
+    assert.equal(await host.locator('.gq-explain').count(),0);
+  }
+  async function openClaimPicker(){
+    await field('hint').tap();
+    assert.equal(await field('hint').getAttribute('aria-expanded'),'true');
+    assert.equal(await field('claim-hint').count(),3);
+    assert.ok(await choice('hint',1).evaluate(el=>el===document.activeElement));
+    assert.equal(await host.locator('.gq-claim-copy').textContent(),'');
+    await noSpoilers();
+  }
+  async function checkClaimReview(t){
+    const lines=t.explain.trim().split(/\r?\n(?=[ \t]*\d+[.)][ \t]+)/);
+    const tabs=field('claim-explain'), active=host.getByRole('tabpanel');
+    assert.equal(await tabs.count(),3);
+    async function selected(i){
+      assert.equal(await active.count(),1,'only one post-answer explanation may be visible');
+      const tab=choice('explain',i);
+      assert.equal(await tab.getAttribute('aria-selected'),'true');
+      assert.equal(await tab.getAttribute('aria-controls'),await active.getAttribute('id'));
+      assert.ok(await tab.evaluate(el=>el===document.activeElement && el.tabIndex===0));
+      const actual=(await active.textContent()).trim();
+      const expected=lines[i-1].trim().split('$')[0].trim();
+      assert.ok(actual.startsWith(expected),t.id+' explanation '+i+': '+actual.slice(0,100));
+      assert.doesNotMatch(actual,/\$|\\[a-zA-Z]+|\*\*/);
+    }
+    await selected(1);
+    await choice('explain',1).press('ArrowRight'); await selected(2);
+    await choice('explain',2).press('End'); await selected(3);
+    await choice('explain',3).press('Home'); await selected(1);
+    await choice('explain',1).press('ArrowLeft'); await selected(3);
+    await choice('explain',2).tap(); await selected(2);
+    await checkLayout();
+  }
   const snapshot=()=>p.evaluate(()=>{
     const root=JSON.parse(document.querySelector('#ogeData').textContent).appId+':slideshow-v2';
     return ['solved','drafts','page'].map(key=>localStorage.getItem(root+':'+key));
@@ -325,7 +362,8 @@ async function quest(p,n,tasks){
     await answers.fill(t.answers[0].replace('.',','));
     await answers.press('Enter');
     await state('cleared');
-    assert.ok((await host.locator('.gq-explain').textContent()).trim(),'missing explanation');
+    if(n===19)await checkClaimReview(t);
+    else assert.ok((await host.locator('.gq-explain').textContent()).trim(),'missing explanation');
     if(movePawn)await host.locator('.gq-path .gq-mascot').dragTo(host.locator('.gq-flag'));
     else await field('next').tap();
   }
@@ -355,22 +393,52 @@ async function quest(p,n,tasks){
     assert.ok(t&&!seen.has(id),'expected distinct bank card in quest: '+id);
     seen.add(id);
     assert.doesNotMatch(await card.textContent(),/\$|\\[a-zA-Z]+|\*\*/);
-    if(n===19)assert.equal(await card.locator('li').count(),3);
-    else assert.ok(await card.locator('svg').isVisible(),'missing quest diagram '+id);
+    if(n===19){
+      assert.equal(await card.locator('li').count(),3);
+      await noSpoilers();
+    }else assert.ok(await card.locator('svg').isVisible(),'missing quest diagram '+id);
     await checkLayout();
     if(i===1){
       skipped=t;
+      if(n===19){
+        await openClaimPicker();
+        const cues=claimHints(t.statement), cue=host.locator('.gq-claim-copy');
+        assert.ok(cues&&cues.length===3,t.id+' should have three written cues');
+        for(const i of [1,2]){
+          await choice('hint',i).press('Enter');
+          const text=(await cue.textContent()).trim();
+          const expected=cues[i-1].split('$')[0].trim();
+          assert.ok(text.startsWith(expected),t.id+' displays the wrong cue for claim '+i);
+          assert.doesNotMatch(text,/\$|\\[a-zA-Z]+|\*\*/);
+          assert.deepEqual(await field('claim-hint').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-pressed'))),
+            [1,2,3].map(j=>String(i===j)));
+          await noSpoilers();
+          await checkLayout();
+        }
+        await field('hint').tap();
+        assert.equal(await cue.isVisible(),false);
+      }
       await answers.fill('4');
       await field('skip').tap();
       await count(1);
       continue;
     }
     if(i===0){
-      await field('hint').tap();
-      assert.equal(await field('hint').getAttribute('aria-expanded'),'true');
-      assert.ok(await host.locator('.gq-hint').isVisible());
-      assert.ok((await host.locator('.gq-hint p').textContent()).trim());
-      await field('hint').tap();
+      if(n===19){
+        // Looking at the three choice buttons does not reveal help and must
+        // not turn a later unaided solve into an assisted one.
+        await openClaimPicker();
+        await checkLayout();
+        await field('hint').tap();
+        assert.equal(await choice('hint',1).isVisible(),false);
+        assert.equal(await field('hint').getAttribute('aria-expanded'),'false');
+      }else{
+        await field('hint').tap();
+        assert.equal(await field('hint').getAttribute('aria-expanded'),'true');
+        assert.ok(await host.locator('.gq-hint').isVisible());
+        assert.ok((await host.locator('.gq-hint p').textContent()).trim());
+        await field('hint').tap();
+      }
       await answers.fill(t.answers.includes('1')?'2':'1');
       await field('check').tap();
       await state('question');
@@ -378,21 +446,23 @@ async function quest(p,n,tasks){
       assert.equal(await answers.getAttribute('aria-invalid'),'true');
       assert.equal(await card.getAttribute('data-bank-id'),id);
     }
+    if(n===19)await noSpoilers();
     await solve(t,i===2);
   }
   await state('finished');
   await count(2);
   const outcomes=()=>host.locator('.gq-review li').evaluateAll(nodes=>nodes.map(el=>el.dataset.result));
-  assert.deepEqual(await outcomes(),['assisted','skipped','solved']);
+  assert.deepEqual(await outcomes(),[n===19?'solved':'assisted','skipped','solved']);
   assert.equal(await field('postcard').count(),0);
   await field('retry').click();
   await state('question');
   assert.equal(await host.locator('[data-bank-id]').getAttribute('data-bank-id'),skipped.id);
   assert.equal(await answers.inputValue(),'4','skipped draft was lost');
+  if(n===19)await p.setViewportSize({width:526,height:320});
   await solve(skipped);
   await state('finished');
   await count(3);
-  assert.deepEqual(await outcomes(),['assisted','solved','solved']);
+  assert.deepEqual(await outcomes(),n===19?['solved','assisted','solved']:['assisted','solved','solved']);
   const photo={15:'madagascar',16:'lighthouse',17:'glider',18:'grid',19:'tiles'}[n];
   await field('postcard').tap();
   await state('postcard');

@@ -8,6 +8,19 @@ const icon = {
   flag: '<path d="M5 21V4q4-3 8 0t7 0v10q-3 3-7 0t-8 0"/>',
 };
 const glyph = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon[name] + '</svg>';
+let nextQuestId = 0;
+
+function threeHints(value) {
+  return Array.isArray(value) && value.length === 3 &&
+    [0,1,2].every(i => typeof value[i] === 'string' && value[i].trim()) ? value : null;
+}
+
+function threeExplanations(value) {
+  if (typeof value !== 'string') return null;
+  const lines = value.trim().split(/\r?\n(?=[ \t]*\d+[.)][ \t]+)/);
+  return lines.length === 3 && lines.every((line,i) => new RegExp('^\\s*'+(i+1)+'[.)][ \\t]+\\S').test(line))
+    ? lines : null;
+}
 
 function element(tag, style, text) {
   const node = document.createElement(tag);
@@ -111,6 +124,7 @@ export function createGeometryQuest({
   host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard, shareRoute, onLab
 }) {
   const world = getQuestWorld(exam);
+  const id = 'gq-' + ++nextQuestId;
   const body = element('div','gq-body'), bar = element('div','gq-bar');
   const badge = element('div','gq-badge'), notice = element('span','gq-notice');
   notice.setAttribute('role','status');
@@ -259,6 +273,83 @@ export function createGeometryQuest({
     focus(field);
     field.select();
   }
+  function claimRow(label, role) {
+    const row = element('div','gq-claim-row');
+    const caption = element('p',null,label);
+    caption.setAttribute('aria-hidden','true');
+    const choices = element('div','gq-claim-choices');
+    choices.setAttribute('role',role);
+    choices.setAttribute('aria-label',label);
+    row.append(caption,choices);
+    return {row,choices};
+  }
+  function targetedHints(item, hints) {
+    const note = element('div','gq-claim-hint');
+    const {row,choices} = claimRow('К какому утверждению?', 'group');
+    const text = element('p','gq-claim-copy');
+    text.setAttribute('role','status');
+    text.setAttribute('aria-atomic','true');
+    const pickers = hints.map((hint,i) => {
+      const pick = button('claim-hint',String(i+1),() => {
+        item.helped = true;
+        pickers.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+        rich(text,hint);
+        text.tabIndex = 0;
+        text.scrollTop = 0;
+      });
+      pick.dataset.claim = String(i+1);
+      pick.setAttribute('aria-label','Подсказка к утверждению ' + (i+1));
+      pick.setAttribute('aria-pressed','false');
+      return pick;
+    });
+    choices.append(...pickers);
+    note.append(row,text);
+    return note;
+  }
+  function explain(text) {
+    const single = element('div','gq-explain');
+    single.tabIndex = 0;
+    rich(single,text);
+    return single;
+  }
+  function claimReview(lines) {
+    const review = element('div','gq-claim-review');
+    const {row,choices} = claimRow('Разбор утверждений', 'tablist');
+    const panes = lines.map((line,i) => {
+      const pane = explain(line);
+      pane.id = id + '-explain-' + (i+1);
+      pane.setAttribute('role','tabpanel');
+      pane.setAttribute('aria-labelledby',id + '-tab-' + (i+1));
+      return pane;
+    });
+    function select(i, moveFocus) {
+      for (let j=0; j<tabs.length; j++) {
+        tabs[j].setAttribute('aria-selected',String(j===i));
+        tabs[j].tabIndex = j===i ? 0 : -1;
+        panes[j].hidden = j!==i;
+      }
+      if (moveFocus) focus(tabs[i]);
+    }
+    const tabs = lines.map((_,i) => {
+      const tab = button('claim-explain',String(i+1),()=>select(i,true));
+      tab.id = id + '-tab-' + (i+1);
+      tab.dataset.claim = String(i+1);
+      tab.setAttribute('role','tab');
+      tab.setAttribute('aria-label','Утверждение ' + (i+1));
+      tab.setAttribute('aria-controls',panes[i].id);
+      tab.onkeydown = e => {
+        const to = {ArrowLeft:(i+2)%3,ArrowRight:(i+1)%3,Home:0,End:2}[e.key];
+        if (typeof to !== 'number') return;
+        e.preventDefault();
+        select(to,true);
+      };
+      return tab;
+    });
+    choices.append(...tabs);
+    review.append(row,...panes);
+    select(0,false);
+    return {review,first:tabs[0]};
+  }
   function advance() {
     if (disposed) return;
     if (!queue.length) return finish();
@@ -271,12 +362,16 @@ export function createGeometryQuest({
     exercise.setAttribute('aria-label',world.stages[index] + '. Условие задачи');
     exercise.tabIndex = 0;
     renderQuestion(exercise,task);
-    const note = element('div','gq-hint');
+    const hints = exam === 19 && threeHints(task.claimHints);
+    const note = hints ? targetedHints(item,hints) : element('div','gq-hint');
     note.hidden = true;
-    note.setAttribute('role','status');
-    const helper = element('p');
-    rich(helper,task.hint);
-    note.append(illustration('mascot'),helper);
+    note.id = id + '-hint';
+    if (!hints) {
+      note.setAttribute('role','status');
+      const helper = element('p');
+      rich(helper,task.hint);
+      note.append(illustration('mascot'),helper);
+    }
     const actions = element('form','gq-actions');
     actions.noValidate = true;
     const status = element('p','gq-status');
@@ -302,9 +397,13 @@ export function createGeometryQuest({
       note.hidden = !note.hidden;
       hint.textContent = note.hidden ? 'Подсказка' : 'Скрыть';
       hint.setAttribute('aria-expanded',String(!note.hidden));
-      item.helped = true;
+      if (!note.hidden) {
+        if (hints) focus(note.querySelector('[aria-pressed="true"]') ?? note.querySelector('button'));
+        else item.helped = true;
+      }
     });
     hint.setAttribute('aria-expanded','false');
+    hint.setAttribute('aria-controls',note.id);
     const skip = button('skip','Отложить',()=>{
       if (state !== 'question') return;
       item.draft = input.value;
@@ -341,11 +440,13 @@ export function createGeometryQuest({
     const item = journey[index];
     const page = element('section','gq-cleared');
     const title = element('h2',null,item.helped ? 'Верно с подсказкой!' : 'Верно!');
-    const explainer = element('div','gq-explain');
-    rich(explainer,item.card.explain);
-    explainer.tabIndex = 0;
-    explainer.setAttribute('role','region');
-    explainer.setAttribute('aria-label','Объяснение решения');
+    const lines = exam === 19 && threeExplanations(item.card.explain);
+    const breakdown = lines ? claimReview(lines) : null;
+    const explainer = breakdown ? breakdown.review : explain(item.card.explain);
+    if (!breakdown) {
+      explainer.setAttribute('role','region');
+      explainer.setAttribute('aria-label','Объяснение решения');
+    }
     const path = element('div','gq-path');
     const pawn = illustration('mascot');
     const goal = element('span','gq-flag');
@@ -382,7 +483,7 @@ export function createGeometryQuest({
     };
     page.append(title,explainer,path,caption,move);
     body.append(page);
-    focus(move);
+    focus(breakdown ? breakdown.first : move);
   }
   function finish() {
     stage('finished');
