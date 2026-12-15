@@ -34,10 +34,10 @@ async function until(query,label) {
   for(let i=0;i<100;i++){ if(await query()) return; await sleep(100); }
   throw Error('Timed out: '+label);
 }
-const sizes = [[320,568],[390,844],[844,390],[1440,900]];
+const sizes = [[320,568],[390,844],[526,320],[844,390],[1440,900]];
 let browser, emulator;
-async function visit(n) {
-  const context = await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:900}});
+async function visit(n,hasTouch=false) {
+  const context = await browser.newContext({hasTouch,serviceWorkers:'block',viewport:{width:1440,height:900}});
   context.setDefaultTimeout(12500);
   const url = origin + '/testing-hosting/OGA/' + n + '/gaid.html';
   await context.addInitScript(port=>{window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port};},port);
@@ -49,7 +49,7 @@ async function visit(n) {
     if (u.href.startsWith(origin+'/testing-hosting/')) {
       if (name===dir+'platform-api.js') return js(api);
       if (name===dir+'oge-geometry-guide.js') return js(runtime);
-      if (name===dir+'oge-geometry-guide.css') return r.fulfill({contentType:'text/css',body:await readFile(name)});
+      if (['oge-geometry-guide','oge-formula-match','oge-fuel-race'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
       if (/^shared\/interactive\/v1\/[a-z0-9-]+\.js$/.test(name)) return js(await readFile(name));
     }
     if (u.origin===origin && u.pathname==='/validate' && r.request().method()==='GET') {
@@ -142,6 +142,18 @@ async function lesson(n) {
     assert.equal(right.filter(id=>left.includes(id)).length,1,'teacher alone is shared');
     assert.deepEqual(await paths(a),left);
     assert.deepEqual(await paths(b),right);
+    if(n===18){
+      for(const [page,id] of [[t,'#ogeDrive'],[a,'#ogeFormulas']]){
+        await click(page,id);
+        await page.locator('.oge-activity[open]').waitFor();
+        await page.keyboard.press('Control+z');
+        await page.keyboard.press('Escape');
+        await page.locator('.oge-activity').waitFor({state:'hidden'});
+      }
+      assert.equal((await db(appId,'/meta')).id,tasks[0].id);
+      assert.deepEqual(await paths(t),right);
+      assert.deepEqual(await paths(a),left);
+    }
     await click(t,'#ogeNext');
     await Promise.all([t,a,b].map(p=>source(p,other)));
     await Promise.all([t,a,b].map(p=>ink(p,0)));
@@ -181,12 +193,114 @@ async function lesson(n) {
     throw e;
   }finally{await Promise.all([t,a,b].map(p=>p.context().close()));}
 }
+async function matchPairs(p) {
+  await p.locator('#ogeFormulas').tap();
+  const game=p.locator('.fm-game');
+  await game.waitFor();
+  const keys=side=>game.locator('.fm-card[data-side="'+side+'"]').evaluateAll(els=>els.map(el=>el.dataset.pair));
+  const left=await keys('left'),right=await keys('right');
+  assert.equal(left.length,4);
+  assert.equal(new Set(left).size,4);
+  assert.deepEqual([...right].sort(),[...left].sort());
+  assert.ok(await game.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'clipped formula matching board');
+  assert.doesNotMatch(await game.locator('.fm-card').allTextContents().then(c=>c.join(' ')),/\$|\\[A-Za-z]+|\*\*/);
+  const card=(side,key)=>game.locator('.fm-card[data-side="'+side+'"][data-pair="'+key+'"]');
+  await p.keyboard.press('Control+z');
+  await card('left',left[0]).tap();
+  await card('right',left[1]).tap();
+  assert.equal(await game.getAttribute('data-state'),'wrong');
+  assert.equal(await game.getAttribute('data-count'),'0');
+  for(const [i,key] of left.entries()){
+    if(i===0){
+      await card('left',key).press('Enter');
+      await card('right',key).press('Space');
+    }else if(i===1){
+      await card('left',key).dragTo(card('right',key));
+    }else{
+      await card('left',key).tap();
+      await card('right',key).tap();
+    }
+    assert.equal(await game.getAttribute('data-count'),String(i+1));
+  }
+  assert.equal(await game.getAttribute('data-state'),'complete');
+  await game.locator('.fm-next').tap();
+  assert.equal(await game.getAttribute('data-count'),'0');
+  await p.keyboard.press('Escape');
+  await p.locator('.oge-activity').waitFor({state:'hidden'});
+  await click(p,'#ogeFormulas');
+  await click(p,'.oge-activity-close');
+  await p.locator('#ogeFormulas:focus').waitFor();
+}
+async function fuelRace(p,n,tasks){
+  await click(p,'#ogeDrive');
+  const race=p.locator('.oge-activity [data-race-state]');
+  const state=value=>p.locator('.oge-activity [data-race-state="'+value+'"]').waitFor({timeout:20000});
+  const field=name=>race.locator('[data-race="'+name+'"]');
+  const station=()=>race.getAttribute('data-race-station');
+  const distance=()=>race.getAttribute('data-race-distance').then(Number);
+  await state('ready');
+  await p.keyboard.press('Meta+z');
+  // A real held touch, not a synthetic click. Release only after the station
+  // has stopped the vehicle. The remaining legs use the keyboard.
+  const touch=await p.context().newCDPSession(p);
+  const r=await field('gas').boundingBox();
+  assert.ok(r && r.width>=44 && r.height>=44,'touch pedal is too small');
+  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:r.x+r.width/2,y:r.y+r.height/2}]});
+  try{await state('question');}
+  finally{await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await touch.detach();}
+  assert.notEqual(await field('answer').getAttribute('aria-invalid'),'true','releasing gas submitted the question');
+  const seen=new Set();
+  for(let i=0;i<3;i++){
+    const current=race.locator('[data-bank-id]');
+    const id=await current.getAttribute('data-bank-id'),task=tasks.find(t=>t.id===id);
+    assert.ok(task && !seen.has(id),'each fill-up requires a distinct bank task: '+id);
+    seen.add(id);
+    assert.ok((await current.textContent()).includes(task.sourceId),'missing bank reference');
+    if(n===19)assert.equal(await current.locator('li').count(),3);
+    else assert.ok(await current.locator('svg').isVisible(),'missing race diagram');
+    assert.doesNotMatch(await current.textContent(),/\$|\\[A-Za-z]+|\*\*/);
+    const stopped=await distance();
+    assert.ok(stopped>0);
+    const answer=field('answer'),correct=task.answers[0];
+    await answer.fill(correct==='1'?'2':'1');
+    await field('check').click();
+    await p.keyboard.press('ArrowRight');
+    assert.equal(await race.getAttribute('data-race-state'),'question');
+    assert.equal(await station(),String(i));
+    assert.equal(await race.locator('meter').evaluate(el=>el.value),0,'wrong answer refilled the car');
+    assert.equal(await answer.getAttribute('aria-invalid'),'true');
+    assert.equal(await distance(),stopped,'wrong answer moved the car');
+    await answer.fill(correct.replace('.',','));
+    await answer.press('Enter');
+    await p.locator('[data-race-station="'+(i+1)+'"]').waitFor();
+    assert.ok(await race.locator('meter').evaluate(el=>el.value>0),'correct answer did not refill the car');
+    if(i===0){
+      await p.keyboard.press('p');
+      await state('paused');
+      await field('resume').click();
+      await state('driving');
+    }
+    await p.keyboard.down('ArrowRight');
+    try{
+      await p.waitForFunction(d=>Number(document.querySelector('[data-race-distance]')?.dataset.raceDistance)>d,stopped);
+      await state(i===2?'finished':'question');
+    } finally {await p.keyboard.up('ArrowRight');}
+  }
+  assert.equal(await station(),'3');
+  await p.keyboard.press('Escape');
+  await p.locator('#ogeDrive:focus').waitFor();
+  await click(p,'#ogeDrive');
+  await state('ready');
+  assert.equal(await station(),'0');
+  await field('close').click();
+  await p.locator('#ogeDrive:focus').waitFor();
+}
 async function solo(n){
-  const p=await visit(n);
+  const p=await visit(n,true);
   try{
     const bank=JSON.parse(await readFile('EGA/config/oge-bank-v1/bank/task'+n+'.json','utf8'));
     const byId=new Map(bank.map(t=>[t.id,t]));
-    const tasks=await p.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent).tasks.map(({id,sourceId,prototypeId,answers,puzzle,hint,explain,statement})=>({id,sourceId,prototypeId,answers,puzzle,hint,explain,statement})));
+    const tasks=await p.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent).tasks.map(({id,sourceId,prototypeId,answers,hint,explain,statement})=>({id,sourceId,prototypeId,answers,hint,explain,statement})));
     const prototypes=[...new Set(tasks.map(t=>t.prototypeId))];
     assert.deepEqual(prototypes,bank.filter(t=>t.isPrototype).map(t=>t.id));
     assert.equal(new Set(tasks.map(t=>t.id)).size,tasks.length,'duplicate ID');
@@ -195,7 +309,7 @@ async function solo(n){
       assert.equal(item?.sourceId,t.sourceId,t.id);
       assert.equal(item.prototypeId,t.prototypeId,t.id);
       assert.deepEqual(item.acceptedAnswers,t.answers,t.id);
-      assert.ok(t.explain && t.hint && t.puzzle.choices[t.puzzle.correct],t.id);
+      assert.ok(t.explain && t.hint,t.id);
     }
     const first=tasks[0], alternative=tasks[1], other=tasks.find(t=>t.prototypeId!==first.prototypeId);
     assert.equal(first.prototypeId,alternative.prototypeId);
@@ -238,7 +352,7 @@ async function solo(n){
           }
         }
         select(tasks[0].prototypeId);
-        for(const q of ['#ogeRoom','#ogeInput','#ogeCheck','#ogeNext','#ogePrev','#ogeHelp','#ogePuzzle','#ogePdf','#ogeVariant','#ogePad']){
+        for(const q of ['#ogeRoom','#ogeInput','#ogeCheck','#ogeNext','#ogePrev','#ogeHelp','#ogeDrive','#ogeFormulas','#ogePdf','#ogeVariant','#ogePad']){
           const el=$(q),r=el.getBoundingClientRect();
           const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
           check(r.bottom<=innerHeight+1 && r.left>=-1 && r.right<=innerWidth+1 && r.top>=-1 && el.contains(hit),q,
@@ -280,20 +394,30 @@ async function solo(n){
     assert.equal(await bar(),1);
     await click(p,'#ogeCheck');
     assert.equal(await bar(),1);
-    await click(p,'#ogePuzzle');
-    const pieces=p.locator('.oge-options button'),good=first.puzzle.correct;
-    await pieces.nth((good+1)%first.puzzle.choices.length).click();
-    assert.equal(await p.locator('.oge-formula').getAttribute('data-answer'),'bad');
-    await pieces.nth(good).dragTo(p.locator('.oge-formula'));
-    assert.equal(await p.locator('.oge-formula').getAttribute('data-answer'),'good');
-    if(n===16)assert.deepEqual(await p.locator('.oge-formula mfrac').first().evaluate(f=>Array.from(f.children,x=>x.textContent)),['1','2'],'single-digit TeX arguments');
-    await p.keyboard.press('Escape');
     await click(p,'#ogeHelp');
     await p.getByRole('button',{name:'Показать решение',exact:true}).click();
     assert.equal(await p.locator('#ogeDialogBody p').count(),2);
     await click(p,'#ogeDialogClose');
     const layer=n===19?'#ogePadInk':'#ogeInk';
+    if(n===16){
+      await p.selectOption('#ogeIndex','OGE-16.11');
+      await click(p,'#ogeHelp');
+      await p.getByRole('button',{name:'Показать решение',exact:true}).click();
+      assert.deepEqual(await p.locator('#ogeDialogBody mfrac').first().evaluate(f=>Array.from(f.children,x=>x.textContent)),['1','2'],'single-digit TeX arguments');
+      await p.keyboard.press('Escape');
+      await p.selectOption('#ogeIndex',first.prototypeId);
+    }
     await draw(p,layer);await ink(p,1,layer);
+    const before=await paths(p,layer),draft=await input.inputValue();
+    await p.setViewportSize({width:320,height:568});
+    await matchPairs(p);
+    if(n%2)await p.emulateMedia({reducedMotion:'no-preference'});
+    await fuelRace(p,n,tasks);
+    assert.deepEqual(await paths(p,layer),before,'activity changed worksheet ink');
+    assert.equal(await bar(),1,'training changed progress');
+    assert.equal(await input.inputValue(),draft,'training changed draft');
+    await source(p,first);
+    await p.setViewportSize({width:1440,height:900});
     await click(p,'#ogeVariant');await source(p,alternative);
     assert.equal(await input.inputValue(),'');
     await ink(p,0,layer);
@@ -306,7 +430,7 @@ async function solo(n){
     await source(p,first);await ink(p,1,layer);
     assert.equal(await bar(),1);
     assert.equal(await input.inputValue(),first.answers[0].replace('.',','));
-    console.log('OGE '+n+': '+tasks.length+' bank tasks, '+prototypes.length+' prototypes, responsive slides, puzzles, ink and progress passed');
+    console.log('OGE '+n+': '+tasks.length+' bank tasks, '+prototypes.length+' prototypes, responsive slides, formula pairs, race, ink and progress passed');
   } finally {await p.context().close();}
 }
 try{

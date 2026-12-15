@@ -7,7 +7,8 @@ on:
       - 'EGA/18/gaid.html'
       - 'OGA/1[5-9]/gaid.html'
       - 'EGA/config/oge-bank-v1/bank/task1[5-9].json'
-      - 'shared/interactive/v1/oge-geometry-guide.*'
+      - 'shared/interactive/v1/oge-*.js'
+      - 'shared/interactive/v1/oge-*.css'
       - 'scripts/oge-geometry-guide-browser.mjs'
       - 'shared/interactive/v1/worksheet-pdf.js'
       - 'shared/interactive/v1/stereo-tas-adapter.test.mjs'
@@ -60,7 +61,7 @@ jobs:
           2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a  firebase-app.js
           3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6  firebase-database.js
           HASHES
-      - name: OGE 15–19 bank, layouts, puzzles, ink, shared slides, paired students and PDF export
+      - name: OGE 15–19 bank, layouts, formula matching, fuel race, ink, shared slides, paired students and PDF export
         run: node scripts/oge-geometry-guide-browser.mjs "$RUNNER_TEMP"
       - name: Standalone shared lesson controls
         run: node scripts/interactive-lesson-ui-browser.mjs
