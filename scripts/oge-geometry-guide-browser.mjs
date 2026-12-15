@@ -36,10 +36,10 @@ async function until(query,label) {
 }
 const sizes = [[320,568],[390,844],[526,320],[844,390],[1440,900]];
 let browser, emulator;
-async function visit(n,hasTouch=false) {
+async function visit(n,hasTouch=false,query='') {
   const context = await browser.newContext({hasTouch,serviceWorkers:'block',viewport:{width:1440,height:900}});
   context.setDefaultTimeout(12500);
-  const url = origin + '/testing-hosting/OGA/' + n + '/gaid.html';
+  const url = origin + '/testing-hosting/OGA/' + n + '/gaid.html' + query;
   await context.addInitScript(port=>{window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port};},port);
   await context.route('**/*',async r=>{
     const u = new URL(r.request().url()), name = u.pathname.slice('/testing-hosting/'.length);
@@ -51,7 +51,7 @@ async function visit(n,hasTouch=false) {
       if (name===dir+'oge-geometry-guide.js') return js(runtime);
       if (/^shared\/interactive\/v1\/oge-quest-media\/(?:madagascar|lighthouse|glider|grid|tiles)\.webp$/.test(name))
         return r.fulfill({contentType:'image/webp',body:await readFile(name)});
-      if (['oge-geometry-guide','oge-formula-match','oge-fuel-race','oge-quest'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
+      if (['oge-geometry-guide','oge-formula-match','oge-fuel-race','oge-quest','oge-geometry-lab'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
       if (/^shared\/interactive\/v1\/[a-z0-9-]+\.js$/.test(name)) return js(await readFile(name));
     }
     if (u.origin===origin && u.pathname==='/validate' && r.request().method()==='GET') {
@@ -417,6 +417,195 @@ async function quest(p,n,tasks){
   assert.deepEqual(await snapshot(),before,'quest wrote worksheet answers or position');
   await p.setViewportSize({width:320,height:568});
 }
+const nextStates=(p,kind)=>{
+  const dialog=p.locator('dialog.oge-activity[open]');
+  const host=dialog.locator('[data-'+kind+'-state]');
+  return {
+    dialog,host,
+    action:name=>host.locator('[data-'+kind+'="'+name+'"]'),
+    state:name=>dialog.locator('[data-'+kind+'-state="'+name+'"]').waitFor(),
+  };
+};
+const nextQuestIDs=async p=>{
+  const q=nextStates(p,'quest'), order=[];
+  await q.action('start').click();
+  for(let i=0;i<3;i++){
+    await q.state('question');
+    order.push(await q.host.locator('[data-bank-id]').getAttribute('data-bank-id'));
+    await q.action('skip').click();
+    assert.equal(await q.host.getAttribute('data-quest-solved'),'0');
+  }
+  await q.state('finished');
+  assert.equal(new Set(order).size,3);
+  return order;
+};
+async function nextStorage(p) {
+  return p.evaluate(()=>{
+    const app=JSON.parse(document.querySelector('#ogeData').textContent).appId;
+    return Object.entries(localStorage).filter(([key])=>key.startsWith(app+':slideshow-v2')&&/:(?:solved|drafts|page|ink)(?::|$)/.test(key)).sort(([a],[b])=>a.localeCompare(b));
+  });
+}
+async function sharedRoute({live=true}={}){
+  const testIds=['OGE-15.1','OGE-15.2','OGE-15.3'];
+  const makeQuery=ids=>'?'+new URLSearchParams({quest:ids.join(',')});
+  const source=await visit(15,true,makeQuery(testIds)+'&from=old-placeholder');
+  const ss=nextStates(source,'quest');
+  const clipboard=async ok=>source.evaluate(success=>{
+    window.testClipboard='';
+    Object.defineProperty(navigator,'clipboard',{value:{
+      writeText(value){
+        if(!success)return Promise.reject(new Error('Synthetic denial'));
+        window.testClipboard=value;
+        return Promise.resolve();
+      }
+    },configurable:true});
+  },ok);
+  try{
+    await clipboard(true);
+    if(live)await host(source);
+    await source.setViewportSize({width:320,height:568});
+    const before=await nextStorage(source);
+    assert.equal(await ss.dialog.count(),0,'the link opened a modal automatically');
+    assert.equal(await source.locator('#ogeQuest').getAttribute('data-route'),'linked');
+    await click(source,'#ogeQuest');
+    await ss.state('intro');
+    await ss.action('share').press('Enter');
+    await ss.host.getByRole('status').filter({hasText:'Ссылка скопирована.'}).waitFor();
+    await source.waitForFunction(()=>window.testClipboard.length>0);
+    const copied=await source.evaluate(()=>window.testClipboard);
+    await ss.state('intro');
+    assert.equal(new URL(copied).origin,origin);
+    assert.equal(new URL(copied).pathname,'/testing-hosting/OGA/15/gaid.html');
+    assert.deepEqual([...new URL(copied).searchParams.entries()],[['quest',testIds.join(',')]]);
+    assert.equal(new URL(copied).hash,'');
+    await clipboard(false);
+    await ss.action('share').press('Enter');
+    const fallback=ss.action('route-link');
+    await fallback.waitFor();
+    assert.equal(await fallback.inputValue(),copied);
+    assert.ok(await fallback.evaluate(el=>el.readOnly && document.activeElement===el && el.selectionStart===0 && el.selectionEnd===el.value.length));
+    await ss.action('share-back').press('Enter');
+    await ss.action('share').and(source.locator(':focus')).waitFor();
+    await ss.action('start').tap();
+    await ss.state('question');
+    await ss.action('answer').fill('59');
+    await ss.action('answer').press('Enter');
+    await ss.state('cleared');
+    assert.equal(await ss.host.getAttribute('data-quest-solved'),'1');
+    assert.deepEqual(await nextStorage(source),before);
+    const follower=await visit(15,true,new URL(copied).search);
+    try{
+      const fs=nextStates(follower,'quest');
+      await follower.setViewportSize({width:526,height:320});
+      assert.equal(await fs.dialog.count(),0,'recipient modal auto-opened');
+      assert.equal(await follower.locator('#ogeQuest').getAttribute('data-route'),'linked');
+      assert.match(await follower.locator('#ogeRoom').textContent(),/Совместный урок/);
+      const old=await nextStorage(follower);
+      await click(follower,'#ogeQuest');
+      await fs.state('intro');
+      assert.deepEqual(await nextQuestIDs(follower),testIds);
+      assert.equal(await ss.host.getAttribute('data-quest-solved'),'1');
+      assert.deepEqual(await nextStorage(follower),old);
+      await follower.keyboard.press('Escape');
+      await follower.locator('#ogeQuest:focus').waitFor();
+    } finally {await follower.context().close();}
+  }finally{await source.context().close();}
+  for (const bad of [[testIds[0],testIds[0],testIds[2]],['OGE-16.1',testIds[1],testIds[2]],[testIds[0],'OGE-15.unknown',testIds[2]]]){
+    const p=await visit(15,true,makeQuery(bad));
+    try{
+      const q=nextStates(p,'quest');
+      assert.equal(await p.locator('#ogeQuest').getAttribute('data-route'),null,'an invalid route was accepted');
+      await click(p,'#ogeQuest');
+      await q.state('intro');
+      const actual=await nextQuestIDs(p), data=await p.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent).tasks.map(t=>t.id));
+      assert.notDeepEqual(actual,bad);
+      assert.ok(actual.every(id=>data.includes(id)));
+    } finally {await p.context().close();}
+  }
+}
+async function geometryLab(n){
+  const samples={
+    15:{initial:['50','70'],after:['45','45'],correct:['60','90']},
+    16:{initial:['96','50'],after:['120','75'],correct:['48','60']},
+    17:{initial:['12','5'],after:['14','6'],correct:['8,5','10']},
+    18:{initial:['4','3'],after:['5','4'],correct:['25','41']},
+    19:{initial:['5','5'],after:['4','4']}
+  }[n];
+  const p=await visit(n,true);
+  const q=nextStates(p,'quest'), l=nextStates(p,'lab');
+  const get=async()=>Promise.all(['first','second'].map(key=>l.action(key).inputValue()));
+  const currentSvg=()=>l.host.locator('svg[role=img]').first();
+  const checkFit=async()=>{
+    const issues=await l.host.evaluate(el=>{
+      const issues=[],dialog=el.closest('dialog');
+      for (const node of [el,dialog]) if(node.scrollWidth>node.clientWidth+1) issues.push('horizontal overflow '+node.className);
+      if(!dialog.matches(':modal')||!dialog.contains(document.activeElement))issues.push('missing native modal/focus');
+      for(const field of el.querySelectorAll('input:not([hidden]),button:not([hidden])')){
+        const r=field.getBoundingClientRect();
+        if(r.width<1||r.height<1)continue;
+        if(r.left<0 || r.right>innerWidth+1)issues.push('horizontal clipping '+field.dataset.lab);
+      }
+      return issues;
+    });
+    assert.deepEqual(issues,[],n+' '+p.viewportSize().width+' Lab');
+  };
+  try{
+    await p.setViewportSize({width:320,height:568});
+    const before=await nextStorage(p);
+    await p.locator('#ogeQuest').tap();
+    await q.state('intro');
+    await q.action('lab').tap();
+    await l.state('explore');await checkFit();
+    assert.deepEqual(await get(),samples.initial);
+    const svg=currentSvg();
+    assert.ok(await svg.isVisible());
+    const draw=await svg.innerHTML();
+    await l.action('second').press('ArrowRight');
+    assert.notEqual(await l.action('second').inputValue(),samples.initial[1]);
+    assert.notEqual(await svg.innerHTML(),draw,'slider did not redraw the geometry');
+    await l.action('second').press('ArrowLeft');
+    assert.deepEqual(await get(),samples.initial);
+    if(n===19)assert.equal(await l.action('answer').count(),0);
+    else await l.action('answer').fill('1');
+    await l.action('check').tap();
+    await l.state('wrong');
+    assert.ok((await l.host.locator('.gl-feedback').textContent()).trim().length>0);
+    if(n===19)await l.action('first').press('ArrowRight');
+    else {
+      assert.equal(await l.action('answer').getAttribute('aria-invalid'),'true');
+      await l.action('answer').fill(samples.correct[0]);
+    }
+    await l.action(n===19?'check':'answer').press('Enter');
+    await l.state('solved');await checkFit();
+    assert.ok(await l.action('next').evaluate(el=>el===document.activeElement));
+    assert.match(await l.host.locator('.gl-feedback').textContent(),/Верно/);
+    if(n===16){
+      await l.action('second').press('ArrowRight');
+      await l.state('solved');
+      assert.match(await l.host.locator('.gl-feedback').textContent(),/48°/);
+    }
+    await p.setViewportSize({width:526,height:320});
+    await l.action('next').press('Enter');
+    await l.state('explore');await checkFit();
+    assert.deepEqual(await get(),samples.after);
+    if(n===19)await l.action('second').press('ArrowRight');
+    else await l.action('answer').fill(samples.correct[1]);
+    await l.action('check').tap();
+    await l.state('solved');await checkFit();
+    await l.action('close').tap();
+    await p.locator('#ogeQuest:focus').waitFor();
+    assert.equal(await l.dialog.count(),0);
+    await p.locator('#ogeQuest').tap();
+    await q.state('intro');
+    await q.action('lab').tap();
+    await l.state('explore');
+    await p.keyboard.press('Escape');
+    await p.locator('#ogeQuest:focus').waitFor();
+    assert.equal(await l.dialog.count(),0);
+    assert.deepEqual(await nextStorage(p),before,'lab wrote worksheet data');
+  } finally {await p.context().close();}
+}
+
 async function solo(n){
   const p=await visit(n,true);
   try{
@@ -566,6 +755,13 @@ try{
     assert.deepEqual(errors,[]);
     assert.deepEqual(blocked,[]);
   }
+  await sharedRoute();
+  for(const n of [15,16,17,18,19]) {
+    await geometryLab(n);
+    console.log('OGE '+n+': laboratory pointer/keyboard, diagram, validation and progression passed');
+  }
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(blocked,[]);
   assert.deepEqual(verified,[15,16,17,18,19].flatMap(n=>n===18?['PUPIL1','PUPIL2','PUPIL3']:['PUPIL1','PUPIL2']));
 } finally {
   await browser?.close();

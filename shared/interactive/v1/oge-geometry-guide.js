@@ -1,6 +1,7 @@
 import {createStandaloneLesson,captureWorksheetJpeg} from './interactive-lesson-ui.js';
 import {createFuelRace} from './oge-fuel-race.js';
 import {createFormulaMatch} from './oge-formula-match.js';
+import {createQuestRouteLink,readQuestRoute} from './oge-quest-route.js';
 import {createLocalInkStream,createSvgInkLayer,smoothInkPath} from './drawing-transport.js';
 
 const $=(id,root=document)=>root.querySelector(id);
@@ -122,6 +123,13 @@ export async function bootGeometryGuide(config){
  questButton.setAttribute('aria-haspopup','dialog');questButton.setAttribute('aria-label','Квест на 5–10 минут');
  questButton.append(create('span','Квест'),create('small','5–10 мин'));
  $('.oge-room').before(questButton);
+ const linkedQuest=readQuestRoute(location.href,config.exam,id=>byId.has(id));
+ if(linkedQuest){
+  questButton.dataset.route='linked';
+  questButton.setAttribute('aria-label','Открыть квест по ссылке');
+  questButton.title='Маршрут по ссылке';
+ }
+
 
  // Pages may briefly serve cached guide markup while shared modules update.
  const former=$('#ogePuzzle');
@@ -405,6 +413,16 @@ export async function bootGeometryGuide(config){
   }
  };
  let questLoading=false;
+ async function openQuestLab(){
+  const controller=activityController;
+  const {createGeometryLab}=await import('./oge-geometry-lab.js');
+  if(!activity.open||activity.dataset.kind!=='quest'||activityController!==controller)return;
+  disposeActivity();
+  activity.dataset.kind='lab';
+  activity.setAttribute('aria-label','Геометрическая лаборатория');
+  try{activityController=createGeometryLab({host:activityHost,exam:config.exam,onClose:closeActivity});}
+  catch(error){closeActivity();notify('Не удалось открыть «Лабораторию».');throw error;}
+ }
  async function quest(){
   if(questLoading||document.querySelector('dialog[open]'))return;
   questLoading=true;questButton.setAttribute('aria-busy','true');
@@ -412,8 +430,15 @@ export async function bootGeometryGuide(config){
    const {createGeometryQuest}=await import('./oge-quest.js');
    if(document.querySelector('dialog[open]'))return;
    const start=current;
-   let previous=new Set();
+   let previous=new Set(),pendingLink=linkedQuest;
+   const prepare=task=>({...task,hint:config.exam===19
+    ? 'Проверяй утверждения по одному. Чтобы опровергнуть общее правило, достаточно контрпримера. Чтобы подтвердить его, назови свойство, а не только подходящий рисунок.'
+    : guideHint(task)});
    function questions(){
+    if(pendingLink){
+     const ids=pendingLink;pendingLink=null;previous=new Set(ids);
+     return ids.map(id=>prepare(byId.get(id)));
+    }
     function pick(cards){
      const unseen=cards.filter(task=>!previous.has(task.id)),pool=unseen.length?unseen:cards;
      return pool[Math.floor(Math.random()*pool.length)];
@@ -427,16 +452,14 @@ export async function bootGeometryGuide(config){
      route.push(pick(remaining));
     }
     previous=new Set(route.map(t=>t.id));
-    if(config.exam===19) return route.map(t=>({...t,
-     hint:'Проверяй утверждения по одному. Чтобы опровергнуть общее правило, достаточно контрпримера. Чтобы подтвердить его, назови свойство, а не только подходящий рисунок.'
-    }));
-    return route.map(t=>({...t,hint:guideHint(t)}));
+    return route.map(prepare);
    }
    const data=postcards[config.exam];
    const postcard=data&&{...data,url:new URL('./oge-quest-media/'+data.asset+'.webp',import.meta.url).href};
    startActivity('quest','Геометрический квест',questButton,()=>createGeometryQuest({
     host:activityHost,exam:config.exam,questions,postcard,
-    renderQuestion:renderFuelQuestion,renderMath:rich,
+    shareRoute:ids=>createQuestRouteLink(location.href,ids,config.exam),
+    onLab:openQuestLab,renderQuestion:renderFuelQuestion,renderMath:rich,
     checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
     onClose:closeActivity
    }));

@@ -108,7 +108,7 @@ function makeAudio(exam, music, sound, notice) {
 }
 
 export function createGeometryQuest({
-  host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard
+  host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard, shareRoute, onLab
 }) {
   const world = getQuestWorld(exam);
   const body = element('div','gq-body'), bar = element('div','gq-bar');
@@ -158,7 +158,7 @@ export function createGeometryQuest({
     body.replaceChildren();
     body.scrollTop = 0;
     badge.innerHTML = glyph('flag');
-    badge.append(element('span',null, value === 'intro' ? 'Квест №' + exam
+    badge.append(element('span',null, value === 'intro' || value === 'share' ? 'Квест №' + exam
       : value === 'question' ? (index + 1) + ' / 3' : 'Верно ' + solved() + ' / 3'));
     if (value === 'question') badge.append(element('b',null, world.stages[index]));
   }
@@ -170,17 +170,94 @@ export function createGeometryQuest({
     art.innerHTML = world[type];
     return art;
   }
-  function intro() {
+  function intro(returnFromShare = false) {
     stage('intro');
     const story = element('section','gq-story');
     const copy = element('div','gq-copy');
-    const start = button('start','Начать квест',advance,'gq-main');
+    let openingLab = false;
+    const start = button('start','Начать квест',()=>{if (!openingLab) advance();},'gq-main');
     copy.append(element('p','gq-small','5–10 минут · ' + world.name),
       element('h2',null,world.title), element('p',null,world.intro),
       element('p','gq-mission',world.mission), start);
+    let share;
+    if (typeof shareRoute === 'function' || typeof onLab === 'function') {
+      const tools = element('div','gq-intro-actions');
+      const status = element('p','gq-share-status');
+      status.setAttribute('role','status');
+      const stillHere = button => !disposed && state === 'intro' && host.contains(button);
+      if (typeof shareRoute === 'function') {
+        let copying = false;
+        share = button('share','Скопировать ссылку',async () => {
+          if (copying || openingLab || !stillHere(share)) return;
+          let link;
+          try {
+            const route = new URL(shareRoute(journey.map(item => item.card.id)));
+            if (!/^https?:$/.test(route.protocol) || route.username || route.password) throw new Error();
+            link = route.href;
+          } catch {
+            status.textContent = 'Не удалось создать ссылку. Квест можно начать здесь.';
+            return;
+          }
+          copying = true;
+          status.textContent = '';
+          try {
+            await navigator.clipboard.writeText(link);
+            if (stillHere(share) && !openingLab) status.textContent = 'Ссылка скопирована.';
+          } catch {
+            if (stillHere(share) && !openingLab) showRoute(link);
+          } finally {
+            copying = false;
+          }
+        });
+        tools.append(share);
+        copy.append(tools, element('p','gq-share-note','По ссылке те же три задачи, без ответов.'));
+      } else {
+        copy.append(tools);
+      }
+      if (typeof onLab === 'function') {
+        const lab = button('lab','Лаборатория',async () => {
+          if (openingLab || !stillHere(lab)) return;
+          openingLab = true;
+          lab.setAttribute('aria-busy','true');
+          const togglePending = pending => {
+            for (const control of [start,share]) if (control) control.disabled = pending;
+          };
+          togglePending(true);
+          status.textContent = 'Открываем лабораторию…';
+          try { await onLab(); }
+          catch {
+            if (stillHere(lab)) status.textContent = 'Не удалось открыть лабораторию. Попробуй ещё раз.';
+          } finally {
+            openingLab = false;
+            lab.removeAttribute('aria-busy');
+            togglePending(false);
+            if (stillHere(lab) && status.textContent === 'Открываем лабораторию…') status.textContent = '';
+          }
+        });
+        tools.append(lab);
+      }
+      copy.append(status);
+    }
     story.append(illustration('scene'),copy);
     body.append(story);
-    focus(start);
+    focus(returnFromShare && share ? share : start);
+  }
+  function showRoute(link) {
+    stage('share');
+    const pane = element('section','gq-share-pane');
+    const field = element('input');
+    field.type = 'text';
+    field.readOnly = true;
+    field.value = link;
+    field.dataset.quest = 'route-link';
+    field.setAttribute('aria-label','Ссылка на три задачи квеста');
+    field.onclick = () => field.select();
+    const back = button('share-back','Назад к квесту',()=>intro(true),'gq-main');
+    pane.append(element('h2',null,'Ссылка на квест'),
+      element('p',null,'Скопируй выделенную ссылку. По ней откроются те же три задачи, без твоих ответов.'), field, back);
+    body.append(pane);
+    focus(field);
+    field.select();
   }
   function advance() {
     if (disposed) return;

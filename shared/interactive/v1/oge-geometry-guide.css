@@ -1,4 +1,5 @@
 @import './oge-quest.css';
+@import './oge-geometry-lab.css';
 @import './oge-formula-match.css';
 @import './oge-fuel-race.css';
 
@@ -714,12 +715,13 @@ body.oge-guide {
 }
 .oge-guide .oge-header #ogeQuest :is(small) { font-size: .79em; font-weight: 500; opacity: .84 }
 .oge-guide .oge-header #ogeQuest[aria-busy="true"] { opacity: .7 }
-.oge-guide .oge-activity[data-kind="quest"] {
+.oge-guide .oge-header #ogeQuest[data-route="linked"] { border-color: var(--accent) }
+.oge-guide .oge-activity:is([data-kind="quest"],[data-kind="lab"]) {
   inline-size: min(1160px, calc(100vw - 16px - var(--safe-l) - var(--safe-r)));
   block-size: min(800px, calc(var(--h) - 16px - var(--safe-t) - var(--safe-b)));
   overflow: hidden;
 }
-.oge-activity[data-kind="quest"] .oge-activity-host { inline-size: 100%; block-size: 100% }
+.oge-activity:is([data-kind="quest"],[data-kind="lab"]) .oge-activity-host { inline-size: 100%; block-size: 100% }
 @media (max-width: 860px) {
   .oge-guide .oge-header #ogeQuest { padding-inline: 8px; font-size: 14px }
   .oge-guide .oge-header #ogeQuest small { display: none }

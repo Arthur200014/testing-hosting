@@ -1,0 +1,122 @@
+/* One live diagram, one pair of controls. Chapter colors come from the guide. */
+.geo-lab {
+  container: lab / size;
+  display: grid; grid-template: auto minmax(0,1fr) / minmax(0,1fr);
+  width: 100%; height: 100%; min-width: 0; min-height: 0;
+  background: var(--paper); color: var(--ink);
+  font: 500 17px/1.35 var(--font-body);
+}
+.geo-lab .gl-bar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px clamp(12px,2.4cqw,26px);
+  color: white; background: var(--horizon);
+}
+.geo-lab .gl-title {
+  margin: 0 auto 0 0; font: bold clamp(19px,4cqmin,31px)/1.1 var(--font-display);
+}
+.geo-lab .gl-close {
+  padding: 0; border-radius: 50%; width: 44px; height: 44px; flex: none;
+  border: 1px solid #ffffff85; color: white; background: transparent;
+  font: 400 28px/1 var(--font-body);
+}
+.geo-lab .gl-body {
+  display: grid; grid-template: minmax(0,1fr) / minmax(0,1.3fr) minmax(305px,1fr);
+  min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain;
+}
+.geo-lab .gl-scene {
+  display: grid; place-items: center; min-width: 0; min-height: 0;
+  background-color: var(--pad);
+  background-image: radial-gradient(circle, color-mix(in srgb,var(--dots) 64%,transparent) 1px, transparent 1.15px);
+  background-size: 19px 19px;
+  background-position: center;
+}
+.geo-lab[data-lab-exam="18"] .gl-scene { background-image: none }
+.geo-lab .gl-scene svg {
+  display: block; width: 100%; height: 100%; max-height: 100%;
+  min-width: 0; min-height: 0; stroke-linejoin: round; stroke-linecap: round;
+}
+.geo-lab .gl-shape, .geo-lab .gl-circle, .geo-lab .gl-line, .geo-lab .gl-tick {
+  stroke: var(--horizon); stroke-width: 3.2;
+}
+.geo-lab .gl-shape { fill: color-mix(in srgb,var(--horizon) 8%,var(--paper)) }
+.geo-lab .gl-circle { fill: var(--paper) }
+.geo-lab .gl-tick { fill: none; stroke-width: 2.4 }
+.geo-lab .gl-grid { stroke: #8cafbf; stroke-width: 1.4 }
+.geo-lab .gl-radius { stroke: #1d5c87; stroke-width: 3; stroke-dasharray: 6 6 }
+.geo-lab .gl-wedge { fill: #9cceeb; stroke: #1d5c87; stroke-width: 1.8 }
+.geo-lab .gl-gold { fill: #ffd86e; stroke: #9e4515; stroke-width: 2 }
+.geo-lab .gl-arc { fill: none; stroke: #ad441c; stroke-width: 4.5 }
+.geo-lab .gl-pin { fill: var(--ink) }
+.geo-lab .gl-name, .geo-lab .gl-target {
+  font: 700 22px/1 var(--font-body); fill: var(--ink);
+  paint-order: stroke fill; stroke: var(--paper); stroke-width: 5.5;
+}
+.geo-lab .gl-target { fill: #91380f }
+.geo-lab[data-lab-exam="19"] .gl-target { font-size: 17px }
+.geo-lab .gl-controls {
+  min-height: 0; min-width: 0; margin: 0;
+  display: grid; grid-template-columns: minmax(0,1fr);
+  grid-auto-rows: max-content; align-content: safe center; gap: clamp(12px,2.8cqh,24px);
+  padding: clamp(16px,3cqw,40px); overflow: auto; overscroll-behavior: contain;
+}
+.geo-lab .gl-prompt {
+  margin: 0; font: 700 clamp(20px,3.8cqmin,30px)/1.16 var(--font-display);
+  text-wrap: pretty; color: var(--horizon);
+}
+.geo-lab .gl-row { display: grid; grid-template-columns: minmax(0,1fr); align-items: center }
+.geo-lab .gl-caption { display: flex; justify-content: space-between; color: var(--muted) }
+.geo-lab .gl-value { color: var(--horizon); font-weight: 750 }
+.geo-lab .gl-range {
+  width: 100%; height: 44px; padding: 0; margin: 0;
+  border: 0; cursor: pointer; touch-action: pan-y;
+  accent-color: var(--horizon); background: transparent;
+}
+.geo-lab .gl-reply { display: flex; gap: 10px }
+.geo-lab .gl-answer {
+  padding: 8px 10px; min-width: 0; flex: 1 1 0; width: 0;
+  background: white; border-color: var(--muted); font-size: max(16px,1em);
+}
+.geo-lab .gl-answer::placeholder { color: var(--muted); opacity: 1 }
+.geo-lab .gl-answer[aria-invalid="true"] { border-color: #9e3422 }
+.geo-lab .gl-check, .geo-lab .gl-next {
+  padding: 10px 18px; min-height: 48px; color: var(--on-action);
+  background: var(--action); border-color: var(--action); font-weight: 700;
+}
+.geo-lab .gl-reply > :first-child.gl-check,
+.geo-lab .gl-next { flex: 1 }
+.geo-lab .gl-tip, .geo-lab .gl-feedback { margin: 0; min-height: 4.1em }
+.geo-lab .gl-tip { color: var(--muted) }
+.geo-lab .gl-feedback:empty { position: absolute; width: 1px; min-height: 0; height: 1px; overflow: hidden }
+.geo-lab .gl-feedback { color: #155841; font-weight: 650 }
+.geo-lab[data-lab-state="wrong"] .gl-feedback { color: #902f20 }
+.geo-lab :is(button,input):focus-visible { outline-offset: 0 }
+@media (hover: hover) {
+  .geo-lab .gl-check:hover, .geo-lab .gl-next:hover { filter: brightness(.92) }
+  .geo-lab .gl-close:hover { background: #ffffff24 }
+}
+@container lab (max-width: 640px) and (min-height: 438px) {
+  .geo-lab .gl-body { grid-template: minmax(134px,1fr) auto / minmax(0,1fr) }
+  .geo-lab .gl-controls { gap: clamp(8px,2cqh,18px); padding: clamp(12px,4cqw,24px) }
+  .geo-lab .gl-prompt { font-size: clamp(18px,5.3cqw,24px) }
+}
+@container lab (max-height: 575px) or (max-width: 440px) {
+  .geo-lab .gl-bar { padding: 4px 10px }
+  .geo-lab .gl-controls { gap: 7px; padding: 10px 14px; font-size: 15px; line-height: 1.22 }
+  .geo-lab .gl-prompt { font-size: 18px }
+  .geo-lab .gl-row { grid-template-columns: 80px minmax(0,1fr) }
+  .geo-lab .gl-caption { flex-direction: column; font-size: 14px }
+  .geo-lab .gl-reply { gap: 8px }
+  .geo-lab .gl-check, .geo-lab .gl-next { padding: 7px 12px; min-height: 44px }
+  .geo-lab .gl-tip, .geo-lab .gl-feedback { min-height: 3.7em }
+}
+@container lab (max-height: 437px) {
+  .geo-lab .gl-body { grid-template-columns: minmax(135px,1fr) minmax(236px,1.08fr) }
+  .geo-lab .gl-bar { padding: 1px 10px }
+  .geo-lab .gl-title { font-size: 19px }
+  .geo-lab .gl-controls { gap: 3px; padding: 5px 9px; font-size: 14px; line-height: 1.18 }
+  .geo-lab .gl-prompt { font: 700 14px/1.18 var(--font-body) }
+  .geo-lab .gl-row { grid-template-columns: 76px minmax(0,1fr) }
+  .geo-lab .gl-reply { gap: 6px }
+  .geo-lab .gl-check, .geo-lab .gl-next { padding: 6px 9px }
+  .geo-lab .gl-tip, .geo-lab .gl-feedback { min-height: 2.4em }
+}
