@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chooseTopicQuestCards,createQuestRouteLink,readQuestRoute} from './oge-quest-route.js';
+import {chooseTopicQuestCards,createQuestRouteLink,readQuestRoute,withoutRepeatedQuestClaims} from './oge-quest-route.js';
 const page = 'https://example.test/OGA/15/gaid.html';
 const ids = ['OGE-15.1', 'OGE-15.2.3', 'OGE-15.19.1'];
 const has = id => ids.includes(id);
@@ -31,4 +31,36 @@ test('same-topic routes never borrow, deduplicate, and prefer alternatives',()=>
   assert.deepEqual(select([...group,group[1]],['B','C']),['D','E','B']);
   assert.deepEqual(select(group),['B','C','D']);
   assert.deepEqual(group.map(t=>t.id),['A','B','C','D','E']);
+});
+
+
+test('claims use normalized content to prefer novelty; thin pools still work',()=>{
+  const existing={id:'a',statement:'Проверь.\n1) Факт один.\n2) Факт два.\n3) Факт три.'};
+  const overlaps={id:'b',statement:'1) Факт  два.\n2) Новый факт.\n3) И ещё один.'};
+  const disjoint={id:'c',statement:'1) Иной факт.\n2) Второй иной факт.\n3) Третий иной факт.'};
+  assert.deepEqual(withoutRepeatedQuestClaims([overlaps,disjoint],[existing]),[disjoint]);
+  assert.deepEqual(withoutRepeatedQuestClaims([overlaps],[existing]),[overlaps]);
+});
+
+test('both current №19 formats can draw nine unrepeated statements', async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const html=await readFile(new URL('../../../OGA/19/gaid.html',import.meta.url),'utf8');
+  const {tasks}=JSON.parse(/<script id="ogeData" type="application\/json">(.*?)<\/script>/s.exec(html)[1]);
+  const noRepeat=route=>{
+    assert.equal(route.length,3);
+    const statements=route.flatMap(card=>card.statement.split(/(?:^|\n)\s*([123])[).]\s*/).filter((_,i)=>[2,4,6].includes(i)).map(s=>s.normalize('NFC').trim().replace(/\s+/gu,' ')));
+    assert.equal(new Set(statements).size,9);
+  };
+  for(const start of tasks){
+    const own=tasks.filter(t=>t.prototypeId===start.prototypeId);
+    for(const random of [()=>0,()=>0.5,()=>0.99999]){
+      noRepeat(chooseTopicQuestCards(own,start.id,[],random,true));
+      const first=own.find(t=>t.id!==start.id);
+      const others=tasks.filter(t=>t.prototypeId!==start.prototypeId);
+      const second=withoutRepeatedQuestClaims(others,[first]);
+      const choice=second[Math.floor(random()*second.length)];
+      const thirds=withoutRepeatedQuestClaims(tasks.filter(t=>t!==first&&t!==choice),[first,choice]);
+      noRepeat([first,choice,thirds[Math.floor(random()*thirds.length)]]);
+    }
+  }
 });

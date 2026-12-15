@@ -1,7 +1,7 @@
 import {createStandaloneLesson,captureWorksheetJpeg} from './interactive-lesson-ui.js';
 import {createFuelRace} from './oge-fuel-race.js';
 import {createFormulaMatch} from './oge-formula-match.js';
-import {chooseTopicQuestCards,createQuestRouteLink,readQuestRoute} from './oge-quest-route.js';
+import {chooseTopicQuestCards,createQuestRouteLink,readQuestRoute,withoutRepeatedQuestClaims} from './oge-quest-route.js';
 import {createLocalInkStream,createSvgInkLayer,smoothInkPath} from './drawing-transport.js';
 
 const $=(id,root=document)=>root.querySelector(id);
@@ -440,7 +440,7 @@ export async function bootGeometryGuide(config){
    function questions(mode='mixed',previousIds=[]){
     if(mode==='linked'&&linkedQuest)return linkedQuest.map(id=>prepare(byId.get(id)));
     if(mode==='topic'){
-     const selected=chooseTopicQuestCards(group,start.id,previousIds);
+     const selected=chooseTopicQuestCards(group,start.id,previousIds,Math.random,config.exam===19);
      if(!selected)throw new RangeError('Тематическому маршруту нужны три разных задания.');
      return selected.map(prepare);
     }
@@ -454,7 +454,7 @@ export async function bootGeometryGuide(config){
      const distinct=all.filter(t=>!route.some(chosen=>chosen.prototypeId===t.prototypeId));
      const remaining=distinct.length?distinct:all.filter(t=>!route.includes(t));
      if(!remaining.length)break;
-     route.push(pick(remaining));
+     route.push(pick(config.exam===19?withoutRepeatedQuestClaims(remaining,route):remaining));
     }
     return route.map(prepare);
    }

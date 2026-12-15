@@ -31,22 +31,37 @@ export function createQuestRouteLink(href, ids, exam) {
   } catch { return null; }
 }
 
+// №19's selected cards can be different while repeating an identical
+// statement. Prefer cards whose statements have not appeared this round.
+function questClaims(card) {
+  const parts=card.statement?.split(/(?:^|\n)\s*([123])[).]\s*/);
+  if(parts?.length!==7)return [];
+  return [2,4,6].map(i=>parts[i].normalize('NFC').trim().replace(/\s+/gu,' '));
+}
+
+export function withoutRepeatedQuestClaims(cards, selected) {
+  const seen=new Set(selected.flatMap(questClaims));
+  if(!seen.size)return cards;
+  const distinct=cards.filter(card=>!questClaims(card).some(claim=>seen.has(claim)));
+  return distinct.length?distinct:cards;
+}
+
 // Selection draws only from one worksheet prototype. Prefer unseen variants
 // and use the worksheet's open card last if fewer than three others exist.
-export function chooseTopicQuestCards(cards, currentId, previousIds = [], random = Math.random) {
+export function chooseTopicQuestCards(cards, currentId, previousIds = [], random = Math.random, variedClaims = false) {
   const unique = new Map();
   for (const card of cards) if (!unique.has(card.id)) unique.set(card.id, card);
   if (unique.size < 3) return null;
-  const previous = new Set(previousIds);
-  const pools = [[], [], []];
-  for (const card of unique.values()) {
-    pools[card.id === currentId ? 2 : previous.has(card.id) ? 1 : 0].push(card);
-  }
-  const route = [];
-  for (const pool of pools) {
-    while (pool.length && route.length < 3) {
-      route.push(pool.splice(Math.floor(random() * pool.length), 1)[0]);
-    }
+  const previous = new Set(previousIds), route = [];
+  while(route.length<3){
+    const remaining = [...unique.values()];
+    const candidates = variedClaims ? withoutRepeatedQuestClaims(remaining,route) : remaining;
+    const rank = card => card.id === currentId ? 2 : previous.has(card.id) ? 1 : 0;
+    const best = Math.min(...candidates.map(rank));
+    const pool = candidates.filter(card=>rank(card)===best);
+    const selected = pool[Math.floor(random()*pool.length)];
+    route.push(selected);
+    unique.delete(selected.id);
   }
   return route;
 }
