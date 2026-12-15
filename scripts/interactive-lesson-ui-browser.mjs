@@ -252,7 +252,8 @@ try {
             sections:Array.from(doc.querySelectorAll('[data-pdf-section]'),el=>el.dataset.pdfSection),
             tasks:Array.from(doc.querySelectorAll('[data-pdf-task]'),el=>el.dataset.pdfTask),
             notes:doc.body.textContent.includes('PDF_TEST_NOTE'),
-            ink:!!doc.querySelector('[data-paper-ink] #pageInkSvg path'),
+            ink:!!doc.querySelector('#pageInkSvg path'),
+            bankInk:doc.querySelectorAll('#bankSection #pageInkSvg path').length,
             privateData:!!doc.querySelector('script,#guideResultDialog,#sessionPanel,input[type=password]')||
               doc.body.textContent.includes('SYN18')
           });
@@ -290,6 +291,7 @@ try {
   assert.deepEqual(await snapshots(),[]);
   const workbook={lesson:5,notes:{5:'PDF_TEST_NOTE',6:'   '},
     ink:{'-1':[{id:'test1',color:'#bb1122',space:'page',w:5,points:[{x:0.1,y:0.1},{x:0.2,y:0.2}]}]}};
+  workbook.ink.bank=[{...workbook.ink['-1'][0],id:'bank-test'}];
   for (const teacher of [false,true]) {
     await quizPage.evaluate(({teacher,workbook})=>{
       const role=teacher?'Учитель':'Ученик';
@@ -306,15 +308,21 @@ try {
       await quizPage.waitForFunction(()=>!document.querySelector('#pdfNotes').disabled);
       assert.deepEqual(await snapshots(),[]);
     }
+    await quizPage.locator('#lessonMenu [data-bank-nav]').evaluate(button=>button.click());
+    const liveBankInk=quizPage.locator('#bankSection #pageInkSvg path');
+    await liveBankInk.waitFor({state:'attached'});
     await clickPdf(teacher?'#pdfAll':'#pdfNotes');
     const snapshot=await printed();
     assert.equal(snapshot.mode,teacher?'all':'notes');
     assert.equal(snapshot.notes,!teacher);
     assert.equal(snapshot.ink,!teacher);
+    assert.equal(snapshot.bankInk,teacher?0:1,'Active bank ink must be printed once in notes, never in the clean workbook');
+    assert.equal(await liveBankInk.count(),1);
+    assert.equal(await quizPage.locator('#bankSection').isVisible(),true);
     if(teacher){
       assert.deepEqual(snapshot.sections,['-1','0','0.5','5','6','7','8','9','10','11','12','bank']);
       assert.equal(new Set(snapshot.tasks).size,93);
-    }else assert.deepEqual(snapshot.sections,['-1','5']);
+    }else assert.deepEqual(snapshot.sections,['-1','5','bank']);
     assert.equal(await quizPage.locator('#lessonRoot').getAttribute('data-rendered-lesson'),'5');
     assert.equal(await quizPage.locator('#workNotes').inputValue(),'PDF_TEST_NOTE');
   }

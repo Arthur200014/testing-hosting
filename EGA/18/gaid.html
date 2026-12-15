@@ -2633,6 +2633,7 @@ async function printGuidePdf(selected,{mode,assertActive}){
   const source=document.implementation.createHTMLDocument('');
   const bank=source.importNode($('#bankSection'),true);
   bank.querySelector('#bankList').replaceChildren();
+  bank.querySelector('#pageInkSvg')?.remove(); // Never copy the live overlay into a clean sheet.
   await new Promise(resolve=>setTimeout(resolve,0));
   assertActive();
   const pages=parameterGuide(source,{}, {data:DATA,mode,pages:selected,bank});
