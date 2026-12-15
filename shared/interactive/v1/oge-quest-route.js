@@ -30,3 +30,23 @@ export function createQuestRouteLink(href, ids, exam) {
     return url.href;
   } catch { return null; }
 }
+
+// Selection draws only from one worksheet prototype. Prefer unseen variants
+// and use the worksheet's open card last if fewer than three others exist.
+export function chooseTopicQuestCards(cards, currentId, previousIds = [], random = Math.random) {
+  const unique = new Map();
+  for (const card of cards) if (!unique.has(card.id)) unique.set(card.id, card);
+  if (unique.size < 3) return null;
+  const previous = new Set(previousIds);
+  const pools = [[], [], []];
+  for (const card of unique.values()) {
+    pools[card.id === currentId ? 2 : previous.has(card.id) ? 1 : 0].push(card);
+  }
+  const route = [];
+  for (const pool of pools) {
+    while (pool.length && route.length < 3) {
+      route.push(pool.splice(Math.floor(random() * pool.length), 1)[0]);
+    }
+  }
+  return route;
+}

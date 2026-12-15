@@ -121,7 +121,8 @@ function makeAudio(exam, music, sound, notice) {
 }
 
 export function createGeometryQuest({
-  host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard, shareRoute, onLab
+  host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard, shareRoute, onLab,
+  topicAvailable = false, linkedRoute = false, topicLabel = 'По теме листа'
 }) {
   const world = getQuestWorld(exam);
   const id = 'gq-' + ++nextQuestId;
@@ -129,11 +130,19 @@ export function createGeometryQuest({
   const badge = element('div','gq-badge'), notice = element('span','gq-notice');
   notice.setAttribute('role','status');
   let journey, queue, index, state, closeZoom, disposed = false;
-  function reset() {
-    const cards = typeof questions === 'function' ? questions() : questions;
-    if (!Array.isArray(cards) || new Set(cards.slice(0,3).map(t => t.id)).size !== 3)
+  let mode = linkedRoute ? 'linked' : 'mixed';
+  const drafts = new Map();
+  function reset(nextMode = mode, previousIds = null) {
+    const saved = previousIds === null && drafts.get(nextMode);
+    const cards = saved || (typeof questions === 'function' ? questions(nextMode,previousIds ?? []) : questions);
+    if (!Array.isArray(cards) || new Set(cards.slice(0,3).map(t => t?.id)).size !== 3 ||
+        cards.slice(0,3).some(t => !t?.id))
       throw new Error('Для квеста нужны три разные задачи из банка.');
-    journey = cards.slice(0,3).map(card => ({card, solved:false, helped:false, draft:'', misses:0}));
+    const route = cards.slice(0,3);
+    if (previousIds !== null) drafts.clear();
+    drafts.set(nextMode,route);
+    host.dataset.questMode = mode = nextMode;
+    journey = route.map(card => ({card, solved:false, helped:false, draft:'', misses:0}));
     queue = [0, 1, 2]; index = 0;
   }
   reset();
@@ -185,23 +194,72 @@ export function createGeometryQuest({
     art.innerHTML = world[type];
     return art;
   }
+  function modePicker(status, pending) {
+    const group = element('div','gq-modes');
+    group.setAttribute('role','radiogroup');
+    group.setAttribute('aria-label','Тип маршрута');
+    const modes = ['mixed','topic'];
+    function select(next, keyboard) {
+      if (disposed || state !== 'intro' || !group.isConnected || pending()) return;
+      try {
+        if (mode !== next) reset(next);
+      } catch {
+        status.textContent = 'Не удалось собрать маршрут. Можно начать квест с текущим набором задач.';
+        return;
+      }
+      update();
+      status.textContent = '';
+      if (keyboard) focus(picks[modes.indexOf(next)]);
+    }
+    const picks = modes.map((value,i) => {
+      const pick = button('mode',i === 0 ? 'Смешанный' : topicLabel,()=>select(value,false));
+      pick.dataset.mode = value;
+      pick.setAttribute('role','radio');
+      pick.onkeydown = e => {
+        const to = {ArrowLeft:1-i,ArrowRight:1-i,ArrowUp:1-i,ArrowDown:1-i,Home:0,End:1}[e.key];
+        if (typeof to !== 'number') return;
+        e.preventDefault();
+        select(modes[to],true);
+      };
+      return pick;
+    });
+    function update() {
+      picks.forEach((b,i)=>{
+        const active = modes[i] === mode;
+        b.setAttribute('aria-checked',String(active));
+        b.tabIndex = active ? 0 : -1;
+      });
+    }
+    group.append(...picks);
+    update();
+    return {group,picks};
+  }
   function intro(returnFromShare = false) {
     stage('intro');
     const story = element('section','gq-story');
     const copy = element('div','gq-copy');
-    let openingLab = false;
+    let openingLab = false, copying = false;
+    const status = element('p','gq-share-status');
+    status.setAttribute('role','status');
     const start = button('start','Начать квест',()=>{if (!openingLab) advance();},'gq-main');
     copy.append(element('p','gq-small','5–10 минут · ' + world.name),
       element('h2',null,world.title), element('p',null,world.intro),
-      element('p','gq-mission',world.mission), start);
+      element('p','gq-mission',world.mission));
+    const picker = topicAvailable && mode !== 'linked' ? modePicker(status,()=>copying || openingLab) : null;
+    if (picker || mode === 'linked') {
+      story.dataset.routeChoice = picker ? 'true' : 'linked';
+      const startRow = element('div','gq-start-row');
+      startRow.append(picker?.group ?? element('p','gq-route-label','Маршрут по ссылке'), start);
+      copy.append(startRow);
+    } else copy.append(start);
+    function pendingModes(pending) {
+      for (const pick of picker?.picks ?? []) pick.disabled = pending;
+    }
     let share;
     if (typeof shareRoute === 'function' || typeof onLab === 'function') {
       const tools = element('div','gq-intro-actions');
-      const status = element('p','gq-share-status');
-      status.setAttribute('role','status');
       const stillHere = button => !disposed && state === 'intro' && host.contains(button);
       if (typeof shareRoute === 'function') {
-        let copying = false;
         share = button('share','Скопировать ссылку',async () => {
           if (copying || openingLab || !stillHere(share)) return;
           let link;
@@ -214,6 +272,7 @@ export function createGeometryQuest({
             return;
           }
           copying = true;
+          pendingModes(true);
           status.textContent = '';
           try {
             await navigator.clipboard.writeText(link);
@@ -222,6 +281,7 @@ export function createGeometryQuest({
             if (stillHere(share) && !openingLab) showRoute(link);
           } finally {
             copying = false;
+            pendingModes(openingLab);
           }
         });
         tools.append(share);
@@ -236,6 +296,7 @@ export function createGeometryQuest({
           lab.setAttribute('aria-busy','true');
           const togglePending = pending => {
             for (const control of [start,share]) if (control) control.disabled = pending;
+            pendingModes(pending || copying);
           };
           togglePending(true);
           status.textContent = 'Открываем лабораторию…';
@@ -251,8 +312,8 @@ export function createGeometryQuest({
         });
         tools.append(lab);
       }
-      copy.append(status);
     }
+    copy.append(status);
     story.append(illustration('scene'),copy);
     body.append(story);
     focus(returnFromShare && share ? share : start);
@@ -558,7 +619,10 @@ export function createGeometryQuest({
       queue = [0,1,2].filter(i => !journey[i].solved);
       advance();
     },'gq-main');
-    const replay = button('replay','Новый квест',()=>{reset();advance();},done ? 'gq-main' : '');
+    const replay = button('replay','Новый квест',()=>{
+      reset(mode === 'linked' ? 'mixed' : mode,journey.map(item=>item.card.id));
+      advance();
+    },done ? 'gq-main' : '');
     if (!done) actions.append(retry);
     if (done && postcard) actions.append(button('postcard','Фотокарточка',openPostcard));
     actions.append(replay,button('exit','К уроку',onClose));
@@ -598,7 +662,7 @@ export function createGeometryQuest({
       host.replaceChildren();
       host.classList.remove('gq');
       host.style.removeProperty('--gq-color');
-      for (const key of ['questState','questSolved','questIndex']) delete host.dataset[key];
+      for (const key of ['questState','questSolved','questIndex','questMode']) delete host.dataset[key];
     }
   };
 }

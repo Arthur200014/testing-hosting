@@ -619,6 +619,128 @@ async function sharedRoute({live=true}={}){
     } finally {await p.context().close();}
   }
 }
+async function themedRoute(){
+  const exam=16;
+  const source=await visit(exam,true);
+  const q=nextStates(source,'quest');
+  const mode=(route,name)=>route.action('mode').and(route.host.locator('[data-mode="'+name+'"]'));
+  const ids=url=>new URL(url).searchParams.get('quest')?.split(',')||[];
+  const copied=async()=>{
+    await source.evaluate(()=>{window.topicClipboard='';});
+    await q.action('share').press('Enter');
+    await source.waitForFunction(()=>window.topicClipboard);
+    const url=await source.evaluate(()=>window.topicClipboard);
+    assert.deepEqual([...new URL(url).searchParams.keys()],['quest']);
+    assert.equal(new Set(ids(url)).size,3);
+    return url;
+  };
+  try{
+    const tasks=await source.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent).tasks);
+    const category=id=>tasks.find(t=>t.id===id)?.prototypeId;
+    const groups=Map.groupBy(tasks,t=>t.prototypeId);
+    const enough=[...groups].find(([,cards])=>new Set(cards.map(t=>t.id)).size>=3)?.[0];
+    assert.ok(enough,'no №16 worksheet with three source tasks');
+    await source.selectOption('#ogeIndex',enough);
+    await source.setViewportSize({width:320,height:568});
+    const saved=await nextStorage(source);
+    await source.evaluate(()=>{
+      Object.defineProperty(navigator,'clipboard',{value:{writeText(value){
+        window.topicClipboard=value;
+        return Promise.resolve();
+      }},configurable:true});
+    });
+    await source.locator('#ogeQuest').tap();
+    await q.state('intro');
+    assert.equal(await q.host.getAttribute('data-quest-mode'),'mixed');
+    assert.equal(await mode(q,'mixed').getAttribute('aria-checked'),'true');
+    assert.equal(await mode(q,'topic').getAttribute('aria-checked'),'false');
+    const mixed=await copied();
+    assert.equal(new Set(ids(mixed).map(category)).size,3);
+    assert.equal(await copied(),mixed,'copying alone must not replace selected cards');
+    await q.action('music').tap();
+    await q.action('sound').tap();
+    await mode(q,'topic').tap();
+    assert.equal(await q.host.getAttribute('data-quest-mode'),'topic');
+    assert.equal(await mode(q,'topic').getAttribute('aria-checked'),'true');
+    assert.equal(await mode(q,'mixed').getAttribute('aria-checked'),'false');
+    for (const key of ['music','sound'])assert.equal(await q.action(key).getAttribute('aria-pressed'),'true','changing modes disabled '+key);
+    const topic=await copied(), order=ids(topic);
+    assert.deepEqual(order.map(category),Array(3).fill(enough));
+    await mode(q,'topic').press('Home');
+    await mode(q,'mixed').and(source.locator(':focus')).waitFor();
+    assert.equal(await copied(),mixed);
+    await mode(q,'mixed').press('End');
+    await mode(q,'topic').and(source.locator(':focus')).waitFor();
+    assert.equal(await copied(),topic,'returning to the topic changed its selected cards');
+    await source.setViewportSize({width:526,height:320});
+    assert.equal(await copied(),topic,'rotating the screen changed the route');
+    const fit=await q.host.evaluate(el=>{
+      const dialog=el.closest('dialog');
+      return el.scrollWidth<=el.clientWidth+1&&dialog.scrollWidth<=dialog.clientWidth+1;
+    });
+    assert.ok(fit,'theme choice overflows the modal at 526×320');
+
+    await q.action('start').tap();
+    await q.state('question');
+    assert.equal(await q.host.locator('[data-bank-id]').getAttribute('data-bank-id'),order[0]);
+    await q.action('answer').fill(tasks.find(t=>t.id===order[0]).answers[0].replace('.',','));
+    await q.action('answer').press('Enter');
+    await q.state('cleared');
+    const shown=[order[0]];
+    await q.action('next').tap();
+    for (let i=1;i<3;i++){
+      await q.state('question');
+      shown.push(await q.host.locator('[data-bank-id]').getAttribute('data-bank-id'));
+      await q.action('skip').tap();
+    }
+    await q.state('finished');
+    assert.deepEqual(shown,order,'share URL differs from the cards actually shown');
+    assert.equal(await q.host.getAttribute('data-quest-solved'),'1');
+    assert.deepEqual(await nextStorage(source),saved,'the quest wrote source progress');
+
+    const recipient=await visit(exam,true,new URL(topic).search);
+    try{
+      await recipient.setViewportSize({width:320,height:568});
+      const before=await nextStorage(recipient);
+      const linked=nextStates(recipient,'quest');
+      assert.equal(await linked.dialog.count(),0,'shared route opened without consent');
+      await recipient.locator('#ogeQuest').tap();
+      await linked.state('intro');
+      assert.equal(await linked.host.getAttribute('data-quest-mode'),'linked');
+      assert.equal(await linked.action('mode').count(),0);
+      assert.deepEqual(await nextQuestIDs(recipient),order);
+      assert.equal(await q.host.getAttribute('data-quest-solved'),'1');
+      assert.deepEqual(await nextStorage(recipient),before,'the quest wrote recipient progress');
+      await linked.action('replay').press('Enter');
+      await linked.state('question');
+      assert.equal(await linked.host.getAttribute('data-quest-mode'),'mixed');
+      assert.equal(await linked.host.getAttribute('data-quest-solved'),'0');
+    } finally {await recipient.context().close();}
+
+    await q.action('replay').press('Enter');
+    await q.state('question');
+    assert.equal(await q.host.getAttribute('data-quest-mode'),'topic');
+    assert.equal(await q.host.getAttribute('data-quest-solved'),'0');
+    assert.equal(category(await q.host.locator('[data-bank-id]').getAttribute('data-bank-id')),enough);
+    assert.deepEqual(await nextStorage(source),saved);
+    await source.keyboard.press('Escape');
+    await source.locator('#ogeQuest:focus').waitFor();
+    const insufficient=[...groups].find(([,cards])=>new Set(cards.map(t=>t.id)).size<3)?.[0];
+    // The route helper still has a synthetic two-card unit test if the live
+    // bank is eventually expanded enough to offer themes for every sheet.
+    if(!insufficient)return;
+    await source.selectOption('#ogeIndex',insufficient);
+    const short=await nextStorage(source);
+    await source.locator('#ogeQuest').tap();
+    await q.state('intro');
+    assert.ok(!await mode(q,'topic').count()||await mode(q,'topic').isDisabled(),'topic route requires at least three source tasks');
+    const fallback=await copied();
+    assert.equal(new Set(ids(fallback).map(category)).size,3);
+    assert.deepEqual(await nextQuestIDs(source),ids(fallback));
+    assert.deepEqual(await nextStorage(source),short);
+  }finally{await source.context().close();}
+}
+
 async function geometryLab(n){
   const samples={
     15:{initial:['50','70'],after:['45','45'],correct:['60','90']},
@@ -852,6 +974,8 @@ try{
     assert.deepEqual(blocked,[]);
   }
   await sharedRoute();
+  await themedRoute();
+  console.log('OGE 16: mixed, thematic, linked and insufficient-source routes passed');
   for(const n of [15,16,17,18,19]) {
     await geometryLab(n);
     console.log('OGE '+n+': laboratory pointer/keyboard, diagram, validation and progression passed');

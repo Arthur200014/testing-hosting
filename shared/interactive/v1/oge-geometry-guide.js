@@ -1,7 +1,7 @@
 import {createStandaloneLesson,captureWorksheetJpeg} from './interactive-lesson-ui.js';
 import {createFuelRace} from './oge-fuel-race.js';
 import {createFormulaMatch} from './oge-formula-match.js';
-import {createQuestRouteLink,readQuestRoute} from './oge-quest-route.js';
+import {chooseTopicQuestCards,createQuestRouteLink,readQuestRoute} from './oge-quest-route.js';
 import {createLocalInkStream,createSvgInkLayer,smoothInkPath} from './drawing-transport.js';
 
 const $=(id,root=document)=>root.querySelector(id);
@@ -425,6 +425,7 @@ export async function bootGeometryGuide(config){
  }
  async function quest(){
   if(questLoading||document.querySelector('dialog[open]'))return;
+  const start=current,group=groups.get(start.prototypeId);
   questLoading=true;questButton.setAttribute('aria-busy','true');
   try{
    const [{createGeometryQuest},claims]=await Promise.all([
@@ -432,21 +433,22 @@ export async function bootGeometryGuide(config){
     config.exam===19?import('./oge-quest-claims.js').catch(()=>null):null
    ]);
    if(document.querySelector('dialog[open]'))return;
-   const start=current;
-   let previous=new Set(),pendingLink=linkedQuest;
+   const topicCount=new Set(group.map(task=>task.id)).size;
    const prepare=task=>({...task,claimHints:claims?.questClaimHints(task.statement),hint:config.exam===19
     ? 'Проверяй утверждения по одному. Чтобы опровергнуть общее правило, достаточно контрпримера. Чтобы подтвердить его, назови свойство, а не только подходящий рисунок.'
     : guideHint(task)});
-   function questions(){
-    if(pendingLink){
-     const ids=pendingLink;pendingLink=null;previous=new Set(ids);
-     return ids.map(id=>prepare(byId.get(id)));
+   function questions(mode='mixed',previousIds=[]){
+    if(mode==='linked'&&linkedQuest)return linkedQuest.map(id=>prepare(byId.get(id)));
+    if(mode==='topic'){
+     const selected=chooseTopicQuestCards(group,start.id,previousIds);
+     if(!selected)throw new RangeError('Тематическому маршруту нужны три разных задания.');
+     return selected.map(prepare);
     }
+    const previous=new Set(previousIds);
     function pick(cards){
      const unseen=cards.filter(task=>!previous.has(task.id)),pool=unseen.length?unseen:cards;
      return pool[Math.floor(Math.random()*pool.length)];
     }
-    const group=groups.get(start.prototypeId);
     const route=[pick(group.filter(t=>t!==start))||start];
     while(route.length<3){
      const distinct=all.filter(t=>!route.some(chosen=>chosen.prototypeId===t.prototypeId));
@@ -454,13 +456,14 @@ export async function bootGeometryGuide(config){
      if(!remaining.length)break;
      route.push(pick(remaining));
     }
-    previous=new Set(route.map(t=>t.id));
     return route.map(prepare);
    }
    const data=postcards[config.exam];
    const postcard=data&&{...data,url:new URL('./oge-quest-media/'+data.asset+'.webp',import.meta.url).href};
    startActivity('quest','Геометрический квест',questButton,()=>createGeometryQuest({
     host:activityHost,exam:config.exam,questions,postcard,
+    topicAvailable:topicCount>=3,linkedRoute:!!linkedQuest,
+    topicLabel:config.exam===19?'По формату листа':'По теме листа',
     shareRoute:ids=>createQuestRouteLink(location.href,ids,config.exam),
     onLab:openQuestLab,renderQuestion:renderFuelQuestion,renderMath:rich,
     checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
