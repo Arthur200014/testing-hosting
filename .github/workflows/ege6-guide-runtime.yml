@@ -10,7 +10,7 @@ on:
       - 'shared/interactive/v1/oge-*.js'
       - 'shared/interactive/v1/oge-*.css'
       - 'shared/interactive/v1/oge-quest-media/**'
-      - 'shared/interactive/v1/oge-quest-route.test.mjs'
+      - 'shared/interactive/v1/oge-quest-*.test.mjs'
       - 'scripts/oge-geometry-guide-browser.mjs'
       - 'shared/interactive/v1/worksheet-pdf.js'
       - 'shared/interactive/v1/stereo-tas-adapter.test.mjs'
@@ -49,7 +49,8 @@ jobs:
           node --test shared/interactive/v1/public-facades.test.mjs \
             shared/interactive/v1/shared-runtime.test.mjs \
             shared/interactive/v1/interactive-lesson-runtime.test.mjs \
-            shared/interactive/v1/oge-quest-route.test.mjs
+            shared/interactive/v1/oge-quest-route.test.mjs \
+            shared/interactive/v1/oge-quest-claims.test.mjs
       - name: Install Chromium and pinned Firebase test dependencies
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1

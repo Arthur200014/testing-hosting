@@ -427,11 +427,14 @@ export async function bootGeometryGuide(config){
   if(questLoading||document.querySelector('dialog[open]'))return;
   questLoading=true;questButton.setAttribute('aria-busy','true');
   try{
-   const {createGeometryQuest}=await import('./oge-quest.js');
+   const [{createGeometryQuest},claims]=await Promise.all([
+    import('./oge-quest.js'),
+    config.exam===19?import('./oge-quest-claims.js').catch(()=>null):null
+   ]);
    if(document.querySelector('dialog[open]'))return;
    const start=current;
    let previous=new Set(),pendingLink=linkedQuest;
-   const prepare=task=>({...task,hint:config.exam===19
+   const prepare=task=>({...task,claimHints:claims?.questClaimHints(task.statement),hint:config.exam===19
     ? 'Проверяй утверждения по одному. Чтобы опровергнуть общее правило, достаточно контрпримера. Чтобы подтвердить его, назови свойство, а не только подходящий рисунок.'
     : guideHint(task)});
    function questions(){
