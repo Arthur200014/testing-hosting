@@ -448,7 +448,7 @@ export function createInteractiveLessonUI({
       names.append(name);
     }
     if (!current.size) names.append('участники подключаются');
-    const count = students + '/' + studentLimit + ' учеников';
+    const count = studentLimit === null ? 'Учеников: ' + students : students + '/' + studentLimit + ' учеников';
     if (el('sessionCount').textContent !== count) el('sessionCount').textContent = count;
     if (roster.textContent !== names.textContent) roster.replaceChildren(names);
   }
@@ -549,4 +549,20 @@ export function createInteractiveLessonUI({
       root.remove();
     }
   };
+}
+
+// One entry point for standalone guides. The pointer controller is local;
+// only an explicit sign-in (or restoring a lesson) loads the Firebase SDK.
+// Use studentLimit: null for a common board without reserved seats.
+export async function createStandaloneLesson({ ui = {}, ...options } = {}) {
+  const { createInkPointerController } = await import('./drawing-transport.js');
+  const controls = createInteractiveLessonUI({ ...ui, standaloneTools: true });
+  let active;
+  function loadRuntime() {
+    if (!active) active = import('./interactive-lesson-runtime.js')
+      .then(({ createInteractiveLessonRuntime }) => createInteractiveLessonRuntime({ ...options, ui: false }))
+      .catch(error => { active = null; throw error; });
+    return active;
+  }
+  return { ui: controls, createInkPointerController, loadRuntime };
 }
