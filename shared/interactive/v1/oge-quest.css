@@ -59,6 +59,15 @@
 .gq-copy .gq-small { color: var(--gq-color); font-weight: 750; font-size: .88em }
 .gq-copy .gq-main { margin-top: 6px }
 .gq-mission { font-weight: 650 }
+.gq-start-row { display: grid; justify-items: center; gap: 7px; min-width: 0 }
+.gq-start-row .gq-main { margin-top: 0 }
+.gq-modes {
+  display: grid; grid-template-columns: max-content max-content; gap: 3px; align-items: stretch;
+  background: var(--gq-tint); padding: 2px; border: 1px solid var(--gq-border); border-radius: 12px;
+}
+.gq .gq-modes button { font-size: 13px; padding: 3px 8px; border-radius: 8px; white-space: nowrap }
+.gq .gq-modes [aria-checked="true"] { color: white; background: var(--gq-color) }
+.gq-route-label { font-size: 14px; font-weight: 680; color: var(--gq-color) }
 .gq-intro-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; min-width: 0 }
 .gq .gq-intro-actions button { padding: 6px 12px; font-size: 14px }
 .gq-share-note, .gq-share-status { font-size: 14px; line-height: 1.28 }
@@ -282,6 +291,13 @@
   .gq-story:has(.gq-intro-actions) {
     padding-block: 4px; align-items: safe center; justify-content: start; overflow-y: auto;
   }
+}
+@container expedition (min-width:500px) and (max-height:340px) {
+  .gq-story[data-route-choice] .gq-copy { flex: 3.2; gap: 4px }
+  .gq-start-row {
+    grid-template-columns: minmax(0,max-content) max-content; align-items: center; justify-items: start; gap: 6px;
+  }
+  .gq .gq-modes button { padding-inline: 5px; font-size: 12px }
 }
 @media (prefers-reduced-motion:no-preference) {
   .gq-path .gq-mascot:not(.gq-held) { transition: transform 165ms cubic-bezier(.2,.8,.25,1) }
