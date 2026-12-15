@@ -75,7 +75,7 @@ test('teacher live paired projection attributes private work to the correct seat
 
 // Opt in only in the isolated guide job, which provides the pinned SDK, JAR and
 // Chromium. The adapter unit suite above must still work without those tools.
-if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesson controls, paired work and overlays', {timeout: 160000}, async t => {
+if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesson controls, paired work and overlays', {timeout: 260000}, async t => {
   const {spawn} = await import('node:child_process');
   const {randomUUID} = await import('node:crypto');
   const {readFile} = await import('node:fs/promises');
@@ -106,7 +106,7 @@ if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesso
     return response.json();
   }
   async function until(query, label) {
-    for (let i=0; i<100; i++) {
+    for (let i=0; i<(label==="RTDB startup"?350:100); i++) {
       if (await query()) return;
       await sleep(100);
     }
@@ -273,10 +273,39 @@ if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesso
   assert.notEqual(work['1A'].task, work['1B'].task);
 
   // On pupil B's single sheet, ink must go to the teacher's second panel only.
+  // A clean export is teacher-only. The ordinary notes export must
+  // keep the two pupils' written work separate, even in a paired lesson.
+  const menu=async(page,id)=>{
+    await page.locator('#lesson-menu summary').click();
+    await page.locator(id).click();
+  };
+  async function pdf(page,id,count) {
+    const [download]=await Promise.all([
+      page.waitForEvent('download',{timeout:100000}),menu(page,id)
+    ]);
+    const bytes=await readFile(await download.path());
+    const body=bytes.toString('latin1');
+    assert.ok(body.startsWith('%PDF-1.') && body.endsWith('%%EOF\n'));
+    assert.equal(Number(body.match(/\/Count (\d+) /)?.[1]),count);
+    assert.equal(body.match(/\/DCTDecode /g)?.length,count);
+    if(process.env.GUIDE_PDF_QA_DIR)await download.saveAs(join(process.env.GUIDE_PDF_QA_DIR,"stereo-"+(page===teacher?"teacher-":"student-")+id+".pdf"));
+    await download.delete();
+  }
+  assert.equal(await b.locator('#pdfAll').evaluate(el=>el.hidden),true);
+  await b.locator('#pdfAll').evaluate(el=>el.click());
   await stroke(b);
   await teacher.locator('#inkB path').first().waitFor({state:'attached'});
   assert.equal(await teacher.locator('#inkA path').count(), 0);
   assert.equal(await a.locator('#inkA path').count(), 0);
+  await menu(a,'#pdfNotes');
+  await a.locator('#lesson-notice').filter({hasText:'Нет листов с записями'}).waitFor();
+  await pdf(b,'#pdfNotes',1);
+  await pdf(teacher,'#pdfNotes',1);
+  await pdf(teacher,'#pdfAll',338);
+  assert.equal((await state()).page,1);
+  assert.deepEqual((await state()).work,work);
+  assert.equal(await teacher.locator('#inkB path').count(),1);
+  assert.equal(await teacher.locator('#inkA path').count(),0);
   await b.locator('#boardUndo').click();
   await teacher.locator('#inkB path').first().waitFor({state:'detached'});
   await teacher.locator('#next').click();
@@ -369,7 +398,12 @@ if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesso
     frame.onload = () => {
       const {port1, port2} = new MessageChannel();
       frame.contentWindow.postMessage({type:'tas:interactive-channel', protocolVersion:1}, '*', [port2]);
-      port1.onmessage = ({data}) => {
+      port1.onmessage = async ({data}) => {
+        if (data.type === 'pdf') {
+          window.pdfReceipt = {mode:data.mode, mime:data.blob.type, signature:await data.blob.slice(0,5).text()};
+          port1.postMessage({type:'pdf-result',id:data.id,ok:true});
+          return;
+        }
         if (data.type !== 'send') return;
         const {id,stream,kind,target,value} = data;
         const revision = window.received.push({stream,kind,target});
@@ -378,7 +412,7 @@ if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesso
       };
       port1.postMessage({type:'init',protocolVersion:1,role:'student',
         session:{id:scope,materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'personal',participantCount:1,participantSlot:1},
-        capabilities:{streams:['personal'],writable:{personal:['object','page','ink']},readOnly:false,pdf:false}});
+        capabilities:{streams:['personal'],writable:{personal:['object','page','ink']},readOnly:false,pdf:true}});
       port1.postMessage({type:'status',state:'ready',pending:0});
     };
     document.body.append(frame);
@@ -392,6 +426,19 @@ if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesso
   await tas.waitForFunction(() => window.received.some(r=>r.target==='stereo:work:1A'));
   await sheet.locator('#next').click();
   await sheet.locator('#tasknum').filter({hasText:/задача 2$/}).waitFor();
+  await sheet.locator('[data-board-tool="pen"]').click();
+  const box=await sheet.locator('#inkA').boundingBox();
+  await tas.mouse.move(box.x+box.width/2,box.y+100);
+  await tas.mouse.down();
+  await tas.mouse.move(box.x+box.width/2+100,box.y+180,{steps:10});
+  await tas.mouse.up();
+  await sheet.locator('#inkA path').first().waitFor({state:'attached'});
+  await sheet.locator('[data-board-tool="cursor"]').click();
+  await menu(sheet,'#pdfNotes');
+  await tas.waitForFunction(()=>!!window.pdfReceipt);
+  assert.deepEqual(await tas.evaluate(()=>window.pdfReceipt),
+    {mode:'notes',mime:'application/pdf',signature:'%PDF-'});
+  assert.equal(await sheet.locator('#pdfAll').evaluate(el=>el.hidden),true);
   assert.ok(await tas.evaluate(() => window.received.every(r=>r.stream==='personal')));
   assert.deepEqual(errors, [], 'Browser errors or disallowed requests');
 });
