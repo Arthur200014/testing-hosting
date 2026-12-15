@@ -232,7 +232,7 @@ function movableToolbar(toolbar, handle, win, storageKey, signal) {
 export function createInteractiveLessonUI({
   doc = globalThis.document, mount = doc.body, storageKey, studentLimit = 2,
   callbacks = {}, theme = {}, labels = {}, color, width, widthMin = 2, widthMax = 14,
-  maskStudentCode = false
+  maskStudentCode = false, standaloneTools = false
 } = {}) {
   const win = doc.defaultView;
   const controller = new win.AbortController();
@@ -242,6 +242,7 @@ export function createInteractiveLessonUI({
   style.textContent = STYLES;
   root.innerHTML = SHELL; // Constant markup only. Content below is always plain text.
   const ids = [...root.querySelectorAll('[id]')].map(node => node.id);
+  if (callbacks.onCreateLesson) ids.push('roomLimit');
   if ([...ids, 'teacherCode', 'studentCode'].some(id => doc.getElementById(id))) {
     throw new Error('Lesson UI controls conflict with existing IDs. Remove duplicate controls before mounting.');
   }
@@ -339,7 +340,7 @@ export function createInteractiveLessonUI({
   }
   function showRoles() {
     form(title, labels.description || 'Выберите, как подключиться к уроку.', [
-      ['Войти как учитель', callbacks.onTeacherCode && showTeacherCode],
+      ['Войти как учитель', callbacks.onTeacherCode ? showTeacherCode : callbacks.onCreateLesson && showTeacherSetup],
       ['Войти как ученик', callbacks.onStudentCode && studentEntry]
     ]);
     if (!actions.childElementCount) message('Вход пока недоступен.', true);
@@ -348,6 +349,29 @@ export function createInteractiveLessonUI({
     form('Вход учителя', 'Введите код учителя.', [
       ['Войти', callbacks.onTeacherCode], ['Назад', showRoles]
     ], 'teacherCode');
+  }
+  // Opt-in creation flow for a guide with one or two seats and no teacher code.
+  // Pages with teacher verification always take the existing code path above.
+  function showTeacherSetup() {
+    const limit = doc.createElement('select');
+    limit.id = 'roomLimit';
+    for (const [value, text] of [['1', 'Один'], ['2', 'Двое']]) {
+      const option = doc.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      limit.append(option);
+    }
+    form(title, labels.seats || 'Сколько учеников будет на уроке?', [
+      [labels.newLesson || 'Создать урок', () => callbacks.onCreateLesson(Number(limit.value))],
+      [labels.restoreLesson || 'Восстановить урок', callbacks.onRestoreLesson],
+      ['Назад', showRoles]
+    ]);
+    const prompt = body.firstElementChild;
+    const label = doc.createElement('label');
+    label.htmlFor = limit.id;
+    label.textContent = prompt.textContent;
+    body.replaceChildren(label, limit);
+    limit.focus();
   }
   function showTeacherActions() {
     form(title, 'Что сделать?', [
@@ -374,7 +398,7 @@ export function createInteractiveLessonUI({
   modal.querySelector('form').onsubmit = e => { e.preventDefault(); submit?.(); };
   modal.onkeydown = e => {
     if (e.key !== 'Tab') return;
-    const controls = modal.querySelectorAll('button:enabled,input:enabled');
+    const controls = modal.querySelectorAll('button:enabled,input:enabled,select:enabled');
     const first = controls[0], last = controls[controls.length - 1];
     if (doc.activeElement === (e.shiftKey ? first : last)) {
       e.preventDefault();
@@ -428,6 +452,12 @@ export function createInteractiveLessonUI({
     if (el('sessionCount').textContent !== count) el('sessionCount').textContent = count;
     if (roster.textContent !== names.textContent) roster.replaceChildren(names);
   }
+  // A standalone drawing surface is not a connected teacher session.
+  const boardClear = el('boardClear');
+  const clearTitle = boardClear.title, clearLabel = boardClear.getAttribute('aria-label');
+  const solo = () => standaloneTools && !connected && !role;
+  const canDraw = () => connected || solo();
+  const canClear = () => (connected && role === 'teacher') || solo();
   function setSession({ role: nextRole, name, joined, visible = true, studentLimit: nextLimit }) {
     const limitChanged = Number.isSafeInteger(nextLimit) && nextLimit > 0 && nextLimit !== studentLimit;
     if (limitChanged) studentLimit = nextLimit;
@@ -442,8 +472,12 @@ export function createInteractiveLessonUI({
     show(el('newSessionBtn'), teacher && callbacks.onNewLesson);
     show(el('sharedLessonLeaveBtn'), connected && callbacks.onLeave);
     show(el('boardPull'), teacher && callbacks.onPull);
-    show(el('boardClear'), teacher && callbacks.onClear);
-    show(toolbar, connected);
+    if (standaloneTools) {
+      boardClear.title = solo() ? 'Очистить записи листа' : clearTitle;
+      boardClear.setAttribute('aria-label', solo() ? 'Очистить записи листа' : clearLabel);
+    }
+    show(boardClear, canClear() && callbacks.onClear);
+    show(toolbar, canDraw());
     toolbar.classList.toggle('connected', connected);
     if (!connected) setMembers();
     else if (limitChanged) setMembers(lastMembers);
@@ -460,7 +494,7 @@ export function createInteractiveLessonUI({
   leave.textContent = labels.leave || 'Выйти из урока';
   leave.onclick = () => { if (connected) callbacks.onLeave?.(); };
   el('pullEveryoneBtn').onclick = el('boardPull').onclick = teacherAction(callbacks.onPull);
-  el('boardClear').onclick = teacherAction(callbacks.onClear);
+  boardClear.onclick = () => { if (canClear()) return callbacks.onClear?.(); };
 
   const tools = toolbar.querySelectorAll('[data-board-tool]');
   function setTool(tool) {
@@ -472,7 +506,7 @@ export function createInteractiveLessonUI({
   }
   for (const button of tools) {
     button.onclick = () => {
-      if (!connected) return;
+      if (!canDraw()) return;
       setTool(button.dataset.boardTool);
       callbacks.onTool?.(button.dataset.boardTool);
     };
@@ -491,9 +525,9 @@ export function createInteractiveLessonUI({
     el('boardWidthOut').textContent = brushWidth.value;
     callbacks.onWidth?.(brushWidth.valueAsNumber);
   };
-  el('boardUndo').onclick = () => { if (connected) callbacks.onUndo?.(); };
+  el('boardUndo').onclick = () => { if (canDraw()) callbacks.onUndo?.(); };
   win.addEventListener('keydown', e => {
-    if (!connected || modal.open || e.defaultPrevented || !callbacks.onUndo) return;
+    if (!canDraw() || modal.open || e.defaultPrevented || !callbacks.onUndo) return;
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'z') return;
     const active = doc.activeElement;
     if (active?.matches('input,textarea,select') || active?.isContentEditable) return;
@@ -504,6 +538,7 @@ export function createInteractiveLessonUI({
   setMembers();
   setTool('cursor');
   setBrush({ color, width });
+  if (standaloneTools) setSession({ role: '', joined: false, visible: false });
   return {
     showRoles, showStudentCode, showTeacherActions, closeModal, message, showJoin,
     setSession, setMembers, setStatus, setVerification, setTool, setBrush,
