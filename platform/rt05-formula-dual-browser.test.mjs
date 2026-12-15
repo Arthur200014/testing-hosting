@@ -70,6 +70,28 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
   assert.ok(await exercise.locator('svg').count()>0,'the exercise still has its diagram');
   assert.equal(await p.locator('#deck .proof-steps.static,#teacher-proof-button,#teacher-proof-dialog').count(),0);
   assert.doesNotMatch(html,/const teacherProofs\b/);
+  // A drawing is an input to every proof, not another task for the learner.
+  const figures=await p.locator('#deck > .slide[data-kind="practice"]').evaluateAll(slides=>{
+   let tasks=0,missing=0;
+   for(const s of slides){
+    const cards=[...s.querySelectorAll('.proof-card,.pair-row')];
+    if(cards.length){for(const c of cards){tasks++;if(!c.querySelector('svg :is(line,path,polygon,ellipse,polyline,circle)'))missing++;}}
+    else{tasks++;if(!s.querySelector('.example-layout svg :is(line,path,polygon,ellipse,polyline,circle)'))missing++;}
+   }
+   return {tasks,missing};
+  });
+  assert.ok(figures.tasks>=258);
+  assert.equal(figures.missing,0);
+  const columns=async selector=>p.locator(selector).first().evaluate(e=>{
+   const style=getComputedStyle(e);
+   return [style.gridTemplateColumns,style.columnGap];
+  });
+  const switchSheet=async n=>{await p.locator('#page').fill(String(n));await p.locator('#page').press('Enter');};
+  await switchSheet(2);
+  const theoryColumns=await columns('.slide.active .theory-layout');
+  const firstBank=await p.locator('#deck > .slide').evaluateAll(slides=>1+slides.findIndex(s=>s.classList.contains('proof-bank-sheet')));
+  await switchSheet(firstBank);
+  assert.deepEqual(await columns('.slide.active .proof-v3-layout'),theoryColumns);
   await p.locator('#formula-launch').click();await p.locator('#k-options button').first().waitFor({state:'visible'});
   assert.equal(await p.locator('#k-options button').count(),4);await p.close();
   mode='tas';
