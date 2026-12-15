@@ -91,6 +91,7 @@ try {
       return r.abort();
     });
     const page = await context.newPage();
+    page.on('console',message=>{if(message.text().startsWith('Export PDF'))console.error(message.text().slice(0,120));});
     page.on('pageerror', e => { errors.push(e.name); console.error(client,e.name,e.message.slice(0,100)); });
     page.on('websocket', ws => { if (!ws.url().startsWith('ws://127.0.0.1:' + port + '/')) blocked.push('websocket'); });
     await page.goto(url);
@@ -287,6 +288,14 @@ try {
   assert.ok((await handle.boundingBox()).x>before.x);
   await checkScene(t,false,true);
   await handle.press('ArrowLeft');
+  // The actual worksheet buttons must download real, self-contained PDFs
+  // without moving the group, publishing any results, or clearing the drawing.
+  assert.equal(await a.locator('.teacher-export-all:visible').count(),0);
+  await a.locator('#export-all-hud').evaluate(button=>button.click());
+  await a.locator('#joint-export-theory').click();
+  await a.locator('#lesson-notice').filter({hasText:'нет листов с записями'}).waitFor();
+  await t.locator('#boardColor').fill('#ff00ff');
+  await t.locator('#boardWidth').fill('8');
   await draw(t,[a,b],1);
   await draw(a,[t,b],2);
   await a.locator('#boardUndo').click();
@@ -294,6 +303,42 @@ try {
     await p.locator('#joint-ink path[data-stroke]').nth(1).waitFor({state:'detached'});
     assert.equal(await p.locator('#joint-ink path[data-stroke]').count(),1);
   }
+  async function checkPdf(page,selector,count,samplePage,withInk) {
+    const [download]=await Promise.all([
+      page.waitForEvent('download',{timeout:count>1?240000:30000}),page.locator(selector).click()
+    ]);
+    const bytes=await readFile(await download.path());
+    const body=bytes.toString('latin1');
+    assert.ok(body.startsWith('%PDF-1.') && body.endsWith('%%EOF\n'));
+    assert.equal(Number(body.match(/\/Count (\d+) /)?.[1]),count);
+    const images=[...body.matchAll(/\/DCTDecode \/Length (\d+) >>\nstream\n/g)];
+    assert.equal(images.length,count);
+    const image=images[samplePage-1],start=image.index+image[0].length;
+    // Inspect the actual exported bitmap, not the page's live SVG or adapter.
+    const ink=await page.evaluate(async src=>{
+      const img=new Image();img.src=src;await img.decode();
+      const canvas=document.createElement('canvas');
+      canvas.width=img.width;canvas.height=img.height;
+      const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+      const data=ctx.getImageData(0,0,img.width,img.height).data;
+      let magenta=0;
+      for(let i=0;i<data.length;i+=4) if(data[i]>195&&data[i+1]<65&&data[i+2]>195) magenta++;
+      return magenta;
+    },'data:image/jpeg;base64,'+bytes.subarray(start,start+Number(image[1])).toString('base64'));
+    assert.equal(ink>30,withInk,'Expected the teacher stroke only in notes');
+    if(process.env.GUIDE_PDF_QA_DIR)await download.saveAs(join(process.env.GUIDE_PDF_QA_DIR,'planimetry-'+(page===t?'teacher-':'student-')+count+'.pdf'));
+    await download.delete();
+  }
+  await checkPdf(a,'#joint-export-theory',1,1,true);
+  await checkPdf(t,'#joint-export-theory',1,1,true);
+  console.log('PASS #17 actual teacher/pupil notes with the expected stroke color');
+  await checkPdf(t,'#export-all-hud',98,2,false);
+  for(const p of [t,a,b]) {
+    assert.equal(await p.locator('#page').inputValue(),'2');
+    assert.equal(await p.locator('#joint-ink path[data-stroke]').count(),1);
+  }
+  assert.deepEqual(posts,[]);
+  console.log('PASS #17 actual teacher/pupil notes with ink, clean 98 sheets, unchanged lesson');
   await t.reload();
   await host(t,true);
   await presence(t);

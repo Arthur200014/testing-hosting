@@ -4,6 +4,8 @@ on:
     paths:
       - 'EGA/6/gaid.html'
       - 'EGA/14/stereo-mini.html'
+      - 'EGA/18/gaid.html'
+      - 'shared/interactive/v1/worksheet-pdf.js'
       - 'shared/interactive/v1/stereo-tas-adapter.test.mjs'
       - 'scripts/ege6-guide-browser.mjs'
       - 'scripts/interactive-lesson-ui-browser.mjs'
