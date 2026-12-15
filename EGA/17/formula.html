@@ -69,42 +69,68 @@ body.capture #course-actions,body.joint-student-theory #course-actions{display:n
 body.joint-student-theory #course-actions{display:flex!important}body.joint-student-theory #formula-launch{display:none!important}
 body.capture #course-actions,body.capture #joint-theory-hud,body.capture #joint-tools{display:none!important}
 #joint-tools{bottom:64px;right:12px;z-index:10010;flex-wrap:wrap;max-width:calc(100vw - 24px);user-select:none;touch-action:none}
-/* The shared dock stays outside the scaled lesson. Solo and TAS retain their own controls. */
+/* The shared module owns behavior. Keep the Atelier entrance and render
+   classroom controls as overlays, independent of worksheet/kitchen geometry. */
 @media screen {
- body.formula-lesson #deck{left:36px;top:var(--lesson-head,0px)}
- body.formula-lesson #controls,body.formula-lesson #joint-theory-hud{left:calc(50% + 36px);max-width:calc(100vw - 88px);z-index:10011;overflow:auto}
- body.formula-lesson #controls{bottom:var(--lesson-dock,100px)}
+ .interactive-lesson-ui #lessonModal{width:min(540px,calc(100vw - 24px));max-height:90dvh;border:2px solid #caa77b;border-radius:24px;background:#fff7e7;color:#503a36;box-shadow:0 24px 100px #24171388}
+ .interactive-lesson-ui #lessonModal::backdrop{background:#30241dcc;backdrop-filter:blur(6px)}
+ .interactive-lesson-ui #lessonModal .lesson-card{padding:clamp(16px,4vw,25px)}
+ .interactive-lesson-ui #lessonModal #lessonClose{position:absolute;top:10px;right:10px}
+ .interactive-lesson-ui #lessonModal #lessonTitle{font:700 clamp(23px,6vw,30px)/1.2 Georgia,serif;color:#743b43;margin:8px 48px 12px 0}
+ .interactive-lesson-ui #lessonModal #lessonBody :is(p,label){font:15px/1.45 Arial,sans-serif;color:#6f5d52;margin:10px 0}
+ .interactive-lesson-ui #lessonModal #lessonBody input{border:1px solid #d1b594;background:#fffdf7;border-radius:10px;font:16px Arial,sans-serif;color:#453d37;margin:8px 0}
+ .interactive-lesson-ui #lessonModal button{border:1px solid #d0b18d;background:#fffcf4;border-radius:10px;font:700 15px Arial,sans-serif;color:#74434a;box-shadow:none}
+ .interactive-lesson-ui #lessonModal .lesson-actions{flex-direction:column;gap:10px;margin-top:12px}
+ .interactive-lesson-ui #lessonModal .lesson-actions .ink-btn{background:#943f50;color:white;border-color:#943f50}
+ .interactive-lesson-ui #lessonModal .status-msg{font:700 13px/1.4 Arial,sans-serif}
+ .interactive-lesson-ui #lessonModal .status-msg:empty{display:none}
+
+ body.formula-lesson #controls,body.formula-lesson #joint-theory-hud{max-width:calc(100vw - 20px);z-index:10011;overflow:auto}
+ body.formula-lesson #controls{bottom:var(--lesson-overlay-bottom,100px)}
  body.formula-lesson #help{display:none}
- @media(min-width:840px){
+ @media (min-width:800px), (min-width:540px) and (max-height:500px) and (orientation:landscape){
   body.formula-lesson #controls{left:80px;bottom:12px;max-width:calc(100vw - var(--lesson-panel-width,510px) - 106px);transform:none}
   body.formula-lesson #controls button{white-space:nowrap}
  }
  body.formula-lesson:has(#fq.open) #controls{display:none!important}
- body.formula-lesson #joint-theory-hud{top:8px;bottom:auto;width:max-content;max-height:28vh}
+ body.formula-lesson #joint-theory-hud{top:auto;bottom:var(--lesson-hud-bottom,145px);width:max-content;max-height:28vh}
  body.formula-lesson #joint-theory-hud button{min-height:36px}
  body.formula-lesson #joint-theory-hud #joint-theory-label{max-width:none}
- body.formula-lesson #fq.lesson-fixed .k-shell{left:calc(50% + 36px);top:calc((100% - var(--lesson-dock,100px))/2)}
  body.formula-lesson :is(#j-switch,#joint-exit-theory,#j-exit-hud),body.capture .interactive-lesson-ui{display:none!important}
  body.formula-lesson #sessionPanel{max-height:min(28vh,175px)}
  body.formula-lesson #sessionPanel .session-summary{flex-basis:160px}
+ @media (max-width:799px) and (max-height:500px) and (orientation:landscape){
+  body.formula-lesson:not(:has(#fq.open)) #sessionPanel{max-width:min(36vw,280px);max-height:26dvh}
+ }
+
+ /* The game already shows who is playing in its own header. Keep the
+    shared status controls below the ingredients, away from the answers. */
+ body.formula-lesson:has(#fq.open) #sessionPanel{left:10px;right:auto;max-width:min(32vw,420px)}
+ body.formula-lesson:has(#fq.open) #boardToolbar{top:42%;max-height:72dvh}
+ body.formula-lesson:has(#fq.open) #boardTools{max-height:calc(72dvh - 50px)}
+ @media(max-height:768px) and (orientation:landscape){
+  /* On wide, short screens the free space below the shelf is too shallow.
+     Put status over the illustration instead of either set of game buttons. */
+  body.formula-lesson:has(#fq.open) #sessionPanel{top:18%;bottom:auto;max-width:min(32vw,360px);max-height:min(30dvh,120px)}
+  body.formula-lesson:has(#fq.open) #sessionPanel .session-summary > div[aria-live]{display:none}
+  body.formula-lesson:has(#fq.open) #boardToolbar{top:51%;transform:none}
+  body.formula-lesson:has(#fq.open) #boardTools{max-height:calc(49dvh - 57px)}
+ }
+
  @media(max-width:600px){
   body.formula-lesson #joint-theory-hud{gap:4px;padding:4px}
   body.formula-lesson #joint-theory-hud button{padding:5px}
   body.formula-lesson #joint-theory-label{flex-basis:100%;text-align:center}
  }
- /* On a narrow portrait screen dock the same controls under the page;
-    keep the full width for the original sheets, options and handwriting. */
  @media(max-width:600px) and (orientation:portrait){
-  body.formula-lesson #deck{left:0}
-  body.formula-lesson #controls,body.formula-lesson #joint-theory-hud{left:50%;max-width:calc(100vw - 12px)}
   body.formula-lesson #sessionPanel{max-width:calc(100vw - 12px)}
-  body.formula-lesson #boardToolbar{display:flex;align-items:center;width:calc(100vw - 12px);left:6px;top:calc(100% - var(--lesson-tools-bottom,155px));transform:translateY(-100%)}
-  body.formula-lesson #boardToolbar.collapsed{width:auto}
-  body.formula-lesson #boardCollapse{width:44px}
+  body.formula-lesson #boardToolbar{display:flex;align-items:center;width:max-content;max-width:calc(100vw - 12px);left:6px;top:calc(100% - var(--lesson-tools-bottom,200px));transform:translateY(-100%)}
+  body.formula-lesson:has(#fq.open) #boardToolbar{top:calc(100% - var(--lesson-overlay-bottom,100px))}
+  body.formula-lesson:has(#fq.open) #sessionPanel{left:6px;max-width:calc(100vw - 12px);max-height:min(20dvh,125px)}
+  body.formula-lesson #boardCollapse{width:44px;flex:none}
   body.formula-lesson #boardTools{flex-flow:row wrap;justify-content:center;gap:4px;padding:4px}
   body.formula-lesson #boardTools .board-width-control{height:44px;width:78px;flex-direction:row}
   body.formula-lesson #boardWidth{writing-mode:horizontal-tb;direction:ltr;width:55px;height:40px}
-  body.formula-lesson #fq.lesson-fixed .k-shell{left:50%;top:calc((100% - var(--lesson-dock,100px) - var(--lesson-tools-space,110px))/2)}
  }
 }
 #joint-ink{z-index:10008}#joint-ink.draw{cursor:crosshair}#joint-ink.erase{cursor:cell}
@@ -543,7 +569,7 @@ async function jConnect(){
    },
    ui:{
     storageKey:JAPP+':toolbar',maskStudentCode:true,widthMax:10,color:el('joint-color').value,width:+el('joint-width').value,
-    theme:{ink:'#372c26',paper:'#fff4de',panel:'#26393ef7',accent:'#deb264',font:'Arial, sans-serif',layerToolbar:10010,layerPresence:10011},
+    theme:{ink:'#372c26',paper:'#fff4de',panel:'#26393ef7',accent:'#deb264',font:'Arial, sans-serif',layerToolbar:10012,layerPresence:10011},
     labels:{description:'Откройте этот гайд на устройствах участников. Учитель выбирает занятие для одного или двух учеников.',studentHint:'Введите личный код. Для зачёта результата нужно подтверждение имени.',leave:'Выйти'},
     callbacks:{
      onTeacherCode:jTeacher,onStudentCode:jJoin,getSavedStudent:jSavedProfile,
@@ -561,8 +587,8 @@ async function jConnect(){
   jRealtime=jRuntime.realtime;jTransport=jRealtime.transport;jUi=jRuntime.ui;
   jUi.showJoin(false); // The two existing entrance buttons both open the same dialog.
   el('lessonModal').parentElement.addEventListener('keydown',e=>e.stopPropagation());
-  jLayoutObserver=new ResizeObserver(()=>{if(lessonLive()){jLayout();jBoard()}});
-  for(const id of ['sessionPanel','joint-theory-hud','controls','boardToolbar'])jLayoutObserver.observe(el(id));
+  jLayoutObserver=new ResizeObserver(()=>{if(lessonLive())jLayout()});
+  for(const id of ['sessionPanel','controls','joint-theory-hud'])jLayoutObserver.observe(el(id));
   return jRuntime;
  }).catch(error=>{jInit=null;throw error});
  return jInit;
@@ -847,40 +873,35 @@ function jLessonChrome(s){
 }
 // Pen works across every worksheet and the full kitchen. Fixed design coordinates keep ink aligned.
 modal.classList.add('lesson-fixed');
-const jPortrait=()=>matchMedia('(max-width:600px) and (orientation:portrait)').matches;
-const jToolsSpace=()=>jPortrait()?el('boardToolbar').offsetHeight+8:0;
-function sizeKitchen(){
- const dock=tasRequested&&document.body.classList.contains('tas-kitchen')?Number(modal.dataset.tasDock||0):
-  lessonLive()?el('sessionPanel').offsetHeight+22+jToolsSpace():0;
- modal.style.setProperty('--lesson-scale',Math.min((innerWidth-(lessonLive()?(jPortrait()?8:80):0))/KITCHEN_W,Math.max(1,innerHeight-dock)/KITCHEN_H)*.985);
-}
-let jLayoutKey='';
+function sizeKitchen(){const dock=tasRequested&&document.body.classList.contains('tas-kitchen')?Number(modal.dataset.tasDock||0):0;modal.style.setProperty('--lesson-scale',Math.min(innerWidth/KITCHEN_W,Math.max(1,innerHeight-dock)/KITCHEN_H)*.985);}
+let jGameOverlay=false,jTheoryToolsOpen=true;
 function jLayout(){
  if(tasRequested)return;
  const active=lessonLive(),proof=el('teacher-proof-button');
+ const game=active&&kitchenOpen(),handle=el('boardCollapse');
+ if(game!==jGameOverlay){
+  const open=handle.getAttribute('aria-expanded')==='true';
+  if(game)jTheoryToolsOpen=open;
+  jGameOverlay=game;
+  if(open!==(game?false:jTheoryToolsOpen))handle.click();
+ }
  if(document.body.classList.toggle('formula-lesson',active)){
   if(proof.parentElement!==el('joint-theory-hud'))el('joint-export-theory').before(proof);
  }else{
   if(proof.parentElement!==el('joint-tools'))el('joint-tools').append(proof);
-  if(jLayoutKey){jLayoutKey='';resize();sizeKitchen()}
   return;
  }
- const dock=el('sessionPanel').offsetHeight+22,head=el('joint-theory-hud').offsetHeight+16;
- const nav=jRole==='teacher'?el('controls').offsetHeight+8:0;
- const panelWidth=el('sessionPanel').offsetWidth,tools=jToolsSpace();
- const key=[innerWidth,innerHeight,dock,panelWidth,head,nav,tools,kitchenOpen()].join(':');
- if(key===jLayoutKey)return;
- jLayoutKey=key;
- document.body.style.setProperty('--lesson-dock',dock+'px');
- document.body.style.setProperty('--lesson-panel-width',panelWidth+'px');
- document.body.style.setProperty('--lesson-head',head+'px');
- const footer=innerWidth>=840?Math.max(dock,nav+12):dock+nav;
- document.body.style.setProperty('--lesson-tools-bottom',(kitchenOpen()?dock:footer)+'px');
- document.body.style.setProperty('--lesson-tools-space',tools+'px');
- const scale=Math.max(.01,Math.min((innerWidth-(jPortrait()?8:80))/PAGE_W,(innerHeight-footer-head-tools)/PAGE_H));
- el('deck').style.width=PAGE_W*scale+'px';el('deck').style.height=PAGE_H*scale+'px';
- for(const slide of slides)slide.style.transform='scale('+scale+')';
- sizeKitchen();
+ // Only position the overlays relative to one another; the original viewport
+ // fit belongs to resize()/sizeKitchen() and never depends on lesson chrome.
+ const panel=el('sessionPanel'),dock=panel.offsetHeight+22;
+ const nav=!game&&jRole==='teacher'?el('controls').offsetHeight+8:0;
+ const beside=matchMedia('(min-width:800px), (min-width:540px) and (max-height:500px) and (orientation:landscape)').matches;
+ const hudBottom=beside?Math.max(dock,nav+12):dock+nav;
+ const set=(name,px)=>document.body.style.setProperty(name,px+'px');
+ set('--lesson-overlay-bottom',dock);
+ set('--lesson-panel-width',panel.offsetWidth);
+ set('--lesson-hud-bottom',hudBottom);
+ set('--lesson-tools-bottom',hudBottom+el('joint-theory-hud').offsetHeight+8);
 }
 sizeKitchen();
 function kitchenOpen(){return modal.classList.contains('open');}
@@ -922,7 +943,7 @@ jInk.addEventListener('pointerdown',e=>{if(tasRequested)return;if(jTool==='curso
 jInk.addEventListener('pointermove',e=>{if(tasRequested)return;if(erasePointer===e.pointerId){e.preventDefault();jErase(e);return;}if(!jDraw||inkPointer!==e.pointerId||jDraw.key!==jBoardKey())return;e.preventDefault();inkSamples(e);if(jRole&&performance.now()-jLastDraw>=60){jLastDraw=performance.now();queueStroke(jDraw);}});
 function inkUp(e){if(tasRequested)return;if(erasePointer===e.pointerId){erasePointer=null;erasePoint=null;return;}if(inkPointer!==e.pointerId)return;if(e.type==='pointerup')inkSamples(e);jEndDraw();}
 for(const type of ['pointerup','pointercancel','lostpointercapture'])jInk.addEventListener(type,inkUp);
-window.addEventListener('resize',()=>{jLayoutKey='';if(lessonLive())jLayout();else sizeKitchen();requestAnimationFrame(jBoard)});window.addEventListener('scroll',jBoard,true);
+window.addEventListener('resize',()=>{sizeKitchen();if(lessonLive())jLayout();requestAnimationFrame(jBoard)});window.addEventListener('scroll',jBoard,true);
 function jSelectTool(tool){
  jEndDraw();jTool=tool;tasRuntime?.pointer.setTool(jTool);jUi?.setTool(jTool);
  jTools.querySelectorAll('[data-jtool]').forEach(x=>x.classList.toggle('selected',x.dataset.jtool===jTool));jBoard();
