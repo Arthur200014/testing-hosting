@@ -59,6 +59,19 @@
 .gq-copy .gq-small { color: var(--gq-color); font-weight: 750; font-size: .88em }
 .gq-copy .gq-main { margin-top: 6px }
 .gq-mission { font-weight: 650 }
+.gq-intro-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; min-width: 0 }
+.gq .gq-intro-actions button { padding: 6px 12px; font-size: 14px }
+.gq-share-note, .gq-share-status { font-size: 14px; line-height: 1.28 }
+.gq-share-status { color: var(--gq-color); font-weight: 680 }
+.gq-share-status:empty { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+.gq-share-pane {
+  display: grid; align-content: center; justify-items: center; gap: 12px;
+  padding: clamp(12px,4cqw,38px); text-align: center;
+}
+.gq-share-pane [data-quest=route-link] {
+  width: min(100%,42rem); min-width: 0; min-height: 44px;
+  background: white; border: 1px solid var(--gq-border); font-size: 16px;
+}
 
 /* Bank cards: no cropping or overlays on the original diagram. */
 .gq-frame {
@@ -111,7 +124,14 @@
   justify-content: center; gap: clamp(12px,2.8cqmin,28px); padding: clamp(14px,3.8cqmin,38px);
 }
 .gq-cleared { text-align: center }
-.gq-explain { text-align: left; font-size: clamp(15px,2.75cqmin,22px); white-space: pre-line; overflow-wrap: anywhere }
+.gq-explain {
+  text-align: left; font-size: clamp(15px,2.75cqmin,22px); white-space: pre-line; overflow-wrap: anywhere;
+  padding-bottom: 4px;
+  /* The local cover hides the bottom cue once all text is in reach. */
+  background:
+    linear-gradient(var(--paper),var(--paper)) 0 100% / 100% 10px no-repeat local,
+    linear-gradient(transparent,var(--gq-border)) 0 100% / 100% 10px no-repeat scroll;
+}
 .gq-guide { font-size: clamp(13px,2.3cqmin,17px); font-weight: 600; color: var(--muted) }
 .gq-cleared .gq-main, .gq-photo .gq-main { align-self: center }
 .gq-path {
@@ -155,6 +175,8 @@
   .gq-actions input, .gq-actions button { padding: 5px 8px; font-size: 14px }
   .gq-actions input { font-size: 16px }
   .gq-result-actions button { padding-inline: 8px; font-size: 14px }
+  .gq .gq-intro-actions button { padding-inline: 7px; font-size: 13px }
+  .gq-share-note,.gq-share-status { font-size: 13px }
 }
 @container expedition (max-width:499px) {
   .gq .gq-actions { grid-template-columns: minmax(0,1fr) minmax(0,1fr) }
@@ -182,6 +204,7 @@
   .gq-story { flex-direction: row; align-items: center; gap: 8px; padding: 6px 12px; text-align: left }
   .gq-story .gq-scene { flex: 1; min-width: 0 }
   .gq-story .gq-copy { flex: 1.28; gap: 6px; padding: 0; font-size: 14px; line-height: 1.25; justify-items: start; text-wrap: pretty }
+  .gq-intro-actions { justify-content: start }
   .gq h2 { font-size: clamp(18px,4.2cqw,26px) }
   .gq .gq-main { min-height: 44px; padding: 6px 12px; font-size: 14px; margin: 0 }
   .gq-frame { padding: 5px 10px; gap: 5px }
@@ -198,6 +221,12 @@
   .gq-explain,.gq-review li,.gq-heading p,.gq-photo figcaption,.gq-photo figcaption p { font-size: 13px; line-height: 1.25 }
   .gq-heading p { margin-top: 3px }
   .gq-review li { padding: 6px 10px }
+}
+@container expedition (max-height:340px) {
+  .gq-story:has(.gq-intro-actions) .gq-copy { flex: 2.2; gap: 4px }
+  .gq-story:has(.gq-intro-actions) {
+    padding-block: 4px; align-items: safe center; justify-content: start; overflow-y: auto;
+  }
 }
 @media (prefers-reduced-motion:no-preference) {
   .gq-path .gq-mascot:not(.gq-held) { transition: transform 165ms cubic-bezier(.2,.8,.25,1) }

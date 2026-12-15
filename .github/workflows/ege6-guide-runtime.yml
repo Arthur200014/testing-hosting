@@ -10,6 +10,7 @@ on:
       - 'shared/interactive/v1/oge-*.js'
       - 'shared/interactive/v1/oge-*.css'
       - 'shared/interactive/v1/oge-quest-media/**'
+      - 'shared/interactive/v1/oge-quest-route.test.mjs'
       - 'scripts/oge-geometry-guide-browser.mjs'
       - 'shared/interactive/v1/worksheet-pdf.js'
       - 'shared/interactive/v1/stereo-tas-adapter.test.mjs'
@@ -47,7 +48,8 @@ jobs:
         run: |
           node --test shared/interactive/v1/public-facades.test.mjs \
             shared/interactive/v1/shared-runtime.test.mjs \
-            shared/interactive/v1/interactive-lesson-runtime.test.mjs
+            shared/interactive/v1/interactive-lesson-runtime.test.mjs \
+            shared/interactive/v1/oge-quest-route.test.mjs
       - name: Install Chromium and pinned Firebase test dependencies
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1
@@ -62,7 +64,7 @@ jobs:
           2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a  firebase-app.js
           3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6  firebase-database.js
           HASHES
-      - name: OGE 15–19 bank, layouts, formula matching, fuel race, quests, ink, shared slides, paired students and PDF export
+      - name: OGE 15–19 bank, layouts, formula matching, fuel race, quests, labs, ink, shared slides, paired students and PDF export
         run: node scripts/oge-geometry-guide-browser.mjs "$RUNNER_TEMP"
       - name: Standalone shared lesson controls
         run: node scripts/interactive-lesson-ui-browser.mjs
