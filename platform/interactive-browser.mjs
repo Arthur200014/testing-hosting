@@ -218,7 +218,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   assert.notEqual(await figure.innerHTML(),before,'Real stereometry rotation must change drawing');
   await ready(stereo);
   const rotated=await figure.innerHTML();
-  await stereo.f.locator('[data-tool=pen]').click();
+  await stereo.f.locator('#boardToolbar [data-board-tool=pen]').click();
   await drawIn(stereo,'#paperA','#inkA');
   await ready(stereo);
   await stereo.f.locator('#lesson-menu summary').click();
@@ -241,7 +241,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   assert.equal(await restored.f.locator('#tasknum').textContent(),nextTitle);
   assert.equal(await restored.f.locator('#svg').innerHTML(),rotated);
   await restored.f.locator('#inkA path[data-ink-id]').first().waitFor();
-  await restored.f.locator('[data-tool=cursor]').click();
+  await restored.f.locator('#boardToolbar [data-board-tool=cursor]').click();
   await restored.f.locator('#prev').click();await restored.f.locator('#tasknum').filter({hasText:startTitle}).waitFor();
   await restored.f.locator('#feedback').filter({hasText:/Верно|Пока неверно/}).waitFor();await ready(restored);
   assert.deepEqual(restored.forbidden,[]);
