@@ -58,6 +58,18 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
   const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));
   await p.goto(url);await p.waitForFunction(()=>JSON.parse(localStorage.getItem('ege-task17-planimetry-kitchen-v1:pendingTestResults')||'[]').length===0);
   assert.equal(legacyCalls.filter(x=>x.body?.includes('synthetic-legacy-only')).length,1);
+  // A worksheet that used to show the full worked answer must now leave
+  // the student actual room to prove the result without seeing that proof.
+  const converted=await p.locator('#deck > .slide').evaluateAll(slides=>
+   slides.findIndex(s=>s.dataset.pageKey==='26')+1);
+  assert.ok(converted>0,'keep old worksheet identity for saved ink');
+  await p.locator('#page').fill(String(converted));await p.locator('#page').press('Enter');
+  const exercise=p.locator('.slide.active[data-kind="practice"][data-page-key="26"]');
+  await exercise.waitFor();
+  assert.match(await exercise.innerText(),/докаж/i);
+  assert.ok(await exercise.locator('svg').count()>0,'the exercise still has its diagram');
+  assert.equal(await p.locator('#deck .proof-steps.static,#teacher-proof-button,#teacher-proof-dialog').count(),0);
+  assert.doesNotMatch(html,/const teacherProofs\b/);
   await p.locator('#formula-launch').click();await p.locator('#k-options button').first().waitFor({state:'visible'});
   assert.equal(await p.locator('#k-options button').count(),4);await p.close();
   mode='tas';
