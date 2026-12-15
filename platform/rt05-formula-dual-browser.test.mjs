@@ -94,6 +94,30 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
   await frame.locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
   await page.evaluate(()=>mount());await frame.locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
   assert.equal(await frame.locator('#page').inputValue(),'2');assert.equal(await frame.locator('#k-options button:disabled').count(),4);
+  // The published v1 protocol stored the old ordinal, not the DOM key:
+  // Menelaus was sheet 38 (data-page-key 86). Reordering the workbook
+  // must not move existing navigation, ink, or self-checks to another topic.
+  await page.evaluate(()=>{
+   const scope='11111111-1111-4111-8111-111111111111';
+   const id='55555555-5555-4555-8555-555555555555';
+   window.events=[
+    {revision:1,kind:'page',target:'planimetry:navigation',value:'sheet:38'},
+    {revision:2,kind:'ink',target:'stroke:'+id,value:{id,scope,rev:1,surface:'p38',author:'legacy-student',color:'#b23521',width:4,at:1,done:true,count:2,meta:{kind:'page',page:38},'points/0':[250,350],'points/1':[450,550]}},
+    {revision:3,kind:'object',target:'planimetry:selfcheck:free_38_1',value:{open:true}}
+   ];mount();
+  });
+  await frame.locator('[data-tas-status]').filter({hasText:'Сохранено'}).waitFor();
+  await frame.locator('.slide.active[data-page-key="86"]').waitFor();
+  await frame.locator('#joint-ink path[stroke="#b23521"]').waitFor();
+  assert.ok(await frame.locator('.slide.active .key-text').isVisible());
+  const reorderedPosition=Number(await frame.locator('#page').inputValue());
+  assert.notEqual(reorderedPosition,38,'exercise must really have moved');
+  await frame.locator('#next').click();
+  await frame.locator('#joint-ink path[stroke="#b23521"]').waitFor({state:"detached"});
+  await frame.locator('#prev').click();
+  await frame.locator('.slide.active[data-page-key="86"]').waitFor();
+  await frame.locator('#joint-ink path[stroke="#b23521"]').waitFor();
+  await page.waitForFunction(()=>window.events.length>=5&&window.events.at(-1).value==='sheet:38');
   await page.evaluate(()=>mount(true));await frame.locator('[data-tas-status]').filter({hasText:'Только просмотр'}).waitFor();
   assert.equal(await frame.locator('body').evaluate(b=>b.inert),true);
   assert.deepEqual(tasCalls,[]);
