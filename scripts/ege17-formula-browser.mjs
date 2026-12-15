@@ -130,25 +130,69 @@ try {
       assert.equal(await p.locator('#'+id).count(),1,id);
     assert.equal(await p.locator('#joint-tools').isVisible(),false,'duplicate drawing tools');
   }
-  async function checkLayers(p) {
-    await p.waitForFunction(()=>{
-      const boxes = ['sessionPanel','boardToolbar','joint-ink'].map(id=>document.getElementById(id).getBoundingClientRect());
-      const apart = (a,b)=>a.bottom<=b.top+1 || b.bottom<=a.top+1 || a.right<=b.left+1 || b.right<=a.left+1;
-      return boxes.every((r,i)=>r.width>0 && r.height>0 && r.left>=-1 && r.top>=-1 &&
-        r.right<=innerWidth+1 && r.bottom<=innerHeight+1 && boxes.slice(i+1).every(b=>apart(r,b)));
-    });
+  // #17 fits each 16:9 worksheet to the window. The kitchen has its own
+  // centred 1440x920 canvas. Neither fit may reserve space for lesson panels.
+  const viewports = [[1500,950],[2048,1160],[844,390],[320,568],[390,810]];
+  const solo = new Map();
+  function sameRect(actual,expected,label) {
+    for (const key of ['x','y','width','height'])
+      assert.ok(Math.abs(actual[key]-expected[key])<=1,
+        label+' '+key+': '+actual[key]+' vs '+expected[key]);
   }
-  async function checkMobile(p) {
-    await p.setViewportSize({width:390,height:810});
-    await checkLayers(p);
-    // A visible toolbar must also be operable above the material's fixed layers.
-    await p.locator('#boardCollapse').click();
-    await p.locator('#boardTools').waitFor({state:'hidden'});
-    await p.locator('#boardCollapse').click();
-    await p.locator('#boardTools').waitFor({state:'visible'});
-    await checkLayers(p);
+  async function checkScene(p,game,joint=false) {
+    const {width,height}=p.viewportSize();
+    const label=(game?'kitchen ':'sheet 2 ')+width+'x'+height;
+    // The ink layer follows the host via a resize / animation frame callback.
+    const {scene,ink,panels}=await p.evaluate(async ({game,joint})=>{
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())));
+      const box=selector=>document.querySelector(selector).getBoundingClientRect().toJSON();
+      return {
+        scene:box(game?'#fq.open .k-shell':'.slide.active[data-page-key="2"]'),
+        ink:box('#joint-ink'),
+        panels:joint?['#sessionPanel','#boardToolbar'].map(box):[]
+      };
+    },{game,joint});
+    if (!joint) {
+      const [w,h]=game?[1440,920]:[1600,900];
+      const scale=Math.min(width/w,height/h)*(game ? .985 : 1);
+      sameRect(scene,{x:(width-w*scale)/2,y:game?(height-h*scale)/2:0,
+        width:w*scale,height:h*scale},'solo '+label);
+      solo.set(label,scene);
+    } else {
+      sameRect(scene,solo.get(label),'lesson '+label);
+      for (const r of panels)
+        assert.ok(r.width>0 && r.height>0 && r.left>=-1 && r.top>=-1 &&
+          r.right<=width+1 && r.bottom<=height+1,'clipped controls '+label);
+    }
+    sameRect(ink,scene,'ink '+label);
+  }
+  async function checkFit(p,game,joint=false) {
+    for (const [width,height] of viewports) {
+      await p.setViewportSize({width,height});
+      await checkScene(p,game,joint);
+      if (!joint) continue;
+      const handle=p.locator('#boardCollapse');
+      assert.equal(await handle.getAttribute('aria-expanded'),String(!game));
+      for (const expanded of [game,!game]) {
+        await handle.click();
+        await p.locator('#boardTools').waitFor({state:expanded?'visible':'hidden'});
+        await checkScene(p,game,true);
+        if (expanded) await p.locator('[data-board-tool="pen"]').click({trial:true});
+      }
+      if (game) {
+        const options=await p.locator('#k-options .k-option:enabled').all();
+        assert.equal(options.length,4);
+        for (const option of options) await option.click({trial:true});
+        const ingredients=await p.locator('#k-shelf button:enabled').all();
+        assert.ok(ingredients.length>0);
+        for (const ingredient of ingredients) await ingredient.click({trial:true});
+      } else {
+        await p.locator('.slide.active .statement-select').click({trial:true});
+        await p.locator('.slide.active .mini-hint button').first().click({trial:true});
+      }
+    }
     await p.setViewportSize({width:1500,height:950});
-    await checkLayers(p);
+    await checkScene(p,game,joint);
   }
   async function draw(p,peers,n) {
     await p.locator('[data-board-tool="pen"]').click();
@@ -178,8 +222,13 @@ try {
   const t = await visit('teacher');
   await t.locator('#next').click();
   assert.equal(await t.locator('#page').inputValue(),'2');
+  await checkFit(t,false);
   await t.locator('#formula-launch').click();
+  await checkFit(t,true);
   await t.locator('#k-joint').click();
+  await t.locator('#lessonModal[open]').waitFor();
+  // The shared entry form should inherit the guide's own palette, not the diary theme.
+  assert.equal(await t.locator('#lessonModal').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 247, 231)');
   await action(t,'Войти как ученик');
   const field = t.locator('#studentCode');
   await field.pressSequentially('a1234B');
@@ -221,15 +270,23 @@ try {
     assert.equal(await p.locator('#boardClear').isVisible(),false);
   }
   assert.deepEqual(verified,['PUPIL1','PUPIL2']);
-  await checkMobile(t); await checkMobile(b);
   const start = await db('/state');
   assert.equal(start.status,'playing');
   assert.equal(start.order.length,2);
   assert.deepEqual(start.order.map(key=>start.players[key].name),[names.PUPIL1,names.PUPIL2]);
   assert.ok(!JSON.stringify(await db()).includes('PUPIL'),'student code in shared state');
-  console.log('PASS incorrect codes, teacher + two verified pupils, full room, roles and mobile toolbar');
+  console.log('PASS incorrect codes, teacher + two verified pupils, full room and roles');
   await t.locator('#next').click();
   for (const p of [t,a,b]) await p.waitForFunction(()=>document.querySelector('#page').value==='2');
+  await checkFit(t,false,true);
+  await checkFit(b,false,true);
+  console.log('PASS full-size sheet 2 in solo, teacher and pupil views at five viewport sizes');
+  // Moving the floating toolbar must not pan the worksheet or advance a page.
+  const handle=t.locator('#boardCollapse'), before=await handle.boundingBox();
+  await handle.press('ArrowRight');
+  assert.ok((await handle.boundingBox()).x>before.x);
+  await checkScene(t,false,true);
+  await handle.press('ArrowLeft');
   await draw(t,[a,b],1);
   await draw(a,[t,b],2);
   await a.locator('#boardUndo').click();
@@ -250,10 +307,18 @@ try {
     await p.locator('#fq.open').waitFor();
     assert.equal(await p.locator('#controls').isVisible(),false,'navigation overlaps game');
   }
-  await checkMobile(a);
+  await a.locator('#k-options .k-option:enabled').first().waitFor();
+  await checkFit(a,true,true);
+  console.log('PASS full-size kitchen, clickable answers, ingredients and floating lesson tools');
   for (const p of [t,b]) assert.equal(await p.locator('#k-options button:enabled').count(),0);
   const first = await answer(a,false);
-  for (const p of [t,a]) await p.locator('#k-continue').click({trial:true});
+  for (const [width,height] of viewports) {
+    await a.setViewportSize({width,height});
+    await checkScene(a,true,true);
+    await a.locator('#k-continue').click({trial:true});
+  }
+  await a.setViewportSize({width:1500,height:950});
+  await t.locator('#k-continue').click({trial:true});
   await a.locator('#k-continue').click();
   assert.deepEqual(await answer(a,true),first,'retry must keep question and option order');
   await a.locator('#k-continue').click();
@@ -290,6 +355,7 @@ try {
   await t.locator('#fq-close').click();
   await a.locator('#fq.open').waitFor({state:'hidden'});
   await b.locator('#fq.open').waitFor({state:'hidden'});
+  for (const p of [t,a,b]) await p.locator('#boardTools').waitFor({state:'visible'});
   await a.locator('#changeStudentBtn').click();
   await a.locator('#studentCode').waitFor();
   assert.equal(await a.locator('#studentCode').inputValue(),'');
