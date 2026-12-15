@@ -5,6 +5,10 @@ on:
       - 'EGA/6/gaid.html'
       - 'EGA/14/stereo-mini.html'
       - 'EGA/18/gaid.html'
+      - 'OGA/1[5-9]/gaid.html'
+      - 'EGA/config/oge-bank-v1/bank/task1[5-9].json'
+      - 'shared/interactive/v1/oge-geometry-guide.*'
+      - 'scripts/oge-geometry-guide-browser.mjs'
       - 'shared/interactive/v1/worksheet-pdf.js'
       - 'shared/interactive/v1/stereo-tas-adapter.test.mjs'
       - 'scripts/ege6-guide-browser.mjs'
@@ -27,7 +31,7 @@ permissions:
 jobs:
   guide:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,3 +68,6 @@ jobs:
       - name: EGE 14 native guide, shared tools and paired progress with isolated RTDB and simulated GAS
         run: |
           STEREO_EMULATOR_DIR="$RUNNER_TEMP" node --test --test-name-pattern='standalone #14' shared/interactive/v1/stereo-tas-adapter.test.mjs
+
+      - name: OGE 15–19 bank, layouts, puzzles, ink, shared slides, paired students and PDF export
+        run: node scripts/oge-geometry-guide-browser.mjs "$RUNNER_TEMP"
