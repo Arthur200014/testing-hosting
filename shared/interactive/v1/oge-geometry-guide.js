@@ -117,6 +117,12 @@ export async function bootGeometryGuide(config){
  let roomOwner='', seatOwners={}, roomMembers={}, profileKey='', lastCanvas=0, tool='cursor',brush='#a32b3c',thickness=4,rendered='',feedbackTimer,dialogFocus,loading=false;
  const memberSlots=new Set(['A','B']),joined=()=>!!role,teacher=()=>role==='teacher',writing=()=>role!=='observer';
  const input=$('#ogeInput'), dialog=$('#ogeDialog'), dlgBody=$('#ogeDialogBody'), result=$('#ogeResult');
+ const questButton=create('button');
+ questButton.id='ogeQuest';questButton.type='button';questButton.dataset.action='quest';
+ questButton.setAttribute('aria-haspopup','dialog');questButton.setAttribute('aria-label','Квест на 5–10 минут');
+ questButton.append(create('span','Квест'),create('small','5–10 мин'));
+ $('.oge-room').before(questButton);
+
  // Pages may briefly serve cached guide markup while shared modules update.
  const former=$('#ogePuzzle');
  if(former&&!$('#ogeDrive')){
@@ -279,9 +285,14 @@ export async function bootGeometryGuide(config){
   dialogFocus=document.activeElement;$('#ogeDialogTitle').textContent=heading;dlgBody.replaceChildren();build(dlgBody);
   if(!dialog.open)dialog.showModal();(dlgBody.querySelector('button')||$('#ogeDialogClose')).focus();
  }
+ function guideHint(task){
+  if(config.exam===15&&['OGE-15.14','OGE-15.15'].includes(task.prototypeId))
+   return 'В равностороннем треугольнике медиана, биссектриса и высота из одной вершины совпадают. В каком прямоугольном треугольнике можно применить теорему Пифагора?';
+  return task.hint;
+ }
  function help(){
   openDialog('Разбор '+current.sourceId,body=>{
-   const hint=create('p');rich(hint,current.hint||'Сопоставьте данные условия и нужное свойство.');body.append(hint);
+   const hint=create('p');rich(hint,guideHint(current)||'Сопоставьте данные условия и нужное свойство.');body.append(hint);
    if(current.explain){
     const show=create('button','Показать решение');show.className='oge-primary';
     show.onclick=()=>{
@@ -304,8 +315,8 @@ export async function bootGeometryGuide(config){
    }
   });
  }
- // Practice stays local: neither activity uses the lesson writer, alters the
- // active slide or contributes to the worksheet's saved answers/progress.
+ // Practice activities never write into the shared lesson or contribute to
+ // its saved answers or progress.
  const activity=create('dialog'),activityHost=create('div');
  let activityController,activityReturn;
  activity.className='oge-activity';activityHost.className='oge-activity-host';
@@ -361,6 +372,78 @@ export async function bootGeometryGuide(config){
   if(figure){const frame=create('figure');frame.className='ogr-question-diagram';frame.append(figure);card.append(frame);}
   container.append(card);
  }
+ const postcards={
+  15:{
+   asset:'madagascar',alt:'Аллея баобабов возле Морондавы, Мадагаскар',
+   source:'https://commons.wikimedia.org/wiki/File:All%C3%A9e_des_Baobabs_near_Morondava,_Madagascar.jpg',
+   creator:'Frank Vassen',license:'CC BY 2.0',licenseUrl:'https://creativecommons.org/licenses/by/2.0/',
+   connection:'Если ствол вертикален, а земля горизонтальна, верхушка, основание ствола и конец тени образуют треугольник. Где у него прямой угол?'
+  },
+  16:{
+   asset:'lighthouse',alt:'Маяк Лингвиг на песчаных дюнах в Дании',
+   source:'https://commons.wikimedia.org/wiki/File:Lyngvig_Fyr_lighthouse_in_dunes,_Denmark,_2009_(22772).jpg',
+   creator:'Kim Kummerow',license:'CC0 1.0',licenseUrl:'https://creativecommons.org/publicdomain/zero/1.0/',
+   connection:'На схеме считаем, что дальность маяка одинакова во все стороны. Что на этой схеме будет центром окружности, а что радиусом?'
+  },
+  17:{
+   asset:'glider',alt:'Планер в повороте над французскими Альпами',
+   source:'https://commons.wikimedia.org/wiki/File:Glider_(sailplane).jpg',
+   creator:'L293D',license:'CC0 1.0',licenseUrl:'https://creativecommons.org/publicdomain/zero/1.0/',
+   connection:'Можно ли по одному такому снимку доказать, что кромки крыла параллельны? Что нужно измерить или увидеть на чертеже?'
+  },
+  18:{
+   asset:'grid',alt:'Сельскохозяйственные поля в Калифорнии с высоты',
+   source:'https://commons.wikimedia.org/wiki/File:Aerial_view_of_fields_in_California_(July_2022).jpg_-_2.jpg',
+   creator:'Benoît Prieur',license:'CC0 1.0',licenseUrl:'https://creativecommons.org/publicdomain/zero/1.0/',
+   connection:'Границы полей образуют квадраты и прямоугольники. Как оценить площадь участка, если поверх снимка нанести сетку?'
+  },
+  19:{
+   asset:'tiles',alt:'Прямоугольные плитки на полу, снятые в перспективе',
+   source:'https://commons.wikimedia.org/wiki/File:Tile_floor_example.jpg',
+   creator:'SubscribeTransport',license:'CC0 1.0',licenseUrl:'https://creativecommons.org/publicdomain/zero/1.0/',
+   connection:'На снимке одни плитки кажутся меньше других. Достаточно ли фотографии, чтобы это доказать? Предложи способ проверки.'
+  }
+ };
+ let questLoading=false;
+ async function quest(){
+  if(questLoading||document.querySelector('dialog[open]'))return;
+  questLoading=true;questButton.setAttribute('aria-busy','true');
+  try{
+   const {createGeometryQuest}=await import('./oge-quest.js');
+   if(document.querySelector('dialog[open]'))return;
+   const start=current;
+   let previous=new Set();
+   function questions(){
+    function pick(cards){
+     const unseen=cards.filter(task=>!previous.has(task.id)),pool=unseen.length?unseen:cards;
+     return pool[Math.floor(Math.random()*pool.length)];
+    }
+    const group=groups.get(start.prototypeId);
+    const route=[pick(group.filter(t=>t!==start))||start];
+    while(route.length<3){
+     const distinct=all.filter(t=>!route.some(chosen=>chosen.prototypeId===t.prototypeId));
+     const remaining=distinct.length?distinct:all.filter(t=>!route.includes(t));
+     if(!remaining.length)break;
+     route.push(pick(remaining));
+    }
+    previous=new Set(route.map(t=>t.id));
+    if(config.exam===19) return route.map(t=>({...t,
+     hint:'Проверяй утверждения по одному. Чтобы опровергнуть общее правило, достаточно контрпримера. Чтобы подтвердить его, назови свойство, а не только подходящий рисунок.'
+    }));
+    return route.map(t=>({...t,hint:guideHint(t)}));
+   }
+   const data=postcards[config.exam];
+   const postcard=data&&{...data,url:new URL('./oge-quest-media/'+data.asset+'.webp',import.meta.url).href};
+   startActivity('quest','Геометрический квест',questButton,()=>createGeometryQuest({
+    host:activityHost,exam:config.exam,questions,postcard,
+    renderQuestion:renderFuelQuestion,renderMath:rich,
+    checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
+    onClose:closeActivity
+   }));
+  }catch(error){notify('Не удалось загрузить квест. Попробуйте ещё раз.');console.error(error);}
+  finally{questLoading=false;questButton.removeAttribute('aria-busy');}
+ }
+ questButton.onclick=()=>void quest();
  function drive(){
   // A launch snapshots a route of distinct bank cards. Start with the
   // current concept, then mix in others (№19 has only two prototypes).

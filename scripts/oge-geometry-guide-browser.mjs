@@ -49,7 +49,9 @@ async function visit(n,hasTouch=false) {
     if (u.href.startsWith(origin+'/testing-hosting/')) {
       if (name===dir+'platform-api.js') return js(api);
       if (name===dir+'oge-geometry-guide.js') return js(runtime);
-      if (['oge-geometry-guide','oge-formula-match','oge-fuel-race'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
+      if (/^shared\/interactive\/v1\/oge-quest-media\/(?:madagascar|lighthouse|glider|grid|tiles)\.webp$/.test(name))
+        return r.fulfill({contentType:'image/webp',body:await readFile(name)});
+      if (['oge-geometry-guide','oge-formula-match','oge-fuel-race','oge-quest'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
       if (/^shared\/interactive\/v1\/[a-z0-9-]+\.js$/.test(name)) return js(await readFile(name));
     }
     if (u.origin===origin && u.pathname==='/validate' && r.request().method()==='GET') {
@@ -143,7 +145,7 @@ async function lesson(n) {
     assert.deepEqual(await paths(a),left);
     assert.deepEqual(await paths(b),right);
     if(n===18){
-      for(const [page,id] of [[t,'#ogeDrive'],[a,'#ogeFormulas']]){
+      for(const [page,id] of [[t,'#ogeDrive'],[a,'#ogeFormulas'],[b,'#ogeQuest']]){
         await click(page,id);
         await page.locator('.oge-activity[open]').waitFor();
         await page.keyboard.press('Control+z');
@@ -153,6 +155,7 @@ async function lesson(n) {
       assert.equal((await db(appId,'/meta')).id,tasks[0].id);
       assert.deepEqual(await paths(t),right);
       assert.deepEqual(await paths(a),left);
+      assert.deepEqual(await paths(b),right);
     }
     await click(t,'#ogeNext');
     await Promise.all([t,a,b].map(p=>source(p,other)));
@@ -295,6 +298,125 @@ async function fuelRace(p,n,tasks){
   await field('close').click();
   await p.locator('#ogeDrive:focus').waitFor();
 }
+async function quest(p,n,tasks){
+  const dialog=p.locator('dialog.oge-activity[open]');
+  const host=dialog.locator('[data-quest-state]');
+  const field=name=>host.locator('[data-quest="'+name+'"]');
+  const state=name=>dialog.locator('[data-quest-state="'+name+'"]').waitFor();
+  const count=async expected=>assert.equal(await host.getAttribute('data-quest-solved'),String(expected));
+  const answers=field('answer'), seen=new Set();
+  const snapshot=()=>p.evaluate(()=>{
+    const root=JSON.parse(document.querySelector('#ogeData').textContent).appId+':slideshow-v2';
+    return ['solved','drafts','page'].map(key=>localStorage.getItem(root+':'+key));
+  });
+  const before=await snapshot();
+  async function checkLayout(){
+    const issues=await host.evaluate(el=>{
+      const failures=[], modal=el.closest('dialog');
+      if(!modal.matches(':modal')||!modal.contains(document.activeElement))failures.push('focus outside modal');
+      for(const node of [modal,el,...el.querySelectorAll('[data-bank-id]')]){
+        if(node.scrollWidth>node.clientWidth+1)failures.push(node.className+' overflow '+node.scrollWidth+'/'+node.clientWidth);
+      }
+      return failures;
+    });
+    assert.deepEqual(issues,[],n+' '+p.viewportSize().width+' quest: '+issues.join('; '));
+  }
+  async function solve(t,movePawn=false){
+    await answers.fill(t.answers[0].replace('.',','));
+    await answers.press('Enter');
+    await state('cleared');
+    assert.ok((await host.locator('.gq-explain').textContent()).trim(),'missing explanation');
+    if(movePawn)await host.locator('.gq-path .gq-mascot').dragTo(host.locator('.gq-flag'));
+    else await field('next').tap();
+  }
+  const muted=async()=>{
+    for(const key of ['music','sound'])assert.equal(await field(key).getAttribute('aria-pressed'),'false',key+' must start muted');
+  };
+  await p.locator('#ogeQuest').tap();
+  await state('intro');
+  await muted();
+  await checkLayout();
+  for(const key of ['music','sound']){
+    await field(key).tap();
+    assert.equal(await field(key).getAttribute('aria-pressed'),'true');
+    await field(key).tap();
+  }
+  await muted();
+  await p.keyboard.press('Control+z');
+  await field('start').tap();
+  let skipped;
+  for(let i=0;i<3;i++){
+    await state('question');
+    if(i===1)await p.setViewportSize({width:526,height:320});
+    if(i===2)await p.setViewportSize({width:1440,height:900});
+    const card=host.locator('[data-bank-id]');
+    const id=await card.getAttribute('data-bank-id');
+    const t=tasks.find(t=>t.id===id);
+    assert.ok(t&&!seen.has(id),'expected distinct bank card in quest: '+id);
+    seen.add(id);
+    assert.doesNotMatch(await card.textContent(),/\$|\\[a-zA-Z]+|\*\*/);
+    if(n===19)assert.equal(await card.locator('li').count(),3);
+    else assert.ok(await card.locator('svg').isVisible(),'missing quest diagram '+id);
+    await checkLayout();
+    if(i===1){
+      skipped=t;
+      await answers.fill('4');
+      await field('skip').tap();
+      await count(1);
+      continue;
+    }
+    if(i===0){
+      await field('hint').tap();
+      assert.equal(await field('hint').getAttribute('aria-expanded'),'true');
+      assert.ok(await host.locator('.gq-hint').isVisible());
+      assert.ok((await host.locator('.gq-hint p').textContent()).trim());
+      await field('hint').tap();
+      await answers.fill(t.answers.includes('1')?'2':'1');
+      await field('check').tap();
+      await state('question');
+      await count(0);
+      assert.equal(await answers.getAttribute('aria-invalid'),'true');
+      assert.equal(await card.getAttribute('data-bank-id'),id);
+    }
+    await solve(t,i===2);
+  }
+  await state('finished');
+  await count(2);
+  const outcomes=()=>host.locator('.gq-review li').evaluateAll(nodes=>nodes.map(el=>el.dataset.result));
+  assert.deepEqual(await outcomes(),['assisted','skipped','solved']);
+  assert.equal(await field('postcard').count(),0);
+  await field('retry').click();
+  await state('question');
+  assert.equal(await host.locator('[data-bank-id]').getAttribute('data-bank-id'),skipped.id);
+  assert.equal(await answers.inputValue(),'4','skipped draft was lost');
+  await solve(skipped);
+  await state('finished');
+  await count(3);
+  assert.deepEqual(await outcomes(),['assisted','solved','solved']);
+  const photo={15:'madagascar',16:'lighthouse',17:'glider',18:'grid',19:'tiles'}[n];
+  await field('postcard').tap();
+  await state('postcard');
+  const image=host.locator('.gq-photo img');
+  await image.evaluate(el=>el.decode());
+  assert.equal(await image.evaluate(el=>new URL(el.src).pathname.split('/').pop()),photo+'.webp');
+  assert.ok(await image.evaluate(el=>el.naturalWidth>0&&el.alt.trim().length>0));
+  await field('back').tap();
+  await state('finished');
+  await count(3);
+  await field('replay').click();
+  await state('question');
+  await count(0);
+  await field('music').click();
+  await p.keyboard.press('Escape');
+  await p.locator('#ogeQuest:focus').waitFor();
+  await click(p,'#ogeQuest');
+  await state('intro');
+  await muted();
+  await field('close').click();
+  await p.locator('#ogeQuest:focus').waitFor();
+  assert.deepEqual(await snapshot(),before,'quest wrote worksheet answers or position');
+  await p.setViewportSize({width:320,height:568});
+}
 async function solo(n){
   const p=await visit(n,true);
   try{
@@ -352,7 +474,7 @@ async function solo(n){
           }
         }
         select(tasks[0].prototypeId);
-        for(const q of ['#ogeRoom','#ogeInput','#ogeCheck','#ogeNext','#ogePrev','#ogeHelp','#ogeDrive','#ogeFormulas','#ogePdf','#ogeVariant','#ogePad']){
+        for(const q of ['#ogeRoom','#ogeInput','#ogeCheck','#ogeNext','#ogePrev','#ogeHelp','#ogeDrive','#ogeFormulas','#ogePdf','#ogeVariant','#ogePad','#ogeQuest']){
           const el=$(q),r=el.getBoundingClientRect();
           const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
           check(r.bottom<=innerHeight+1 && r.left>=-1 && r.right<=innerWidth+1 && r.top>=-1 && el.contains(hit),q,
@@ -410,6 +532,7 @@ async function solo(n){
     await draw(p,layer);await ink(p,1,layer);
     const before=await paths(p,layer),draft=await input.inputValue();
     await p.setViewportSize({width:320,height:568});
+    await quest(p,n,tasks);
     await matchPairs(p);
     if(n%2)await p.emulateMedia({reducedMotion:'no-preference'});
     await fuelRace(p,n,tasks);
@@ -430,7 +553,7 @@ async function solo(n){
     await source(p,first);await ink(p,1,layer);
     assert.equal(await bar(),1);
     assert.equal(await input.inputValue(),first.answers[0].replace('.',','));
-    console.log('OGE '+n+': '+tasks.length+' bank tasks, '+prototypes.length+' prototypes, responsive slides, formula pairs, race, ink and progress passed');
+    console.log('OGE '+n+': '+tasks.length+' bank tasks, '+prototypes.length+' prototypes, responsive slides, quest, formula pairs, race, ink and progress passed');
   } finally {await p.context().close();}
 }
 try{
