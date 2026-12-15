@@ -121,7 +121,11 @@ if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesso
     args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   const errors = [], remoteRequests = [], verified = [], names = {PUPIL1:'Тест Первый', PUPIL2:'Тест Второй', PUPIL3:'Тест Третий'};
   async function visit(tas = false) {
-    const context = await browser.newContext({serviceWorkers:'block', viewport:{width:1440,height:900}, reducedMotion:'reduce'});
+    const context = await browser.newContext({
+      // The Playwright service-worker blocker itself throws in an opaque sandbox.
+      // TAS gets a clean context and allow-scripts only, matching the real frame.
+      serviceWorkers:tas ? 'allow' : 'block', viewport:{width:1440,height:900}, reducedMotion:'reduce'
+    });
     context.setDefaultTimeout(9000);
     await context.addInitScript(port => { window.__INTERACTIVE_RTDB_EMULATOR__ = {host:'127.0.0.1', port}; }, port);
     await context.route('**/*', async r => {
@@ -186,6 +190,16 @@ if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesso
     await p.locator('#inkA path').first().waitFor({state:'attached'});
   }
   const teacher = await visit(), a = await visit(), b = await visit();
+  await a.setViewportSize({width:320,height:568});
+  await a.reload();
+  await a.locator('#boardCollapse').waitFor();
+  assert.equal(await a.locator('#boardCollapse').getAttribute('aria-expanded'), 'false');
+  await a.locator('#boardCollapse').click();
+  await a.locator('#boardTools').waitFor();
+  await a.locator('#joinFab').click();
+  await a.locator('#lessonModal[open]').waitFor();
+  await a.keyboard.press('Escape');
+  await a.setViewportSize({width:1440,height:900});
   await teacher.locator('#boardToolbar').waitFor();
   assert.equal(await teacher.locator('#room-dialog,#shared-launch,.ink-tools').count(), 0, 'Legacy controls remain');
   assert.equal(await teacher.locator('#sessionPanel').isVisible(), false);
