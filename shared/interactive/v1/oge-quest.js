@@ -35,11 +35,11 @@ function makeAudio(exam, music, sound, notice) {
   const Audio = window.AudioContext || window.webkitAudioContext;
   const tones = [0, 7, 12, 4, 9, 7, 2, 4, 0, 7, 9, 14, 12, 7, 4, 2];
   const offset = (exam - 15) * 3;
-  let context, timer, beat = 0, disposed = false;
+  let context, timer, beat = 0, disposed = false, paused = false;
   const enabled = button => button.getAttribute('aria-pressed') === 'true';
   const playing = new Map();
   function note(owner, pitch, delay, duration, level) {
-    if (!enabled(owner) || !context || document.hidden || disposed) return;
+    if (!enabled(owner) || !context || document.hidden || paused || disposed) return;
     const oscillator = context.createOscillator(), envelope = context.createGain();
     const start = context.currentTime + delay;
     oscillator.type = 'sine';
@@ -64,7 +64,7 @@ function makeAudio(exam, music, sound, notice) {
     }
   }
   function tune() {
-    if (timer != null || !enabled(music) || !context || document.hidden || disposed) return;
+    if (timer != null || !enabled(music) || !context || document.hidden || paused || disposed) return;
     const next = () => {
       if (!(beat % 4)) note(music, beat % 8 ? -5 : -12, 0, 1.95, .029);
       if (beat % 8 !== 7) note(music, tones[(beat + offset) % tones.length], 0, 1.16, .038);
@@ -89,7 +89,7 @@ function makeAudio(exam, music, sound, notice) {
   for (const button of [music, sound]) {
     button.setAttribute('aria-pressed', 'false');
     button.onclick = () => {
-      if (disposed) return;
+      if (disposed || paused) return;
       if (enabled(button)) {
         button.setAttribute('aria-pressed', 'false');
         mute(button);
@@ -105,12 +105,13 @@ function makeAudio(exam, music, sound, notice) {
     };
   }
   function visibility() {
-    if (document.hidden) { mute(music); mute(sound); }
+    if (paused || document.hidden) { mute(music); mute(sound); }
     else tune();
   }
   document.addEventListener('visibilitychange', visibility);
   return {
     play,
+    setPaused(value) { paused = value; visibility(); },
     destroy() {
       disposed = true;
       document.removeEventListener('visibilitychange', visibility);
@@ -121,7 +122,7 @@ function makeAudio(exam, music, sound, notice) {
 }
 
 export function createGeometryQuest({
-  host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard, shareRoute, onLab,
+  host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard, shareRoute, loadLab,
   topicAvailable = false, linkedRoute = false, topicLabel = 'По теме листа'
 }) {
   const world = getQuestWorld(exam);
@@ -236,24 +237,49 @@ export function createGeometryQuest({
     update();
     return {group,picks};
   }
-  // Preview and review leave the current stage mounted, including focus and audio controls.
-  function openPane(pane,trigger,back,initial = back) {
+  // Keep the quest mounted behind each child dialog, including its chosen route.
+  function openPane(pane,trigger,{back,initial = back,container = host,mount}) {
+    let unmount;
     function cleanup(restoreFocus) {
       if (closePane !== cleanup) return;
       closePane = undefined;
       closeZoom?.(false);
       if (pane.open) pane.close();
       pane.remove();
+      unmount?.();
       if (restoreFocus && !disposed && trigger.isConnected) focus(trigger);
     }
-    back.onclick = () => cleanup(true);
-    pane.addEventListener('cancel',e => { e.preventDefault(); cleanup(true); });
-    pane.addEventListener('close',()=>cleanup(true));
+    const dismiss = () => cleanup(true);
+    if (back) back.onclick = dismiss;
+    pane.addEventListener('cancel',e => { e.preventDefault(); dismiss(); });
+    pane.addEventListener('close',dismiss);
     closePane = cleanup;
-    host.append(pane);
-    try { pane.showModal(); }
-    catch { cleanup(true); return; }
-    focus(initial);
+    container.append(pane);
+    try {
+      pane.showModal();
+      unmount = mount?.(dismiss);
+      if (initial) focus(initial);
+      return true;
+    } catch { dismiss(); return false; }
+  }
+  function openLab(trigger,createLab) {
+    const pane = element('dialog','oge-activity');
+    pane.dataset.kind = 'lab';
+    pane.setAttribute('aria-label','Геометрическая лаборатория');
+    const labHost = element('div','oge-activity-host');
+    pane.append(labHost);
+    // Keep the guide's sizing and colors outside the quest's CSS container.
+    return openPane(pane,trigger,{
+      container: host.parentElement,
+      mount(onClose) {
+        const lab = createLab({host:labHost,exam,onClose});
+        audio.setPaused(true);
+        return () => {
+          lab.destroy();
+          if (!disposed && !host.closest('dialog:not([open])')) audio.setPaused(false);
+        };
+      }
+    });
   }
   function previewRoute(trigger) {
     if (disposed || closePane || state !== 'intro' || !trigger.isConnected) return;
@@ -269,7 +295,7 @@ export function createGeometryQuest({
     }
     const back = button('preview-back','К квесту',null,'gq-main');
     pane.append(title,list,back);
-    openPane(pane,trigger,back);
+    openPane(pane,trigger,{back});
   }
   function intro(returnFromShare = false) {
     stage('intro');
@@ -296,12 +322,14 @@ export function createGeometryQuest({
     } else copy.append(start);
     function pendingModes(pending) {
       preview.disabled = pending;
+      if (lab) lab.disabled = copying;
       for (const pick of picker?.picks ?? []) pick.disabled = pending;
     }
-    let share;
-    if (typeof shareRoute === 'function' || typeof onLab === 'function') {
+    let share, lab;
+    if (typeof shareRoute === 'function' || typeof loadLab === 'function') {
       const tools = element('div','gq-intro-actions');
-      const stillHere = button => !disposed && state === 'intro' && host.contains(button);
+      const stillHere = button => !disposed && state === 'intro' && host.contains(button) &&
+        !host.closest('dialog:not([open])');
       if (typeof shareRoute === 'function') {
         share = button('share','Скопировать ссылку',async () => {
           if (copying || openingLab || !stillHere(share)) return;
@@ -332,9 +360,9 @@ export function createGeometryQuest({
       } else {
         copy.append(tools);
       }
-      if (typeof onLab === 'function') {
-        const lab = button('lab','Лаборатория',async () => {
-          if (openingLab || !stillHere(lab)) return;
+      if (typeof loadLab === 'function') {
+        lab = button('lab','Лаборатория',async () => {
+          if (copying || openingLab || closePane || !stillHere(lab)) return;
           openingLab = true;
           lab.setAttribute('aria-busy','true');
           const togglePending = pending => {
@@ -342,17 +370,22 @@ export function createGeometryQuest({
             pendingModes(pending || copying);
           };
           togglePending(true);
+          const failure = 'Не удалось открыть лабораторию. Попробуй ещё раз.';
+          const previousStatus = status.textContent === failure ? '' : status.textContent;
           status.textContent = 'Открываем лабораторию…';
-          try { await onLab(); }
-          catch {
-            if (stillHere(lab)) status.textContent = 'Не удалось открыть лабораторию. Попробуй ещё раз.';
+          try {
+            const createLab = await loadLab();
+            if (!stillHere(lab) || closePane) return;
+            status.textContent = openLab(lab,createLab) ? previousStatus : failure;
+          } catch {
+            if (stillHere(lab)) status.textContent = failure;
           } finally {
             openingLab = false;
             lab.removeAttribute('aria-busy');
             togglePending(false);
-            if (stillHere(lab) && status.textContent === 'Открываем лабораторию…') status.textContent = '';
           }
         });
+        lab.setAttribute('aria-haspopup','dialog');
         tools.append(lab);
       }
     }
@@ -549,7 +582,7 @@ export function createGeometryQuest({
     reveal.setAttribute('aria-expanded','false');
     actions.append(back,reveal);
     pane.append(header,content,actions);
-    openPane(pane,trigger,back,content);
+    openPane(pane,trigger,{back,initial:content});
   }
   function advance() {
     if (disposed) return;

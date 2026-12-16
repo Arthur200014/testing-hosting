@@ -198,10 +198,9 @@ export function createGeometryLab({host,exam,onClose}) {
   const scene=el('div','scene');
   scene.append(diagram);
   const header=el('div','bar'), title=el('h2','title','№'+exam+' · '+spec.title);
-  const close=el('button','close','×');
+  const close=el('button','close','К квесту');
   close.type='button';
   close.dataset.lab='close';
-  close.setAttribute('aria-label','Закрыть лабораторию');
   close.onclick=onClose;
   header.append(title,close);
   const body=el('div','body'), form=el('form','controls'), prompt=el('p','prompt',spec.prompt);
