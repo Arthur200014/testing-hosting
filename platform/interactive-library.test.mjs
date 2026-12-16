@@ -45,3 +45,13 @@ test('GitHub Pages cannot activate the trusted lesson parent, even with the pilo
   else delete globalThis.location;
  }
 });
+
+test('workbook lesson for a pair has a separate registered worksheet URL and two-seat limit',async()=>{
+ const {interactiveLessonUrl}=await import('./interactive-lesson-broker.mjs');
+ const workbook={id:'ege-task17-planimetry-tasks-v1',version:1,launchReady:true};
+ const klass={kind:'group',id:a,members:[a,b,c].map(membershipId=>({membershipId,isApproved:true}))};
+ const assign=participantIds=>createAssignment({material:workbook,klass,mode:'shared',participantIds,requestId:b});
+ assert.equal(interactiveLessonUrl(assign([a,b]).materialId,1),'https://arthur200014.github.io/testing-hosting/EGA/17/tasks.html');
+ assert.throws(()=>assign([a,b,c]),/одного или двух/);
+ assert.throws(()=>interactiveLessonUrl(workbook.id,2));
+});

@@ -24,6 +24,7 @@ export function createAssignment({material,klass,mode,participantIds,requestId})
  if(!material||!klass||!validClass(klass)||!Object.hasOwn(modes,mode)||!uuid.test(requestId))throw new Error('Проверьте параметры занятия.');
  const allowed=new Set(klass.members?.filter(m=>m.isApproved).map(m=>m.membershipId));
  if(!Array.isArray(participantIds)||!participantIds.length||participantIds.length>100||new Set(participantIds).size!==participantIds.length||participantIds.some(x=>!uuid.test(x)||!allowed.has(x)))throw new Error('Выберите доступных учеников.');
+ if(material.id==='ege-task17-planimetry-tasks-v1'&&participantIds.length>2)throw new Error('Для задачника выберите одного или двух учеников.');
  if(material.id===formulaId&&participantIds.length>2)throw new Error('Для кухни формул выберите одного или двух учеников.');
  return {requestId,materialId:material.id,materialVersion:material.version,mode,classKind:klass.kind,classId:klass.id,participantIds:[...participantIds].sort()};
 }

@@ -3,6 +3,7 @@ import {twoSeatLessonRouting} from './tas-lesson-channel.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clone=x=>JSON.parse(JSON.stringify(x));
 export function createPlanimetryTasAdapter(options){return createAdapter(options,'ege-task17-geometry-freehand-v2');}
+export function createTasksTasAdapter(options){return createAdapter({...options,cardIds:[],chapters:[]},'ege-task17-planimetry-tasks-v1');}
 export function createFormulaTasAdapter(options){return createAdapter(options,'ege-task17-planimetry-kitchen-v1');}
 function createAdapter({channel,pageCount,cardIds,chapters,onError=()=>{},onChange=()=>{}},materialId){
  if(channel.session.materialId!==materialId)throw new Error('Wrong lesson');

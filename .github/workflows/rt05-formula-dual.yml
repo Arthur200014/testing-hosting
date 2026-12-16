@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'EGA/17/formula.html'
+      - 'EGA/17/tasks*'
+      - 'EGA/17/solutions.js'
+      - 'platform/rt05-tasks-browser.test.mjs'
       - 'shared/interactive/v1/planimetry-tas-adapter*.mjs'
       - 'shared/interactive/v1/tas-lesson-channel.mjs'
       - 'shared/interactive/v1/tas-ink-adapter.mjs'
@@ -50,6 +53,8 @@ jobs:
           2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a  firebase-app.js
           3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6  firebase-database.js
           HASHES
+      - name: Task bank, chapter PDF and teacher-only lesson solutions
+        run: node --test platform/rt05-tasks-browser.test.mjs
       - name: Real formula HTML dual-launch boundary, synthetic network only
         run: node --test platform/rt05-formula-dual-browser.test.mjs
       - name: Shared lesson, live ink and scores with isolated RTDB and simulated GAS

@@ -58,7 +58,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(3,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(4,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -100,6 +100,30 @@ public sealed partial class TeacherSessionTests
             return result.GetProperty("session");
         }
         async Task Error(WebSocket s,string method,params object[] args)=>Assert.True((await RtCall(s,method,args)).TryGetProperty("error",out _));
+        const string tasksId = "ege-task17-planimetry-tasks-v1";
+        var workbook = Assert.Single(catalog, item => item.GetProperty("id").GetString() == tasksId);
+        Assert.Equal("EGA/17/tasks.html",workbook.GetProperty("path").GetString());
+        var workbookId=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=workbookId,materialId=tasksId,materialVersion=1,mode="shared",classKind="group",classId=group})).StatusCode);
+        using (var author=await InteractiveConnect(host))
+        using (var learner=await InteractiveConnect(host))
+        {
+            await Join(author,teacher,workbookId);
+            await Join(learner,a,workbookId);
+            var sheet=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=0,stream="shared",kind="page",target="planimetry:navigation",value="sheet:157"};
+            await Error(learner,"Submit",sheet);
+            Assert.Equal(1,(await RtCall(author,"Submit",sheet)).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(author,"Submit",sheet with {operationId=Guid.NewGuid(),baseRevision=1,value="sheet:158"});
+            await Error(author,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="shared",kind="reveal",target="solution",value=true});
+            var ink=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=1,stream="shared",kind="ink",target="stroke:"+Guid.NewGuid(),value=new{surface="p157",rev=1}};
+            Assert.Equal(2,(await RtCall(learner,"Submit",ink)).GetProperty("result").GetProperty("revision").GetInt32());
+            var events=(await RtCall(author,"Replay","shared",0)).GetProperty("result").GetProperty("events");
+            Assert.Equal(2,events.GetArrayLength());
+            Assert.Equal("sheet:157",events[0].GetProperty("value").GetString());
+            Assert.Equal(ink.target,events[1].GetProperty("target").GetString());
+        }
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
         var teacherJoin=await Join(t,teacher,shared);
         var firstJoin=await Join(p1,a,shared);
         var secondJoin=await Join(p2,b,shared);
