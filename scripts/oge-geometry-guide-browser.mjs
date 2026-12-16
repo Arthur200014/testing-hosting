@@ -62,7 +62,7 @@ async function visit(n,hasTouch=false,query='',{keepTheory=false,observeAudio=fa
       if (name===dir+'oge-geometry-guide.js') return js(runtime);
       if (/^shared\/interactive\/v1\/oge-quest-media\/(?:madagascar|lighthouse|glider|grid|tiles)\.webp$/.test(name))
         return r.fulfill({contentType:'image/webp',body:await readFile(name)});
-      if (['oge-geometry-guide','oge-formula-match','oge-fuel-race','oge-quest','oge-geometry-lab','oge-theory'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
+      if (['oge-geometry-guide','oge-formula-match','oge-fuel-race','oge-quest','oge-geometry-lab','oge-theory','oge-reference'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
       if (/^shared\/interactive\/v1\/[a-z0-9-]+\.js$/.test(name)) return js(await readFile(name));
     }
     if (u.origin===origin && u.pathname==='/validate' && r.request().method()==='GET') {
@@ -129,6 +129,47 @@ async function theoryFirst(n){
     await p.keyboard.press('Escape');
     await dlg.waitFor({state:'hidden'});
     await p.locator('#ogeTheory:focus').waitFor();
+  }finally{await p.context().close();}
+}
+async function referencePanel(n,width,height){
+  const p=await visit(n,true,'',{keepTheory:true});
+  try{
+    await p.setViewportSize({width,height});
+    await p.emulateMedia({reducedMotion:'reduce'});
+    const reference=p.locator('dialog.oge-reference[open]');
+    const theory=p.locator('dialog.oge-activity[data-kind="theory"][open]');
+    await theory.locator('[data-theory=next]').tap();
+    const current=theory.locator('.oge-theory[data-theory-page="2"]');
+    await current.locator('[data-theory=reference]').tap();
+    await reference.locator('[data-reference=geometry]:focus').waitFor();
+    assert.ok(await reference.getByText('Теорема Пифагора').isVisible());
+    await p.keyboard.press('ArrowRight');
+    assert.ok(await reference.getByText('Дискриминант').isVisible());
+    await p.keyboard.press('ArrowRight');
+    assert.equal(await reference.locator('tbody tr:visible').count(),8);
+    await p.keyboard.press('End');
+    await reference.locator('select').selectOption('9');
+    assert.ok(await reference.getByText('9801',{exact:true}).isVisible());
+    assert.ok(await reference.evaluate(dialog=>{
+      const r=dialog.getBoundingClientRect();
+      const panel=[...dialog.querySelectorAll('[role=tabpanel]')].find(el=>!el.hidden);
+      return r.right<=innerWidth&&r.bottom<=innerHeight&&panel.scrollWidth<=panel.clientWidth+1;
+    }),'reference exceeds the viewport');
+    await p.keyboard.press('Escape');
+    await reference.waitFor({state:'hidden'});
+    await current.locator('[data-theory=reference]:focus').waitFor();
+    await theory.locator('[data-theory=skip]').tap();
+    await theory.waitFor({state:'hidden'});
+    const input=p.locator('#ogeInput'), slide=await p.locator('#ogeSlideCount').textContent();
+    if(n===19)await p.locator('[data-oge-choice="1"]').tap();
+    else await input.fill('17');
+    const draft=await input.inputValue();
+    await p.locator('#ogeReference').tap();
+    await reference.locator('[data-reference=close]').tap();
+    await reference.waitFor({state:'hidden'});
+    await p.locator('#ogeReference:focus').waitFor();
+    assert.equal(await input.inputValue(),draft);
+    assert.equal(await p.locator('#ogeSlideCount').textContent(),slide);
   }finally{await p.context().close();}
 }
 async function worksheetSounds(){
@@ -198,6 +239,80 @@ async function acrossWorksheet(t,a,b,n) {
   await click(a,'#boardUndo');
   await Promise.all([a,t].map(p=>ink(p,0,page)));
   await click(a,'[data-board-tool=cursor]');
+}
+async function emulatorRules(write){
+  const res=await fetch(base+'/.settings/rules.json?ns='+ns,{
+    method:'PUT',body:JSON.stringify({rules:{'.read':true,'.write':write}}),
+    headers:{Authorization:'Bearer owner','Content-Type':'application/json'},signal:AbortSignal.timeout(6000)
+  });
+  assert.equal(res.status,200,'could not set local emulator rules');
+}
+async function worksheetErase(t,a,b,other){
+  const layer='#ogePageInk', zones=[layer,'#ogeInk','#ogePadInk'];
+  const count=(p,num)=>Promise.all(zones.map(z=>ink(p,num,z)));
+  const lay=async(p)=>{await draw(p,'#ogeStatement',.26);await draw(p,'#ogeInk',.32);await draw(p,'#ogePadInk',.57);};
+  const openClear=p=>click(p,'#boardClear');
+  const okClear=p=>p.locator('#ogeDialogBody').getByRole('button',{name:'Стереть всё',exact:true}).click();
+  const pick=slot=>click(t,'[data-oge-seat='+slot+']');
+  async function eraseStroke(p,z,fraction){
+    const r=await p.locator(z).boundingBox();
+    await click(p,'[data-board-tool=eraser]');
+    await p.mouse.click(r.x+r.width*.5,r.y+r.height*fraction);
+    await click(p,'[data-board-tool=cursor]');
+  }
+  await pick('A');await click(t,'#ogeNext');await Promise.all([t,a,b].map(p=>source(p,other)));
+  await draw(a,'#ogePadInk',.45);await ink(t,1);const adjacent=await paths(a);
+  await click(t,'#ogePrev');await ink(a,2);
+  // Start with a blank current slide (the existing exercise leaves one shared pad stroke).
+  await openClear(t);await okClear(t);await count(t,0);
+  await pick('B');await openClear(t);await okClear(t);await count(t,0);await pick('A');
+  await Promise.all([lay(a),lay(b)]);await count(a,1);await count(b,1);await count(t,1);
+  const aBefore=await paths(a,layer), bBefore=await paths(b,layer);
+  await draw(t,'#ogeStatement',.72);await ink(a,2,layer);await ink(b,2,layer);
+  await eraseStroke(a,'#ogeStatement',.78);await ink(a,2,layer);
+  await eraseStroke(t,'#ogeStatement',.32);await ink(a,1,layer);await ink(t,1,layer);await ink(b,2,layer);
+  assert.ok(!(await paths(a,layer)).includes(aBefore[0]));assert.ok((await paths(b,layer)).includes(bBefore[0]));
+  const answer=a.locator('#ogeInput'),progress=a.locator('#ogeProgressBar');
+  const approved=(await a.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent).tasks[0].answers[0]));
+  await answer.fill(approved);await click(a,'#ogeCheck');assert.equal(await progress.evaluate(el=>el.value),1);
+  await draw(a,'#ogeStatement',.27);
+  await openClear(a);assert.match(await a.locator('#ogeDialogBody').textContent(),/только ваши/);
+  await a.keyboard.press('Escape');for(const z of zones)await ink(a,z===layer?2:1,z);
+  await openClear(a);await okClear(a);await ink(a,1,layer);await ink(a,0,'#ogeInk');await ink(a,0,'#ogePadInk');
+  assert.equal(await answer.inputValue(),approved);
+  assert.equal(await progress.evaluate(el=>el.value),1);
+  await lay(a);await ink(a,2,layer);await ink(t,2,layer);
+  // Deny tombstones for exactly the selected pupil's three current marks in
+  // this isolated emulator. The teacher's shared mark can still be removed.
+  const {appId}=await t.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent));
+  const [{epoch,id:page},{A:member}]=await Promise.all([db(appId,'/meta'),db(appId,'/seats')]);
+  const subtree='/slidePupilInk/'+member+'/'+epoch;
+  const pupilMarks=async()=>Object.values(await db(appId,subtree)||{}).filter(r=>r.surface.startsWith(page+'__')&&!r.deleted);
+  await until(async()=>{const list=await pupilMarks();return list.length===3&&list.every(r=>r.done);},'three durable pupil marks');
+  const before=await pupilMarks();
+  const tests=before.map(({id})=>['sharedGuides',appId,'slideSessionV2','slidePupilInk',member,epoch,id,'deleted']
+    .reduce((expr,key)=>expr+'.child('+JSON.stringify(key)+')','newData')+'.val() != true');
+  await emulatorRules(tests.join(' && '));
+  try{
+    await openClear(t);await okClear(t);
+    await t.locator('#ogeResult').filter({hasText:'Часть пометок не удалось удалить.'}).waitFor();
+    await count(a,1);await count(t,1);await count(b,1);
+    assert.deepEqual(await pupilMarks(),before,'denied marks changed in the emulator');
+  }finally{await emulatorRules(true);}
+  await openClear(t);await okClear(t);
+  await count(t,0);await count(a,0);await count(b,1);
+  await pick('B');await count(t,1);await openClear(t);await okClear(t);await count(t,0);await count(b,0);
+  assert.equal(await answer.inputValue(),approved);
+  assert.equal(await progress.evaluate(el=>el.value),1);
+  await click(t,'#ogeNext');await Promise.all([t,a,b].map(p=>source(p,other)));
+  await ink(a,1);assert.deepEqual(await paths(a),adjacent,'clear changed an adjacent slide');
+  await click(a,'#boardUndo');await ink(a,0); // Restore the adjacent slide for the existing PDF scenario.
+  console.log('OGE 18: eraser A/B, clear 3 zones (teacher and pupil), confirmation, denied write, answers and adjacent slide passed');
+}
+async function pickRebuild(t,a,b){
+  await click(t,'[data-oge-seat=A]');
+  await draw(t,'#ogePadInk',.21);await draw(a,'#ogePadInk',.47);await draw(b,'#ogePadInk',.65);
+  await ink(t,2);await click(t,'[data-oge-seat=B]');await ink(t,2);
 }
 async function host(p,restore=false) {
   await click(p,'#ogeRoom');
@@ -278,6 +393,9 @@ async function lesson(n) {
     assert.equal((await db(appId,'/meta')).id,tasks[0].id,'export changed the lesson slide');
     if(n===18){
       // Reassign seat A without exposing the previous pupil's annotations.
+      await worksheetErase(t,a,b,other);
+      await click(t,'#ogePrev');await Promise.all([t,a,b].map(p=>source(p,tasks[0])));
+      await pickRebuild(t,a,b);
       await click(a,'#ogeRoom');
       await a.getByRole('button',{name:'Выйти из урока',exact:true}).click();
       await until(async()=>!(await db(appId,'/seats')).A,'A released');
@@ -298,6 +416,7 @@ async function lesson(n) {
     await click(b,'#boardUndo');
     await ink(t,1);
     if(n!==18)await ink(a,2);
+
     console.log('OGE '+n+': shared teacher ink, separate A/B, live navigation and PDFs passed');
   }catch(e){
     for(const p of [t,a,b]) console.error(await p.evaluate(()=>['#ogeRoom','#lessonMessage','#ogeResult','#ogeRoster'].map(id=>document.querySelector(id)?.textContent)));
@@ -1669,6 +1788,8 @@ try{
   await themedRoute();
   await questSurprise();
   await worksheetSurprise();
+  for(const n of [15,16,17,18,19]) {await referencePanel(n,320,568);await referencePanel(n,526,320);}
+  console.log('OGE reference: 10 local theory/worksheet scenarios passed');
   await mathPunctuation();
   await worksheetAnswerFocus(16,320,568);
   await worksheetAnswerFocus(19,390,844);

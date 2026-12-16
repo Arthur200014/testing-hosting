@@ -461,7 +461,7 @@ export function createInteractiveLessonUI({
   const clearTitle = boardClear.title, clearLabel = boardClear.getAttribute('aria-label');
   const solo = () => standaloneTools && !connected && !role;
   const canDraw = () => connected || solo();
-  const canClear = () => (connected && role === 'teacher') || solo();
+  const canClear = () => solo() || connected && (role === 'teacher' || role === 'student' && callbacks.canClearOwn?.() === true);
   function setSession({ role: nextRole, name, joined, visible = true, studentLimit: nextLimit }) {
     const limitChanged = Number.isSafeInteger(nextLimit) && nextLimit > 0 && nextLimit !== studentLimit;
     if (limitChanged) studentLimit = nextLimit;

@@ -273,10 +273,43 @@ export async function bootGeometryGuide(config){
   layers.forEach((layer,i)=>{layer.clear();layer.setSurface(readSurface(i));});
   for(const r of active().getRecords())feed(r,{history:true});
  }
- // The shared controller performs hit-testing and chronological undo in
- // worksheet coordinates, including legacy strokes. Only the writer's
- // surfaces can be erased; presentation scale never changes stored data.
- let origin;
+ // Hit-testing includes legacy strokes in worksheet coordinates. Pupils erase
+ // their ink; a verified teacher can moderate the visible current board.
+ const confirmedTeacher=()=>teacher()&&teacherVerified&&remote&&epoch===scope&&!!scope&&!!member;
+ const confirmedPupil=()=>role==='student'&&remote&&epoch===scope&&!!scope&&seatOwners.epoch===epoch&&seatOwners[seat]===member;
+ const pupilOnBoard=()=>{
+  const id=seatOwners[sec()];
+  return confirmedTeacher()&&seatOwners.epoch===epoch&&okId(id)&&roomMembers[id]?.role==='student'?id:'';
+ };
+ function canEraseInk(r){
+  if(!writing()||(r.scope!==(joined()?scope:'solo')))return false;
+  const mine=r.author===getAuthor()&&zones.some((zone,i)=>r.surface===authorizedSurface(i));
+  if(!teacher())return mine;
+  if(!confirmedTeacher())return false;
+  const pupil=pupilOnBoard();
+  return mine||!!pupil&&r.author===pupil&&zones.some(zone=>r.surface===prefixSurface(current.id,zone,pupil));
+ }
+ function editableInk(){
+  const pupil=pupilOnBoard();
+  return zones.flatMap((zone,i)=>{
+   const surfaces=pupil?[authorizedSurface(i),prefixSurface(current.id,zone,pupil)]:[authorizedSurface(i)];
+   return surfaces.flatMap(surface=>active().getRecords(surface).filter(canEraseInk).map(r=>({...r,zone})));
+  });
+ }
+ // Await acknowledgement for teacher moderation; a denied write must not
+ // make a pupil's ink disappear locally or queue a retry.
+ const moderating=new Map();
+ function eraseInk(r,waitForReply=false){
+  if(!r||!canEraseInk(r))return Promise.resolve(false);
+  if(!teacher()&&(!joined()||!waitForReply)){active().erase(r.id);return Promise.resolve(true);}
+  if(!net)return Promise.reject(Error('offline'));
+  const key=[r.scope,r.surface,r.id].join('/');
+  if(moderating.has(key))return moderating.get(key);
+  const pending=remote.eraseConfirmed(r).finally(()=>moderating.delete(key));
+  moderating.set(key,pending);
+  return pending;
+ }
+ let origin,eraseTargets=new Map();
  const proxy={
   startStroke(_,options,point){
    frames=layout();
@@ -285,9 +318,17 @@ export async function bootGeometryGuide(config){
    return active().startStroke(authorizedSurface(i),{...options,meta:{worksheet:frames}},mapPoint(point,origin,unit));
   },
   append:(id,points)=>active().append(id,points.map(p=>mapPoint(p,origin,unit))),
-  finish:id=>active().finish(id),erase:id=>active().erase(id),flush:()=>active().flush(),
+  finish:id=>active().finish(id),
+  erase(id){
+   const session=epoch;
+   const notifyFailure=()=>{if(epoch===session)notify(net?'Не удалось стереть штрих. Попробуйте ещё раз.':'Для удаления пометок восстановите связь.');};
+   void eraseInk(eraseTargets.get(id)).then(ok=>{if(!ok)notifyFailure();},notifyFailure);
+  },
+  flush:()=>active().flush(),
   getRecords(){
-   return zones.flatMap((zone,i)=>active().getRecords(authorizedSurface(i)).map(r=>({...r,points:project(r,zone,frames)}))).filter(r=>r.points.length);
+   const list=editableInk().map(r=>({...r,points:project(r,r.zone,frames)})).filter(r=>r.points.length);
+   eraseTargets=new Map(list.map(r=>[r.id,r]));
+   return list;
   }
  };
  const resizeInk=new ResizeObserver(()=>{if(JSON.stringify(layout())!==JSON.stringify(frames))syncInk();});
@@ -316,6 +357,9 @@ export async function bootGeometryGuide(config){
  function roomUI(){
   document.body.dataset.role=role||'solo';
   lesson.ui.setSession({role:role==='observer'?'student':role,name:role==='teacher'?'Учитель':role==='observer'?'Наблюдатель':room?.name,joined:joined(),visible:joined()});
+  const eraser=$('[data-board-tool="eraser"]'),clear=$('#boardClear');
+  eraser.title=role==='student'?'Ластик · только мои пометки':'Ластик · пометки на этом листе';
+  clear.title=role==='student'?'Стереть все свои пометки на текущем листе':'Стереть всё на текущем листе';clear.setAttribute('aria-label',clear.title);
   lesson.ui.showJoin(false);
   if(joined())lesson.ui.setStatus(net?'online':'offline');
   $('#ogeRoom').textContent=joined()?teacher()?'Урок · Учитель':role==='observer'?'Урок · Просмотр':'Урок · '+seat:'Совместный урок';
@@ -512,6 +556,16 @@ export async function bootGeometryGuide(config){
   if(activeControl===theoryButton||activeControl===sheetSound||activeControl===surpriseButton)activeControl.focus({preventScroll:true});
  }
  placeLessonTools();compactLessonHeader.addEventListener('change',placeLessonTools);
+ const refButton=create('button');
+ refButton.id='ogeReference';refButton.type='button';
+ refButton.setAttribute('aria-label','Справка');refButton.setAttribute('aria-haspopup','dialog');
+ refButton.title='Справочные материалы';
+ const refIcon=create('span','ⓘ'),refLabel=create('span','Справка');
+ refIcon.className='or-ref-icon';refIcon.setAttribute('aria-hidden','true');
+ refLabel.className='or-ref-label';
+ refButton.append(refIcon,refLabel);
+ refButton.onclick=()=>void openReference(refButton);
+ sheetTop.append(refButton);
  const Audio=window.AudioContext||window.webkitAudioContext;
  let sheetAudio,sheetVolume,sheetSoundOn=false;
  const sheetCues={tap:[460],turn:[470,620],good:[520,660,784],bad:[370,294],surprise:[680,390]};
@@ -575,6 +629,61 @@ export async function bootGeometryGuide(config){
   link.addEventListener('load',finish,{once:true});link.addEventListener('error',finish,{once:true});
   document.head.append(link);
  });
+ // Independent modal: closing reference must leave a live theory slide or
+ // worksheet unchanged, including the input, ink and scroll positions.
+ const reference=create('dialog');
+ reference.className='oge-reference';
+ reference.setAttribute('aria-label','Справочные материалы');
+ document.body.append(reference);
+ let referenceBusy=false,referenceReturn,referenceRetry=0;
+ const refCssReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-reference-ready').trim()==='1';
+ function loadReferenceStyle(){
+  if(refCssReady())return Promise.resolve();
+  return new Promise((resolve,reject)=>{
+   const link=create('link');link.rel='stylesheet';
+   link.href=new URL('./oge-reference.css?v=reference-1',import.meta.url).href;
+   const finish=()=>{
+    clearTimeout(timer);
+    if(refCssReady())resolve();
+    else{link.remove();reject(new Error('Нет стилей справки'));}
+   };
+   const timer=setTimeout(finish,4200);
+   link.addEventListener('load',finish,{once:true});link.addEventListener('error',finish,{once:true});
+   document.head.append(link);
+  });
+ }
+ reference.addEventListener('close',()=>{
+  if(reference.open)return;
+  reference.replaceChildren();
+  if(referenceReturn?.isConnected)referenceReturn.focus({preventScroll:true});
+  referenceReturn=null;
+ });
+ async function openReference(trigger){
+  const origin=trigger.closest('dialog');
+  const canOpen=()=>trigger.isConnected&&!reference.open&&
+   (origin?origin===activity&&origin.open&&origin.dataset.kind==='theory':
+    !document.querySelector('dialog[open]'));
+  if(referenceBusy||!canOpen())return;
+  referenceBusy=true;trigger.setAttribute('aria-busy','true');
+  try{
+   const src='./oge-reference.js'+(referenceRetry?'?retry='+referenceRetry:'');
+   const [{createGeometryReference}]=await Promise.all([import(src),loadReferenceStyle()]);
+   if(!canOpen())return;
+   referenceReturn=trigger;
+   reference.showModal();
+   createGeometryReference({host:reference,renderMath:rich,onClose:()=>reference.close()});
+  }catch(error){
+   referenceRetry++;
+   console.error(error);
+   if(reference.open||canOpen()){
+    if(!reference.open){referenceReturn=trigger;reference.showModal();}
+    const message=create('p','Справка не загрузилась. Закройте окно и попробуйте ещё раз.');
+    const close=create('button','Закрыть');close.type='button';close.onclick=()=>reference.close();
+    const box=create('div');box.className='oge-dialog-body';box.append(message,close);
+    reference.replaceChildren(box);close.focus({preventScroll:true});
+   }
+  }finally{referenceBusy=false;trigger.removeAttribute('aria-busy');}
+ }
  let theoryLoading=false,theoryRetry=0;
  async function openTheory(automatic=false){
   if(theoryLoading||document.querySelector('dialog[open]'))return;
@@ -586,7 +695,7 @@ export async function bootGeometryGuide(config){
    // A slow first load must not interrupt a lesson or steal focus from work.
    if(document.querySelector('dialog[open]')||automatic&&(joined()||document.activeElement!==document.body))return;
    startActivity('theory','Теория перед задачами',theoryButton,()=>createGeometryTheory({
-    host:activityHost,exam:config.exam,groups,renderMath:rich,onClose:closeActivity,
+    host:activityHost,exam:config.exam,groups,renderMath:rich,onClose:closeActivity,onReference:openReference,
     onPractice:()=>{save(theorySeenKey,true);closeActivity();}
    }));
   }catch(error){if(!automatic)notify('Теория не открылась. Попробуйте ещё раз.');console.error(error);}
@@ -849,7 +958,7 @@ export async function bootGeometryGuide(config){
  // The existing Firebase database policy stays unchanged; the app never
  // downloads classmates’ ink merely to hide it in the DOM.
  function connectRoomInk(){
-  const streams=new Map(),listener=feed;let closed=false;
+  const streams=new Map(),listener=feed,connectedScope=scope,connectedMember=member;let closed=false;
   function open(id,canWrite=false){
    if(closed)return null;
    if(streams.has(id))return streams.get(id);
@@ -869,6 +978,14 @@ export async function bootGeometryGuide(config){
    startStroke:(...params)=>writer?.startStroke(...params),
    append:(...params)=>writer?.append(...params),finish:(...params)=>writer?.finish(...params),
    erase:(...params)=>writer?.erase(...params),flush:()=>writer?.flush(),
+   async eraseConfirmed(record){
+    const board=sec(),pupil=pupilOnBoard();
+    const stillAllowed=()=>!closed&&net&&scope===connectedScope&&member===connectedMember&&sec()===board&&pupilOnBoard()===pupil&&
+      (confirmedTeacher()||confirmedPupil())&&canEraseInk(record);
+    if(!stillAllowed())return false;
+    const owner=teacher()?(record.author===member?'shared':pupil):member;
+    return !!owner&&!!(await streams.get(owner)?.eraseConfirmed?.(record.id,record.surface,stillAllowed));
+   },
    dispose(){if(closed)return;closed=true;for(const s of streams.values())s.dispose();streams.clear();}
   };
  }
@@ -1010,6 +1127,45 @@ export async function bootGeometryGuide(config){
    if(ticket===run)await acquire(meta,String(p.name).slice(0,45),'student',ticket,profile);
   }catch(e){if(ticket===run)lesson.ui.message(/код|урок/i.test(e.message)?e.message:'Не удалось подключиться к уроку.',true);}
  }
+ function clearWorksheet(){
+  if(activity.open||dialog.open||joined()&&!confirmedTeacher()&&!confirmedPupil())return;
+  pointer.flush();
+  if(!editableInk().length){notify('На этом листе нет пометок для удаления.');return;}
+  if(joined()&&!net){notify('Для удаления пометок восстановите связь.');return;}
+  const page=current.id,lessonEpoch=epoch,lessonRole=role,lessonMember=member,board=sec(),pupil=pupilOnBoard();
+  const sameWorksheet=()=>current.id===page&&epoch===lessonEpoch&&role===lessonRole&&member===lessonMember&&sec()===board&&pupilOnBoard()===pupil;
+  openDialog('Стереть всё на этом листе?',body=>{
+   body.append(create('p',teacher()?pupil?
+    'Удалятся пометки на доске '+board+' и общие пометки учителя, которые видят оба ученика. Ответы и прогресс останутся.':
+    'Удалятся только общие пометки учителя на этом листе. Ответы и прогресс останутся.':
+    role==='student'?'Удалятся только ваши рисунки и пометки на этом листе. Записи учителя, ответы и прогресс останутся.':
+    'Удалятся все рисунки и рукописные пометки на этом листе. Ответы и прогресс останутся.'));
+   const cancel=create('button','Отмена'),confirm=create('button','Стереть всё');
+   cancel.type=confirm.type='button';cancel.onclick=closeDialog;
+   confirm.onclick=async()=>{
+    closeDialog();
+    if(!sameWorksheet()||joined()&&!confirmedTeacher()&&!confirmedPupil()){notify('Лист или доска сменились. Пометки не удалены.');return;}
+    notify('Удаляем пометки на этом листе…');
+    let timer,expired=false;
+    const timeout=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(null);},6500);});
+    const queue=editableInk();
+    const removeInGroups=async()=>{
+     const outcomes=[];
+     for(let i=0;i<queue.length&&!expired&&sameWorksheet();i+=12)
+      outcomes.push(...await Promise.allSettled(queue.slice(i,i+12).map(r=>eraseInk(r,true))));
+     return outcomes;
+    };
+    const removed=await Promise.race([removeInGroups(),timeout]);
+    clearTimeout(timer);
+    if(!sameWorksheet())return;
+    if(!removed){notify('Удаление ещё не подтверждено. Проверьте связь.');return;}
+    if(removed.every(r=>r.status==='fulfilled'&&r.value))notify('Пометки на текущем листе удалены.');
+    else notify(removed.some(r=>r.status==='fulfilled'&&r.value)?'Часть пометок не удалось удалить.':
+      net?'Не удалось стереть пометки. Попробуйте ещё раз.':'Для удаления пометок восстановите связь.');
+   };
+   body.append(cancel,confirm);
+  });
+ }
  const lesson=await createStandaloneLesson({
   realtime:{config:firebaseConfig,namespace:'sharedGuides',appId:config.appId,sessionId:'slideSessionV2'},
   data:{studentAuth:false},
@@ -1021,18 +1177,14 @@ export async function bootGeometryGuide(config){
     onColor:c=>{brush=c;pointer.setColor(c);},
     onWidth:w=>{thickness=w;pointer.setWidth(w);},
     onUndo:()=>{if(!activity.open&&!dialog.open)pointer.undo();},
-    onClear:()=>{
-     if(joined()&&!teacher())return;
-     pointer.flush();
-     for(const r of proxy.getRecords())active().erase(r.id);
-    }
+    canClearOwn:()=>role==='student',onClear:clearWorksheet
    }},
   pdf:{getRole:()=>role,getSessionKey:()=>[epoch,member,seat].join(':'),getPages:snapshot,capture,
    filename:mode=>'ОГЭ-'+config.exam+'-'+(mode==='all'?'все-листы':'записи')+'.pdf',
    onProgress:(i,n)=>notify('Собираем PDF: '+i+' / '+n)}
  });
  pointer=lesson.createInkPointerController({
-  svg:paper,stream:proxy,getSurface:()=>authorizedSurface(2),getAuthor,canDraw:writing,canErase:r=>r.author===getAuthor(),
+  svg:paper,stream:proxy,getSurface:()=>authorizedSurface(2),getAuthor,canDraw:writing,canErase:canEraseInk,
   keyboardTarget:null,initialTool:tool,color:brush,width:thickness
  });
  for(const [id,fn] of Object.entries({
@@ -1059,7 +1211,7 @@ export async function bootGeometryGuide(config){
   if(s.has(k))s.delete(k);else s.add(k);input.value=[...s].sort().join('');remember();
   for(const b of document.querySelectorAll('[data-oge-choice]'))b.setAttribute('aria-pressed',String(s.has(b.dataset.ogeChoice)));
  };
- for(const b of document.querySelectorAll('[data-oge-seat]'))b.onclick=()=>{if(!teacher()||!memberSlots.has(b.dataset.ogeSeat))return;seat=b.dataset.ogeSeat;roomUI();syncInk();};
+ for(const b of document.querySelectorAll('[data-oge-seat]'))b.onclick=()=>{if(!teacher()||!memberSlots.has(b.dataset.ogeSeat))return;pointer.flush();seat=b.dataset.ogeSeat;roomUI();syncInk();};
  const select=$('#ogeIndex');
  for(const id of pages){
   const t=groups.get(id)[0],o=create('option',t.sourceId+' · '+t.prototypeLabel);o.value=id;select.append(o);
@@ -1069,7 +1221,7 @@ export async function bootGeometryGuide(config){
   if(e.defaultPrevented||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||document.querySelector('dialog[open]')||e.target?.closest?.('input,textarea,select,button,summary,[contenteditable=true]'))return;
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();step(e.key==='ArrowRight'?1:-1);}
  });
- addEventListener('pagehide',()=>{closeActivity();disposeActivity();pointer.flush();if(joined())void leave();});
+ addEventListener('pagehide',()=>{if(reference.open)reference.close();closeActivity();disposeActivity();pointer.flush();if(joined())void leave();});
  roomUI();setTask(current,true);
  if(!new URLSearchParams(location.search).has('quest')&&!read(theorySeenKey,false))void openTheory(true);
  return lesson;
