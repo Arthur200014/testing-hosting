@@ -102,6 +102,20 @@ export function createLiveInkStream({transport, scope, path='ink-v2', storage, s
     append(id,points){const r=records.get(id);if(!r||r.deleted||r.done||!Array.isArray(points))return;const add=points.filter(validPoint).map(p=>p.slice());if(!add.length)return;const all=[...r.points,...add];enqueue({...r,points:all,count:all.length,rev:r.rev+1});},
     finish(id){const r=records.get(id);if(r&&!r.deleted&&!r.done)enqueue({...r,done:true,rev:r.rev+1},true);},
     erase(id){const r=records.get(id);if(r&&!r.deleted)enqueue({id,scope,surface:r.surface,rev:r.rev+1,deleted:true},true);},
+    // Opt-in moderation path: use the same tombstone but render only after
+    // acknowledgement. The backend still decides permission for this write.
+    async eraseConfirmed(id,surface,stillAllowed=()=>true){
+      const r=records.get(id);
+      if(disposed||!r||r.deleted||r.surface!==surface||!stillAllowed())return false;
+      const path=`${root}/${id}`;
+      const result=await transport.transaction(path,live=>{
+        if(disposed||!stillAllowed()||!live||live.deleted||live.id!==id||live.scope!==scope||live.surface!==surface||!Number.isSafeInteger(live.rev))return;
+        return {...live,rev:Math.max(r.rev,live.rev)+1,deleted:true};
+      },{applyLocally:false});
+      if(!result.committed)return false;
+      if(!disposed)accept(result.snapshot.val());
+      return true;
+    },
     getRecords(surface){return [...records.values()].filter(r=>!r.deleted&&(surface===undefined||r.surface===surface)).map(copy);},
     flush(){persist();pumpAll(true);},
     dispose(){if(disposed)return;persist();disposed=true;if(timer!==null)cancel(timer);for(const un of subscriptions)un?.();}

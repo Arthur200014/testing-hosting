@@ -194,3 +194,50 @@ test('PDF: empty, busy, revoked, switched or disposed exports never deliver stal
   assert.ok(await pdf.download('notes'));
   assert.equal(saves,1);
 });
+
+
+test('confirmed ink erase uses the exact scope without optimistic updates, and preserves ink on denial', async () => {
+  const {createLiveInkStream}=await import(moduleUrl(await read('drawing-transport.js')));
+  let settle,deny;
+  const writes=[],events=[];
+  const id='strokeA',scope='room-A',surface='sheet1__figure__pupil-A';
+  const original={id,scope,surface,rev:3,count:2,points:[[3,5],[14,12]],author:'pupil-A',done:true};
+  const transport={
+    subscribeChildAdded(path,fn){fn({key:id,val:()=>original});return ()=>{};},
+    subscribeChildChanged(){return ()=>{};},
+    subscribeChildRemoved(){return ()=>{};},
+    transaction(path,update,opts){
+      writes.push(path);
+      assert.equal(opts.applyLocally,false);
+      assert.equal(update(null),undefined);
+      assert.equal(update({...original,scope:'wrong'}),undefined);
+      assert.equal(update({...original,surface:'wrong'}),undefined);
+      const mark=update({...original,rev:4});
+      assert.deepEqual(mark,{...original,rev:5,deleted:true});
+      return new Promise((ok,no)=>{
+        settle=(committed=true)=>ok({committed,snapshot:{val:()=>mark}});deny=no;
+      });
+    }
+  };
+  const stream=createLiveInkStream({transport,scope,path:'slidePupilInk/pupil-A',onChange:r=>events.push(!!r.deleted)});
+  try{
+    assert.equal(await stream.eraseConfirmed(id,'another-sheet__figure__pupil-A'),false);
+    assert.equal(await stream.eraseConfirmed(id,surface,()=>false),false);
+    assert.deepEqual(writes,[]);
+    const denied=stream.eraseConfirmed(id,surface);
+    assert.deepEqual(stream.getRecords(),[original]);
+    deny(new Error('PERMISSION_DENIED'));await assert.rejects(denied,/PERMISSION_DENIED/);
+    assert.deepEqual(events,[false]);
+    assert.deepEqual(stream.getRecords(),[original]);
+    await new Promise(resolve=>setTimeout(resolve,300));
+    assert.deepEqual(writes,['slidePupilInk/pupil-A/room-A/strokeA'],'denial unexpectedly retried');
+    const changed=stream.eraseConfirmed(id,surface);
+    settle(false);assert.equal(await changed,false);
+    assert.deepEqual(stream.getRecords(),[original]);
+    const allowed=stream.eraseConfirmed(id,surface);
+    assert.deepEqual(stream.getRecords(),[original]);
+    settle();assert.equal(await allowed,true);
+    assert.deepEqual(events,[false,true]);
+    assert.deepEqual(stream.getRecords(),[]);
+  }finally{stream.dispose();}
+});

@@ -1,0 +1,103 @@
+/* Reference is scannable independently of the worksheet and theory pager. */
+.oge-guide { --oge-reference-ready:1 }
+.oge-guide #ogeReference {
+  flex:none; padding-inline:9px; font-size:clamp(12px,1vw,15px);
+  color:var(--horizon); background:var(--pad); border-color:var(--dots);
+}
+.oge-guide #ogeReference[aria-busy="true"], .oge-theory [data-theory=reference][aria-busy="true"] { opacity:.7 }
+@media (max-height:365px) and (orientation:landscape) {
+  .oge-guide .oge-header #ogeReference { color:white; background:transparent; border-color:#ffffff76 }
+}
+.oge-guide .or-ref-icon { display:none }
+.oge-guide dialog.oge-reference {
+  position:fixed; inset:0; margin:auto; padding:0;
+  inline-size:min(920px,calc(100vw - 20px - var(--safe-l) - var(--safe-r)));
+  block-size:min(760px,calc(var(--h) - 16px - var(--safe-t) - var(--safe-b)));
+  max-block-size:none; max-inline-size:none; overflow:hidden;
+  border:0; border-radius:18px; box-shadow:0 12px 50px #08161f46;
+  background:var(--paper); color:var(--ink);
+}
+.oge-guide dialog.oge-reference::backdrop { background:#051e309c }
+.oge-guide .or-ref {
+  display:grid; grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr) auto;
+  block-size:100%;
+}
+.oge-guide .or-ref-head {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  color:var(--paper); background:var(--horizon); padding:9px 18px;
+}
+.oge-guide .or-ref-head h2 { font:700 clamp(19px,2.4vw,27px)/1.1 var(--font-display) }
+.oge-guide .or-ref-head button {
+  flex:none; color:inherit; border-color:#ffffff69; background:transparent;
+  font-size:25px; padding:0;
+}
+.oge-guide .or-ref-tabs {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px;
+  padding:8px 18px; background:var(--pad); border-bottom:var(--line);
+}
+.oge-guide .or-ref-tabs button { font-size:14px; padding-inline:4px }
+.oge-guide .or-ref-tabs [aria-selected=true] {
+  background:var(--horizon); color:var(--paper); border-color:var(--horizon);
+}
+.oge-guide .or-ref-content {
+  padding:14px 18px; min-height:0; min-width:0;
+  overflow:auto; overscroll-behavior:contain;
+}
+.oge-guide .or-ref-content:focus-visible { outline-offset:-4px; box-shadow:none }
+.oge-guide .or-ref-formulas { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start }
+.oge-guide .or-ref-block { border:var(--line); padding:12px 14px; border-radius:11px }
+.oge-guide .or-ref-content h3, .oge-guide .or-ref-table caption {
+  font:700 19px/1.2 var(--font-display); color:var(--horizon);
+}
+.oge-guide .or-ref-content dl { margin:0 }
+.oge-guide .or-ref-block dl > div { margin-block-start:9px }
+.oge-guide .or-ref-block dt { font-weight:650; font-size:.94em }
+.oge-guide .or-ref-content dd { margin:3px 0 0 }
+.oge-guide .or-ref-note { margin:4px 0 8px; color:var(--muted); font-size:.9em }
+.oge-guide .or-ref-source {
+  padding:5px 18px; font-size:12px; border-top:var(--line); color:var(--muted);
+}
+.oge-guide .or-ref-table table {
+  width:100%; max-width:32rem; margin-inline:auto; border-collapse:collapse; text-align:center;
+}
+.oge-guide .or-ref-table caption { padding:0 0 8px }
+.oge-guide .or-ref-table .or-ref-note { max-width:32rem; margin:7px auto }
+.oge-guide .or-ref-table :is(td,th) { border:var(--line); padding:6px; min-height:36px }
+.oge-guide .or-ref-table th { background:var(--pad); color:var(--horizon) }
+.oge-guide .or-ref-table thead th { position:sticky; top:-1px; box-shadow:inset 0 -1px var(--lines) }
+.oge-guide .or-ref-square-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px }
+.oge-guide .or-ref-squares label {
+  display:flex; align-items:center; gap:8px; margin-block:6px;
+}
+.oge-guide .or-ref-square-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); text-align:center; gap:6px }
+.oge-guide .or-ref-square-grid > div { border:var(--line); border-radius:8px; padding:5px 1px }
+.oge-guide .or-ref-square-grid dt { font-size:13px; color:var(--muted) }
+.oge-guide .or-ref-square-grid dd { font-weight:700 }
+
+@media (max-width:670px) {
+  .oge-guide #ogeReference { padding:0; inline-size:44px }
+  .oge-guide #ogeReference .or-ref-label { display:none }
+  .oge-guide #ogeReference .or-ref-icon { display:inline; font-size:20px; font-family:Georgia,serif }
+  .oge-guide .or-ref-formulas { grid-template-columns:minmax(0,1fr) }
+  .oge-guide .or-ref-content { padding:8px 10px }
+  .oge-guide .or-ref-block { padding:9px 10px }
+  .oge-guide :is(.or-ref-head,.or-ref-tabs,.or-ref-source) { padding-inline:10px }
+}
+@media (max-width:400px) {
+  .oge-guide .oge-sheet-top:has(#ogeReference) .oge-figure-title {
+    min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:17px;
+  }
+  .oge-guide .oge-theory [data-theory=reference] { padding:0; inline-size:44px }
+  .oge-guide .oge-theory .or-ref-label { display:none }
+  .oge-guide .oge-theory .or-ref-icon { display:inline; font-size:20px; font-family:Georgia,serif }
+}
+@media (max-width:435px) {
+  .oge-guide .or-ref-tabs { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@media (max-height:380px) and (orientation:landscape) {
+  .oge-guide :is(.or-ref-head,.or-ref-tabs,.or-ref-source) { padding-block:4px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oge-guide :is(.or-ref, #ogeReference) :is(button,select),.oge-guide #ogeReference { transition:none; transform:none }
+}

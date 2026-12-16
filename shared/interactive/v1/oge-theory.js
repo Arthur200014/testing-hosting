@@ -291,14 +291,25 @@ function control(action,text,aria){
 }
 
 /** Local, read-only introduction. The guide owns the dialog, storage and return focus. */
-export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onClose}){
+export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onClose,onReference}){
   const pages=lessons[exam];
   if(!pages?.length)throw Error('Для этого задания нет теории');
   const root=element('section','oge-theory');
   root.dataset.theoryCount=String(pages.length);
   const header=element('header','th-head'),title=element('strong','','Теория №'+exam);
   const skip=control('skip','К заданиям'), close=control('close','×','Закрыть теорию');
-  header.append(title,skip,close);
+  header.append(title);
+  if(onReference){
+    const ref=control('reference','','Справка');
+    ref.setAttribute('aria-haspopup','dialog');
+    ref.title='Справочные материалы';
+    const icon=element('span','or-ref-icon','ⓘ');
+    icon.setAttribute('aria-hidden','true');
+    ref.append(icon,element('span','or-ref-label','Справка'));
+    ref.onclick=()=>onReference(ref);
+    header.append(ref);
+  }
+  header.append(skip,close);
   const progress=element('progress','th-progress');
   progress.max=pages.length;
   progress.setAttribute('aria-label','Страница теории');
