@@ -913,12 +913,12 @@ export async function bootGeometryGuide(config){
  reference.setAttribute('aria-label','Справочные материалы');
  document.body.append(reference);
  let referenceBusy=false,referenceReturn,referenceRetry=0;
- const refCssReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-reference-ready').trim()==='1';
+ const refCssReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-polish-layout-ready').trim()==='1';
  function loadReferenceStyle(){
   if(refCssReady())return Promise.resolve();
   return new Promise((resolve,reject)=>{
    const link=create('link');link.rel='stylesheet';
-   link.href=new URL('./oge-reference.css?v=reference-1',import.meta.url).href;
+   link.href=new URL('./oge-reference.css?v=polish-1',import.meta.url).href;
    const finish=()=>{
     clearTimeout(timer);
     if(refCssReady())resolve();
