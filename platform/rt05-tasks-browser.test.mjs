@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {createHash} from 'node:crypto';
-import {mkdtemp,readFile,rmdir,unlink} from 'node:fs/promises';
+import {spawn} from 'node:child_process';
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdtemp,readFile,rmdir,unlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {chromium} from 'playwright';
 
 const html=await readFile(new URL('../EGA/17/tasks.html',import.meta.url),'utf8');
@@ -17,8 +19,10 @@ const srcHash='6f821ed2e70713ba1b0e421f93c497df4e87b2bd560a51125595397437d70bab'
 const ids=s=>s.map(Number).sort((a,b)=>a-b);
 
 test('one self-contained document with the 66 curated prototypes in teaching order',()=>{
- assert.doesNotMatch(html,/board-pilot|twc1\.net|\btas\b|\bтас\b|\bacceptTasLessonChannel\b|tasks\.json|tasks-lesson\.js|solutions\.js|shared\/interactive\//i);
- assert.doesNotMatch(html,/<script\b[^>]*\ssrc\s*=|<link\b[^>]*stylesheet|\bimport\s*(?:\(|\{|\*|["'])|@import\s/i);
+ assert.doesNotMatch(html,/board-pilot|twc1\.net|\btas\b|\bтас\b|\bacceptTasLessonChannel\b|tasks\.json|tasks-lesson\.js|solutions\.js|RTCPeerConnection|Окно для ученика/i);
+ assert.doesNotMatch(html,/<script\b[^>]*\ssrc\s*=|<link\b[^>]*stylesheet|@import\s/i);
+ assert.match(html,/interactive-lesson-runtime\.js/);
+ assert.match(html,/\bcreateInteractiveLessonRuntime\s*\(/);
  assert.ok(Array.isArray(bank),'bank must be inside the HTML');
  assert.deepEqual([1,2,3,4].map(n=>chapter(n).length),[16,9,21,20]);
  // Golden check against the curated workbook, not a second copy of the bank.
@@ -181,81 +185,252 @@ test('hosted HTML downloads unchanged and opens offline: prompts, navigation, in
  await local.close();
 });
 
-// A second local window, not a remote account. Only the optional solution
-// image is simulated; do not contact third-party sites from CI.
-test('local student view: page and fresh ink mirror; private notes and solutions stay on the host',{timeout:45000},async t=>{
- const b=await chromium.launch({executablePath:process.env.GUIDE_CHROMIUM||undefined});
- t.after(()=>b.close());
- const c=await b.newContext({viewport:{width:1440,height:900}});
- const requests=[],errors=[];
- c.on('page',p=>{
-  p.on('pageerror',e=>errors.push(e.message));
-  p.on('websocket',s=>errors.push(s.url()));
- });
- await c.route(/^https?:/,r=>{
-  const req=r.request(),u=new URL(req.url());
-  if(req.resourceType()==='image'&&u.origin==='https://www.mathm.ru'&&u.pathname.startsWith('/zad/ege/zad17/')){
-   requests.push(u.pathname);
-   return r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="120"><circle cx="60" cy="60" r="55"/></svg>'});
-  }
-  errors.push('Unexpected request: '+u.href);return r.abort();
- });
- const p=await c.newPage();
- await p.goto(new URL('../EGA/17/tasks.html',import.meta.url).href);await ready(p);
- const solution=p.locator('#solution');
- const ink=page=>page.locator(strokes);
- assert.equal(await solution.isVisible(),false);
- await draw(p);
- const personal=await ink(p).first().getAttribute('d');
- async function start(){
+// Same pinned SDK, disposable Firebase emulator and synthetic GAS contract as
+// the formula browser smoke. No network target from the actual deployment is
+// used and checks here are not a claim about production Firebase access rules.
+const assets=process.env.RT05_FIREBASE_ASSETS||process.env.RUNNER_TEMP;
+const hashes={
+ 'firebase-database-emulator-v4.11.2.jar':'b70d99344caf17c98b6f910fa8f6edf32a7c016cb1035e8915f70d38901eb97f',
+ 'firebase-app.js':'2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a',
+ 'firebase-database.js':'3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6'
+};
+const names={PUPIL1:'Тест Первый',PUPIL2:'Тест Второй',PUPIL3:'Тест Третий'};
+const room='sharedInteractives/ege-task17-planimetry-workbook-v1/currentSession';
+async function until(query,label,timeout=14000){
+ const stop=Date.now()+timeout;
+ do{if(await query())return;await sleep(100);}while(Date.now()<stop);
+ throw new Error('Timed out: '+label);
+}
+async function isolatedFirebase(t){
+ assert.ok(assets,'Set RT05_FIREBASE_ASSETS to the existing RT-05 pinned SDK / emulator directory');
+ const js={};
+ await Promise.all(Object.entries(hashes).map(async([name,hash])=>{
+  const bits=await readFile(join(assets,name));
+  assert.equal(createHash('sha256').update(bits).digest('hex'),hash,name);
+  if(name.endsWith('.js'))js[name]=bits;
+ }));
+ const port=Number(process.env.RT05_TASKS_EMULATOR_PORT||19018);
+ const base='http://127.0.0.1:'+port,ns='demo-tasks17-'+randomUUID().slice(0,12);
+ const errors=[],fixtureHits=[],solutions=[],validated=[],posts=[],trace=[];
+ const readDb=async(path='')=>{
+  const r=await fetch(base+'/'+path+'.json?ns='+ns,{signal:AbortSignal.timeout(2000)});
+  assert.equal(r.status,200);return r.json();
+ };
+ let emulatorLogs='';
+ const emulator=spawn('java',['-jar',join(assets,'firebase-database-emulator-v4.11.2.jar'),'--host','127.0.0.1','--port',String(port)],
+  {stdio:['ignore','pipe','pipe']});
+ emulator.on('error',e=>errors.push('emulator: '+e.message));
+ for(const stream of [emulator.stdout,emulator.stderr])stream.on('data',d=>{emulatorLogs=(emulatorLogs+d).slice(-4096);});
+ t.after(()=>{emulator.kill();});
+ await until(async()=>{
+  assert.equal(emulator.exitCode,null,emulatorLogs);
+  try{return await readDb()===null;}catch{return false;}
+ },'emulator empty isolated namespace',20000);
+
+ const isolateDb=body=>body.replace(/https:\/\/[a-z\d.-]+\.(?:firebasedatabase\.app|firebaseio\.com)\/?/gi,'https://'+ns+'.firebaseio.com');
+ const asset=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
+ const origin=base,root=origin+'/testing-hosting/',url=root+'EGA/17/tasks.html',gas=origin+'/validate';
+ const teacherCode='SYNTHETIC-'+randomUUID(), teacherHash=createHash('sha256').update(teacherCode).digest('hex');
+ const api=(await asset('shared/interactive/v1/platform-api.js'))
+  .replace(/teacherCodeHash:\s*'[a-f\d]{64}'/, "teacherCodeHash: '"+teacherHash+"'")
+  .replace(/url:\s*'https:\/\/script\.google\.com\/[^']+'/, "url: '"+gas+"'");
+ assert.ok(api.includes(teacherHash)&&api.includes(gas),'missing legacy teacher/JSONP contracts');
+ const browser=await chromium.launch({executablePath:process.env.GUIDE_CHROMIUM||undefined,
+  args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+ t.after(()=>browser.close());
+ async function visit(name){
+  const c=await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:940},reducedMotion:'reduce'});
+  await c.addInitScript(port=>{window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port};},port);
+  let page;
+  await c.route(/^https?:/,async r=>{
+   const request=r.request(),u=new URL(request.url()),filename=u.pathname.split('/').at(-1);
+   const mime=(contentType,body)=>r.fulfill({contentType,headers:{'Access-Control-Allow-Origin':'*'},body});
+   const jsBody=body=>mime('text/javascript',body);
+   if(u.href===url)return mime('text/html; charset=utf-8',isolateDb(html));
+   if(u.href.startsWith(root)&&/^shared\/interactive\/v1\/[a-z\d-]+\.m?js$/.test(u.href.slice(root.length))){
+    fixtureHits.push({name,filename});
+    return jsBody(filename==='platform-api.js'?api:isolateDb(await asset(u.href.slice(root.length))));
+   }
+   if(u.origin==='https://www.gstatic.com'&&u.pathname.startsWith('/firebasejs/12.18.0/')&&Object.hasOwn(js,filename))return jsBody(js[filename]);
+   if(u.origin+u.pathname===gas){
+    if(request.method()==='POST'){posts.push(name);return r.fulfill({json:{ok:false,error:'Synthetic lesson must not create results.'}});}
+    const code=u.searchParams.get('code'),cb=u.searchParams.get('callback');
+    if(u.searchParams.get('action')==='validateStudent'&&/^[\w]+$/.test(cb||'')){
+     if(code==='INVALID')return jsBody(cb+'({"ok":false,"error":"Код не найден"});');
+     if(Object.hasOwn(names,code)){
+      validated.push({name,code});
+      return jsBody(cb+'('+JSON.stringify({ok:true,student:{studentId:'id-'+code,studentName:names[code]}})+');');
+     }
+    }
+   }
+   if(u.origin==='https://www.mathm.ru'&&u.pathname.startsWith('/zad/ege/zad17/')&&request.resourceType()==='image'){
+    solutions.push({name,path:u.pathname});
+    return mime('image/svg+xml','<svg xmlns="http://www.w3.org/2000/svg" width="600" height="120"><circle cx="60" cy="60" r="55"/></svg>');
+   }
+   if(u.origin===base&&/^\/\.(?:lp|ws)$/.test(u.pathname)){trace.push('RTDB '+u.pathname);return r.continue();}
+   errors.push(name+' unexpectedly requested '+u.origin+u.pathname);return r.abort();
+  });
+  page=await c.newPage();
+  page.on('pageerror',err=>errors.push(name+': '+err.message));
+  page.on('console',m=>{if(['warning','error'].includes(m.type()))trace.push(name+' '+m.text());});
+  page.on('requestfailed',r=>trace.push(name+' failed '+new URL(r.url()).origin+new URL(r.url()).pathname+' '+r.failure()?.errorText));
+  page.on('popup',()=>errors.push(name+': unexpected popup'));
+  page.on('websocket',s=>{trace.push(name+' websocket '+new URL(s.url()).origin);s.on('socketerror',e=>trace.push(name+' socket '+e));if(!s.url().startsWith('ws://127.0.0.1:'+port+'/'))errors.push(name+': unexpected websocket '+new URL(s.url()).origin);});
+  await page.goto(url);await ready(page);page.setDefaultTimeout(20000);
+  return page;
+ }
+ return {visit,teacherCode,errors,fixtureHits,solutions,validated,posts,trace,emulatorLog:()=>emulatorLogs,
+  db:path=>readDb(room+(path?'/'+path:'')),allRooms:()=>readDb('sharedInteractives')};
+}
+async function matchInk(first,second,index){
+ const a=first.locator(strokes).nth(index),b=second.locator(strokes).nth(index);
+ await b.waitFor({state:'attached'});
+ const final=await a.getAttribute('d');
+ await second.waitForFunction(({index,final})=>document.querySelectorAll('#ink path,#ink polyline')[index]?.getAttribute('d')===final,{index,final});
+ for(const key of ['stroke','stroke-width','stroke-linecap','stroke-linejoin']){
+  assert.equal(await b.getAttribute(key),await a.getAttribute(key),key);
+ }
+}
+async function pointerDown(p){
+ await p.locator('#pen').click();
+ const board=p.locator('#ink');await board.scrollIntoViewIfNeeded();
+ const {x,y,width,height}=await board.boundingBox();
+ await p.mouse.move(x+width/3,y+height/3);await p.mouse.down();
+ await p.mouse.move(x+width*.42,y+height*.48,{steps:5});
+ return async()=>{await p.mouse.move(x+width/2,y+height*.6,{steps:6});await p.mouse.up();};
+}
+
+test('formula runtime: authenticate with test-only codes, two pupils, sync, teacher solutions and restore',{timeout:140000},async t=>{
+ const x=await isolatedFirebase(t);
+ const loginAction=(p,name)=>p.locator('#lessonActions').getByRole('button',{name,exact:true}).click();
+ const pen=p=>p.locator(strokes);
+ const mark=async(p,id)=>p.waitForFunction(id=>document.querySelector('#task').value===id,id);
+ const host=await x.visit('teacher');
+ const a=await x.visit('PUPIL1');
+ const b=await x.visit('PUPIL2');
+ assert.deepEqual(x.fixtureHits,[],'solo must not attempt the optional shared import');
+ for(const p of [host,a,b])assert.equal(await p.locator('#solution').isVisible(),false);
+ await draw(host);
+ const initialInk=await pen(host).first().getAttribute('d');
+ await host.locator('#next').click();
+ assert.equal(await host.locator('#task').inputValue(),bank[1].id);
+ async function loginTeacher(p,checkWrong=false){
   await p.locator('#jointLesson').click();
-  assert.equal(await p.locator('#lessonModal a,#lessonModal form').count(),0);
-  const popup=c.waitForEvent('page',{timeout:7500});
-  await p.locator('#lessonStart').click();
-  const child=await popup;await ready(child);await solution.waitFor();
-  assert.equal(child.url(),'about:blank');
-  assert.equal(await child.evaluate(()=>window.opener===null),true);
-  assert.equal(await ink(p).count(),0);assert.equal(await ink(child).count(),0);
-  assert.equal(await child.locator('#condition').textContent(),await p.locator('#condition').textContent());
-  return child;
- }
- const g=await start();
- assert.deepEqual(requests,[]);
- await draw(p);await ink(g).first().waitFor({state:'attached'});
- for(const key of ['d','stroke','stroke-width'])assert.equal(await ink(g).first().getAttribute(key),await ink(p).first().getAttribute(key));
- await p.locator('#grid').click();assert.equal(await g.locator('.writing.gridded').count(),0);
- await p.locator('#grid').click();assert.equal(await g.locator('.writing.gridded').count(),1);
- await p.locator('#undo').click();assert.equal(await ink(g).count(),0);
- await draw(p);
- const modal=p.locator('#solution-overlay[open]');
- for(const [id,parts] of [['25',['resh/25a.jpg','resh/25b.jpg']],['83',['otv/83.jpg']]]){
-  if(id==='83'){
-   await p.locator('#next').click();
-   await g.locator('#condition .intro').filter({hasText:bank[1].intro}).waitFor();
-   assert.equal(await ink(g).count(),0);
+  await loginAction(p,'Войти как учитель');
+  if(checkWrong){
+   await p.locator('#teacherCode').fill('WRONG');
+   await loginAction(p,'Войти');
+   await p.locator('#lessonMessage').filter({hasText:/Неверный код/}).waitFor();
+   assert.equal(await x.db(),null,'a wrong teacher code must not create a room');
   }
-  await solution.click();
-  for(const [i,suffix] of parts.entries()){
-   if(i)await modal.locator('[data-part="b"]').click();
-   await modal.locator('img[src$="/'+suffix+'"]').evaluate(img=>img.decode());
-   assert.equal(requests.at(-1),'/zad/ege/zad17/'+suffix);
-   assert.equal(await g.locator('img,dialog,script,#solution,#jointLesson').count(),0);
-   assert.doesNotMatch(await g.locator('body').innerText(),/Решение|Доказательство|MathM/i);
-  }
-  await p.keyboard.press('Escape');await modal.waitFor({state:'hidden'});
+  await p.locator('#teacherCode').fill(x.teacherCode);
+  await loginAction(p,'Войти');
  }
- await p.locator('#prev').click();await ink(g).first().waitFor({state:'attached'});
- await p.locator('#jointLesson').click();
- const closed=g.waitForEvent('close');await p.locator('#lessonStop').click();await closed;
- await solution.waitFor({state:'hidden'});
- assert.equal(await ink(p).count(),1);assert.equal(await ink(p).first().getAttribute('d'),personal);
- const second=await start();await second.close();await solution.waitFor({state:'hidden'});
- assert.equal(await ink(p).count(),1);
- // A blocked popup must not switch notebooks or enable the solution.
- await p.evaluate(()=>{window.open=()=>null;});
- await p.locator('#jointLesson').click();await p.locator('#lessonStart').click();
- await p.locator('#lessonError').waitFor();
- assert.equal(await solution.isVisible(),false);assert.equal(await ink(p).count(),1);
- assert.equal(c.pages().length,1);assert.deepEqual(errors,[]);
- await c.close();
+ async function loginStudent(p,code,{start=true}={}){
+  if(start){
+   await p.locator('#jointLesson').click();
+   await loginAction(p,'Войти как ученик');
+  }
+  assert.equal(await p.locator('#studentCode').getAttribute('type'),'password');
+  await p.locator('#studentCode').fill(code);
+  await loginAction(p,'Подключиться');
+ }
+ await loginTeacher(host,true);
+ await loginAction(host,'Начать новый урок');
+ await host.locator('#lessonTwo').click();
+ const start=host.locator('#lessonStart');
+ await start.waitFor({timeout:8000}).catch(async e=>{
+  t.diagnostic(JSON.stringify({status:await host.locator('#workbookLessonStatus').textContent(), body:await host.locator('#workbookLesson').innerText(), logs:x.trace, errors:x.errors, imports:x.fixtureHits, emulator:x.emulatorLog(), current:await x.db()}));
+  throw e;
+ });
+ assert.equal(await start.isDisabled(),true);
+ assert.equal(await host.locator('#solution').isVisible(),false,'lobby is not an active lesson');
+ await loginStudent(a,'INVALID');
+ await a.locator('#lessonMessage').filter({hasText:/Код не найден|Код ученика не подтверждён/i}).waitFor();
+ await loginStudent(a,'PUPIL1',{start:false});
+ await host.locator('#workbookLessonText').filter({hasText:'Подключились 1 из 2'}).waitFor();
+ assert.equal(await start.isDisabled(),true);
+ await loginStudent(b,'PUPIL2');
+ await host.locator('#workbookLessonText').filter({hasText:'Подключились 2 из 2'}).waitFor();
+ await start.click();
+ await host.locator('#solution').waitFor();
+ for(const p of [a,b]){
+  await mark(p,bank[1].id);
+  assert.equal(await p.locator('#solution').isVisible(),false);
+  assert.equal(await p.locator('#next').isDisabled(),true);
+ }
+ assert.equal(await pen(host).count(),0);
+ assert.equal(await pen(a).count(),0);assert.equal(await pen(b).count(),0);
+ assert.deepEqual(x.solutions,[]);
+ assert.deepEqual(x.validated.map(r=>r.code).sort(),['PUPIL1','PUPIL2']);
+ const state=await x.db();
+ assert.ok(state,'no workbook session written to the isolated namespace');
+ assert.doesNotMatch(JSON.stringify(state),/SYNTHETIC-|PUPIL1|PUPIL2|Тест Первый|Тест Второй/,'access codes written into shared state');
+ assert.ok(x.fixtureHits.some(r=>r.filename==='interactive-lesson-runtime.js'));
+ assert.ok(x.fixtureHits.some(r=>r.filename==='realtime-lifecycle.js'));
+ assert.ok(x.fixtureHits.some(r=>r.filename==='platform-api.js'));
+ assert.ok(!(await x.allRooms())?.['ege-task17-planimetry-kitchen-v1'],'the workbook overwrote the formula room');
+
+ await host.locator('#prev').click();await mark(a,bank[0].id);await mark(b,bank[0].id);
+ assert.equal(await pen(host).count(),0,'private pencil marks leaked into the room');
+ await host.locator('#solution').click();
+ const modal=host.locator('#solution-overlay[open]');
+ for(const [i,suffix] of ['resh/25a.jpg','resh/25b.jpg'].entries()){
+  if(i)await modal.locator('[data-part="b"]').click();
+  await modal.locator('img[src$="/'+suffix+'"]').evaluate(img=>img.decode());
+  assert.deepEqual(x.solutions.at(-1),{name:'teacher',path:'/zad/ege/zad17/'+suffix});
+  for(const p of [a,b])assert.equal(await p.locator('dialog[open],#solution:visible').count(),0);
+ }
+ await host.keyboard.press('Escape');
+ await host.locator('#color').fill('#ff00ff');
+ await host.locator('#thickness').fill('8');
+ const release=await pointerDown(host);
+ for(const p of [a,b])await pen(p).first().waitFor({state:'attached'});
+ await release();
+ for(const p of [a,b])await matchInk(host,p,0);
+ const sharedInk=await pen(host).first().getAttribute('d');
+ await draw(a);
+ for(const p of [host,b])await matchInk(a,p,1);
+ await a.locator('#undo').click();
+ for(const p of [host,b])await pen(p).nth(1).waitFor({state:'detached'});
+ assert.equal(await pen(host).first().getAttribute('d'),sharedInk);
+ await host.locator('#chapter').selectOption('2');
+ for(const p of [a,b]){await mark(p,chapter(2)[0].id);assert.equal(await pen(p).count(),0);}
+ await host.locator('#chapter').selectOption('1');
+ for(const p of [a,b]){await mark(p,bank[0].id);await matchInk(host,p,0);}
+
+ // A restored teacher tab must attach to the same current session and ink.
+ await host.reload();await ready(host);await loginTeacher(host);await loginAction(host,'Продолжить урок');
+ await host.locator('#solution').waitFor();await matchInk(a,host,0);await mark(host,bank[0].id);
+ assert.equal(await pen(host).count(),1);
+ assert.notEqual(await pen(host).first().getAttribute('d'),initialInk);
+ // A pupil reload requires the personal code again, but the same tab reuses
+ // its random seat and restores the current page and drawing.
+ const before=await x.db('state');
+ await a.reload();await ready(a);
+ await loginStudent(a,'PUPIL1');
+ await a.locator('#lesson-status').filter({hasText:'Ученик · совместный урок'}).waitFor();
+ await mark(a,bank[0].id);await matchInk(host,a,0);
+ assert.equal(await pen(a).count(),1);
+ const resumed=await x.db('state');
+ assert.equal(resumed.sessionId,before.sessionId);
+ assert.deepEqual(resumed.players,before.players);
+ const late=await x.visit('PUPIL3');await loginStudent(late,'PUPIL3');
+ await late.locator('#lessonMessage').filter({hasText:'Урок уже начался'}).waitFor();
+ assert.equal(await late.locator('#solution').isVisible(),false);
+ await late.context().close();
+ assert.deepEqual((await x.db('state')).players,before.players);
+ await host.locator('#lessonEnd').click();
+ await until(async()=>await x.db('state')===null,'lesson close committed to Firebase').catch(async e=>{
+  t.diagnostic(JSON.stringify({stateStatus:(await x.db('state'))?.status, currentRoom:(await x.db('state'))?.sessionId===before.sessionId,
+   notice:await host.locator('#lesson-status').textContent(), modal:await host.locator('#workbookLessonStatus').textContent(),
+   modalOpen:await host.locator('#workbookLesson[open]').count(), trace:x.trace, errors:x.errors}));
+  throw e;
+ });
+ for(const p of [host,a,b]){
+  await p.locator('#solution').waitFor({state:'hidden'});
+  await p.locator('#next:enabled').waitFor();
+ }
+ assert.deepEqual(x.posts,[],'geometry worksheet tried to submit grades');
+ assert.deepEqual(x.errors,[]);
 });

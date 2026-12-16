@@ -1,3 +1,5 @@
+import {audioGestures,isAudioGesture,ogeEffectsEnabled,setOgeEffects,watchOgeEffects} from './oge-audio-preferences.js';
+
 // Retry a rejected artwork module along with the entry, without changing the
 // normal URL or exposing an async quest factory to the guide.
 const retryParam = new URL(import.meta.url).searchParams.get('retry');
@@ -38,15 +40,15 @@ function element(tag, style, text) {
 
 // Original pentatonic motifs. Web Audio is created only on the user's own
 // gesture and never spans two games or keeps playing in a background tab.
-function makeAudio(exam, music, sound, notice) {
+function makeAudio(host, exam, music, sound, notice) {
   const Audio = window.AudioContext || window.webkitAudioContext;
   const tones = [0, 7, 12, 4, 9, 7, 2, 4, 0, 7, 9, 14, 12, 7, 4, 2];
   const offset = (exam - 15) * 3;
-  let context, timer, beat = 0, disposed = false, paused = false;
+  let context, unlock, queued, timer, beat = 0, disposed = false, paused = false;
   const enabled = button => button.getAttribute('aria-pressed') === 'true';
   const playing = new Map();
   function note(owner, pitch, delay, duration, level) {
-    if (!enabled(owner) || !context || document.hidden || paused || disposed) return;
+    if (!enabled(owner) || context?.state !== 'running' || document.hidden || paused || disposed) return;
     const oscillator = context.createOscillator(), envelope = context.createGain();
     const start = context.currentTime + delay;
     oscillator.type = 'sine';
@@ -71,7 +73,7 @@ function makeAudio(exam, music, sound, notice) {
     }
   }
   function tune() {
-    if (timer != null || !enabled(music) || !context || document.hidden || paused || disposed) return;
+    if (timer != null || !enabled(music) || context?.state !== 'running' || document.hidden || paused || disposed) return;
     const next = () => {
       if (!(beat % 4)) note(music, beat % 8 ? -5 : -12, 0, 1.95, .029);
       if (beat % 8 !== 7) note(music, tones[(beat + offset) % tones.length], 0, 1.16, .038);
@@ -97,7 +99,8 @@ function makeAudio(exam, music, sound, notice) {
     finish:  [[0,7,12,16,19],.105,.31, .066]
   };
   function play(cue) {
-    if (!enabled(sound) || !context || document.hidden || paused || disposed) return;
+    if (!enabled(sound) || document.hidden || paused || disposed) return;
+    if (context?.state !== 'running') { if (unlock) queued = cue; return; }
     try {
       // Cancel pending notes from the previous action, never the music.
       mute(sound);
@@ -115,26 +118,50 @@ function makeAudio(exam, music, sound, notice) {
     }
     notice.textContent = 'Звук недоступен. Можно играть без звука.';
   }
-  for (const button of [music, sound]) {
-    button.setAttribute('aria-pressed', 'false');
-    button.onclick = () => {
-      if (disposed || paused) return;
-      if (enabled(button)) {
-        button.setAttribute('aria-pressed', 'false');
-        mute(button);
-        return;
-      }
-      try {
-        context ??= new Audio();
-        if (context.state === 'suspended') context.resume().catch(unavailable);
-        button.setAttribute('aria-pressed', 'true');
-        if (button === music) tune();
-        else play('enable');
-      } catch { unavailable(); }
-    };
+  music.setAttribute('aria-pressed','false');
+  function effectsChanged(on) {
+    sound.setAttribute('aria-pressed',String(!!Audio && !sound.disabled && on));
+    if (!on) { mute(sound); queued = undefined; }
   }
+  effectsChanged(ogeEffectsEnabled());
+  const unwatch = watchOgeEffects(effectsChanged);
+  function openAudio(event) {
+    if (!Audio || sound.disabled || disposed || paused || !isAudioGesture(event) ||
+        (!enabled(sound) && !enabled(music))) return;
+    try {
+      context ??= new Audio();
+      if (context.state === 'running') { tune(); return; }
+      if (!unlock) unlock = context.resume().then(()=>{
+        const cue = queued;
+        unlock = queued = undefined;
+        tune();
+        if (cue) play(cue);
+      }).catch(()=>{ unlock = queued = undefined; });
+    } catch { unavailable(); }
+  }
+  const events = new AbortController();
+  for (const gesture of audioGestures) host.addEventListener(gesture,event=>{
+    if (event.target.closest?.('[data-quest="sound"],[data-quest="music"]')) return;
+    openAudio(event);
+  },{capture:true,signal:events.signal});
+  if (!Audio) unavailable();
+  sound.onclick = event => {
+    if (disposed || paused || sound.disabled) return;
+    setOgeEffects(!ogeEffectsEnabled());
+    if (enabled(sound)) { openAudio(event); play('enable'); }
+  };
+  music.onclick = event => {
+    if (disposed || paused || music.disabled) return;
+    if (enabled(music)) {
+      music.setAttribute('aria-pressed','false');
+      mute(music);
+    } else {
+      music.setAttribute('aria-pressed','true');
+      openAudio(event);
+    }
+  };
   function visibility() {
-    if (paused || document.hidden) { mute(music); mute(sound); }
+    if (paused || document.hidden) { queued = undefined; mute(music); mute(sound); }
     else tune();
   }
   document.addEventListener('visibilitychange', visibility);
@@ -143,6 +170,9 @@ function makeAudio(exam, music, sound, notice) {
     setPaused(value) { paused = value; visibility(); },
     destroy() {
       disposed = true;
+      queued = undefined;
+      events.abort();
+      unwatch();
       document.removeEventListener('visibilitychange', visibility);
       mute(music); mute(sound);
       if (context && context.state !== 'closed') void context.close().catch(() => {});
@@ -152,7 +182,7 @@ function makeAudio(exam, music, sound, notice) {
 
 export function createGeometryQuest({
   host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard, shareRoute, loadLab,
-  resolveQuestion, onSync, topicAvailable = false, linkedRoute = false, linkedRouteUnavailable = false, topicLabel = 'По теме листа'
+  resolveQuestion, onSync, onCorrect, topicAvailable = false, linkedRoute = false, linkedRouteUnavailable = false, topicLabel = 'По теме листа'
 }) {
   const world = getQuestWorld(exam);
   const id = 'gq-' + ++nextQuestId;
@@ -214,7 +244,7 @@ export function createGeometryQuest({
     loadingSurprise = true;
     surprises.setAttribute('aria-busy','true');
     try {
-      const entry = './oge-lesson-surprise.js' + (surpriseRetry ? '?retry=' + surpriseRetry : '');
+      const entry = './oge-lesson-surprise.js?v=polish-1' + (surpriseRetry ? '&retry=' + surpriseRetry : '');
       const { createLessonSurprise } = await import(entry);
       if (disposed || host.closest('dialog:not([open])')) return;
       if (notice.textContent === surpriseError) notice.textContent = '';
@@ -231,7 +261,7 @@ export function createGeometryQuest({
   });
   surprises.setAttribute('aria-haspopup','dialog');
   bar.append(badge, music, sound, surprises, close);
-  const audio = makeAudio(exam, music, sound, notice);
+  const audio = makeAudio(host, exam, music, sound, notice);
   const focus = node => { if (!applying) node.focus({preventScroll:true}); };
   const play = cue => { if (!applying) audio.play(cue); };
   const control = key => host.querySelector('[data-quest="'+key+'"]');
@@ -351,7 +381,7 @@ export function createGeometryQuest({
     return openPane(pane,trigger,{
       container: host.parentElement,
       mount(onClose) {
-        const lab = createLab({host:labHost,exam,onClose,onSync:publish});
+        const lab = createLab({host:labHost,exam,onClose,onSync:publish,onCorrect});
         activeLab = lab;
         // Keep any already-allowed local music out of the laboratory.
         audio.setPaused(true);
@@ -771,6 +801,7 @@ export function createGeometryQuest({
       play('correct');
       cleared();
       publish();
+      onCorrect?.();
     };
     frame.append(exercise,note,status,actions);
     body.append(frame);

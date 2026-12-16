@@ -172,23 +172,10 @@ body.capture .writing #ink{min-width:0}
   #condition{font-size:15px}
   .writing #ink{min-width:0!important}
 }
-/* Student display dialog */
-#lessonModal{box-sizing:border-box;position:fixed;inset:0;width:min(540px,calc(100vw - 24px));max-width:none;max-height:90vh;max-height:90dvh;padding:0;overflow:auto;overscroll-behavior:contain;margin:auto;border:2px solid #caa77b;border-radius:24px;background:#fff7e7;color:#503a36;box-shadow:0 24px 100px #24171388;text-align:left;overflow-wrap:anywhere;color-scheme:light}
-#lessonModal:not([open]){display:none}
-#lessonModal::backdrop{background:#30241dcc;backdrop-filter:blur(6px)}
-#lessonModal .lesson-card{padding:clamp(16px,4vw,25px);margin:0}
-#lessonModal #lessonClose{position:absolute;top:10px;right:10px;width:44px;line-height:1}
-#lessonModal #lessonTitle{font:700 clamp(23px,6vw,30px)/1.2 Georgia,serif;color:#743b43;margin:8px 48px 12px 0}
-#lessonModal #lessonBody{font:15px/1.45 Arial,sans-serif;color:#6f5d52;margin:10px 0}
-#lessonModal :is(button,a){display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;margin:0;padding:7px 10px;cursor:pointer;border:1px solid #d0b18d;background:#fffcf4;border-radius:10px;font:700 15px Arial,sans-serif;color:#74434a;box-shadow:none;text-decoration:none;text-align:center;white-space:normal}
-#lessonModal .lesson-actions{display:flex;flex-direction:column;gap:10px;margin-top:12px}
-#lessonModal .lesson-actions .ink-btn{background:#943f50;color:white;border-color:#943f50}
-#lessonModal :is(button,a):hover{filter:brightness(.96)}
-#lessonModal :is(button,a):focus-visible{outline:3px solid #397b68;outline-offset:2px}
-@media print{#lessonModal{display:none!important}}
 </style>
 </head>
 <body>
+<noscript><p>Чтобы открыть задачник, включите JavaScript в браузере.</p><style>#loading{display:none}</style></noscript>
 <div id="loading" role="status">Открываем задачник…</div>
 <main id="workspace" hidden>
   <div class="workbook">
@@ -198,7 +185,7 @@ body.capture .writing #ink{min-width:0}
         <div class="heading"><div class="kicker" id="kicker"></div><h1 id="heading"></h1></div>
         <div id="course-actions" aria-label="Режимы занятий">
         <a id="download-html" download="tasks.html" title="Скачать весь задачник для работы без интернета" hidden>↓ HTML</a>
-        <button id="jointLesson" type="button" aria-haspopup="dialog" hidden><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24" width="20"><circle cx="9" cy="7" r="3"></circle><path d="M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v3"></path></svg>Окно для ученика</button>
+        <button id="jointLesson" type="button" aria-haspopup="dialog" hidden><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24" width="20"><circle cx="9" cy="7" r="3"></circle><path d="M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v3"></path></svg>Совместный урок</button>
         <span id="lesson-status" role="status"></span>
         <button id="pdf" type="button" disabled>↓ PDF главы</button>
         </div>
@@ -754,236 +741,408 @@ function createSolutionOverlay({button, getTask, isTeacher}) {
   }};
 }
 
-// A local presentation, not a remote login. The presenter can share just
-// the second window. Only the visible worksheet and fresh lesson ink go there.
-function createLocalLesson({button, getPage, pageIds, onChange}) {
-  const ink=document.getElementById('ink'), writing=ink.closest('.writing');
-  const modal=document.createElement('dialog');
-  modal.id='lessonModal';
-  modal.setAttribute('aria-labelledby','lessonTitle');
-  modal.setAttribute('aria-describedby','lessonBody');
-  modal.innerHTML=`
-    <div class="lesson-card">
-      <button id="lessonClose" type="button" aria-label="Закрыть">×</button>
-      <h2 id="lessonTitle">Урок на двух экранах</h2>
-      <p id="lessonBody"></p>
-      <p id="lessonNote">Записи урока временные. Чтобы сохранить лист с записями, нажмите «Печать» до закрытия окна ученика.</p>
-      <p id="lessonError" role="alert" hidden></p>
-      <div class="lesson-actions">
-        <button id="lessonStart" class="ink-btn" type="button">Открыть окно ученика</button>
-        <button id="lessonFocus" class="ink-btn" type="button">Показать окно ученика</button>
-        <button id="lessonStop" type="button">Завершить показ</button>
-      </div>
-    </div>`;
-  document.body.append(modal);
-  const item=id=>modal.querySelector('#'+id);
-  button.hidden=false;
-  button.setAttribute('aria-controls',modal.id);
-  button.setAttribute('aria-haspopup','dialog');
-  let guest=null, doc=null, watch=0, strokes=new WeakMap(), lastPage=0;
-  const observer=new MutationObserver(changes=>{
-    if(!isTeacher())return;
-    const changed=new Set();
-    for(const change of changes){
-      if(change.target===writing||change.target===ink)syncGrid();
-      if(change.type==='childList'){
-        for(const node of change.removedNodes)strokes.get(node)?.remove();
-        for(const node of change.addedNodes)changed.add(node);
-      }else if(change.target!==ink&&change.target!==writing)changed.add(change.target);
+// The same opt-in common lesson runtime used by the theory guide. This file
+// has no account verifier, roster endpoint or service account. Only the public
+// RTDB routing URL is needed; keep the two kinds of exercise in distinct rooms.
+function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
+  const appId='ege-task17-planimetry-workbook-v1';
+  const databaseURL='https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app';
+  const livePages='https://arthur200014.github.io/testing-hosting/';
+  const modulePath='shared/interactive/v1/interactive-lesson-runtime.js';
+  const hostedWorkbook=/\/EGA\/17\/[^/]+\.html$/i.test(location.pathname)&&/^https?:$/.test(location.protocol);
+  const target=hostedWorkbook?new URL('../../'+modulePath,location.href):new URL(modulePath,livePages);
+  const validIds=new Set(pageIds);
+  const newId=()=>crypto.randomUUID();
+  const by=id=>document.getElementById(id);
+  const read=snap=>snap?.val?.()??null;
+  let runtime,loading,current,role='',begin=0,dead=false,authed=false,modal, leaving=false;
+  const roomState='state',seatKey=appId+':seat';
+  function savedSeat() {
+    try{return JSON.parse(sessionStorage.getItem(seatKey)||'null');}
+    catch{return null;}
+  }
+  function rememberSeat(state,actor) {
+    try{if(actor)sessionStorage.setItem(seatKey,JSON.stringify({sessionId:state.sessionId,actor}));
+      else sessionStorage.removeItem(seatKey);}catch{/* Optional reload support. */}
+  }
+  const authUnavailable='Совместный урок требует подключения к интернету. Задачи, рисунки и PDF доступны без сети.';
+  async function connect(){
+    if(!loading)loading=import(target.href).then(api=>{
+      if(dead)return null;
+      runtime=api.createInteractiveLessonRuntime({
+        data:{studentAuth:{callbackPrefix:'ege17Workbook'}},
+        realtime:{config:{databaseURL},namespace:'sharedInteractives',appId,sessionId:'currentSession'},
+        ui:{
+          maskStudentCode:true,
+          labels:{
+            description:'Тот же вход, что в гайде по планиметрии: код учителя или личный код ученика.',
+            studentHint:'Введите личный код ученика.',
+            newLesson:'Начать новый урок',restoreLesson:'Продолжить урок',leave:'Выйти из урока'
+          },
+          theme:{ink:'#372c26',paper:'#fff4de',panel:'#26393ef7',accent:'#deb264',font:'Arial, sans-serif',layerToolbar:10012,layerPresence:10011},
+          callbacks:{
+            onDismiss:()=>{begin++},
+            onTeacherCode:teacherCode,onStudentCode:studentCode,
+            onNewLesson:pickSize,onRestoreLesson:restoreLesson,
+            onLeave:()=>finish(), onSwitchStudent:async()=>{await finish();runtime?.ui.showStudentCode();}
+          }
+        }
+      });
+      runtime.ui.showJoin(false);
+      // The workbook already has the drawing controls at its left edge.
+      by('boardToolbar')?.style.setProperty('display','none','important');
+      return runtime;
+    }).catch(err=>{loading=null;throw err});
+    return loading;
+  }
+  async function teacherCode(code){
+    const tick=++begin;
+    if(!await runtime.data.verifyTeacher(code)){
+      if(tick===begin)runtime.ui.message('Неверный код учителя.',true);
+      return;
     }
-    for(const node of changed)syncStroke(node);
-  });
-  function isTeacher(){
-    try{return !!doc && !!guest && !guest.closed && guest.document===doc;}
-    catch{return false;}
+    if(tick!==begin)return;
+    authed=true;
+    runtime.ui.showTeacherActions();
   }
-  function describe(){
-    const active=isTeacher();
-    item('lessonBody').textContent=active
-      ? 'Показывайте ученику только второе окно. Лист и чертёж меняются вместе с вашими. Решение видно только здесь.'
-      : 'Откроется второе окно на этом устройстве. Покажите его через видеосвязь или на втором экране. Ученик увидит условие и чертёж, но не решение. Урок начнётся с чистого листа, ваши личные записи сохранятся отдельно.';
-    item('lessonStart').hidden=active;
-    item('lessonFocus').hidden=!active;
-    item('lessonStop').hidden=!active;
-    item('lessonError').hidden=true;
-    button.setAttribute('aria-pressed',String(active));
+  function shell(){
+    if(modal)return modal;
+    modal=document.createElement('dialog');
+    modal.id='workbookLesson';
+    modal.setAttribute('aria-labelledby','workbookLessonHeading');
+    modal.innerHTML='<div class="dialog-head"><h2 id="workbookLessonHeading">Совместный урок</h2><button id="workbookLessonClose" type="button" aria-label="Закрыть">×</button></div><p id="workbookLessonText"></p><div id="workbookLessonControls" class="decision"></div><p role="status" id="workbookLessonStatus" hidden></p>';
+    document.body.append(modal);
+    by('workbookLessonClose').onclick=()=>modal.close();
+    return modal;
   }
-  function syncStroke(node){
-    if(node.parentNode!==ink||node.localName!=='path')return;
-    let path=strokes.get(node);
-    if(!path){
-      path=doc.createElementNS('http://www.w3.org/2000/svg','path');
-      strokes.set(node,path);
+  function panel(text){
+    const box=shell();
+    by('workbookLessonText').textContent=text;
+    by('workbookLessonStatus').hidden=true;
+    by('workbookLessonControls').replaceChildren();
+    if(!box.open)box.showModal();
+  }
+  function action(id,text,fn,primary=false){
+    const b=document.createElement('button');
+    b.type='button';b.id=id;b.textContent=text;
+    if(primary)b.className='primary';
+    b.onclick=async()=>{
+      b.disabled=true;
+      try{await fn();}
+      catch(error){
+        if(!modal?.open)return;
+        by('workbookLessonStatus').textContent=error.message||'Не удалось выполнить действие.';
+        by('workbookLessonStatus').hidden=false;
+      }finally{if(b.isConnected)b.disabled=false;}
+    };
+    by('workbookLessonControls').append(b);
+    return b;
+  }
+  function pickSize(){
+    if(!authed)return;
+    runtime.ui.closeModal();
+    panel('Сколько учеников будет на занятии?');
+    action('lessonOne','Один',()=>newLesson(1),true);
+    action('lessonTwo','Двое',()=>newLesson(2));
+    action('lessonBack','Назад',()=>{modal.close();runtime.ui.showTeacherActions()});
+  }
+  const valid=st=>st?.schemaVersion===1&&typeof st.sessionId==='string'&&
+    /^[a-f0-9-]{36}$/i.test(st.sessionId)&&[1,2].includes(st.limit)&&
+    ['lobby','live'].includes(st.status)&&validIds.has(st.page);
+  const seats=st=>Object.values(st.players||{}).filter(x=>x&&Number.isInteger(x.slot)).length;
+  function showRoom(){
+    if(!current)return;
+    const c=current;
+    if(role==='teacher'){
+      if(c.state.status==='lobby'){
+        panel('Лобби · Подключились '+seats(c.state)+' из '+c.state.limit+'. На устройствах учеников откройте этот задачник, затем «Совместный урок».');
+        const launch=action('lessonStart','Начать урок',async()=>{
+          await mutate(c,st=>{if(st.status!=='lobby'||seats(st)!==st.limit)return false;st.status='live';return true;});
+          modal.close();
+        },true);
+        launch.disabled=seats(c.state)!==c.state.limit;
+      }else panel('Совместный урок идёт. Страницы переключает преподаватель.');
+      action('lessonEnd','Завершить урок',()=>finish('Урок завершён.',true));
+    }else{
+      panel(c.state.status==='live'?'Совместный урок идёт.':'Вы в лобби. Дождитесь, пока преподаватель начнёт урок.');
+      action('lessonLeave','Выйти из урока',()=>finish());
     }
-    for(const attr of ['d','fill','stroke','stroke-width','stroke-linecap','stroke-linejoin','vector-effect']){
-      const value=node.getAttribute(attr);
-      if(value!==null&&path.getAttribute(attr)!==value)path.setAttribute(attr,value);
-    }
-    if(!path.isConnected)doc.getElementById('ink').append(path);
   }
-  function syncGrid(){
-    const copy=doc.getElementById('ink');
-    copy.parentElement.classList.toggle('gridded',writing.classList.contains('gridded'));
-    for(const name of ['--ink-ratio','--row'])copy.style.setProperty(name,ink.style.getPropertyValue(name));
+  async function mutate(c,fn){
+    const rt=runtime.realtime.transport,scope=c.state.sessionId;
+    const tx=await rt.transaction(roomState,st=>{
+      // RTDB may supply null from a cold local cache. Compare an actual null
+      // value, never recreate the room from an older client snapshot. An
+      // existing server record will cause a retry with its current state.
+      if(st===null)return null;
+      if(!valid(st)||st.sessionId!==scope||!fn(st))return;
+      st.revision=(Number(st.revision)||0)+1;
+      return st;
+    },{applyLocally:false});
+    const result=read(tx.snapshot);
+    if(!tx.committed||!valid(result)||result.sessionId!==scope)
+      throw new Error('Урок изменился. Откройте его заново или повторите действие.');
+    return result;
   }
-  function refresh(){
-    if(!isTeacher()||lastPage===getPage())return;
-    lastPage=getPage();
-    doc.getElementById('heading').textContent=document.getElementById('heading').textContent;
-    doc.getElementById('kicker').textContent=document.getElementById('kicker').textContent+' · Лист '+lastPage+' из '+pageIds.length;
-    const condition=doc.importNode(document.getElementById('condition'),true);
-    doc.getElementById('condition').replaceWith(condition);
-    syncGrid();
-    guest.scrollTo(0,0);
+  async function newLesson(limit){
+    if(!authed||current||dead)return;
+    const st={schemaVersion:1,sessionId:newId(),page:pageIds[getPage()-1],limit,status:'lobby',
+      revision:1,createdAt:Date.now()};
+    const tx=await runtime.realtime.transport.transaction(roomState,raw=>raw===null?st:undefined,{applyLocally:false});
+    if(!tx.committed)throw new Error('Урок уже открыт. Нажмите «Назад» и выберите «Продолжить урок».');
+    if(dead)return;
+    enter('teacher',st,'teacher');
+    showRoom();
   }
-  function finish(closeWindow=true){
-    if(!guest)return;
-    const target=isTeacher()?guest:null;
-    observer.disconnect();clearInterval(watch);
-    guest=null;doc=null;lastPage=0;strokes=new WeakMap();
-    if(closeWindow&&target)target.close();
-    onChange(false);
-    describe();
+  async function restoreLesson(){
+    if(!authed||current||dead)return;
+    const st=read(await runtime.realtime.transport.get(roomState));
+    if(!valid(st)){runtime.ui.message('Открытого урока нет. Начните новый.',true);return;}
+    runtime.ui.closeModal();
+    enter('teacher',st,'teacher');
+    showRoom();
   }
-  function start(){
-    if(isTeacher())return;
-    finish(false);
-    let next;
+  function confirmStudent(data){
+    const row=data?.student||data?.data||data;
+    const id=row?.studentId||row?.id||row?.studentID||row?.student_id;
+    const name=row?.studentName||row?.name||row?.fullName||row?.student_name;
+    if(data?.ok!==false&&data?.valid!==false&&data?.success!==false&&id&&name)return true;
+    throw new Error('Код не найден. Проверьте личный код ученика.');
+  }
+  async function studentCode(code){
+    if(current||dead)return;
+    const tick=++begin;
     try{
-      next=window.open('about:blank','_blank','popup,width=1200,height=800');
-      if(!next||next.closed)throw Error('popup');
-      next.opener=null;
-      const screen=next.document;
-      screen.documentElement.lang='ru';
-      screen.title='Планиметрия ЕГЭ № 17 · Окно ученика';
-      const viewport=screen.createElement('meta');
-      viewport.name='viewport';viewport.content='width=device-width, initial-scale=1';
-      const css=screen.createElement('style');
-      css.textContent=document.querySelector('head style').textContent+`
-        #workspace{width:min(100%,max(820px,181dvh),1950px);padding:10px 12px}
-        .sheet{display:flex;flex-direction:column;align-items:stretch}
-        .writing #ink{min-width:0!important;cursor:auto;touch-action:auto}
-        header{margin-bottom:9px}
-        .heading h1{font-size:clamp(18px,2.1cqw,29px)}
-        @media(max-width:500px){#workspace{padding:7px}.statement{padding:10px}}
-      `;
-      screen.head.append(viewport,css);
-      screen.body.innerHTML=`
-        <main id="workspace">
-          <div class="workbook">
-            <header><div class="heading"><div class="kicker" id="kicker"></div><h1 id="heading"></h1></div></header>
-            <section class="sheet">
-              <div class="statement"><div id="condition"></div></div>
-              <div class="writing fit"><svg id="ink" viewBox="0 0 1000 1000" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-label="Чертёж"></svg></div>
-            </section>
-          </div>
-        </main>`;
-      guest=next;doc=screen;
-      // The lesson switches to a separate blank stream synchronously. Never
-      // take a screenshot, copy the host page or expose personal ink.
-      onChange(true);
-      refresh();
-      observer.observe(writing,{attributes:true,attributeFilter:['class']});
-      observer.observe(ink,{attributes:true,childList:true,subtree:true});
-      guest.addEventListener('pagehide',()=>{if(doc===screen)finish(false);},{once:true});
-      watch=setInterval(()=>{if(!isTeacher())finish(false);},500);
-      describe();
-      modal.close();
-    }catch{
-      if(guest)finish();
-      else if(next&&!next.closed)next.close();
-      item('lessonError').textContent='Не удалось открыть второе окно. Разрешите всплывающие окна для этой страницы и попробуйте ещё раз.';
-      item('lessonError').hidden=false;
-    }
+      // The official validator receives the entered code; its response never
+      // reaches RTDB, the workbook or a future local-storage session.
+      await runtime.data.studentAuth({code,cacheBust:false,timeout:15000,parseResponse:confirmStudent});
+      if(tick!==begin||dead)return;
+      const st=read(await runtime.realtime.transport.get(roomState));
+      if(!valid(st))throw new Error('Преподаватель ещё не открыл урок.');
+      const savedHere=savedSeat();
+      if(savedHere?.sessionId===st.sessionId&&/^s_[a-f0-9-]{36}$/i.test(savedHere.actor)&&st.players?.[savedHere.actor]){
+        runtime.ui.closeModal();
+        enter('student',st,savedHere.actor);
+        if(st.status==='lobby')showRoom();
+        return;
+      }
+      if(st.status!=='lobby')throw new Error('Урок уже начался. Попросите преподавателя открыть новый.');
+      const actor='s_'+newId();
+      const saved=await mutate({state:st},live=>{
+        if(live.status!=='lobby'||seats(live)>=live.limit)return false;
+        const roster=live.players??(live.players={});
+        const used=new Set(Object.values(roster).map(x=>x.slot));
+        const slot=[1,2].find(x=>x<=live.limit&&!used.has(x));
+        if(!slot)return false;
+        roster[actor]={slot};return true;
+      });
+      if(tick!==begin||dead){
+        await mutate({state:saved},live=>{if(!live.players?.[actor])return false;delete live.players[actor];return true;}).catch(()=>{});
+        return;
+      }
+      rememberSeat(saved,actor);
+      runtime.ui.closeModal();
+      enter('student',saved,actor);
+      showRoom();
+    }catch(error){if(tick===begin)runtime.ui.message(error.message||'Не удалось подтвердить код. Попробуйте ещё раз.',true);}
   }
-  button.onclick=()=>{if(!isTeacher())finish(false);describe();modal.showModal();};
-  item('lessonStart').onclick=start;
-  item('lessonFocus').onclick=()=>{if(isTeacher())guest.focus();else finish(false);modal.close();};
-  item('lessonStop').onclick=()=>{finish();modal.close();};
-  item('lessonClose').onclick=()=>modal.close();
-  modal.addEventListener('click',e=>{if(e.target===modal)modal.close();});
-  describe();
-  return {isTeacher,refresh,finish,dispose(){finish();button.onclick=null;modal.remove();}};
+  function enter(newRole,state,actor){
+    role=newRole;
+    const realtime=runtime.realtime,rt=realtime.transport;
+    const c=current={state,actor,online:false,members:{},stop:[]};
+    const scope=state.sessionId;
+    const memberPath='members/'+scope+'/c_'+newId();
+    const runnable=()=>current===c&&!leaving&&c.online&&c.state.status==='live';
+    let stream;
+    c.session={
+      scope,author:actor,canDraw:runnable,canNavigate:()=>role==='teacher'&&runnable(),
+      canClear:runnable,canErase:row=>role==='teacher'||row.author===actor,
+      isTeacher:()=>role==='teacher'&&runnable(),
+      navigate:async(n)=>{
+        if(role!=='teacher'||!runnable()||!pageIds[n-1])throw new Error('Нет связи с уроком.');
+        await mutate(c,st=>{if(st.status!=='live')return false;st.page=pageIds[n-1];return true;});
+      },
+      createStream:options=>{
+        stream=realtime.createDrawing({...options,mode:'live-v2',scope,interval:40});
+        return stream;
+      }
+    };
+    const update=()=>{
+      if(current!==c||leaving)return;
+      const stateLabel=!c.online?'Нет связи с уроком':c.state.status==='lobby'?'Лобби · '+seats(c.state)+' / '+c.state.limit:
+        role==='teacher'?'Учитель · совместный урок':'Ученик · совместный урок';
+      runtime.ui.setSession({role,name:role==='teacher'?'Учитель':'Ученик',joined:c.online,visible:true,studentLimit:c.state.limit});
+      runtime.ui.setStatus(c.online?'online':'offline',c.online?'':'Нет связи с уроком · записи временно отключены');
+      runtime.ui.setMembers(c.members);
+      onChange(c.session,stateLabel);
+      onPage(pageIds.indexOf(c.state.page)+1);
+    };
+    c.disconnect=()=>rt.remove(memberPath).catch(()=>{});
+    update();
+    c.stop.push(realtime.subscribeValue(roomState,snap=>{
+      if(current!==c||leaving)return;
+      const next=read(snap);
+      if(!valid(next)||next.sessionId!==scope||(role==='student'&&!next.players?.[actor])){
+        void finish('Урок завершён или изменился. Подключитесь заново.',false,false,true);return;
+      }
+      const wasLobby=c.state.status==='lobby';
+      c.state=next;
+      update();
+      if(modal?.open&&wasLobby){
+        if(next.status==='live')modal.close();
+        else showRoom();
+      }
+    },()=>{c.online=false;update()}));
+    c.stop.push(realtime.subscribeValue('members/'+scope,snap=>{if(current!==c)return;c.members=read(snap)||{};update();}));
+    c.stop.push(rt.subscribeConnection(async snap=>{
+      if(current!==c||leaving)return;
+      c.online=read(snap)===true;update();
+      if(!c.online)return;
+      try{
+        await rt.onDisconnect(memberPath).remove();
+        if(current!==c||leaving)return;
+        const student={role:'student',name:'Ученик '+c.state.players?.[actor]?.slot,online:true};
+        await rt.set(memberPath,role==='teacher'?{role:'teacher',name:'Учитель',online:true}:student);
+      }catch{if(current===c){c.online=false;update();}}
+    }));
+  }
+  async function finish(text='',end=false,keepSeat=false,remoteClosed=false) {
+    if(leaving)return;
+    const c=current,oldRole=role;
+    leaving=true;
+    try{
+      // Do not announce a closed room until Firebase acknowledges the close.
+      // An existing scope is checked again inside the transaction.
+      if(c&&oldRole==='teacher'&&end){
+        if(!c.online)throw new Error('Нет связи. Завершите урок после восстановления подключения.');
+        const tx=await runtime.realtime.transport.transaction(roomState,raw=>
+          raw===null||valid(raw)&&raw.sessionId===c.state.sessionId?null:undefined,{applyLocally:false});
+        if(!tx.committed||read(tx.snapshot)!==null)text='Урок уже изменился.';
+      }
+      begin++;authed=false;
+      current=null;role='';
+      c?.stop.forEach(stop=>stop?.());
+      if(modal?.open)modal.close();
+      runtime?.ui.closeModal();
+      runtime?.ui.setSession({role:'',joined:false,visible:false});
+      onChange(null,text);
+      if(!c)return;
+      void c.disconnect?.();
+      if(oldRole==='student'&&!keepSeat){
+        rememberSeat(c.state,null);
+        if(!remoteClosed)await mutate(c,st=>{if(!st.players?.[c.actor])return false;delete st.players[c.actor];return true;}).catch(()=>{});
+      }
+    }finally{leaving=false;}
+  }
+  button.hidden=false;
+  button.onclick=async()=>{
+    if(current){showRoom();return;}
+    if(leaving)return;
+    button.disabled=true;
+    try{if(await connect()){authed=false;runtime.ui.showRoles();}}
+    catch{onChange(null,authUnavailable);}
+    finally{button.disabled=false;}
+  };
+  return {finish,suspend(){void finish('',false,true);},
+    dispose(){dead=true;void finish('',false,true);button.onclick=null;modal?.remove();runtime?.dispose();}};
 }
 
-// Private notebook: the stable MathM ID, not the current sort position,
-// determines where a stroke is restored after changing or reloading a page.
-// A second screen gets a fresh in-memory notebook, never these personal notes.
+// The exercise ID, not its position in the workbook, owns the private ink.
+// A shared lesson uses a distinct stream and never republishes private notes.
 function initLesson({svg,pageIds,getPage,showPage,onStatus,tool,color,width}) {
   const personalScope='ege-task17-planimetry-tasks-v1-mathm-solo';
   const surface=()=> 'p'+(200+Number(pageIds[getPage()-1]));
   const validPage=n=>Number.isSafeInteger(n)&&n>=1&&n<=pageIds.length;
-  let storage, storageError=false, presenting=false, disposed=false;
-  let layer, pointer, stream, duo, privateNotes;
+  let storage,storageError=false,disposed=false,session=null,sessionText='',localPage=getPage(),moving=false;
+  let layer,pointer,stream,shared,privateNotes;
   try {storage=window.localStorage;} catch {storageError=true;}
-  const isTeacher=()=>!disposed&&presenting&&duo?.isTeacher()===true;
+  const isTeacher=()=>!disposed&&session?.isTeacher()===true;
+  const canNavigate=()=>!disposed&&!moving&&(!session||session.canNavigate()===true);
+  const canDraw=()=>!disposed&&(!session||session.canDraw()===true);
+  const canClear=()=>canDraw()&&(!session||session.canClear()===true);
+  const author=()=>session?.author||'solo';
+  const canErase=record=>session?.canErase?.(record)??(isTeacher()||record.author===author());
   function publish() {
-    onStatus({canNavigate:!disposed,canExport:!disposed,canDraw:!disposed,canClear:!disposed,
-      message:isTeacher()?'Учитель · второй экран':storageError?'Записи только до закрытия страницы':''});
+    onStatus({canNavigate:canNavigate(),canExport:!disposed,canDraw:canDraw(),canClear:canClear(),
+      message:sessionText||(storageError?'Записи только до закрытия страницы':'')});
   }
   function detach() {
     pointer?.dispose();
-    if(presenting)stream?.dispose();
+    if(session)stream?.dispose();
     layer?.dispose();
+    pointer=stream=layer=null;
   }
   function attach() {
-    layer=createSvgInkLayer({svg,surface:surface()});
-    const scope=presenting?'lesson-notes':personalScope;
-    if(!presenting&&privateNotes){
-      // A file opened in a private/locked-down browser may not have storage.
-      // Keep the personal stream alive in memory while presenting.
-      stream=privateNotes;
-      for(const row of stream.getRecords())layer.apply(row,{local:true,history:true});
+    const owner=layer=createSvgInkLayer({svg,surface:surface()});
+    const onChange=(stroke,flags)=>owner.apply(stroke,flags);
+    if(session){
+      stream=session.createStream({onChange,onError:()=>message('Не удалось передать запись. Проверьте соединение.')});
     }else{
-      stream=createLocalInkStream({scope,storage:presenting?undefined:storage,
-        storageKey:scope+':ink',
-        onChange:(stroke,flags)=>layer.apply(stroke,flags),
-        onError:()=>{storageError=true;publish();}});
-      if(!presenting)privateNotes=stream;
+      if(!privateNotes){
+        privateNotes=createLocalInkStream({scope:personalScope,storage,storageKey:personalScope+':ink',
+          onChange:(stroke,flags)=>{if(!session)layer?.apply(stroke,flags)},
+          onError:()=>{storageError=true;publish()}});
+      }
+      stream=privateNotes;
+      for(const row of stream.getRecords())onChange(row,{local:true,history:true});
     }
-    pointer=createInkPointerController({svg,stream,getSurface:surface,
-      getAuthor:()=>presenting?'host':'solo',
-      canDraw:()=>!disposed&&!document.querySelector('dialog[open]'),
+    pointer=createInkPointerController({svg,stream,getSurface:surface,getAuthor:author,canErase,
+      canDraw:()=>canDraw()&&!document.querySelector('dialog[open]'),
       initialTool:tool,color,width});
   }
-  function switchNotebook(active) {
+  function directPage(n) {
+    if(disposed||!validPage(n)||n===getPage())return;
+    pointer?.flush();
+    showPage(n);
+    layer?.setSurface(surface());
+  }
+  function syncSession(next,text='') {
     if(disposed)return;
-    $('confirm-clear').close();
-    if(active!==presenting){
+    sessionText=text;
+    if(next!==session){
+      $('confirm-clear').close();
+      if(!session)localPage=getPage();
       detach();
-      presenting=active;
+      session=next;
+      if(!session&&validPage(localPage))showPage(localPage);
       attach();
     }
     publish();
   }
   attach();
-  duo=createLocalLesson({button:$('jointLesson'),getPage,pageIds,onChange:switchNotebook});
+  shared=createJointLesson({button:$('jointLesson'),getPage,pageIds,onChange:syncSession,
+    onPage:n=>{if(session)directPage(n);}});
   publish();
   window.addEventListener('pagehide',event=>{
-    pointer.flush();
-    if(event.persisted){duo.finish();return;}
+    pointer?.flush();
+    if(event.persisted){shared.suspend();return;}
     disposed=true;
-    duo.dispose();
+    shared.dispose();
     detach();
     privateNotes.dispose();
   });
   return {
     isTeacher,
-    setTool(value){tool=value;pointer.setTool(value);},
-    setColor(value){color=value;pointer.setColor(value);},
-    setWidth(value){width=value;pointer.setWidth(value);},
-    undo(){return pointer.undo();},
+    setTool(value){tool=value;pointer?.setTool(value);},
+    setColor(value){color=value;pointer?.setColor(value);},
+    setWidth(value){width=value;pointer?.setWidth(value);},
+    undo(){return pointer?.undo()??false;},
     clear(){
-      if(disposed)return;
+      if(!canClear())return;
       pointer.flush();
-      for(const row of stream.getRecords(surface()))stream.erase(row.id);
+      for(const row of stream.getRecords(surface()))if(canErase(row))stream.erase(row.id);
     },
-    navigate(n){
-      if(disposed||!validPage(n)||n===getPage())return;
-      pointer.flush();
-      showPage(n);
-      layer.setSurface(surface());
-      duo.refresh();
+    async navigate(n){
+      if(!canNavigate()||!validPage(n)||n===getPage())return;
+      if(!session){directPage(n);return;}
+      const owner=session;
+      pointer?.flush();
+      moving=true;publish();
+      try{
+        await owner.navigate(n);
+        if(session===owner&&owner.canNavigate())directPage(n);
+      }catch{message('Не удалось перевести урок на другой лист.');}
+      finally{moving=false;publish();}
     }
   };
 }
@@ -1083,7 +1242,7 @@ function go(n) {
   if(!status.canNavigate || !Number.isInteger(n) || n===current || !tasks[n-1]){
     showPage(current);return;
   }
-  lesson.navigate(n);
+  void lesson.navigate(n).catch(()=>message('Не удалось перейти к задаче.'));
 }
 
 function bind() {
@@ -1097,7 +1256,7 @@ function bind() {
   const source=new URL(location.href);
   if(['https:','http:'].includes(source.protocol)){
     source.hash='';
-    source.search='?download=standalone-20261216-b7d32b091799';
+    source.search='?download=standalone-20261216-95c127c444fe';
     $('download-html').href=source.href;
     $('download-html').hidden=false;
   }

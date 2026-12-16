@@ -67,6 +67,8 @@ async function visit(n,hasTouch=false,query='',opts={}) {
       if (name===dir+'oge-geometry-guide.js') return js(runtime);
       if (/^shared\/interactive\/v1\/oge-quest-media\/(?:madagascar|lighthouse|glider|grid|tiles)\.webp$/.test(name))
         return r.fulfill({contentType:'image/webp',body:await readFile(name)});
+      if (/^shared\/interactive\/v1\/oge-reference-pages\/(?:algebra|geometry)\.svg$/.test(name))
+        return r.fulfill({contentType:'image/svg+xml',body:await readFile(name)});
       if (['oge-geometry-guide','oge-formula-match','oge-fuel-race','oge-quest','oge-geometry-lab','oge-theory','oge-reference','oge-lesson-scene','oge-scene'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
       if (/^shared\/interactive\/v1\/[a-z0-9-]+\.js$/.test(name)) return js(await readFile(name));
     }
@@ -153,7 +155,7 @@ async function download(p,pages,teacher=false,all=false,fileName='test.pdf') {
   assert.match(raw.subarray(0,200).toString('latin1'),/^%PDF-1\.4/);
   assert.ok(raw.subarray(0,200).includes('/Count '+pages+' '),'unexpected PDF page count, wanted '+pages);
   assert.ok(raw.subarray(-32).includes('%%EOF'));
-  await file.saveAs('../'+fileName);await file.delete();
+  await file.delete();
 }const go=(p,id,f=.5,g=.5)=>p.locator(id).boundingBox().then(b=>{assert.ok(b&&b.width>20&&b.height>10,'bad '+id+': '+JSON.stringify(b));return [b.x+b.width*f,b.y+b.height*g]});
 async function setPen(p,col='#fd01da'){
   await click(p,'[data-board-tool=pen]');
@@ -177,7 +179,7 @@ const theoryPage=(p,i)=>modal(p,'theory').locator('.oge-theory[data-theory-page=
 const theoryBtn=(p,k)=>modal(p,'theory').locator('[data-theory="'+k+'"]');
 const reference=p=>p.locator('dialog.oge-reference[open]');
 const refTab=(p,k)=>reference(p).locator('[data-reference="'+k+'"]');
-const selected=(p,k)=>reference(p).locator('[data-reference="'+k+'"][aria-selected="true"]').waitFor({timeout:9000});
+const spread=(p,page,zoom)=>reference(p).locator('[data-reference-page="'+page+'"][data-reference-zoom="'+zoom+'"]').waitFor({timeout:9000});
 const countVisible=(p,num)=>p.waitForFunction(cnt=>[...document.querySelectorAll('.oge-main path[data-ink-id]')].filter(e=>e.getClientRects().length).length===cnt,num);
 const qtd=p=>p.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent));
 const advance=page=>page.locator('#ogeNext').click();
@@ -204,7 +206,7 @@ async function setup(exam,includeB=true){
  const p=()=>checkedVisit(exam,false,'',{skip:true});
  const t=await p(), a=await p(), b=includeB?await p():null;
  await host(t);await joinPupil(a,1);if(b)await joinPupil(b,2);
- return {t,a,b,p,all:b?[t,a,b]:[t,a]};
+ return {t,a,b,p,appId:(await qtd(t)).appId,all:b?[t,a,b]:[t,a]};
 }
 const visibleMaterials=async p=>{
  const btn=p.getByRole('button',{name:'Материалы',exact:true});
@@ -282,10 +284,14 @@ async function menus(exam) {
  await visibleMaterials(a);await visibleMaterials(t);
  await assertNoRecursion('open theory',a,async()=>{await a.locator('#ogeTheory').press('Enter');await checks(plan,p=>theoryPage(p,1));});
  await assertNoRecursion('next theory',t,async()=>{await theoryBtn(t,'next').press('Enter');await checks(plan,p=>theoryPage(p,2));});
- await assertNoRecursion('open nested materials',a,async()=>{await theoryBtn(a,'reference').press('Enter');await checks(plan,p=>selected(p,'geometry'));});
- await assertNoRecursion('select reference section',t,async()=>{await refTab(t,'geometry').press('ArrowRight');await checks(plan,p=>selected(p,'algebra'));});
+ await assertNoRecursion('open nested materials',a,async()=>{await theoryBtn(a,'reference').press('Enter');await checks(plan,p=>spread(p,1,100));});
+ await assertNoRecursion('select original spread',t,async()=>{await refTab(t,'page').selectOption('2');await checks(plan,p=>spread(p,2,100));});
+ await assertNoRecursion('zoom original from pupil',a,async()=>{await refTab(a,'zoom-in').press('Enter');await checks(plan,p=>spread(p,2,125));});
+ await checks(plan,p=>reference(p).locator('img.or-ref-page').evaluate(async img=>{
+  await img.decode();if(!new URL(img.src).pathname.endsWith('/geometry.svg'))throw Error('wrong original');
+ }));
  const b=await p();await joinPupil(b,2);plan.push(b);
- await checks(plan,p=>selected(p,'algebra'));
+ await checks(plan,p=>spread(p,2,125));
  assert.equal(await b.locator('.oge-theory').getAttribute('data-theory-page'),'2','late join lost theory backing modal');
  assert.equal(await wrong.locator('dialog[open]').count(),0);
  assert.equal(await db(otherApp,'/epochs/'+(await db(otherApp,'/meta')).epoch+'/scene'),null);
@@ -298,7 +304,7 @@ async function menus(exam) {
  await checks(plan,p=>source(p,firstAlt));
  await t.setViewportSize({width:1440,height:900});await a.setViewportSize({width:1440,height:900});
  const button=await visibleMaterials(b);
- await assertNoRecursion('open standalone materials',b,async()=>{await button.press('Enter');await checks(plan,p=>selected(p,'geometry'));});
+ await assertNoRecursion('open standalone materials',b,async()=>{await button.press('Enter');await checks(plan,p=>spread(p,1,100));});
  await assertNoRecursion('close standalone materials',a,async()=>{
   await refTab(a,'close').press('Space');await checks(plan,p=>reference(p).waitFor({state:'hidden',timeout:9000}));
  });
@@ -307,9 +313,10 @@ async function menus(exam) {
  await sleep(250);assert.deepEqual(writeCount(),beforeOpen);
  assert.equal(await a.locator('#ogeDialog[open]').count(),0);assert.equal(await t.locator('#ogeDialog[open]').count(),0);
  await b.keyboard.press('Escape');
- await click(b,'#ogeSheetSound');await b.locator('#ogeSheetSound[aria-pressed=true]').waitFor();
- assert.equal(await a.locator('#ogeSheetSound').getAttribute('aria-pressed'),'false');
- assert.equal(await t.locator('#ogeSheetSound').getAttribute('aria-pressed'),'false');
+ await b.locator('#ogeSheetSound[aria-pressed=true]').waitFor();
+ await click(b,'#ogeSheetSound');await b.locator('#ogeSheetSound[aria-pressed=false]').waitFor();
+ assert.equal(await a.locator('#ogeSheetSound').getAttribute('aria-pressed'),'true');
+ assert.equal(await t.locator('#ogeSheetSound').getAttribute('aria-pressed'),'true');
  await click(b,'#ogeSurprise');await b.locator('dialog.oge-surprise-settings[open]').waitFor();
  await b.getByRole('checkbox').check();
  await b.keyboard.press('Escape');
@@ -487,9 +494,109 @@ async function epochs(exam,{t,a,b,appId}){
  for(const p of [a,b])assert.equal(await modal(p,'theory').count(),0,'previous epoch received current activity');
  console.log('EPOCH',exam,'two prior members do not see new room activity');
 }
+const theoryCanvas='#ogeTheoryInk';
+const noteTool=(p,key)=>modal(p,'theory').locator('[data-theory-ink="'+key+'"]');
+async function ensureTheoryPen(p){
+ const tools=noteTool(p,'tools');
+ await tools.waitFor({state:'visible'});
+ if(await tools.getAttribute('aria-expanded')==='false')await tools.click();
+ await noteTool(p,'pen').click();
+}
+async function soloTheoryInk(exam){
+ const p=await checkedVisit(exam,true,'',{skip:true,viewport:{width:320,height:568}});
+ try{
+  await click(p,'#ogeTheory');await theoryPage(p,1);await ensureTheoryPen(p);
+  for(const [w,h] of [[320,568],[526,320],[390,844]]){
+   await p.setViewportSize({width:w,height:h});
+   for(const action of ['close','reference','next'])assert.ok(await theoryBtn(p,action).evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+   }),'covered theory control '+action+' on '+w+'×'+h);
+  }
+  await horizontal(p,theoryCanvas,.24);await ink(p,1,theoryCanvas);const first=await paths(p,theoryCanvas);
+  await theoryBtn(p,'next').click();await theoryPage(p,2);await ink(p,0,theoryCanvas);
+  await horizontal(p,theoryCanvas,.56);await ink(p,1,theoryCanvas);
+  await theoryBtn(p,'prev').click();await theoryPage(p,1);await ink(p,1,theoryCanvas);
+  assert.deepEqual(await paths(p,theoryCanvas),first);
+  await noteTool(p,'clear').click();await ink(p,0,theoryCanvas);
+  assert.equal(await p.locator('#ogeDialog[open]').count(),0,'this clear must not request confirmation');
+  await theoryBtn(p,'next').click();await theoryPage(p,2);await ink(p,1,theoryCanvas);
+  await theoryBtn(p,'reference').click();await reference(p).waitFor();
+  await p.keyboard.press('Escape');await reference(p).waitFor({state:'hidden'});
+  await ink(p,1,theoryCanvas);
+  await theoryBtn(p,'close').click();await lessonClose(p,'theory');
+  await p.reload();await click(p,'#ogeTheory');await theoryPage(p,1);await ink(p,0,theoryCanvas);
+  await theoryBtn(p,'next').click();await theoryPage(p,2);await ink(p,1,theoryCanvas);
+  await ensureTheoryPen(p);await noteTool(p,'undo').click();await ink(p,0,theoryCanvas);
+  console.log('THEORY SOLO',exam,'mobile controls; page-isolated ink; clear; reference; reload and undo');
+ }finally{await p.context().close();}
+}
+async function syncedTheoryInk(exam,includePdf=false){
+ const {t,a,b,appId}=await setup(exam);
+ const all=[t,a,b],onPage=i=>checks(all,p=>theoryPage(p,i)),total=n=>checks(all,p=>ink(p,n,theoryCanvas));
+ try{
+  await draw(a,'#ogePadInk',.45);await checks(all,p=>ink(p,1));
+  const original=await paths(t);
+  await click(t,'#ogeTheory');await onPage(1);
+  await ensureTheoryPen(t);await horizontal(t,theoryCanvas,.18,()=>total(1));
+  await ensureTheoryPen(a);await horizontal(a,theoryCanvas,.34,()=>total(2));
+  await ensureTheoryPen(b);await horizontal(b,theoryCanvas,.59,()=>total(3));
+  const initial=await paths(t,theoryCanvas);
+  await theoryBtn(a,'next').click();await onPage(2);await total(0);
+  await horizontal(b,theoryCanvas,.42,()=>total(1));
+  await theoryBtn(t,'prev').click();await onPage(1);await total(3);
+  assert.deepEqual(await paths(b,theoryCanvas),initial);
+  await noteTool(a,'clear').click();await total(2);await noteTool(t,'clear').click();await total(1);
+  await noteTool(b,'eraser').click();
+  await b.mouse.click(...await go(b,theoryCanvas,.47,.59));await total(0);
+  await theoryBtn(b,'next').click();await onPage(2);await total(1);
+  await theoryBtn(t,'close').click();await checks(all,p=>lessonClose(p,'theory'));
+  // The shared worksheet and its PDF are unrelated to the theory surfaces.
+  assert.deepEqual(await paths(t),original);
+  if(includePdf)await download(a,1,false,false,'theory-scope-worksheet.pdf');
+  await click(a,'#ogeTheory');await onPage(1);await total(0);
+  await theoryBtn(a,'next').click();await onPage(2);await total(1);
+  const {epoch}=await db(appId,'/meta');
+  const raw=await db(appId,'/slideCollaborativeInk');
+  assert.ok(Object.values(raw).flatMap(byEpoch=>Object.values(byEpoch[epoch]||{}))
+   .some(record=>record.surface.startsWith('theory__'+exam+'__2__')&&!record.deleted));
+  await theoryBtn(a,'close').click();await checks(all,p=>lessonClose(p,'theory'));
+  console.log('THEORY SYNC',exam,'teacher/A/B live before pen-up, role clear+eraser, page isolation, worksheet unchanged');
+ }finally{await checks(all,p=>p.context().close());}
+}
+async function celebrationOnly(exam){
+ const {t,a,b,all}=await setup(exam);
+ try{
+  await sleep(500);
+  await checks(all,p=>p.evaluate(()=>{
+   window.testSalutes=0;
+   new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)
+    if(n.nodeType===1&&n.matches('[data-oge-celebration]'))window.testSalutes++;}).observe(document.body,{childList:true,subtree:true});
+  }));
+  const task=(await qtd(t)).tasks[0];
+  const submit=async(p,value)=>{await p.locator('#ogeInput').fill(value);await click(p,'#ogeCheck');};
+  const expectCount=n=>checks(all,p=>p.waitForFunction(n=>window.testSalutes===n,n,{timeout:3500}));
+  await submit(t,'-999');await sleep(300);
+  assert.deepEqual(await checks(all,p=>p.evaluate(()=>window.testSalutes)),[0,0,0]);
+  await a.emulateMedia({reducedMotion:'reduce'});await submit(a,task.answers[0]);
+  await expectCount(1);
+  assert.equal(await a.locator('[data-oge-celebration]').getAttribute('data-oge-celebration'),'still');
+  await sleep(1400);await submit(t,task.answers[0]);await expectCount(2);
+  await sleep(1300);
+  assert.deepEqual(await checks(all,p=>p.evaluate(()=>window.testSalutes)),[2,2,2]);
+  const scope=await qtd(t), meta=await db(scope.appId,'/meta'), saved=await db(scope.appId,'/epochs/'+meta.epoch+'/celebration');
+  assert.deepEqual(Object.keys(saved).sort(),['at','client','epoch','id','member','page','scene','turn']);
+  await draw(a,'#ogeStatement',.46);await ink(t,1,'#ogePageInk');await ink(b,1,'#ogePageInk');
+  await click(a,'#boardClear');assert.equal(await a.locator('#ogeDialog[open]').count(),0);
+  await checks(all,p=>ink(p,0,'#ogePageInk'));assert.equal(await a.locator('#ogeInput').inputValue(),task.answers[0]);
+  console.log('CELEBRATION',exam,'2 peer+local correct, zero wrong, still, no input stored, immediate mirrored clear');
+ }finally{await checks(all,p=>p.context().close());}
+}
 try{
  emulator=await liveEmulator();browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
- if(firstSet==='baseline')await baseline(n);
+ if(firstSet==='celebrationOnly')await celebrationOnly(n);
+ else if(firstSet==='theoryInk'){await soloTheoryInk(n);await syncedTheoryInk(n,n===18);}
+ else if(firstSet==='baseline')await baseline(n);
  else if(firstSet==='legacy')await legacyRoom(n);
  else if(firstSet==='gamesDirect'||firstSet==='raceCheck'){
    const ctx=await setup(n);
@@ -503,6 +610,7 @@ try{
   if(firstSet==='full'||firstSet==='ink')await notes(n,ctx);
   if(firstSet==='full'||firstSet==='games')await games(n,ctx);
   if(firstSet==='full'||firstSet==='epoch')await epochs(n,ctx);
+  if(firstSet==='full'){await soloTheoryInk(n);await syncedTheoryInk(n,n===18);}
  }
  assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
 }finally {await browser?.close();emulator?.kill();}

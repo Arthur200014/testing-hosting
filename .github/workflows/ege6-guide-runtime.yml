@@ -10,6 +10,7 @@ on:
       - 'shared/interactive/v1/oge-*.js'
       - 'shared/interactive/v1/oge-*.css'
       - 'shared/interactive/v1/oge-quest-media/**'
+      - 'shared/interactive/v1/oge-reference-pages/**'
       - 'shared/interactive/v1/oge-quest-*.test.mjs'
       - 'scripts/oge-geometry-guide-browser.mjs'
       - 'scripts/oge-lesson-sync-browser.mjs'
@@ -74,6 +75,7 @@ jobs:
           node scripts/oge-lesson-sync-browser.mjs "$RUNNER_TEMP" full 18
           node scripts/oge-lesson-sync-browser.mjs "$RUNNER_TEMP" legacy 19
           node scripts/oge-lesson-sync-browser.mjs "$RUNNER_TEMP" raceCheck 18
+          node scripts/oge-lesson-sync-browser.mjs "$RUNNER_TEMP" celebrationOnly 18
       - name: Standalone shared lesson controls
         run: node scripts/interactive-lesson-ui-browser.mjs
       - name: Lesson UI, paired students and individual results with local RTDB and simulated GAS

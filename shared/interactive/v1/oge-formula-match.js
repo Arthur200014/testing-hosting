@@ -25,7 +25,7 @@ function el(tag, name, text) {
 
 // Practice may be mirrored inside a joint lesson, never in the worksheet,
 // individual exam answers or progress of either participant.
-export function createFormulaMatch({host, task, renderMath, onSync}) {
+export function createFormulaMatch({host, task, renderMath, onSync, onCorrect}) {
   const rounds = sets[task];
   if (!Array.isArray(rounds)) throw new RangeError('Нет карточек для этого номера');
   const controller = new AbortController();
@@ -187,6 +187,7 @@ export function createFormulaMatch({host, task, renderMath, onSync}) {
   }
   function choose(card, keyboard = false) {
     const first = active;
+    let matched = false;
     if (first === card) {
       clearSelection();
       ready();
@@ -201,9 +202,11 @@ export function createFormulaMatch({host, task, renderMath, onSync}) {
       markMatch(match);
       redraw();
       correctStatus();
+      matched = true;
       if (keyboard) (cards.find(isFree) || next).focus();
     }
     publish();
+    if (matched) onCorrect?.();
   }
 
   on(board, 'click', e => {
