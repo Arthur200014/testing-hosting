@@ -129,7 +129,7 @@ export function createGeometryQuest({
   const body = element('div','gq-body'), bar = element('div','gq-bar');
   const badge = element('div','gq-badge'), notice = element('span','gq-notice');
   notice.setAttribute('role','status');
-  let journey, queue, index, state, closeZoom, closeDebrief, disposed = false;
+  let journey, queue, index, state, closeZoom, closePane, disposed = false;
   let mode = linkedRoute ? 'linked' : 'mixed';
   const drafts = new Map();
   function reset(nextMode = mode, previousIds = null) {
@@ -176,14 +176,15 @@ export function createGeometryQuest({
   };
   function stage(value) {
     closeZoom?.(false);
-    closeDebrief?.(false);
+    closePane?.(false);
     state = host.dataset.questState = value;
     host.dataset.questIndex = String(index);
     host.dataset.questSolved = String(solved());
     body.replaceChildren();
     body.scrollTop = 0;
+    if (value === 'intro') return;
     badge.innerHTML = glyph('flag');
-    badge.append(element('span',null, value === 'intro' || value === 'share' ? 'Квест №' + exam
+    badge.append(element('span',null, value === 'share' ? 'Квест №' + exam
       : value === 'question' ? (index + 1) + ' / 3' : 'Верно ' + solved() + ' / 3'));
     if (value === 'question') badge.append(element('b',null, world.stages[index]));
   }
@@ -235,8 +236,48 @@ export function createGeometryQuest({
     update();
     return {group,picks};
   }
+  // Preview and review leave the current stage mounted, including focus and audio controls.
+  function openPane(pane,trigger,back,initial = back) {
+    function cleanup(restoreFocus) {
+      if (closePane !== cleanup) return;
+      closePane = undefined;
+      closeZoom?.(false);
+      if (pane.open) pane.close();
+      pane.remove();
+      if (restoreFocus && !disposed && trigger.isConnected) focus(trigger);
+    }
+    back.onclick = () => cleanup(true);
+    pane.addEventListener('cancel',e => { e.preventDefault(); cleanup(true); });
+    pane.addEventListener('close',()=>cleanup(true));
+    closePane = cleanup;
+    host.append(pane);
+    try { pane.showModal(); }
+    catch { cleanup(true); return; }
+    focus(initial);
+  }
+  function previewRoute(trigger) {
+    if (disposed || closePane || state !== 'intro' || !trigger.isConnected) return;
+    const pane = element('dialog','gq-preview');
+    const title = element('h2',null,'Маршрут квеста №'+exam);
+    title.id = id + '-preview';
+    pane.setAttribute('aria-labelledby',title.id);
+    const list = element('ol');
+    for (const {card} of journey) {
+      const row = element('li');
+      row.append(element('b',null,card.sourceId),element('span',null,card.prototypeLabel));
+      list.append(row);
+    }
+    const back = button('preview-back','К квесту',null,'gq-main');
+    pane.append(title,list,back);
+    openPane(pane,trigger,back);
+  }
   function intro(returnFromShare = false) {
     stage('intro');
+    const preview = button('preview',null,()=>previewRoute(preview),'gq-tool');
+    preview.setAttribute('aria-haspopup','dialog');
+    preview.innerHTML = glyph('flag');
+    preview.append('Маршрут №'+exam);
+    badge.replaceChildren(preview);
     const story = element('section','gq-story');
     const copy = element('div','gq-copy');
     let openingLab = false, copying = false;
@@ -254,6 +295,7 @@ export function createGeometryQuest({
       copy.append(startRow);
     } else copy.append(start);
     function pendingModes(pending) {
+      preview.disabled = pending;
       for (const pick of picker?.picks ?? []) pick.disabled = pending;
     }
     let share;
@@ -472,7 +514,7 @@ export function createGeometryQuest({
   // Review only a solved card. Keep the results (and any pending retry)
   // mounted underneath, without replaying the win sound or advancing a step.
   function debrief(item,trigger) {
-    if (disposed || closeDebrief || state !== 'finished' || !item.solved || !trigger.isConnected) return;
+    if (disposed || closePane || state !== 'finished' || !item.solved || !trigger.isConnected) return;
     const task = item.card;
     const pane = element('dialog','gq-debrief');
     const header = element('header');
@@ -493,7 +535,7 @@ export function createGeometryQuest({
     answer.id = id + '-answer';
     content.append(exercise,answer);
     const actions = element('div','gq-result-actions');
-    const back = button('review-back','К итогам',()=>cleanup(true));
+    const back = button('review-back','К итогам');
     const reveal = button('reveal','Сверить ход',()=>{
       const show = answer.hidden;
       if (show && !answer.firstChild) answer.append(solution(task).review);
@@ -507,21 +549,7 @@ export function createGeometryQuest({
     reveal.setAttribute('aria-expanded','false');
     actions.append(back,reveal);
     pane.append(header,content,actions);
-    function cleanup(restoreFocus) {
-      if (closeDebrief !== cleanup) return;
-      closeDebrief = undefined;
-      closeZoom?.(false);
-      if (pane.open) pane.close();
-      pane.remove();
-      if (restoreFocus && !disposed && trigger.isConnected) focus(trigger);
-    }
-    pane.addEventListener('cancel',e => { e.preventDefault(); cleanup(true); });
-    pane.addEventListener('close',()=>cleanup(true));
-    closeDebrief = cleanup;
-    host.append(pane);
-    try { pane.showModal(); }
-    catch { cleanup(true); return; }
-    focus(content);
+    openPane(pane,trigger,back,content);
   }
   function advance() {
     if (disposed) return;
@@ -722,7 +750,7 @@ export function createGeometryQuest({
       if (disposed) return;
       disposed = true;
       closeZoom?.(false);
-      closeDebrief?.(false);
+      closePane?.(false);
       audio.destroy();
       host.replaceChildren();
       host.classList.remove('gq');

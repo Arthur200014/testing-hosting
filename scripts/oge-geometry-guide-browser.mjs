@@ -743,6 +743,37 @@ async function sharedRoute({live=true}={}){
     } finally {await p.context().close();}
   }
 }
+async function previewRoute(p,tasks,ids,escape=false){
+  const q=nextStates(p,'quest');
+  const trigger=q.action('preview'), back=q.action('preview-back');
+  const snapshot=()=>q.host.evaluate(el=>[
+    location.href,el.dataset.questMode,el.dataset.questIndex,el.dataset.questSolved,
+    ...[...el.querySelectorAll('[aria-pressed],[aria-checked]')].map(b=>b.ariaPressed??b.ariaChecked)
+  ]);
+  const before=await snapshot();
+  const accessible=el=>{
+    const r=el.getBoundingClientRect();
+    return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;
+  };
+  assert.ok(await trigger.evaluate(accessible),'route preview inaccessible');
+  await trigger.press('Enter');
+  const pane=q.host.locator('dialog.gq-preview[open]');
+  await back.and(p.locator(':focus')).waitFor();
+  assert.ok(await back.evaluate(accessible));
+  assert.ok(await pane.evaluate(el=>el.matches(':modal')&&[el,el.querySelector('ol')].every(node=>
+    node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1)));
+  assert.equal(await pane.locator('input,button,[data-bank-id],.gq-explain').count(),1);
+  assert.deepEqual(await pane.locator('ol li').evaluateAll(rows=>rows.map(row=>[...row.children].map(c=>c.textContent))),ids.map(id=>{
+    const t=tasks.find(card=>card.id===id);
+    return [t.sourceId,t.prototypeLabel];
+  }));
+  if(escape)await p.keyboard.press('Escape');
+  else await back.tap();
+  await trigger.and(p.locator(':focus')).waitFor();
+  await q.state('intro');
+  assert.equal(await pane.count(),0);
+  assert.deepEqual(await snapshot(),before,'route preview changed quest state');
+}
 async function themedRoute(){
   const exam=16;
   const source=await visit(exam,true);
@@ -780,6 +811,7 @@ async function themedRoute(){
     assert.equal(await mode(q,'topic').getAttribute('aria-checked'),'false');
     const mixed=await copied();
     assert.equal(new Set(ids(mixed).map(category)).size,3);
+    await previewRoute(source,tasks,ids(mixed),true);
     assert.equal(await copied(),mixed,'copying alone must not replace selected cards');
     await q.action('music').tap();
     await q.action('sound').tap();
@@ -797,6 +829,7 @@ async function themedRoute(){
     await mode(q,'topic').and(source.locator(':focus')).waitFor();
     assert.equal(await copied(),topic,'returning to the topic changed its selected cards');
     await source.setViewportSize({width:526,height:320});
+    await previewRoute(source,tasks,order);
     assert.equal(await copied(),topic,'rotating the screen changed the route');
     const fit=await q.host.evaluate(el=>{
       const dialog=el.closest('dialog');
@@ -832,6 +865,7 @@ async function themedRoute(){
       await linked.state('intro');
       assert.equal(await linked.host.getAttribute('data-quest-mode'),'linked');
       assert.equal(await linked.action('mode').count(),0);
+      await previewRoute(recipient,tasks,order,true);
       assert.deepEqual(await nextQuestIDs(recipient),order);
       assert.equal(await q.host.getAttribute('data-quest-solved'),'1');
       assert.deepEqual(await nextStorage(recipient),before,'the quest wrote recipient progress');
