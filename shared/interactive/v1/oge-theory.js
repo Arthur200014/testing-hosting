@@ -290,8 +290,8 @@ function control(action,text,aria){
   return button;
 }
 
-/** Local, read-only introduction. The guide owns the dialog, storage and return focus. */
-export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onClose,onReference,onSync}){
+/** Theory pages; the guide owns the dialog, annotation transport and return focus. */
+export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onClose,onReference,onSync,mountInk}){
   const pages=lessons[exam];
   if(!pages?.length)throw Error('Для этого задания нет теории');
   const root=element('section','oge-theory');
@@ -310,7 +310,7 @@ export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onC
   const progress=element('progress','th-progress');
   progress.max=pages.length;
   progress.setAttribute('aria-label','Страница теории');
-  const main=element('div','th-main'), article=element('article','th-copy');
+  const stage=element('div','th-stage'),main=element('div','th-main'),article=element('article','th-copy');
   article.setAttribute('aria-live','polite');
   article.setAttribute('aria-atomic','true');
   const figure=element('figure','th-figure'), caption=element('figcaption','th-caption');
@@ -327,8 +327,8 @@ export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onC
   const next=control('next','Далее →');
   footer.append(prev,select,replay,next);
   main.append(article,figure);
-  root.append(header,progress,main,footer);
-  let index=-1,replayId=0,disposed=false;
+  stage.append(main);root.append(header,progress,stage,footer);
+  let index=-1,replayId=0,disposed=false,ink;
   const getSync=()=>({page:index+1,replay:replayId});
   const emit=()=>onSync?.(getSync());
   function draw(){
@@ -338,6 +338,7 @@ export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onC
   }
   function show(i,local=false){
     if(disposed||!Number.isInteger(i)||i<0||i>=pages.length||i===index)return;
+    ink?.flush();
     index=i;
     replayId=0;
     const [prototypes,heading,story,formula,example]=pages[i];
@@ -363,6 +364,7 @@ export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onC
     if(local&&!i&&document.activeElement===prev)next.focus({preventScroll:true});
     prev.disabled=!i;
     main.scrollTop=0;
+    ink?.refresh();
     if(local)emit();
   }
   prev.onclick=()=>show(index-1,true);
@@ -385,6 +387,7 @@ export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onC
   });
   show(0);
   host.replaceChildren(root);
+  ink=mountInk?.({root,stage,main,article,figure,footer,getPage:()=>index+1});
   next.focus({preventScroll:true});
   return {getSync,applySync(snapshot){
     const {page,replay=0}=snapshot??{};
@@ -398,6 +401,7 @@ export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onC
     return true;
   },destroy(){
     disposed=true;
+    ink?.destroy();
     root.remove();
   }};
 }

@@ -68,3 +68,13 @@ export function changeLessonScene(raw,scope,change){
  else return;
  return readLessonScene(next,scope)??undefined;
 }
+
+// An acknowledgement is visual only, valid for one open scene/worksheet
+// revision, and short-lived. It carries no answers or scoring data.
+export function readCelebrationEvent(raw,{epoch,page,turn,scene},now){
+ if(!raw||raw.epoch!==epoch||raw.page!==page||raw.turn!==turn||raw.scene!==scene||
+   !isToken(raw.id)||!isToken(raw.client)||!isToken(raw.member)||!Number.isFinite(raw.at))return null;
+ const age=now-raw.at;
+ if(!Number.isFinite(age)||age < -1000||age > 2500)return null;
+ return {id:raw.id,client:raw.client,member:raw.member};
+}

@@ -46,11 +46,11 @@ async function visit(n,hasTouch=false,query='',{keepTheory=false,observeAudio=fa
   await context.addInitScript(port=>{window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port};},port);
   if(observeAudio)await context.addInitScript(()=>{
     const calls=window.ogeSoundCalls={contexts:0,notes:0};
-    const param=()=>({value:0,setValueAtTime(){},exponentialRampToValueAtTime(){}});
+    const param=()=>({value:0,setValueAtTime(){},setTargetAtTime(){},exponentialRampToValueAtTime(){}});
     window.AudioContext=class{
       constructor(){calls.contexts++;this.state='suspended';this.currentTime=0;this.destination={};}
-      createGain(){return {gain:param(),connect(){},disconnect(){}};}
-      createOscillator(){return {frequency:param(),connect(){},disconnect(){},start(){calls.notes++;},stop(){}};}
+      createGain(){return {gain:param(),connect(){return this;},disconnect(){}};}
+      createOscillator(){return {frequency:param(),connect(){return this;},disconnect(){},start(){calls.notes++;},stop(){}};}
       async resume(){this.state='running';}
       async close(){this.state='closed';}
     };
@@ -65,6 +65,8 @@ async function visit(n,hasTouch=false,query='',{keepTheory=false,observeAudio=fa
       if (name===dir+'oge-geometry-guide.js') return js(runtime);
       if (/^shared\/interactive\/v1\/oge-quest-media\/(?:madagascar|lighthouse|glider|grid|tiles)\.webp$/.test(name))
         return r.fulfill({contentType:'image/webp',body:await readFile(name)});
+      if (/^shared\/interactive\/v1\/oge-reference-pages\/(?:algebra|geometry)\.svg$/.test(name))
+        return r.fulfill({contentType:'image/svg+xml',body:await readFile(name)});
       if (['oge-geometry-guide','oge-formula-match','oge-fuel-race','oge-quest','oge-geometry-lab','oge-theory','oge-reference'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
       if (/^shared\/interactive\/v1\/[a-z0-9-]+\.js$/.test(name)) return js(await readFile(name));
     }
@@ -144,19 +146,24 @@ async function referencePanel(n,width,height){
     await theory.locator('[data-theory=next]').tap();
     const current=theory.locator('.oge-theory[data-theory-page="2"]');
     await current.locator('[data-theory=reference]').tap();
-    await reference.locator('[data-reference=geometry]:focus').waitFor();
-    assert.ok(await reference.getByText('Теорема Пифагора').isVisible());
-    await p.keyboard.press('ArrowRight');
-    assert.ok(await reference.getByText('Дискриминант').isVisible());
-    await p.keyboard.press('ArrowRight');
-    assert.equal(await reference.locator('tbody tr:visible').count(),8);
-    await p.keyboard.press('End');
-    await reference.locator('select').selectOption('9');
-    assert.ok(await reference.getByText('9801',{exact:true}).isVisible());
+    const pages=reference.locator('[data-reference=page]'),image=reference.locator('img.or-ref-page');
+    const page=(i,zoom)=>reference.locator('[data-reference-page="'+i+'"][data-reference-zoom="'+zoom+'"]');
+    await pages.and(p.locator(':focus')).waitFor();
+    await page(1,100).waitFor();
+    const sheet=await image.evaluate(async el=>{await el.decode();return [new URL(el.src).pathname,el.naturalWidth,el.naturalHeight,el.offsetWidth];});
+    assert.ok(sheet[0].endsWith('/algebra.svg')&&sheet[1]>sheet[2]&&sheet[3]>50,'missing original algebra spread');
+    assert.equal(await reference.locator('math, table').count(),0,'materials must not recreate formulas');
+    await reference.locator('[data-reference=zoom-in]').press('Enter');
+    await page(1,125).waitFor();
+    assert.ok(await image.evaluate(el=>el.offsetWidth)>sheet[3]*1.1,'zoom did not enlarge original page');
+    await pages.selectOption('2');
+    await page(2,125).waitFor();
+    assert.ok(await image.evaluate(async el=>{await el.decode();return new URL(el.src).pathname.endsWith('/geometry.svg');}));
+    await reference.locator('[data-reference=zoom-reset]').press('Enter');
+    await page(2,100).waitFor();
     assert.ok(await reference.evaluate(dialog=>{
-      const r=dialog.getBoundingClientRect();
-      const panel=[...dialog.querySelectorAll('[role=tabpanel]')].find(el=>!el.hidden);
-      return r.right<=innerWidth&&r.bottom<=innerHeight&&panel.scrollWidth<=panel.clientWidth+1;
+      const r=dialog.getBoundingClientRect(),scroll=dialog.querySelector('.or-ref-viewport');
+      return r.right<=innerWidth+.5&&r.bottom<=innerHeight+.5&&scroll.clientWidth>50&&scroll.clientHeight>45;
     }),'reference exceeds the viewport');
     await p.keyboard.press('Escape');
     await reference.waitFor({state:'hidden'});
@@ -176,23 +183,43 @@ async function referencePanel(n,width,height){
   }finally{await p.context().close();}
 }
 async function worksheetSounds(){
-  const p=await visit(18,true,'',{observeAudio:true});
+  const p=await visit(18,true,'',{keepTheory:true,observeAudio:true});
   try{
     await p.setViewportSize({width:320,height:568});
+    const theory=p.locator('dialog.oge-activity[data-kind="theory"][open]');
+    await theory.waitFor();
     const sound=p.locator('#ogeSheetSound'),input=p.locator('#ogeInput');
     const count=()=>p.evaluate(()=>({...window.ogeSoundCalls}));
+    assert.equal(await sound.getAttribute('aria-pressed'),'true');
+    assert.deepEqual(await count(),{contexts:0,notes:0},'theory autoplayed before a gesture');
+    await theory.locator('[data-theory="skip"]').evaluate(el=>el.click());
+    await theory.waitFor({state:'hidden'});
+    assert.deepEqual(await count(),{contexts:0,notes:0},'synthetic click unlocked audio');
     await input.fill('999999');await input.press('Enter');
-    assert.deepEqual(await count(),{contexts:0,notes:0});
+    await p.waitForFunction(()=>window.ogeSoundCalls.notes===2);
+    assert.deepEqual(await count(),{contexts:1,notes:2});
+    await sound.tap();
+    assert.equal(await sound.getAttribute('aria-pressed'),'false');
+    await input.press('Enter');
+    assert.deepEqual(await count(),{contexts:1,notes:2});
+    for(const [launch,mode] of [['#ogeQuest','quest'],['#ogeDrive','race']]){
+      await p.locator(launch).tap();
+      const dlg=p.locator('dialog.oge-activity[data-kind="'+mode+'"][open]');
+      const control=key=>dlg.locator('[data-'+mode+'="'+key+'"]');
+      await control('sound').waitFor();
+      assert.equal(await control('sound').getAttribute('aria-pressed'),'false','saved mute was ignored');
+      assert.equal(await control('music').getAttribute('aria-pressed'),'false');
+      await control('close').tap();await dlg.waitFor({state:'hidden'});
+    }
+    await p.reload();
+    await input.waitFor();
+    assert.equal(await sound.getAttribute('aria-pressed'),'false');
+    await input.fill('999999');await input.press('Enter');
+    assert.deepEqual(await count(),{contexts:0,notes:0},'muted reload unlocked audio');
     await sound.tap();
     assert.equal(await sound.getAttribute('aria-pressed'),'true');
     await p.waitForFunction(()=>window.ogeSoundCalls.notes===2);
     assert.deepEqual(await count(),{contexts:1,notes:2});
-    await input.press('Enter');
-    assert.deepEqual(await count(),{contexts:1,notes:4});
-    await sound.tap();
-    assert.equal(await sound.getAttribute('aria-pressed'),'false');
-    await input.press('Enter');
-    assert.deepEqual(await count(),{contexts:1,notes:4});
   }finally{await p.context().close();}
 }
 const action=(p,name)=>p.locator('#lessonActions').getByRole('button',{name,exact:true}).click();
@@ -254,8 +281,10 @@ async function worksheetErase(t,a,b,other){
   const layer='#ogePageInk', zones=[layer,'#ogeInk','#ogePadInk'];
   const count=(p,num)=>Promise.all(zones.map(z=>ink(p,num,z)));
   const lay=async(p)=>{await draw(p,'#ogeStatement',.26);await draw(p,'#ogeInk',.32);await draw(p,'#ogePadInk',.57);};
-  const openClear=p=>click(p,'#boardClear');
-  const okClear=p=>p.locator('#ogeDialogBody').getByRole('button',{name:'Стереть всё',exact:true}).click();
+  const openClear=async p=>{
+    await click(p,'#boardClear');
+    assert.equal(await p.locator('#ogeDialog[open]').count(),0,'clear opens no confirmation');
+  };
   const pick=slot=>click(t,'[data-oge-seat='+slot+']');
   async function eraseStroke(p,z,fraction){
     const r=await p.locator(z).boundingBox();
@@ -267,8 +296,8 @@ async function worksheetErase(t,a,b,other){
   await draw(a,'#ogePadInk',.45);await ink(t,1);const adjacent=await paths(a);
   await click(t,'#ogePrev');await ink(a,2);
   // Start with a blank current slide (the existing exercise leaves one shared pad stroke).
-  await openClear(t);await okClear(t);await count(t,0);
-  await pick('B');await openClear(t);await okClear(t);await count(t,0);await pick('A');
+  await openClear(t);await count(t,0);
+  await pick('B');await openClear(t);await count(t,0);await pick('A');
   await Promise.all([lay(a),lay(b)]);await count(a,1);await count(b,1);await count(t,1);
   const aBefore=await paths(a,layer), bBefore=await paths(b,layer);
   await draw(t,'#ogeStatement',.72);await ink(a,2,layer);await ink(b,2,layer);
@@ -279,9 +308,8 @@ async function worksheetErase(t,a,b,other){
   const approved=(await a.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent).tasks[0].answers[0]));
   await answer.fill(approved);await click(a,'#ogeCheck');assert.equal(await progress.evaluate(el=>el.value),1);
   await draw(a,'#ogeStatement',.27);
-  await openClear(a);assert.match(await a.locator('#ogeDialogBody').textContent(),/только ваши/);
-  await a.keyboard.press('Escape');for(const z of zones)await ink(a,z===layer?2:1,z);
-  await openClear(a);await okClear(a);await ink(a,1,layer);await ink(a,0,'#ogeInk');await ink(a,0,'#ogePadInk');
+  for(const z of zones)await ink(a,z===layer?2:1,z);
+  await openClear(a);await ink(a,1,layer);await ink(a,0,'#ogeInk');await ink(a,0,'#ogePadInk');
   assert.equal(await answer.inputValue(),approved);
   assert.equal(await progress.evaluate(el=>el.value),1);
   await lay(a);await ink(a,2,layer);await ink(t,2,layer);
@@ -297,20 +325,20 @@ async function worksheetErase(t,a,b,other){
     .reduce((expr,key)=>expr+'.child('+JSON.stringify(key)+')','newData')+'.val() != true');
   await emulatorRules(tests.join(' && '));
   try{
-    await openClear(t);await okClear(t);
+    await openClear(t);
     await t.locator('#ogeResult').filter({hasText:'Часть пометок не удалось удалить.'}).waitFor();
     await count(a,1);await count(t,1);await count(b,1);
     assert.deepEqual(await pupilMarks(),before,'denied marks changed in the emulator');
   }finally{await emulatorRules(true);}
-  await openClear(t);await okClear(t);
+  await openClear(t);
   await count(t,0);await count(a,0);await count(b,1);
-  await pick('B');await count(t,1);await openClear(t);await okClear(t);await count(t,0);await count(b,0);
+  await pick('B');await count(t,1);await openClear(t);await count(t,0);await count(b,0);
   assert.equal(await answer.inputValue(),approved);
   assert.equal(await progress.evaluate(el=>el.value),1);
   await click(t,'#ogeNext');await Promise.all([t,a,b].map(p=>source(p,other)));
   await ink(a,1);assert.deepEqual(await paths(a),adjacent,'clear changed an adjacent slide');
   await click(a,'#boardUndo');await ink(a,0); // Restore the adjacent slide for the existing PDF scenario.
-  console.log('OGE 18: eraser A/B, clear 3 zones (teacher and pupil), confirmation, denied write, answers and adjacent slide passed');
+  console.log('OGE 18: eraser A/B, one-tap clear in 3 zones (teacher and pupil), denied write, answers and adjacent slide passed');
 }
 async function pickRebuild(t,a,b){
   await click(t,'[data-oge-seat=A]');
@@ -540,12 +568,14 @@ async function fuelRace(p,n,tasks){
   await state('ready');
   for(const name of ['music','sound']){
     const control=field(name);
-    assert.equal(await control.getAttribute('aria-pressed'),'false');
+    assert.equal(await control.getAttribute('aria-pressed'),String(name==='sound'));
     assert.ok(await control.evaluate(el=>{
       const {x,y,width,height}=el.getBoundingClientRect();
       return width>=44 && height>=44 && el.contains(document.elementFromPoint(x+22,y+22));
     }),'inaccessible race audio: '+name);
   }
+  await field('sound').tap();
+  assert.equal(await field('sound').getAttribute('aria-pressed'),'false');
   await field('sound').tap();
   await field('music').press('Enter');
   assert.equal(await field('sound').getAttribute('aria-pressed'),'true');
@@ -665,7 +695,7 @@ async function fuelRace(p,n,tasks){
   await click(p,'#ogeDrive');
   await state('ready');
   assert.equal(await station(),'0');
-  for(const name of ['music','sound'])assert.equal(await field(name).getAttribute('aria-pressed'),'false');
+  for(const name of ['music','sound'])assert.equal(await field(name).getAttribute('aria-pressed'),String(name==='sound'));
   await field('close').click();
   await p.locator('#ogeDrive:focus').waitFor();
   await click(p,'#ogeDrive');
@@ -747,19 +777,19 @@ async function quest(p,n,tasks){
     if(movePawn)await host.locator('.gq-path .gq-mascot').dragTo(host.locator('.gq-flag'));
     else await field('next').tap();
   }
-  const muted=async()=>{
-    for(const key of ['music','sound'])assert.equal(await field(key).getAttribute('aria-pressed'),'false',key+' must start muted');
+  const soundState=async(enabled)=>{
+    assert.equal(await field('music').getAttribute('aria-pressed'),'false','music must be opt-in');
+    assert.equal(await field('sound').getAttribute('aria-pressed'),String(enabled));
   };
   await p.locator('#ogeQuest').tap();
   await state('intro');
-  await muted();
+  await soundState(true);
   await checkLayout();
-  for(const key of ['music','sound']){
-    await field(key).tap();
-    assert.equal(await field(key).getAttribute('aria-pressed'),'true');
-    await field(key).tap();
-  }
-  await muted();
+  await field('music').tap();
+  assert.equal(await field('music').getAttribute('aria-pressed'),'true');
+  await field('music').tap();
+  await field('sound').tap();
+  await soundState(false);
   await p.keyboard.press('Control+z');
   await field('start').tap();
   let skipped;
@@ -889,7 +919,9 @@ async function quest(p,n,tasks){
   await p.locator('#ogeQuest:focus').waitFor();
   await click(p,'#ogeQuest');
   await state('intro');
-  await muted();
+  await soundState(false);
+  await field('sound').tap();
+  await soundState(true);
   await field('close').click();
   await p.locator('#ogeQuest:focus').waitFor();
   assert.deepEqual(await snapshot(),before,'quest wrote worksheet answers or position');
@@ -1139,7 +1171,6 @@ async function themedRoute(){
     await previewRoute(source,tasks,ids(mixed),true);
     assert.equal(await copied(),mixed,'copying alone must not replace selected cards');
     await q.action('music').tap();
-    await q.action('sound').tap();
     await mode(q,'topic').tap();
     assert.equal(await q.host.getAttribute('data-quest-mode'),'topic');
     assert.equal(await mode(q,'topic').getAttribute('aria-checked'),'true');
@@ -1279,7 +1310,7 @@ async function geometryLab(n){
       assert.equal(await copyRoute(),link,'lab changed the chosen route');
     };
     if(n===15){
-      await p.route('**/oge-geometry-lab.js',r=>r.abort(),{times:1});
+      await p.route(/\/oge-geometry-lab\.js(?:\?.*)?$/,r=>r.abort(),{times:1});
       await q.action('lab').tap();
       await q.host.getByText('Не удалось открыть лабораторию',{exact:false}).waitFor();
       assert.equal(await l.dialog.count(),0);
@@ -1555,7 +1586,12 @@ async function questSurprise(){
     assert.deepEqual(await submit(''),{drawn:false,solved:0,focused:'answer',rolls:0});
     assert.deepEqual(await submit('999999'),{drawn:true,solved:0,focused:'answer',rolls:1});
     const photo=q.host.locator('.oge-surprise-owl');
-    await photo.waitFor({state:'detached',timeout:1200});
+    assert.ok(await photo.evaluate(el=>{
+      const r=el.getBoundingClientRect(),img=el.querySelector('img');
+      return r.width>=innerWidth-1&&r.height>=innerHeight-1&&getComputedStyle(img).objectFit==='cover'&&
+        getComputedStyle(img).animationName==='oge-surprise-grow'&&getComputedStyle(el).pointerEvents==='none';
+    }),'surprise does not expand to the full viewport');
+    await photo.waitFor({state:'detached',timeout:1500});
     assert.deepEqual(await submit('999999'),{drawn:false,solved:0,focused:'answer',rolls:1},'cooldown bypassed');
     await roll(.19);await submit(answer);
     await q.state('cleared');
@@ -1572,6 +1608,8 @@ async function worksheetSurprise(){
   try{
     await p.setViewportSize({width:526,height:320});
     const input=p.locator('#ogeInput'),trigger=p.locator('#ogeSurprise');
+    await p.locator('#ogeSheetSound').tap();
+    const silent=await p.evaluate(()=>({...window.ogeSoundCalls}));
     const photo=p.locator('.oge-surprise-owl');
     const requests=[];p.on('request',r=>{if(r.url().includes('oge-surprise-photo.js'))requests.push(r.url());});
     await p.evaluate(()=>{Math.random=()=>.08;});
@@ -1584,8 +1622,11 @@ async function worksheetSurprise(){
     await settings.getByRole('button',{name:'Готово'}).click();
     await input.press('Enter');await photo.waitFor();
     assert.ok(await input.evaluate(el=>document.activeElement===el));
-    assert.deepEqual(await p.evaluate(()=>window.ogeSoundCalls),{contexts:0,notes:0});
+    assert.deepEqual(await p.evaluate(()=>window.ogeSoundCalls),silent,'muted surprise played a sound');
     await p.keyboard.press('Escape');await photo.waitFor({state:'detached'});
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await input.press('Enter');
+    assert.equal(await photo.count(),0,'reduced-motion surprise became visible');
     await input.press('Enter');assert.equal(await photo.count(),0,'surprise repeated during cooldown');
   }finally{await p.context().close();}
 }
@@ -1684,6 +1725,7 @@ async function questImportRecovery(failed,width=320){
     const field=name=>dialog.locator('[data-quest="'+name+'"]');
     const error='Квест не открылся. Повторите.';
     const entry='oge-quest.js', art='oge-quest-art.js';
+    const initial=entry+'?v=polish-1', retried=initial+'&retry=1';
     if(width===526)await p.addStyleTag({content:
       '.oge-guide #ogeQuestError:not(:empty){font-family:monospace;font-size:15px;letter-spacing:.08em}'});
     if(failed===art){await draw(p,'#ogeInk');await ink(p,1,'#ogeInk');}
@@ -1731,7 +1773,7 @@ async function questImportRecovery(failed,width=320){
         return misses;
       });
       assert.deepEqual(covered,[],'retry notice text is clipped or under the drawing toolbar');
-      assert.deepEqual(fetches,failed===entry?[entry]:[entry,art]);
+      assert.deepEqual(fetches,failed===entry?[initial]:[initial,art]);
       const before=fetches.slice();
       await sleep(250); // The network is now available; still wait for the user to retry.
       assert.deepEqual(fetches,before);
@@ -1763,9 +1805,9 @@ async function questImportRecovery(failed,width=320){
     await launch.and(p.locator(':focus')).waitFor();
     assert.equal(await result.textContent(),worksheetNotice);
     assert.deepEqual(await snapshot(),prior);
-    const want=failed===entry?[entry,entry+'?retry=1',art+'?retry=1']
-      : failed===art?[entry,art,entry+'?retry=1',art+'?retry=1']
-      : optional?[entry,art,failed]:[entry,art];
+    const want=failed===entry?[initial,retried,art+'?retry=1']
+      : failed===art?[initial,art,retried,art+'?retry=1']
+      : optional?[initial,art,failed]:[initial,art];
     assert.equal(injected,!!failed);
     assert.deepEqual([...fetches].sort(),want.sort());
     await launch.press('Enter');await field('start').waitFor();

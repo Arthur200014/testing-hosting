@@ -1,9 +1,11 @@
+import {audioGestures,isAudioGesture,ogeEffectsEnabled,setOgeEffects,watchOgeEffects} from './oge-audio-preferences.js';
 import {createStandaloneLesson,captureWorksheetJpeg} from './interactive-lesson-ui.js';
-import {createFuelRace} from './oge-fuel-race.js?v=collab-1';
-import {createFormulaMatch} from './oge-formula-match.js?v=collab-1';
+import {createFuelRace} from './oge-fuel-race.js?v=polish-1';
+import {createFormulaMatch} from './oge-formula-match.js?v=polish-1';
 import {chooseTopicQuestCards,createQuestRouteLink,readQuestRoute,withoutRepeatedQuestClaims} from './oge-quest-route.js';
 import {createLocalInkStream,createSvgInkLayer,smoothInkPath} from './drawing-transport.js';
-import {changeLessonScene,readLessonScene,writeLessonScene} from './oge-lesson-scene.js';
+import {changeLessonScene,readCelebrationEvent,readLessonScene,writeLessonScene} from './oge-lesson-scene.js?v=polish-1';
+import {createLessonCelebration} from './oge-lesson-celebration.js';
 
 const $=(id,root=document)=>root.querySelector(id);
 const svgNS='http://www.w3.org/2000/svg', mathNS='http://www.w3.org/1998/Math/MathML';
@@ -263,8 +265,9 @@ export async function bootGeometryGuide(config){
   }
   return target==='page'?output:output.map(p=>mapPoint(p,frames[target],unit));
  }
- let frames=layout(),pointer;
+ let frames=layout(),pointer,theoryInk;
  function feed(r,flags){
+  theoryInk?.apply(r,flags);
   const peers=peerInkVisible()?roomPupilIds():[];
   const i=zones.findIndex((zone,j)=>r.surface===readSurface(j)||joined()&&r.surface===prefixSurface(current.id,zone,'shared')||
     peers.includes(r.author)&&r.surface===prefixSurface(current.id,zone,r.author));
@@ -283,6 +286,7 @@ export async function bootGeometryGuide(config){
   frames=layout();
   layers.forEach((layer,i)=>{layer.clear();layer.setSurface(readSurface(i));});
   for(const r of active().getRecords())feed(r,{history:true});
+  theoryInk?.refresh();
  }
  // Hit-testing includes legacy strokes in worksheet coordinates. Pupils erase
  // their ink; a verified teacher can moderate the visible current board.
@@ -473,6 +477,7 @@ export async function bootGeometryGuide(config){
   showSharedAnswers();
   syncInk();progress();
   if(changed){
+   celebration.cancel();
    if(sceneView&&localSceneTask!==task.id){
     closeSynced(reference);closeSynced(activity);
     if(sceneView.kind==='help')closeSynced(dialog);
@@ -480,7 +485,6 @@ export async function bootGeometryGuide(config){
    }
    if(joined())queueMicrotask(()=>void followScene());
    sheetSurprise?.cancel();
-   cueSheet('turn');
    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
     for(const node of [$('#ogeStatement'),f]){
      node.getAnimations?.().forEach(animation=>animation.cancel());
@@ -513,7 +517,8 @@ export async function bootGeometryGuide(config){
  function step(delta){const ix=pages.indexOf(current.prototypeId)+delta;if(pages[ix])void choose(groups.get(pages[ix])[0]);}
  async function choose(task){
   if(!task)return false;
-  if(!joined()){setTask(task);return true;}
+  const switched=task.id!==current.id;
+  if(!joined()){setTask(task);if(switched)cueSheet('turn');return true;}
   if(!net||!canDriveWork())return false;
   const wanted=epoch, owner=roomOwner,actor=member;
   const mayTurn=()=>epoch===wanted&&roomOwner===owner&&member===actor&&canDriveWork()&&net;
@@ -528,7 +533,8 @@ export async function bootGeometryGuide(config){
     return m.collab===1?{...m,id:task.id,pageRev:worksheetRevision(m)+1}:{...m,id:task.id};
    },{applyLocally:false});
    if(!result.committed&&mayTurn())throw Error('Смена страницы отклонена');
-   // The meta subscription applies the committed sheet on every client.
+   // The meta subscription applies the sheet silently on remote clients.
+   if(result.committed&&switched&&mayTurn())cueSheet('turn');
    return result.committed;
   }catch{if(epoch===wanted&&member===actor)notify('Не удалось переключить общий лист. Проверьте соединение.');return false;}
  }
@@ -550,6 +556,7 @@ export async function bootGeometryGuide(config){
   const good=geometryAnswerMatches(input.value,current.answers,config.exam===19);
   if(good){solved.add(current.id);if(!joined())save(prefix+':solved',[...own]);else if(profileKey)save(profileKey+':solved',[...solved]);progress();}
   showFeedback(good,good?'Верно!':'Пока неверно. Попробуйте ещё или откройте подсказку.');
+  if(good)signalCelebration();
  }
  function openDialog(heading,build){
   dialogFocus=document.activeElement;$('#ogeDialogTitle').textContent=heading;dlgBody.replaceChildren();build(dlgBody);
@@ -607,6 +614,37 @@ export async function bootGeometryGuide(config){
  let referenceController,helpController,claimController,localSceneTask;
  const liveSceneAllowed=()=>joined()&&role!=='observer'&&canDriveWork()&&roomMeta?.collab===1;
  const scenePath=()=>`epochs/${epoch}/scene`;
+ const celebration=createLessonCelebration();
+ let stopCelebrations,serverClockOffset=0;
+ const effectScope=()=>({epoch,page:current.id,turn:worksheetRevision(roomMeta),
+  scene:activity.open&&sceneView?.kind===activity.dataset.kind?sceneView.id:''});
+ const effectHost=()=>reference.open?reference:activity.open?
+  activity.querySelector('dialog[data-kind="lab"][open]')||activity:dialog.open?dialog:document.body;
+ function signalCelebration(){
+  celebration.play(effectHost());
+  if(!liveSceneAllowed()||!net||!transport)return;
+  void transport.set('epochs/'+epoch+'/celebration',{...effectScope(),id:uuid(),client:sceneClient,member,
+   at:Date.now()+serverClockOffset}).catch(()=>{});
+ }
+ function listenCelebrations(){
+  if(stopCelebrations||!liveSceneAllowed()||!net)return;
+  const roomEpoch=epoch,roomMember=member,seen=new Set();
+  let first=true;
+  stopCelebrations=transport.subscribe('epochs/'+roomEpoch+'/celebration',snap=>{
+   const initial=first;first=false;
+   const event=snap.val();
+   if(initial||epoch!==roomEpoch||member!==roomMember||!liveSceneAllowed()||!net||document.hidden)return;
+   const update=readCelebrationEvent(event,effectScope(),Date.now()+serverClockOffset);
+   const sender=update&&roomMembers[update.member];
+   if(!sender?.online||update.client===sceneClient||seen.has(update.id)||
+     !(sender.role==='teacher'||sender.role==='student'&&seatOwners.epoch===epoch&&seatOwners[sender.seat]===update.member))return;
+   seen.add(update.id);
+   if(seen.size>32)seen.delete(seen.values().next().value);
+   celebration.play(effectHost());
+  });
+ }
+ function stopCelebrationFeed(){stopCelebrations?.();stopCelebrations=null;celebration.cancel();}
+
  const getSceneScope=()=>({epoch,page:current.id,turn:roomMeta?.pageRev??0,client:sceneClient,member});
  let sceneWriting=false,sceneInFlight;
  const sceneWrites=[];
@@ -682,6 +720,7 @@ export async function bootGeometryGuide(config){
   try{
    const was=sceneView, matching=was?.id===scene.id&&was.kind===scene.kind;
    if(!matching){
+    celebration.cancel();
     closeSynced(reference);closeSynced(activity);
     if(was?.kind==='help')closeSynced(dialog);
     sceneView={id:scene.id,kind:scene.kind};localSceneTask=current.id;
@@ -722,12 +761,14 @@ export async function bootGeometryGuide(config){
  activity.addEventListener('close',()=>{
   sharedDialogClosed(activity,activity.dataset.kind);
   if(activity.open)return;
+  celebration.cancel();
   disposeActivity();
   if(activityReturn?.isConnected)activityReturn.focus({preventScroll:true});
   activityReturn=null;
  });
  function startActivity(kind,title,trigger,setup,remote){
   if(activity.open)return;
+  celebration.cancel();
   disposeActivity();
   activityReturn=trigger;
   activity.dataset.kind=kind;
@@ -746,7 +787,7 @@ export async function bootGeometryGuide(config){
  theoryButton.setAttribute('aria-haspopup','dialog');
  const sheetSound=create('button','♪');
  sheetSound.id='ogeSheetSound';sheetSound.type='button';
- sheetSound.setAttribute('aria-label','Звуки урока');sheetSound.setAttribute('aria-pressed','false');
+ sheetSound.setAttribute('aria-label','Звуки урока');sheetSound.setAttribute('aria-pressed',String(ogeEffectsEnabled()));
  sheetSound.title='Звуки урока';
  const sheetTop=$('.oge-sheet-top');
  const surpriseButton=create('button','✦');
@@ -758,7 +799,7 @@ export async function bootGeometryGuide(config){
   if(sheetSurpriseLoading)return;
   sheetSurpriseLoading=true;surpriseButton.setAttribute('aria-busy','true');
   try{
-   const src='./oge-lesson-surprise.js'+(sheetSurpriseRetry?'?retry='+sheetSurpriseRetry:'');
+   const src='./oge-lesson-surprise.js?v=polish-1'+(sheetSurpriseRetry?'&retry='+sheetSurpriseRetry:'');
    const {createLessonSurprise}=await import(src).catch(error=>{sheetSurpriseRetry++;throw error;});
    if(document.querySelector('dialog[open]'))return;
    sheetSurprise=createLessonSurprise({host:document.body,trigger:surpriseButton});
@@ -786,10 +827,11 @@ export async function bootGeometryGuide(config){
  refButton.onclick=()=>void openReference(refButton);
  placeLessonTools();compactLessonHeader.addEventListener('change',placeLessonTools);
  const Audio=window.AudioContext||window.webkitAudioContext;
- let sheetAudio,sheetVolume,sheetSoundOn=false;
+ let sheetAudio,sheetVolume,sheetUnlock,pendingSheetCue;
  const sheetCues={tap:[460],turn:[470,620],good:[520,660,784],bad:[370,294],surprise:[680,390]};
  function cueSheet(name){
-  if(!sheetSoundOn||sheetAudio?.state!=='running')return;
+  if(!ogeEffectsEnabled()||document.hidden)return;
+  if(sheetAudio?.state!=='running'){if(sheetUnlock)pendingSheetCue=name;return;}
   const context=sheetAudio,begin=context.currentTime;
   sheetCues[name].forEach((frequency,i)=>{
    const at=begin+i*.073,osc=context.createOscillator(),gain=context.createGain();
@@ -800,18 +842,36 @@ export async function bootGeometryGuide(config){
    osc.start(at);osc.stop(at+.1);
   });
  }
+ function sheetSoundState(){
+  sheetSound.setAttribute('aria-pressed',String(!!Audio&&ogeEffectsEnabled()));
+  if(sheetVolume)sheetVolume.gain.value=document.hidden||!ogeEffectsEnabled()?0:.24;
+  if(document.hidden||!ogeEffectsEnabled())pendingSheetCue=undefined;
+ }
+ watchOgeEffects(sheetSoundState);
+ sheetSoundState();
  if(!Audio){sheetSound.disabled=true;sheetSound.title='Звук недоступен в этом браузере';}
- sheetSound.onclick=async()=>{
-  if(!Audio)return;
-  sheetSoundOn=!sheetSoundOn;sheetSound.setAttribute('aria-pressed',String(sheetSoundOn));
-  if(!sheetSoundOn){if(sheetVolume)sheetVolume.gain.value=0;return;}
+ function unlockSheet(e){
+  if(!Audio||!ogeEffectsEnabled()||!isAudioGesture(e)||sheetUnlock)return;
   try{
-   if(!sheetAudio){sheetAudio=new Audio();sheetVolume=sheetAudio.createGain();sheetVolume.connect(sheetAudio.destination);}
-   sheetVolume.gain.value=.24;
-   if(sheetAudio.state!=='running')await sheetAudio.resume();
-   cueSheet('turn');
-  }catch{sheetSoundOn=false;sheetSound.setAttribute('aria-pressed','false');}
+   if(!sheetAudio){sheetAudio=new Audio();sheetVolume=sheetAudio.createGain();sheetVolume.connect(sheetAudio.destination);sheetSoundState();}
+   const context=sheetAudio;
+   if(context.state!=='running')sheetUnlock=context.resume().then(()=>{
+    if(sheetAudio!==context)return;
+    const cue=pendingSheetCue;
+    sheetUnlock=pendingSheetCue=undefined;
+    if(cue)cueSheet(cue);
+   }).catch(()=>{if(sheetAudio===context)sheetUnlock=pendingSheetCue=undefined;});
+  }catch{sheetUnlock=pendingSheetCue=undefined;}
+ }
+ sheetSound.onclick=e=>{
+  if(!Audio)return;
+  setOgeEffects(!ogeEffectsEnabled());
+  if(ogeEffectsEnabled()){unlockSheet(e);cueSheet('turn');}
  };
+ for(const gesture of audioGestures)document.addEventListener(gesture,e=>{
+  if(e.target?.closest?.('#ogeSheetSound,.oge-activity:is([data-kind="race"],[data-kind="quest"])'))return;
+  if(e.target?.closest?.('#ogeApp,#boardToolbar,#ogeDialog,#lessonModal,#sessionPanel,.oge-activity'))unlockSheet(e);
+ },true);
  document.addEventListener('click',e=>{
   const control=e.target?.closest?.('button,summary');
   if(!e.isTrusted||!control||control.disabled||control===sheetSound||control.id==='ogeCheck'||
@@ -819,20 +879,19 @@ export async function bootGeometryGuide(config){
   if(control.closest('#ogeApp,#boardToolbar,#ogeDialog,#lessonModal,#sessionPanel,.oge-activity'))
    cueSheet(control.matches('#ogeTheory,[data-theory="next"],[data-theory="prev"]')?'turn':'tap');
  },true);
- document.addEventListener('visibilitychange',()=>{if(sheetVolume)sheetVolume.gain.value=document.hidden||!sheetSoundOn?0:.24;});
+ document.addEventListener('visibilitychange',sheetSoundState);
  addEventListener('pagehide',()=>{
   sheetSurprise?.cancel();
-  sheetSoundOn=false;sheetSound.setAttribute('aria-pressed','false');
   if(sheetAudio&&sheetAudio.state!=='closed')void sheetAudio.close().catch(()=>{});
-  sheetAudio=sheetVolume=null;
+  sheetAudio=sheetVolume=sheetUnlock=pendingSheetCue=undefined;
  });
  const theorySeenKey=prefix+':theory-intro-v1';
- const styleIsReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-sync-layout-ready').trim()==='1';
+ const styleIsReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-polish-layout-ready').trim()==='1';
  // A cached worksheet can carry the old stylesheet beside a new module.
  // Fetch the coordinated CSS without changing any public worksheet link.
  const lessonStyle=styleIsReady()?Promise.resolve(true):new Promise(resolve=>{
   const link=create('link');link.rel='stylesheet';
-  link.href=new URL('./oge-geometry-guide.css?v=collab-1',import.meta.url).href;
+  link.href=new URL('./oge-geometry-guide.css?v=polish-1',import.meta.url).href;
   const finish=()=>{
    clearTimeout(timer);
    const ready=styleIsReady();
@@ -855,12 +914,14 @@ export async function bootGeometryGuide(config){
  reference.setAttribute('aria-label','Справочные материалы');
  document.body.append(reference);
  let referenceBusy=false,referenceReturn,referenceRetry=0;
- const refCssReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-reference-ready').trim()==='1';
- function loadReferenceStyle(){
-  if(refCssReady())return Promise.resolve();
+ const refCssReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-polish-layout-ready').trim()==='1';
+ async function loadReferenceStyle(){
+  // Don't race the matching import of this stylesheet. Some browsers defer
+  // applying a newly loaded sheet until earlier styles have finished loading.
+  if(refCssReady()||await lessonStyle||refCssReady())return;
   return new Promise((resolve,reject)=>{
    const link=create('link');link.rel='stylesheet';
-   link.href=new URL('./oge-reference.css?v=reference-1',import.meta.url).href;
+   link.href=new URL('./oge-reference.css?v=polish-1',import.meta.url).href;
    const finish=()=>{
     clearTimeout(timer);
     if(refCssReady())resolve();
@@ -889,7 +950,7 @@ export async function bootGeometryGuide(config){
   if(referenceBusy||!canOpen())return;
   referenceBusy=true;trigger.setAttribute('aria-busy','true');
   try{
-   const src='./oge-reference.js?'+new URLSearchParams({v:'collab-1',...(referenceRetry?{retry:String(referenceRetry)}:{})});
+   const src='./oge-reference.js?'+new URLSearchParams({v:'polish-1',...(referenceRetry?{retry:String(referenceRetry)}:{})});
    const [{createGeometryReference}]=await Promise.all([import(src),loadReferenceStyle()]);
    if(!canOpen()||!stillScene(remote)||remote&&!sceneRaw?.reference)return;
    referenceReturn=trigger;
@@ -911,18 +972,158 @@ export async function bootGeometryGuide(config){
    }
   }finally{referenceBusy=false;trigger.removeAttribute('aria-busy');}
  }
+ function mountTheoryInk({root,stage,main:content,article,figure,footer,getPage}){
+  const joinedAtMount=joined(),roomEpoch=epoch,actor=member,live=joinedAtMount&&collaborative();
+  const stream=live?remote:local,author=live?actor:'solo';
+  const surface=(view,page=getPage())=>['theory',config.exam,page,view].join('__');
+  const writeSurface=()=>surface(live?(teacher()?'shared':author):'solo');
+  const sameSession=()=>joined()===joinedAtMount&&(!joinedAtMount||epoch===roomEpoch&&member===actor&&(!live||remote===stream));
+  const canWrite=()=>sameSession()&&(!joinedAtMount||canWriteSheet());
+  const canErase=r=>canWrite()&&r.scope===(live?roomEpoch:'solo')&&(
+   r.surface===writeSurface()&&r.author===author||
+   live&&teacher()&&!!pupilOnBoard()&&r.author===pupilOnBoard()&&r.surface===surface(r.author));
+  const readableSurfaces=()=>live?['shared',...roomPupilIds()].map(id=>surface(id)):[writeSurface()];
+  const svg=document.createElementNS(svgNS,'svg');svg.id='ogeTheoryInk';
+  svg.setAttribute('aria-label','Пометки на странице теории');svg.setAttribute('focusable','false');stage.append(svg);
+  const layer=createSvgInkLayer({svg});
+  const group=create('div');group.id='ogeTheoryInkTools';group.className='th-ink-tools';group.hidden=true;
+  group.setAttribute('role','group');group.setAttribute('aria-label','Рисование на странице теории');
+  const status=create('p');status.className='th-ink-status';status.setAttribute('role','status');group.append(status);
+  function control(key,text,label){
+   const el=create('button',text);el.type='button';el.dataset.theoryInk=key;
+   el.title=label;el.setAttribute('aria-label',label);return el;
+  }
+  const toggle=control('tools','✎','Пометки в теории');
+  toggle.setAttribute('aria-controls',group.id);toggle.setAttribute('aria-expanded','false');
+  const modes=[['cursor','↖','Читать без рисования'],['pen','✎','Карандаш в теории'],['eraser','⌫','Ластик в теории']]
+    .map(args=>control(...args));
+  const undo=control('undo','↶','Отменить мой последний штрих в теории');
+  const clear=control('clear','⌧','Стереть всё на текущей странице теории');
+  const color=create('input');color.type='color';color.value=brush;color.title='Цвет карандаша';
+  color.setAttribute('aria-label',color.title);color.dataset.theoryInk='color';
+  const width=create('input');width.type='range';width.min='2';width.max='14';width.value=String(thickness);
+  width.title='Толщина линии';width.setAttribute('aria-label',width.title);width.dataset.theoryInk='width';
+  group.append(...modes,undo,clear,color,width);footer.insertBefore(toggle,footer.lastElementChild);
+  footer.append(group);
+  let frame=theoryLayout(),toolMode='cursor',targets=new Map(),disabled=false,shownPage=getPage(),viewVersion=0;
+  function theoryLayout(){
+   const p=stage.getBoundingClientRect(),frames={page:unit},diagram=figure.querySelector('svg[role=img]');
+   const bounds=()=>diagram.getBoundingClientRect();
+   const image=diagram?{getBoundingClientRect(){
+    const r=bounds(),v=diagram.viewBox.baseVal;
+    if(!r.width||!r.height||!v.width||!v.height)return r;
+    const k=Math.min(r.width/v.width,r.height/v.height),w=v.width*k,h=v.height*k;
+    return {left:r.left+(r.width-w)/2,top:r.top+(r.height-h)/2,width:w,height:h};
+   }}:null;
+   for(const [key,el] of Object.entries({text:article,figure:image,right:figure})){
+    const r=box(el,p);if(r)frames[key]=r;
+   }
+   return frames;
+  }
+  function apply(r,flags){
+   if(disabled||!sameSession()||r.scope!==(live?roomEpoch:'solo')||!readableSurfaces().includes(r.surface))return;
+   const points=r.deleted?[]:project(r,'page',frame);
+   layer.apply({...r,points,surface:'theory'},flags);
+  }
+  function refresh(){
+   if(disabled)return;
+   if(shownPage!==getPage()){shownPage=getPage();viewVersion++;status.textContent='';}
+   frame=theoryLayout();
+   layer.clear();layer.setSurface('theory');
+   if(stream&&sameSession())for(const key of readableSurfaces())for(const r of stream.getRecords(key))apply(r,{history:true});
+   const allowed=canWrite();
+   toggle.hidden=!allowed;
+   if(!allowed&&toolMode!=='cursor')setPalette(false);
+  }
+  async function erase(r,wait=false){
+   if(!r||!canErase(r))return false;
+   if(!live||!teacher()&&!wait){stream.erase(r.id);return true;}
+   if(!net)throw Error('offline');
+   const version=viewVersion,allowed=()=>!disabled&&viewVersion===version&&canErase(r);
+   const id=[r.scope,r.surface,r.id].join('/');
+   if(moderating.has(id))return moderating.get(id);
+   const pending=stream.eraseConfirmed(r,allowed).finally(()=>moderating.delete(id));
+   moderating.set(id,pending);
+   return pending;
+  }
+  const theoryProxy={
+   startStroke(key,options,point){
+    frame=theoryLayout();
+    return stream.startStroke(key,{...options,meta:{worksheet:frame}},point);
+   },
+   append:(id,points)=>stream.append(id,points),finish:id=>stream.finish(id),flush:()=>stream.flush(),
+   getRecords(){
+    const keys=live&&teacher()&&pupilOnBoard()?[writeSurface(),surface(pupilOnBoard())]:[writeSurface()];
+    const candidates=keys.flatMap(key=>stream.getRecords(key)).filter(canErase);
+    targets=new Map(candidates.map(r=>[r.id,r]));
+    const hitFrame=theoryLayout();
+    return candidates.map(r=>({...r,points:project(r,'page',hitFrame)})).filter(r=>r.points.length);
+   },
+   erase(id){
+    const fail=()=>{if(!disabled)status.textContent=live&&!net?'Нет связи. Пометка не стёрта.':'Не удалось стереть пометку.';};
+    void erase(targets.get(id)).then(ok=>{if(!ok)fail();},fail);
+   }
+  };
+  const pointer=lesson.createInkPointerController({
+   svg,stream:theoryProxy,getSurface:writeSurface,getAuthor:()=>author,keyboardTarget:root,
+   canDraw:()=>!disabled&&canWrite(),canErase,color:brush,width:thickness
+  });
+  function inkTool(mode){
+   toolMode=mode;pointer.setTool(mode);
+   for(const button of modes)button.setAttribute('aria-pressed',String(button.dataset.theoryInk===mode));
+  }
+  function setPalette(open){
+   group.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
+   inkTool(open?'pen':'cursor');
+  }
+  toggle.onclick=()=>setPalette(group.hidden);
+  for(const button of modes)button.onclick=()=>inkTool(button.dataset.theoryInk);
+  undo.onclick=()=>pointer.undo();
+  clear.onclick=async()=>{
+   if(!canWrite()||clear.disabled)return;
+   pointer.flush();
+   const version=viewVersion,items=theoryProxy.getRecords();
+   if(!items.length){status.textContent='На этой странице нет пометок.';return;}
+   clear.disabled=true;let timer;
+   try{
+    const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve(null),6500);});
+    const result=await Promise.race([Promise.allSettled(items.map(r=>erase(targets.get(r.id),true))),timeout]);
+    if(disabled||!sameSession()||viewVersion!==version)return;
+    status.textContent=!result?'Удаление ещё не подтверждено.':result.every(x=>x.status==='fulfilled'&&x.value)?
+     'Пометки удалены.':'Не все пометки удалось удалить.';
+   }finally{clearTimeout(timer);clear.disabled=false;}
+  };
+  color.oninput=()=>pointer.setColor(color.value);
+  width.oninput=()=>pointer.setWidth(width.valueAsNumber);
+  const escape=e=>{
+   if(e.key==='Escape'&&!group.hidden){e.preventDefault();e.stopPropagation();setPalette(false);toggle.focus({preventScroll:true});}
+  };
+  root.addEventListener('keydown',escape);
+  content.addEventListener('scroll',refresh,{passive:true});
+  const observer=new ResizeObserver(()=>{pointer.flush();refresh();});
+  for(const el of [stage,article,figure])observer.observe(el);
+  setPalette(false);refresh();
+  const api={apply,refresh,flush:()=>pointer.flush(),destroy(){
+   if(disabled)return;
+   pointer.dispose();disabled=true;observer.disconnect();
+   root.removeEventListener('keydown',escape);content.removeEventListener('scroll',refresh);layer.dispose();
+   if(theoryInk===api)theoryInk=null;
+  }};
+  theoryInk=api;
+  return api;
+ }
  let theoryLoading=false,theoryRetry=0;
  async function openTheory(automatic=false,remote){
   if(theoryLoading||document.querySelector('dialog[open]'))return;
   theoryLoading=true;theoryButton.setAttribute('aria-busy','true');
   try{
    if(!(await lessonStyle)&&!styleIsReady()){if(!automatic)notify('Теория не открылась. Обновите страницу.');return;}
-   const src='./oge-theory.js?'+new URLSearchParams({v:'collab-1',...(theoryRetry?{retry:String(theoryRetry)}:{})});
+   const src='./oge-theory.js?'+new URLSearchParams({v:'polish-1',...(theoryRetry?{retry:String(theoryRetry)}:{})});
    const {createGeometryTheory}=await import(src).catch(error=>{theoryRetry++;throw error;});
    // A slow first load must not interrupt a lesson or steal focus from work.
    if(document.querySelector('dialog[open]')||!stillScene(remote)||automatic&&(joined()||document.activeElement!==document.body))return;
    startActivity('theory','Теория перед задачами',theoryButton,onSync=>createGeometryTheory({
-    host:activityHost,exam:config.exam,groups,renderMath:rich,onSync,onClose:closeActivity,onReference:openReference,
+    host:activityHost,exam:config.exam,groups,renderMath:rich,onSync,onClose:closeActivity,onReference:openReference,mountInk:mountTheoryInk,
     onPractice:()=>{save(theorySeenKey,true);closeActivity();}
    }),remote);
   }catch(error){if(!automatic)notify('Теория не открылась. Попробуйте ещё раз.');console.error(error);}
@@ -936,7 +1137,7 @@ export async function bootGeometryGuide(config){
    close.className='oge-activity-close';close.type='button';
    close.setAttribute('aria-label','Закрыть формулы');close.onclick=closeActivity;
    const panel=create('div');panel.className='oge-formula-host';activityHost.append(close,panel);
-   const match=createFormulaMatch({host:panel,task:config.exam,renderMath:rich,onSync});
+   const match=createFormulaMatch({host:panel,task:config.exam,renderMath:rich,onSync,onCorrect:signalCelebration});
    close.focus({preventScroll:true});
    return match;
   },remote);
@@ -996,14 +1197,14 @@ export async function bootGeometryGuide(config){
  const questLoadError='Квест не открылся. Повторите.';
  async function loadQuest(){
   // Browsers remember rejected modules. Bypass that entry only on a manual retry.
-  const src='./oge-quest.js'+(collaborative()?'?v=collab-1'+(questRetry?'&retry='+questRetry:''):questRetry?'?retry='+questRetry:'');
+  const src='./oge-quest.js?v=polish-1'+(questRetry?'&retry='+questRetry:'');
   try{return await import(src);}
   catch(error){questRetry++;throw error;}
  }
  async function loadLab(){
   // A failed dynamic import can stay cached for the rest of the lesson.
   // Only an explicit retry after a load error needs a fresh module URL.
-  const src='./oge-geometry-lab.js'+(collaborative()?'?v=collab-1'+(labRetry?'&retry='+labRetry:''):labRetry?'?retry='+labRetry:'');
+  const src='./oge-geometry-lab.js?v=polish-1'+(labRetry?'&retry='+labRetry:'');
   try{return (await import(src)).createGeometryLab;}
   catch(error){labRetry++;throw error;}
  }
@@ -1046,7 +1247,7 @@ export async function bootGeometryGuide(config){
    const data=postcards[config.exam];
    const postcard=data&&{...data,url:new URL('./oge-quest-media/'+data.asset+'.webp',import.meta.url).href};
    startActivity('quest','Геометрический квест',questButton,onSync=>createGeometryQuest({
-    host:activityHost,exam:config.exam,questions,postcard,onSync,
+    host:activityHost,exam:config.exam,questions,postcard,onSync,onCorrect:signalCelebration,
     resolveQuestion:id=>byId.has(id)?prepare(byId.get(id)):undefined,
     topicAvailable:topicCount>=3,linkedRoute:!!linkedQuest,linkedRouteUnavailable,
     topicLabel:config.exam===19?'По формату листа':'По теме листа',
@@ -1084,7 +1285,7 @@ export async function bootGeometryGuide(config){
   }
   makeRoute();
   startActivity('race','Георалли',$('#ogeDrive'),onSync=>createFuelRace({
-   host:activityHost,getQuestion:index=>route[index],onRestart:makeRoute,
+   host:activityHost,getQuestion:index=>route[index],onRestart:makeRoute,onCorrect:signalCelebration,
    onSync:liveSceneAllowed()?onSync:undefined,getRoute:()=>route.map(t=>t.id),
    applyRoute:ids=>{
     if(!Array.isArray(ids)||ids.length!==3||new Set(ids).size!==3||!ids.every(id=>byId.has(id)))return false;
@@ -1220,10 +1421,10 @@ export async function bootGeometryGuide(config){
    startStroke:(...params)=>writer?.startStroke(...params),
    append:(...params)=>writer?.append(...params),finish:(...params)=>writer?.finish(...params),
    erase:(...params)=>writer?.erase(...params),flush:()=>writer?.flush(),
-   async eraseConfirmed(record){
+   async eraseConfirmed(record,mayErase=canEraseInk){
     const board=sec(),pupil=pupilOnBoard();
     const stillAllowed=()=>!closed&&net&&scope===connectedScope&&member===connectedMember&&sec()===board&&pupilOnBoard()===pupil&&
-      (confirmedTeacher()||confirmedPupil())&&canEraseInk(record);
+      (confirmedTeacher()||confirmedPupil())&&mayErase(record);
     if(!stillAllowed())return false;
     const owner=teacher()?(record.author===member?'shared':pupil):member;
     return !!owner&&!!(await streams.get(owner)?.eraseConfirmed?.(record.id,record.surface,stillAllowed));
@@ -1232,8 +1433,10 @@ export async function bootGeometryGuide(config){
   };
  }
  function remoteDisconnect(){
+  theoryInk?.flush();
   const stopped=unsubs;unsubs=[];for(const off of stopped)off();
   if(sceneView){closeSynced(reference);closeSynced(activity);if(sceneView.kind==='help')closeSynced(dialog);}
+  stopCelebrationFeed();
   sceneRaw=null;sceneView=null;sceneRev=0;localSceneTask=null;sceneWrites.length=0;
   clearTimeout(draftTimer);stopDrafts?.();stopDrafts=null;roomDrafts={};lastDraft='';
   const old=remote;remote=null;old?.dispose();
@@ -1316,7 +1519,7 @@ export async function bootGeometryGuide(config){
    },()=>notify('Нет связи с листом урока.')));
    function refreshRoomMembers(){
     remote?.members(roomMembers);syncDraftsSubscription();
-    if(collaborative()){syncInk();showSharedAnswers();void followScene();}
+    if(collaborative()){syncInk();showSharedAnswers();listenCelebrations();void followScene();}
    }
    unsubs.push(transport.subscribe('epochs/'+epoch+'/members',snap=>{
     roomMembers=snap.val()||{};refreshRoomMembers();lesson.ui.setMembers(roomMembers);
@@ -1333,9 +1536,13 @@ export async function bootGeometryGuide(config){
     input.disabled=$('#ogeCheck').disabled=!canWriteSheet();
     for(const c of document.querySelectorAll('[data-oge-choice]'))c.disabled=!canWriteSheet();
    }));
+   if(live.collab===1&&as!=='observer'&&transport.subscribeServerClock)unsubs.push(transport.subscribeServerClock(snap=>{
+    if(epoch===key&&member===id)serverClockOffset=Number(snap.val())||0;
+   }));
    unsubs.push(transport.subscribeConnection(snap=>{
     if(!joined()||epoch!==key)return;
     net=snap.val()===true;lesson.ui.setStatus(net?'online':'offline');syncPagingControls();
+    if(net)listenCelebrations();else stopCelebrationFeed();
     const badge=$('#ogeRoster');if(badge)badge.textContent=net?Object.values(roomMembers).filter(x=>x?.online).length+' онлайн':'Нет сети';
     if(net)void (async()=>{
      try{
@@ -1391,44 +1598,33 @@ export async function bootGeometryGuide(config){
    if(ticket===run)await acquire(meta,String(p.name).slice(0,45),'student',ticket,profile);
   }catch(e){if(ticket===run)lesson.ui.message(/код|урок/i.test(e.message)?e.message:'Не удалось подключиться к уроку.',true);}
  }
- function clearWorksheet(){
-  if(activity.open||dialog.open||joined()&&!confirmedTeacher()&&!confirmedPupil())return;
+ let clearingWorksheet=false;
+ async function clearWorksheet(){
+  if(clearingWorksheet||activity.open||dialog.open||joined()&&!confirmedTeacher()&&!confirmedPupil())return;
   pointer.flush();
-  if(!editableInk().length){notify('На этом листе нет пометок для удаления.');return;}
+  const queue=editableInk();
+  if(!queue.length){notify('На этом листе нет пометок для удаления.');return;}
   if(joined()&&!net){notify('Для удаления пометок восстановите связь.');return;}
   const page=current.id,pageRev=worksheetRevision(roomMeta),lessonEpoch=epoch,lessonRole=role,lessonMember=member,board=sec(),pupil=pupilOnBoard();
   const sameWorksheet=()=>current.id===page&&worksheetRevision(roomMeta)===pageRev&&epoch===lessonEpoch&&role===lessonRole&&member===lessonMember&&sec()===board&&pupilOnBoard()===pupil;
-  openDialog('Стереть всё на этом листе?',body=>{
-   body.append(create('p',teacher()?pupil?
-    'Удалятся пометки на доске '+board+' и общие пометки учителя, которые видят оба ученика. Ответы и прогресс останутся.':
-    'Удалятся только общие пометки учителя на этом листе. Ответы и прогресс останутся.':
-    role==='student'?'Удалятся только ваши рисунки и пометки на этом листе. Записи учителя, ответы и прогресс останутся.':
-    'Удалятся все рисунки и рукописные пометки на этом листе. Ответы и прогресс останутся.'));
-   const cancel=create('button','Отмена'),confirm=create('button','Стереть всё');
-   cancel.type=confirm.type='button';cancel.onclick=closeDialog;
-   confirm.onclick=async()=>{
-    closeDialog();
-    if(!sameWorksheet()||joined()&&!confirmedTeacher()&&!confirmedPupil()){notify('Лист или доска сменились. Пометки не удалены.');return;}
-    notify('Удаляем пометки на этом листе…');
-    let timer,expired=false;
-    const timeout=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(null);},6500);});
-    const queue=editableInk();
-    const removeInGroups=async()=>{
-     const outcomes=[];
-     for(let i=0;i<queue.length&&!expired&&sameWorksheet();i+=12)
-      outcomes.push(...await Promise.allSettled(queue.slice(i,i+12).map(r=>eraseInk(r,true))));
-     return outcomes;
-    };
-    const removed=await Promise.race([removeInGroups(),timeout]);
-    clearTimeout(timer);
-    if(!sameWorksheet())return;
-    if(!removed){notify('Удаление ещё не подтверждено. Проверьте связь.');return;}
-    if(removed.every(r=>r.status==='fulfilled'&&r.value))notify('Пометки на текущем листе удалены.');
-    else notify(removed.some(r=>r.status==='fulfilled'&&r.value)?'Часть пометок не удалось удалить.':
-      net?'Не удалось стереть пометки. Попробуйте ещё раз.':'Для удаления пометок восстановите связь.');
-   };
-   body.append(cancel,confirm);
-  });
+  clearingWorksheet=true;
+  notify('Удаляем пометки на этом листе…');
+  let timer,expired=false;
+  const timeout=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(null);},6500);});
+  const removeInGroups=async()=>{
+   const outcomes=[];
+   for(let i=0;i<queue.length&&!expired&&sameWorksheet();i+=12)
+    outcomes.push(...await Promise.allSettled(queue.slice(i,i+12).map(r=>eraseInk(r,true))));
+   return outcomes;
+  };
+  try{
+   const removed=await Promise.race([removeInGroups(),timeout]);
+   if(!sameWorksheet())return;
+   if(!removed){notify('Удаление ещё не подтверждено. Проверьте связь.');return;}
+   if(removed.every(r=>r.status==='fulfilled'&&r.value))notify('Пометки на текущем листе удалены.');
+   else notify(removed.some(r=>r.status==='fulfilled'&&r.value)?'Часть пометок не удалось удалить.':
+     net?'Не удалось удалить пометки. Попробуйте ещё раз.':'Для удаления пометок восстановите связь.');
+  }finally{clearTimeout(timer);clearingWorksheet=false;}
  }
  const lesson=await createStandaloneLesson({
   realtime:{config:firebaseConfig,namespace:'sharedGuides',appId:config.appId,sessionId:'slideSessionV2'},

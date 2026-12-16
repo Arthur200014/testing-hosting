@@ -188,7 +188,7 @@ const experiments = {
   }
 };
 
-export function createGeometryLab({host,exam,onClose,onSync}) {
+export function createGeometryLab({host,exam,onClose,onSync,onCorrect}) {
   const spec=experiments[Number(exam)];
   if (!spec || !host || typeof onClose!=='function') throw Error('Нет лаборатории для этого задания');
   const diagram=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -299,7 +299,8 @@ export function createGeometryLab({host,exam,onClose,onSync}) {
     const [a,b]=values(),result=spec.value(a,b);
     const raw=field.value.trim();
     const answer=numberOf(raw);
-    if(numeric ? answer===result : result) {
+    const solved=numeric ? answer===result : !!result;
+    if(solved) {
       show('solved','Верно! '+spec.proof(a,b,result));
       next.focus({preventScroll:true});
     } else {
@@ -308,6 +309,7 @@ export function createGeometryLab({host,exam,onClose,onSync}) {
       if(numeric){field.focus({preventScroll:true});field.select();}
     }
     emit();
+    if(solved)onCorrect?.();
   };
   next.onclick=()=>{
     if(disposed)return;
