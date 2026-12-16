@@ -412,16 +412,13 @@ export async function bootGeometryGuide(config){
    connection:'На снимке одни плитки кажутся меньше других. Достаточно ли фотографии, чтобы это доказать? Предложи способ проверки.'
   }
  };
- let questLoading=false;
- async function openQuestLab(){
-  const controller=activityController;
-  const {createGeometryLab}=await import('./oge-geometry-lab.js');
-  if(!activity.open||activity.dataset.kind!=='quest'||activityController!==controller)return;
-  disposeActivity();
-  activity.dataset.kind='lab';
-  activity.setAttribute('aria-label','Геометрическая лаборатория');
-  try{activityController=createGeometryLab({host:activityHost,exam:config.exam,onClose:closeActivity});}
-  catch(error){closeActivity();notify('Не удалось открыть «Лабораторию».');throw error;}
+ let questLoading=false,labRetry=0;
+ async function loadLab(){
+  // A failed dynamic import can stay cached for the rest of the lesson.
+  // Only an explicit retry after a load error needs a fresh module URL.
+  const src='./oge-geometry-lab.js'+(labRetry?'?retry='+labRetry:'');
+  try{return (await import(src)).createGeometryLab;}
+  catch(error){labRetry++;throw error;}
  }
  async function quest(){
   if(questLoading||document.querySelector('dialog[open]'))return;
@@ -465,7 +462,7 @@ export async function bootGeometryGuide(config){
     topicAvailable:topicCount>=3,linkedRoute:!!linkedQuest,
     topicLabel:config.exam===19?'По формату листа':'По теме листа',
     shareRoute:ids=>createQuestRouteLink(location.href,ids,config.exam),
-    onLab:openQuestLab,renderQuestion:renderFuelQuestion,renderMath:rich,
+    loadLab,renderQuestion:renderFuelQuestion,renderMath:rich,
     checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
     onClose:closeActivity
    }));

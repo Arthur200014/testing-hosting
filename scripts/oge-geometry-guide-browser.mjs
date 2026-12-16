@@ -638,7 +638,7 @@ async function questDebrief(p,n,task,solved){
   await p.setViewportSize(original);
 }
 const nextStates=(p,kind)=>{
-  const dialog=p.locator('dialog.oge-activity[open]');
+  const dialog=p.locator('dialog.oge-activity[data-kind="'+kind+'"][open]');
   const host=dialog.locator('[data-'+kind+'-state]');
   return {
     dialog,host,
@@ -909,11 +909,19 @@ async function geometryLab(n){
   }[n];
   const p=await visit(n,true);
   const q=nextStates(p,'quest'), l=nextStates(p,'lab');
+  const copyRoute=async()=>{
+    await p.evaluate(()=>{window.labLink='';});
+    await q.action('share').press('Enter');
+    await p.waitForFunction(()=>window.labLink);
+    return p.evaluate(()=>window.labLink);
+  };
   const get=async()=>Promise.all(['first','second'].map(key=>l.action(key).inputValue()));
   const currentSvg=()=>l.host.locator('svg[role=img]').first();
   const checkFit=async()=>{
     const issues=await l.host.evaluate(el=>{
       const issues=[],dialog=el.closest('dialog');
+      const back=el.querySelector('[data-lab=close]').getBoundingClientRect();
+      if(back.width<44||back.height<44||back.top<0||back.bottom>innerHeight)issues.push('inaccessible back button');
       for (const node of [el,dialog]) if(node.scrollWidth>node.clientWidth+1) issues.push('horizontal overflow '+node.className);
       if(!dialog.matches(':modal')||!dialog.contains(document.activeElement))issues.push('missing native modal/focus');
       for(const field of el.querySelectorAll('input:not([hidden]),button:not([hidden])')){
@@ -928,10 +936,34 @@ async function geometryLab(n){
   try{
     await p.setViewportSize({width:320,height:568});
     const before=await nextStorage(p);
+    await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{
+      async writeText(link){window.labLink=link;}
+    },configurable:true}));
     await p.locator('#ogeQuest').tap();
     await q.state('intro');
+    const topic=q.action('mode').and(p.locator('[data-mode=topic]:enabled'));
+    if(n%2===0&&await topic.count())await topic.tap();
+    const mode=await q.host.getAttribute('data-quest-mode'), link=await copyRoute();
+    const trigger=await q.action('lab').elementHandle();
+    const returned=async()=>{
+      await q.action('lab').and(p.locator(':focus')).waitFor();
+      assert.equal(await l.dialog.count(),0);
+      assert.ok(await trigger.evaluate(el=>el===document.activeElement),'lost the original intro');
+      assert.equal(await q.host.getAttribute('data-quest-mode'),mode);
+      assert.doesNotMatch(await q.host.locator('.gq-share-status').innerText(),/Не удалось/);
+      assert.equal(await copyRoute(),link,'lab changed the chosen route');
+    };
+    if(n===15){
+      await p.route('**/oge-geometry-lab.js',r=>r.abort(),{times:1});
+      await q.action('lab').tap();
+      await q.host.getByText('Не удалось открыть лабораторию',{exact:false}).waitFor();
+      assert.equal(await l.dialog.count(),0);
+      for(const key of ['start','lab','preview','share'])assert.ok(await q.action(key).isEnabled());
+    }
     await q.action('lab').tap();
     await l.state('explore');await checkFit();
+    assert.equal(await l.action('close').innerText(),'К квесту');
+    assert.ok(await l.action('first').evaluate(el=>el===document.activeElement));
     assert.deepEqual(await get(),samples.initial);
     const svg=currentSvg();
     assert.ok(await svg.isVisible());
@@ -969,12 +1001,13 @@ async function geometryLab(n){
     await l.action('check').tap();
     await l.state('solved');await checkFit();
     await l.action('close').tap();
-    await p.locator('#ogeQuest:focus').waitFor();
-    assert.equal(await l.dialog.count(),0);
-    await p.locator('#ogeQuest').tap();
-    await q.state('intro');
-    await q.action('lab').tap();
-    await l.state('explore');
+    await returned();
+    await p.setViewportSize({width:1440,height:900});
+    await q.action('lab').press('Enter');
+    await l.state('explore');await checkFit();
+    await p.keyboard.press('Escape');
+    await returned();
+    assert.deepEqual(await nextQuestIDs(p),new URL(link).searchParams.get('quest').split(','));
     await p.keyboard.press('Escape');
     await p.locator('#ogeQuest:focus').waitFor();
     assert.equal(await l.dialog.count(),0);
