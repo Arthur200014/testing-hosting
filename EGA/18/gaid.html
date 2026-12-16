@@ -2773,7 +2773,16 @@ function renderLessonBody(){if(state.lesson===-1){renderIntro();return;}if(state
 const DECK_LESSONS=[-1,0,.5,5,6,7,8,9,10,11,12];
 let deckSlots=[],deckPage=0,deckBankId=0,deckBankPart=0,deckBankIds=[],deckPaperKey=null,deckFrame=0;
 const deckKeys=()=>inBank()?'deckBank':'deckL'+String(state.lesson).replace('.','_')+(state.lesson===.5?'C'+cvScene().key:'');
-const deckSheet=()=>inBank()?'sl_B_'+(deckBankId||0)+'_'+deckBankPart:'sl_L_'+String(state.lesson).replace('.','_')+'_'+deckPage+(state.lesson===.5?'_C'+cvScene().key:'');
+function deckSheet(){
+ if(inBank()){
+  const key='sl_B_'+(deckBankId||0)+'_'+deckBankPart;
+  // Old workbooks used one surface for the whole bank. Show those records
+  // on its first condition only, without copying them into the new leaf.
+  if(deckBankPart===0&&deckBankId===B[0]?.id&&state.ink.bank?.some(validStroke)&&!state.ink[key]?.some(validStroke))return 'bank';
+  return key;
+ }
+ return 'sl_L_'+String(state.lesson).replace('.','_')+'_'+deckPage+(state.lesson===.5?'_C'+cvScene().key:'');
+}
 function deckClear(root){for(const node of root.querySelectorAll('[data-deck-hide]'))node.removeAttribute('data-deck-hide')}
 function deckMask(root,parts){
   deckClear(root);const showing=new Set();
