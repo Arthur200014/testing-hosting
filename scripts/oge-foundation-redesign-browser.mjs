@@ -72,7 +72,7 @@ async function work(p,n){
    assert.ok(local.mathBounds,'formula clipped on desktop');
   }
   for(const id of ['#ogeInput','#ogeCheck','#ogeIndex','#ogePersonalTest','#ogeFormulas'])await matches(p,id);
-  if(!skipArcade&&!basic)await matches(p,'#ogeArcade');
+  if(!basic)await matches(p,'#ogeArcade');
   if(n===13&&!basic&&width>=1400){
    for(let j=1;j<=4;j++)await matches(p,option(j),{minHeight:44});
   }
