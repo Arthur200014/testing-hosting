@@ -14,6 +14,10 @@ on:
       - 'shared/interactive/v1/oge-quest-*.test.mjs'
       - 'scripts/oge-geometry-guide-browser.mjs'
       - 'scripts/oge-lesson-sync-browser.mjs'
+      - 'scripts/build-oge-html.py'
+      - 'scripts/oge-guide-source-fixture.mjs'
+      - 'scripts/oge-portable-file-browser.mjs'
+      - 'scripts/oge-standalone-online-browser.cjs'
       - 'shared/interactive/v1/worksheet-pdf.js'
       - 'shared/interactive/v1/stereo-tas-adapter.test.mjs'
       - 'scripts/ege6-guide-browser.mjs'
@@ -68,6 +72,12 @@ jobs:
           2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a  firebase-app.js
           3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6  firebase-database.js
           HASHES
+      - name: Verify the five checked-in OGE standalone bundles
+        run: python3 scripts/build-oge-html.py --source . --in-place --check
+      - name: Open each standalone OGE HTML alone in offline Chromium
+        run: node scripts/oge-portable-file-browser.mjs
+      - name: Shared lesson between an actual standalone file and an HTTPS guide (isolated)
+        run: node scripts/oge-standalone-online-browser.cjs "$RUNNER_TEMP" 18
       - name: OGE 15–19 bank, layouts, formula matching, fuel race, quests, labs, ink, shared slides, paired students and PDF export
         run: node scripts/oge-geometry-guide-browser.mjs "$RUNNER_TEMP"
       - name: OGE shared lesson actions in both directions with teacher and two pupils
