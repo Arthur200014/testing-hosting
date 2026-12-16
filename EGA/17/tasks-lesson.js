@@ -76,7 +76,7 @@ export function initJointEntry(button) {
   dialog.addEventListener('close',()=>button.focus({preventScroll:true}));
 }
 
-export async function initLesson({svg,pageCount,pageIds,getPage,showPage,onStatus=()=>{},tool='pen',color='#26364b',width=3}) {
+export async function initLesson({svg,pageCount,pageIds,wirePages,wireAliases,getPage,showPage,onStatus=()=>{},tool='pen',color='#26364b',width=3}) {
   let channel,adapter,outbox,unsubscribe,pointer,stream,layer;
   let state=inTas?'syncing':'local',joined=false,disposed=false,storageError=false,lastStatus='';
   const active=()=>!disposed&&joined&&(state==='ready'||state==='pending');
@@ -97,6 +97,27 @@ export async function initLesson({svg,pageCount,pageIds,getPage,showPage,onStatu
   if(numbers.length!==pageCount||new Set(numbers).size!==pageCount||
      !numbers.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=83&&n!==58))
     throw new Error('Неверные номера задач');
+  // Keep the 82 historical wire sheet numbers, independent of the order of
+  // the curated workbook. An omitted analogue can redirect navigation only:
+  // its ink remains attached to its own surface and must never be copied.
+  const wireCount=82, localPage=new Map();
+  if(!Array.isArray(wirePages)||wirePages.length!==pageCount||
+     !Array.isArray(wireAliases)||wireAliases.length!==pageCount)
+    throw new Error('Нет карты листов');
+  wirePages.forEach((wire,i)=>{
+    if(!Array.isArray(wireAliases[i]))throw new Error('Неверные соответствия листов');
+    for(const n of [wire,...wireAliases[i]]){
+      if(!Number.isSafeInteger(n)||n<1||n>wireCount||localPage.has(n))
+        throw new Error('Неверный номер листа');
+      localPage.set(n,i+1);
+    }
+  });
+  if(localPage.size!==wireCount)throw new Error('Неполная карта листов');
+  const wirePage=n=>wirePages[n-1];
+  // The generic adapter starts at 1 even when no page event has ever arrived.
+  // Such a new lesson starts at our first local exercise. A replayed sheet:1,
+  // by contrast, must show the original first exercise (or its replacement).
+  let lessonPage=1;
   const soloScope=material+'-mathm-solo';
   const surface=n=>'p'+(200+numbers[n-1]);
   const getSurface=()=>surface(getPage());
@@ -145,7 +166,7 @@ export async function initLesson({svg,pageCount,pageIds,getPage,showPage,onStatu
     }
     pointer=createInkPointerController({svg,stream,canDraw:()=>canDraw()&&!document.querySelector('dialog[open]'),getSurface,getAuthor,
       canErase:stroke=>sharedTeacher()||stroke.author===getAuthor(),
-      getMetadata:()=>({kind:'page',page:getPage()}),initialTool:tool,color,width});
+      getMetadata:()=>({kind:'page',page:wirePage(getPage())}),initialTool:tool,color,width});
   }
   const api={
     inTas:()=>inTas,isTeacher:sharedTeacher,
@@ -160,7 +181,7 @@ export async function initLesson({svg,pageCount,pageIds,getPage,showPage,onStatu
       if(!canNavigate()||!validPage(n)||n===getPage())return;
       pointer.flush();
       if(inTas) {
-        try{await adapter.navigate(n);}catch{failed();return;}
+        try{await adapter.navigate(wirePage(n));lessonPage=n;}catch{failed();return;}
         if(!active())return;
       }
       display(n);
@@ -177,8 +198,11 @@ export async function initLesson({svg,pageCount,pageIds,getPage,showPage,onStatu
     try {
       if(!channel||channel.session.materialVersion!==1||channel.session.materialId!==material)throw new Error('Материал недоступен');
       outbox=createOutbox(channel,active);
-      adapter=createTasksTasAdapter({channel:{...channel,send:outbox.send},pageCount,onError:failed,
-        onChange:({page})=>{if(active())display(page);}});
+      adapter=createTasksTasAdapter({channel:{...channel,send:outbox.send},pageCount:wireCount,onError:failed,
+        onChange:({page})=>{
+          lessonPage=localPage.get(page);
+          if(active())display(lessonPage);
+        }});
       attachInk();
       unsubscribe=channel.onStatus(({state:next})=>{
         if(disposed)return;
@@ -186,7 +210,7 @@ export async function initLesson({svg,pageCount,pageIds,getPage,showPage,onStatu
         const wasActive=active();
         state=next;
         if(next==='ready')joined=true;
-        if(!wasActive&&active()){display(adapter.read().page);outbox.pump();}
+        if(!wasActive&&active()){display(lessonPage);outbox.pump();}
         publish();
       });
     } catch {
