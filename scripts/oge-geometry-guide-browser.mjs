@@ -1394,7 +1394,7 @@ async function solo(n){
           }
         }
         select(tasks[0].prototypeId);
-        for(const q of ['#ogeRoom','#ogeInput','#ogeCheck','#ogeNext','#ogePrev','#ogeHelp','#ogeDrive','#ogeFormulas','#ogePdf','#ogeVariant','#ogePad','#ogeQuest','#ogeTheory','#ogeSheetSound']){
+        for(const q of ['#ogeRoom','#ogeInput','#ogeCheck','#ogeNext','#ogePrev','#ogeHelp','#ogeDrive','#ogeFormulas','#ogePdf','#ogeVariant','#ogePad','#ogeQuest','#ogeTheory','#ogeSheetSound','#ogeSurprise','#ogeReference']){
           const el=$(q),r=el.getBoundingClientRect();
           const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
           check(r.bottom<=innerHeight+1 && r.left>=-1 && r.right<=innerWidth+1 && r.top>=-1 && el.contains(hit),q,

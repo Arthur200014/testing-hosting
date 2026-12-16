@@ -551,11 +551,10 @@ export async function bootGeometryGuide(config){
  const compactLessonHeader=matchMedia('(max-height:365px) and (orientation:landscape)');
  function placeLessonTools(){
   const activeControl=document.activeElement;
-  if(compactLessonHeader.matches)questButton.before(theoryButton,sheetSound,surpriseButton);
-  else sheetTop.append(theoryButton,sheetSound,surpriseButton);
-  if(activeControl===theoryButton||activeControl===sheetSound||activeControl===surpriseButton)activeControl.focus({preventScroll:true});
+  if(compactLessonHeader.matches)questButton.before(theoryButton,sheetSound,surpriseButton,refButton);
+  else sheetTop.append(theoryButton,sheetSound,surpriseButton,refButton);
+  if([theoryButton,sheetSound,surpriseButton,refButton].includes(activeControl))activeControl.focus({preventScroll:true});
  }
- placeLessonTools();compactLessonHeader.addEventListener('change',placeLessonTools);
  const refButton=create('button');
  refButton.id='ogeReference';refButton.type='button';
  refButton.setAttribute('aria-label','Справка');refButton.setAttribute('aria-haspopup','dialog');
@@ -565,7 +564,7 @@ export async function bootGeometryGuide(config){
  refLabel.className='or-ref-label';
  refButton.append(refIcon,refLabel);
  refButton.onclick=()=>void openReference(refButton);
- sheetTop.append(refButton);
+ placeLessonTools();compactLessonHeader.addEventListener('change',placeLessonTools);
  const Audio=window.AudioContext||window.webkitAudioContext;
  let sheetAudio,sheetVolume,sheetSoundOn=false;
  const sheetCues={tap:[460],turn:[470,620],good:[520,660,784],bad:[370,294],surprise:[680,390]};

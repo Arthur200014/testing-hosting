@@ -5,6 +5,9 @@
   color:var(--horizon); background:var(--pad); border-color:var(--dots);
 }
 .oge-guide #ogeReference[aria-busy="true"], .oge-theory [data-theory=reference][aria-busy="true"] { opacity:.7 }
+@media (max-height:365px) and (orientation:landscape) {
+  .oge-guide .oge-header #ogeReference { color:white; background:transparent; border-color:#ffffff76 }
+}
 .oge-guide .or-ref-icon { display:none }
 .oge-guide dialog.oge-reference {
   position:fixed; inset:0; margin:auto; padding:0;
