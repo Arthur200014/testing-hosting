@@ -20,28 +20,92 @@ const port=Number(process.env.OGE_PACKAGED_EMULATOR_PORT)||19656,emulator='http:
 const firebaseJs='shared/interactive/v1/oge-geometry-guide.js',platformJs='shared/interactive/v1/platform-api.js';
 const exams=(process.argv[3]||'18').split(',').map(Number);
 const blocked=[],flows=[];
-const arc='dialog[data-kind="arcade"][open] [data-arcade]';
+const uiLegacy=process.env.QA_BASELINE==='1',skipArcade=process.env.OGE_QA_UI_ONLY==='1';
+const fakeApi='https://oge-fake-script.invalid/validate';
+const selector='dialog[data-kind="mission"][open] [data-arcade]';
 const sameState=async(a,b,label)=>{
- const view=t=>t.locator(arc).evaluate(n=>JSON.stringify([n.getAttribute('data-round'),n.getAttribute('data-mode'),n.innerText,
-     [...n.querySelectorAll('button[data-aa=piece],button[data-aa=slot]')].map(e=>[e.className,e.disabled,e.getAttribute('aria-pressed')])]));
+ const view=p=>p.locator(selector).evaluate(n=>JSON.stringify([n.getAttribute('data-step'),n.getAttribute('data-mode'),n.querySelector('[data-bank-id]')?.getAttribute('data-bank-id')]));
  await until(async()=>await view(a)===await view(b),label);
  return view(a);
 };
-async function arcadeBoth(a,b){
+async function missionBoth(a,b,exam,scope){
+ const view=p=>p.locator(selector),bank=p=>view(p).locator('[data-bank-id]');
+ const field=(p,k)=>view(p).locator('[data-aa="'+k+'"]');
+ const beforeA=await q(a,'#ogeSource').textContent(),beforeB=await q(b,'#ogeSource').textContent();
  await click(a,'#ogeArcade');
- await q(b,arc).waitFor();
- const before=await sameState(a,b,'launch game for both clients');
- const selector='button[data-aa=piece]:not(:disabled),button[data-aa=slot]:not(:disabled)';
- const first=q(b,arc).locator(selector).first();
- if(await first.count()){
-    await first.click();
-    await b.waitForTimeout(100);
-    const after=await sameState(a,b,'peer plays first tile');
-    assert.notEqual(after,before,'pupil play should be visible to teacher');
+ await view(b).waitFor();
+ const before=await sameState(a,b,'launch bank mission for both clients');
+ const origId=await bank(a).getAttribute('data-bank-id');
+ const card=scope.tasks.find(t=>t.id===origId);
+ assert.ok(card&&!card.ungraded);
+ assert.ok(beforeA.endsWith('· '+card.sourceId), 'mission did not start at selected card');
+ assert.equal(await bank(b).getAttribute('data-bank-id'),card.id);
+ if(exam===2){
+  assert.equal(card.id,'OGE-2.1');
+  assert.equal(card.answers[0],'41');
+  for(const p of [a,b])assert.ok(await bank(p).locator('.of-materials svg').count());
+  const materials=p=>bank(p).locator('.of-materials details').first();
+  assert.ok(await materials(a).count(),'shared context disclosure');
+  const getOpen=p=>materials(p).evaluate(e=>e.open);
+  const initially=await getOpen(a);
+  await materials(a).locator('summary').click();
+  await until(async()=>await getOpen(b)===!initially,'teacher disclosure remote state');
+  await materials(b).locator('summary').click();
+  await until(async()=>await getOpen(a)===initially,'pupil disclosure remote state');
+  await view(a).locator('[data-theory-ink=tools]').click();
+  const r=await q(a,'#ogeMissionInk').boundingBox();
+  assert.ok(r.width>100&&r.height>50,'visible ink overlay in game');
+  try{
+   await a.mouse.move(r.x+r.width*.5,r.y+r.height*.33);await a.mouse.down();
+   await a.mouse.move(r.x+r.width*.75,r.y+r.height*.5,{steps:10});
+   await until(async()=>await ink(b,'#ogeMissionInk')===1,'live game ink before pointerup');
+  }finally{await a.mouse.up();}
+  await view(a).locator('[data-theory-ink=tools]').click();
  }
- await b.keyboard.press('Escape');
- await q(a,arc).waitFor({state:'hidden'});
- await q(b,arc).waitFor({state:'hidden'});
+ const wrong='99999999';
+ await field(b,'answer').fill(wrong);
+ await until(async()=>await field(a,'answer').inputValue()===wrong,'pupil wrong draft');
+ await field(b,'submit').click();
+ await Promise.all([a,b].map(p=>view(p).locator('[data-tone=bad]').waitFor()));
+ assert.equal(await sameState(a,b,'wrong answer must hold position'),before);
+ const answer=card.answers[0];
+ if(card.choices){
+  const btn=p=>view(p).locator('button[data-of-choice="'+answer+'"]');
+  await btn(a).click();
+  await until(async()=>await btn(b).getAttribute('aria-pressed')==='true','teacher option rendered on pupil controls');
+ }else if(card.matchLabels){
+  if(await view(a).locator('select[data-of-match]:visible').count()){
+   for(const [j,key] of [...answer].entries()){
+    const s=p=>view(p).locator('select[data-of-match="'+j+'"]');
+    await s(a).selectOption(key);
+    await until(async()=>await s(b).inputValue()===key,'teacher selection item '+j);
+   }
+  }else{
+   for(const [j,key] of [...answer].entries()){
+    const btn=p=>view(p).locator('button[data-of-choice="'+key+'"][data-of-row="'+j+'"]');
+    await btn(a).click();
+    await until(async()=>await btn(b).getAttribute('aria-pressed')==='true','teacher option rendered on pupil '+j);
+   }
+  }
+ }else await field(a,'answer').fill(answer);
+ await until(async()=>await field(b,'answer').inputValue()===answer,'teacher corrected response');
+ await field(b,'submit').click();
+ for(const p of [a,b])await p.locator(selector+'[data-step="1"]').waitFor();
+ const after=await sameState(a,b,'correct answer advances both tracks');
+ assert.notEqual(after,before);
+ if(await bank(b).count()){
+  const id=await bank(b).getAttribute('data-bank-id');
+  const next=scope.tasks.find(t=>t.id===id);
+  assert.ok(next&&next.id!==card.id&&next.prototypeId===card.prototypeId);
+ }
+ await field(b,'close').click();
+ await view(a).waitFor({state:'hidden'});
+ await view(b).waitFor({state:'hidden'});
+ assert.equal(await q(a,'#ogeSource').textContent(),beforeA);
+ assert.equal(await q(b,'#ogeSource').textContent(),beforeB);
+ assert.equal(await q(a,'dialog[data-kind="arcade"][open]').count(),0);
+ assert.equal(await q(b,'dialog[data-kind="arcade"][open]').count(),0);
+ console.log('Mission peer✓',exam,card.id,'pupil wrong stays, teacher draft, pupil correct advances, close both');
 }
 
 async function until(fn,label){
@@ -69,7 +133,7 @@ function patchedPage(source){
   const value=data.imports[key],split=value.indexOf(',');
   const code=Buffer.from(value.slice(split+1),'base64').toString('utf8');
   assert.ok(code.includes(expected),key+' must retain production configuration');
-  data.imports[key]=value.slice(0,split+1)+Buffer.from(redirectEmulator(code)).toString('base64');
+  data.imports[key]=value.slice(0,split+1)+Buffer.from(redirectEmulator(code).replaceAll(realApi,fakeApi)).toString('base64');
  }
  const raw=Buffer.from(JSON.stringify(data));
  const hash=createHash('sha256').update(raw).digest('hex');
@@ -96,7 +160,7 @@ async function stored(browser,exam,local){
   if(u.origin===emulator)return r.continue();
   const match= /^https:\/\/www\.gstatic\.com\/firebasejs\/12\.18\.0\/(firebase-(?:app|database)\.js)$/.exec(u.href);
   if(match){seen.sdk++;return r.fulfill({contentType:'text/javascript; charset=utf-8',headers:{'Access-Control-Allow-Origin':'*'},body:await fs.readFile(join(sdk,match[1]))});}
-  if((u.origin+u.pathname)===realApi&&r.request().method()==='GET'&&u.searchParams.get('action')==='validateStudent'){
+  if((u.origin+u.pathname)===fakeApi&&r.request().method()==='GET'&&u.searchParams.get('action')==='validateStudent'){
     const cb=u.searchParams.get('callback'),id=u.searchParams.get('code');
     assert.match(cb,/^egeStudentCallback_[a-z0-9_]+$/);
     assert.match(id,/^SYNTHETIC-[ABC]$/);
@@ -174,7 +238,7 @@ async function test(browser,exam,fileTeacher){
   await b.locator('#ogeInput').fill(answer);
   await a.locator('#ogeSharedAnswers').getByText('Ученик A: '+answer,{exact:true}).waitFor();
   assert.equal(await a.locator('#ogeInput').inputValue(),'');
-  if(exam===13){
+  if(!uiLegacy&&exam===13){
    const opt=i=>'#ogeStatement [data-of-choice="'+i+'"]';
    await click(b,opt(2));
    await a.locator('#ogeSharedAnswers').getByText('Ученик A: 2',{exact:true}).waitFor();
@@ -186,7 +250,7 @@ async function test(browser,exam,fileTeacher){
    assert.equal(await b.locator('#ogeInput').inputValue(),'2');
    assert.equal(await b.locator(opt(2)).getAttribute('aria-pressed'),'true');
   }
-  if(exam>=1&&exam<=14)await arcadeBoth(a,b);
+  if(!uiLegacy&&!skipArcade&&exam>=1&&exam<=14)await missionBoth(a,b,exam,scope);
   await b.locator('#ogeNext').click();
   const current=await until(async()=>{
     const now=await response(prefix+'/meta');

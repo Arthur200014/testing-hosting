@@ -8,6 +8,7 @@ on:
       - 'scripts/build-oge-foundation.py'
       - 'scripts/oge_foundation_overlay.py'
       - 'shared/interactive/v1/oge-foundation-*.js'
+      - 'shared/interactive/v1/oge-bank-mission-ui.js'
       - 'scripts/oge-foundation-*.mjs'
       - 'scripts/oge-standalone-online-browser.cjs'
       - '.github/workflows/oge-foundation.yml'
@@ -45,9 +46,11 @@ jobs:
           HASHES
       - name: Open each packaged guide directly from disk, with all network blocked
         run: node scripts/oge-foundation-offline-browser.mjs
-      - name: Large native mathematics, real choices and fourteen standalone arcades
+      - name: Large native mathematics and real choices
         run: node scripts/oge-foundation-redesign-browser.mjs
+      - name: Missions use exact bank cards, not substitute puzzles
+        run: node scripts/oge-foundation-mission-browser.mjs
       - name: Personal results use permission, one locked attempt and mocked receipts
         run: node scripts/oge-foundation-personal-browser.mjs
       - name: Classroom round trips across filename and HTTPS with an isolated Firebase and fake GAS
-        run: node scripts/oge-standalone-online-browser.cjs "$RUNNER_TEMP" 1,6,13,14
+        run: node scripts/oge-standalone-online-browser.cjs "$RUNNER_TEMP" 1,2,6,13,14
