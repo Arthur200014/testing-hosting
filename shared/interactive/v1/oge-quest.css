@@ -104,7 +104,7 @@
 }
 .gq-question-caption .oge-fuel-source { align-self: center; overflow-wrap: anywhere }
 .gq .gq-zoom-open { font-size: 13px; padding: 4px 8px; color: var(--gq-color); white-space: nowrap }
-.gq :is(.gq-zoom,.gq-debrief)[open] {
+.gq :is(.gq-zoom,.gq-debrief,.gq-preview)[open] {
   position: fixed; inset: 0; margin: auto; padding: 0;
   display: grid; grid-template-rows: auto minmax(0,1fr);
   width: min(1200px,calc(100vw - 16px - var(--safe-l,0px) - var(--safe-r,0px)));
@@ -113,7 +113,24 @@
   border: 0; border-radius: 16px; background: var(--paper); color: var(--ink);
   box-shadow: 0 16px 55px #08161f52;
 }
-.gq :is(.gq-zoom,.gq-debrief)::backdrop { background: #051e30b8 }
+.gq :is(.gq-zoom,.gq-debrief,.gq-preview)::backdrop { background: #051e30b8 }
+.gq .gq-preview[open] {
+  display: flex; flex-direction: column;
+  max-width: 560px; height: fit-content;
+  max-height: calc(var(--h,100dvh) - 16px - var(--safe-t,0px) - var(--safe-b,0px));
+  padding: clamp(14px,3cqmin,28px); gap: clamp(10px,2cqmin,18px);
+}
+.gq .gq-preview h2 { font-size: clamp(22px,3.8cqmin,30px) }
+.gq-preview ol {
+  margin: 0; padding: 0; overflow: auto; overscroll-behavior: contain;
+  font-size: clamp(15px,2.4cqmin,18px); line-height: 1.25;
+}
+.gq-preview li {
+  display: grid; grid-template-columns: 5.4em minmax(0,1fr); align-items: baseline;
+  padding-block: clamp(9px,1.8cqmin,15px); overflow-wrap: anywhere;
+}
+.gq-preview li + li { border-top: 1px solid var(--gq-border) }
+.gq-preview b { color: var(--gq-color); font-variant-numeric: tabular-nums }
 .gq-zoom-bar {
   display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 10px;
   color: white; background: var(--gq-color);
@@ -251,6 +268,7 @@
 
 @container expedition (max-width:620px) {
   .gq .gq-tool { padding: 0 }
+  .gq .gq-tool[data-quest="preview"] { padding-inline: 8px; gap: 4px }
   .gq .gq-tool > span { display: none }
   .gq .gq-tool[aria-pressed="false"]::before { left: 8px }
   .gq .gq-main { font-size: 15px; min-height: 44px; padding: 7px 12px }
