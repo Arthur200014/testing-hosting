@@ -762,6 +762,13 @@ body.oge-guide {
   border-color: #ffffff76; border-radius: 12px; white-space: nowrap;
   font-size: 15px; padding-inline: 12px;
 }
+@media (max-width:380px) and (orientation:portrait) {
+  /* The pen stays available on the statement slides. Save space between
+     the controls, rather than reducing the size of long claims. */
+  .oge-guide[data-exam="19"] .oge-sheet { padding-block: 5px; gap: 4px }
+  .oge-guide[data-exam="19"] .oge-claim-tabs { margin-block: 4px }
+  .oge-guide[data-exam="19"] .oge-claim-note { margin-top: .25em }
+}
 .oge-guide .oge-header #ogeQuest :is(small) { font-size: .79em; font-weight: 500; opacity: .84 }
 .oge-guide .oge-header #ogeQuest[aria-busy="true"] { opacity: .7 }
 .oge-guide .oge-header #ogeQuest[data-route="linked"] { border-color: var(--accent) }
