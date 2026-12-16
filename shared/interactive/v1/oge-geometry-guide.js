@@ -672,7 +672,11 @@ export async function bootGeometryGuide(config){
    event?.change.type==='state'&&event.change.takeover&&event.change.id===scene.id&&event.valid()))return;
   // A race driver's action may be acknowledged after an in-flight frame
   // from the previous driver temporarily applied on this same device.
-  if(scene.client===sceneClient&&scene.kind!=='race'){sceneRev=scene.rev;return;}
+  if(scene.client===sceneClient){
+   if(scene.kind==='race'&&scene.driver===sceneClient&&sceneView?.id===scene.id&&activity.open)
+    activityController?.applySync?.(scene.state,{own:true});
+   sceneRev=scene.rev;return;
+  }
   if([...document.querySelectorAll('dialog[open]')].some(d=>d!==activity&&d!==reference&&!(d===dialog&&sceneView?.kind==='help')&&!activity.contains(d)))return;
   scenePending=true;
   try{
