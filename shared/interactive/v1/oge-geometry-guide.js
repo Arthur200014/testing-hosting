@@ -618,7 +618,8 @@ export async function bootGeometryGuide(config){
  let stopCelebrations,serverClockOffset=0;
  const effectScope=()=>({epoch,page:current.id,turn:worksheetRevision(roomMeta),
   scene:activity.open&&sceneView?.kind===activity.dataset.kind?sceneView.id:''});
- const effectHost=()=>reference.open?reference:activity.open?activity:document.body;
+ const effectHost=()=>reference.open?reference:activity.open?
+  activity.querySelector('dialog[data-kind="lab"][open]')||activity:dialog.open?dialog:document.body;
  function signalCelebration(){
   celebration.play(effectHost());
   if(!liveSceneAllowed()||!net||!transport)return;
@@ -914,8 +915,10 @@ export async function bootGeometryGuide(config){
  document.body.append(reference);
  let referenceBusy=false,referenceReturn,referenceRetry=0;
  const refCssReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-polish-layout-ready').trim()==='1';
- function loadReferenceStyle(){
-  if(refCssReady())return Promise.resolve();
+ async function loadReferenceStyle(){
+  // Don't race the matching import of this stylesheet. Some browsers defer
+  // applying a newly loaded sheet until earlier styles have finished loading.
+  if(refCssReady()||await lessonStyle||refCssReady())return;
   return new Promise((resolve,reject)=>{
    const link=create('link');link.rel='stylesheet';
    link.href=new URL('./oge-reference.css?v=polish-1',import.meta.url).href;
