@@ -241,7 +241,28 @@ async function fuelRace(p,n,tasks){
   const field=name=>race.locator('[data-race="'+name+'"]');
   const station=()=>race.getAttribute('data-race-station');
   const distance=()=>race.getAttribute('data-race-distance').then(Number);
+  const prompt=race.getByRole('dialog',{name:'Выйти из заезда?'});
+  const confirmExit=async()=>{
+    await prompt.waitFor();
+    assert.ok(await field('stay').evaluate(el=>el===document.activeElement));
+    assert.equal(await race.locator('[data-held]').count(),0);
+    for(const name of ['stay','leave']){
+      const box=await field(name).boundingBox(),view=p.viewportSize();
+      assert.ok(box && box.width>=44 && box.height>=44 && box.x>=0 && box.y>=0 &&
+        box.x+box.width<=view.width && box.y+box.height<=view.height,'inaccessible exit action: '+name);
+    }
+  };
   await state('ready');
+  await p.keyboard.press('p');
+  await state('paused');
+  await p.keyboard.press('Escape');
+  await confirmExit();
+  await p.keyboard.press('Escape');
+  await prompt.waitFor({state:'hidden'});
+  await state('paused');
+  await p.keyboard.press('p');
+  await state('ready');
+  assert.ok(await race.locator('.ogr-intro').isVisible());
   await p.keyboard.press('Meta+z');
   // A real held touch, not a synthetic click. Release only after the station
   // has stopped the vehicle. The remaining legs use the keyboard.
@@ -273,6 +294,23 @@ async function fuelRace(p,n,tasks){
     assert.equal(await race.locator('meter').evaluate(el=>el.value),0,'wrong answer refilled the car');
     assert.equal(await answer.getAttribute('aria-invalid'),'true');
     assert.equal(await distance(),stopped,'wrong answer moved the car');
+    if(i===1){
+      const draft=await answer.inputValue();
+      await answer.press('Escape');
+      await confirmExit();
+      await p.keyboard.press('Escape');
+      await prompt.waitFor({state:'hidden'});
+      assert.ok(await answer.evaluate(el=>el===document.activeElement));
+      await field('close').click();
+      await confirmExit();
+      await field('stay').click();
+      await state('question');
+      assert.equal(await current.getAttribute('data-bank-id'),id);
+      assert.equal(await answer.inputValue(),draft);
+      assert.equal(await answer.getAttribute('aria-invalid'),'true');
+      assert.equal(await distance(),stopped);
+      assert.equal(await station(),'1');
+    }
     await answer.fill(correct.replace('.',','));
     await answer.press('Enter');
     await p.locator('[data-race-station="'+(i+1)+'"]').waitFor();
@@ -286,6 +324,19 @@ async function fuelRace(p,n,tasks){
     await p.keyboard.down('ArrowRight');
     try{
       await p.waitForFunction(d=>Number(document.querySelector('[data-race-distance]')?.dataset.raceDistance)>d,stopped);
+      if(i===0){
+        await p.keyboard.press('Escape');
+        await confirmExit();
+        const frozen=()=>race.evaluate(el=>[el.dataset.raceDistance,el.querySelector('meter').value,el.querySelector('.ogr-dash b').textContent]);
+        const snapshot=await frozen();
+        await p.keyboard.press('p');
+        await sleep(180);
+        assert.deepEqual(await frozen(),snapshot);
+        await p.keyboard.up('ArrowRight');
+        await field('stay').click();
+        await state('driving');
+        await p.keyboard.down('ArrowRight');
+      }
       await state(i===2?'finished':'question');
     } finally {await p.keyboard.up('ArrowRight');}
   }
@@ -297,6 +348,15 @@ async function fuelRace(p,n,tasks){
   assert.equal(await station(),'0');
   await field('close').click();
   await p.locator('#ogeDrive:focus').waitFor();
+  await click(p,'#ogeDrive');
+  await state('ready');
+  await p.keyboard.press('ArrowRight');
+  await state('driving');
+  await field('close').click();
+  await confirmExit();
+  await field('leave').click();
+  await p.locator('#ogeDrive:focus').waitFor();
+  assert.equal(await p.locator('dialog[open]').count(),0);
 }
 async function quest(p,n,tasks){
   const dialog=p.locator('dialog.oge-activity[open]');
