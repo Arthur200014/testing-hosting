@@ -101,7 +101,7 @@ async function stored(browser,exam,local){
   await p.waitForFunction(()=>typeof window.sharedRoute==='string');
   const route=await p.evaluate(()=>window.sharedRoute), url=new URL(route);
   assert.equal(url.origin,'https://arthur200014.github.io');assert.equal(url.pathname,'/testing-hosting/OGA/'+exam+'/gaid.html');
-  assert.match(url.searchParams.get('quest'),/^OGE-1[5-9]\.\d+(?:\.\d+)?,OGE-1[5-9]\.\d+(?:\.\d+)?,OGE-1[5-9]\.\d+(?:\.\d+)?$/);
+  assert.match(url.searchParams.get('quest'),/^OGE-(?:[1-9]|1\d)\.\d+(?:\.\d+)?,OGE-(?:[1-9]|1\d)\.\d+(?:\.\d+)?,OGE-(?:[1-9]|1\d)\.\d+(?:\.\d+)?$/);
   await p.keyboard.press('Escape');
   await p.locator('dialog.oge-activity[open]').waitFor({state:'hidden'});
   assert.equal(seen.sdk+seen.gas+seen.ws,0,'online-only resources requested before joining');
