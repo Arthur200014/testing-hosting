@@ -113,7 +113,15 @@ const layout = `
         <button data-race="check" type="submit">Проверить</button>
       </form>
     </div>
-  </section>`;
+  </section>
+  <dialog class="ogr-exit" aria-labelledby="ogrExitTitle" aria-describedby="ogrExitMessage">
+    <h2 id="ogrExitTitle">Выйти из заезда?</h2>
+    <p id="ogrExitMessage">Маршрут, пройденные заправки и черновик ответа не сохранятся.</p>
+    <div>
+      <button type="button" data-race="stay">Вернуться</button>
+      <button type="button" data-race="leave">Выйти</button>
+    </div>
+  </dialog>`;
 
 /** Mount inside the guide's modal. Nothing in this game writes to lesson state. */
 export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, onClose, onRestart, exam}) {
@@ -123,6 +131,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   const action = key => $('[data-race="' + key + '"]');
   const stop = $('.ogr-stop'), shade = $('.ogr-shade'), input = action('answer');
   const exercise = $('.ogr-exercise'), status = $('.ogr-ticket p');
+  const activity = host.closest('dialog'), exit = $('.ogr-exit');
   const route = $('.ogr-route'), hops = [...route.querySelectorAll('i')];
   const canvas = $('canvas'), ctx = canvas.getContext('2d', {alpha: false});
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -131,7 +140,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   const focus = el => el.focus({preventScroll: true});
   const pedals = ['gas', 'brake'];
   const held = {gas: new Set(), brake: new Set()};
-  let mode, car, station, question, clock, sectorTime, attempts, lastTime, frame, carry, disposed = false;
+  let mode, beforePause, car, station, question, clock, sectorTime, attempts, lastTime, frame, carry, disposed = false;
   let message = '', until = 0, softLandings = 0, previousLandings = 0;
   let W, H, density;
   if (exam === 19) input.inputMode = 'numeric';
@@ -194,11 +203,14 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   }
 
   function pause() {
-    if (!disposed && (mode === 'driving' || mode === 'ready')) display('paused');
+    if (disposed || exit.open || !['driving','ready'].includes(mode)) return;
+    beforePause = mode;
+    display('paused');
   }
 
   function resume() {
     if (disposed || !['paused','empty'].includes(mode)) return;
+    if (mode === 'paused') return display(beforePause);
     if (mode === 'empty') {
       car = parked(gates[station]);
       clock = sectorTime;
@@ -286,7 +298,8 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   }
   const keys = {ArrowRight: 'gas', KeyD: 'gas', ArrowLeft: 'brake', KeyA: 'brake'};
   listen(host, 'keydown', e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || mode === 'question') return;
+    if (e.key === 'Escape' && e.repeat) e.preventDefault();
+    if (exit.open || e.altKey || e.ctrlKey || e.metaKey || mode === 'question') return;
     if (e.code === 'KeyP') {
       e.preventDefault();
       if (!e.repeat) mode === 'paused' ? resume() : pause();
@@ -304,12 +317,38 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   listen(action('pause'), 'click', pause);
   listen(action('resume'), 'click', resume);
   listen(action('restart'), 'click', start);
-  listen(action('close'), 'click', onClose);
+  // Freeze the current screen in place, including the answer, error and
+  // scroll position. This is not a restart or a new pause screen.
+  function requestExit() {
+    if (disposed || exit.open) return;
+    if (mode === 'ready' || mode === 'finished') return onClose();
+    release();
+    cancelAnimationFrame(frame);
+    exit.showModal();
+    focus(action('stay'));
+  }
+  function stay() {
+    if (!exit.open || disposed) return;
+    exit.close();
+    if (mode === 'driving') {
+      lastTime = null;
+      frame = requestAnimationFrame(tick);
+    }
+  }
+  if (activity) listen(activity, 'cancel', e => {
+    if (e.target !== activity) return;
+    e.preventDefault();
+    requestExit();
+  });
+  listen(action('close'), 'click', requestExit);
+  listen(exit, 'cancel', e => { e.preventDefault(); stay(); });
+  listen(action('stay'), 'click', stay);
+  listen(action('leave'), 'click', () => { exit.close(); onClose(); });
   listen(window, 'blur', () => { if (mode === 'driving') pause(); });
   listen(document, 'visibilitychange', () => { if (document.hidden && mode === 'driving') pause(); });
 
   function tick(now) {
-    if (mode !== 'driving' || disposed) return;
+    if (mode !== 'driving' || exit.open || disposed) return;
     carry += lastTime == null ? 0 : clamp((now - lastTime) / 1000, 0, .16);
     lastTime = now;
     while (carry >= step) {
@@ -366,6 +405,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       cancelAnimationFrame(frame);
       events.abort();
       observer.disconnect();
+      if (exit.open) exit.close();
       host.replaceChildren();
       host.classList.remove('ogr');
       for (const field of ['raceState', 'raceStation', 'raceDistance']) delete host.dataset[field];
