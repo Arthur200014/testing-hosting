@@ -3,261 +3,276 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#263a3f">
+<meta name="theme-color" content="#25363b">
 <title>Планиметрия · Задачник ЕГЭ №17</title>
-<link rel="preload" href="./tasks.json" as="fetch" crossorigin>
+<link rel="preload" href="./tasks.json?mathm=2" as="fetch" crossorigin>
 <style>
-:root{
-  color-scheme:light;
-  --ink:#253e44;--sub:#526768;--desk:#25383e;--wine:#8c394b;
-  --paper:#fffbf2;--line:#ded5c4;--teal:#24655e;--light:#e4efea;--gold:#ab763d;
-  font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;
-  color:var(--ink);background:var(--desk);
-}
+:root{color-scheme:light;--ink:#283c43;--wine:#963f4f;--red:#bd5b58;--green:#438578;--blue:#3c77a0;--cream:#fff7e7;--paper:#fffef9;--line:#e2d3bb;--gold:#bd8c4e}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body,h1,h2,p{margin:0}
-body{padding:clamp(7px,1.2vh,16px)}
-button,select,input{font:inherit;color:inherit;accent-color:var(--teal)}
+body{margin:0;background:#25363b;font-family:Arial,"Helvetica Neue",sans-serif;color:var(--ink)}
+button,select,input{font:inherit}
 button,select{cursor:pointer;touch-action:manipulation}
-button{
-  display:inline-flex;align-items:center;justify-content:center;gap:7px;
-  min-height:40px;padding:0 12px;border:1px solid transparent;
-  background:transparent;font-weight:650;border-radius:8px;
-  transition:background-color .15s ease-out,color .15s ease-out,border-color .15s ease-out;
-}
-button svg,.glyph{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
-button:disabled,select:disabled,input:disabled{opacity:.42;cursor:default}
-:focus-visible{outline:3px solid #28758f;outline-offset:3px}
-@media (hover:hover){button:not(:disabled):hover{background:#eee9dd}select:not(:disabled):hover{border-color:#9c978e}}
+button,a{transition:background-color .15s ease-out,color .15s ease-out}
+button:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #33789f;outline-offset:3px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-.workbook{background:var(--paper);max-width:clamp(1030px,calc(176svh - 220px),1640px);margin:auto;border-radius:16px;overflow:clip;box-shadow:0 8px 26px #10232733}
-.mast,.toolbar,.toolset,.navigation,.brand,.controls,.picker,.pager,.status,.actions,.dialog-head{display:flex;align-items:center}
-.mast,.toolbar{justify-content:space-between;gap:14px;padding:12px 20px}
-.mast{border-bottom:1px solid var(--line);background:#fff8e9}
-.brand{gap:12px;flex-shrink:0}
-.brand-mark{color:var(--teal);width:48px;height:48px}
-.kicker,.folio-label{color:var(--wine);font-size:11px;line-height:1.25;font-weight:760;letter-spacing:.1em;text-transform:uppercase}
-h1,h2{font:700 clamp(21px,2.1vw,30px)/1.14 Georgia,"Times New Roman",serif}
-.navigation,.controls,.picker,.pager{gap:8px;min-width:0}
-.navigation{flex:1;justify-content:center}
-.picker{flex-direction:column;align-items:stretch;gap:2px;position:relative;min-width:0}
-.picker span{position:absolute;top:6px;left:12px;z-index:1;font-size:10px;font-weight:700;color:var(--sub);pointer-events:none}
-.picker:after{position:absolute;right:13px;top:calc(50% - 5px);width:6px;height:6px;border:solid var(--teal);border-width:0 1.8px 1.8px 0;transform:rotate(45deg);content:"";pointer-events:none}
-select{appearance:none;min-width:0;max-width:100%;height:48px;background:white;border:1px solid var(--line);border-radius:9px;padding:15px 32px 0 11px;text-overflow:ellipsis;font-weight:670;font-variant-numeric:tabular-nums}
-select option{font-weight:500}
-#chapter{width:218px}
-#prototype{width:102px}
-#task{width:90px}
-.pager{gap:4px}
-.icon{padding:0;width:40px;flex:none}
-#prev,#next{background:white;border-color:var(--line);height:44px}
-#prev:not(:disabled):hover,#next:not(:disabled):hover{background:var(--light);border-color:#abc1ba}
-.primary{min-height:46px;color:white;background:var(--wine);font-weight:730;padding:0 16px;white-space:nowrap;gap:9px}
-.primary:not(:disabled):hover{background:#762c3b}
-#pdf-count{padding-left:9px;font-size:12px;font-weight:650;border-left:1px solid #ffffff5e}
-.toolbar{padding:6px 20px;flex-wrap:wrap;gap:6px 10px}
-.toolset{flex-wrap:wrap;gap:3px}
-.divider{height:22px;border-left:1px solid var(--line);margin:0 7px}
-.tool[aria-pressed=true],.tool[aria-pressed=true]:not(:disabled):hover{background:var(--teal);color:white}
-#grid[aria-pressed=true]{color:var(--teal);background:var(--light)}
-#clear:not(:disabled):hover{background:#f9e6e3;color:var(--wine)}
-.swatches{display:flex}
-.swatch{width:32px;min-height:37px;display:grid;place-items:center;padding:0;border:0}
-.swatch::before{content:"";width:18px;height:18px;background:var(--pigment);border-radius:50%}
-.swatch[aria-pressed=true]::before{outline:2px solid var(--pigment);outline-offset:2px}
-#thickness{width:74px;height:36px;margin:0 8px;cursor:pointer}
-.status{justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0;font-size:13px}
-#lesson-status{color:var(--sub);max-width:24em;overflow-wrap:anywhere}
-#lesson-info{color:var(--teal);border-color:#aec9bf;font-size:13px;min-height:36px}
-#lesson-info:hover{background:#edf4ec}
-.sheet{margin:0 12px 12px;background:white;border:1px solid var(--line);border-radius:10px;overflow:clip}
-.statement{display:grid;grid-template-columns:1fr minmax(0,min(67%,865px)) 1fr;align-items:center;gap:10px;padding:9px 14px}
-.folio{text-align:center;min-width:0;font-variant-numeric:tabular-nums}
-.folio-label{display:block;font-size:10px}
-.folio-count{font:700 clamp(18px,2.1vw,28px)/1.25 Georgia,serif;color:var(--wine)}
-.folio-count small{font-size:.64em;font-weight:500;color:#79645d}
-.meter{height:3px;background:#eee7dc;max-width:78px;margin:8px auto 0;border-radius:3px}
-#progress{display:block;background:var(--wine);height:100%;border-radius:inherit}
-.condition{min-width:0}
-#enlarge{display:block;border:0;padding:0;width:100%;cursor:zoom-in;background:white}
-#condition{display:block;width:100%;height:auto}
-.flag{color:#865120;font-size:13px;margin:4px 0 0}
-.actions{justify-content:center;flex-direction:column;gap:6px}
-#zoom,#solution{font-size:13px;min-height:38px}
-#zoom{color:var(--sub)}
-#solution{background:var(--teal);color:white}
-#solution:hover{background:#194e4a}
-.writing{border-top:1px solid #c6d8d1;position:relative;background:white}
-#cabinet{display:inline-block;background:var(--teal);color:white;text-decoration:none;padding:12px 16px;border-radius:8px;font-weight:650}
+/* Same 1600 × 900 Atelier composition and controls as the theory guide.
+   The page below the condition has its own stable coordinate system. */
+#workspace{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:space-between}
+.workbook{container-type:inline-size;width:min(100%,max(900px,calc((100dvh - 60px)*16/9)));margin:0 auto}
+.slide{display:flex;flex-direction:column;position:relative;background:radial-gradient(ellipse at 95% 0%,#f1d7bd 0,transparent 34%),radial-gradient(ellipse at 0% 100%,#dce7d6 0,transparent 32%),#fff8eb;padding:1.5625cqw 2.5cqw 1.375cqw}
+.slide:before{content:"";position:absolute;inset:0 0 auto;height:.625cqw;background:repeating-linear-gradient(90deg,#9f4756 0 6.25cqw,#d4a66a 6.25cqw 12.5cqw,#568d7f 12.5cqw 18.75cqw)}
+header{height:5cqw;display:flex;gap:1.4375cqw;align-items:center;border-bottom:2px solid var(--line);flex:none}
+.mini-brand{font:700 1.1875cqw/1.04 Georgia,serif;letter-spacing:.10em;color:#8d414e;border:2px solid #b57965;border-radius:.625cqw;padding:.5625cqw .75cqw;text-align:center;min-width:9.375cqw;background:#fff3dc}
+.mini-brand span{font-size:1.125cqw;margin-right:.31cqw}
+.mini-brand small{font:700 .75cqw Arial;letter-spacing:.15em}
+.heading{flex:1;min-width:0}
+.kicker{font:800 .8125cqw Arial;letter-spacing:.11em;color:#9a5143;text-transform:uppercase;margin-bottom:.375cqw}
+.heading h1{font:700 2.125cqw/1.08 Georgia,serif;margin:0;color:#543b39}
+.course-mark{font:700 1.625cqw/1 Georgia,serif;color:#963f4f;text-align:right;white-space:nowrap}
+.course-mark small{font:700 .8125cqw Arial;letter-spacing:.08em}
+footer{height:1.875cqw;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:end;font:700 .75cqw Arial;color:#85695b;letter-spacing:.10em;text-transform:uppercase}
+#course-actions{position:absolute;top:.65cqw;right:9cqw;display:flex;align-items:center;justify-content:center;gap:6px;max-width:45cqw}
+#course-actions :is(a,button){display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:clamp(28px,2.6cqw,40px);padding:4px 11px;border:1px solid #d5b68f;border-radius:10px;font:800 clamp(12px,1.05cqw,15px)/1.2 Arial,sans-serif;box-shadow:0 3px 14px #0003;cursor:pointer;color:#fff9ed;text-decoration:none}
+#course-actions #formula-launch{background:#963f4f}
+#course-actions #formula-launch:hover{background:#79313e}
+#course-actions #jointLesson{background:#397b68;border-color:#6ca18d}
+#course-actions #jointLesson:hover{background:#286451}
+#course-actions #pdf{font-size:clamp(12px,.93cqw,13px);background:#fff3db;color:#73454c;border-color:#cba97b;border-radius:8px;box-shadow:0 2px 8px #0002}
+#course-actions #pdf:hover{background:#ffe5bd}
+#lesson-status{font-size:clamp(12px,1cqw,15px);font-weight:bold;text-align:right;color:#624237;overflow-wrap:anywhere}
+#lesson-status:empty{display:none}
+.sheet{display:flex;flex-direction:column;gap:.75cqw;margin:.75cqw 0 .5cqw}
+.statement,.writing{border-radius:.875cqw;background:white;box-shadow:inset 0 0 0 1px #e1cfb0}
+.statement{display:grid;grid-template-columns:1fr 46.75cqw 1fr;align-items:center;gap:1cqw;padding:.75cqw 1.5cqw}
+.folio{text-align:center}
+.folio-label{font:800 .8125cqw Arial;letter-spacing:.09em;color:var(--wine);text-transform:uppercase}
+.folio b{display:block;color:#543b39;font:700 1.875cqw/1.3 Georgia,serif;margin-top:.3cqw}
+#position{display:block;color:#806253;font-size:1cqw;margin-top:.35cqw}
+#enlarge{display:block;border:0;padding:0;width:100%;cursor:zoom-in;background:white;min-width:0}
+#condition,#expanded{display:block;width:100%;height:auto}
+.actions{display:flex;align-items:center;justify-content:center;gap:6px;flex-direction:column}
+.actions button,dialog button{border:1px solid #d1b594;background:#fff9eb;color:#75434a;border-radius:8px;padding:8px 11px;font-size:14px;font-weight:700}
+.actions button:hover,dialog button:hover{background:#f4e3cc}
+#zoom{border:0;background:transparent;color:#76424a}
+#zoom:hover{text-decoration:underline}
+#solution,dialog .primary{background:#943f50;color:white;border-color:#943f50}
+#solution:hover,dialog .primary:hover{background:#79313e}
+.writing{position:relative;overflow:hidden;background:#fffefa}
+.writing:after{content:"";position:absolute;inset:0;pointer-events:none;border:1px solid #e1cfb0;border-radius:inherit}
 .ink-scroll{overflow:auto;overscroll-behavior-x:contain}
-.pan{display:none;align-items:center;gap:12px;padding:2px 8px;background:var(--paper);border-top:1px solid var(--line)}
-#fit{min-height:36px;font-size:13px;color:var(--teal);padding-inline:6px;white-space:nowrap}
-#pan{flex:auto;min-width:0;width:100%;margin:0;height:34px;cursor:grab}
-@media (max-width:810px) {
-  .writing:not(.fit) #ink{min-width:clamp(680px,110svh,940px)}
-  .writing .pan{display:flex}
-}
-#ink{width:100%;height:auto;aspect-ratio:2.5;display:block;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
-.writing.gridded #ink{
-  background-image:linear-gradient(to right,#e5eeea 1px,transparent 1px),linear-gradient(to bottom,#e5eeea 1px,transparent 1px);
-  background-size:calc(100% / 55) calc(100% / 22);background-position:0 0;
-}
+#ink{width:100%;height:auto;aspect-ratio:var(--ink-ratio);display:block;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.gridded #ink{background-image:linear-gradient(#90b6d134 1px,transparent 1px),linear-gradient(90deg,#90b6d134 1px,transparent 1px);background-size:1.710526% var(--row)}
 #ink[data-tool="eraser"]{cursor:cell}
 #ink[data-tool="cursor"],#ink.locked{cursor:auto;touch-action:auto}
-#notice{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);padding:11px 18px;border-radius:10px;color:white;background:#193d3b;box-shadow:0 5px 16px #0e292935;z-index:4;font-weight:620;max-width:calc(100% - 20px);width:max-content;text-align:center;pointer-events:none}
-#loading{text-align:center;padding:60px 20px}
-#loading button{margin:10px auto 0;border-color:var(--line)}
-dialog{max-width:min(96vw,520px);border:0;border-radius:16px;background:var(--paper);color:var(--ink);padding:20px;box-shadow:0 15px 48px #13292e36}
-dialog::backdrop{background:#122831a8}
-.dialog-head{justify-content:space-between;margin-bottom:12px;gap:16px}
-.dialog-head h2{font-size:23px}
+.pan{display:none;align-items:center;gap:12px;padding:2px 8px;background:var(--paper);border-top:1px solid var(--line)}
+#fit{min-height:36px;font-size:13px;font-weight:bold;color:#397b68;padding-inline:6px;white-space:nowrap;border:none;background:none}
+#pan{flex:auto;min-width:0;width:100%;margin:0;height:34px;cursor:grab}
+/* The two docks share a row, not a layer over the writing surface. */
+.docks{position:relative;z-index:5;display:flex;align-items:end;justify-content:space-between;gap:8px;padding:6px 12px 6px 10px;background:#25363b}
+#controls{display:flex;align-items:center;gap:7px;background:#26393eea;border:1px solid #78918f;padding:5px;border-radius:13px;color:white;box-shadow:0 6px 24px #0003;font:13px Arial,sans-serif;min-width:0}
+#controls :is(button,input,select){min-height:33px;border:1px solid #7c9392;color:white;background:#40595e;border-radius:7px;padding:7px 10px;white-space:nowrap}
+#controls :focus-visible{outline-color:#f5cf98;outline-offset:1px}
+#controls button:not(:disabled):hover,#controls #grid[aria-pressed=true]{background:#8c4a51}
+#controls #chapter{max-width:min(16vw,210px);min-width:0;text-overflow:ellipsis}
+#page{width:65px}
+#index{min-width:67px;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+#joint-tools{display:flex;align-items:center;gap:5px;background:#fffaee;border:1px solid #bda17b;padding:5px;border-radius:12px;box-shadow:0 5px 25px #0003;color:#734a40;user-select:none}
+#joint-tools button{border:1px solid #d1b594;background:#fff9eb;color:#75434a;border-radius:8px;padding:6px 9px;font-weight:700;min-height:33px}
+#joint-tools button:not(:disabled):hover{background:#efdcca}
+#joint-tools button.selected,#joint-tools button.selected:hover{background:#8d4350;color:white}
+#joint-tools input{width:30px;height:28px;border:0;background:transparent;padding:2px;cursor:pointer}
+#joint-tools input[type=range]{width:60px}
+#cursor svg{display:block;width:13px;height:13px}
+#notice{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);padding:11px 18px;border-radius:10px;color:white;background:#26393e;box-shadow:0 5px 16px #0e292935;z-index:9;font-weight:620;max-width:calc(100% - 20px);width:max-content;text-align:center;pointer-events:none}
+#loading{text-align:center;padding:60px 20px;color:#fff3dc}
+#loading button{margin:10px auto 0;padding:8px 12px;border:1px solid #d1b594;border-radius:8px}
+dialog{max-width:min(96vw,520px);border:2px solid #caa77b;border-radius:20px;background:#fff7e7;color:#503a36;padding:20px;box-shadow:0 24px 100px #24171388}
+dialog::backdrop{background:#30241dcc;backdrop-filter:blur(6px)}
+.dialog-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:16px}
+.dialog-head h2{font:700 clamp(20px,3vw,26px)/1.18 Georgia,serif;color:#743b43;margin:0}
 dialog p{margin-bottom:1em;font-size:16px;line-height:1.5}
 dialog .decision{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-#detail{width:min(1200px,96vw);max-width:none;overflow:hidden;padding:15px}
-#detail .zoom-area{background:white;overflow:auto;max-height:calc(85dvh - 100px);padding:5px;border:1px solid var(--line);border-radius:6px}
-#expanded{display:block;width:100%;min-width:755px;height:auto;margin:0 auto}
-#detail .flag{font-size:14px;margin:10px 0 0}
+#detail{width:min(1200px,96vw);max-width:none;padding:15px}
+#detail .zoom-area{background:white;overflow:auto;max-height:calc(85dvh - 100px);padding:10px;border:1px solid var(--line);border-radius:8px}
+#expanded{min-width:740px}
 #detail .pan-hint{display:none}
-@media(max-width:1100px){
-  .mast{padding:10px 14px;gap:10px}.brand{gap:7px}.brand-mark{width:39px;height:39px}
-  .navigation{gap:6px}#pdf-count{display:none}.primary{padding:0 12px}
-  .toolbar{padding-inline:13px}.statement{grid-template-columns:1fr minmax(0,72%) 1fr;padding:10px 8px;gap:6px}
-  #zoom span{display:none}.folio-label{letter-spacing:.05em}
+#detail .close{min-width:40px;height:40px;font-size:20px}
+@media(max-width:1220px){
+  #controls{gap:4px}
+  #controls :is(button,input,select){padding-inline:7px;font-size:12px}
+  #controls #chapter{max-width:15vw}
+  #page{width:53px}
+  #index{min-width:52px;font-size:12px}
+  #joint-tools{gap:4px}
+  #joint-tools button{padding-inline:7px}
+  #joint-tools input[type=range]{width:50px}
+  .docks{padding-inline:6px}
 }
-@media(max-width:940px){
-  .mast{display:grid;grid-template-columns:1fr auto;gap:10px;padding:10px 14px}
-  .navigation{grid-row:2;grid-column:1/-1;justify-content:stretch;gap:8px}
-  .picker:first-child{flex:1}#chapter,#prototype,#task{width:100%}
-  #prototype{min-width:98px}#task{min-width:85px}
-  #pdf-count{display:block}.toolbar{gap:4px;padding-block:6px}
-  .divider{margin:0 3px}#lesson-info{padding:0 8px}
-  .statement{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:8px 12px}
-  .condition{grid-column:1/-1;grid-row:2}.folio{display:flex;align-items:center;gap:8px;text-align:left}
-  .folio-count{font:700 14px/1.4 system-ui,sans-serif}.folio-count small{font-size:13px}.meter{flex:1;margin:0}
-  .actions{flex-direction:row}.actions button{padding-inline:8px}#zoom span{display:inline}
-  .sheet{margin:0 8px 8px}
+@media(max-width:1060px){
+  .docks{flex-wrap:wrap;justify-content:center}
+  #controls{justify-content:center;flex-wrap:wrap}
+  #controls #chapter{max-width:24vw}
+  #joint-tools{order:-1}
+  #notice{bottom:134px}
 }
-@media(max-width:810px){
-  #detail .pan-hint{display:block;margin:0 0 8px;font-size:13px;color:var(--sub)}
+@media(max-width:900px){
+  .workbook{width:100%}
+  .slide{padding:16px 14px 12px}
+  .slide:before{height:6px}
+  header{height:auto;min-height:62px;padding:5px 0 9px;gap:12px}
+  .mini-brand{font-size:14px;min-width:110px;padding:7px 8px;border-radius:8px}
+  .mini-brand span,.course-mark small{font-size:12px}
+  .mini-brand small{font-size:9px}
+  .course-mark{font-size:20px}
+  .heading h1{font-size:clamp(19px,3.8vw,25px)}
+  .kicker{font-size:10px;margin-bottom:4px}
+  #course-actions{position:static;max-width:100%;margin:8px auto 0;flex-wrap:wrap}
+  #course-actions :is(a,button){min-height:36px;font-size:13px;padding:7px 8px;gap:5px}
+  .sheet{margin:9px 0;gap:9px}
+  .statement,.writing{border-radius:12px}
+  .statement{grid-template-columns:minmax(0,1fr) auto;gap:7px 6px;padding:8px 12px 10px}
+  .folio{display:flex;align-items:center;gap:9px;text-align:left}
+  .folio-label,#position{font-size:12px;margin:0}
+  .folio b{font-size:17px;margin:0}
+  #enlarge{grid-column:1/-1;grid-row:2;max-width:740px;justify-self:center}
+  .actions{flex-direction:row;gap:6px}
+  .actions button{padding:6px 9px;font-size:13px;min-height:36px}
+  .writing:not(.fit) #ink{min-width:clamp(800px,110svh,1060px)}
+  .writing .pan{display:flex}
+  footer{height:23px;font-size:10px}
+  #detail .pan-hint{display:block;margin:0 0 8px;font-size:13px}
 }
-@media(max-width:690px){
-  body{padding:0}.workbook{border-radius:0}.mast,.toolbar{padding-inline:10px}
-  .toolset{justify-content:center;gap:1px}.icon{width:40px;height:40px}
-  .toolbar{justify-content:center}.status{justify-content:center}
-  .grid-label{display:none}#grid{padding:0;width:40px}
-  .statement{gap:4px;padding:6px 8px}.flag{font-size:12px}
+@media(max-width:670px){
+  .slide{padding:12px 8px 8px}
+  #controls{width:100%;gap:5px 7px;display:grid;grid-template-columns:36px auto 36px minmax(0,1fr) 54px}
+  #controls :is(button,select,input){font-size:13px;padding:7px;min-height:34px}
+  #controls #chapter{max-width:none;width:100%}
+  #controls #task{grid-column:1/3;min-width:0}
+  #controls #capture{grid-column:3/5}
+  #controls #print{display:none}
+  #joint-tools{max-width:100%;margin-left:auto}
+  #joint-tools button{min-height:36px}
+  .docks{gap:7px;padding:8px}
+  #notice{bottom:158px;font-size:13px}
+  .mini-brand{display:none}
+  .folio-label{display:none}
+  footer{font-size:9px;letter-spacing:.06em}
 }
-@media(max-width:540px){
-  .mast{gap:8px;padding:8px}.navigation{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
-  .picker:first-child{grid-column:1/-1}.pager{justify-self:end}
-  #prototype,#task{min-width:0;width:100%}.picker:nth-child(2){min-width:95px}.picker:nth-child(3){min-width:76px}
-  .brand-mark{width:34px;height:34px}.brand .kicker{font-size:10px}h1{font-size:19px}
-  #pdf-count{display:none}#pdf{font-size:13px;padding:0 9px;min-height:42px}
-  .toolbar{padding:6px 7px}.toolset{width:100%;justify-content:space-around;gap:2px}
-  .swatches{gap:1px}.swatch{width:33px}#thickness{width:63px;margin-inline:4px}
-  .divider{display:none}.toolset::after{content:"";order:1;flex-basis:100%;height:0}
-  .swatches,#thickness{order:2}.status{font-size:12px}.sheet{margin:0 5px 5px}
-  #zoom span,.meter{display:none}.folio-label{font-size:9px}.actions{gap:4px}
-  #lesson-info{min-height:36px}
+@media(max-width:490px){
+  #course-actions :is(a,button){font-size:12px;padding:6px 7px;gap:3px}
+  #course-actions #jointLesson svg{display:none}
+  .statement{padding:5px 9px 9px}
+  .actions button{padding-inline:5px}
+  #position{font-size:11px}
+  #joint-tools{gap:4px}
+  #joint-tools button{padding:6px}
+  #joint-tools #clear{font-size:12px}
+  #joint-tools input[type=range]{width:40px}
 }
-@media(max-width:360px){.brand-mark{display:none}#pdf{font-size:12px}.picker:nth-child(2){min-width:85px}.picker:nth-child(3){min-width:70px}}
-@media print{body{padding:0;background:white}.mast,.toolbar,#notice,.actions,dialog{display:none!important}.workbook,.sheet{border:0;box-shadow:none;margin:0}.statement{grid-template-columns:auto 1fr}}
+@media(max-width:375px){
+  #position{display:none}
+  #joint-tools{width:100%;justify-content:space-between;gap:2px}
+  #joint-tools button{padding:4px}
+  #joint-tools input[type=range]{width:34px}
+  #controls #task{font-size:12px;padding-left:4px}
+  #course-actions{gap:3px}
+  #course-actions :is(a,button){font-size:11px;padding-inline:5px}
+}
+body.capture .slide *{pointer-events:none!important}
+body.capture #course-actions,body.capture .docks,body.capture .actions,body.capture .pan{display:none!important}
+body.capture .workbook{width:min(100%,max(900px,calc(100dvh * 16/9)))}
+@media print{
+  @page{size:landscape;margin:0}
+  body{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  #workspace{min-height:0}
+  #course-actions,.docks,.actions,.pan,#notice,dialog{display:none!important}
+  .workbook{width:100%}
+  .writing #ink{min-width:0!important}
+}
+/* Same entry card as the theory guide (formula.html). Keep account
+   authentication in its own origin instead of asking for a second code. */
+#lessonModal{box-sizing:border-box;position:fixed;inset:0;width:min(540px,calc(100vw - 24px));max-width:none;max-height:90vh;max-height:90dvh;padding:0;overflow:auto;overscroll-behavior:contain;margin:auto;border:2px solid #caa77b;border-radius:24px;background:#fff7e7;color:#503a36;box-shadow:0 24px 100px #24171388;text-align:left;overflow-wrap:anywhere;color-scheme:light}
+#lessonModal:not([open]){display:none}
+#lessonModal::backdrop{background:#30241dcc;backdrop-filter:blur(6px)}
+#lessonModal .lesson-card{padding:clamp(16px,4vw,25px);margin:0}
+#lessonModal #lessonClose{position:absolute;top:10px;right:10px;width:44px;line-height:1}
+#lessonModal #lessonTitle{font:700 clamp(23px,6vw,30px)/1.2 Georgia,serif;color:#743b43;margin:8px 48px 12px 0}
+#lessonModal #lessonBody{font:15px/1.45 Arial,sans-serif;color:#6f5d52;margin:10px 0}
+#lessonModal :is(button,a){display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;margin:0;padding:7px 10px;cursor:pointer;border:1px solid #d0b18d;background:#fffcf4;border-radius:10px;font:700 15px Arial,sans-serif;color:#74434a;box-shadow:none;text-decoration:none;text-align:center;white-space:normal}
+#lessonModal .lesson-actions{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+#lessonModal .lesson-actions .ink-btn{background:#943f50;color:white;border-color:#943f50}
+#lessonModal :is(button,a):hover{filter:brightness(.96)}
+#lessonModal :is(button,a):focus-visible{outline:3px solid #397b68;outline-offset:2px}
+@media print{#lessonModal{display:none!important}}
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute">
-  <symbol id="i-pen" viewBox="0 0 24 24"><path d="m3 21 5-1 13-13a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16zM14 6l4 4M4 16l4 4"/></symbol>
-  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M7 20 2.8 15.8a2 2 0 0 1 0-2.8L13.5 2.5a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8L12 20H7zm0-11 8 8m-6 3h13"/></symbol>
-  <symbol id="i-pointer" viewBox="0 0 24 24"><path d="m4 3 6 18 2-8 8-2z"/></symbol>
-  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 9h11a6 6 0 1 1-1 12H8M8 4 3 9l5 5"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1.5 15h11L19 6M10 10v7m4-7v7"/></symbol>
-  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></symbol>
-  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
-  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
-  <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 17v4h14V8l-5-5H6v3m8-3v6h6M2 13h9m-4-4 4 4-4 4"/></symbol>
-  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M6.5 10h7M10 6.5v7"/></symbol>
-  <symbol id="i-lesson" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 4a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 4 6v1"/></symbol>
-  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
-</svg>
-<main class="workbook">
-  <header class="mast">
-    <div class="brand">
-      <svg class="brand-mark" viewBox="0 0 54 54" fill="none" aria-hidden="true">
-        <circle cx="27" cy="27" r="23" stroke="currentColor" stroke-width="1.7"/>
-        <path d="M7.1 38.5 27 4l19.9 34.5H7.1Z" stroke="#8c394b" stroke-width="2.2" stroke-linejoin="round"/>
-        <path d="M27 6v32.5l13 7.5M7.1 38.5 40 22.6" stroke="#ab763d" stroke-width="1.4"/>
-        <circle cx="27" cy="28.9" r="2.7" fill="#24655e"/>
-      </svg>
-      <div><p class="kicker">ЕГЭ · № 17</p><h1>Планиметрия</h1></div>
-    </div>
-    <nav class="navigation" aria-label="Выбор задачи">
-      <label class="picker"><span>Глава</span><select id="chapter" disabled></select></label>
-      <label class="picker"><span>Прототип</span><select id="prototype" disabled></select></label>
-      <label class="picker"><span>Задача</span><select id="task" disabled></select></label>
-      <div class="pager">
-        <button class="icon" id="prev" title="Предыдущая задача" aria-label="Предыдущая задача" disabled><svg aria-hidden="true"><use href="#i-left"/></svg></button>
-        <button class="icon" id="next" title="Следующая задача" aria-label="Следующая задача" disabled><svg aria-hidden="true"><use href="#i-right"/></svg></button>
-      </div>
-    </nav>
-    <button id="pdf" class="primary" disabled><svg aria-hidden="true"><use href="#i-pdf"/></svg>PDF главы<span id="pdf-count"></span></button>
-  </header>
-  <div id="loading" role="status">Загружаем условия…</div>
-  <div id="workspace" hidden>
-    <div class="toolbar">
-      <div class="toolset" role="group" aria-label="Инструменты для чертежа">
-        <button id="pen" class="tool icon" aria-pressed="true" aria-label="Перо" title="Перо"><svg aria-hidden="true"><use href="#i-pen"/></svg></button>
-        <button id="eraser" class="tool icon" aria-pressed="false" aria-label="Ластик" title="Ластик"><svg aria-hidden="true"><use href="#i-eraser"/></svg></button>
-        <button id="cursor" class="tool icon" aria-pressed="false" aria-label="Указатель" title="Указатель"><svg aria-hidden="true"><use href="#i-pointer"/></svg></button>
-        <span class="divider"></span>
-        <div class="swatches" role="group" aria-label="Цвет пера"></div>
-        <input type="range" min="1" max="10" step="1" value="3" id="thickness" aria-label="Толщина пера" title="Толщина пера">
-        <span class="divider"></span>
-        <button id="undo" class="icon" title="Отменить последний штрих" aria-label="Отменить последний штрих"><svg aria-hidden="true"><use href="#i-undo"/></svg></button>
-        <button id="clear" class="icon" title="Очистить лист" aria-label="Очистить лист"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
-        <span class="divider"></span>
-        <button id="grid" aria-pressed="true" title="Сетка на листе и в PDF" aria-label="Сетка на листе и в PDF"><svg aria-hidden="true"><use href="#i-grid"/></svg><span class="grid-label">Сетка</span></button>
-      </div>
-      <div class="status" id="lesson-controls">
+<div id="loading" role="status">Загружаем условия…</div>
+<main id="workspace" hidden>
+  <div class="workbook">
+    <article class="slide">
+      <header>
+        <div class="mini-brand"><span>◈</span> ATELIER<br><small>GÉOMÉTRIE</small></div>
+        <div class="heading"><div class="kicker" id="kicker"></div><h1 id="heading"></h1></div>
+        <div class="course-mark">№17<br><small>ЕГЭ · А, Б</small></div>
+      </header>
+      <div id="course-actions" aria-label="Режимы занятий">
+        <a id="formula-launch" href="./formula.html" target="_blank" rel="noopener" title="Открыть теорию и формулы в отдельной вкладке">∑   Формулы</a>
+        <button id="jointLesson" type="button" aria-haspopup="dialog" hidden><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24" width="20"><circle cx="9" cy="7" r="3"></circle><path d="M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v3"></path></svg>Совместный урок</button>
         <span id="lesson-status" role="status"></span>
-        <button id="lesson-info" hidden><svg aria-hidden="true"><use href="#i-lesson"/></svg>Совместный урок</button>
+        <button id="pdf" type="button" disabled>↓ PDF главы</button>
       </div>
-    </div>
-    <article class="sheet" aria-label="Лист задачи">
-      <div class="statement">
-        <div class="folio" aria-live="polite">
-          <span class="folio-label">Лист главы</span>
-          <div class="folio-count"><span id="page"></span><small> / <span id="total"></span></small></div>
-          <div class="meter"><span id="progress"></span></div>
+      <section class="sheet" aria-label="Лист задачи">
+        <div class="statement">
+          <div class="folio" aria-live="polite">
+            <span class="folio-label">MathM</span>
+            <b id="task-number"></b>
+            <span id="position"></span>
+          </div>
+          <button type="button" id="enlarge" title="Увеличить условие" aria-haspopup="dialog"><img id="condition" alt=""></button>
+          <div class="actions">
+            <button type="button" id="solution" hidden>Решение</button>
+            <button type="button" id="zoom" aria-haspopup="dialog">Увеличить</button>
+          </div>
         </div>
-        <div class="condition">
-          <button type="button" id="enlarge" title="Увеличить условие"><img id="condition" alt=""></button>
-          <p id="flag" class="flag" hidden></p>
+        <div class="writing gridded">
+          <div class="ink-scroll"><svg id="ink" viewBox="0 0 1000 1000" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-label="Поле для чертежа и решения"></svg></div>
+          <div class="pan" aria-label="Обзор поля"><input type="range" min="0" max="100" step="1" value="0" id="pan" aria-label="Сдвинуть поле по горизонтали"><button id="fit" aria-pressed="false">Весь лист</button></div>
         </div>
-        <div class="actions">
-          <button id="zoom" aria-label="Увеличить условие" title="Увеличить условие"><svg aria-hidden="true"><use href="#i-zoom"/></svg><span>Увеличить</span></button>
-          <button type="button" id="solution" hidden>Решение</button>
-        </div>
-      </div>
-      <div class="writing gridded">
-        <div class="ink-scroll"><svg id="ink" viewBox="0 0 1000 1000" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-label="Поле для чертежа и решения"></svg></div>
-        <div class="pan" aria-label="Обзор поля"><input type="range" min="0" max="100" step="1" value="0" id="pan" aria-label="Сдвинуть поле по горизонтали"><button id="fit" aria-pressed="false">Весь лист</button></div>
-      </div>
+      </section>
+      <footer><span>Мастерская планиметрии · Париж</span><span id="folio"></span></footer>
     </article>
+  </div>
+  <div class="docks">
+    <nav id="controls" aria-label="Выбор задачи">
+      <button id="prev" title="Предыдущая задача" aria-label="Предыдущая задача" disabled>←</button>
+      <span id="index" aria-live="polite"></span>
+      <button id="next" title="Следующая задача" aria-label="Следующая задача" disabled>→</button>
+      <select id="chapter" title="Глава" aria-label="Глава" disabled></select>
+      <input id="page" type="number" min="1" title="Номер листа" aria-label="Номер листа" disabled>
+      <select id="task" title="Номер задачи MathM" aria-label="Номер задачи MathM" disabled></select>
+      <button id="capture" title="Скрыть панели для снимка. Нажмите на лист или F, чтобы вернуть их.">Скриншот (F)</button>
+      <button id="print" title="Напечатать текущий лист с записями">Печать</button>
+      <button id="grid" aria-pressed="true" title="Сетка на листе и в PDF" aria-label="Сетка на листе и в PDF">Сетка</button>
+    </nav>
+    <div id="joint-tools" role="group" aria-label="Инструменты для чертежа">
+      <button id="cursor" class="tool" data-jtool="cursor" aria-pressed="false" title="Курсор" aria-label="Курсор"><svg aria-hidden="true" fill="none" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 11V3h8M3 3l10 10"/></svg></button>
+      <button id="pen" class="tool selected" data-jtool="pen" aria-pressed="true" title="Карандаш" aria-label="Карандаш">✎</button>
+      <button id="eraser" class="tool" data-jtool="eraser" aria-pressed="false" title="Ластик" aria-label="Ластик">⌫</button>
+      <input id="color" type="color" title="Цвет" aria-label="Цвет" value="#a33f50">
+      <input id="thickness" type="range" min="2" max="10" value="4" title="Толщина" aria-label="Толщина">
+      <button id="clear" title="Очистить доску">Очистить</button>
+      <button id="undo" aria-label="Отменить последний штрих" title="Отменить последнюю свою запись (Ctrl+Z / Cmd+Z)">↶</button>
+    </div>
   </div>
 </main>
 <div id="notice" role="status" hidden></div>
 <dialog id="detail" aria-labelledby="detail-title">
-  <div class="dialog-head"><h2 id="detail-title">Условие</h2><button class="icon close" aria-label="Закрыть условие"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div class="dialog-head"><h2 id="detail-title">Условие</h2><button class="close" aria-label="Закрыть условие">×</button></div>
   <p class="pan-hint">Прокручивайте условие влево и вправо.</p>
   <div class="zoom-area" tabindex="0"><img id="expanded" alt=""></div>
-  <p id="expanded-flag" class="flag" hidden></p>
-</dialog>
-<dialog id="help" aria-labelledby="help-title">
-  <div class="dialog-head"><h2 id="help-title">Совместный урок</h2><button class="icon close" aria-label="Закрыть"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
-  <p>В кабинете TAS откройте «Библиотека» → «Интерактивы» → «ЕГЭ №17 · Задачник по планиметрии». Выберите совместный режим занятия.</p>
-  <p>Если открыть задачник по обычной ссылке, он работает как личная тетрадь.</p>
-  <a id="cabinet" href="https://arthur200014-testing-hosting-8c4e.twc1.net/board-pilot/cabinet/teacher.html" rel="noopener noreferrer" target="_blank">Открыть кабинет TAS</a>
 </dialog>
 <dialog id="confirm-clear" aria-labelledby="confirm-title">
   <div class="dialog-head"><h2 id="confirm-title">Очистить лист?</h2></div>
@@ -266,14 +281,20 @@ dialog .decision{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 </dialog>
 <script type="module">
 import {buildJpegPdf} from '../../shared/interactive/v1/worksheet-pdf.js';
-import {initLesson} from './tasks-lesson.js';
-import {createSolutionOverlay} from './solutions.js';
+import {initLesson,initJointEntry} from './tasks-lesson.js?mathm=2';
+import {createSolutionOverlay} from './solutions.js?mathm=2';
 
 const $ = id => document.getElementById(id);
-const colors = [['#233c55','Тёмно-синий'],['#b03746','Красный'],['#20735d','Зелёный'],['#356fbe','Синий'],['#b0741f','Охра']];
+// Reference dimensions in design pixels, shared by the screen and chapter PDF.
+const pictureWidth=748;
+const pictureHeight=t=>pictureWidth*t.h/t.w;
+const writingHeight=t=>687-pictureHeight(t);
+const pad=(n,d=2)=>String(n).padStart(d,'0');
+const chapterTitle=t=>t.title.replace(/^Задачи с окружностями и треугольниками$/,'Окружности и треугольники')
+  .replace(/^Задачи с окружностями и четырёхугольниками \(многоугольниками\)$/,'Окружности и многоугольники');
 const tools = ['pen','eraser','cursor'];
-const chapters = new Map(), prototypes = new Map(), pages = new Map();
-let tasks = [], current = 1, lesson, solutions, status = {}, busy = false, timer;
+const chapters = new Map(), pages = new Map();
+let tasks = [], current = 1, navigating = false, lesson, solutions, status = {}, busy = false, timer;
 const getTask = () => tasks[current-1];
 
 function message(text, delay=3600) {
@@ -289,18 +310,24 @@ function setOptions(select, items, label, value) {
 
 function updateStatus(next) {
   status = next;
+  const noNavigation=navigating||!status.canNavigate;
   $('lesson-status').textContent = status.inTas || status.message !== 'Самостоятельная работа' ? status.message || '' : '';
-  $('lesson-info').hidden = !!status.inTas;
-  for(const id of ['chapter','prototype','task']) $(id).disabled = !status.canNavigate;
-  $('prev').disabled = !status.canNavigate || current===1;
-  $('next').disabled = !status.canNavigate || current===tasks.length;
-  $('pdf').disabled = busy || !status.canExport;
+  $('formula-launch').hidden = !!status.inTas;
+  $('print').hidden = !!status.inTas && !status.canExport;
+  $('capture').hidden = !!status.inTas && !status.canExport;
+  for(const id of ['chapter','page','task']) $(id).disabled = noNavigation;
+  $('prev').disabled = noNavigation || current===1;
+  $('next').disabled = noNavigation || current===tasks.length;
+  $('pdf').disabled = navigating || busy || !status.canExport;
+  $('print').disabled = navigating;
+  $('capture').disabled = navigating;
   $('pdf').hidden = !!status.inTas && !status.canExport;
-  for(const el of document.querySelectorAll('.swatch,.tool,#undo,#thickness')) el.disabled = !status.canDraw;
+  for(const el of document.querySelectorAll('.tool,#color,#undo,#thickness')) el.disabled = !status.canDraw;
   $('clear').disabled = !status.canClear;
   $('ink').classList.toggle('locked', !status.canDraw);
   if(!status.canClear) $('confirm-clear').close();
   solutions?.refresh();
+  if(navigating)$('solution').disabled=true;
 }
 
 function showPage(n) {
@@ -312,47 +339,34 @@ function showPage(n) {
   current=n;
   const task=getTask(), group=chapters.get(task.chapter), index=group.indexOf(task)+1;
   $('chapter').value=task.chapter;
-  const sections=[...new Set(group.map(t=>t.prototype))];
-  setOptions($('prototype'),sections,p=>'№ '+p,p=>p);
-  $('prototype').value=task.prototype;
-  setOptions($('task'),prototypes.get(task.prototype),t=>t.id,t=>t.id);
+  setOptions($('task'),group,t=>'№ '+t.id,t=>t.id);
   $('task').value=task.id;
-  $('page').textContent=index;
-  $('total').textContent=group.length;
-  $('progress').style.width=(index/group.length*100)+'%';
-  $('pdf-count').textContent=group.length+' стр.';
+  $('page').value=n;
+  $('index').textContent=n+' / '+tasks.length;
+  $('folio').textContent=pad(n,3)+' / '+pad(tasks.length,3);
+  $('task-number').textContent='Задача № '+task.id;
+  $('position').textContent=index+' из '+group.length+' в главе';
+  $('kicker').textContent=pad(task.chapter)+' · Планиметрия · Задачник';
+  $('heading').textContent=chapterTitle(task);
+  $('heading').title=task.title;
+  $('ink').style.setProperty('--ink-ratio','1520 / '+writingHeight(task));
+  $('ink').style.setProperty('--row',26/writingHeight(task)*100+'%');
   $('pdf').title='Скачать главу «'+task.title+'» без записей: '+group.length+' стр.';
   $('condition').alt='Условие задачи '+task.id+' · '+task.title;
   $('condition').width=task.w;
   $('condition').height=task.h;
   $('condition').src=task.src;
-  $('flag').textContent=task.flag||'';
-  $('flag').hidden=!task.flag;
   $('enlarge').setAttribute('aria-label','Увеличить условие задачи '+task.id);
   updateStatus(status);
 }
 
 function selectTool(name) {
   lesson.setTool(name);
-  for(const id of tools) $(id).setAttribute('aria-pressed',String(name===id));
+  for(const id of tools){
+    $(id).setAttribute('aria-pressed',String(name===id));
+    $(id).classList.toggle('selected',name===id);
+  }
   $('ink').dataset.tool=name;
-}
-
-function buildPalette() {
-  colors.forEach(([color,name],i)=>{
-    const button=document.createElement('button');
-    button.className='swatch';
-    button.style.setProperty('--pigment',color);
-    button.title=name;
-    button.setAttribute('aria-label',name);
-    button.setAttribute('aria-pressed',String(!i));
-    button.onclick=()=>{
-      lesson.setColor(color);
-      document.querySelectorAll('.swatch').forEach(el=>el.setAttribute('aria-pressed',String(el===button)));
-      selectTool('pen');
-    };
-    document.querySelector('.swatches').append(button);
-  });
 }
 
 function enlarge() {
@@ -360,27 +374,50 @@ function enlarge() {
   $('detail-title').textContent='Задача '+task.id+' · '+task.title;
   $('expanded').src=task.src;
   $('expanded').alt=$('condition').alt;
-  $('expanded-flag').textContent=task.flag||'';
-  $('expanded-flag').hidden=!task.flag;
   $('detail').showModal();
   document.querySelector('.zoom-area').scrollTo(0,0);
 }
 
 async function go(n) {
+  if(navigating)return;
   if(!status.canNavigate || !Number.isInteger(n) || n===current || !tasks[n-1]){
     showPage(current);return;
   }
+  // A second relative step must be computed from the confirmed page,
+  // not from the one that was on screen while the first change was in flight.
+  if(status.inTas){navigating=true;updateStatus(status)}
   try{await lesson.navigate(n)}
   catch{showPage(current);message('Не удалось перейти к задаче. Проверьте соединение.')}
+  finally{
+    if(navigating){
+      navigating=false;
+      if(current!==n)showPage(current);
+      else updateStatus(status);
+    }
+  }
 }
 
 function bind() {
   $('chapter').onchange=event=>go(pages.get(chapters.get(+event.target.value)[0].id));
-  $('prototype').onchange=event=>go(pages.get(prototypes.get(+event.target.value)[0].id));
+  $('page').onchange=e=>go(+e.target.value);
+  $('page').onkeydown=e=>{if(e.key==='Enter')e.currentTarget.blur()};
   $('task').onchange=event=>go(pages.get(event.target.value));
   $('prev').onclick=()=>go(current-1);
   $('next').onclick=()=>go(current+1);
-  $('lesson-info').onclick=()=>$('help').showModal();
+  initJointEntry($('jointLesson'));
+  $('color').oninput=e=>{lesson.setColor(e.target.value);selectTool('pen')};
+  $('print').onclick=()=>{if(status.canExport)window.print()};
+  function capture(on){
+    document.body.classList.toggle('capture',on);
+    if(on)message('Чтобы вернуть панели, нажмите на лист или F.',1600);
+    else message('');
+  }
+  $('capture').onclick=()=>capture(true);
+  $('workspace').addEventListener('pointerdown',e=>{
+    if(!document.body.classList.contains('capture'))return;
+    e.preventDefault();e.stopPropagation();
+    capture(false);
+  },true);
   $('enlarge').onclick=$('zoom').onclick=enlarge;
   $('grid').onclick=()=>{
     const on=document.querySelector('.writing').classList.toggle('gridded');
@@ -406,7 +443,7 @@ function bind() {
   for(const id of tools) $(id).onclick=()=>selectTool(id);
   $('thickness').oninput=e=>lesson.setWidth(+e.target.value);
   $('clear').onclick=()=>{
-    $('clear-message').textContent='Удалить записи с листа '+getTask().id+'? Остальные листы не изменятся.';
+    $('clear-message').textContent='Удалить записи к задаче № '+getTask().id+'? Остальные листы не изменятся.';
     $('confirm-clear').showModal();
   };
   $('confirm').onclick=async()=>{
@@ -415,17 +452,20 @@ function bind() {
     try{await lesson.clear()}catch{message('Не удалось очистить лист.')}
   };
   $('undo').onclick=async()=>{try{await lesson.undo()}catch{message('Не удалось отменить штрих.')}};
-  document.querySelectorAll('dialog .close').forEach(button=>button.onclick=()=>button.closest('dialog').close());
+  document.querySelectorAll('#detail .close,#confirm-clear .close').forEach(button=>button.onclick=()=>button.closest('dialog').close());
   document.addEventListener('keydown',e=>{
-    if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!status.canNavigate||
+    if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||navigating||!status.canNavigate||
        e.target.closest('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
-    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
-      e.preventDefault();go(current+(e.key==='ArrowRight'?1:-1));
+    if(e.code==='KeyF'&&status.canExport){
+      e.preventDefault();capture(!document.body.classList.contains('capture'));return;
     }
+    if(e.key==='Escape'){capture(false);return}
+    const dest={ArrowRight:current+1,ArrowLeft:current-1,PageDown:current+1,PageUp:current-1,Home:1,End:tasks.length}[e.key];
+    if(dest!==undefined){e.preventDefault();go(dest)}
   });
 }
 
-// Render directly from each original crop. Never capture the live sheet:
+// Render directly from each original MathM PNG. Never capture the live sheet:
 // teacher dialogs, personal annotations and UI must not enter the PDF.
 async function cleanPage(task,index,count,grid) {
   const image=new Image();
@@ -437,37 +477,48 @@ async function cleanPage(task,index,count,grid) {
   const ctx=canvas.getContext('2d',{alpha:false});
   if(!ctx) throw Error('Canvas unavailable');
   ctx.fillStyle='#fff';ctx.fillRect(0,0,1600,900);
-  const x=310,y=16,w=task.w,h=task.h;
-  ctx.drawImage(image,x,y,w,h);
-  ctx.fillStyle='#8c394b';
-  ctx.font='700 18px Arial, sans-serif';
-  ctx.fillText('ЕГЭ № 17   /   ГЛАВА '+task.chapter,32,49);
-  ctx.fillStyle='#253e44';
-  ctx.font='bold 27px Georgia, serif';
-  ctx.fillText(task.title,32,87,255);
-  ctx.fillStyle='#506963';
-  ctx.font='19px Arial, sans-serif';
-  ctx.fillText('Прототип № '+task.prototype,32,119);
-  ctx.textAlign='right';
-  ctx.fillText('Лист '+index+' из '+count,1568,49);
-  if(task.flag) {
-    ctx.fillStyle='#865120';ctx.font='17px Arial, sans-serif';ctx.textAlign='left';
-    ctx.fillText(task.flag,x,y+h+17,1140);
+  const h=pictureHeight(task),top=141+h;
+  ctx.fillStyle='#fff8eb';ctx.fillRect(0,0,1600,900);
+  for(let i=0;i<16;i++){
+    ctx.fillStyle=['#9f4756','#d4a66a','#568d7f'][i%3];
+    ctx.fillRect(i*100,0,100,10);
   }
-  const top=y+h+(task.flag?40:18);
+  ctx.fillStyle='#963f4f';ctx.font='700 15px Arial, sans-serif';
+  ctx.fillText(pad(task.chapter)+'  ·  ПЛАНИМЕТРИЯ  ·  ЗАДАЧНИК',40,45);
+  ctx.fillStyle='#543b39';ctx.font='700 34px Georgia, serif';
+  ctx.fillText(chapterTitle(task),40,85,1100);
+  ctx.textAlign='right';ctx.fillStyle='#963f4f';ctx.font='700 23px Georgia, serif';
+  ctx.fillText('ЕГЭ № 17',1560,60);
+  ctx.fillStyle='#e2d3bb';ctx.fillRect(40,103,1520,2);
+  function box(y,height,color){
+    ctx.beginPath();ctx.roundRect(40,y,1520,height,14);
+    ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#e1cfb0';ctx.stroke();
+  }
+  box(117,24+h,'#fff');
+  ctx.drawImage(image,(1600-pictureWidth)/2,129,pictureWidth,h);
+  ctx.textAlign='center';ctx.fillStyle='#963f4f';ctx.font='700 15px Arial, sans-serif';
+  ctx.fillText('MathM',235,119+h/2);
+  ctx.font='700 29px Georgia, serif';ctx.fillStyle='#543b39';
+  ctx.fillText('Задача № '+task.id,235,154+h/2);
+  ctx.fillStyle='#765d50';ctx.font='18px Arial, sans-serif';
+  ctx.fillText('Лист '+index+' из '+count,1370,135+h/2);
+  box(top+12,writingHeight(task),'#fffefa');
   if(grid) {
-    ctx.fillStyle='#e3ece8';
-    for(let i=32;i<1600;i+=32)ctx.fillRect(i,top,1,900-top);
-    for(let i=top+32;i<900;i+=32)ctx.fillRect(0,i,1600,1);
+    ctx.fillStyle='#e7eef0';
+    for(let i=66;i<1560;i+=26)ctx.fillRect(i,top+13,1,writingHeight(task)-2);
+    for(let i=top+38;i<839;i+=26)ctx.fillRect(41,i,1518,1);
   }
-  ctx.fillStyle='#a5bfb5';ctx.fillRect(0,top,1600,2);
+  ctx.fillStyle='#e2d3bb';ctx.fillRect(40,848,1520,1);
+  ctx.fillStyle='#85695b';ctx.font='700 13px Arial, sans-serif';ctx.textAlign='left';
+  ctx.fillText('МАСТЕРСКАЯ ПЛАНИМЕТРИИ  ·  ПАРИЖ',40,878);
+  ctx.textAlign='right';ctx.fillText(pad(index,3)+' / '+pad(count,3),1560,878);
   const jpeg=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('JPEG unavailable')),'image/jpeg',.94));
   canvas.width=canvas.height=0;
   return {bytes:new Uint8Array(await jpeg.arrayBuffer()),w:1600,h:900};
 }
 
 async function downloadChapter() {
-  if(busy||!status.canExport)return;
+  if(busy||navigating||!status.canExport)return;
   const chapter=getTask().chapter, group=chapters.get(chapter), images=[];
   const grid=$('grid').getAttribute('aria-pressed')==='true';
   const tas=lesson.inTas();
@@ -498,31 +549,29 @@ async function downloadChapter() {
     message('Не удалось сохранить PDF. Проверьте подключение и повторите выгрузку.',6500);
   } finally {
     busy=false;
-    $('pdf').disabled=!status.canExport;
+    $('pdf').disabled=navigating||!status.canExport;
   }
 }
 
 async function start() {
-  const response=await fetch('./tasks.json');
+  const response=await fetch('./tasks.json?mathm=2');
   if(!response.ok)throw Error('Bank unavailable');
   tasks=await response.json();
   if(!Array.isArray(tasks)||!tasks.length)throw Error('Empty bank');
   tasks.forEach((task,i)=>{
-    if(!task.src.startsWith('data:image/webp;base64,')||pages.has(task.id))throw Error('Invalid task');
+    if(!task.src.startsWith('data:image/png;base64,')||!Number.isFinite(task.w)||task.w<=0||!Number.isFinite(task.h)||task.h<=0||writingHeight(task)<=0||pages.has(task.id))throw Error('Invalid task');
     pages.set(task.id,i+1);
     if(!chapters.has(task.chapter))chapters.set(task.chapter,[]);
-    if(!prototypes.has(task.prototype))prototypes.set(task.prototype,[]);
     chapters.get(task.chapter).push(task);
-    prototypes.get(task.prototype).push(task);
   });
   setOptions($('chapter'),[...chapters.values()],g=>g[0].chapter+'. '+g[0].title,g=>g[0].chapter);
-  buildPalette();
+  $('page').max=tasks.length;
   const id=new URL(location.href).searchParams.get('task');
   showPage(pages.get(id)||1);
   solutions=createSolutionOverlay({button:$('solution'),getTask,isTeacher:()=>lesson?.isTeacher()===true});
   lesson=await initLesson({
-    svg:$('ink'),pageCount:tasks.length,getPage:()=>current,showPage,onStatus:updateStatus,
-    tool:'pen',color:colors[0][0],width:+$('thickness').value
+    svg:$('ink'),pageCount:tasks.length,pageIds:tasks.map(t=>t.id),getPage:()=>current,showPage,onStatus:updateStatus,
+    tool:'pen',color:$('color').value,width:+$('thickness').value
   });
   bind();
   updateStatus(status);
