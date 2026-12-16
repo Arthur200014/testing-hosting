@@ -518,6 +518,7 @@ export async function bootGeometryGuide(config){
   startActivity('race','Георалли',$('#ogeDrive'),()=>createFuelRace({
    host:activityHost,getQuestion:index=>route[index],onRestart:makeRoute,
    renderQuestion:renderFuelQuestion,
+   isAnswerFormatValid:raw=>!!keyAnswer(raw,config.exam===19),
    checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
    onClose:closeActivity,theme:config.theme,exam:config.exam
   }));
