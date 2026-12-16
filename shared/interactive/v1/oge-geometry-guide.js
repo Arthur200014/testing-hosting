@@ -137,6 +137,7 @@ export async function bootGeometryGuide(config){
  questHeader.append(questError);
  const clearQuestError=()=>{if(questError.textContent)questError.textContent='';};
  const linkedQuest=readQuestRoute(location.href,config.exam,id=>byId.has(id));
+ const linkedRouteUnavailable=!linkedQuest&&new URLSearchParams(location.search).has('quest');
  if(linkedQuest){
   questButton.dataset.route='linked';
   questButton.setAttribute('aria-label','Открыть квест по ссылке');
@@ -481,7 +482,7 @@ export async function bootGeometryGuide(config){
    const postcard=data&&{...data,url:new URL('./oge-quest-media/'+data.asset+'.webp',import.meta.url).href};
    startActivity('quest','Геометрический квест',questButton,()=>createGeometryQuest({
     host:activityHost,exam:config.exam,questions,postcard,
-    topicAvailable:topicCount>=3,linkedRoute:!!linkedQuest,
+    topicAvailable:topicCount>=3,linkedRoute:!!linkedQuest,linkedRouteUnavailable,
     topicLabel:config.exam===19?'По формату листа':'По теме листа',
     shareRoute:ids=>createQuestRouteLink(location.href,ids,config.exam),
     loadLab,renderQuestion:renderFuelQuestion,renderMath:rich,
