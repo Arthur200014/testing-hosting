@@ -330,8 +330,23 @@ async function fuelRace(p,n,tasks){
     const stopped=await distance();
     assert.ok(stopped>0);
     const answer=field('answer'),correct=task.answers[0];
+    const feedback=race.locator('.ogr-ticket form [role="status"]');
+    if(i===0){
+      await answer.press('Enter');
+      assert.equal(await feedback.textContent(),'Сначала введи ответ.');
+      await answer.fill(n===19?'1,3':'3:2');
+      await answer.press('Enter');
+      assert.equal(await feedback.textContent(),n===19?'Цифры 1–3 подряд, без запятых и повторов.':'Введи число или дробь через «/».');
+      assert.ok(await answer.evaluate(el=>el===document.activeElement && el.selectionStart===0 && el.selectionEnd===el.value.length));
+      assert.equal(await answer.getAttribute('aria-invalid'),'true');
+      assert.equal(await race.getAttribute('data-race-state'),'question');
+      assert.equal(await station(),'0');
+      assert.equal(await race.locator('meter').evaluate(el=>el.value),0,'malformed answer refilled the car');
+      assert.equal(await distance(),stopped,'malformed answer moved the car');
+    }
     await answer.fill(correct==='1'?'2':'1');
     await field('check').click();
+    assert.match(await feedback.textContent(),/^Пока неверно\./);
     await p.keyboard.press('ArrowRight');
     assert.equal(await race.getAttribute('data-race-state'),'question');
     assert.equal(await station(),String(i));

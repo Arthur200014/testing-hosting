@@ -215,7 +215,7 @@ function raceAudio(sound, music, exam, listen, focusRace) {
 }
 
 /** Mount inside the guide's modal. Nothing in this game writes to lesson state. */
-export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, onClose, onRestart, exam}) {
+export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, isAnswerFormatValid, onClose, onRestart, exam}) {
   host.classList.add('ogr');
   host.innerHTML = layout;
   const $ = sel => host.querySelector(sel);
@@ -345,7 +345,12 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     const raw = input.value.trim();
     if (raw) attempts++;
     if (!raw || !checkAnswer(question, raw)) {
-      status.textContent = raw ? 'Пока неверно. Проверь решение и попробуй ещё.' : 'Сначала введи ответ.';
+      if (!raw) status.textContent = 'Сначала введи ответ.';
+      else if (isAnswerFormatValid?.(raw) === false) {
+        status.textContent = exam === 19
+          ? 'Цифры 1–3 подряд, без запятых и повторов.'
+          : 'Введи число или дробь через «/».';
+      } else status.textContent = 'Пока неверно. Проверь решение и попробуй ещё.';
       input.setAttribute('aria-invalid', 'true');
       focus(input);
       input.select();
