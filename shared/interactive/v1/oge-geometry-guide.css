@@ -523,15 +523,18 @@ body.oge-guide {
   font-size: clamp(12px,1vw,15px);
 }
 .oge-guide #ogeTheory[aria-busy="true"] { opacity: .7 }
-.oge-guide #ogeSheetSound {
+.oge-guide :is(#ogeSheetSound,#ogeSurprise) {
   flex: 0 0 44px; inline-size: 44px; padding: 0; font-size: 20px; line-height: 1;
   color: var(--horizon); background: transparent; border-color: var(--dots);
 }
-.oge-guide #ogeSheetSound[aria-pressed="true"] { background: var(--accent); color: var(--ink); border-color: var(--ink) }
+.oge-guide :is(#ogeSheetSound[aria-pressed="true"],#ogeSurprise[data-surprise-enabled="true"]) { background: var(--accent); color: var(--ink); border-color: var(--ink) }
 @media (max-height:365px) and (orientation:landscape) {
-  .oge-guide .oge-header :is(#ogeTheory,#ogeSheetSound) { margin: 0; color: white; background: transparent; border-color: #ffffff76 }
-  .oge-guide .oge-header #ogeSheetSound[aria-pressed="true"] { background: var(--accent); color: var(--ink) }
+  .oge-guide .oge-header :is(#ogeTheory,#ogeSheetSound,#ogeSurprise) { margin: 0; color: white; background: transparent; border-color: #ffffff76 }
+  .oge-guide .oge-header :is(#ogeSheetSound[aria-pressed="true"],#ogeSurprise[data-surprise-enabled="true"]) { background: var(--accent); color: var(--ink) }
   .oge-guide .oge-header .oge-title { display: none }
+}
+@media (max-width:380px) {
+  .oge-guide .oge-sheet-top .oge-figure-title { min-width:0; font-size:clamp(16px,5vw,19px) }
 }
 .oge-side-head .oge-kicker { font-size: 13px; margin-bottom: 4px }
 .oge-side-head .oge-chapter {

@@ -1243,7 +1243,7 @@ async function solo(n){
       // the browser has dispatched resize and recalculated dynamic viewport units.
       await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       // Check the longest text per family; all tasks also go through the actual slide renderer below.
-      const failures=await p.evaluate(()=>{
+      const worksheetLayout=()=>p.evaluate(()=>{
         const $=s=>document.querySelector(s), tasks=JSON.parse($('#ogeData').textContent).tasks;
         const groups=Map.groupBy(tasks,t=>t.prototypeId),failures=[];
         const check=(ok,id,reason)=>{if(!ok) failures.push(id+' '+reason);};
@@ -1285,7 +1285,15 @@ async function solo(n){
         }
         return failures.slice(0,12);
       });
+      const failures=await worksheetLayout();
       assert.deepEqual(failures,[],n+' '+width+' '+failures.join(', '));
+      if(n===19&&width===320){
+        await p.evaluate(()=>document.body.style.setProperty('--font-body','"DejaVu Sans", sans-serif'));
+        try{
+          const fallback=await worksheetLayout();
+          assert.deepEqual(fallback,[],'№19 with wide fallback font: '+fallback.join(', '));
+        }finally{await p.evaluate(()=>document.body.style.removeProperty('--font-body'));}
+      }
       if(width===320){
         if(n===19){await click(p,'.oge-claim-tabs button:last-child');assert.equal(await p.inputValue('#ogeInput'),'');}
         await click(p,'#ogePad');
@@ -1381,6 +1389,83 @@ async function solo(n){
     assert.equal(await input.inputValue(),first.answers[0].replace('.',','));
     console.log('OGE '+n+': '+tasks.length+' bank tasks, '+prototypes.length+' prototypes, responsive slides, quest, formula pairs, race, ink and progress passed');
   } finally {await p.context().close();}
+}
+async function questSurprise(){
+  const p=await visit(15,true,'?quest=OGE-15.7,OGE-15.9,OGE-15.7.1');
+  try{
+    await p.setViewportSize({width:320,height:568});
+    await p.emulateMedia({reducedMotion:'no-preference'});
+    const q=nextStates(p,'quest'),t=q.action;
+    const panel=p.locator('.oge-surprise-settings[open]');
+    const toggle=panel.getByRole('checkbox');
+    const roll=probability=>p.evaluate(probability=>{
+      window.ogeOwlRolls=0;
+      Math.random=()=>{window.ogeOwlRolls++;return probability;};
+    },probability);
+    const submit=raw=>t('answer').fill(raw).then(()=>t('check').evaluate(el=>{
+      el.click();
+      const host=el.closest('[data-quest-state]') ?? document.querySelector('[data-quest-state]');
+      return {drawn:!!host.querySelector('.oge-surprise-owl'),solved:Number(host.dataset.questSolved),
+        focused:document.activeElement?.dataset.quest,rolls:window.ogeOwlRolls};
+    }));
+    await p.locator('#ogeQuest').tap();await q.state('intro');
+    // Reject any unprompted request for the owl before the user's opt-in.
+    const owlDownloads=[];
+    p.on('request',r=>{if(r.url().endsWith('/oge-surprise-photo.js'))owlDownloads.push(r.url());});
+    await t('start').tap();await q.state('question');
+    const taskId=await q.host.locator('[data-bank-id]').getAttribute('data-bank-id');
+    const answer=await p.locator('#ogeData').evaluate((d,id)=>JSON.parse(d.textContent).tasks.find(t=>t.id===id).answers[0],taskId);
+    await roll(.19);
+    assert.deepEqual(await submit('999999'),{drawn:false,solved:0,focused:'answer',rolls:0});
+    await t('surprises').tap();await panel.waitFor();assert.equal(await toggle.isChecked(),false);
+    assert.deepEqual(owlDownloads,[],'owl fetched before opt-in');
+    assert.equal(await panel.locator('a[href^="https://creativecommons.org/licenses/by/4.0/"]').count(),1);
+    const fetched=p.waitForResponse(r=>r.url().endsWith('/oge-surprise-photo.js'));
+    await toggle.check();
+    const response=await fetched;
+    assert.equal(response.status(),200);
+    await response.finished();
+    await panel.getByRole('button',{name:'Готово'}).tap();await panel.waitFor({state:'detached'});
+    await t('surprises').and(p.locator(':focus')).waitFor();
+    await roll(.20);
+    assert.deepEqual(await submit('999999'),{drawn:false,solved:0,focused:'answer',rolls:1});
+    await roll(.19);
+    assert.deepEqual(await submit(''),{drawn:false,solved:0,focused:'answer',rolls:0});
+    assert.deepEqual(await submit('999999'),{drawn:true,solved:0,focused:'answer',rolls:1});
+    const photo=q.host.locator('.oge-surprise-owl');
+    await photo.waitFor({state:'detached',timeout:1200});
+    assert.deepEqual(await submit('999999'),{drawn:false,solved:0,focused:'answer',rolls:1},'cooldown bypassed');
+    await roll(.19);await submit(answer);
+    await q.state('cleared');
+    assert.equal(await q.host.getAttribute('data-quest-solved'),'1');
+    assert.equal(await p.evaluate(()=>window.ogeOwlRolls),0,'correct answer rolled a surprise');
+    await t('next').and(p.locator(':focus')).waitFor();
+    await p.keyboard.press('Escape');
+    await p.locator('#ogeQuest').and(p.locator(':focus')).waitFor();
+    console.log('OGE 15: quest surprise opt-in, probability, focus and scoring passed');
+  }finally{await p.context().close();}
+}
+async function worksheetSurprise(){
+  const p=await visit(18,true,'',{observeAudio:true});
+  try{
+    await p.setViewportSize({width:526,height:320});
+    const input=p.locator('#ogeInput'),trigger=p.locator('#ogeSurprise');
+    const photo=p.locator('.oge-surprise-owl');
+    const requests=[];p.on('request',r=>{if(r.url().includes('oge-surprise-photo.js'))requests.push(r.url());});
+    await p.evaluate(()=>{Math.random=()=>.08;});
+    await input.fill('999999');await input.press('Enter');
+    assert.equal(await photo.count(),0);assert.deepEqual(requests,[]);
+    await trigger.tap();
+    const settings=p.getByRole('dialog',{name:'Сюрпризы'});
+    const fetched=p.waitForResponse(r=>r.url().includes('oge-surprise-photo.js'));
+    await settings.getByRole('checkbox').check();await fetched;
+    await settings.getByRole('button',{name:'Готово'}).click();
+    await input.press('Enter');await photo.waitFor();
+    assert.ok(await input.evaluate(el=>document.activeElement===el));
+    assert.deepEqual(await p.evaluate(()=>window.ogeSoundCalls),{contexts:0,notes:0});
+    await p.keyboard.press('Escape');await photo.waitFor({state:'detached'});
+    await input.press('Enter');assert.equal(await photo.count(),0,'surprise repeated during cooldown');
+  }finally{await p.context().close();}
 }
 async function mathPunctuation(){
   const route=['OGE-15.7','OGE-15.9','OGE-15.7.1'];
@@ -1582,6 +1667,8 @@ try{
   for(const n of [15,16,17,18,19])await theoryFirst(n);
   await worksheetSounds();
   await themedRoute();
+  await questSurprise();
+  await worksheetSurprise();
   await mathPunctuation();
   await worksheetAnswerFocus(16,320,568);
   await worksheetAnswerFocus(19,390,844);

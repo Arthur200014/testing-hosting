@@ -104,6 +104,7 @@ function advance(car, gas, brake, start, target, dt) {
 
 const glyph = {
   sound: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/>',
+  surprise: '<path d="M12 3.5v4m0 9v4m-8.5-8.5h4m9 0h4M6 6l2.8 2.8m6.4 6.4 2.8 2.8M6 18l2.8-2.8m6.4-6.4L18 6"/><circle cx="12" cy="12" r="2.1"/>',
   music: '<path d="M9 17V6l11-3v11M9 10l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.6"/><ellipse cx="17" cy="15" rx="3" ry="2.6"/>',
   fuel: '<path d="M3 21h12m-10 0V4a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v17M5 10h9m0 2h2q2 0 2 2v3a1.5 1.5 0 0 0 3 0V8l-4-4m1 1v3h3"/>',
   pause: '<path d="M8 5v14m8-14v14" stroke-width="4"/>',
@@ -120,6 +121,7 @@ const layout = `
     <div class="ogr-route"><span></span><i></i><i></i><i></i>${icon('flag')}</div>
     <button type="button" data-race="sound" aria-label="Звуковые эффекты" title="Звуковые эффекты" aria-pressed="false">${icon('sound')}</button>
     <button type="button" data-race="music" aria-label="Музыка в движении" title="Музыка в движении" aria-pressed="false">${icon('music')}</button>
+    <button type="button" data-race="surprise" aria-label="Настройки сюрприза" title="Настройки сюрприза" aria-haspopup="dialog" hidden>${icon('surprise')}</button>
     <button type="button" data-race="pause" aria-label="Пауза" title="Пауза (P)">${icon('pause')}</button>
     <button type="button" data-race="close" aria-label="Выйти из заезда" title="Выйти из заезда">${icon('close')}</button>
   </div>
@@ -260,6 +262,7 @@ function raceAudio(sound, music, exam, listen, focusRace) {
     cue(pitches) {
       pitches.forEach((pitch, i) => note(sound, pitch, i * .095, .28, .05));
     },
+    surprise() { note(sound, 17, 0, .165, .018); },
     drive(speed, gas, brake) {
       rev(Math.abs(speed), gas, brake);
       if (!enabled(music) || context?.state !== 'running' || document.hidden ||
@@ -304,6 +307,45 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   let crossed, clean, savedCrossed, savedClean, warned, resultUntil;
   let W, H, density;
   const audio = raceAudio(action('sound'), action('music'), exam, listen, focusRace);
+  const surpriseButton = action('surprise');
+  let surprise, surpriseLoading = false, surpriseOpenToken = 0, surpriseRetry = 0;
+  // A cached older stylesheet doesn't have space for a fifth control.
+  // Leave the feature hidden until the companion stylesheet is available.
+  surpriseButton.hidden = !getComputedStyle(host).getPropertyValue('--race-surprise');
+  host.classList.toggle('ogr-surprises', !surpriseButton.hidden);
+  function cancelSurprise() {
+    surpriseOpenToken++;
+    surprise?.cancel();
+  }
+  listen(surpriseButton, 'click', async () => {
+    // When loaded, the helper handles the actual opening. Pausing here always
+    // releases the pedals and gives the user a stable view to return to.
+    if (mode === 'driving') {
+      pause(true);
+      focus(surpriseButton);
+    }
+    if (surprise || surpriseLoading || disposed || exit.open) return;
+    focus(surpriseButton);
+    surpriseLoading = true;
+    const token = ++surpriseOpenToken;
+    const moduleUrl = './oge-lesson-surprise.js' + (surpriseRetry ? '?retry=' + surpriseRetry : '');
+    surpriseButton.setAttribute('aria-busy', 'true');
+    try {
+      const {createLessonSurprise} = await import(moduleUrl);
+      if (disposed || token !== surpriseOpenToken || exit.open ||
+          document.activeElement !== surpriseButton) return;
+      surprise = createLessonSurprise({host, trigger:surpriseButton});
+      surprise.open();
+    } catch {
+      surpriseRetry++;
+      if (!disposed && token === surpriseOpenToken) {
+        $('.ogr-announce').textContent = 'Настройки сюрприза недоступны. Попробуй ещё раз.';
+      }
+    } finally {
+      surpriseLoading = false;
+      if (!disposed) surpriseButton.removeAttribute('aria-busy');
+    }
+  });
   if (exam === 19) input.inputMode = 'numeric';
   hops.forEach((hop, i) => { hop.style.left = (100 * gates[i+1] / gates.at(-1)) + '%'; });
 
@@ -323,6 +365,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   }
 
   function display(next) {
+    cancelSurprise();
     audio.hush();
     release();
     cancelAnimationFrame(frame);
@@ -426,13 +469,15 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     const raw = input.value.trim();
     if (raw) attempts++;
     if (!raw || !checkAnswer(question, raw)) {
+      const wrongFormat = raw && isAnswerFormatValid?.(raw) === false;
       if (!raw) status.textContent = 'Сначала введи ответ.';
-      else if (isAnswerFormatValid?.(raw) === false) {
+      else if (wrongFormat) {
         status.textContent = exam === 19
           ? 'Цифры 1–3 подряд, без запятых и повторов.'
           : 'Введи число или дробь через «/».';
       } else status.textContent = 'Пока неверно. Проверь решение и попробуй ещё.';
-      audio.cue([2, -3]);
+      if (raw && !wrongFormat && surprise?.wrong(raw)) audio.surprise();
+      else audio.cue([2, -3]);
       input.setAttribute('aria-invalid', 'true');
       focus(input);
       input.select();
@@ -489,7 +534,8 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   const keys = {ArrowRight: 'gas', KeyD: 'gas', ArrowLeft: 'brake', KeyA: 'brake'};
   listen(host, 'keydown', e => {
     if (e.key === 'Escape' && e.repeat) e.preventDefault();
-    if (exit.open || e.altKey || e.ctrlKey || e.metaKey || mode === 'question') return;
+    if (exit.open || e.target.closest?.('.oge-surprise-settings') ||
+        e.altKey || e.ctrlKey || e.metaKey || mode === 'question') return;
     if (e.code === 'KeyP') {
       e.preventDefault();
       if (!e.repeat) mode === 'paused' ? resume() : pause();
@@ -511,6 +557,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   // scroll position. This is not a restart or a new pause screen.
   function requestExit() {
     if (disposed || exit.open) return;
+    cancelSurprise();
     audio.hush();
     if (mode === 'ready' || mode === 'finished') return onClose();
     release();
@@ -538,6 +585,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   listen(action('stay'), 'click', stay);
   listen(action('leave'), 'click', () => { exit.close(); onClose(); });
   function background() {
+    cancelSurprise();
     audio.hush();
     if (mode === 'driving') pause(true);
   }
@@ -645,11 +693,12 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       disposed = true;
       cancelAnimationFrame(frame);
       events.abort();
+      surprise?.destroy();
       audio.destroy();
       observer.disconnect();
       if (exit.open) exit.close();
       host.replaceChildren();
-      host.classList.remove('ogr');
+      host.classList.remove('ogr', 'ogr-surprises');
       for (const field of ['raceState', 'raceStation', 'raceDistance', 'raceObstacle', 'raceResult', 'raceCrossed', 'raceClean']) delete host.dataset[field];
     },
   };

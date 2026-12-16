@@ -10,6 +10,7 @@ const { getQuestWorld } = await import(artSrc);
 const icon = {
   music: '<path d="M9 17V6l11-3v11M9 10l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.6"/><ellipse cx="17" cy="15" rx="3" ry="2.6"/>',
   sound: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/>',
+  surprises: '<path d="M12 2c1 6 3.5 8.5 9.5 10-6 1.5-8.5 4-9.5 10-1-6-3.5-8.5-9.5-10C8.5 10.5 11 8 12 2Z"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   flag: '<path d="M5 21V4q4-3 8 0t7 0v10q-3 3-7 0t-8 0"/>',
 };
@@ -89,6 +90,7 @@ function makeAudio(exam, music, sound, notice) {
     start:   [[0,7,14],      .08, .24, .053],
     next:    [[12,16],       .06, .16, .042],
     missing: [[4],             0, .15, .038],
+    surprise:[[11],            0, .13, .038],
     retry:   [[4,0],         .09, .23, .052],
     correct: [[7,12,16],     .10, .31, .064],
     summary: [[0,7,4],       .09, .23, .050],
@@ -197,7 +199,31 @@ export function createGeometryQuest({
   }
   const close = tool('close','Закрыть квест',onClose);
   const music = tool('music','Музыка'), sound = tool('sound','Эффекты');
-  bar.append(badge, music, sound, close);
+  let surprise, surpriseRetry = 0;
+  let loadingSurprise = false;
+  const surpriseError = 'Сюрпризы пока недоступны. Можно играть без них.';
+  const surprises = tool('surprises','Сюрпризы',async ()=>{
+    if (disposed || loadingSurprise || surprise) return;
+    loadingSurprise = true;
+    surprises.setAttribute('aria-busy','true');
+    try {
+      const entry = './oge-lesson-surprise.js' + (surpriseRetry ? '?retry=' + surpriseRetry : '');
+      const { createLessonSurprise } = await import(entry);
+      if (disposed || host.closest('dialog:not([open])')) return;
+      if (notice.textContent === surpriseError) notice.textContent = '';
+      surprises.onclick = null;
+      surprise = createLessonSurprise({host,trigger:surprises});
+      surprise.open();
+    } catch {
+      surpriseRetry++;
+      notice.textContent = surpriseError;
+    } finally {
+      loadingSurprise = false;
+      surprises.removeAttribute('aria-busy');
+    }
+  });
+  surprises.setAttribute('aria-haspopup','dialog');
+  bar.append(badge, music, sound, surprises, close);
   const audio = makeAudio(exam, music, sound, notice);
   const focus = node => node.focus({preventScroll:true});
   const solved = () => journey.filter(item => item.solved).length;
@@ -206,6 +232,7 @@ export function createGeometryQuest({
     else node.textContent = value;
   };
   function stage(value) {
+    surprise?.cancel();
     closeZoom?.(false);
     closePane?.(false);
     state = host.dataset.questState = value;
@@ -708,7 +735,7 @@ export function createGeometryQuest({
       const answer = input.value.trim();
       if (!answer || !checkAnswer(task, answer)) {
         if (answer) item.misses++;
-        audio.play(answer ? 'retry' : 'missing');
+        audio.play(surprise?.wrong(answer) ? 'surprise' : answer ? 'retry' : 'missing');
         input.setAttribute('aria-invalid','true');
         status.textContent = answer ? 'Пока неверно. Попробуй ещё.' : 'Сначала введи ответ.';
         focus(input);
@@ -841,6 +868,7 @@ export function createGeometryQuest({
       disposed = true;
       closeZoom?.(false);
       closePane?.(false);
+      surprise?.destroy();
       audio.destroy();
       host.replaceChildren();
       host.classList.remove('gq');

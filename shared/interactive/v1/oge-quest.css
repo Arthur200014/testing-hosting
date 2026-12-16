@@ -366,3 +366,45 @@
 @keyframes gq-page { from { opacity: .6 } }
 @keyframes gq-award { from { opacity: .65; transform: translateY(6px) } }
 @keyframes gq-arrival { from { transform: scale(.88) } to { transform: scale(1) } }
+
+/* Opt-in owl: a single static insert, never a strobe or a new focus layer. */
+body.oge-guide { --oge-surprise-ready: 1 }
+.gq .gq-tool[data-surprise-enabled="true"] { color: var(--gq-color); background: white; border-color: white }
+.gq-badge > b { min-width: 0; overflow-wrap: anywhere }
+.oge-guide .oge-surprise-settings[open] {
+  position: fixed; inset: 0; margin: auto;
+  width: min(390px,calc(100vw - 20px)); height: max-content;
+  max-height: calc(100dvh - 20px); overflow: auto;
+  border: 1px solid #c0c6b7; border-radius: 16px;
+  padding: clamp(14px,4vw,24px); display: grid; gap: 12px;
+  color: #242d23; background: #fffaf0; font: 500 15px/1.35 var(--font-body,system-ui);
+}
+.oge-surprise-settings::backdrop { background: #11251a7a }
+.oge-guide .oge-surprise-settings h2 { font-size: 24px }
+.oge-guide .oge-surprise-settings label {
+  display: flex; align-items: center; gap: 8px; min-height: 44px;
+  font-weight: 680; cursor: pointer;
+}
+.oge-guide .oge-surprise-settings input { width: 20px; height: 20px; min-height: 0; flex: none; accent-color: #316642 }
+.oge-surprise-credit { font-size: 13px }
+.oge-surprise-credit a { color: #245734; text-decoration: underline }
+.oge-guide .oge-surprise-owl {
+  position: fixed; inset: 0; z-index: 20; margin: 0;
+  display: grid; place-content: center; justify-items: center;
+  pointer-events: none;
+  /* Disappear even if a busy main thread delays JS cleanup. */
+  animation: oge-surprise-expire .42s steps(1,end) forwards;
+}
+.oge-surprise-owl img {
+  display: block; width: min(280px,76vw,64dvh); height: auto;
+  border: 3px solid white; border-radius: 14px;
+  box-shadow: 0 6px 26px #17271780;
+}
+.oge-surprise-owl figcaption {
+  padding: 3px 7px; color: white; background: #203325; font-size: 12px;
+  border-radius: 0 0 6px 6px;
+}
+@keyframes oge-surprise-expire { to { visibility: hidden } }
+@media (prefers-reduced-motion: reduce) {
+  .oge-guide .oge-surprise-owl { display: none; animation: none }
+}
