@@ -187,6 +187,7 @@ body.oge-guide {
 #ogeStatement :is(p,li) + :is(p,li) { margin-top: .5em }
 #ogeStatement :is(ul,ol) { margin: .6em 0; padding-left: 1.6em }
 .oge-guide :where(.katex,math) { font-size: 1.09em }
+.oge-math-punct { white-space: nowrap }
 .oge-guide .katex-display { margin: .3em 0; white-space: normal }
 .oge-board,.oge-pad { position: relative; flex: 1 1 0; min-width: 0; min-height: 0 }
 .oge-board { isolation: isolate }

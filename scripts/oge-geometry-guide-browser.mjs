@@ -1154,6 +1154,32 @@ async function solo(n){
     console.log('OGE '+n+': '+tasks.length+' bank tasks, '+prototypes.length+' prototypes, responsive slides, quest, formula pairs, race, ink and progress passed');
   } finally {await p.context().close();}
 }
+async function mathPunctuation(){
+  const route=['OGE-15.7','OGE-15.9','OGE-15.7.1'];
+  const p=await visit(15,true,'?quest='+route.join(','));
+  try{
+    await p.setViewportSize({width:320,height:568});
+    const host=p.locator('[data-quest-state]'), q=name=>host.locator('[data-quest="'+name+'"]');
+    const pair=(scope,formula,tail)=>scope.evaluate((el,{formula,tail})=>{
+      const m=[...el.querySelectorAll('math')].find(x=>x.textContent===formula);
+      if(!m?.parentNode.matches('.oge-math-punct')||m.namespaceURI!=='http://www.w3.org/1998/Math/MathML')return false;
+      const comma=m.nextSibling, after=m.parentNode.nextSibling;
+      if(comma?.textContent!==','||!after?.textContent.startsWith(tail))return false;
+      const r=new Range();r.selectNodeContents(comma);
+      return r.getBoundingClientRect().left>=m.getBoundingClientRect().right-1 &&
+        el.scrollWidth<=el.clientWidth+1;
+    },{formula,tail});
+    await p.selectOption('#ogeIndex',route[0]);
+    await source(p,{sourceId:'15.7'});
+    assert.ok(await pair(p.locator('#ogeStatement'),'B',' если'),'inline MathML and trailing space on lesson sheet');
+    await p.locator('#ogeQuest').tap();await q('start').tap();
+    assert.ok(await pair(host.locator('.ogr-question-text'),'B',' если'),'comma moved away from its formula in quest');
+    await q('answer').fill('105');await q('answer').press('Enter');await q('next').tap();
+    await q('answer').fill('33');await q('answer').press('Enter');await q('next').tap();await q('skip').tap();
+    await q('review').nth(1).tap();await q('reveal').tap();
+    assert.ok(await pair(host.locator('.gq-debrief .gq-explain'),'ABC',' опирающийся'),'comma moved away from its formula in review');
+  }finally{await p.context().close();}
+}
 try{
   emulator=spawn('java',['-jar',join(deps,'firebase-database-emulator-v4.11.2.jar'),'--host','127.0.0.1','--port',String(port)],{stdio:'ignore'});
   await until(async()=>{assert.equal(emulator.exitCode,null);try{return await db('init')===null;}catch{return false;}},'starting local RTDB');
@@ -1166,6 +1192,7 @@ try{
   }
   await sharedRoute();
   await themedRoute();
+  await mathPunctuation();
   console.log('OGE 16: mixed, thematic, linked and insufficient-source routes passed');
   for(const n of [15,16,17,18,19]) {
     await geometryLab(n);

@@ -75,8 +75,15 @@ function rich(node,value){
  for(const chunk of chunks){
   const bold=chunk.startsWith('**')&&chunk.endsWith('**');
   const target=bold?create('strong'):node;
-  for(const t of (bold?chunk.slice(2,-2):chunk).split(/(\$[^$\n]+\$)/))
-   if(t.startsWith('$')&&t.endsWith('$'))target.append(math(t.slice(1,-1)));else if(t)target.append(document.createTextNode(t));
+  const parts=(bold?chunk.slice(2,-2):chunk).split(/(\$[^$\n]+\$[.,;:!?»…)\]]*)/);
+  for(let i=0;i<parts.length;i++){
+   const part=parts[i];if(!part)continue;
+   if(i%2===0){target.append(document.createTextNode(part));continue;}
+   const end=part.lastIndexOf('$'),formula=math(part.slice(1,end)),punct=part.slice(end+1);
+   if(!punct){target.append(formula);continue;}
+   // Keep literal punctuation with its MathML box without consuming the next space.
+   const pair=create('span');pair.className='oge-math-punct';pair.append(formula,punct);target.append(pair);
+  }
   if(bold)node.append(target);
  }
 }

@@ -334,7 +334,7 @@
 }
 @container expedition (max-width:320px) {
   /* Keep long MathML radicals at the prose size on narrow phones. */
-  .gq-debrief .gq-explain math { font-size: 1em }
+  .gq .gq-explain math { font-size: 1em }
 }
 @container expedition (max-height:340px) {
   .gq-result { padding-block: 4px; gap: 4px }
