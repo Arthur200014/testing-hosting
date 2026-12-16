@@ -209,14 +209,20 @@ async function matchPairs(p) {
   assert.doesNotMatch(await game.locator('.fm-card').allTextContents().then(c=>c.join(' ')),/\$|\\[A-Za-z]+|\*\*/);
   const card=(side,key)=>game.locator('.fm-card[data-side="'+side+'"][data-pair="'+key+'"]');
   await p.keyboard.press('Control+z');
-  await card('left',left[0]).tap();
-  await card('right',left[1]).tap();
+  const anchor=card('left',left[0]), wrong=card('right',left[1]), good=card('right',left[0]);
+  await anchor.tap();
+  await wrong.tap();
   assert.equal(await game.getAttribute('data-state'),'wrong');
   assert.equal(await game.getAttribute('data-count'),'0');
+  assert.equal(await anchor.getAttribute('aria-pressed'),'true');
+  assert.equal(await game.locator('.fm-wrong:focus').count(),1);
+  assert.equal(await game.locator('.fm-wrong[aria-pressed="true"]').count(),0);
+  assert.equal(await game.locator('.fm-status').textContent(),'Не совпало. Ищи другую справа.');
+  for(let i=0;i<4&&!(await good.evaluate(el=>el.matches(':focus')));i++)await p.keyboard.press('ArrowDown');
+  assert.ok(await good.evaluate(el=>el.matches(':focus')));
   for(const [i,key] of left.entries()){
     if(i===0){
-      await card('left',key).press('Enter');
-      await card('right',key).press('Space');
+      await p.keyboard.press('Space'); // No need to select the original again.
     }else if(i===1){
       await card('left',key).dragTo(card('right',key));
     }else{
@@ -228,11 +234,33 @@ async function matchPairs(p) {
   assert.equal(await game.getAttribute('data-state'),'complete');
   await game.locator('.fm-next').tap();
   assert.equal(await game.getAttribute('data-count'),'0');
+  await formulaCancel(p,game,card,left);
   await p.keyboard.press('Escape');
   await p.locator('.oge-activity').waitFor({state:'hidden'});
   await click(p,'#ogeFormulas');
   await click(p,'.oge-activity-close');
   await p.locator('#ogeFormulas:focus').waitFor();
+}
+async function formulaCancel(p,game,card,keys){
+  const anchor=card('right',keys[0]), drag=card('left',keys[1]);
+  await anchor.press('Enter');
+  await card('left',keys[2]).press('Space');
+  assert.equal(await game.locator('.fm-status').textContent(),'Не совпало. Ищи другую слева.');
+  const rect=await drag.boundingBox();
+  await drag.evaluate(el=>el.addEventListener('pointerdown',e=>el.dataset.testPointer=e.pointerId,{once:true}));
+  const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+  await p.mouse.move(x,y);await p.mouse.down();
+  try{
+    await p.mouse.move(x+18,y,{steps:2});
+    await game.locator('.fm-lines [data-link="preview"]').waitFor({state:'attached'});
+    await drag.dispatchEvent('pointercancel',{pointerId:Number(await drag.getAttribute('data-test-pointer'))});
+  }finally{await p.mouse.up();}
+  assert.equal(await game.locator('.fm-drag, .fm-hover, .fm-lines [data-link="preview"]').count(),0);
+  assert.equal(await anchor.getAttribute('aria-pressed'),'true');
+  assert.equal(await game.getAttribute('data-count'),'0');
+  await anchor.tap();
+  assert.equal(await game.getAttribute('data-state'),'ready');
+  assert.equal(await game.locator('[aria-pressed="true"], .fm-wrong').count(),0);
 }
 async function fuelRace(p,n,tasks){
   await click(p,'#ogeDrive');

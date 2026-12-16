@@ -55,7 +55,7 @@ export function createFormulaMatch({host, task, renderMath}) {
   host.replaceChildren(game);
 
   let order = shuffled(rounds), round = order.pop(), cards = [], links = [];
-  let active, gesture, ignoreClick = false;
+  let active, gesture, wrong, wrongTimer, ignoreClick = false;
   const isFree = card => card && !card.dataset.link;
   const cardAt = target => {
     const card = target?.closest?.('.fm-card');
@@ -89,12 +89,16 @@ export function createFormulaMatch({host, task, renderMath}) {
   const resize = new ResizeObserver(redraw);
   resize.observe(board);
 
+  const ready = () => announce('ready', 'Выбери по карточке слева и справа.');
+  function clearWrong() {
+    clearTimeout(wrongTimer);
+    wrong?.classList.remove('fm-wrong');
+    wrong = null;
+  }
   function clearSelection() {
-    for (const card of cards) {
-      card.setAttribute('aria-pressed', 'false');
-      card.classList.remove('fm-wrong', 'fm-hover');
-    }
+    active?.setAttribute('aria-pressed', 'false');
     active = null;
+    clearWrong();
   }
   function clearGesture() {
     const current = gesture;
@@ -102,11 +106,15 @@ export function createFormulaMatch({host, task, renderMath}) {
     if (!current) return;
     if (current.card.hasPointerCapture(current.id)) current.card.releasePointerCapture(current.id);
     current.over?.classList.remove('fm-hover');
-    if (current.dragging) redraw();
+    if (current.dragging) {
+      delete board.dataset.dragging;
+      current.card.classList.remove('fm-drag');
+      redraw();
+    }
   }
   function start() {
     clearGesture();
-    active = null;
+    clearSelection();
     links = [];
     cards = [];
     const [name, context, ...pairs] = round;
@@ -131,24 +139,32 @@ export function createFormulaMatch({host, task, renderMath}) {
         cards.push(card);
       });
     }
-    announce('ready', 'Выбери по карточке слева и справа.');
+    ready();
     redraw();
+  }
+  function select(card, keyboard = false) {
+    clearSelection();
+    active = card;
+    card.setAttribute('aria-pressed', 'true');
+    announce('selected', 'Найди пару ' + (card.dataset.side === 'left' ? 'справа.' : 'слева.'));
+    if (keyboard) cards.find(c => isFree(c) && c.dataset.side !== card.dataset.side)?.focus();
   }
   function choose(card, keyboard = false) {
     const first = active;
-    clearSelection();
     if (first === card) {
-      announce('ready', 'Выбери по карточке слева и справа.');
+      clearSelection();
+      ready();
     } else if (!first || first.dataset.side === card.dataset.side) {
-      active = card;
-      active.setAttribute('aria-pressed', 'true');
-      announce('selected', 'Найди пару ' + (card.dataset.side === 'left' ? 'справа.' : 'слева.'));
-      if (keyboard) cards.find(c => isFree(c) && c.dataset.side !== card.dataset.side)?.focus();
+      select(card, keyboard);
     } else if (first.dataset.pair !== card.dataset.pair) {
-      first.classList.add('fm-wrong');
-      card.classList.add('fm-wrong');
-      announce('wrong', 'Не совпало. Попробуй ещё раз.');
+      clearWrong();
+      wrong = card;
+      wrong.classList.add('fm-wrong');
+      wrongTimer = setTimeout(clearWrong, 950);
+      announce('wrong', 'Не совпало. Ищи другую ' + (card.dataset.side === 'right' ? 'справа.' : 'слева.'));
+      card.focus({preventScroll: true});
     } else {
+      clearSelection();
       const match = first.dataset.side === 'left' ? [first, card] : [card, first];
       links.push(match);
       for (const item of match) {
@@ -195,7 +211,9 @@ export function createFormulaMatch({host, task, renderMath}) {
     if (!g.dragging) {
       if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 8) return;
       g.dragging = ignoreClick = true;
-      if (active !== g.card) { clearSelection(); choose(g.card); }
+      // Preview only: pointercancel must leave the previous choice intact.
+      board.dataset.dragging = '';
+      g.card.classList.add('fm-drag');
     }
     const rect = board.getBoundingClientRect();
     g.point = [e.clientX - rect.left, e.clientY - rect.top];
@@ -209,10 +227,19 @@ export function createFormulaMatch({host, task, renderMath}) {
     const {card, dragging} = gesture;
     const target = cardAt(document.elementFromPoint(e.clientX, e.clientY));
     clearGesture();
-    if (dragging && target && target.dataset.side !== card.dataset.side) choose(target);
+    // Handle a tap here as well: browsers can suppress the click after a drag.
+    // The following native pointer click, if any, must not toggle the card twice.
+    ignoreClick = true;
+    if (!dragging) {
+      if (target === card) choose(card);
+      return;
+    }
+    if (active !== card) select(card);
+    if (target && target.dataset.side !== card.dataset.side) choose(target);
   });
-  on(board, 'pointercancel', clearGesture);
-  on(board, 'lostpointercapture', clearGesture);
+  for (const event of ['pointercancel', 'lostpointercapture']) {
+    on(board, event, e => { if (gesture?.id === e.pointerId) clearGesture(); });
+  }
   on(window, 'blur', clearGesture);
   on(reset, 'click', () => { start(); cards[0].focus(); });
   on(next, 'click', () => {
@@ -229,6 +256,7 @@ export function createFormulaMatch({host, task, renderMath}) {
     controller.abort();
     resize.disconnect();
     clearGesture();
+    clearSelection();
     game.remove();
   }};
 }
