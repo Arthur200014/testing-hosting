@@ -32,8 +32,6 @@ header{display:flex;gap:clamp(12px,1.4cqw,26px);align-items:center;margin-bottom
 .heading h1{font:700 clamp(21px,2.1cqw,36px)/1.1 Georgia,serif;margin:0;color:#543b39;text-wrap:balance}
 #course-actions{display:flex;align-items:center;justify-content:end;gap:8px;max-width:48%}
 #course-actions :is(a,button){display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;min-height:clamp(36px,2.8cqw,44px);padding:6px 12px;border:1px solid #d5b68f;border-radius:10px;font:700 clamp(13px,1.05cqw,16px)/1.2 Arial,sans-serif;box-shadow:0 2px 6px #563d2312;cursor:pointer;color:#fff9ed;text-decoration:none}
-#course-actions #download-html{background:#963f4f;border-color:#963f4f}
-#course-actions #download-html:hover{background:#79313e}
 #course-actions #jointLesson{background:#397b68;border-color:#397b68}
 #course-actions #jointLesson:hover{background:#286451}
 #course-actions #pdf{background:#fffaf0;color:#73454c;border-color:#cba97b}
@@ -184,7 +182,7 @@ body.capture .writing #ink{min-width:0}
         <div class="mini-brand"><span>◈</span> ATELIER<br><small>GÉOMÉTRIE</small></div>
         <div class="heading"><div class="kicker" id="kicker"></div><h1 id="heading"></h1></div>
         <div id="course-actions" aria-label="Режимы занятий">
-        <a id="download-html" download="tasks.html" title="Скачать весь задачник для работы без интернета" hidden>↓ HTML</a>
+
         <button id="jointLesson" type="button" aria-haspopup="dialog" hidden><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24" width="20"><circle cx="9" cy="7" r="3"></circle><path d="M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v3"></path></svg>Совместный урок</button>
         <span id="lesson-status" role="status"></span>
         <button id="pdf" type="button" disabled>↓ PDF главы</button>
@@ -1278,14 +1276,6 @@ function bind() {
   $('task').onchange=event=>go(pages.get(event.target.value));
   $('prev').onclick=()=>go(current-1);
   $('next').onclick=()=>go(current+1);
-  // Download the pristine source, never the active sheet or handwritten notes.
-  const source=new URL(location.href);
-  if(['https:','http:'].includes(source.protocol)){
-    source.hash='';
-    source.search='?download=standalone-20261216-open-lesson';
-    $('download-html').href=source.href;
-    $('download-html').hidden=false;
-  }
   $('color').oninput=e=>{lesson.setColor(e.target.value);selectTool('pen')};
   $('print').onclick=()=>{if(status.canExport)window.print()};
   function capture(on){
