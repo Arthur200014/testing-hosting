@@ -1,8 +1,9 @@
 import {createStandaloneLesson,captureWorksheetJpeg} from './interactive-lesson-ui.js';
-import {createFuelRace} from './oge-fuel-race.js';
-import {createFormulaMatch} from './oge-formula-match.js';
+import {createFuelRace} from './oge-fuel-race.js?v=collab-1';
+import {createFormulaMatch} from './oge-formula-match.js?v=collab-1';
 import {chooseTopicQuestCards,createQuestRouteLink,readQuestRoute,withoutRepeatedQuestClaims} from './oge-quest-route.js';
 import {createLocalInkStream,createSvgInkLayer,smoothInkPath} from './drawing-transport.js';
+import {changeLessonScene,readLessonScene,writeLessonScene} from './oge-lesson-scene.js';
 
 const $=(id,root=document)=>root.querySelector(id);
 const svgNS='http://www.w3.org/2000/svg', mathNS='http://www.w3.org/1998/Math/MathML';
@@ -121,7 +122,7 @@ export async function bootGeometryGuide(config){
  let own=validSet(read(prefix+':solved',[])), solved=own, localDraft=read(prefix+':drafts',{}), drafts=localDraft;
  if(!drafts||typeof drafts!=='object')localDraft=drafts={};
  let current=byId.get(read(prefix+':page',''))||all[0],localCurrent=current;
- let role='',seat='',scope='',rid='',transport,remote,room,connection,presence,unsubs=[],runtime,authData,run=0,member='',epoch='',net=false;
+ let role='',seat='',scope='',rid='',transport,remote,room,roomMeta=null,connection,presence,unsubs=[],runtime,authData,run=0,member='',epoch='',net=false;
  let roomOwner='', seatOwners={}, roomMembers={}, profileKey='', tool='cursor',brush='#a32b3c',thickness=4,rendered='',feedbackTimer,dialogFocus,loading=false;
  const memberSlots=new Set(['A','B']),joined=()=>!!role,teacher=()=>role==='teacher',writing=()=>role!=='observer';
  const input=$('#ogeInput'), dialog=$('#ogeDialog'), dlgBody=$('#ogeDialogBody'), result=$('#ogeResult');
@@ -194,6 +195,14 @@ export async function bootGeometryGuide(config){
  const sec=()=>seat||'A';
  const panelKey=(slot=sec())=>teacher()?(seatOwners[slot]||'empty-'+slot):role==='student'?member:'observer-'+member;
  const readSurface=i=>prefixSurface(current.id,zones[i],joined()?panelKey():'solo');
+ // Only a new lesson explicitly makes participant writing visible to other
+ // seated members. The original per-pupil stream and its notes stay private.
+ const collaborative=()=>roomMeta?.collab===1;
+ const worksheetRevision=m=>Number.isSafeInteger(m?.pageRev)&&m.pageRev>=0?m.pageRev:0;
+ const roomPupilIds=()=>!joined()||seatOwners.epoch!==epoch?[]:[...memberSlots].map(s=>seatOwners[s])
+  .filter(id=>okId(id)&&roomMembers[id]?.role==='student');
+ const peerInkVisible=()=>collaborative()&&(confirmedTeacher()||confirmedPupil());
+
  const authorizedSurface=i=>prefixSurface(current.id,zones[i],teacher()?'shared':joined()?panelKey():'solo');
  const storage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)};
  const getAuthor=()=>role?member:'solo';
@@ -256,10 +265,12 @@ export async function bootGeometryGuide(config){
  }
  let frames=layout(),pointer;
  function feed(r,flags){
-  const i=zones.findIndex((zone,j)=>r.surface===readSurface(j)||joined()&&r.surface===prefixSurface(current.id,zone,'shared'));
+  const peers=peerInkVisible()?roomPupilIds():[];
+  const i=zones.findIndex((zone,j)=>r.surface===readSurface(j)||joined()&&r.surface===prefixSurface(current.id,zone,'shared')||
+    peers.includes(r.author)&&r.surface===prefixSurface(current.id,zone,r.author));
   if(i<0)return;
   const layer=frames[zones[i]]?i:2;
-  const id=r.surface!==readSurface(i)?'shared-'+r.id:r.id;
+  const id=r.surface===prefixSurface(current.id,zones[i],'shared')?'shared-'+r.id:r.id;
   // Keep the hidden panel intact while rendering any visible continuation
   // on the page. A size change must not look like a cleared worksheet.
   if(layer!==i)layers[i].apply({...r,id,surface:readSurface(i)},flags);
@@ -277,6 +288,9 @@ export async function bootGeometryGuide(config){
  // their ink; a verified teacher can moderate the visible current board.
  const confirmedTeacher=()=>teacher()&&teacherVerified&&remote&&epoch===scope&&!!scope&&!!member;
  const confirmedPupil=()=>role==='student'&&remote&&epoch===scope&&!!scope&&seatOwners.epoch===epoch&&seatOwners[seat]===member;
+ const canDriveWork=()=>!!(confirmedTeacher()||collaborative()&&confirmedPupil());
+ const canWriteSheet=()=>!joined()||!!(confirmedTeacher()||confirmedPupil());
+
  const pupilOnBoard=()=>{
   const id=seatOwners[sec()];
   return confirmedTeacher()&&seatOwners.epoch===epoch&&okId(id)&&roomMembers[id]?.role==='student'?id:'';
@@ -354,16 +368,77 @@ export async function bootGeometryGuide(config){
   $('#ogeSlideCount').textContent=(pages.indexOf(current.prototypeId)+1)+' / '+pages.length;
  }
  function notify(text){clearQuestError();result.textContent=text;result.removeAttribute('data-result');}
+ function syncPagingControls(){
+  const blocked=joined()&&(!net||!canDriveWork()),ix=pages.indexOf(current.prototypeId);
+  $('#ogeIndex').disabled=blocked;
+  $('#ogePrev').disabled=blocked||ix<=0;
+  $('#ogeNext').disabled=blocked||ix>=pages.length-1;
+  $('#ogeVariant').disabled=blocked||(groups.get(current.prototypeId)?.length||0)<2;
+ }
+ const sharedAnswers=create('div');
+ sharedAnswers.id='ogeSharedAnswers';sharedAnswers.hidden=true;
+ sharedAnswers.setAttribute('role','group');sharedAnswers.setAttribute('aria-label','Ответы участников');
+ $('#ogeAnswer').after(sharedAnswers);
+ let roomDrafts={},draftTimer,stopDrafts,lastDraft='';
+ function draftLabel(id){
+  const m=roomMembers[id];
+  if(m?.role==='teacher'&&m.online)return 'Учитель';
+  for(const slot of memberSlots)if(seatOwners[slot]===id&&m?.role==='student')return 'Ученик '+slot;
+  return '';
+ }
+ function mathDraft(value){
+  const raw=typeof value==='string'?value.trim():'';
+  return raw.length<=32&&/^[+−-]?[0-9.,]+(?:[ /][0-9.,+-]*)?$/.test(raw)?raw:'';
+ }
+ function showSharedAnswers(){
+  sharedAnswers.replaceChildren();
+  if(collaborative()&&canDriveWork()){
+   for(const [id,draft] of Object.entries(roomDrafts)){
+    if(id===member||draft?.task!==current.id||draft.pageRev!==worksheetRevision(roomMeta))continue;
+    const label=draftLabel(id),value=mathDraft(draft.value);
+    if(label&&value)sharedAnswers.append(create('span',label+': '+value));
+   }
+  }
+  sharedAnswers.hidden=!sharedAnswers.childElementCount;
+ }
+ function syncDraftsSubscription(){
+  if(!collaborative()||!canDriveWork())return;
+  if(stopDrafts)return;
+  const key=epoch;
+  stopDrafts=transport.subscribe('epochs/'+key+'/worksheetAnswers',snap=>{
+   if(epoch!==key||!canDriveWork())return;
+   const data=snap.val();roomDrafts=data&&typeof data==='object'?data:{};
+   showSharedAnswers();
+  },()=>notify('Не удалось показать ответы участников.'));
+ }
+ function sendMathDraft(){
+  clearTimeout(draftTimer);
+  const key=epoch,actor=member,task=current.id,pageRev=worksheetRevision(roomMeta),value=mathDraft(input.value);
+  if(!collaborative()||!canDriveWork()||!net)return;
+  draftTimer=setTimeout(()=>{
+   if(epoch!==key||member!==actor||current.id!==task||worksheetRevision(roomMeta)!==pageRev||!net||!collaborative()||!canDriveWork())return;
+   const sent=[task,pageRev,value].join(':');
+   if(lastDraft===sent)return;
+   lastDraft=sent;
+   const path='epochs/'+key+'/worksheetAnswers/'+actor;
+   void transport.set(path,{task,pageRev,value}).catch(()=>{
+    if(epoch===key&&member===actor&&lastDraft===sent)lastDraft='';
+   });
+  },90);
+ }
  function roomUI(){
   document.body.dataset.role=role||'solo';
   lesson.ui.setSession({role:role==='observer'?'student':role,name:role==='teacher'?'Учитель':role==='observer'?'Наблюдатель':room?.name,joined:joined(),visible:joined()});
   const eraser=$('[data-board-tool="eraser"]'),clear=$('#boardClear');
-  eraser.title=role==='student'?'Ластик · только мои пометки':'Ластик · пометки на этом листе';
+  eraser.title=role==='student'?'Ластик · только мои пометки':teacher()&&collaborative()?'Ластик · выбранная доска и общие пометки учителя':'Ластик · пометки на этом листе';
   clear.title=role==='student'?'Стереть все свои пометки на текущем листе':'Стереть всё на текущем листе';clear.setAttribute('aria-label',clear.title);
   lesson.ui.showJoin(false);
   if(joined())lesson.ui.setStatus(net?'online':'offline');
   $('#ogeRoom').textContent=joined()?teacher()?'Урок · Учитель':role==='observer'?'Урок · Просмотр':'Урок · '+seat:'Совместный урок';
   $('#ogeView').hidden=!teacher();
+  if(collaborative()&&canDriveWork())$('#ogeRoom').title='Листы, рукописные пометки и учебные ответы видны участникам этого урока';
+  else $('#ogeRoom').removeAttribute('title');
+  syncPagingControls();showSharedAnswers();
   const roster=$('#ogeRoster');if(roster){const people=Object.values(roomMembers).filter(x=>x?.online);roster.hidden=!joined();roster.textContent=joined()?(net?people.length+' онлайн':'Нет сети'):'';}
   for(const b of document.querySelectorAll('[data-oge-seat]'))b.setAttribute('aria-pressed',String(b.dataset.ogeSeat===seat));
  }
@@ -372,7 +447,7 @@ export async function bootGeometryGuide(config){
   pointer?.flush();
   current=task;
   if(!joined()){localCurrent=task;save(prefix+':page',task.id);}
-  if(rendered===task.id&&!force){progress();return;}
+  if(rendered===task.id&&!force){progress();showSharedAnswers();return;}
   const changed=!!rendered&&rendered!==task.id;
   rendered=task.id;
   resizePane('work');
@@ -390,18 +465,20 @@ export async function bootGeometryGuide(config){
   input.value=typeof drafts[task.id]==='string'?drafts[task.id]:'';
   $('#ogeChoices').hidden=config.exam!==19;
   $('#ogeHelp').disabled=!task.hint&&!task.explain;
-  $('#ogeVariant').disabled=(groups.get(task.prototypeId)?.length||0)<2;
   for(const c of document.querySelectorAll('[data-oge-choice]'))c.setAttribute('aria-pressed',String(input.value.includes(c.dataset.ogeChoice)));
   notify(solved.has(task.id)?'Решено. Можно перейти дальше.':'');
-  if(!teacher()&&joined()){$('#ogePrev').disabled=$('#ogeNext').disabled=$('#ogeVariant').disabled=$('#ogeIndex').disabled=true;}
-  else {
-   const ix=pages.indexOf(task.prototypeId);
-   $('#ogePrev').disabled=ix<=0;$('#ogeNext').disabled=ix>=pages.length-1;$('#ogeIndex').disabled=false;
-  }
-  input.disabled=$('#ogeCheck').disabled=!writing();
-  for(const c of document.querySelectorAll('[data-oge-choice]'))c.disabled=!writing();
+  syncPagingControls();
+  input.disabled=$('#ogeCheck').disabled=!canWriteSheet();
+  for(const c of document.querySelectorAll('[data-oge-choice]'))c.disabled=!canWriteSheet();
+  showSharedAnswers();
   syncInk();progress();
   if(changed){
+   if(sceneView&&localSceneTask!==task.id){
+    closeSynced(reference);closeSynced(activity);
+    if(sceneView.kind==='help')closeSynced(dialog);
+    sceneView=null;
+   }
+   if(joined())queueMicrotask(()=>void followScene());
    sheetSurprise?.cancel();
    cueSheet('turn');
    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -413,6 +490,7 @@ export async function bootGeometryGuide(config){
   }
  }
  function renderStatement(task){
+  claimController=null;
   const host=$('#ogeStatement');
   if(config.exam!==19){rich(host,task.statement);return;}
   const parts=task.statement.split(/(?:^|\n)\s*([123])[).]\s*/);
@@ -422,9 +500,10 @@ export async function bootGeometryGuide(config){
   const list=create('ol');list.className='oge-claims';
   const controls=[],cards=[];
   function selected(ix){controls.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===ix)));cards.forEach((c,j)=>c.dataset.active=String(j===ix));}
+  claimController=ix=>{if(Number.isInteger(ix)&&ix>=0&&ix<controls.length){selected(ix);syncInk();}};
   for(let i=1;i<parts.length;i+=2){
    const b=create('button',parts[i]);b.type='button';b.setAttribute('aria-label','Утверждение '+parts[i]);
-   const ix=controls.length;b.onclick=()=>{selected(ix);syncInk();};controls.push(b);tabs.append(b);
+   const ix=controls.length;b.onclick=()=>{claimController(ix);sceneEvent({type:'sheet',id:sceneView?.id??uuid(),value:{claim:ix}});};controls.push(b);tabs.append(b);
    const item=create('li');item.value=Number(parts[i]);rich(item,parts[i+1].trim());cards.push(item);list.append(item);
   }
   const guide=create('p',task.answers[0]?.length===2?'Запишите два номера подряд, без пробелов и запятых.':'Запишите номер верного утверждения.');
@@ -433,14 +512,25 @@ export async function bootGeometryGuide(config){
  }
  function step(delta){const ix=pages.indexOf(current.prototypeId)+delta;if(pages[ix])void choose(groups.get(pages[ix])[0]);}
  async function choose(task){
-  if(!task||joined()&&!teacher())return;
-  if(!teacher()||!transport){setTask(task);return;}
-  const wanted=epoch;
+  if(!task)return false;
+  if(!joined()){setTask(task);return true;}
+  if(!net||!canDriveWork())return false;
+  const wanted=epoch, owner=roomOwner,actor=member;
+  const mayTurn=()=>epoch===wanted&&roomOwner===owner&&member===actor&&canDriveWork()&&net;
   try{
-   const committed=await transport.transaction('meta',m=>m?.epoch===wanted&&m.active&&m.owner===roomOwner?{...m,id:task.id}:undefined,{applyLocally:false});
-   if(!committed.committed)throw Error('Смена страницы отклонена');
-   if(wanted===epoch)setTask(task);
-  }catch{notify('Не удалось переключить общий лист. Проверьте соединение.');}
+   if(role==='student'){
+    const seats=(await transport.get('seats')).val();
+    if(!mayTurn()||seats?.epoch!==wanted||seats[seat]!==actor)return false;
+   }
+   const result=await transport.transaction('meta',m=>{
+    if(!mayTurn()||m?.epoch!==wanted||!m.active||m.owner!==owner||!teacher()&&m.collab!==1)return;
+    if(m.id===task.id)return m;
+    return m.collab===1?{...m,id:task.id,pageRev:worksheetRevision(m)+1}:{...m,id:task.id};
+   },{applyLocally:false});
+   if(!result.committed&&mayTurn())throw Error('Смена страницы отклонена');
+   // The meta subscription applies the committed sheet on every client.
+   return result.committed;
+  }catch{if(epoch===wanted&&member===actor)notify('Не удалось переключить общий лист. Проверьте соединение.');return false;}
  }
  function variant(){
   const cards=groups.get(current.prototypeId),i=cards.findIndex(x=>x.id===current.id);
@@ -450,9 +540,10 @@ export async function bootGeometryGuide(config){
   drafts[current.id]=input.value.slice(0,40);
   if(config.exam===19)for(const choice of document.querySelectorAll('[data-oge-choice]'))choice.setAttribute('aria-pressed',String(input.value.includes(choice.dataset.ogeChoice)));
   if(!joined())save(prefix+':drafts',drafts);else if(profileKey)save(profileKey+':drafts',drafts);
+  sendMathDraft();
  }
  function answer(e){
-  e.preventDefault();if(!writing())return;
+  e.preventDefault();if(!canWriteSheet())return;
   remember();
   if(!input.value.trim()){input.focus();notify('Введите ответ.');return;}
   if(!keyAnswer(input.value,config.exam===19)){notify(config.exam===19?'Выберите нужные номера без пробелов.':'Введите число или дробь.');return;}
@@ -469,35 +560,159 @@ export async function bootGeometryGuide(config){
    return 'В равностороннем треугольнике медиана, биссектриса и высота из одной вершины совпадают. В каком прямоугольном треугольнике можно применить теорему Пифагора?';
   return task.hint;
  }
- function help(){
+ function help(remote){
+  if(remote?.v!==1)remote=null;
+  const id=sceneId('help',remote);
+  let revealed=false, claimTab;
+  helpController=null;
+  const emit=(update=true)=>{if(update)syncPane(id)({revealed,tab:claimTab??0});};
   openDialog('Разбор '+current.sourceId,body=>{
    const hint=create('p');rich(hint,guideHint(current)||'Сопоставьте данные условия и нужное свойство.');body.append(hint);
    if(current.explain){
     const show=create('button','Показать решение');show.className='oge-primary';
-    show.onclick=()=>{
+    function reveal(update=true){
+     if(revealed)return;
+     revealed=true;
      const parts=current.explain.split(/\n(?=[123]\))/);
      if(config.exam!==19||parts.length!==3){
-      const p=create('p');rich(p,current.explain);show.replaceWith(p);return;
+      const p=create('p');rich(p,current.explain);show.replaceWith(p);emit(update);return;
      }
      const tabs=create('div'),page=create('p');tabs.className='oge-options';tabs.setAttribute('aria-label','Перейти к разбору утверждения');
-     function pick(i){
+     function pick(i,update=true){
+      claimTab=i;
       for(const [j,tab] of Array.from(tabs.children).entries())tab.setAttribute('aria-pressed',String(i===j));
       if(i<3)rich(page,parts[i]);else{
        const d=diagram(current.svg,'hint');if(d)d.classList.add('oge-hint-diagram');page.replaceChildren(...(d?[d]:[]));
       }
+      emit(update);
      }
      for(const [i,name] of ['1','2','3',...(current.svg?['Чертёж']:[])].entries()){
       const tab=create('button',name);tab.type='button';tab.onclick=()=>pick(i);tabs.append(tab);
      }
-     show.replaceWith(tabs,page);pick(0);tabs.children[0].focus();
-    };body.append(show);
+     show.replaceWith(tabs,page);pick(0,update);if(update)tabs.children[0].focus();
+     helpController=value=>{if(Number.isInteger(value?.tab)&&value.tab>=0&&value.tab<tabs.children.length)pick(value.tab,false);};
+    }
+    show.onclick=()=>reveal();body.append(show);
+    helpController=value=>{if(value?.revealed){reveal(false);if(Number.isInteger(value.tab)&&value.tab>0&&config.exam===19&&current.explain.split(/\n(?=[123]\))/).length===3)helpController?.(value);}};
    }
   });
+  if(!remote)announceScene('help',id,{revealed:false,tab:0});
  }
- // Practice activities never write into the shared lesson or contribute to
- // its saved answers or progress.
+ // Practice activities mirror their scene in a joint lesson, but never
+ // contribute to the worksheet's saved answers or progress.
  const activity=create('dialog'),activityHost=create('div');
  let activityController,activityReturn;
+ const sceneClient=uuid();
+ let sceneRaw,sceneRev=0,sceneView,scenePending=false,sceneClosed=new WeakSet();
+ let referenceController,helpController,claimController,localSceneTask;
+ const liveSceneAllowed=()=>joined()&&role!=='observer'&&canDriveWork()&&roomMeta?.collab===1;
+ const scenePath=()=>`epochs/${epoch}/scene`;
+ const getSceneScope=()=>({epoch,page:current.id,turn:roomMeta?.pageRev??0,client:sceneClient,member});
+ let sceneWriting=false,sceneInFlight;
+ const sceneWrites=[];
+ async function flushSceneWrites(){
+  if(sceneWriting)return;
+  sceneWriting=true;
+  try{
+   while(sceneWrites.length){
+    sceneInFlight=sceneWrites.shift();
+    const {rt,path,valid,scope,change}=sceneInFlight;
+    if(!valid())continue;
+    try{await rt.transaction(path,prior=>{
+     const next=valid()?changeLessonScene(prior,scope,change):undefined;
+     return next?writeLessonScene(next):undefined;
+    },{applyLocally:false});}
+    catch{if(valid()&&change.type==='open')notify('Окно не синхронизировалось. Проверьте соединение.');}
+   }
+  }finally{sceneWriting=false;sceneInFlight=null;queueMicrotask(()=>void followScene());}
+ }
+ function sceneEvent(change){
+  if(!liveSceneAllowed()||!net||!transport)return;
+  const rt=transport,sceneScope=getSceneScope(),path=scenePath();
+  const valid=()=>liveSceneAllowed()&&net&&transport===rt&&epoch===sceneScope.epoch&&member===sceneScope.member&&current.id===sceneScope.page&&(roomMeta?.pageRev??0)===sceneScope.turn;
+  const tail=sceneWrites.at(-1);
+  if(tail?.scope.epoch===epoch&&tail.scope.turn===sceneScope.turn&&tail.change.id===change.id&&tail.change.type==='state'&&change.type==='state'&&!tail.change.restart&&!change.restart){
+   tail.change={...change,takeover:tail.change.takeover||change.takeover};
+  }else if(sceneWrites.length<24)sceneWrites.push({rt,path,scope:sceneScope,valid,change});
+  void flushSceneWrites();
+ }
+ function sceneId(kind,remote){
+  if(remote)return remote.id;
+  const id=uuid();sceneView={id,kind};localSceneTask=current.id;return id;
+ }
+ function announceScene(kind,id,state){sceneEvent({type:'open',kind,id,state});}
+ function syncPane(id){return (state,{takeover=false,restart=false}={})=>{
+  if(sceneView?.id===id)sceneEvent({type:'state',id,state,takeover,restart});
+ };}
+ const stillScene=(scene,kind=scene?.kind)=>!scene||liveSceneAllowed()&&epoch===scene.epoch&&current.id===scene.page&&
+  (roomMeta?.pageRev??0)===scene.turn&&sceneRaw?.id===scene.id&&sceneRaw?.kind===kind;
+ function closeSynced(el){
+  if(!el.open)return;
+  sceneClosed.add(el);el.close();
+ }
+ function sharedDialogClosed(el,kind){
+  if(sceneClosed.delete(el))return;
+  if(el.open)return;
+  if(sceneView?.kind===kind&&localSceneTask===current.id){
+   sceneEvent({type:'close',id:sceneView.id});
+   sceneView=null;
+  }
+ }
+ function knownSceneActor(scene){
+  const p=roomMembers[scene.member];
+  return p?.role==='teacher'||p?.role==='student'&&memberSlots.has(p.seat);
+ }
+ // Snapshot replay never dispatches a click, submits an answer or joins a room.
+ // Deal with async imports in one queue so a late module cannot reopen a closed view.
+ async function followScene(){
+  if(scenePending||!liveSceneAllowed()||!net)return;
+  const scene=readLessonScene(sceneRaw,getSceneScope());
+  if(!scene||scene.rev<=sceneRev||!knownSceneActor(scene))return;
+  if(scene.kind==='race'&&scene.driver!==sceneClient&&[sceneInFlight,...sceneWrites].some(event=>
+   event?.change.type==='state'&&event.change.takeover&&event.change.id===scene.id&&event.valid()))return;
+  // A race driver's action may be acknowledged after an in-flight frame
+  // from the previous driver temporarily applied on this same device.
+  if(scene.client===sceneClient){
+   if(scene.kind==='race'&&scene.driver===sceneClient&&sceneView?.id===scene.id&&activity.open)
+    activityController?.applySync?.(scene.state,{own:true});
+   sceneRev=scene.rev;return;
+  }
+  if([...document.querySelectorAll('dialog[open]')].some(d=>d!==activity&&d!==reference&&!(d===dialog&&sceneView?.kind==='help')&&!activity.contains(d)))return;
+  scenePending=true;
+  try{
+   const was=sceneView, matching=was?.id===scene.id&&was.kind===scene.kind;
+   if(!matching){
+    closeSynced(reference);closeSynced(activity);
+    if(was?.kind==='help')closeSynced(dialog);
+    sceneView={id:scene.id,kind:scene.kind};localSceneTask=current.id;
+    if(scene.kind==='theory')await openTheory(false,scene);
+    else if(scene.kind==='quest')await quest(scene);
+    else if(scene.kind==='race')drive(scene);
+    else if(scene.kind==='formulas')formulas(scene);
+    else if(scene.kind==='help')help(scene);
+   }
+   if(!stillScene(scene))return;
+   if(scene.kind!=='sheet'&&scene.kind!=='help'&&(!activity.open||!activityController))return;
+   if(scene.kind==='help'){if(scene.state)helpController?.(scene.state);}
+   else if(scene.state)activityController?.applySync?.(scene.state,{own:scene.driver===sceneClient});
+   if(scene.sheet){
+    const pane=scene.sheet.pane;
+    if((pane==='ink'||pane==='work')&&document.body.dataset.focus!==pane)resizePane(pane);
+    if(Number.isInteger(scene.sheet.claim))claimController?.(scene.sheet.claim);
+   }
+   if(scene.reference){
+    if(!reference.open)await openReference(scene.kind==='theory'?activity.querySelector('[data-theory="reference"]'):refButton,scene);
+    if(!reference.open)return;
+    if(scene.reference.state)referenceController?.applySync?.(scene.reference.state);
+   }else closeSynced(reference);
+   sceneRev=scene.rev;
+  }finally{
+   scenePending=false;
+   const next=readLessonScene(sceneRaw,getSceneScope());
+   if(next?.rev>scene.rev)queueMicrotask(()=>void followScene());
+  }
+ }
+ document.addEventListener('close',()=>queueMicrotask(()=>void followScene()),true);
  activity.className='oge-activity';activityHost.className='oge-activity-host';
  activity.append(activityHost);document.body.append(activity);
  function closeActivity(){if(activity.open)activity.close();}
@@ -505,19 +720,24 @@ export async function bootGeometryGuide(config){
   activityController?.destroy();activityController=null;activityHost.replaceChildren();
  }
  activity.addEventListener('close',()=>{
+  sharedDialogClosed(activity,activity.dataset.kind);
   if(activity.open)return;
   disposeActivity();
   if(activityReturn?.isConnected)activityReturn.focus({preventScroll:true});
   activityReturn=null;
  });
- function startActivity(kind,title,trigger,setup){
+ function startActivity(kind,title,trigger,setup,remote){
   if(activity.open)return;
   disposeActivity();
   activityReturn=trigger;
   activity.dataset.kind=kind;
   activity.setAttribute('aria-label',title);
   activity.showModal();
-  try{activityController=setup();}catch(error){
+  const id=sceneId(kind,remote);
+  try{
+   activityController=setup(syncPane(id));
+   if(!remote)announceScene(kind,id,activityController?.getSync?.());
+  }catch(error){
    closeActivity();notify('Не удалось открыть «'+title+'».');console.error(error);
   }
  }
@@ -557,9 +777,9 @@ export async function bootGeometryGuide(config){
  }
  const refButton=create('button');
  refButton.id='ogeReference';refButton.type='button';
- refButton.setAttribute('aria-label','Справка');refButton.setAttribute('aria-haspopup','dialog');
+ refButton.setAttribute('aria-label','Материалы');refButton.setAttribute('aria-haspopup','dialog');
  refButton.title='Справочные материалы';
- const refIcon=create('span','ⓘ'),refLabel=create('span','Справка');
+ const refIcon=create('span','ⓘ'),refLabel=create('span','Материалы');
  refIcon.className='or-ref-icon';refIcon.setAttribute('aria-hidden','true');
  refLabel.className='or-ref-label';
  refButton.append(refIcon,refLabel);
@@ -607,12 +827,12 @@ export async function bootGeometryGuide(config){
   sheetAudio=sheetVolume=null;
  });
  const theorySeenKey=prefix+':theory-intro-v1';
- const styleIsReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-lesson-flow-ready').trim()==='1';
+ const styleIsReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-sync-layout-ready').trim()==='1';
  // A cached worksheet can carry the old stylesheet beside a new module.
  // Fetch the coordinated CSS without changing any public worksheet link.
  const lessonStyle=styleIsReady()?Promise.resolve(true):new Promise(resolve=>{
   const link=create('link');link.rel='stylesheet';
-  link.href=new URL('./oge-geometry-guide.css?v=lesson-flow-1',import.meta.url).href;
+  link.href=new URL('./oge-geometry-guide.css?v=collab-1',import.meta.url).href;
   const finish=()=>{
    clearTimeout(timer);
    const ready=styleIsReady();
@@ -652,12 +872,16 @@ export async function bootGeometryGuide(config){
   });
  }
  reference.addEventListener('close',()=>{
+  const quietly=sceneClosed.delete(reference);
   if(reference.open)return;
+  if(!quietly)sceneEvent({type:'reference',id:sceneView?.id??uuid(),value:null});
+  referenceController?.destroy?.();referenceController=null;
   reference.replaceChildren();
   if(referenceReturn?.isConnected)referenceReturn.focus({preventScroll:true});
   referenceReturn=null;
  });
- async function openReference(trigger){
+ async function openReference(trigger,remote){
+  if(!trigger?.isConnected)return;
   const origin=trigger.closest('dialog');
   const canOpen=()=>trigger.isConnected&&!reference.open&&
    (origin?origin===activity&&origin.open&&origin.dataset.kind==='theory':
@@ -665,12 +889,16 @@ export async function bootGeometryGuide(config){
   if(referenceBusy||!canOpen())return;
   referenceBusy=true;trigger.setAttribute('aria-busy','true');
   try{
-   const src='./oge-reference.js'+(referenceRetry?'?retry='+referenceRetry:'');
+   const src='./oge-reference.js?'+new URLSearchParams({v:'collab-1',...(referenceRetry?{retry:String(referenceRetry)}:{})});
    const [{createGeometryReference}]=await Promise.all([import(src),loadReferenceStyle()]);
-   if(!canOpen())return;
+   if(!canOpen()||!stillScene(remote)||remote&&!sceneRaw?.reference)return;
    referenceReturn=trigger;
    reference.showModal();
-   createGeometryReference({host:reference,renderMath:rich,onClose:()=>reference.close()});
+   const id=sceneView?.id??uuid();
+   if(!sceneView){sceneView={id,kind:'sheet'};localSceneTask=current.id;}
+   referenceController=createGeometryReference({host:reference,renderMath:rich,onClose:()=>reference.close(),
+    onSync:state=>sceneEvent({type:'reference',id,value:{state}})});
+   if(!remote)sceneEvent({type:'reference',id,value:{state:referenceController?.getSync?.()}});
   }catch(error){
    referenceRetry++;
    console.error(error);
@@ -684,33 +912,34 @@ export async function bootGeometryGuide(config){
   }finally{referenceBusy=false;trigger.removeAttribute('aria-busy');}
  }
  let theoryLoading=false,theoryRetry=0;
- async function openTheory(automatic=false){
+ async function openTheory(automatic=false,remote){
   if(theoryLoading||document.querySelector('dialog[open]'))return;
   theoryLoading=true;theoryButton.setAttribute('aria-busy','true');
   try{
    if(!(await lessonStyle)&&!styleIsReady()){if(!automatic)notify('Теория не открылась. Обновите страницу.');return;}
-   const src='./oge-theory.js'+(theoryRetry?'?retry='+theoryRetry:'');
+   const src='./oge-theory.js?'+new URLSearchParams({v:'collab-1',...(theoryRetry?{retry:String(theoryRetry)}:{})});
    const {createGeometryTheory}=await import(src).catch(error=>{theoryRetry++;throw error;});
    // A slow first load must not interrupt a lesson or steal focus from work.
-   if(document.querySelector('dialog[open]')||automatic&&(joined()||document.activeElement!==document.body))return;
-   startActivity('theory','Теория перед задачами',theoryButton,()=>createGeometryTheory({
-    host:activityHost,exam:config.exam,groups,renderMath:rich,onClose:closeActivity,onReference:openReference,
+   if(document.querySelector('dialog[open]')||!stillScene(remote)||automatic&&(joined()||document.activeElement!==document.body))return;
+   startActivity('theory','Теория перед задачами',theoryButton,onSync=>createGeometryTheory({
+    host:activityHost,exam:config.exam,groups,renderMath:rich,onSync,onClose:closeActivity,onReference:openReference,
     onPractice:()=>{save(theorySeenKey,true);closeActivity();}
-   }));
+   }),remote);
   }catch(error){if(!automatic)notify('Теория не открылась. Попробуйте ещё раз.');console.error(error);}
   finally{theoryLoading=false;theoryButton.removeAttribute('aria-busy');}
  }
  theoryButton.onclick=()=>void openTheory();
- function formulas(){
-  startActivity('formulas','Формулы',$('#ogeFormulas'),()=>{
+ function formulas(remote){
+  if(remote?.v!==1)remote=null;
+  startActivity('formulas','Формулы',$('#ogeFormulas'),onSync=>{
    const close=create('button','×');
    close.className='oge-activity-close';close.type='button';
    close.setAttribute('aria-label','Закрыть формулы');close.onclick=closeActivity;
    const panel=create('div');panel.className='oge-formula-host';activityHost.append(close,panel);
-   const match=createFormulaMatch({host:panel,task:config.exam,renderMath:rich});
+   const match=createFormulaMatch({host:panel,task:config.exam,renderMath:rich,onSync});
    close.focus({preventScroll:true});
    return match;
-  });
+  },remote);
  }
  function renderFuelQuestion(container,task){
   const card=create('article');card.className='oge-fuel-question';card.dataset.bankId=task.id;
@@ -767,18 +996,18 @@ export async function bootGeometryGuide(config){
  const questLoadError='Квест не открылся. Повторите.';
  async function loadQuest(){
   // Browsers remember rejected modules. Bypass that entry only on a manual retry.
-  const src='./oge-quest.js'+(questRetry?'?retry='+questRetry:'');
+  const src='./oge-quest.js'+(collaborative()?'?v=collab-1'+(questRetry?'&retry='+questRetry:''):questRetry?'?retry='+questRetry:'');
   try{return await import(src);}
   catch(error){questRetry++;throw error;}
  }
  async function loadLab(){
   // A failed dynamic import can stay cached for the rest of the lesson.
   // Only an explicit retry after a load error needs a fresh module URL.
-  const src='./oge-geometry-lab.js'+(labRetry?'?retry='+labRetry:'');
+  const src='./oge-geometry-lab.js'+(collaborative()?'?v=collab-1'+(labRetry?'&retry='+labRetry:''):labRetry?'?retry='+labRetry:'');
   try{return (await import(src)).createGeometryLab;}
   catch(error){labRetry++;throw error;}
  }
- async function quest(){
+ async function quest(remote){
   if(questLoading||document.querySelector('dialog[open]'))return;
   const start=current,group=groups.get(start.prototypeId);
   questLoading=true;questButton.setAttribute('aria-busy','true');
@@ -787,7 +1016,7 @@ export async function bootGeometryGuide(config){
     loadQuest(),
     config.exam===19?import('./oge-quest-claims.js').catch(()=>null):null
    ]);
-   if(document.querySelector('dialog[open]'))return;
+   if(document.querySelector('dialog[open]')||!stillScene(remote))return;
    clearQuestError();
    const topicCount=new Set(group.map(task=>task.id)).size;
    const prepare=task=>({...task,claimHints:claims?.questClaimHints(task.statement),hint:config.exam===19
@@ -816,20 +1045,22 @@ export async function bootGeometryGuide(config){
    }
    const data=postcards[config.exam];
    const postcard=data&&{...data,url:new URL('./oge-quest-media/'+data.asset+'.webp',import.meta.url).href};
-   startActivity('quest','Геометрический квест',questButton,()=>createGeometryQuest({
-    host:activityHost,exam:config.exam,questions,postcard,
+   startActivity('quest','Геометрический квест',questButton,onSync=>createGeometryQuest({
+    host:activityHost,exam:config.exam,questions,postcard,onSync,
+    resolveQuestion:id=>byId.has(id)?prepare(byId.get(id)):undefined,
     topicAvailable:topicCount>=3,linkedRoute:!!linkedQuest,linkedRouteUnavailable,
     topicLabel:config.exam===19?'По формату листа':'По теме листа',
     shareRoute:ids=>createQuestRouteLink(location.href,ids,config.exam),
     loadLab,renderQuestion:renderFuelQuestion,renderMath:rich,
     checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
     onClose:closeActivity
-   }));
+   }),remote);
   }catch(error){questError.textContent=questLoadError;console.error(error);}
   finally{questLoading=false;questButton.removeAttribute('aria-busy');}
  }
  questButton.onclick=()=>void quest();
- function drive(){
+ function drive(remote){
+  if(remote?.v!==1)remote=null;
   // A launch snapshots a route of distinct bank cards. Start with the
   // current concept, then mix in others (№19 has only two prototypes).
   const start=current;
@@ -852,13 +1083,18 @@ export async function bootGeometryGuide(config){
    }
   }
   makeRoute();
-  startActivity('race','Георалли',$('#ogeDrive'),()=>createFuelRace({
+  startActivity('race','Георалли',$('#ogeDrive'),onSync=>createFuelRace({
    host:activityHost,getQuestion:index=>route[index],onRestart:makeRoute,
+   onSync:liveSceneAllowed()?onSync:undefined,getRoute:()=>route.map(t=>t.id),
+   applyRoute:ids=>{
+    if(!Array.isArray(ids)||ids.length!==3||new Set(ids).size!==3||!ids.every(id=>byId.has(id)))return false;
+    route=ids.map(id=>byId.get(id));return true;
+   },
    renderQuestion:renderFuelQuestion,
    isAnswerFormatValid:raw=>!!keyAnswer(raw,config.exam===19),
    checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
    onClose:closeActivity,theme:config.theme,exam:config.exam
-  }));
+  }),remote);
  }
  function caption(target,t){const p=create('p');rich(p,t);target.append(p);}
  function imageStroke(records){
@@ -952,17 +1188,16 @@ export async function bootGeometryGuide(config){
   catch{notify('Не удалось собрать PDF. Проверьте, что урок не сменился, и попробуйте ещё раз.');}
  }
  function closeDialog(){if(dialog.open)dialog.close();}
- dialog.addEventListener('close',()=>{if(dialogFocus?.isConnected)dialogFocus.focus({preventScroll:true});});
- // The learner subscribes to the teacher’s layer and their own layer only.
- // The existing Firebase database policy stays unchanged; the app never
- // downloads classmates’ ink merely to hide it in the DOM.
+ dialog.addEventListener('close',()=>{sharedDialogClosed(dialog,'help');if(!dialog.open&&dialogFocus?.isConnected)dialogFocus.focus({preventScroll:true});});
+ // New rooms use the current epoch's collaborative streams, never older
+ // pupils' private streams. Observer mode cannot subscribe to peer ink.
  function connectRoomInk(){
-  const streams=new Map(),listener=feed,connectedScope=scope,connectedMember=member;let closed=false;
+  const streams=new Map(),listener=feed,connectedScope=scope,connectedMember=member,sharedMode=collaborative();let closed=false;
   function open(id,canWrite=false){
    if(closed)return null;
    if(streams.has(id))return streams.get(id);
    const stream=runtime.realtime.createDrawing({mode:'live-v2',
-    path:id==='shared'?'slideSharedInk':'slidePupilInk/'+id,scope,
+    path:id==='shared'?'slideSharedInk':(sharedMode?'slideCollaborativeInk/':'slidePupilInk/')+id,scope:connectedScope,
     ...(canWrite?{storage,storageKey:prefix+':ink:'+scope+':'+member+':'+id}:{}),
     onChange:listener,onError:()=>notify('Связь прервана. Записи пока хранятся на устройстве.')});
    streams.set(id,stream);return stream;
@@ -971,7 +1206,15 @@ export async function bootGeometryGuide(config){
   const writer=teacher()?shared:role==='student'?open(member,true):null;
   return {
    members(list){
-    if(teacher())for(const [id,p] of Object.entries(list))if(okId(id)&&p?.role==='student'&&memberSlots.has(p.seat))open(id);
+    if(teacher()){
+     for(const [id,p] of Object.entries(list))if(okId(id)&&p?.role==='student'&&memberSlots.has(p.seat))open(id);
+    }else if(sharedMode&&confirmedPupil()){
+     const peerIds=roomPupilIds().filter(id=>id!==connectedMember);
+     for(const id of peerIds)open(id);
+     for(const [id,stream] of streams)if(id!=='shared'&&id!==connectedMember&&!peerIds.includes(id)){
+      stream.dispose();streams.delete(id);
+     }
+    }
    },
    getRecords(surface){return Array.from(streams.values()).flatMap(s=>s.getRecords(surface));},
    startStroke:(...params)=>writer?.startStroke(...params),
@@ -990,6 +1233,9 @@ export async function bootGeometryGuide(config){
  }
  function remoteDisconnect(){
   const stopped=unsubs;unsubs=[];for(const off of stopped)off();
+  if(sceneView){closeSynced(reference);closeSynced(activity);if(sceneView.kind==='help')closeSynced(dialog);}
+  sceneRaw=null;sceneView=null;sceneRev=0;localSceneTask=null;sceneWrites.length=0;
+  clearTimeout(draftTimer);stopDrafts?.();stopDrafts=null;roomDrafts={};lastDraft='';
   const old=remote;remote=null;old?.dispose();
   const p=presence;presence=null;void p?.stop();
  }
@@ -997,7 +1243,8 @@ export async function bootGeometryGuide(config){
   ++run;
   pointer?.flush();
   const was=role, oldMember=member, oldEpoch=epoch, rt=transport;
-  remoteDisconnect();room=null;role='';epoch='';seat='';member='';scope='';net=false;roomOwner='';seatOwners={};roomMembers={};profileKey='';solved=own;drafts=localDraft;
+  if(collaborative()&&net&&canDriveWork())void rt.remove('epochs/'+oldEpoch+'/worksheetAnswers/'+oldMember).catch(()=>{});
+  remoteDisconnect();room=null;roomMeta=null;role='';epoch='';seat='';member='';scope='';net=false;roomOwner='';seatOwners={};roomMembers={};profileKey='';solved=own;drafts=localDraft;
   if(was==='student'&&rt)void rt.transaction('seats',v=>{
    if(v==null)return null;
    if(v.epoch!==oldEpoch)return;
@@ -1050,27 +1297,45 @@ export async function bootGeometryGuide(config){
    disconnect=transport.onDisconnect(path);
    await disconnect.update({online:false});
    if(ticket!==run){await rollback();return;}
-   role=as;member=id;seat=assigned;epoch=key;scope=key;roomOwner=live.owner;room={name};
+   role=as;member=id;seat=assigned;epoch=key;scope=key;roomOwner=live.owner;room={name};roomMeta=live;
    profileKey=profile&&as==='student'?prefix+':work:'+epoch+':'+profile:'';
    drafts=profileKey?read(profileKey+':drafts',{}):{};solved=profileKey?validSet(read(profileKey+':solved',[])):new Set();
    presence={async stop(){try{await disconnect.cancel();}catch{}try{await transport.update(path,{online:false});}catch{}}};
    remote=connectRoomInk();
+   if(live.collab===1&&as!=='observer')unsubs.push(transport.subscribe('epochs/'+key+'/scene',snap=>{
+    if(epoch!==key||member!==id)return;
+    sceneRaw=snap.val();void followScene();
+   }));
    unsubs.push(transport.subscribe('meta',snap=>{
     const v=snap.val();if(!joined())return;
-    if(!check(v)||v.epoch!==epoch||v.owner!==roomOwner){void leave();notify('Учитель открыл другой урок. Подключитесь снова.');return;}
+    if(!check(v)||v.epoch!==epoch||v.owner!==roomOwner||v.collab!==roomMeta?.collab){void leave();notify('Учитель открыл другой урок. Подключитесь снова.');return;}
+    if(roomMeta?.pageRev!==v.pageRev&&sceneView){closeSynced(reference);closeSynced(activity);if(sceneView.kind==='help')closeSynced(dialog);sceneView=null;}
+    roomMeta=v;
     setTask(byId.get(v.id));
+    void followScene();
    },()=>notify('Нет связи с листом урока.')));
-   unsubs.push(transport.subscribe('epochs/'+epoch+'/members',snap=>{roomMembers=snap.val()||{};remote?.members(roomMembers);lesson.ui.setMembers(roomMembers);const r=$('#ogeRoster');if(r&&net)r.textContent=Object.values(roomMembers).filter(x=>x?.online).length+' онлайн';}));
+   function refreshRoomMembers(){
+    remote?.members(roomMembers);syncDraftsSubscription();
+    if(collaborative()){syncInk();showSharedAnswers();void followScene();}
+   }
+   unsubs.push(transport.subscribe('epochs/'+epoch+'/members',snap=>{
+    roomMembers=snap.val()||{};refreshRoomMembers();lesson.ui.setMembers(roomMembers);
+    const r=$('#ogeRoster');if(r&&net)r.textContent=Object.values(roomMembers).filter(x=>x?.online).length+' онлайн';
+   }));
    function hasSeat(v){return role!=='student'||v?.epoch===epoch&&v[seat]===member;}
    function displaced(){void leave();notify('Ваше место перешло другому участнику. Войдите в урок снова.');}
    unsubs.push(transport.subscribe('seats',snap=>{
     const v=snap.val();if(v?.epoch!==epoch)return;
     if(!hasSeat(v)){displaced();return;}
-    seatOwners=v;if(teacher())syncInk();
+    seatOwners=v;refreshRoomMembers();
+    if(teacher()&&!collaborative())syncInk();
+    syncPagingControls();
+    input.disabled=$('#ogeCheck').disabled=!canWriteSheet();
+    for(const c of document.querySelectorAll('[data-oge-choice]'))c.disabled=!canWriteSheet();
    }));
    unsubs.push(transport.subscribeConnection(snap=>{
     if(!joined()||epoch!==key)return;
-    net=snap.val()===true;lesson.ui.setStatus(net?'online':'offline');
+    net=snap.val()===true;lesson.ui.setStatus(net?'online':'offline');syncPagingControls();
     const badge=$('#ogeRoster');if(badge)badge.textContent=net?Object.values(roomMembers).filter(x=>x?.online).length+' онлайн':'Нет сети';
     if(net)void (async()=>{
      try{
@@ -1078,7 +1343,7 @@ export async function bootGeometryGuide(config){
       if(epoch!==key||member!==id||!net)return;
       if(!hasSeat(latest)){displaced();return;}
       await disconnect.update({online:false});
-      if(epoch===key&&member===id&&net)await transport.update(path,{online:true});
+      if(epoch===key&&member===id&&net){await transport.update(path,{online:true});void followScene();}
      }catch{}
     })();
    }));
@@ -1097,7 +1362,7 @@ export async function bootGeometryGuide(config){
    if(!isNew&&!check(meta)){lesson.ui.message('Нет открытого урока. Нажмите «Начать новое занятие».',true);return;}
    if(ticket!==run)return;
    if(isNew){
-    const key=uuid();meta={active:true,epoch:key,owner:uuid(),id:current.id};
+    const key=uuid();meta={active:true,epoch:key,owner:uuid(),id:current.id,collab:1,pageRev:0};
     await transport.update('',{meta,seats:{epoch:key}});
    }
    await acquire(meta,'Учитель','teacher',ticket);
@@ -1131,8 +1396,8 @@ export async function bootGeometryGuide(config){
   pointer.flush();
   if(!editableInk().length){notify('На этом листе нет пометок для удаления.');return;}
   if(joined()&&!net){notify('Для удаления пометок восстановите связь.');return;}
-  const page=current.id,lessonEpoch=epoch,lessonRole=role,lessonMember=member,board=sec(),pupil=pupilOnBoard();
-  const sameWorksheet=()=>current.id===page&&epoch===lessonEpoch&&role===lessonRole&&member===lessonMember&&sec()===board&&pupilOnBoard()===pupil;
+  const page=current.id,pageRev=worksheetRevision(roomMeta),lessonEpoch=epoch,lessonRole=role,lessonMember=member,board=sec(),pupil=pupilOnBoard();
+  const sameWorksheet=()=>current.id===page&&worksheetRevision(roomMeta)===pageRev&&epoch===lessonEpoch&&role===lessonRole&&member===lessonMember&&sec()===board&&pupilOnBoard()===pupil;
   openDialog('Стереть всё на этом листе?',body=>{
    body.append(create('p',teacher()?pupil?
     'Удалятся пометки на доске '+board+' и общие пометки учителя, которые видят оба ученика. Ответы и прогресс останутся.':
@@ -1183,11 +1448,14 @@ export async function bootGeometryGuide(config){
    onProgress:(i,n)=>notify('Собираем PDF: '+i+' / '+n)}
  });
  pointer=lesson.createInkPointerController({
-  svg:paper,stream:proxy,getSurface:()=>authorizedSurface(2),getAuthor,canDraw:writing,canErase:canEraseInk,
+  svg:paper,stream:proxy,getSurface:()=>authorizedSurface(2),getAuthor,canDraw:canWriteSheet,canErase:canEraseInk,
   keyboardTarget:null,initialTool:tool,color:brush,width:thickness
  });
  for(const [id,fn] of Object.entries({
-  ogePrev:()=>step(-1),ogeNext:()=>step(1),ogeVariant:variant,ogeHelp:help,ogeDrive:drive,ogeFormulas:formulas,ogePad:()=>resizePane(document.body.dataset.focus==='ink'?'work':'ink'),
+  ogePrev:()=>step(-1),ogeNext:()=>step(1),ogeVariant:variant,ogeHelp:help,ogeDrive:drive,ogeFormulas:formulas,ogePad:()=>{
+   const pane=document.body.dataset.focus==='ink'?'work':'ink';resizePane(pane);
+   sceneEvent({type:'sheet',id:sceneView?.id??uuid(),value:{pane}});
+  },
   ogePdf:()=>openDialog('PDF по уроку',body=>{
    const notes=create('button','Листы с записями');notes.onclick=()=>void exportPdf('notes');body.append(notes);
    if(lesson.pdf.canExport('all')){const all=create('button','Все чистые листы');all.onclick=()=>void exportPdf('all');body.append(all);}
@@ -1220,7 +1488,7 @@ export async function bootGeometryGuide(config){
   if(e.defaultPrevented||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||document.querySelector('dialog[open]')||e.target?.closest?.('input,textarea,select,button,summary,[contenteditable=true]'))return;
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();step(e.key==='ArrowRight'?1:-1);}
  });
- addEventListener('pagehide',()=>{if(reference.open)reference.close();closeActivity();disposeActivity();pointer.flush();if(joined())void leave();});
+ addEventListener('pagehide',()=>{closeSynced(reference);closeSynced(activity);disposeActivity();pointer.flush();if(joined())void leave();});
  roomUI();setTask(current,true);
  if(!new URLSearchParams(location.search).has('quest')&&!read(theorySeenKey,false))void openTheory(true);
  return lesson;

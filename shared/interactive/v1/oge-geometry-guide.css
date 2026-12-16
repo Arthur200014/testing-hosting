@@ -3,7 +3,7 @@
 @import './oge-formula-match.css';
 @import './oge-fuel-race.css';
 @import './oge-theory.css';
-@import './oge-reference.css';
+@import './oge-reference.css?v=collab-1';
 
 /* A worksheet fills the viewport. All drawing surfaces use the same local box
    for the diagram and strokes; no transform or zoom on the slide or its parents. */
@@ -760,6 +760,25 @@ body.oge-guide {
   .oge-guide[data-has-diagram="true"] .oge-sheet { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr) }
 }
 
+/* Preserve room for trapezoid statements in split-screen landscape.
+   The title remains the sheet's accessible name and its number is also
+   present in the navigator; it needn't consume a row in this layout. */
+@media (max-width:620px) and (max-height:365px) and (orientation:landscape) {
+  .oge-guide[data-exam="17"][data-has-diagram="true"] .oge-sheet {
+    grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr);
+    gap:3px 10px; padding-block:4px;
+  }
+  .oge-guide[data-exam="17"] .oge-sheet-top {
+    position:absolute; inline-size:1px; block-size:1px;
+    overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+  }
+  .oge-guide[data-exam="17"] #ogeStatement {
+    min-inline-size:0; max-width:none; font-size:13px;
+    line-height:1.18; text-wrap:wrap;
+  }
+}
+
 /* Coexists with the existing lesson entry and progress at 320px. */
 .oge-guide .oge-header #ogeQuest {
   flex: none; gap: .45rem; color: white; background: transparent;
@@ -793,4 +812,16 @@ body.oge-guide {
     max-inline-size: 100%; line-height: 1.05; text-align: center;
     white-space: normal; overflow-wrap: anywhere;
   }
+}
+
+/* Live math drafts never replace a participant's own answer field. */
+.oge-guide #ogeSharedAnswers:not([hidden]) {
+  position: absolute; z-index: 4; inset-inline-end: calc(var(--gutter) + var(--safe-r));
+  bottom: calc(100% + 45px); max-inline-size: min(390px,calc(100vw - 130px));
+  display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; pointer-events: none;
+}
+.oge-guide #ogeSharedAnswers span {
+  padding: 2px 6px; border: 1px solid var(--dots); border-radius: 6px;
+  color: var(--horizon); background: var(--paper); font-size: 13px;
+  overflow-wrap: anywhere;
 }

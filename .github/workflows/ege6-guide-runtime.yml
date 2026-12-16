@@ -12,6 +12,7 @@ on:
       - 'shared/interactive/v1/oge-quest-media/**'
       - 'shared/interactive/v1/oge-quest-*.test.mjs'
       - 'scripts/oge-geometry-guide-browser.mjs'
+      - 'scripts/oge-lesson-sync-browser.mjs'
       - 'shared/interactive/v1/worksheet-pdf.js'
       - 'shared/interactive/v1/stereo-tas-adapter.test.mjs'
       - 'scripts/ege6-guide-browser.mjs'
@@ -50,7 +51,8 @@ jobs:
             shared/interactive/v1/shared-runtime.test.mjs \
             shared/interactive/v1/interactive-lesson-runtime.test.mjs \
             shared/interactive/v1/oge-quest-route.test.mjs \
-            shared/interactive/v1/oge-quest-claims.test.mjs
+            shared/interactive/v1/oge-quest-claims.test.mjs \
+            shared/interactive/v1/oge-lesson-scene.test.mjs
       - name: Install Chromium and pinned Firebase test dependencies
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1
@@ -67,6 +69,11 @@ jobs:
           HASHES
       - name: OGE 15–19 bank, layouts, formula matching, fuel race, quests, labs, ink, shared slides, paired students and PDF export
         run: node scripts/oge-geometry-guide-browser.mjs "$RUNNER_TEMP"
+      - name: OGE shared lesson actions in both directions with teacher and two pupils
+        run: |
+          node scripts/oge-lesson-sync-browser.mjs "$RUNNER_TEMP" full 18
+          node scripts/oge-lesson-sync-browser.mjs "$RUNNER_TEMP" legacy 19
+          node scripts/oge-lesson-sync-browser.mjs "$RUNNER_TEMP" raceCheck 18
       - name: Standalone shared lesson controls
         run: node scripts/interactive-lesson-ui-browser.mjs
       - name: Lesson UI, paired students and individual results with local RTDB and simulated GAS

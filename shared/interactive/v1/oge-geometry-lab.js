@@ -188,7 +188,7 @@ const experiments = {
   }
 };
 
-export function createGeometryLab({host,exam,onClose}) {
+export function createGeometryLab({host,exam,onClose,onSync}) {
   const spec=experiments[Number(exam)];
   if (!spec || !host || typeof onClose!=='function') throw Error('Нет лаборатории для этого задания');
   const diagram=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -233,8 +233,21 @@ export function createGeometryLab({host,exam,onClose}) {
   form.noValidate=true;
   form.append(prompt,...sliders.map(s=>s.row),reply,hint,message);
   body.append(scene,form);
-  let sample=0,disposed=false;
+  let sample=0,disposed=false,blank=false;
   const values=()=>sliders.map(s=>s.control.valueAsNumber);
+  // Free-form text isn't a shared lesson payload. Keep only the small numeric
+  // draft (including a possibly unfinished decimal) that this exercise uses.
+  const safeAnswer=text=>typeof text==='string'&&text.length<=18&&/^\d*[.,]?\d*$/.test(text);
+  const numberOf=text=>{
+    const normalized=text.replace(',','.');
+    return /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized)?Number(normalized):NaN;
+  };
+  const draft=()=>{
+    const raw=field.value.trim();
+    return numeric&&safeAnswer(raw)?raw:'';
+  };
+  const getSync=()=>({sample,values:values(),stage:host.dataset.labState,blank,answer:draft()});
+  const emit=()=>{if(!disposed)onSync?.(getSync());};
   function paint() {
     const [a,b]=values(),solved=host.dataset.labState==='solved';
     for (const {control,value,display} of sliders) {
@@ -247,8 +260,9 @@ export function createGeometryLab({host,exam,onClose}) {
     diagram.replaceChildren();
     spec.draw(d,a,b,solved?spec.value(a,b):null);
   }
-  function show(state,text='') {
+  function show(state,text='',missing=false) {
     host.dataset.labState=state;
+    blank=missing;
     const solved=state==='solved';
     field.hidden=check.hidden=solved;
     next.hidden=!solved;
@@ -268,32 +282,38 @@ export function createGeometryLab({host,exam,onClose}) {
       if(disposed)return;
       // C slides on a single arc: keep a correct answer visible so pupils can
       // test the invariance instead of retyping the same angle after each move.
-      if(Number(exam)===16&&i===1){paint();return;}
+      if(Number(exam)===16&&i===1){paint();emit();return;}
       field.value='';
       show('explore');
+      emit();
     };
   });
   field.oninput=()=>{
+    if(disposed)return;
     if(host.dataset.labState==='wrong')show('explore');
+    emit();
   };
   form.onsubmit=e=>{
     e.preventDefault();
     if(disposed || host.dataset.labState==='solved')return;
     const [a,b]=values(),result=spec.value(a,b);
-    const raw=field.value.trim().replace(',','.');
-    const answer=/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)?Number(raw):NaN;
+    const raw=field.value.trim();
+    const answer=numberOf(raw);
     if(numeric ? answer===result : result) {
       show('solved','Верно! '+spec.proof(a,b,result));
       next.focus({preventScroll:true});
     } else {
-      const text=numeric&&!raw?'Введи ответ.':spec.clue;
-      show('wrong',text);
+      const missing=numeric&&!raw;
+      show('wrong',missing?'Введи ответ.':spec.clue,missing);
       if(numeric){field.focus({preventScroll:true});field.select();}
     }
+    emit();
   };
   next.onclick=()=>{
+    if(disposed)return;
     sample=(sample+1)%spec.samples.length;
     reset();
+    emit();
     sliders[0].control.focus({preventScroll:true});
   };
   host.classList.add('geo-lab');
@@ -301,7 +321,25 @@ export function createGeometryLab({host,exam,onClose}) {
   host.replaceChildren(header,body);
   reset();
   sliders[0].control.focus({preventScroll:true});
-  return {destroy(){
+  return {getSync,applySync(snapshot){
+    const {sample:page,values:positions,stage,blank:missing=false,answer=''}=snapshot??{};
+    if(disposed||!Number.isInteger(page)||page<0||page>=spec.samples.length||
+       !['explore','wrong','solved'].includes(stage)||typeof missing!=='boolean'||!safeAnswer(answer)||
+       (!numeric&&answer)||!Array.isArray(positions)||positions.length!==sliders.length||
+       !spec.sliders.every(([,min,max,step],i)=>Number.isInteger(positions[i])&&
+         positions[i]>=min&&positions[i]<=max&&(positions[i]-min)%step===0))return false;
+    const [a,b]=positions,result=spec.value(a,b);
+    if(stage==='solved'&&(numeric?numberOf(answer)!==result:!result))return false;
+    if(page===sample&&values().every((v,i)=>v===positions[i])&&stage===host.dataset.labState&&
+       missing===blank&&draft()===answer)return true;
+    sample=page;
+    sliders.forEach(({control},i)=>{control.value=positions[i];});
+    field.value=answer;
+    if(stage==='solved')show('solved','Верно! '+spec.proof(a,b,result));
+    else if(stage==='wrong')show('wrong',missing?'Введи ответ.':spec.clue,missing);
+    else show('explore');
+    return true;
+  },destroy(){
     if(disposed)return;
     disposed=true;
     host.replaceChildren();

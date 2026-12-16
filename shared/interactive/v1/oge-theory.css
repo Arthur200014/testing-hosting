@@ -114,6 +114,12 @@ body.oge-guide dialog.oge-activity[data-kind="theory"] {
   .oge-theory .th-copy { padding-block:10px }
   .oge-theory .th-nav { font-size:14px }
 }
+@media (max-width:410px) {
+  .oge-theory .th-head { gap:5px }
+  .oge-theory .th-head strong { font-size:14px; white-space:nowrap }
+  .oge-theory .th-head [data-theory=skip],
+  .oge-theory .th-head [data-theory=reference] { font-size:12px; padding-inline:7px; white-space:nowrap }
+}
 @media (max-width:380px) {
   .oge-theory { --th-gap:9px }
   .oge-theory .th-copy { font-size:14px }
