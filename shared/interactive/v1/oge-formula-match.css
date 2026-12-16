@@ -77,7 +77,8 @@
 .fm-card[data-side="right"] { background: var(--fm-right) }
 .fm-card math { font-weight: 400 }
 .fm-label.fm-expression > math { font-size: max(18px, 1.26em); math-style: normal }
-.fm-game .fm-card[aria-pressed="true"], .fm-game .fm-card.fm-hover {
+.fm-game .fm-board:not([data-dragging]) .fm-card[aria-pressed="true"],
+.fm-game .fm-card:is(.fm-drag,.fm-hover) {
   color: white; background: var(--horizon); border-color: var(--horizon);
 }
 .fm-game .fm-card.fm-wrong {
