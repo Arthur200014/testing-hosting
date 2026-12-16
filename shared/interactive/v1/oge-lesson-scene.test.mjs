@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {changeLessonScene,readLessonScene,writeLessonScene} from './oge-lesson-scene.js';
+import {changeLessonScene,readCelebrationEvent,readLessonScene,writeLessonScene} from './oge-lesson-scene.js';
 
 const teacher={epoch:'lesson1',page:'OGE-18.1.1',turn:0,client:'t1',member:'tm'};
 const pupil={...teacher,client:'a1',member:'am'};
@@ -40,4 +40,14 @@ test('the previous driver cannot overwrite a takeover or a completed checkpoint'
  assert.equal(send(b,teacher,{type:'state',id:'r1',takeover:true,state:{station:0,mode:'question'}}),undefined);
  assert.equal(send(b,teacher,{type:'state',id:'r1',takeover:true,state:{station:0,mode:'ready'}}),undefined);
  assert.equal(readLessonScene(send(b,teacher,{type:'state',id:'r1',takeover:true,restart:true,state:{station:0,mode:'ready'}}),pupil).driver,'t1');
+});
+
+test('celebration belongs to its exact visible page and activity and expires quickly',()=>{
+ const scope={epoch:'lesson',page:'OGE-17.29',turn:5,scene:'activity-1'};
+ const event={...scope,id:'result-1',client:'browser-1',member:'pupil-1',at:10_000};
+ assert.deepEqual(readCelebrationEvent(event,scope,10_240),{id:event.id,client:event.client,member:event.member});
+ for(const wrong of [{turn:6},{scene:''},{page:'OGE-17.30'},{epoch:'another-lesson'}])
+  assert.equal(readCelebrationEvent(event,{...scope,...wrong},10_240),null);
+ assert.equal(readCelebrationEvent(event,scope,12_501),null);
+ assert.equal(readCelebrationEvent(event,scope,8_999),null);
 });

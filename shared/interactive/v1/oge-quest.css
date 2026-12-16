@@ -368,7 +368,7 @@
 @keyframes gq-arrival { from { transform: scale(.88) } to { transform: scale(1) } }
 
 /* Opt-in owl: a single static insert, never a strobe or a new focus layer. */
-body.oge-guide { --oge-surprise-ready: 1 }
+body.oge-guide { --oge-surprise-ready: 2 }
 .gq .gq-tool[data-surprise-enabled="true"] { color: var(--gq-color); background: white; border-color: white }
 .gq-badge > b { min-width: 0; overflow-wrap: anywhere }
 .oge-guide .oge-surprise-settings[open] {
@@ -390,21 +390,23 @@ body.oge-guide { --oge-surprise-ready: 1 }
 .oge-surprise-credit a { color: #245734; text-decoration: underline }
 .oge-guide .oge-surprise-owl {
   position: fixed; inset: 0; z-index: 20; margin: 0;
-  display: grid; place-content: center; justify-items: center;
-  pointer-events: none;
+  overflow: hidden; pointer-events: none;
   /* Disappear even if a busy main thread delays JS cleanup. */
-  animation: oge-surprise-expire .42s steps(1,end) forwards;
+  animation: oge-surprise-expire .72s linear both;
 }
 .oge-surprise-owl img {
-  display: block; width: min(280px,76vw,64dvh); height: auto;
-  border: 3px solid white; border-radius: 14px;
-  box-shadow: 0 6px 26px #17271780;
+  display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%;
+  transform-origin: center;
+  animation: oge-surprise-grow .27s cubic-bezier(.23,1,.32,1) both;
 }
 .oge-surprise-owl figcaption {
+  position: absolute; inset: auto max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) auto;
   padding: 3px 7px; color: white; background: #203325; font-size: 12px;
-  border-radius: 0 0 6px 6px;
+  border-radius: 6px;
 }
-@keyframes oge-surprise-expire { to { visibility: hidden } }
+@keyframes oge-surprise-grow { from { transform: scale(.28); opacity: .4 } }
+@keyframes oge-surprise-expire { 0%,72% { opacity: 1 } to { opacity: 0; visibility: hidden } }
 @media (prefers-reduced-motion: reduce) {
   .oge-guide .oge-surprise-owl { display: none; animation: none }
+  .oge-surprise-owl img { animation: none }
 }

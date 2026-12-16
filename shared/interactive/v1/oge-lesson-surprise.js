@@ -2,16 +2,16 @@
    or written, and clients only invoke it on their own explicit submissions. */
 const source = 'https://commons.wikimedia.org/wiki/File:Burrowing_owl_(Athene_cunicularia)_(3).jpg';
 const license = 'https://creativecommons.org/licenses/by/4.0/';
-const dwell = 420, cooldown = 9000;
+const dwell = 720, cooldown = 9000;
 let nextId = 0, styleLoad;
-const styled = host => getComputedStyle(host).getPropertyValue('--oge-surprise-ready').trim() === '1';
+const styled = host => getComputedStyle(host).getPropertyValue('--oge-surprise-ready').trim() === '2';
 
 function ensureStyle() {
   // The guide may have pulled an older quest stylesheet from browser cache.
   if (!styleLoad) styleLoad = new Promise(resolve=>{
     const css = document.createElement('link');
     css.rel = 'stylesheet';
-    css.href = new URL('./oge-quest.css?v=surprise-1',import.meta.url).href;
+    css.href = new URL('./oge-quest.css?v=surprise-2',import.meta.url).href;
     css.onload = resolve;
     css.onerror = ()=>{ css.remove(); styleLoad = undefined; resolve(); };
     document.head.append(css);
@@ -80,7 +80,7 @@ export function createLessonSurprise({host,trigger}) {
     toggle.checked = enabled;
     label.append(toggle,' Показывать фото совы');
     const explanation = document.createElement('p');
-    explanation.textContent = 'Иногда после неверного ответа фото появится меньше чем на полсекунды. При сокращённом движении фото не появляется.';
+    explanation.textContent = 'Иногда после неверного ответа сова быстро вырастет на весь экран и исчезнет. При сокращённом движении фото не показывается.';
     const credit = document.createElement('p');
     credit.className = 'oge-surprise-credit';
     const photoLink = document.createElement('a'), licenseLink = document.createElement('a');

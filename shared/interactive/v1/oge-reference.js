@@ -1,230 +1,135 @@
-// Formulas checked against the reference spread in FIPI's OGE Mathematics
-// 2026 demo (printed pages 3–6). This is an independently typeset summary.
-const geometry = [
-  ['Углы и средние линии', [
-    ['Сумма внутренних углов выпуклого многоугольника', '$180^\\circ(n-2)$'],
-    ['Средняя линия треугольника', '$m=a/2$; параллельна третьей стороне $a$.'],
-    ['Средняя линия трапеции', '$m=(a+b)/2$; параллельна основаниям $a$ и $b$.']
-  ]],
-  ['Произвольный треугольник', [
-    ['Теорема синусов', '$\\frac{a}{\\sin A}=\\frac{b}{\\sin B}=\\frac{c}{\\sin C}=2R$'],
-    ['Теорема косинусов', '$c^2=a^2+b^2-2ab\\cos C$']
-  ], 'Стороны $a$, $b$, $c$ лежат напротив углов $A$, $B$, $C$; $R$ — радиус описанной окружности.'],
-  ['Прямоугольный треугольник', [
-    ['Теорема Пифагора', '$a^2+b^2=c^2$'],
-    ['Синус, косинус и тангенс', '$\\sin\\alpha=a/c$, $\\cos\\alpha=b/c$, $\\tg\\alpha=a/b$'],
-    ['Основное тригонометрическое тождество', '$\\sin^{2}\\alpha+\\cos^{2}\\alpha=1$']
-  ], '$a$ — катет напротив $\\alpha$, $b$ — прилежащий катет, $c$ — гипотенуза.'],
-  ['Равносторонний треугольник со стороной a', [
-    ['Радиус описанной окружности', '$R=\\frac{a\\sqrt{3}}{3}$'],
-    ['Радиус вписанной окружности', '$r=\\frac{a\\sqrt{3}}{6}$'],
-    ['Высота и площадь', '$h=\\frac{a\\sqrt{3}}{2}$, $S=\\frac{a^{2}\\sqrt{3}}{4}$']
-  ]],
-  ['Площади', [
-    ['Параллелограмм', '$S=ah_a=ab\\sin\\gamma$'],
-    ['Треугольник', '$S=ah_a/2=ab\\sin\\gamma/2$'],
-    ['Трапеция', '$S=\\frac{a+b}{2}h$'],
-    ['Ромб', '$S=d_1d_2/2$']
-  ], '$h_a$ — высота к стороне $a$; $\\gamma$ — угол между $a$ и $b$; $d_1$, $d_2$ — диагонали. В трапеции $a$, $b$ — основания.'],
-  ['Окружность и круг', [
-    ['Длина окружности', '$C=2\\pi r$'],
-    ['Площадь круга', '$S=\\pi r^2$']
-  ]]
+// Original reference spreads from the 2026 OGE mathematics demo
+// (PDF pages 2–3, printed pages 3–6). See oge-reference-pages/SOURCE.md.
+const spreads=[
+  {file:'algebra.svg',label:'Алгебра · с. 3–4',alt:'Справочные материалы ФИПИ, страницы 3 и 4: алгебра и таблица квадратов.'},
+  {file:'geometry.svg',label:'Геометрия · с. 5–6',alt:'Справочные материалы ФИПИ, страницы 5 и 6: геометрия, площади и тригонометрия.'}
 ];
-const algebra = [
-  ['Квадратное уравнение и парабола', [
-    ['Дискриминант', '$D=b^2-4ac$'],
-    ['Корни, если D ≥ 0', '$x=\\frac{-b\\pm\\sqrt{D}}{2a}$'],
-    ['Два корня', '$ax^2+bx+c=a(x-x_1)(x-x_2)$'],
-    ['Один корень', '$ax^2+bx+c=a(x-x_0)^2$'],
-    ['Абсцисса вершины параболы', '$x_0=-\\frac{b}{2a}$']
-  ], '$a\\ne 0$. При $D<0$ действительных корней нет.'],
-  ['Сокращённое умножение', [
-    ['Квадрат суммы', '$(a+b)^2=a^2+2ab+b^2$'],
-    ['Квадрат разности', '$(a-b)^2=a^2-2ab+b^2$'],
-    ['Разность квадратов', '$a^2-b^2=(a-b)(a+b)$']
-  ]],
-  ['Арифметическая прогрессия', [
-    ['Член с номером n', '$a_n=a_1+d(n-1)$'],
-    ['Сумма первых n членов', '$S_n=\\frac{(a_1+a_n)n}{2}$']
-  ], '$d$ — разность прогрессии.'],
-  ['Геометрическая прогрессия', [
-    ['Член с номером n', '$b_n=b_1q^{n-1}$'],
-    ['Сумма первых n членов', '$S_n=\\frac{b_1(q^n-1)}{q-1}$, если $q\\ne1$.'],
-    ['Сумма при q = 1', '$S_n=nb_1$']
-  ], '$q$ — знаменатель прогрессии.'],
-  ['Арифметические квадратные корни', [
-    ['Корень из произведения', '$\\sqrt{ab}=\\sqrt{a}\\sqrt{b}$, если $a\\ge0$, $b\\ge0$.'],
-    ['Корень из частного', '$\\sqrt{\\frac{a}{b}}=\\frac{\\sqrt{a}}{\\sqrt{b}}$, если $a\\ge0$, $b>0$.']
-  ]],
-  ['Степени при положительных a и b', [
-    ['Отрицательный показатель', '$a^{-n}=\\frac{1}{a^n}$'],
-    ['Произведение и частное степеней', '$a^na^m=a^{n+m}$, $\\frac{a^n}{a^m}=a^{n-m}$'],
-    ['Степень степени', '$(a^n)^m=a^{nm}$'],
-    ['Степень произведения и частного', '$(ab)^n=a^nb^n$, $(\\frac{a}{b})^n=\\frac{a^n}{b^n}$']
-  ]]
-];
-const half = '$\\frac{1}{2}$', r2 = '$\\frac{\\sqrt{2}}{2}$', r3 = '$\\frac{\\sqrt{3}}{2}$';
-const trig = [
-  ['0°', '0', '1', '0'],
-  ['30°', half, r3, '$\\frac{\\sqrt{3}}{3}$'],
-  ['45°', r2, r2, '1'],
-  ['60°', r3, half, '$\\sqrt{3}$'],
-  ['90°', '1', '0', '—'],
-  ['180°', '0', '−1', '0'],
-  ['270°', '−1', '0', '—'],
-  ['360°', '0', '1', '0']
-];
-const panels = [['geometry','Геометрия'],['algebra','Алгебра'],['trig','Тригонометрия'],['squares','Квадраты']];
+const scales=[100,125,150,200,250,300,400];
+const sourceUrl='https://doc.fipi.ru/oge/demoversii-specifikacii-kodifikatory/2026/ma_9_2026.zip';
 function node(tag,text,className){
   const element=document.createElement(tag);
   if(text!=null)element.textContent=text;
   if(className)element.className=className;
   return element;
 }
-function formulaBlocks(source,renderMath){
-  const list=node('div',null,'or-ref-formulas');
-  for(const [title,entries,note] of source){
-    const block=node('section',null,'or-ref-block');
-    block.append(node('h3',title));
-    if(note){
-      const help=node('p',null,'or-ref-note');
-      renderMath(help,note);
-      block.append(help);
-    }
-    const rules=node('dl');
-    for(const [label,value] of entries){
-      const row=node('div'), content=node('dd');
-      renderMath(content,value);
-      row.append(node('dt',label),content);
-      rules.append(row);
-    }
-    block.append(rules);
-    list.append(block);
-  }
-  return list;
-}
-function trigTable(renderMath){
-  const block=node('div',null,'or-ref-table');
-  const table=node('table'), columns=node('tr');
-  table.append(node('caption','Таблица значений'),node('thead'),node('tbody'));
-  for(const label of ['Угол','sin α','cos α','tg α']){
-    const th=node('th',label);th.scope='col';columns.append(th);
-  }
-  table.tHead.append(columns);
-  for(const [angle,...values] of trig){
-    const row=node('tr'), th=node('th',angle);
-    th.scope='row';row.append(th);
-    for(const value of values){
-      const td=node('td');
-      renderMath(td,value);
-      row.append(td);
-    }
-    table.tBodies[0].append(row);
-  }
-  block.append(table,node('p','— означает, что тангенс не определён.','or-ref-note'));
-  return block;
-}
-function squareTable(changed){
-  const block=node('div',null,'or-ref-squares');
-  const label=node('label','Десятки'),select=node('select'),
-        squares=node('dl',null,'or-ref-square-grid');
-  function fill(){
-    const ten=10*Number(select.value);
-    squares.replaceChildren(...Array.from({length:10},(_,i)=>{
-      const item=node('div'), n=ten+i;
-      item.append(node('dt',n+'²'),node('dd',String(n*n)));
-      return item;
-    }));
-  }
-  for(let n=1;n<10;n++){
-    const option=node('option',n*10+'–'+(n*10+9));option.value=String(n);
-    select.append(option);
-  }
-  select.id='oge-ref-tens';label.htmlFor=select.id;
-  const choice=node('div',null,'or-ref-square-choice');
-  choice.append(label,select);
-  select.onchange=()=>{fill();changed();};
-  squares.setAttribute('aria-live','polite');
-  const heading=node('div',null,'or-ref-square-head');
-  heading.append(node('h3','Квадраты двузначных чисел'),choice);
-  block.append(heading,squares);
-  fill();
-  return {block,getTens:()=>Number(select.value),setTens(tens){
-    if(Number(select.value)===tens)return;
-    select.value=String(tens);
-    fill();
-  }};
+function control(action,text,label,click){
+  const button=node('button',text);
+  button.type='button';
+  button.dataset.reference=action;
+  button.setAttribute('aria-label',label);
+  button.title=label;
+  button.onclick=click;
+  return button;
 }
 
-/** A read-only native modal. The caller manages the modal and returns focus. */
-export function createGeometryReference({host,renderMath,onClose,onSync}){
-  const content=node('section',null,'or-ref'), header=node('header',null,'or-ref-head');
-  const label=node('h2','Справочные материалы'),close=node('button','×');
-  close.type='button';
-  close.setAttribute('aria-label','Закрыть справку');
-  close.dataset.reference='close';
-  close.onclick=onClose;
-  header.append(label,close);
-  const tabs=node('div',null,'or-ref-tabs');
-  tabs.setAttribute('role','tablist');
-  tabs.setAttribute('aria-label','Разделы справки');
-  const appendix=node('footer','По демоверсии ФИПИ ОГЭ 2026, математика · с. 3–6','or-ref-source');
-  const buttons=[], bodies=[];
-  let index=-1, disposed=false;
-  const getSync=()=>({tab:panels[index][0],tens:squares.getTens()});
+/** Read-only viewer; the caller owns the dialog, focus return and lesson connection. */
+export function createGeometryReference({host,onClose,onSync}){
+  let page=1,zoom=100,disposed=false;
+  const getSync=()=>({page,zoom});
   const emit=()=>{if(!disposed)onSync?.(getSync());};
-  const squares=squareTable(emit);
-  function pick(i,local){
+
+  const content=node('section',null,'or-ref'),header=node('header',null,'or-ref-head');
+  const label=node('h2','Материалы ОГЭ');
+  const close=control('close','×','Закрыть материалы',onClose);
+  header.append(label,close);
+  const toolbar=node('div',null,'or-ref-toolbar');
+  toolbar.setAttribute('role','group');
+  toolbar.setAttribute('aria-label','Разворот и масштаб');
+  const pages=node('select');
+  pages.dataset.reference='page';
+  pages.setAttribute('aria-label','Разворот справочных материалов');
+  for(const [i,spread] of spreads.entries()){
+    const option=node('option',spread.label);
+    option.value=String(i+1);
+    pages.append(option);
+  }
+  pages.onchange=()=>show(Number(pages.value),zoom,true);
+  const out=control('zoom-out','−','Уменьшить',()=>resize(-1));
+  const reset=control('zoom-reset','100%','Сбросить масштаб',()=>show(page,100,true));
+  const plus=control('zoom-in','+','Приблизить',()=>resize(1));
+  toolbar.append(pages,out,reset,plus);
+
+  const viewport=node('div',null,'or-ref-viewport');
+  viewport.tabIndex=0;
+  viewport.setAttribute('role','region');
+  viewport.setAttribute('aria-label','Справочный лист. При увеличении перемещайтесь стрелками или прокруткой.');
+  const picture=node('img',null,'or-ref-page');
+  picture.width=842;picture.height=595;
+  picture.draggable=false;
+  const status=node('p','Загружаем оригинал…','or-ref-status');
+  status.setAttribute('role','status');
+  picture.onload=()=>{
     if(disposed)return;
-    const changed=index!==i;
-    index=i;
-    if(changed)buttons.forEach((tab,k)=>{
-      tab.setAttribute('aria-selected',String(k===i));
-      tab.tabIndex=k===i?0:-1;
-      bodies[k].hidden=k!==i;
-    });
-    if(local){
-      buttons[i].focus({preventScroll:true});
-      if(changed)emit();
-    }
-  }
-  for(const [i,[key,text]] of panels.entries()){
-    const button=node('button',text);
-    button.id='oge-ref-tab-'+key;
-    button.type='button';
-    button.dataset.reference=key;
-    button.setAttribute('role','tab');
-    button.setAttribute('aria-controls','oge-ref-panel-'+key);
-    button.onclick=()=>pick(i,true);
-    const panel=node('div',null,'or-ref-content');
-    panel.role='tabpanel';
-    panel.id='oge-ref-panel-'+key;
-    panel.setAttribute('aria-labelledby',button.id);
-    panel.tabIndex=0;
-    panel.append(key==='squares'?squares.block:key==='trig'?trigTable(renderMath):
-      formulaBlocks(key==='geometry'?geometry:algebra,renderMath));
-    tabs.append(button);buttons.push(button);bodies.push(panel);
-  }
-  tabs.onkeydown=e=>{
-    const i=buttons.indexOf(e.target), last=buttons.length-1;
-    if(i===-1||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
-    const next={ArrowLeft:(i+last)%buttons.length,ArrowRight:(i+1)%buttons.length,Home:0,End:last}[e.key];
-    if(next===undefined)return;
-    e.preventDefault();
-    pick(next,true);
+    status.hidden=true;
+    picture.hidden=false;
   };
-  content.append(header,tabs,...bodies,appendix);
-  pick(0);
-  host.replaceChildren(content);
-  buttons[0].focus({preventScroll:true});
-  return {getSync,applySync(snapshot){
-    const {tab,tens}=snapshot??{};
-    const target=panels.findIndex(([key])=>key===tab);
-    if(disposed||target<0||!Number.isInteger(tens)||tens<1||tens>9)return false;
-    squares.setTens(tens);
-    pick(target,false);
+  picture.onerror=()=>{
+    if(disposed)return;
+    status.textContent='Не удалось показать лист. Исходный документ доступен по ссылке ниже.';
+    picture.hidden=true;
+    status.hidden=false;
+  };
+  viewport.append(picture,status);
+
+  const source=node('footer',null,'or-ref-source');
+  const original=node('a','Оригинал ФИПИ (ZIP)');
+  original.href=sourceUrl;original.target='_blank';original.rel='noopener noreferrer';
+  source.append('© Рособрнадзор · ОГЭ 2026 · ',original);
+  content.append(header,toolbar,viewport,source);
+
+  function show(nextPage,nextZoom,local=false,initial=false){
+    if(disposed||!Number.isInteger(nextPage)||nextPage<1||nextPage>spreads.length||!scales.includes(nextZoom))return false;
+    const changePage=initial||nextPage!==page,changed=changePage||nextZoom!==zoom;
+    if(!changed)return true;
+    const cx=(viewport.scrollLeft+viewport.clientWidth/2)/Math.max(1,picture.clientWidth);
+    const cy=(viewport.scrollTop+viewport.clientHeight/2)/Math.max(1,picture.clientHeight);
+    page=nextPage;zoom=nextZoom;
+    content.dataset.referencePage=String(page);
+    content.dataset.referenceZoom=String(zoom);
+    pages.value=String(page);
+    reset.textContent=zoom+'%';
+    reset.setAttribute('aria-label','Сбросить масштаб, сейчас '+zoom+'%');
+    out.disabled=zoom===scales[0];
+    plus.disabled=zoom===scales.at(-1);
+    picture.style.inlineSize=zoom+'%';
+    if(changePage){
+      const spread=spreads[page-1];
+      picture.alt=spread.alt;
+      picture.hidden=false;
+      status.textContent='Загружаем оригинал…';
+      status.hidden=false;
+      picture.src=new URL('./oge-reference-pages/'+spread.file,import.meta.url).href;
+      viewport.scrollLeft=viewport.scrollTop=0;
+    }else{
+      // Keep the part being read under the centre of the viewport.
+      viewport.scrollLeft=cx*picture.clientWidth-viewport.clientWidth/2;
+      viewport.scrollTop=cy*picture.clientHeight-viewport.clientHeight/2;
+    }
+    if(local)emit();
     return true;
+  }
+  function resize(delta){
+    const target=scales[scales.indexOf(zoom)+delta];
+    if(target)show(page,target,true);
+  }
+  content.addEventListener('keydown',e=>{
+    if(e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.target===pages)return;
+    if(e.key==='+'||e.key==='='||e.key==='-'||e.key==='−'||e.key==='0'){
+      e.preventDefault();
+      if(e.key==='0')show(page,100,true);
+      else resize(e.key==='+'||e.key==='='?1:-1);
+    }
+  });
+  host.replaceChildren(content);
+  show(1,100,false,true);
+  pages.focus({preventScroll:true});
+  return {getSync,applySync(snapshot){
+    if(!snapshot||typeof snapshot!=='object')return false;
+    // A cached worksheet or older participant may still publish a tab.
+    if(snapshot.page==null&&['geometry','algebra','trig','squares'].includes(snapshot.tab)){
+      return show(['geometry','trig'].includes(snapshot.tab)?2:1,100);
+    }
+    return show(snapshot.page,snapshot.zoom);
   },destroy(){
     disposed=true;
     content.remove();

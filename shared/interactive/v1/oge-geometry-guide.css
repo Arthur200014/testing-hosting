@@ -1,9 +1,9 @@
-@import './oge-quest.css';
+@import './oge-quest.css?v=polish-1';
 @import './oge-geometry-lab.css';
 @import './oge-formula-match.css';
 @import './oge-fuel-race.css';
-@import './oge-theory.css';
-@import './oge-reference.css?v=collab-1';
+@import './oge-theory.css?v=polish-1';
+@import './oge-reference.css?v=polish-1';
 
 /* A worksheet fills the viewport. All drawing surfaces use the same local box
    for the diagram and strokes; no transform or zoom on the slide or its parents. */

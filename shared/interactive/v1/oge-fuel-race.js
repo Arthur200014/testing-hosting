@@ -1,3 +1,5 @@
+import {audioGestures,isAudioGesture,ogeEffectsEnabled,setOgeEffects,watchOgeEffects} from './oge-audio-preferences.js';
+
 // Local practice only: the guide supplies the bank, markup and answer checker.
 // Coordinates in metres, y up. Fixed substeps keep slopes and fuel gates identical
 // on a 60 Hz laptop and a high-refresh touch screen.
@@ -165,15 +167,15 @@ const layout = `
 
 // A quiet, original driving motif. The existing frame clock supplies the beat:
 // no interval keeps playing over a pupil's answer or in a background tab.
-function raceAudio(sound, music, exam, listen, focusRace) {
+function raceAudio(host, sound, music, exam, listen, focusRace) {
   const Audio = window.AudioContext || window.webkitAudioContext;
   const root = 220 * 2 ** (([0, -3, 2, -2, 4][exam - 15] ?? 0) / 12);
   const riff = [0, 7, 9, null, 4, 7, 2, null, 0, 4, 7, 12, 9, null, 4, 2];
   const voices = new Map(), buttons = [sound, music];
   const enabled = b => b.getAttribute('aria-pressed') === 'true';
-  let context, engine, nextBeat = 0, beat = 0, disposed = false;
+  let context, unlock, queued, engine, nextBeat = 0, beat = 0, disposed = false;
   function hush(owner) {
-    if (!owner || owner === sound) engine = null;
+    if (!owner || owner === sound) { engine = null; queued = undefined; }
     for (const [voice, button] of voices) {
       if (owner && owner !== button) continue;
       voice.stop();
@@ -237,32 +239,54 @@ function raceAudio(sound, music, exam, listen, focusRace) {
       engine.gain.gain.setTargetAtTime(gas && !brake ? .022 : .009, now, .055);
     } catch { unavailable(); }
   }
+  function effectsChanged(on) {
+    sound.setAttribute('aria-pressed',String(!!Audio && !sound.disabled && on));
+    if (!on) hush(sound);
+  }
+  effectsChanged(ogeEffectsEnabled());
+  const unwatch = watchOgeEffects(effectsChanged);
   if (!Audio) unavailable();
-  for (const button of buttons) listen(button, 'click', () => {
-    if (disposed || button.disabled) return;
-    if (enabled(button)) {
-      button.setAttribute('aria-pressed','false');
-      hush(button);
-      return;
-    }
+  function openAudio(event) {
+    if (!Audio || sound.disabled || disposed || !isAudioGesture(event) ||
+        (!enabled(sound) && !enabled(music))) return;
     try {
       context ??= new Audio();
-      button.setAttribute('aria-pressed','true');
-      const preview = () => {
-        if (button === sound) note(sound, 12, 0, .15, .043);
-      };
-      if (context.state === 'running') preview();
-      else context.resume().then(preview).catch(() => {
-        if (enabled(button)) unavailable();
-      });
+      if (context.state !== 'running' && !unlock) unlock = context.resume().then(()=>{
+        unlock = undefined;
+        const play = queued;
+        queued = undefined;
+        play?.();
+      }).catch(()=>{unlock = queued = undefined;});
     } catch { unavailable(); }
+  }
+  function queueCue(play) {
+    if (context?.state === 'running') play();
+    else if (unlock && enabled(sound)) queued = play;
+  }
+  for (const gesture of audioGestures) listen(host, gesture, event=>{
+    if (event.target.closest?.('[data-race="sound"],[data-race="music"]')) return;
+    openAudio(event);
+  },true);
+  listen(sound,'click',event=>{
+    if (disposed || sound.disabled) return;
+    setOgeEffects(!ogeEffectsEnabled());
+    if (enabled(sound)) {
+      openAudio(event);
+      queueCue(()=>note(sound,12,0,.15,.043));
+    }
+  });
+  listen(music,'click',event=>{
+    if (disposed || music.disabled) return;
+    music.setAttribute('aria-pressed',String(!enabled(music)));
+    if (enabled(music)) openAudio(event);
+    else hush(music);
   });
   return {
     hush,
     cue(pitches) {
-      pitches.forEach((pitch, i) => note(sound, pitch, i * .095, .28, .05));
+      queueCue(()=>pitches.forEach((pitch, i) => note(sound, pitch, i * .095, .28, .05)));
     },
-    surprise() { note(sound, 17, 0, .165, .018); },
+    surprise() { queueCue(()=>note(sound, 17, 0, .165, .018)); },
     drive(speed, gas, brake) {
       rev(Math.abs(speed), gas, brake);
       if (!enabled(music) || context?.state !== 'running' || document.hidden ||
@@ -274,11 +298,12 @@ function raceAudio(sound, music, exam, listen, focusRace) {
     },
     reset() {
       hush();
-      for (const button of buttons) button.setAttribute('aria-pressed','false');
+      // A retry or a new track must not reset either local audio choice.
       nextBeat = beat = 0;
     },
     destroy() {
       disposed = true;
+      unwatch();
       hush();
       if (context && context.state !== 'closed') void context.close().catch(() => {});
     }
@@ -314,7 +339,7 @@ function validSync(value) {
 }
 
 /** The host optionally relays bounded, credential-free game state. */
-export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, isAnswerFormatValid, onClose, onRestart, onSync, getRoute, applyRoute, exam}) {
+export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, isAnswerFormatValid, onClose, onRestart, onSync, onCorrect, getRoute, applyRoute, exam}) {
   host.classList.add('ogr');
   host.innerHTML = layout;
   const $ = sel => host.querySelector(sel);
@@ -326,7 +351,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   const canvas = $('canvas'), ctx = canvas.getContext('2d', {alpha: false});
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const events = new AbortController();
-  const listen = (target, name, handler) => target.addEventListener(name, handler, {signal: events.signal});
+  const listen = (target, name, handler, capture = false) => target.addEventListener(name, handler, {signal: events.signal,capture});
   const focus = el => el.focus({preventScroll: true});
   const pedals = ['gas', 'brake'];
   const held = {gas: new Set(), brake: new Set()};
@@ -340,7 +365,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   });
   let crossed, clean, savedCrossed, savedClean, warned, resultUntil;
   let W, H, density;
-  const audio = raceAudio(action('sound'), action('music'), exam, listen, focusRace);
+  const audio = raceAudio(host, action('sound'), action('music'), exam, listen, focusRace);
   const surpriseButton = action('surprise');
   let surprise, surpriseLoading = false, surpriseOpenToken = 0, surpriseRetry = 0;
   // A cached older stylesheet doesn't have space for a fifth control.
@@ -362,7 +387,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     focus(surpriseButton);
     surpriseLoading = true;
     const token = ++surpriseOpenToken;
-    const moduleUrl = './oge-lesson-surprise.js' + (surpriseRetry ? '?retry=' + surpriseRetry : '');
+    const moduleUrl = './oge-lesson-surprise.js?v=polish-1' + (surpriseRetry ? '&retry=' + surpriseRetry : '');
     surpriseButton.setAttribute('aria-busy', 'true');
     try {
       const {createLessonSurprise} = await import(moduleUrl);
@@ -598,6 +623,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     display('driving');
     sendSync(true);
     audio.cue([4, 7, 12]);
+    onCorrect?.();
   });
   listen(input, 'input', () => input.removeAttribute('aria-invalid'));
 

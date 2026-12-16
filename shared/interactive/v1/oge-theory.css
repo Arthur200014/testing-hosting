@@ -32,6 +32,8 @@ body.oge-guide dialog.oge-activity[data-kind="theory"] {
 .oge-theory .th-progress::-webkit-progress-bar { background:var(--lines) }
 .oge-theory .th-progress::-webkit-progress-value { background:var(--accent) }
 .oge-theory .th-progress::-moz-progress-bar { background:var(--accent) }
+.oge-theory .th-stage { position:relative; min-width:0; min-height:0 }
+.oge-theory .th-stage > .th-main { inline-size:100%; block-size:100% }
 .oge-theory .th-main {
   display:grid; grid-template-columns:52% 48%; min-width:0; min-height:0;
   overflow:auto; overscroll-behavior:contain;
@@ -163,4 +165,27 @@ body.oge-guide dialog.oge-activity[data-kind="theory"] {
 @media (prefers-reduced-motion:reduce) {
   .oge-theory [data-theory=replay] { display:none }
   .oge-theory :is(button,select) { transition:none; transform:none }
+}
+
+.oge-theory #ogeTheoryInk {
+  position:absolute; inset:0; inline-size:100%; block-size:100%; overflow:hidden;
+  pointer-events:none; user-select:none;
+}
+.oge-theory .th-nav { position:relative; z-index:2 }
+.oge-theory .th-ink-tools:not([hidden]) {
+  position:absolute; inset-inline-end:max(8px,var(--safe-r)); inset-block-end:calc(100% + 6px);
+  display:flex; flex-wrap:wrap; gap:4px; max-inline-size:calc(100% - 16px);
+  align-items:center; justify-content:flex-end; padding:4px;
+  background:var(--paper); border:var(--line); border-radius:12px;
+  box-shadow:0 6px 22px #14243629;
+}
+.oge-theory .th-ink-tools :is(button,input),.oge-theory [data-theory-ink=tools] {
+  flex:none; inline-size:44px; block-size:44px; padding:0;
+}
+.oge-theory .th-ink-tools [data-theory-ink=width] { inline-size:62px; accent-color:var(--action) }
+.oge-theory .th-ink-status { margin:0; color:var(--muted); font-size:12px; flex-basis:100% }
+.oge-theory .th-ink-status:empty { display:none }
+.oge-theory .th-ink-tools [aria-pressed=true],
+.oge-theory [data-theory-ink=tools][aria-expanded=true] {
+  background:var(--accent); color:var(--ink); border-color:var(--ink);
 }
