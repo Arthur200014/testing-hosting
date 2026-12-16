@@ -22,6 +22,7 @@ def transform(name, text):
         return foundation_theory(text)
     if name=='oge-quest.js':
         return patch(text,
+            ('answer.value = journey[index].draft;', "answer.value = journey[index].draft;answer.dispatchEvent(new CustomEvent('oge-draft-refresh',{bubbles:true}));"),
             ('  host, exam, questions, renderQuestion', '  host, exam, worldPreset, questTitle, questions, renderQuestion'),
             ('const world = getQuestWorld(exam);', 'const world = getQuestWorld(exam,{preset:worldPreset,title:questTitle});'))
     if name=='oge-quest-art.js':
@@ -39,6 +40,9 @@ def transform(name, text):
       finish:'Все остановки пройдены. Посмотри, что помогло решить задачи.',
     }:{}),
     stages: worlds[id].stages.slice(),'''))
+    if name=='oge-lesson-scene.js':
+        return patch(text,("['sheet','theory','quest','formulas','race','help']",
+                           "['sheet','theory','quest','formulas','race','help','arcade']"))
     if name=='oge-quest-route.js':
         return patch(text,
             ('(1[5-9])',r'([1-9]|1\d)'))
@@ -65,7 +69,8 @@ def transform(name, text):
 
 def foundation_guide(text):
     text = ("import {foundationProfile,prepareFoundation,createFoundationLab} from './oge-foundation-practice.js';\n"
-        "import {createFoundationPersonalTest} from './oge-foundation-personal-test.js';\n")+text
+        "import {createFoundationPersonalTest} from './oge-foundation-personal-test.js';\n"
+        "import {createFoundationArcade} from './oge-foundation-arcade.js';\n")+text
     return patch(text,
         ("longrightarrow:'⟶',left:'',right:''};",
          "longrightarrow:'⟶',left:'',right:'',infty:'∞',cup:'∪',cap:'∩',varnothing:'∅',emptyset:'∅',iff:'⇔',Longleftrightarrow:'⇔',Longrightarrow:'⇒',leftrightarrow:'↔',rho:'ρ',omega:'ω',Omega:'Ω',Delta:'Δ',ldots:'…',dots:'…',sum:'∑',mid:'∣',to:'→',bigl:'',bigr:''};"),
@@ -181,6 +186,12 @@ def foundation_guide(text):
         ("   onClose:closeActivity,theme:config.theme,exam:config.exam",
          "   onClose:closeActivity,theme:config.theme,exam:config.exam,worldPreset:learning.world"),
         ("  p.append(text);\n  const panels=", "  p.append(text);\n  foundation.addPdf(p,page.task);\n  const panels="),
+        ("    else if(scene.kind==='race')drive(scene);", "    else if(scene.kind==='race')drive(scene);\n    else if(scene.kind==='arcade')arcade(scene);"),
+        (" const sheetTop=$('.oge-sheet-top');", " const sheetTop=$('.oge-sheet-top');\n const arcadeButton=create('button','Игры');\n arcadeButton.id='ogeArcade';arcadeButton.type='button';\n arcadeButton.setAttribute('aria-haspopup','dialog');\n arcadeButton.title='Игры по теме задания';sheetTop.append(arcadeButton);\n function arcade(remote){\n  if(remote?.v!==1)remote=null;\n  startActivity('arcade','Игры по теме',arcadeButton,onSync=>createFoundationArcade({\n   exam:config.exam,host:activityHost,renderMath:rich,onSync,onCorrect:signalCelebration,onClose:closeActivity,cue:cueSheet,\n   tasks:gradable,renderQuestion:renderFuelQuestion,validAnswer:raw=>!!keyAnswer(raw),\n   correctAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers)\n  }),remote);\n }\n arcadeButton.onclick=()=>arcade();"),
+        ("  return raw.length<=32&&/^[+−-]?[0-9.,]+(?:[ /][0-9.,+-]*)?$/.test(raw)?raw:'';", "  const matchSize=current.matchLabels?.length;\n  if(matchSize&&raw.includes('|')&&raw.length<=32){\n   const parts=raw.split('|');\n   return parts.length===matchSize&&parts.every(x=>/^([1-9]|1[0-2]|_)$/.test(x))?raw:'';\n  }\n  if(matchSize&&raw.includes('_')&&raw.length===matchSize)return /^\\d*[\\d_]*$/.test(raw)?raw:'';\n  return raw.length<=32&&/^[+−-]?[0-9.,]+(?:[ /][0-9.,+-]*)?$/.test(raw)?raw:'';"),
+        ("  if(!keyAnswer(input.value,config.exam===19)){notify(config.exam===19?'Выберите нужные номера без пробелов.':'Введите число или дробь.');return;}", "  if(!keyAnswer(input.value,config.exam===19)){notify(current.matchLabels?.length?'Заполните все соответствия.':config.exam===19?'Выберите нужные номера без пробелов.':'Введите число или дробь.');return;}"),
+        ('questButton.before(theoryButton,sheetSound,surpriseButton,refButton);', 'questButton.before(theoryButton,sheetSound,surpriseButton,refButton,arcadeButton);'),
+        ('else sheetTop.append(theoryButton,sheetSound,surpriseButton,refButton);', 'else sheetTop.append(arcadeButton,theoryButton,sheetSound,surpriseButton,refButton);'),
         (" function roomUI(){\n", " function roomUI(){\n  personalTest?.refresh();\n"),
         ("\n pointer=lesson.createInkPointerController({",
          """
