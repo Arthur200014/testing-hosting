@@ -67,12 +67,34 @@ def simple_source(n,s):
  if any(not (c.isascii() or c in '– —«»№ёЁ…' or 'А'<=c<='я') for c in s):return False
  return True
 
+@lru_cache(maxsize=1)
+def native_editions():
+ tasks,contexts={},{}
+ for path in sorted((ROOT/'OGA/foundation/native').glob('*.json')):
+  data=json.loads(path.read_text(encoding='utf-8'))
+  if path.name.startswith('contexts'):
+   for key,item in data.items():
+    if key in contexts:raise ValueError(f'{path}: duplicate context {key}')
+    contexts[key]=item
+  else:
+   for raw_n,batch in data.items():
+    number=int(raw_n)
+    if not 1<=number<=14:raise ValueError(f'{path}: invalid exam {number}')
+    dest=tasks.setdefault(number,{})
+    for key,item in batch.items():
+     if key in dest:raise ValueError(f'{path}: duplicate task {key}')
+     dest[key]=item
+ return tasks,contexts
+
 def convert(study,n):
  src=json.loads((BANK/f'bank/task{n:02}.json').read_text())
  contexts_path=BANK/'contexts.json'
  contexts_list=json.loads(contexts_path.read_text()) if contexts_path.exists() else []
  if isinstance(contexts_list,dict):contexts_list=contexts_list.get('contexts',[])
  context_lookup={s.get('id',s.get('contextId')):s for s in contexts_list}
+ native_tasks,native_contexts=native_editions()
+ native_tasks=native_tasks.get(n,{})
+ if unknown:=native_tasks.keys()-{raw['id'] for raw in src}:raise ValueError(f'No bank IDs for #{n}: {unknown}')
  model={'exam':n,'title':study.get('title',TITLES[n]),'appId':study.get('appId',APP_IDS.get(n,f'oge-task-{n:02}-foundation-guide-v1')),
   'puzzleName':'Повтори приём','tasks':[],'contexts':{},'learning':{'world':WORLDS[n]},
   'theme':{'ink':'#172a38','paper':'#fffbef','accent':COLORS[n-1],'panel':'#edf4f2','layerToolbar':80,'layerPresence':90}}
@@ -88,30 +110,62 @@ def convert(study,n):
  files=set()
  for raw in src:
   ex=examples.get(raw['id'],{}) or examples.get(raw['sourceId'],{})
+  editorial=native_tasks.get(raw['id'],{})
   conflict=issues.get(raw['id'],issues.get(raw['sourceId']))
-  reported=ex.get('sourceIssue') or (conflict if isinstance(conflict,str) else (conflict or {}).get('message') or (conflict or {}).get('detail'))
+  reported=editorial.get('sourceIssue') or ex.get('sourceIssue') or (conflict if isinstance(conflict,str) else (conflict or {}).get('message') or (conflict or {}).get('detail'))
   value={
    'id':raw['id'],'prototypeId':raw['prototypeId'],'sourceId':raw['sourceId'],'prototypeLabel':raw['prototypeLabel'],
    'sourcePage':raw['sourcePage'],'answers':raw['acceptedAnswers'],'sourceAnswers':raw['acceptedAnswers'],
-   'statement':ex.get('statement') or (prose(raw['text']) if raw['id'] in safe or simple_source(n,raw['text']) else 'Условие целиком на карточке банка. При необходимости увеличь его.'),
-   'svg':ex.get('svg') or '',
+   'statement':editorial.get('statement') or ex.get('statement') or (prose(raw['text']) if raw['id'] in safe or simple_source(n,raw['text']) else 'Условие целиком на карточке банка. При необходимости увеличь его.'),
+   'svg':editorial.get('svg') or ex.get('svg') or '',
    'hint':ex.get('hint') or ('Сначала выпиши из общего условия только те данные, которые нужны для этой строки.' if n<=5 else 'Назови правило из вкладки «Теория». Выпиши исходные данные и проверь ответ подстановкой или по смыслу.'),
    'explain':ex.get('explain',''),
    'sourceIssue':reported or '',
   }
-  if ex.get('sourceIssue') or conflict:
+  if editorial.get('sourceIssue') or ex.get('sourceIssue') or conflict:
    # Preserve questionable originals for discussion, but never reward a known
    # incompatible key. Scores, quest selection and rally ignore these records.
    value['ungraded']=True
    if not value['sourceIssue']:value['sourceIssue']='Есть расхождение в исходном банке. Проверь задачу вместе с учителем.'
-  if value['statement'].startswith('Условие целиком') or n<=5 or ex.get('keepImage'):
+  if 'choices' in editorial:
+   choices=editorial['choices']
+   if not isinstance(choices,list) or not 2<=len(choices)<=9 or not all(isinstance(x,str) and x.strip() for x in choices):
+    raise ValueError(f"Bad native choices: {raw['id']}")
+   choice_values=editorial.get('choiceValues')
+   if choice_values is not None:
+    if (not isinstance(choice_values,list) or len(choice_values)!=len(choices) or
+        not all(isinstance(x,str) and x.strip() for x in choice_values) or len(set(choice_values))!=len(choices)):
+     raise ValueError(f"Invalid native choice values: {raw['id']}")
+    if not value.get('ungraded') and not any(str(k).replace(',','.') in [x.replace(',','.') for x in choice_values] for k in value['answers']):
+     raise ValueError(f"Known answer not present among choice values: {raw['id']}")
+    value['choiceValues']=choice_values
+   elif not value.get('ungraded') and not all(re.fullmatch(r'[1-9]',str(k)) and int(k)<=len(choices) for k in value['answers']):
+    raise ValueError(f"Non-index answer marked as single choice: {raw['id']}")
+   value['choices']=choices
+   if 'choiceSvgs' in editorial:
+    if len(editorial['choiceSvgs'])!=len(choices):raise ValueError(f"Choice figure count differs in {raw['id']}")
+    value['choiceSvgs']=editorial['choiceSvgs']
+  for field in ('matchLabels','matchOptions','table'):
+   if field in editorial:value[field]=editorial[field]
+  if editorial.get('hideSource'):
+   if not editorial.get('statement'):raise ValueError(f"Hidden source needs a substantive native statement: {raw['id']}")
+   value['nativeEdition']=True
+  elif value['statement'].startswith('Условие целиком') or n<=5 or ex.get('keepImage'):
    key=raw['conditionRef'];files.add(key);value['sourceImageKey']=key
   if n<=5:
-   key=raw['contextId'];context_ref=raw['contextRef'];files.add(context_ref)
+   key=raw['contextId'];context_ref=raw['contextRef']
    value.update(contextId=key,setId=raw['setId'])
    info=context_lookup.get(key,{})
-   model['contexts'].setdefault(key,{'title':raw['prototypeLabel'],'imageKey':context_ref,'setId':raw['setId'],
-    'text':info.get('faithfulText','')})
+   native=native_contexts.get(key,{})
+   context={'title':native.get('title') or raw['prototypeLabel'],'setId':raw['setId'],
+    'text':native.get('text') or info.get('faithfulText','')}
+   for field in ('table','svg'):
+    if field in native:context[field]=native[field]
+   if native.get('hideSource') and (context['text'] or context.get('table') or context.get('svg')):
+    context['nativeEdition']=True
+   else:
+    files.add(context_ref);context['imageKey']=context_ref
+   model['contexts'].setdefault(key,context)
   model['tasks'].append(value)
  return model,files
 

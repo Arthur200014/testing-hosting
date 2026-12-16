@@ -1,3 +1,4 @@
+import {createFoundationDisplay} from './oge-foundation-display.js';
 // Adapt the earlier OGE numbers to the shared lesson without putting bank
 // images, exam-specific lessons or unstable input into the session payload.
 const control = (tag, text, cls) => {
@@ -9,9 +10,9 @@ const control = (tag, text, cls) => {
 };
 const exact=(object,key)=>typeof key==='string'&&Object.hasOwn(object??{},key)?object[key]:null;
 const colorSets={
-  1:['#184e42','#20634b','#f2ca65','#edf6e9'],2:['#184e42','#20634b','#f2ca65','#edf6e9'],
-  3:['#184e42','#20634b','#f2ca65','#edf6e9'],4:['#184e42','#20634b','#f2ca65','#edf6e9'],
-  5:['#184e42','#20634b','#f2ca65','#edf6e9'],6:['#50352c','#7e492a','#ffd689','#fff3de'],
+  1:['#184e42','#20634b','#f2ca65','#edf6e9'],2:['#234856','#15596e','#a6e2eb','#eaf5f8'],
+  3:['#613930','#8b4937','#ffc995','#fff0e2'],4:['#443952','#614074','#dfc8ed','#f5eff8'],
+  5:['#314e31','#4a6423','#f5db88','#eff6e2'],6:['#50352c','#7e492a','#ffd689','#fff3de'],
   7:['#463150','#674077','#e9c8fc','#f4eefa'],8:['#25394d','#295b77','#a6e2eb','#e9f4f4'],
   9:['#253b2d','#385f40','#f3d982','#eff3e7'],10:['#2d334c','#4d4284','#eac3ee','#f1edf9'],
   11:['#162b41','#254d6e','#a6d9fc','#ecf5fb'],12:['#624325','#80530e','#f9d888','#f9f2df'],
@@ -112,6 +113,7 @@ export function prepareFoundation(config,{rich,diagram}) {
     .oge-guide .of-lab .of-options button[data-wrong] { color:#791e32; background:#fcebf0; }
   `);
   document.head.append(css);
+  const display=createFoundationDisplay(config,{rich,diagram});
   const getContext=task=>exact(config.contexts,task.contextId);
   const getImage=key=>{
     const value=exact(config.sourceImages,key);
@@ -132,7 +134,7 @@ export function prepareFoundation(config,{rich,diagram}) {
       const p=control('p',null,'of-text');rich(p,context.text);result.push(p);
     }
     const svg=typeof context.svg==='string'?diagram(context.svg,'context-'+mode+'-'+task.id):null;
-    const img=image(context.imageKey,context.imageAlt??'Оригинал общего условия заданий');
+    const img=context.hideSource?null:image(context.imageKey,context.imageAlt??'Оригинал общего условия заданий');
     if(svg||img)result.push(svg||img);
     if(Array.isArray(context.table)&&context.table.length){
       const scroll=control('div',null,'of-scroll'),table=control('table');
@@ -143,7 +145,7 @@ export function prepareFoundation(config,{rich,diagram}) {
         if(!Array.isArray(entry))continue;
         const row=control('tr');
         for(const cell of entry){
-          const item=control(i?'td':'th', cell);
+          const item=control(i?'td':'th');rich(item,cell);
           if(!i)item.scope='col';
           row.append(item);
         }
@@ -156,10 +158,11 @@ export function prepareFoundation(config,{rich,diagram}) {
   function artifacts(task,mode){
     const context=getContext(task);
     const group=contextNode(context,mode,task);
-    const source=task.sourceImageKey!==context?.imageKey?image(task.sourceImageKey,task.sourceImageAlt??'Оригинал задания '+task.sourceId):null;
+    const source=!task.hideSource&&task.sourceImageKey!==context?.imageKey?image(task.sourceImageKey,task.sourceImageAlt??'Оригинал задания '+task.sourceId):null;
     return {group,source};
   }
   function addInline(host,task){
+    display.inline(host,task);
     const {group,source}=artifacts(task,'inline');
     if(!group.length&&!source)return;
     const block=control('div',null,'of-materials of-inline');
@@ -232,7 +235,8 @@ export function prepareFoundation(config,{rich,diagram}) {
     body.append(wrapper);move(0);
   }
   function addWorksheet(host,task,openDialog){
-    const context=getContext(task), source=getImage(task.sourceImageKey);
+    display.worksheet(host,task,openDialog);
+    const context=getContext(task), source=task.hideSource?null:getImage(task.sourceImageKey);
     if(!context&&!source&&!task.sourceIssue)return;
     const materials=control('div',null,'of-materials of-worksheet-materials');
     if(task.sourceIssue)materials.append(control('p',task.sourceIssue,'of-source-issue'));
@@ -250,29 +254,50 @@ export function prepareFoundation(config,{rich,diagram}) {
     host.append(materials);
   }
   function addPdf(host,task){
-    const {group,source}=artifacts(task,'pdf');
-    if(!group.length&&!source)return;
+    const {group,source}=artifacts(task,'pdf'),extras=display.printExtras(task);
+    if(!group.length&&!source&&!extras.length)return;
     const section=control('section',null,'of-materials');
     section.dataset.ogePdfMaterials='';
-    section.style.cssText='display:flex;align-items:flex-start;gap:14px;max-height:225px;margin-top:8px;font-size:15px;line-height:1.2';
-    function column(label,children){
-      const slot=control('div');
-      slot.style.cssText='flex:1 1 0;min-width:0;max-height:225px;overflow:hidden';
-      const title=control('strong',label);
-      title.style.cssText='display:block;margin-bottom:4px;color:#294a44';
-      slot.append(title,...children);
-      for(const node of slot.querySelectorAll('img,svg')){
-        node.style.cssText='display:block;max-height:190px;max-width:100%;height:auto;width:auto;margin:auto;object-fit:contain';
+    // The exported node is serialized into an isolated SVG foreignObject.
+    // Keep the text, original diagrams and tables together there, with the
+    // unoccupied height left for the two scaled drawing surfaces.
+    host.style.display='flex';host.style.flexDirection='column';
+    section.style.cssText='display:flex;align-items:start;gap:12px;flex:none;margin-top:8px;font:14px/1.17 Arial,sans-serif';
+    section.append(control('style',`
+      [data-oge-pdf-materials] + div {flex:1;min-height:0}
+      [data-oge-pdf-materials] + div > div {height:auto!important;min-height:0}
+      [data-oge-pdf-materials] + div > div > div {max-height:100%}
+      [data-oge-pdf-materials] p {margin:3px 0}
+      [data-oge-pdf-materials] table {border-collapse:collapse;font:13px/1.15 Arial,sans-serif;width:100%}
+      [data-oge-pdf-materials] th {background:#e8f3ec}
+      [data-oge-pdf-materials] th,[data-oge-pdf-materials] td {border:1px solid #89a79e;padding:3px 5px;text-align:center}
+      [data-oge-pdf-materials] img,[data-oge-pdf-materials] svg {
+        display:block;max-height:200px;max-width:100%;width:100%;height:auto;margin:auto;object-fit:contain;
       }
-      section.append(slot);
+      [data-oge-pdf-materials] .of-print-choices svg {max-height:102px;min-width:0}
+    `));
+    const column=(items,share=1)=>{
+      const part=control('div');
+      part.style.cssText='min-width:0;flex:'+share+' 1 0';
+      part.append(...items);section.append(part);
+    };
+    const texts=group.filter(n=>n.matches('p'));
+    const figures=group.filter(n=>n.matches('img,svg'));
+    const tables=group.filter(n=>n.matches('.of-scroll'));
+    if(texts.length)column(texts,1.55);
+    if(figures.length)column(figures);
+    if(tables.length)column(tables);
+    if(source)column([source]);
+    if(extras.length){
+      const own=control('div');
+      own.className='of-print-choices';
+      own.style.cssText='display:grid;gap:10px';
+      own.append(...extras);
+      // The order and labels of a matching question are already in its
+      // printed statement; use a full-width key instead of squeezing its map.
+      if(task.matchLabels?.length&&group.length)host.append(own);
+      else column([own],task.table?.[0]?.length>=6?4.3:task.table?.length?1.55:1);
     }
-    if(group.length){
-      // The exact raster is primary if both image and prose were supplied.
-      // Keep it adjacent to, never above, the individual source task.
-      const precise=group.find(node=>node.localName==='img'||node.localName==='svg');
-      column('Общее условие',precise?[precise]:group.filter(node=>node.localName!=='h3'));
-    }
-    if(source)column('Карточка задания '+task.sourceId,[source]);
     host.append(section);
   }
   return {addInline,addWorksheet,addPdf};

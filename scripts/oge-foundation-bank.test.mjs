@@ -16,6 +16,7 @@ for(let n=1;n<=14;n++)test('OGE '+n+' uses the exact bank IDs, answers and conte
  const {assets,imports,sourceImages}=JSON.parse(raw);
  assert.ok(imports['oge:oge-geometry-guide.js']&&imports['oge:oge-foundation-practice.js']);
  assert.ok(imports['oge:oge-foundation-personal-test.js'],'packed personal result flow missing');
+ assert.ok(imports['oge:oge-foundation-arcade.js'],'packed theme arcade missing');
  assert.ok(assets['oge-reference-pages/geometry.svg']&&assets['oge-reference-pages/algebra.svg']);
  assert.equal(cfg.exam,n);
  assert.equal(cfg.tasks.length,expected[n-1]);
@@ -30,13 +31,46 @@ for(let n=1;n<=14;n++)test('OGE '+n+' uses the exact bank IDs, answers and conte
   assert.equal(t.prototypeId,original.prototypeId);
   assert.deepEqual(t.sourceAnswers,original.acceptedAnswers);
   if(!t.ungraded)assert.deepEqual(t.answers,original.acceptedAnswers);
+  assert.equal(t.nativeEdition,true,t.id+' native condition missing');
+  if(t.nativeEdition){
+   assert(!t.sourceImageKey, t.id+' duplicated the exact native version as a raster');
+   assert(!t.statement.startsWith('Условие целиком'), t.id+' has no native condition');
+  }
+  if(t.choices){
+   assert(t.choices.length>=2&&t.choices.every(x=>typeof x==='string'&&x.trim()));
+   if(t.choiceSvgs)assert.equal(t.choiceSvgs.length,t.choices.length);
+   if(t.choiceValues)assert.equal(t.choiceValues.length,t.choices.length);
+   if(!t.ungraded){
+    if(t.choiceValues)assert(t.answers.some(a=>t.choiceValues.includes(String(a))),t.id+' known value missing');
+    else assert(t.answers.every(a=>/^[1-9]$/.test(String(a))&&Number(a)<=t.choices.length),t.id+' wrong choice contract');
+   }
+  }
   if(t.sourceImageKey)assert.match(sourceImages[t.sourceImageKey],/^data:image\/webp;base64,/);
   if(n<=5){
    assert.equal(t.contextId,original.contextId);
    assert.equal(t.setId,original.setId);
-   assert.equal(cfg.contexts[t.contextId].imageKey,original.contextRef);
-   assert.match(sourceImages[cfg.contexts[t.contextId].imageKey],/^data:image\/webp;base64,/);
+   const context=cfg.contexts[t.contextId];
+   assert(context);
+   assert.equal(context.nativeEdition,true,t.contextId+' native condition missing');
+   if(context.nativeEdition){
+    assert(!context.imageKey, t.contextId+' native context has a duplicate raster');
+    assert(context.text||context.svg||context.table?.length, t.contextId+' empty native context');
+   }else{
+    assert.equal(context.imageKey,original.contextRef);
+    assert.match(sourceImages[context.imageKey],/^data:image\/webp;base64,/);
+   }
   }
+ }
+ if(n===8){
+  const task=cfg.tasks.find(t=>t.id==='OGE-8.3');
+  assert.match(task.statement,/\\frac.*-11.*\\frac/);
+  assert.deepEqual(task.answers,['16']);
+ }
+ if(n===13){
+  const task=cfg.tasks.find(t=>t.id==='OGE-13.1');
+  assert.equal(task.choices?.length,4);
+  assert.match(task.choices[1],/-2/);
+  assert.deepEqual(task.answers,['2']);
  }
  if(n<=5){
   const cases=cfg.tasks.map(t=>[t.contextId,t.setId]).sort();

@@ -74,7 +74,20 @@ try{
     assert.ok(await field('check').evaluate(validViewport),'check not visible on phone');
     if(n===1){
      assert.ok(task.contextId);
-     assert.ok(await card.locator('.of-materials img').count()>=1);
+     // Prefer real shared text, vector plans and tables; a source illustration
+     // may accompany them. Empty stubs and broken images are not material.
+     await page.waitForFunction(()=>{
+      const body=document.querySelector('dialog[data-kind="personal-test"][open] [data-personal-task-id] .of-materials');
+      if(!body)return false;
+      const shown=node=>node.getBoundingClientRect().width>0&&node.getBoundingClientRect().height>0;
+      return [...body.querySelectorAll('svg,table,.of-text,p,img')].some(node=>{
+       if(!shown(node))return false;
+       if(node.tagName==='IMG')return node.complete&&node.naturalWidth>0;
+       if(node.localName==='svg')return !!node.querySelector('path,line,rect,polygon,circle,text');
+       if(node.localName==='table')return !!node.querySelector('td,th');
+       return node.textContent.trim().length>12;
+      });
+     });
     }
     await field('answer').fill('не число');
     await field('check').click();

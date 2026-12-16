@@ -20,6 +20,30 @@ const port=Number(process.env.OGE_PACKAGED_EMULATOR_PORT)||19656,emulator='http:
 const firebaseJs='shared/interactive/v1/oge-geometry-guide.js',platformJs='shared/interactive/v1/platform-api.js';
 const exams=(process.argv[3]||'18').split(',').map(Number);
 const blocked=[],flows=[];
+const arc='dialog[data-kind="arcade"][open] [data-arcade]';
+const sameState=async(a,b,label)=>{
+ const view=t=>t.locator(arc).evaluate(n=>JSON.stringify([n.getAttribute('data-round'),n.getAttribute('data-mode'),n.innerText,
+     [...n.querySelectorAll('button[data-aa=piece],button[data-aa=slot]')].map(e=>[e.className,e.disabled,e.getAttribute('aria-pressed')])]));
+ await until(async()=>await view(a)===await view(b),label);
+ return view(a);
+};
+async function arcadeBoth(a,b){
+ await click(a,'#ogeArcade');
+ await q(b,arc).waitFor();
+ const before=await sameState(a,b,'launch game for both clients');
+ const selector='button[data-aa=piece]:not(:disabled),button[data-aa=slot]:not(:disabled)';
+ const first=q(b,arc).locator(selector).first();
+ if(await first.count()){
+    await first.click();
+    await b.waitForTimeout(100);
+    const after=await sameState(a,b,'peer plays first tile');
+    assert.notEqual(after,before,'pupil play should be visible to teacher');
+ }
+ await b.keyboard.press('Escape');
+ await q(a,arc).waitFor({state:'hidden'});
+ await q(b,arc).waitFor({state:'hidden'});
+}
+
 async function until(fn,label){
  let last;
  for(let i=0;i<80;i++){try{const r=await fn();if(r)return r;}catch(e){last=e};await sleep(125);}
@@ -150,6 +174,19 @@ async function test(browser,exam,fileTeacher){
   await b.locator('#ogeInput').fill(answer);
   await a.locator('#ogeSharedAnswers').getByText('Ученик A: '+answer,{exact:true}).waitFor();
   assert.equal(await a.locator('#ogeInput').inputValue(),'');
+  if(exam===13){
+   const opt=i=>'#ogeStatement [data-of-choice="'+i+'"]';
+   await click(b,opt(2));
+   await a.locator('#ogeSharedAnswers').getByText('Ученик A: 2',{exact:true}).waitFor();
+   assert.equal(await b.locator(opt(2)).getAttribute('aria-pressed'),'true');
+   assert.equal(await a.locator('#ogeInput').inputValue(),'');
+   assert.equal(await a.locator(opt(2)).getAttribute('aria-pressed'),'false');
+   await click(a,opt(1));
+   await b.locator('#ogeSharedAnswers').filter({hasText:/Учитель: 1/}).waitFor();
+   assert.equal(await b.locator('#ogeInput').inputValue(),'2');
+   assert.equal(await b.locator(opt(2)).getAttribute('aria-pressed'),'true');
+  }
+  if(exam>=1&&exam<=14)await arcadeBoth(a,b);
   await b.locator('#ogeNext').click();
   const current=await until(async()=>{
     const now=await response(prefix+'/meta');
