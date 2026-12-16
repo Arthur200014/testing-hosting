@@ -36,11 +36,22 @@ async function until(query,label) {
 }
 const sizes = [[320,568],[390,844],[526,320],[844,390],[1440,900]];
 let browser, emulator;
-async function visit(n,hasTouch=false,query='') {
+async function visit(n,hasTouch=false,query='',{keepTheory=false,observeAudio=false}={}) {
   const context = await browser.newContext({hasTouch,serviceWorkers:'block',viewport:{width:1440,height:900}});
   context.setDefaultTimeout(12500);
   const url = origin + '/testing-hosting/OGA/' + n + '/gaid.html' + query;
   await context.addInitScript(port=>{window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port};},port);
+  if(observeAudio)await context.addInitScript(()=>{
+    const calls=window.ogeSoundCalls={contexts:0,notes:0};
+    const param=()=>({value:0,setValueAtTime(){},exponentialRampToValueAtTime(){}});
+    window.AudioContext=class{
+      constructor(){calls.contexts++;this.state='suspended';this.currentTime=0;this.destination={};}
+      createGain(){return {gain:param(),connect(){},disconnect(){}};}
+      createOscillator(){return {frequency:param(),connect(){},disconnect(){},start(){calls.notes++;},stop(){}};}
+      async resume(){this.state='running';}
+      async close(){this.state='closed';}
+    };
+  });
   await context.route('**/*',async r=>{
     const u = new URL(r.request().url()), name = u.pathname.slice('/testing-hosting/'.length);
     const js = body=>r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
@@ -51,7 +62,7 @@ async function visit(n,hasTouch=false,query='') {
       if (name===dir+'oge-geometry-guide.js') return js(runtime);
       if (/^shared\/interactive\/v1\/oge-quest-media\/(?:madagascar|lighthouse|glider|grid|tiles)\.webp$/.test(name))
         return r.fulfill({contentType:'image/webp',body:await readFile(name)});
-      if (['oge-geometry-guide','oge-formula-match','oge-fuel-race','oge-quest','oge-geometry-lab'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
+      if (['oge-geometry-guide','oge-formula-match','oge-fuel-race','oge-quest','oge-geometry-lab','oge-theory'].some(file=>name===dir+file+'.css')) return r.fulfill({contentType:'text/css',body:await readFile(name)});
       if (/^shared\/interactive\/v1\/[a-z0-9-]+\.js$/.test(name)) return js(await readFile(name));
     }
     if (u.origin===origin && u.pathname==='/validate' && r.request().method()==='GET') {
@@ -72,8 +83,73 @@ async function visit(n,hasTouch=false,query='') {
   page.on('websocket', ws=>{ if (!ws.url().startsWith('ws://127.0.0.1:'+port+'/')) blocked.push('websocket'); });
   await page.goto(url);
   await page.locator('#ogeStatement').filter({hasText:/\S/}).waitFor();
+  if(!keepTheory&&!new URLSearchParams(query).has('quest')){
+    const theory=page.locator('dialog.oge-activity[data-kind="theory"][open]');
+    await theory.locator('[data-theory="skip"]').click();
+    await theory.waitFor({state:'hidden'});
+  }
   for(const id of ['boardToolbar','sessionPanel','lessonModal']) assert.equal(await page.locator('#'+id).count(),1,id);
   return page;
+}
+async function theoryFirst(n){
+  const p=await visit(n,true,'',{keepTheory:true});
+  try{
+    await p.setViewportSize(n%2?{width:320,height:568}:{width:526,height:320});
+    await p.emulateMedia({reducedMotion:'reduce'});
+    const dlg=p.locator('dialog.oge-activity[data-kind="theory"][open]');
+    const stage=dlg.locator('.oge-theory');
+    await stage.waitFor();
+    assert.equal(await stage.getAttribute('data-theory-page'),'1');
+    assert.ok(await dlg.locator('svg').first().isVisible(),'first theory diagram is absent');
+    assert.ok(await stage.evaluate(el=>{
+      const bounds=el.closest('dialog').getBoundingClientRect();
+      const controls=[...el.querySelectorAll('button,select')].filter(v=>v.getClientRects().length);
+      return el.scrollWidth<=bounds.width+1&&controls.length>2&&controls.every(v=>{
+        const r=v.getBoundingClientRect();return r.left>=bounds.left-1&&r.right<=bounds.right+1&&r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1;
+      });
+    }),'theory controls are clipped');
+    const makeNext=dlg.locator('[data-theory="next"]');
+    await makeNext.press('Enter');
+    await dlg.locator('.oge-theory[data-theory-page="2"]').waitFor();
+    await dlg.locator('[data-theory="prev"]').press('Enter');
+    await dlg.locator('.oge-theory[data-theory-page="1"]').waitFor();
+    await dlg.locator('[data-theory="skip"]').tap();
+    await dlg.waitFor({state:'hidden'});
+    await p.locator('#ogeTheory:focus').waitFor();
+    await p.reload();
+    await p.locator('#ogeStatement').filter({hasText:/\S/}).waitFor();
+    const seen=await p.evaluate(()=>{
+      const {appId}=JSON.parse(document.querySelector('#ogeData').textContent);
+      return localStorage.getItem(appId+':slideshow-v2:theory-intro-v1');
+    });
+    assert.equal(seen,'true');
+    assert.equal(await dlg.count(),0,'theory reopened after explicit transition to tasks');
+    await p.locator('#ogeTheory').press('Enter');
+    await dlg.waitFor();
+    await p.keyboard.press('Escape');
+    await dlg.waitFor({state:'hidden'});
+    await p.locator('#ogeTheory:focus').waitFor();
+  }finally{await p.context().close();}
+}
+async function worksheetSounds(){
+  const p=await visit(18,true,'',{observeAudio:true});
+  try{
+    await p.setViewportSize({width:320,height:568});
+    const sound=p.locator('#ogeSheetSound'),input=p.locator('#ogeInput');
+    const count=()=>p.evaluate(()=>({...window.ogeSoundCalls}));
+    await input.fill('999999');await input.press('Enter');
+    assert.deepEqual(await count(),{contexts:0,notes:0});
+    await sound.tap();
+    assert.equal(await sound.getAttribute('aria-pressed'),'true');
+    await p.waitForFunction(()=>window.ogeSoundCalls.notes===2);
+    assert.deepEqual(await count(),{contexts:1,notes:2});
+    await input.press('Enter');
+    assert.deepEqual(await count(),{contexts:1,notes:4});
+    await sound.tap();
+    assert.equal(await sound.getAttribute('aria-pressed'),'false');
+    await input.press('Enter');
+    assert.deepEqual(await count(),{contexts:1,notes:4});
+  }finally{await p.context().close();}
 }
 const action=(p,name)=>p.locator('#lessonActions').getByRole('button',{name,exact:true}).click();
 const click=(p,s)=>p.locator(s).click();
@@ -91,6 +167,37 @@ async function draw(p,id='#ogePadInk',fraction=.47,live){
     if(live) await live();
   } finally {await p.mouse.up();}
   await click(p,'[data-board-tool=cursor]');
+}
+async function acrossWorksheet(t,a,b,n) {
+  const page='#ogePageInk';
+  const s=await t.locator('#ogeStatement').boundingBox(), f=await t.locator('#ogeInk').boundingBox(), d=await t.locator('#ogePadInk').boundingBox();
+  const x=d.x+d.width*.6, y=d.y+d.height*.44;
+  await click(t,'[data-board-tool=pen]');
+  await t.mouse.move(s.x+s.width*.38,s.y+s.height*.54);
+  await t.mouse.down();
+  try{
+    await t.mouse.move(f.x+f.width*.56,f.y+f.height*.45,{steps:10});
+    await t.mouse.move(x,y,{steps:12});
+    await Promise.all([t,a,b].map(p=>ink(p,1,page)));
+    const line=await t.locator(page+' path').boundingBox();
+    assert.ok(line.y<s.y+s.height && line.x+line.width>=x-2,'stroke clipped at the figure boundary');
+  }finally{await t.mouse.up();}
+  await click(t,'[data-oge-seat=B]');
+  assert.equal(await t.locator('[data-oge-seat=B]').getAttribute('aria-pressed'),'true');
+  await click(t,'[data-oge-seat=A]');
+  await ink(t,1,page);
+  if(n===18)await download(a,1);
+  await click(t,'[data-board-tool=eraser]');
+  await t.mouse.click(x,y);
+  await Promise.all([t,a,b].map(p=>ink(p,0,page)));
+  await click(t,'[data-board-tool=cursor]');
+  await click(a,'[data-board-tool=pen]');
+  await a.mouse.click(s.x+s.width*.4,s.y+s.height*.49);
+  await Promise.all([a,t].map(p=>ink(p,1,page)));
+  assert.deepEqual(await paths(b,page),[],'classmate got private statement ink');
+  await click(a,'#boardUndo');
+  await Promise.all([a,t].map(p=>ink(p,0,page)));
+  await click(a,'[data-board-tool=cursor]');
 }
 async function host(p,restore=false) {
   await click(p,'#ogeRoom');
@@ -132,6 +239,7 @@ async function lesson(n) {
     assert.equal((await db(appId,'/meta')).id,tasks[0].id);
     const seats=await db(appId,'/seats');
     assert.ok(seats.A && seats.B && seats.A!==seats.B);
+    await acrossWorksheet(t,a,b,n);
     await draw(t,'#ogePadInk',.21,()=>Promise.all([ink(a,1),ink(b,1)]));
     await draw(a,'#ogePadInk',.47);
     await ink(t,2);
@@ -263,12 +371,39 @@ async function formulaCancel(p,game,card,keys){
   assert.equal(await game.locator('[aria-pressed="true"], .fm-wrong').count(),0);
 }
 async function fuelRace(p,n,tasks){
+  // One complete route runs in real time. For the other guides advance the
+  // browser clock, including every animation frame, not the game's state.
+  const realTime=n===15;
+  if(!realTime) await p.clock.install();
   await click(p,'#ogeDrive');
   const race=p.locator('.oge-activity [data-race-state]');
-  const state=value=>p.locator('.oge-activity [data-race-state="'+value+'"]').waitFor({timeout:20000});
+  const state=(value,timeout=20000)=>p.locator('.oge-activity [data-race-state="'+value+'"]').waitFor({timeout});
   const field=name=>race.locator('[data-race="'+name+'"]');
   const station=()=>race.getAttribute('data-race-station');
   const distance=()=>race.getAttribute('data-race-distance').then(Number);
+  let driveMs=0;
+  async function drive(leg){
+    await state('driving');
+    const start=Date.now();
+    if(!realTime)await p.clock.runFor(30000);
+    else if(leg===1){
+      // Check the signs and the actual penalty on the speedometer, not
+      // just the final number of obstacle zones.
+      await race.locator('.ogr-nav').filter({hasText:/Брод.*40/}).waitFor();
+      await p.waitForFunction(()=>{
+        const el=document.querySelector('[data-race-result="slow"]');
+        return el && Number(el.querySelector('.ogr-dash b').textContent)<40;
+      });
+      await race.locator('.ogr-nav').filter({hasText:/Грязь.*50/}).waitFor();
+      await p.locator('[data-race-result="clean"]').waitFor();
+    }
+    await state(leg===4?'finished':'question',45000);
+    driveMs+=Date.now()-start;
+    assert.equal(await distance(),[280,600,960,1280][leg-1]);
+    // Continuous gas loses speed in the ford and clears the following mud.
+    assert.equal(await race.getAttribute('data-race-crossed'),String(leg*2));
+    assert.equal(await race.getAttribute('data-race-clean'),String(leg));
+  }
   const prompt=race.getByRole('dialog',{name:'Выйти из заезда?'});
   const confirmExit=async()=>{
     await prompt.waitFor();
@@ -314,7 +449,7 @@ async function fuelRace(p,n,tasks){
   const r=await field('gas').boundingBox();
   assert.ok(r && r.width>=44 && r.height>=44,'touch pedal is too small');
   await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:r.x+r.width/2,y:r.y+r.height/2}]});
-  try{await state('question');}
+  try{await drive(1);}
   finally{await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await touch.detach();}
   assert.notEqual(await field('answer').getAttribute('aria-invalid'),'true','releasing gas submitted the question');
   const seen=new Set();
@@ -397,10 +532,12 @@ async function fuelRace(p,n,tasks){
         await state('driving');
         await p.keyboard.down('ArrowRight');
       }
-      await state(i===2?'finished':'question');
+      await drive(i+2);
     } finally {await p.keyboard.up('ArrowRight');}
   }
   assert.equal(await station(),'3');
+  if(realTime)assert.ok(driveMs>=60000,'full throttle should require at least a minute, excluding questions');
+  console.log('OGE '+n+': 1280 m, 8 obstacles, 3 refuels; '+(realTime?Math.round(driveMs/1000)+' s driving':'virtual clock'));
   await p.keyboard.press('Escape');
   await p.locator('#ogeDrive:focus').waitFor();
   await click(p,'#ogeDrive');
@@ -1138,7 +1275,7 @@ async function solo(n){
           }
         }
         select(tasks[0].prototypeId);
-        for(const q of ['#ogeRoom','#ogeInput','#ogeCheck','#ogeNext','#ogePrev','#ogeHelp','#ogeDrive','#ogeFormulas','#ogePdf','#ogeVariant','#ogePad','#ogeQuest']){
+        for(const q of ['#ogeRoom','#ogeInput','#ogeCheck','#ogeNext','#ogePrev','#ogeHelp','#ogeDrive','#ogeFormulas','#ogePdf','#ogeVariant','#ogePad','#ogeQuest','#ogeTheory','#ogeSheetSound']){
           const el=$(q),r=el.getBoundingClientRect();
           const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
           check(r.bottom<=innerHeight+1 && r.left>=-1 && r.right<=innerWidth+1 && r.top>=-1 && el.contains(hit),q,
@@ -1442,6 +1579,8 @@ try{
     assert.deepEqual(blocked,[]);
   }
   await sharedRoute();
+  for(const n of [15,16,17,18,19])await theoryFirst(n);
+  await worksheetSounds();
   await themedRoute();
   await mathPunctuation();
   await worksheetAnswerFocus(16,320,568);

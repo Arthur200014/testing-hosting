@@ -1,27 +1,58 @@
 // Local practice only: the guide supplies the bank, markup and answer checker.
 // Coordinates in metres, y up. Fixed substeps keep slopes and fuel gates identical
 // on a 60 Hz laptop and a high-refresh touch screen.
-const gates = [0, 49, 114, 188, 250];
+const gates = [0, 280, 600, 960, 1280];
+const zoneLength = 10, warningRange = 55;
+const zones = [
+  [96, 'ford'], [205, 'mud'], [372, 'mud'], [505, 'ford'],
+  [704, 'ford'], [855, 'mud'], [1068, 'mud'], [1200, 'ford'],
+].map(([x, kind]) => ({
+  x, kind, hint: kind === 'ford' ? 'Брод · до 40 км/ч' : 'Грязь · от 50 км/ч',
+}));
+const speed = car => Math.round(Math.abs(car.vx) * 3.6);
+const onPace = (car, zone) => zone.kind === 'ford' ? speed(car) <= 40 : speed(car) >= 50;
 const step = 1 / 120;
 const axle = 1.12, radius = .43;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const lerp = (a, b, t) => a + (b - a) * t;
+// Each approach ends with a level run-in. The same two controls suffice
+// throughout: coast into a ford, accelerate across mud, balance in the air.
 const hills = [
-  [14, 8, 1.95], [30, 9, -1.6], [38, 6, .59],
-  [61, 8, -1.6], [74, 9, 3.2], [91, 8, -1.7], [104, 7, 1.75],
-  [128, 9, 2.8], [142, 8, -2.6], [155, 9, 3.25], [170, 10, -1.65],
-  [200, 8, -1.7], [211, 7, 2.25], [223, 7, -1.4], [234, 9, 3.4],
+  [14, 8, 1.95], [30, 9, -1.6], [45, 10, 2.2],
+  [123, 10, -1.7], [138, 9, 2.8], [152, 8, -1.6], [168, 9, 1.4],
+  [232, 10, 2.6], [245, 8, -1.8], [260, 8, 1.6],
+  [295, 8, -1.6], [309, 9, 3.1], [325, 10, -1.8], [340, 9, 1.8],
+  [397, 11, 2.5], [414, 10, -2.6], [432, 12, 3.2], [454, 12, -1.9],
+  [530, 9, 2.3], [543, 8, -2.1], [558, 10, 2.8], [573, 10, -1.4], [586, 7, .8],
+  [617, 10, 2.7], [632, 9, -1.1], [648, 11, 2.1],
+  [732, 11, -1.7], [748, 10, 2.6], [765, 10, -1.4], [784, 12, 3.3], [802, 12, -2.1], [823, 9, 1.1],
+  [881, 9, 1.4], [897, 10, -1.2], [913, 9, 2.7], [927, 8, -1.9], [942, 9, 1.8],
+  [976, 9, 2.2], [989, 8, -1.6], [1004, 10, 3.2], [1021, 10, -1.8], [1036, 9, 2.2],
+  [1096, 12, -2.2], [1117, 12, 3.3], [1137, 11, -1.9], [1153, 10, 2.5],
+  [1225, 9, 2.7], [1238, 8, -1.4], [1255, 10, 3.1],
 ];
+// Both tyres and the road renderer sample this hundreds of times per frame.
+// Bin the hills once instead of scanning the entire course at every point.
+const sections = new Map();
+for (const hill of hills) {
+  const [x, r] = hill;
+  for (let i = Math.floor((x-r)/16); i <= Math.floor((x+r)/16); i++) {
+    if (!sections.has(i)) sections.set(i, []);
+    sections.get(i).push(hill);
+  }
+}
 function road(x) {
+  const hillsHere = sections.get(Math.floor(x/16));
+  if (!hillsHere) return 0;
   let y = 0;
-  for (const [center, width, height] of hills) {
+  for (const [center, width, height] of hillsHere) {
     if (Math.abs(x - center) < width) y += height * .5 * (1 + Math.cos(Math.PI * (x - center) / width));
   }
   return y;
 }
 
 function parked(x = 0) {
-  return {x, y: road(x), vx: 0, vy: 0, angle: 0, spin: 0, air: 0, compression: 0, fuel: 1};
+  return {x, y: road(x), vx: 0, vy: 0, angle: 0, spin: 0, air: 0, compression: 0, fuel: 1, dragUntil: 0};
 }
 
 function advance(car, gas, brake, start, target, dt) {
@@ -30,7 +61,10 @@ function advance(car, gas, brake, start, target, dt) {
   const decel = brake && car.vx > 0;
   const motor = brake ? (decel ? -18 : -6) : gas ? 9.2 : 0;
   const force = grip ? motor - 9 * hill - .024 * car.vx * Math.abs(car.vx) : -.04 * car.vx;
-  car.vx = clamp(car.vx + force * dt, -6.5, 20.5);
+  // A rough crossing costs time, never an answer or a restart. Drag fades
+  // automatically at the far bank; holding the gas always gets you out.
+  const drag = car.x >= car.dragUntil - zoneLength && car.x < car.dragUntil ? 1.9 * car.vx : 0;
+  car.vx = clamp(car.vx + (force - drag) * dt, -6.5, 20.5);
   if (grip && (!motor || decel)) {
     const friction = (decel ? 3 : 1.8) * dt;
     car.vx = Math.sign(car.vx) * Math.max(0, Math.abs(car.vx) - friction);
@@ -63,7 +97,7 @@ function advance(car, gas, brake, start, target, dt) {
   car.compression *= Math.exp(-10 * dt);
   // No cost while the pupil is thinking. Reverse travel can exhaust a tank;
   // the green route is always possible on one fill per segment.
-  car.fuel = Math.max(0, car.fuel - Math.abs(car.x - prev) / (target - start + 5));
+  car.fuel = Math.max(0, car.fuel - Math.abs(car.x - prev) / (target - start + 12));
   // An optional handling challenge, never a substitute for solving a problem.
   return !airborne && airBefore > .26 && Math.abs(car.angle - surface) < .33;
 }
@@ -91,13 +125,13 @@ const layout = `
   </div>
   <div class="ogr-intro">
     <h2>Георалли</h2>
-    <p>Удерживай газ. Реши задачу на каждой из трёх заправок.</p>
+    <p>Держи газ. Тормози перед бродом, грязь бери с разгона. На трёх заправках реши по задаче.</p>
   </div>
   <div class="ogr-nav" aria-hidden="true"></div>
   <span class="sr-only ogr-announce" role="status"></span>
   <div class="ogr-drive">
     <button type="button" data-race="brake" aria-label="Тормоз и задний ход, стрелка влево">${icon('left')}Тормоз</button>
-    <div class="ogr-dash"><b>0</b> км/ч<small>0 / 250 м</small></div>
+    <div class="ogr-dash"><b>0</b> км/ч<small>0 / ${gates.at(-1)} м</small></div>
     <button type="button" data-race="gas" aria-label="Газ, стрелка вправо">Газ${icon('right')}</button>
   </div>
   <section class="ogr-shade" hidden>
@@ -135,8 +169,9 @@ function raceAudio(sound, music, exam, listen, focusRace) {
   const riff = [0, 7, 9, null, 4, 7, 2, null, 0, 4, 7, 12, 9, null, 4, 2];
   const voices = new Map(), buttons = [sound, music];
   const enabled = b => b.getAttribute('aria-pressed') === 'true';
-  let context, nextBeat = 0, beat = 0, disposed = false;
+  let context, engine, nextBeat = 0, beat = 0, disposed = false;
   function hush(owner) {
+    if (!owner || owner === sound) engine = null;
     for (const [voice, button] of voices) {
       if (owner && owner !== button) continue;
       voice.stop();
@@ -172,6 +207,34 @@ function raceAudio(sound, music, exam, listen, focusRace) {
       voice.stop(start + duration + .01);
     } catch { unavailable(); }
   }
+  // One quiet motor, pitch tied to speed. Unlike a looped recording this
+  // follows both pedals and stops with the same voice pool as the cues.
+  function rev(speed, gas, brake) {
+    if (!enabled(sound) || context?.state !== 'running' || document.hidden) return;
+    if (!gas && speed < .4) {
+      if (engine) {
+        engine.voice.stop();
+        engine = null;
+      }
+      return;
+    }
+    try {
+      if (!engine) {
+        const voice = context.createOscillator(), gain = context.createGain();
+        voice.type = 'triangle';
+        voice.frequency.value = 58;
+        gain.gain.value = 0;
+        voice.connect(gain).connect(context.destination);
+        voice.onended = () => { voices.delete(voice); voice.disconnect(); gain.disconnect(); };
+        voice.start();
+        voices.set(voice, sound);
+        engine = {voice, gain};
+      }
+      const now = context.currentTime;
+      engine.voice.frequency.setTargetAtTime(58 + speed * 4 + (gas && !brake ? 12 : 0), now, .08);
+      engine.gain.gain.setTargetAtTime(gas && !brake ? .022 : .009, now, .055);
+    } catch { unavailable(); }
+  }
   if (!Audio) unavailable();
   for (const button of buttons) listen(button, 'click', () => {
     if (disposed || button.disabled) return;
@@ -183,7 +246,11 @@ function raceAudio(sound, music, exam, listen, focusRace) {
     try {
       context ??= new Audio();
       button.setAttribute('aria-pressed','true');
-      if (context.state !== 'running') context.resume().catch(() => {
+      const preview = () => {
+        if (button === sound) note(sound, 12, 0, .15, .043);
+      };
+      if (context.state === 'running') preview();
+      else context.resume().then(preview).catch(() => {
         if (enabled(button)) unavailable();
       });
     } catch { unavailable(); }
@@ -193,7 +260,8 @@ function raceAudio(sound, music, exam, listen, focusRace) {
     cue(pitches) {
       pitches.forEach((pitch, i) => note(sound, pitch, i * .095, .28, .05));
     },
-    drive(speed) {
+    drive(speed, gas, brake) {
+      rev(Math.abs(speed), gas, brake);
       if (!enabled(music) || context?.state !== 'running' || document.hidden ||
           Math.abs(speed) < 1 || context.currentTime < nextBeat) return;
       const pitch = riff[beat];
@@ -233,6 +301,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   const held = {gas: new Set(), brake: new Set()};
   let mode, beforePause, car, station, question, clock, sectorTime, attempts, lastTime, frame, carry, disposed = false;
   let message = '', until = 0, softLandings = 0, previousLandings = 0;
+  let crossed, clean, savedCrossed, savedClean, warned, resultUntil;
   let W, H, density;
   const audio = raceAudio(action('sound'), action('music'), exam, listen, focusRace);
   if (exam === 19) input.inputMode = 'numeric';
@@ -270,10 +339,10 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     if (covered) {
       $('.ogr-summary h2').textContent = {finished: 'Финиш!', paused: 'Пауза', empty: 'Бак пуст'}[mode];
       $('.ogr-summary p').textContent = mode === 'finished'
-        ? 'Три заправки пройдены. Время в пути: ' + clock.toFixed(1).replace('.', ',') + ' с. Мягких посадок: ' + softLandings + '. ' +
+        ? 'Три заправки пройдены. Без штрафа: ' + clean + ' из ' + zones.length + '. Время в пути: ' + clock.toFixed(1).replace('.', ',') + ' с. Мягких посадок: ' + softLandings + '. ' +
           (attempts === 3 ? 'Все ответы с первой попытки!' : 'Попыток: ' + attempts + '.')
         : mode === 'empty' ? 'Вернись к последней заправке. Решённые задачи останутся.'
-          : 'Влево — тормоз и задний ход. Вправо — газ. В воздухе выровняй машину педалями для мягкой посадки.';
+          : '← Тормоз и задний ход. → Газ. Въезжай в брод на скорости до 40 км/ч, в грязь от 50 км/ч. Без штрафа: ' + clean + ' из ' + crossed + '.';
     }
     focusRace();
     $('.ogr-announce').textContent = mode === 'driving'
@@ -296,26 +365,38 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     car = parked();
     station = clock = sectorTime = attempts = until = softLandings = previousLandings = 0;
     message = '';
+    crossed = clean = savedCrossed = savedClean = resultUntil = 0;
+    warned = null;
     display('ready');
   }
 
-  function pause() {
+  function pause(silent = false) {
     if (disposed || exit.open || !['driving','ready'].includes(mode)) return;
     beforePause = mode;
     display('paused');
+    if (silent !== true) audio.cue([0]);
   }
 
   function resume() {
     if (disposed || !['paused','empty'].includes(mode)) return;
-    if (mode === 'paused') return display(beforePause);
+    if (mode === 'paused') {
+      display(beforePause);
+      audio.cue([7]);
+      return;
+    }
     if (mode === 'empty') {
       car = parked(gates[station]);
       clock = sectorTime;
       softLandings = previousLandings;
+      crossed = savedCrossed;
+      clean = savedClean;
+      warned = null;
+      resultUntil = 0;
       message = 'Удерживай газ';
       until = clock + 1.75;
     }
     display('driving');
+    audio.cue([4, 7]);
   }
 
   function arrive() {
@@ -351,6 +432,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
           ? 'Цифры 1–3 подряд, без запятых и повторов.'
           : 'Введи число или дробь через «/».';
       } else status.textContent = 'Пока неверно. Проверь решение и попробуй ещё.';
+      audio.cue([2, -3]);
       input.setAttribute('aria-invalid', 'true');
       focus(input);
       input.select();
@@ -360,6 +442,8 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     car.fuel = 1;
     sectorTime = clock;
     previousLandings = softLandings;
+    savedCrossed = crossed;
+    savedClean = clean;
     message = 'Верно! Бак полон. Нажми газ';
     until = clock + 2.4;
     display('driving');
@@ -370,6 +454,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   function press(key, source) {
     if (mode === 'ready') display('driving');
     if (mode !== 'driving') return;
+    if (!held[key].size) audio.cue([key === 'gas' ? 0 : -5]);
     held[key].add(source);
     action(key).dataset.held = '';
   }
@@ -431,11 +516,13 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     release();
     cancelAnimationFrame(frame);
     exit.showModal();
+    audio.cue([2]);
     focus(action('stay'));
   }
   function stay() {
     if (!exit.open || disposed) return;
     exit.close();
+    audio.cue([7]);
     if (mode === 'driving') {
       lastTime = null;
       frame = requestAnimationFrame(tick);
@@ -452,10 +539,39 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   listen(action('leave'), 'click', () => { exit.close(); onClose(); });
   function background() {
     audio.hush();
-    if (mode === 'driving') pause();
+    if (mode === 'driving') pause(true);
   }
   listen(window, 'blur', background);
   listen(document, 'visibilitychange', () => { if (document.hidden) background(); });
+
+  // Grade only the first entry at the speed shown on the dash. Reversing
+  // cannot farm points, and retrying an empty tank resets just this sector.
+  function crossing() {
+    const zone = zones[crossed];
+    if (!zone || zone.x - car.x > warningRange) return;
+    if (zone !== warned) {
+      warned = zone;
+      $('.ogr-announce').textContent = 'Через ' + warningRange + ' метров: ' + zone.hint;
+      audio.cue(zone.kind === 'ford' ? [12, 4] : [4, 12]);
+    }
+    if (car.x < zone.x) return;
+    crossed++;
+    const success = onPace(car, zone);
+    if (success) {
+      clean++;
+      message = 'Чисто! Без штрафа: ' + clean + ' из ' + crossed;
+      audio.cue([7, 12, 16]);
+    } else {
+      car.dragUntil = zone.x + zoneLength;
+      car.vx *= .26;
+      car.compression = .16;
+      message = zone.kind === 'ford' ? 'Глубоко! Держи газ' : 'Буксуем! Держи газ';
+      audio.cue([0, -5, -12]);
+    }
+    host.dataset.raceResult = success ? 'clean' : 'slow';
+    $('.ogr-announce').textContent = message;
+    resultUntil = until = clock + 2.4;
+  }
 
   function tick(now) {
     if (mode !== 'driving' || exit.open || disposed) return;
@@ -469,10 +585,12 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
         message = 'Мягкая посадка! × ' + softLandings;
         until = clock + 1.2;
       }
+      crossing();
+      if (car.x >= car.dragUntil) car.dragUntil = 0;
       if (car.x >= gates[station + 1]) return arrive();
       if (!car.fuel) return display('empty');
     }
-    audio.drive(car.vx);
+    audio.drive(car.vx, held.gas.size > 0, held.brake.size > 0);
     paint();
     frame = requestAnimationFrame(tick);
   }
@@ -485,12 +603,24 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     const fuel = Math.ceil(100 * car.fuel);
     if ($('meter').value !== fuel) $('meter').value = fuel;
     write($('.ogr-fuel b'), fuel + '%');
-    write($('.ogr-dash b'), String(Math.round(Math.abs(car.vx) * 3.6)));
+    write($('.ogr-dash b'), String(speed(car)));
     write($('.ogr-dash small'), metres + ' / ' + gates.at(-1) + ' м');
     $('.ogr-route span').style.transform = 'scaleX(' + car.x / gates.at(-1) + ')';
     hops.forEach((hop, i) => hop.classList.toggle('filled', station > i));
     const remaining = Math.ceil(gates[station + 1] - car.x);
-    write($('.ogr-nav'), mode !== 'driving' ? '' : car.air > .28 ? 'Выровняй машину педалями' : clock < until ? message :
+    const zone = zones[crossed], ahead = zone && zone.x - car.x <= warningRange;
+    if (host.dataset.raceCrossed !== String(crossed)) host.dataset.raceCrossed = String(crossed);
+    if (host.dataset.raceClean !== String(clean)) host.dataset.raceClean = String(clean);
+    if (clock >= resultUntil && host.dataset.raceResult) delete host.dataset.raceResult;
+    if (ahead) {
+      if (host.dataset.raceObstacle !== zone.kind) host.dataset.raceObstacle = zone.kind;
+      $('.ogr-nav').classList.toggle('on-pace', onPace(car, zone));
+    } else if (host.dataset.raceObstacle) {
+      delete host.dataset.raceObstacle;
+      $('.ogr-nav').classList.remove('on-pace');
+    }
+    write($('.ogr-nav'), mode !== 'driving' ? '' : ahead ? zone.hint + ' · ' + Math.ceil(zone.x - car.x) + ' м' :
+      car.air > .28 ? 'Выровняй машину педалями' : clock < until ? message :
       (station < 3 ? 'Заправка ' + (station + 1) : 'Финиш') + ' • ' + remaining + ' м');
     ctx.setTransform(density, 0, 0, density, 0, 0);
     landscape(ctx, W, H, car, station, exam, reduced.matches);
@@ -520,7 +650,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       if (exit.open) exit.close();
       host.replaceChildren();
       host.classList.remove('ogr');
-      for (const field of ['raceState', 'raceStation', 'raceDistance']) delete host.dataset[field];
+      for (const field of ['raceState', 'raceStation', 'raceDistance', 'raceObstacle', 'raceResult', 'raceCrossed', 'raceClean']) delete host.dataset[field];
     },
   };
 }
@@ -651,6 +781,7 @@ function skyline(g, w, h, x, hues, exam) {
       }
       g.restore();
     }
+    if (level === 0) wayside(g, w, h, x, hues);
     if (level === 1) {
       const tones = {far, mid, near, light:'#fff3d4', wash:'#fff7db55'};
       g.save();
@@ -663,6 +794,65 @@ function skyline(g, w, h, x, hues, exam) {
       }
       g.restore();
     }
+  }
+}
+
+// A longer, slower parallax layer. Landmarks pass behind the nearer ridge,
+// so the guide's own skyline and the road signs always read in front.
+function wayside(g, w, h, x, hues) {
+  const [, light, far, mid] = hues;
+  const drift = x / 215;
+  const s = Math.min(w * .0038, h * .0038);
+  for (let i = Math.floor(drift) - 1; i <= Math.floor(drift) + 1; i++) {
+    const px = (i + .21 - drift) * w;
+    if (px < -100*s || px > w+100*s) continue;
+    g.save();
+    g.translate(px, h * .566);
+    g.scale(s,s);
+    if (i % 3 === 0) {
+      // Wind farm.
+      for (const [dx,dy,k] of [[-36, -34, .68], [31, -42, .78], [-5, -57, 1]]) {
+        polygon(g,mid,[dx-2,2,dx-.65,dy,dx+.65,dy,dx+2,2]);
+        g.save();
+        g.translate(dx,dy);
+        g.rotate(x*.047 + dx);
+        for (let j=0; j<3; j++) {
+          g.rotate(2*Math.PI/3);
+          polygon(g,snow,[0,0,-1.7,-8*k,0,-23*k,1,-7*k],mid,.35);
+        }
+        dot(g,0,0,2.1,mid);
+        g.restore();
+      }
+    } else if (i % 3 === 1) {
+      // A pair of gondolas over the pass.
+      for (const t of [-1,1]) {
+        const dx = 63*t, dy = -49+16*t;
+        polygon(g,mid,[dx-3,1,dx-1,dy,dx+1,dy,dx+3,1]);
+        box(g,dx-5,dy-1,10,2,mid);
+      }
+      polygon(g,mid,[-63,-65.6,63,-33.6,63,-32.4,-63,-64.4]);
+      for (const dx of [-28,22]) {
+        const dy = -49 + 16*dx/63;
+        box(g,dx-.65,dy,1.3,6,mid);
+        polygon(g,mid,[dx-6,dy+5,dx+6,dy+5,dx+8,dy+12,dx+5,dy+17,dx-5,dy+17,dx-8,dy+12]);
+        box(g,dx-5,dy+7,4,5,light);
+        box(g,dx+1,dy+7,4,5,light);
+      }
+    } else {
+      // Stone viaduct and a little train.
+      for (let a = -70; a <= 42; a += 28) {
+        box(g,a,-32,28.5,33,mid);
+        dot(g,a+14,-16,11,far);
+        box(g,a+3,-16,22,17,far);
+      }
+      box(g,-73,-34,146,3,light);
+      for (let a = -34; a <= 32; a += 22) {
+        polygon(g,mid,[a,-35,a,-44,a+15,-44,a+20,-39,a+20,-35]);
+        box(g,a+2,-42,5,4,snow);
+        box(g,a+9,-42,6,4,snow);
+      }
+    }
+    g.restore();
   }
 }
 
@@ -700,6 +890,54 @@ function post(g, x, y, size, finish, passed) {
       g.moveTo(.19,-2.63); g.lineTo(.39,-2.63);
       g.bezierCurveTo(.39,-2.18,.61,-2.18,.61,-2.42);
       g.lineTo(.61,-2.83); g.lineTo(.4,-3.04); g.stroke();
+    }
+  }
+  g.restore();
+}
+
+function obstacle(g, zone, x, y, s, car, still) {
+  const water = zone.kind === 'ford';
+  const base = water ? '#187491' : '#884326', foam = water ? '#b7fbff' : '#ffc77b';
+  g.save();
+  g.translate(x, y);
+  g.scale(s, s);
+  // Warning diamond at the near bank, two marker poles.
+  for (const dx of [0,zoneLength]) {
+    box(g,dx-.074, -1.32,.148,1.4,ink);
+    box(g,dx-.07, -1.23,.14,.42,snow);
+    box(g,dx-.07, -.5,.14,.29,snow);
+  }
+  box(g,-.07,-2.5,.14,1.27,ink);
+  polygon(g,'#ffcb51',[-1,-2.5,0,-3.5,1,-2.5,0,-1.5],ink,.092);
+  g.strokeStyle = ink;
+  g.lineWidth = .117;
+  for (let j = 0; j < 2; j++) {
+    g.beginPath();
+    if (water) {
+      const dy = -2.72+j*.36;
+      g.moveTo(-.49,dy);
+      g.quadraticCurveTo(-.27,dy-.22,0,dy);
+      g.quadraticCurveTo(.27,dy+.22,.49,dy);
+    } else {
+      const dx = -.32+j*.38;
+      g.moveTo(dx,-2.86); g.lineTo(dx+.29,-2.5); g.lineTo(dx,-2.14);
+    }
+    g.stroke();
+  }
+  box(g,0,-.14,zoneLength,.75,base);
+  for (let j = 0; j < zoneLength; j++) {
+    const top = -.15 + Math.sin(j * 7.5) * .06;
+    polygon(g,base,[j,0,j+.28,top,j+.66,top-.08,j+1,0]);
+    box(g,j+.18,top+.13,.45,.045,foam);
+    box(g,j+.45,.24+top*.3,.4,.06,foam);
+    if (!water) dot(g,j+.4,.38,.093,'#693421');
+  }
+  const pos = car.x-zone.x;
+  if (!still && pos >= 0 && pos <= zoneLength && Math.abs(car.vx) > 1) {
+    for (let j = 0; j < 14; j++) {
+      const t = (pos*.31 + j/14) % 1;
+      const dx = pos-1.09-t*2.35, dy = -.24-4*t*(1-t)*(.46+(j%4)*.26);
+      dot(g,dx,dy,(1-t)*.15,j%3 ? foam : base);
     }
   }
   g.restore();
@@ -779,7 +1017,7 @@ function landscape(g, w, h, car, station, exam, still) {
   g.lineJoin = g.lineCap = 'round';
   const hues = palettes[exam] || palettes[15];
   skyline(g, w, h, still ? 0 : car.x, hues, exam);
-  const s = Math.max(19, Math.min(Math.max(25, w/21), h/13.7));
+  const s = Math.max(16, Math.min(Math.max(19, w/28), h/14.5));
   const cx = w * .29;
   const cy = h * .678;
   const focus = car.y * .56 + (road(car.x-2) + road(car.x+3)) * .22;
@@ -787,7 +1025,8 @@ function landscape(g, w, h, car, station, exam, still) {
   const Y = p => cy + s * (focus - road(p));
   const left = Math.floor(car.x - cx / s) - 2, right = Math.ceil(left + w / s) + 5;
   for (let p = left; p < right; p++) {
-    if (p % 3 || Math.abs(p)<2 || gates.some(x => Math.abs(x-p)<2)) continue;
+    if (p % 7 || Math.abs(p)<2 || gates.some(x => Math.abs(x-p)<2) ||
+        zones.some(z => p > z.x-3 && p < z.x+zoneLength+2)) continue;
     const height = s * (2.1 + Math.cos(p*1.12)*1.03);
     tree(g,X(p),Y(p),height,hues[4]);
     if (p%2) tree(g,X(p)+.68*s,Y(p+.68),height*.66,'#428875');
@@ -824,7 +1063,11 @@ function landscape(g, w, h, car, station, exam, still) {
     g.stroke();
   }
   g.setLineDash([]);
-  if (!still && Math.abs(car.vx) > 2 && car.air === 0) {
+  for (const zone of zones) {
+    if (zone.x + zoneLength >= left && zone.x <= right) obstacle(g,zone,X(zone.x),Y(zone.x),s,car,still);
+  }
+  if (!still && Math.abs(car.vx) > 2 && car.air === 0 &&
+      !zones.some(z => car.x >= z.x && car.x <= z.x+zoneLength)) {
     for(let i=0;i<8;i++) {
       const t=(i/8 + Math.abs(car.x)*.23)%1;
       const p=car.x-Math.sign(car.vx)*(1.26+t*2.1);

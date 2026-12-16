@@ -122,7 +122,7 @@ export async function bootGeometryGuide(config){
  if(!drafts||typeof drafts!=='object')localDraft=drafts={};
  let current=byId.get(read(prefix+':page',''))||all[0],localCurrent=current;
  let role='',seat='',scope='',rid='',transport,remote,room,connection,presence,unsubs=[],runtime,authData,run=0,member='',epoch='',net=false;
- let roomOwner='', seatOwners={}, roomMembers={}, profileKey='', lastCanvas=0, tool='cursor',brush='#a32b3c',thickness=4,rendered='',feedbackTimer,dialogFocus,loading=false;
+ let roomOwner='', seatOwners={}, roomMembers={}, profileKey='', tool='cursor',brush='#a32b3c',thickness=4,rendered='',feedbackTimer,dialogFocus,loading=false;
  const memberSlots=new Set(['A','B']),joined=()=>!!role,teacher=()=>role==='teacher',writing=()=>role!=='observer';
  const input=$('#ogeInput'), dialog=$('#ogeDialog'), dlgBody=$('#ogeDialogBody'), result=$('#ogeResult');
  const questButton=create('button'), questError=create('p');
@@ -156,45 +156,144 @@ export async function bootGeometryGuide(config){
   button.dataset.action='formulas';button.setAttribute('aria-haspopup','dialog');$('.oge-tools').append(button);
  }
 
- const layers=[$('#ogeInk'),$('#ogePadInk')].map(svg=>createSvgInkLayer({svg}));
+ // One pointer capture over the entire worksheet. The existing figure/pad
+ // surfaces keep their coordinates. A stroke can continue past either edge.
+ const main=$('.oge-main'), paper=document.createElementNS(svgNS,'svg');
+ paper.id='ogePageInk';paper.setAttribute('aria-label','Записи на всём листе');main.append(paper);
+ // A cached stylesheet must never leave the capture surface in grid flow.
+ let inkStyleFallback;
+ if(getComputedStyle(paper).position!=='absolute'){
+  main.style.cssText+=';position:relative;overflow:clip;isolation:isolate';
+  paper.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2';
+  inkStyleFallback=create('style',`
+   .oge-main button{position:relative;z-index:3}
+   .oge-main :is(#ogeInk,#ogePadInk){overflow:visible;pointer-events:none}
+   .oge-main .oge-board{z-index:1}
+   .oge-main .oge-sheet-top button{padding-inline:6px;min-width:44px;font-size:12px}
+   @media (max-width:700px),(max-height:660px){
+    .oge-guide[data-exam="19"][data-focus="work"] #boardToolbar:not([hidden]){display:block}
+    .oge-guide[data-exam="19"][data-focus="work"] .oge-main .oge-sheet{padding-left:calc(65px + var(--safe-l))}
+    .oge-guide[data-exam="19"] .oge-main #ogeStatement{font-size:14px;line-height:1.2}
+   }
+   @media (max-height:565px),(min-width:671px) and (max-height:660px){
+    .oge-guide[data-exam="19"][data-focus="work"] #boardToolbar:not([hidden]):not(.collapsed){display:grid}
+    .oge-guide[data-exam="19"][data-focus="work"] .oge-main .oge-sheet{padding-left:calc(112px + var(--safe-l))}
+   }
+   @media (max-height:430px) and (orientation:landscape){
+    .oge-guide[data-exam="19"][data-focus="work"] .oge-main .oge-sheet{padding:4px 10px 4px calc(160px + var(--safe-l));gap:2px}
+    .oge-guide[data-exam="19"] .oge-main #ogeStatement{font-size:13px;line-height:1.18;gap:3px 6px}
+    .oge-guide[data-exam="19"] .oge-main .oge-claim-note{display:none}
+    .oge-guide[data-exam="19"] .oge-claim-tabs::before{display:none}
+   }
+  `);
+  main.append(inkStyleFallback);
+ }
+ const zones=['figure','pad','page'],boards=[$('#ogeInk'),$('#ogePadInk'),paper];
+ const layers=boards.map(svg=>createSvgInkLayer({svg}));
  const prefixSurface=(id,zone,view)=>id+'__'+zone+'__'+view;
  const sec=()=>seat||'A';
  const panelKey=(slot=sec())=>teacher()?(seatOwners[slot]||'empty-'+slot):role==='student'?member:'observer-'+member;
- const readSurface=i=>prefixSurface(current.id,i?'pad':'figure',joined()?panelKey():'solo');
+ const readSurface=i=>prefixSurface(current.id,zones[i],joined()?panelKey():'solo');
+ const authorizedSurface=i=>prefixSurface(current.id,zones[i],teacher()?'shared':joined()?panelKey():'solo');
  const storage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)};
- const feed=(r,f)=>{
-  layers.forEach(l=>l.apply(r,f));
-  for(let i=0;i<2;i++){
-   const id=readSurface(i);
-   const other=prefixSurface(current.id,i?'pad':'figure','shared');
-   const showShared=joined()&&r.surface===other;
-   if(showShared)layers[i].apply({...r,id:'shared-'+r.id,surface:id},f);
+ const getAuthor=()=>role?member:'solo';
+ // Save the starting layout, not device pixels. Reproject each point onto
+ // the same part of a partner's sheet (or PDF), including letterboxed figures.
+ const unit=[0,0,1000,1000],anchors=['figure','pad','claim1','claim2','claim3','text','left','right'];
+ function box(el,parent){
+  const r=el?.getBoundingClientRect();
+  if(!r?.width||!r.height||!parent.width||!parent.height)return null;
+  return [(r.left-parent.left)/parent.width,(r.top-parent.top)/parent.height,r.width/parent.width,r.height/parent.height].map(n=>n*1000);
+ }
+ function layout(){
+  const p=main.getBoundingClientRect(),frames={page:unit};
+  for(const [key,el] of Object.entries({figure:boards[0],pad:boards[1],text:$('#ogeStatement'),left:$('.oge-sheet'),right:$('.oge-side')})){
+   const r=box(el,p);if(r)frames[key]=r;
   }
- };
+  for(const li of main.querySelectorAll('.oge-claims li')){
+   const r=box(li,p);if(r)frames['claim'+li.value]=r;
+  }
+  return frames;
+ }
+ function contains(r,[x,y]){return r&&x>=r[0]&&y>=r[1]&&x<=r[0]+r[2]&&y<=r[1]+r[3];}
+ function mapPoint([x,y],a,b){
+  return [b[0]+(x-a[0])/a[2]*b[2],b[1]+(y-a[1])/a[3]*b[3]];
+ }
+ function project(record,zone,frames,target='page'){
+  const source=record.meta?.worksheet;
+  if(!source){
+   if(!frames[zone])return [];
+   return zone===target?record.points:record.points.map(p=>mapPoint(p,unit,frames[zone]));
+  }
+  const valid=r=>Array.isArray(r)&&r.length===4&&r.every(n=>Number.isFinite(n)&&Math.abs(n)<10000)&&r[2]>.01&&r[3]>.01;
+  if(!valid(source[zone])||!valid(source.page))return [];
+  const keys=anchors.filter(k=>valid(source[k]));
+  const output=[],gap=[];
+  let previous;
+  // Across gutters between two anchors, interpolate the displacement
+  // instead of snapping to a different PDF/screen layout at each edge.
+  function bridge(next){
+   if(previous&&next&&gap.length){
+    const delta=gap.length+1;
+    gap.forEach(({index,src},i)=>{
+     const t=(i+1)/delta;
+     output[index]=src.map((v,j)=>v+(1-t)*(previous.dst[j]-previous.src[j])+t*(next.dst[j]-next.src[j]));
+    });
+   }
+   previous=next;gap.length=0;
+  }
+  for(const p of record.points){
+   const q=mapPoint(p,unit,source[zone]);
+   const key=keys.find(k=>contains(source[k],q))||'page';
+   // A narrow screen displays either the task or the scratch pad. Don't
+   // superimpose notes belonging to the hidden half or to another claim.
+   if(!frames[key]){bridge(null);continue;}
+   const dest=mapPoint(q,source[key],frames[key]);
+   if(key==='left'||key==='right')gap.push({index:output.length,src:q});else bridge({src:q,dst:dest});
+   output.push(dest);
+  }
+  return target==='page'?output:output.map(p=>mapPoint(p,frames[target],unit));
+ }
+ let frames=layout(),pointer;
+ function feed(r,flags){
+  const i=zones.findIndex((zone,j)=>r.surface===readSurface(j)||joined()&&r.surface===prefixSurface(current.id,zone,'shared'));
+  if(i<0)return;
+  const layer=frames[zones[i]]?i:2;
+  const id=r.surface!==readSurface(i)?'shared-'+r.id:r.id;
+  // Keep the hidden panel intact while rendering any visible continuation
+  // on the page. A size change must not look like a cleared worksheet.
+  if(layer!==i)layers[i].apply({...r,id,surface:readSurface(i)},flags);
+  const points=r.deleted?[]:project(r,zones[i],frames,zones[layer]);
+  layers[layer].apply({...r,id,points,surface:readSurface(layer)},flags);
+ }
  const local=createLocalInkStream({scope:'solo',storage,storageKey:prefix+':ink',onChange:feed});
  const active=()=>remote||local;
- const proxy=Object.fromEntries(['startStroke','append','finish','erase','getRecords','flush'].map(m=>[m,(...args)=>active()[m](...args)]));
- const getAuthor=()=>role?member:'solo';
- const visible=(records,id,zone,view)=>{
-  const panel=panelKey(view);
-  return records.filter(r=>!r.deleted&&(joined()?(r.surface===prefixSurface(id,zone,panel)||r.surface===prefixSurface(id,zone,'shared')):r.surface===prefixSurface(id,zone,'solo')));
+ function syncInk(){
+  frames=layout();
+  layers.forEach((layer,i)=>{layer.clear();layer.setSurface(readSurface(i));});
+  for(const r of active().getRecords())feed(r,{history:true});
+ }
+ // The shared controller performs hit-testing and chronological undo in
+ // worksheet coordinates, including legacy strokes. Only the writer's
+ // surfaces can be erased; presentation scale never changes stored data.
+ let origin;
+ const proxy={
+  startStroke(_,options,point){
+   frames=layout();
+   const i=contains(frames.figure,point)?0:contains(frames.pad,point)?1:2;
+   origin=frames[zones[i]];
+   return active().startStroke(authorizedSurface(i),{...options,meta:{worksheet:frames}},mapPoint(point,origin,unit));
+  },
+  append:(id,points)=>active().append(id,points.map(p=>mapPoint(p,origin,unit))),
+  finish:id=>active().finish(id),erase:id=>active().erase(id),flush:()=>active().flush(),
+  getRecords(){
+   return zones.flatMap((zone,i)=>active().getRecords(authorizedSurface(i)).map(r=>({...r,points:project(r,zone,frames)}))).filter(r=>r.points.length);
+  }
  };
- let pointer=Array.from(document.querySelectorAll('#ogeInk,#ogePadInk')).map((svg,i)=>null);
- function syncInk(reset=false){
-  const records=active().getRecords();
-  layers.forEach((layer,i)=>{
-   if(reset)layer.clear();
-   const s=readSurface(i);layer.setSurface(s);
-   for(const r of visible(records,current.id,i?'pad':'figure')){
-    layer.apply(r.surface===s?r:{...r,id:'shared-'+r.id,surface:s},{history:true});
-   }
-  });
- }
- function authorizedSurface(i){
-  return prefixSurface(current.id,i?'pad':'figure',teacher()?'shared':joined()?panelKey():'solo');
- }
- function resizePane(focus,rememberCanvas=true){
-  document.body.dataset.focus=focus;if(rememberCanvas)lastCanvas=focus==='ink'?1:0;
+ const resizeInk=new ResizeObserver(()=>{if(JSON.stringify(layout())!==JSON.stringify(frames))syncInk();});
+ for(const node of [main,boards[0],boards[1],$('#ogeStatement')])resizeInk.observe(node);
+ function resizePane(focus){
+  document.body.dataset.focus=focus;
   $('#ogePad span').textContent=focus==='ink'?'Задача':'Поле';
   $('#ogePad').setAttribute('aria-pressed',String(focus==='ink'));
  }
@@ -204,6 +303,7 @@ export async function bootGeometryGuide(config){
   const el=$('#ogeFeedback');el.hidden=true;void el.offsetWidth;el.dataset.result=good?'good':'bad';el.hidden=false;
   el.textContent=good?'✓':'↻';feedbackTimer=setTimeout(()=>{el.hidden=true;},720);
   result.textContent=message;result.dataset.result=good?'good':'bad';
+  cueSheet(good?'good':'bad');
  }
  function progress(){
   const done=new Set([...solved].map(id=>byId.get(id)?.prototypeId).filter(Boolean));
@@ -224,12 +324,13 @@ export async function bootGeometryGuide(config){
  }
  function setTask(task,force=false){
   if(!task)return;
-  pointer.forEach(p=>p?.flush());
+  pointer?.flush();
   current=task;
   if(!joined()){localCurrent=task;save(prefix+':page',task.id);}
   if(rendered===task.id&&!force){progress();return;}
+  const changed=!!rendered&&rendered!==task.id;
   rendered=task.id;
-  resizePane('work',false);
+  resizePane('work');
   document.body.dataset.hasDiagram=task.svg&&config.exam!==19?'true':'false';
   $('#ogeIndex').value=task.prototypeId;
   $('#ogeSource').textContent='Банк MathStart · '+task.sourceId;
@@ -254,7 +355,16 @@ export async function bootGeometryGuide(config){
   }
   input.disabled=$('#ogeCheck').disabled=!writing();
   for(const c of document.querySelectorAll('[data-oge-choice]'))c.disabled=!writing();
-  syncInk(true);progress();
+  syncInk();progress();
+  if(changed){
+   cueSheet('turn');
+   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    for(const node of [$('#ogeStatement'),f]){
+     node.getAnimations?.().forEach(animation=>animation.cancel());
+     node.animate?.([{opacity:.55},{opacity:1}],{duration:160,easing:'ease-out'});
+    }
+   }
+  }
  }
  function renderStatement(task){
   const host=$('#ogeStatement');
@@ -268,7 +378,7 @@ export async function bootGeometryGuide(config){
   function selected(ix){controls.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===ix)));cards.forEach((c,j)=>c.dataset.active=String(j===ix));}
   for(let i=1;i<parts.length;i+=2){
    const b=create('button',parts[i]);b.type='button';b.setAttribute('aria-label','Утверждение '+parts[i]);
-   const ix=controls.length;b.onclick=()=>selected(ix);controls.push(b);tabs.append(b);
+   const ix=controls.length;b.onclick=()=>{selected(ix);syncInk();};controls.push(b);tabs.append(b);
    const item=create('li');item.value=Number(parts[i]);rich(item,parts[i+1].trim());cards.push(item);list.append(item);
   }
   const guide=create('p',task.answers[0]?.length===2?'Запишите два номера подряд, без пробелов и запятых.':'Запишите номер верного утверждения.');
@@ -365,6 +475,102 @@ export async function bootGeometryGuide(config){
    closeActivity();notify('Не удалось открыть «'+title+'».');console.error(error);
   }
  }
+ const theoryButton=create('button','Теория');
+ theoryButton.id='ogeTheory';theoryButton.type='button';
+ theoryButton.setAttribute('aria-haspopup','dialog');
+ const sheetSound=create('button','♪');
+ sheetSound.id='ogeSheetSound';sheetSound.type='button';
+ sheetSound.setAttribute('aria-label','Звуки урока');sheetSound.setAttribute('aria-pressed','false');
+ sheetSound.title='Звуки урока';
+ const sheetTop=$('.oge-sheet-top');
+ const compactLessonHeader=matchMedia('(max-height:365px) and (orientation:landscape)');
+ function placeLessonTools(){
+  const activeControl=document.activeElement;
+  if(compactLessonHeader.matches)questButton.before(theoryButton,sheetSound);
+  else sheetTop.append(theoryButton,sheetSound);
+  if(activeControl===theoryButton||activeControl===sheetSound)activeControl.focus({preventScroll:true});
+ }
+ placeLessonTools();compactLessonHeader.addEventListener('change',placeLessonTools);
+ const Audio=window.AudioContext||window.webkitAudioContext;
+ let sheetAudio,sheetVolume,sheetSoundOn=false;
+ const sheetCues={tap:[460],turn:[470,620],good:[520,660,784],bad:[370,294]};
+ function cueSheet(name){
+  if(!sheetSoundOn||sheetAudio?.state!=='running')return;
+  const context=sheetAudio,begin=context.currentTime;
+  sheetCues[name].forEach((frequency,i)=>{
+   const at=begin+i*.073,osc=context.createOscillator(),gain=context.createGain();
+   osc.type='sine';osc.frequency.value=frequency;
+   gain.gain.setValueAtTime(.001,at);gain.gain.exponentialRampToValueAtTime(.18,at+.012);
+   gain.gain.exponentialRampToValueAtTime(.001,at+.095);
+   osc.connect(gain);gain.connect(sheetVolume);osc.onended=()=>{osc.disconnect();gain.disconnect();};
+   osc.start(at);osc.stop(at+.1);
+  });
+ }
+ if(!Audio){sheetSound.disabled=true;sheetSound.title='Звук недоступен в этом браузере';}
+ sheetSound.onclick=async()=>{
+  if(!Audio)return;
+  sheetSoundOn=!sheetSoundOn;sheetSound.setAttribute('aria-pressed',String(sheetSoundOn));
+  if(!sheetSoundOn){if(sheetVolume)sheetVolume.gain.value=0;return;}
+  try{
+   if(!sheetAudio){sheetAudio=new Audio();sheetVolume=sheetAudio.createGain();sheetVolume.connect(sheetAudio.destination);}
+   sheetVolume.gain.value=.24;
+   if(sheetAudio.state!=='running')await sheetAudio.resume();
+   cueSheet('turn');
+  }catch{sheetSoundOn=false;sheetSound.setAttribute('aria-pressed','false');}
+ };
+ document.addEventListener('click',e=>{
+  const control=e.target?.closest?.('button,summary');
+  if(!e.isTrusted||!control||control.disabled||control===sheetSound||control.id==='ogeCheck'||
+    control.matches('#ogePrev,#ogeNext,#ogeVariant')||control.closest('.oge-activity:is([data-kind="race"],[data-kind="quest"])'))return;
+  if(control.closest('#ogeApp,#boardToolbar,#ogeDialog,#lessonModal,#sessionPanel,.oge-activity'))
+   cueSheet(control.matches('#ogeTheory,[data-theory="next"],[data-theory="prev"]')?'turn':'tap');
+ },true);
+ document.addEventListener('visibilitychange',()=>{if(sheetVolume)sheetVolume.gain.value=document.hidden||!sheetSoundOn?0:.24;});
+ addEventListener('pagehide',()=>{
+  sheetSoundOn=false;sheetSound.setAttribute('aria-pressed','false');
+  if(sheetAudio&&sheetAudio.state!=='closed')void sheetAudio.close().catch(()=>{});
+  sheetAudio=sheetVolume=null;
+ });
+ const theorySeenKey=prefix+':theory-intro-v1';
+ const styleIsReady=()=>getComputedStyle(document.body).getPropertyValue('--oge-lesson-flow-ready').trim()==='1';
+ // A cached worksheet can carry the old stylesheet beside a new module.
+ // Fetch the coordinated CSS without changing any public worksheet link.
+ const lessonStyle=styleIsReady()?Promise.resolve(true):new Promise(resolve=>{
+  const link=create('link');link.rel='stylesheet';
+  link.href=new URL('./oge-geometry-guide.css?v=lesson-flow-1',import.meta.url).href;
+  const finish=()=>{
+   clearTimeout(timer);
+   const ready=styleIsReady();
+   if(ready){
+    const path=new URL(link.href).pathname;
+    for(const old of document.querySelectorAll('link[rel="stylesheet"][href]'))
+     if(old!==link&&new URL(old.href).pathname===path)old.disabled=true;
+    inkStyleFallback?.remove();
+   }
+   resolve(ready);
+  };
+  const timer=setTimeout(finish,4200);
+  link.addEventListener('load',finish,{once:true});link.addEventListener('error',finish,{once:true});
+  document.head.append(link);
+ });
+ let theoryLoading=false,theoryRetry=0;
+ async function openTheory(automatic=false){
+  if(theoryLoading||document.querySelector('dialog[open]'))return;
+  theoryLoading=true;theoryButton.setAttribute('aria-busy','true');
+  try{
+   if(!(await lessonStyle)&&!styleIsReady()){if(!automatic)notify('Теория не открылась. Обновите страницу.');return;}
+   const src='./oge-theory.js'+(theoryRetry?'?retry='+theoryRetry:'');
+   const {createGeometryTheory}=await import(src).catch(error=>{theoryRetry++;throw error;});
+   // A slow first load must not interrupt a lesson or steal focus from work.
+   if(document.querySelector('dialog[open]')||automatic&&(joined()||document.activeElement!==document.body))return;
+   startActivity('theory','Теория перед задачами',theoryButton,()=>createGeometryTheory({
+    host:activityHost,exam:config.exam,groups,renderMath:rich,onClose:closeActivity,
+    onPractice:()=>{save(theorySeenKey,true);closeActivity();}
+   }));
+  }catch(error){if(!automatic)notify('Теория не открылась. Попробуйте ещё раз.');console.error(error);}
+  finally{theoryLoading=false;theoryButton.removeAttribute('aria-busy');}
+ }
+ theoryButton.onclick=()=>void openTheory();
  function formulas(){
   startActivity('formulas','Формулы',$('#ogeFormulas'),()=>{
    const close=create('button','×');
@@ -537,49 +743,76 @@ export async function bootGeometryGuide(config){
   return svg;
  }
  function snapshot(mode){
-  pointer.forEach(p=>p?.flush());
+  pointer?.flush();
   const records=mode==='notes'?active().getRecords():[], ret=[];
   const participants=Object.entries(roomMembers).filter(([id,m])=>okId(id)&&m?.role==='student'&&memberSlots.has(m.seat))
     .sort((a,b)=>a[1].seat.localeCompare(b[1].seat)||(a[1].joinedAt||0)-(b[1].joinedAt||0));
   for(const task of all){
    const typed=mode==='notes'&&typeof drafts[task.id]==='string'?drafts[task.id].trim():'';
-   const page={task,figure:visible(records,task.id,'figure'),pad:visible(records,task.id,'pad'),typed};
+   const recordsFor=view=>zones.flatMap(zone=>records
+     .filter(r=>!r.deleted&&r.surface===prefixSurface(task.id,zone,view))
+     .map(r=>({...r,zone})));
+   const common=joined()?recordsFor('shared'):[];
+   let count=0;
    if(teacher()&&mode==='notes'){
-    const filter=(zone,id)=>records.filter(r=>!r.deleted&&r.surface===prefixSurface(task.id,zone,id));
-    const figureShared=filter('figure','shared'),padShared=filter('pad','shared');
-    let count=0;
     for(const [id,p] of participants){
-     const f=filter('figure',id), d=filter('pad',id);
-     if(!f.length&&!d.length)continue;
-     ret.push({task,view:p.seat,figure:[...f,...figureShared],pad:[...d,...padShared],typed:count?'':typed,hasInk:true});
+     const mine=recordsFor(id);
+     if(!mine.length)continue;
+     ret.push({task,view:p.seat,ink:[...mine,...common],typed:count?'':typed,hasInk:true});
      count++;
     }
-    if(!count)ret.push({task,figure:figureShared,pad:padShared,typed,hasInk:!!(figureShared.length||padShared.length||typed)});
-   }else ret.push({...page,hasInk:!!(page.figure.length||page.pad.length||typed)});
+   }
+   if(!count){
+    const ink=teacher()?common:[...recordsFor(joined()?panelKey():'solo'),...common];
+    ret.push({task,ink,typed,hasInk:!!(ink.length||typed)});
+   }
   }
   return ret;
  }
  function capture(page,{includeInk}){
-  const p=create('div');p.style.cssText='width:1150px;height:790px;background:#fffbf2;color:#272723;font:21px/1.35 Arial,sans-serif;padding:38px;box-sizing:border-box';
+  const css='p{white-space:pre-line;margin:.45em 0} h1{font-size:29px;margin:0 0 15px}';
+  const p=create('div');p.style.cssText='position:relative;width:1150px;height:790px;background:#fffbf2;color:#272723;font:21px/1.35 Arial,sans-serif;padding:38px;box-sizing:border-box';
   p.append(create('h1',config.title+' · '+page.task.sourceId+(page.view?' · '+page.view:'')));
-  caption(p,page.task.statement);
+  const text=create('p'),claims=[];
+  if(config.exam===19){
+   const lines=page.task.statement.split(/\n(?=\s*[123][).])/);
+   rich(text,lines.shift());
+   for(const line of lines){
+    const item=create('span');item.style.display='block';rich(item,line);text.append(item);claims.push(item);
+   }
+  }else rich(text,page.task.statement);
+  p.append(text);
   const panels=create('div');panels.style.cssText='display:flex;gap:20px;margin-top:18px';p.append(panels);
-  for(const [zone,list] of [['figure',page.figure],['pad',page.pad]]){
+  const refs={text};
+  for(const zone of ['figure','pad']){
    const box=create('div');box.style.cssText='position:relative;width:49%;height:377px;background-color:#fffdf6;border:1px solid #ddd7c8;overflow:hidden';
+   refs[zone]=box;
    if(zone==='figure'&&config.exam!==19){
     const f=diagram(page.task.svg,'pdf');
     if(f){
       const v=f.viewBox.baseVal,ratio=v.height?v.width/v.height:1.6667,w=Math.min(520,360*ratio),h=w/ratio;
       const frame=create('div');frame.style.cssText='position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:'+w+'px;height:'+h+'px';
-      f.style.cssText='width:100%;height:100%';frame.append(f);
-      if(includeInk&&list.length)frame.append(imageStroke(list));box.append(frame);
-    }else if(includeInk&&list.length)box.append(imageStroke(list));
+      f.style.cssText='width:100%;height:100%';frame.append(f);box.append(frame);refs.figure=frame;
+    }
    }else box.style.backgroundImage='radial-gradient(#d3cdc0 1px, transparent 1px)';
-   box.style.backgroundSize='16px 16px';
-   if((zone!=='figure'||config.exam===19)&&includeInk&&list.length)box.append(imageStroke(list));panels.append(box);
+   box.style.backgroundSize='16px 16px';panels.append(box);
   }
   if(includeInk&&page.typed)caption(p,'Записанный ответ: '+page.typed);
-  return captureWorksheetJpeg({node:p,width:1150,height:790,scale:1.35,quality:.88,background:'#fffbf2',css:'p{white-space:pre-line;margin:.45em 0} h1{font-size:29px;margin:0 0 15px}'});
+  if(includeInk&&page.ink.length){
+   // Measure the export's own 1150×790 layout, never navigate a shared lesson.
+   const host=create('div');
+   host.style.cssText='position:fixed;inset:0;visibility:hidden;pointer-events:none;overflow:hidden';
+   host.attachShadow({mode:'closed'}).append(create('style',css),p);
+   document.body.append(host);
+   try{
+    const rect=p.getBoundingClientRect();
+    const out={page:unit,left:[0,0,500,1000],right:[500,0,500,1000]};
+    for(const [key,el] of Object.entries(refs))out[key]=box(el,rect);
+    claims.forEach((c,i)=>out['claim'+(i+1)]=box(c,rect));
+    p.append(imageStroke(page.ink.map(r=>({...r,points:project(r,r.zone,out)}))));
+   }finally{host.remove();}
+  }
+  return captureWorksheetJpeg({node:p,width:1150,height:790,scale:1.35,quality:.88,background:'#fffbf2',css});
  }
  async function exportPdf(mode){
   if(!lesson.pdf.canExport(mode))return;
@@ -624,7 +857,7 @@ export async function bootGeometryGuide(config){
  }
  async function leave(){
   ++run;
-  pointer.forEach(p=>p?.flush());
+  pointer?.flush();
   const was=role, oldMember=member, oldEpoch=epoch, rt=transport;
   remoteDisconnect();room=null;role='';epoch='';seat='';member='';scope='';net=false;roomOwner='';seatOwners={};roomMembers={};profileKey='';solved=own;drafts=localDraft;
   if(was==='student'&&rt)void rt.transaction('seats',v=>{
@@ -695,7 +928,7 @@ export async function bootGeometryGuide(config){
    unsubs.push(transport.subscribe('seats',snap=>{
     const v=snap.val();if(v?.epoch!==epoch)return;
     if(!hasSeat(v)){displaced();return;}
-    seatOwners=v;if(teacher())syncInk(true);
+    seatOwners=v;if(teacher())syncInk();
    }));
    unsubs.push(transport.subscribeConnection(snap=>{
     if(!joined()||epoch!==key)return;
@@ -762,22 +995,24 @@ export async function bootGeometryGuide(config){
    callbacks:{onTeacherCode:onTeacher,onStudentCode:onStudent,onNewLesson:()=>teacherVerified&&startTeacher(true),onRestoreLesson:()=>teacherVerified&&startTeacher(false),
     onDismiss:()=>{++run;},onLeave:()=>{teacherVerified=false;void leave();},
     onSwitchStudent:async()=>{await leave();lesson.ui.showStudentCode();},
-    onTool:t=>{tool=t;pointer.forEach(p=>p.setTool(t));},
-    onColor:c=>{brush=c;pointer.forEach(p=>p.setColor(c));},
-    onWidth:w=>{thickness=w;pointer.forEach(p=>p.setWidth(w));},
-    onUndo:()=>{if(activity.open)return;const other=1-lastCanvas,svg=other?$('#ogePadInk'):$('#ogeInk');if(!pointer[lastCanvas].undo()&&svg.getClientRects().length)pointer[other].undo();},
-    onClear:()=>{const i=lastCanvas,s=authorizedSurface(i);if(joined()&&!teacher())return;for(const r of active().getRecords(s))active().erase(r.id);}
+    onTool:t=>{tool=t;pointer.setTool(t);},
+    onColor:c=>{brush=c;pointer.setColor(c);},
+    onWidth:w=>{thickness=w;pointer.setWidth(w);},
+    onUndo:()=>{if(!activity.open&&!dialog.open)pointer.undo();},
+    onClear:()=>{
+     if(joined()&&!teacher())return;
+     pointer.flush();
+     for(const r of proxy.getRecords())active().erase(r.id);
+    }
    }},
   pdf:{getRole:()=>role,getSessionKey:()=>[epoch,member,seat].join(':'),getPages:snapshot,capture,
    filename:mode=>'ОГЭ-'+config.exam+'-'+(mode==='all'?'все-листы':'записи')+'.pdf',
    onProgress:(i,n)=>notify('Собираем PDF: '+i+' / '+n)}
  });
- pointer=Array.from(document.querySelectorAll('#ogeInk,#ogePadInk')).map((svg,i)=>lesson.createInkPointerController({
-  svg,stream:proxy,getSurface:()=>authorizedSurface(i),getAuthor,canDraw:writing,canErase:r=>r.author===getAuthor(),
+ pointer=lesson.createInkPointerController({
+  svg:paper,stream:proxy,getSurface:()=>authorizedSurface(2),getAuthor,canDraw:writing,canErase:r=>r.author===getAuthor(),
   keyboardTarget:null,initialTool:tool,color:brush,width:thickness
- }));
- $('#ogeInk').addEventListener('pointerdown',()=>lastCanvas=0);
- $('#ogePadInk').addEventListener('pointerdown',()=>lastCanvas=1);
+ });
  for(const [id,fn] of Object.entries({
   ogePrev:()=>step(-1),ogeNext:()=>step(1),ogeVariant:variant,ogeHelp:help,ogeDrive:drive,ogeFormulas:formulas,ogePad:()=>resizePane(document.body.dataset.focus==='ink'?'work':'ink'),
   ogePdf:()=>openDialog('PDF по уроку',body=>{
@@ -802,7 +1037,7 @@ export async function bootGeometryGuide(config){
   if(s.has(k))s.delete(k);else s.add(k);input.value=[...s].sort().join('');remember();
   for(const b of document.querySelectorAll('[data-oge-choice]'))b.setAttribute('aria-pressed',String(s.has(b.dataset.ogeChoice)));
  };
- for(const b of document.querySelectorAll('[data-oge-seat]'))b.onclick=()=>{if(!teacher()||!memberSlots.has(b.dataset.ogeSeat))return;seat=b.dataset.ogeSeat;roomUI();syncInk(true);};
+ for(const b of document.querySelectorAll('[data-oge-seat]'))b.onclick=()=>{if(!teacher()||!memberSlots.has(b.dataset.ogeSeat))return;seat=b.dataset.ogeSeat;roomUI();syncInk();};
  const select=$('#ogeIndex');
  for(const id of pages){
   const t=groups.get(id)[0],o=create('option',t.sourceId+' · '+t.prototypeLabel);o.value=id;select.append(o);
@@ -812,8 +1047,9 @@ export async function bootGeometryGuide(config){
   if(e.defaultPrevented||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||document.querySelector('dialog[open]')||e.target?.closest?.('input,textarea,select,button,summary,[contenteditable=true]'))return;
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();step(e.key==='ArrowRight'?1:-1);}
  });
- addEventListener('pagehide',()=>{closeActivity();disposeActivity();pointer.forEach(p=>p.flush());if(joined())void leave();});
+ addEventListener('pagehide',()=>{closeActivity();disposeActivity();pointer.flush();if(joined())void leave();});
  roomUI();setTask(current,true);
+ if(!new URLSearchParams(location.search).has('quest')&&!read(theorySeenKey,false))void openTheory(true);
  return lesson;
 }
 
