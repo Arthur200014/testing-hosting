@@ -5148,7 +5148,7 @@ async function newLesson(){
   pointer?.flush();clearPending();pendingNote=null;
   await runtime.realtime.transport.update('',{shared:null,ink:null});
   if(token!==session)return;
-  const epoch=Date.now();resetCourse(epoch);broadcast('reset',{epoch});broadcast('lesson',-1);toast('Новое занятие создано.');
+  const epoch=Date.now();resetCourse(epoch);broadcast('reset',{epoch});broadcast('lesson',PREP_LESSON);toast('Новое занятие создано.');
  }catch{if(token===session)toast('Не удалось обновить общую сессию.')}
 }
 const pendingFirebase=new Map(),firebaseTimers=new Map(),awaitingFirebase=new Map();
