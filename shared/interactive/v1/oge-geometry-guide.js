@@ -419,7 +419,14 @@ export async function bootGeometryGuide(config){
    connection:'На снимке одни плитки кажутся меньше других. Достаточно ли фотографии, чтобы это доказать? Предложи способ проверки.'
   }
  };
- let questLoading=false,labRetry=0;
+ let questLoading=false,questRetry=0,labRetry=0;
+ const questLoadError='Квест не открылся. Повторите.';
+ async function loadQuest(){
+  // Browsers remember rejected modules. Bypass that entry only on a manual retry.
+  const src='./oge-quest.js'+(questRetry?'?retry='+questRetry:'');
+  try{return await import(src);}
+  catch(error){questRetry++;throw error;}
+ }
  async function loadLab(){
   // A failed dynamic import can stay cached for the rest of the lesson.
   // Only an explicit retry after a load error needs a fresh module URL.
@@ -433,10 +440,11 @@ export async function bootGeometryGuide(config){
   questLoading=true;questButton.setAttribute('aria-busy','true');
   try{
    const [{createGeometryQuest},claims]=await Promise.all([
-    import('./oge-quest.js'),
+    loadQuest(),
     config.exam===19?import('./oge-quest-claims.js').catch(()=>null):null
    ]);
    if(document.querySelector('dialog[open]'))return;
+   if(result.textContent===questLoadError)notify('');
    const topicCount=new Set(group.map(task=>task.id)).size;
    const prepare=task=>({...task,claimHints:claims?.questClaimHints(task.statement),hint:config.exam===19
     ? 'Проверяй утверждения по одному. Чтобы опровергнуть общее правило, достаточно контрпримера. Чтобы подтвердить его, назови свойство, а не только подходящий рисунок.'
@@ -473,7 +481,7 @@ export async function bootGeometryGuide(config){
     checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
     onClose:closeActivity
    }));
-  }catch(error){notify('Не удалось загрузить квест. Попробуйте ещё раз.');console.error(error);}
+  }catch(error){notify(questLoadError);console.error(error);}
   finally{questLoading=false;questButton.removeAttribute('aria-busy');}
  }
  questButton.onclick=()=>void quest();

@@ -1257,6 +1257,88 @@ async function worksheetAnswerFocus(n,width,height){
     await input.focus();await toolbar.waitFor();
   }finally{await p.context().close();}
 }
+async function questImportRecovery(failed,width=320){
+  const optional=failed==='oge-quest-claims.js', n=optional?19:17;
+  const ids=['1','1.1','1.2'].map(id=>'OGE-'+n+'.'+id);
+  const p=await visit(n,true,'?quest='+ids.join(','));
+  try{
+    const fetches=[];
+    let injected=false;
+    await p.route(/\/oge-quest(?:-art|-claims)?\.js(?:\?.*)?$/,async r=>{
+      const url=new URL(r.request().url()), name=url.pathname.split('/').pop();
+      fetches.push(name+url.search);
+      if(name===failed&&!injected){injected=true;return r.abort('timedout');}
+      return r.fallback();
+    });
+    await p.setViewportSize({width,height:width===526?320:568});
+    await p.reload();
+    const result=p.locator('#ogeResult'), launch=p.locator('#ogeQuest');
+    const input=p.locator('#ogeInput'), dialog=p.locator('dialog.oge-activity[data-kind="quest"][open]');
+    const field=name=>dialog.locator('[data-quest="'+name+'"]');
+    const error='Квест не открылся. Повторите.';
+    const entry='oge-quest.js', art='oge-quest-art.js';
+    if(failed===art){await draw(p,'#ogeInk');await ink(p,1,'#ogeInk');}
+    await input.fill(optional?'2':'0');
+    const snapshot=()=>p.evaluate(()=>[location.href,{...localStorage},{...sessionStorage},
+      document.querySelector('#ogeSource').textContent,document.querySelector('#ogeInput').value,
+      document.querySelector('#ogeProgressBar').value,
+      [...document.querySelectorAll('#ogeInk path,#ogePadInk path')].map(e=>e.getAttribute('d'))]);
+    const prior=await snapshot();
+    assert.deepEqual(fetches,[],'quest resources requested before opening');
+    await launch.press('Enter');
+    let worksheetNotice='';
+    if(failed&&!optional){
+      await result.filter({hasText:error}).waitFor();
+      await p.locator('#ogeQuest:not([aria-busy]):focus').waitFor();
+      assert.equal(await dialog.count(),0);
+      assert.ok(await result.evaluate(el=>{
+        const range=new Range();
+        range.selectNodeContents(el);
+        const text=range.getBoundingClientRect();
+        const board=document.querySelector('#boardToolbar').getBoundingClientRect();
+        return text.right<=board.left||text.left>=board.right||text.bottom<=board.top||text.top>=board.bottom;
+      }),'retry notice is under the drawing toolbar');
+      assert.deepEqual(fetches,failed===entry?[entry]:[entry,art]);
+      const before=fetches.slice();
+      await sleep(250); // The network is now available; still wait for the user to retry.
+      assert.deepEqual(fetches,before);
+      assert.deepEqual(await snapshot(),prior);
+      if(failed===art){
+        // A worksheet result entered between attempts must not be erased.
+        await input.press('Enter');
+        assert.equal(await result.getAttribute('data-result'),'bad');
+        worksheetNotice=await result.textContent();
+      }
+      if(failed===art)await launch.tap();
+      else await launch.press('Enter');
+    }
+    await field('start').waitFor();
+    await field('preview').tap();
+    assert.equal(await dialog.locator('.gq-preview[open] ol li').count(),3);
+    await p.keyboard.press('Escape');
+    await field('start').tap();
+    assert.equal(await dialog.locator('[data-quest-state="question"] [data-bank-id]').getAttribute('data-bank-id'),ids[0]);
+    if(optional){
+      await field('hint').tap();
+      assert.equal(await field('claim-hint').count(),0);
+      await dialog.locator('.gq-hint').filter({hasText:'Проверяй утверждения по одному'}).waitFor();
+    }
+    await p.keyboard.press('Escape');
+    await launch.and(p.locator(':focus')).waitFor();
+    assert.equal(await result.textContent(),worksheetNotice);
+    assert.deepEqual(await snapshot(),prior);
+    const want=failed===entry?[entry,entry+'?retry=1',art+'?retry=1']
+      : failed===art?[entry,art,entry+'?retry=1',art+'?retry=1']
+      : optional?[entry,art,failed]:[entry,art];
+    assert.equal(injected,!!failed);
+    assert.deepEqual([...fetches].sort(),want.sort());
+    await launch.press('Enter');await field('start').waitFor();
+    await p.keyboard.press('Escape');
+    await launch.and(p.locator(':focus')).waitFor();
+    assert.deepEqual([...fetches].sort(),want,'warm reopen should reuse the recovered module');
+    assert.deepEqual(await snapshot(),prior);
+  }finally{await p.context().close();}
+}
 try{
   emulator=spawn('java',['-jar',join(deps,'firebase-database-emulator-v4.11.2.jar'),'--host','127.0.0.1','--port',String(port)],{stdio:'ignore'});
   await until(async()=>{assert.equal(emulator.exitCode,null);try{return await db('init')===null;}catch{return false;}},'starting local RTDB');
@@ -1272,6 +1354,9 @@ try{
   await mathPunctuation();
   await worksheetAnswerFocus(16,320,568);
   await worksheetAnswerFocus(19,390,844);
+  await questImportRecovery('oge-quest.js');
+  await questImportRecovery('oge-quest-art.js',526);
+  await questImportRecovery('oge-quest-claims.js');
   console.log('OGE 16: mixed, thematic, linked and insufficient-source routes passed');
   for(const n of [15,16,17,18,19]) {
     await geometryLab(n);
