@@ -354,6 +354,15 @@
 }
 @media (prefers-reduced-motion:no-preference) {
   .gq-path .gq-mascot:not(.gq-held) { transition: transform 165ms cubic-bezier(.2,.8,.25,1) }
-  .gq-path .gq-flag { animation: gq-arrival 280ms ease-out }
+  /* Keep the answer controls and drawing geometry stationary. New stages
+     replace the old nodes immediately, so no transition can block a click. */
+  .gq-step > :is(.gq-story,.gq-photo,.gq-share-pane),
+  .gq-step > .gq-frame > .gq-exercise { animation: gq-page 160ms cubic-bezier(.23,1,.32,1) }
+  .gq-step > .gq-cleared > h2, .gq-step > .gq-result > .gq-heading {
+    animation: gq-award 200ms cubic-bezier(.23,1,.32,1);
+  }
+  .gq-step .gq-path .gq-flag { animation: gq-arrival 240ms ease-out }
 }
+@keyframes gq-page { from { opacity: .6 } }
+@keyframes gq-award { from { opacity: .65; transform: translateY(6px) } }
 @keyframes gq-arrival { from { transform: scale(.88) } to { transform: scale(1) } }

@@ -1,0 +1,160 @@
+/* Theory is a presentation in the guide's native activity dialog. */
+body.oge-guide { --oge-lesson-flow-ready: 1 }
+body.oge-guide dialog.oge-activity[data-kind="theory"] {
+  inline-size: 100%; block-size: 100%; max-block-size: none;
+  border-radius: 0; overflow: hidden;
+}
+.oge-activity[data-kind="theory"] .oge-activity-host { block-size:100% }
+.oge-theory {
+  --th-signal:#ae3d22;
+  --th-gap:clamp(16px,4vw,70px);
+  display:grid; grid-template-rows:auto 4px minmax(0,1fr) auto;
+  block-size:100%; min-width:0; width:100%; grid-template-columns:minmax(0,1fr);
+  color:var(--ink); background:var(--paper);
+}
+.oge-theory :is(.th-head,.th-nav) {
+  display:flex; align-items:center; gap:10px; min-width:0; max-width:100%;
+  padding-inline:max(var(--th-gap),var(--safe-l)) max(var(--th-gap),var(--safe-r));
+}
+.oge-theory .th-head {
+  color:var(--paper); background:var(--horizon);
+  padding-block:calc(10px + var(--safe-t)) 10px;
+}
+.oge-theory .th-head strong { margin-right:auto; font-size:clamp(16px,2vw,22px) }
+.oge-theory .th-head button {
+  color:inherit; border-color:#ffffff69; background:transparent;
+}
+.oge-theory [data-theory=close] { font-size:26px; padding:0 }
+.oge-theory .th-progress {
+  appearance:none; border:0; width:100%; height:4px;
+  color:var(--accent); background:var(--lines);
+}
+.oge-theory .th-progress::-webkit-progress-bar { background:var(--lines) }
+.oge-theory .th-progress::-webkit-progress-value { background:var(--accent) }
+.oge-theory .th-progress::-moz-progress-bar { background:var(--accent) }
+.oge-theory .th-main {
+  display:grid; grid-template-columns:52% 48%; min-width:0; min-height:0;
+  overflow:auto; overscroll-behavior:contain;
+}
+.oge-theory .th-copy {
+  align-self:center; justify-self:end; min-width:0; width:min(100%,760px);
+  padding:var(--th-gap) var(--th-gap) var(--th-gap) max(var(--th-gap),var(--safe-l));
+  font-size:clamp(16px,1.58vw,24px); line-height:1.45;
+}
+.oge-theory .th-copy h2 {
+  font:700 clamp(27px,3.8vw,60px)/1.07 var(--font-display);
+  letter-spacing:-.025em; text-wrap:balance;
+}
+.oge-theory .th-story { margin-top:.85em }
+.oge-theory .th-rule {
+  color:var(--horizon); font:700 clamp(19px,2.1vw,34px)/1.28 var(--font-display);
+  margin-block:.8em; padding-block:.56em;
+  border-block:1px solid var(--dots);
+}
+.oge-theory .th-example { color:var(--muted) }
+.oge-theory .th-example:has(math) { padding-block-end:.34em }
+.oge-theory .th-figure {
+  position:relative; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); place-items:center; min-width:0; min-height:0;
+  padding:var(--th-gap) max(var(--th-gap),var(--safe-r)) var(--th-gap) var(--th-gap);
+  background:var(--pad);
+}
+.oge-theory .th-figure svg {
+  display:block; width:min(100%,740px); height:100%; max-height:65vh; min-height:0;
+  stroke:var(--horizon); stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round;
+  fill:none; overflow:hidden;
+}
+.oge-theory .th-figure text {
+  text-anchor:middle; dominant-baseline:central;
+  stroke:var(--pad); stroke-width:4px; paint-order:stroke;
+  fill:var(--ink); font:700 18px var(--font-body);
+}
+.oge-theory .th-caption {
+  position:absolute; inset:auto 0 12px; text-align:center;
+  color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums;
+}
+.oge-theory .th-grid { stroke:var(--dots); stroke-width:.8px }
+.oge-theory .th-fill { fill:var(--paper); fill-opacity:.65 }
+.oge-theory .th-piece { fill:var(--accent); fill-opacity:.67; stroke:var(--th-signal) }
+.oge-theory .th-dash { stroke:var(--muted); stroke-width:1.7px; stroke-dasharray:.02 .02 }
+.oge-theory .th-dot { fill:var(--ink); stroke:none }
+.oge-theory .th-trace { stroke:var(--th-signal); stroke-width:3.5px }
+.oge-theory .th-later { stroke:var(--horizon) }
+.oge-theory .th-nav {
+  padding-block:12px calc(12px + var(--safe-b)); border-top:var(--line);
+}
+.oge-theory .th-select { flex:1 1 0; min-width:44px; width:0; max-width:32em; margin-right:auto; text-overflow:ellipsis }
+.oge-theory :is([data-theory=prev],[data-theory=replay]) { padding:0; font-size:23px }
+.oge-theory :is([data-theory=next],[data-theory=practice]) {
+  color:var(--on-action); background:var(--action); border-color:var(--action);
+  min-width:145px; white-space:nowrap;
+}
+@media (hover:hover) {
+  .oge-theory .th-head button:hover { color:var(--horizon); background:var(--accent) }
+  .oge-theory .th-nav :is([data-theory=next],[data-theory=practice]):hover {
+    color:var(--paper); background:var(--horizon);
+  }
+}
+@media (max-width:760px), (max-height:590px) {
+  .oge-theory { --th-gap:14px }
+  .oge-theory :is(.th-head,.th-nav) { gap:6px; padding-block:5px }
+  .oge-theory .th-head { padding-top:max(5px,var(--safe-t)) }
+  .oge-theory .th-nav { padding-bottom:max(5px,var(--safe-b)) }
+  .oge-theory .th-copy { font-size:15px; line-height:1.32 }
+  .oge-theory .th-copy h2 { font-size:24px }
+  .oge-theory .th-story { margin-top:.48em }
+  .oge-theory .th-rule { font-size:18px; margin-block:.5em; padding-block:.35em }
+  .oge-theory .th-caption { display:none }
+  .oge-theory .th-nav :is([data-theory=next],[data-theory=practice]) { min-width:0; padding-inline:10px }
+  .oge-theory .th-select { padding-inline:6px }
+}
+@media (max-width:660px) and (min-height:450px) {
+  .oge-theory .th-main { grid-template-columns:100%; grid-template-rows:auto minmax(100px,1fr) }
+  .oge-theory .th-figure { padding:5px 12px }
+  .oge-theory .th-head [data-theory=skip] { font-size:14px; padding-inline:9px }
+  .oge-theory .th-copy { padding-block:10px }
+  .oge-theory .th-nav { font-size:14px }
+}
+@media (max-width:380px) {
+  .oge-theory { --th-gap:9px }
+  .oge-theory .th-copy { font-size:14px }
+  .oge-theory .th-copy h2 { font-size:22px }
+  .oge-theory .th-rule { font-size:16px }
+}
+@media (max-height:449px) {
+  .oge-theory { --th-gap:9px }
+  .oge-theory :is(.th-head,.th-nav) { padding-block:2px }
+  .oge-theory .th-main { grid-template-columns:56% 44% }
+  .oge-theory .th-figure { padding-block:4px }
+  .oge-theory .th-copy { font-size:14px; line-height:1.25; padding-block:6px }
+  .oge-theory .th-copy h2 { font-size:21px }
+  .oge-theory .th-story { margin-top:5px }
+  .oge-theory .th-rule { font-size:16px; margin-block:5px; padding-block:4px }
+  .oge-theory .th-nav { font-size:14px }
+}
+@media (max-height:349px) {
+  .oge-theory .th-copy { font-size:13px }
+  .oge-theory .th-copy h2 { font-size:19px }
+  .oge-theory .th-rule { font-size:15px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .oge-theory .th-trace { animation:th-draw 1.15s ease-in-out both }
+  .oge-theory .th-later { animation-delay:.78s }
+  .oge-theory .th-figure g {
+    animation:th-demonstrate 1.5s cubic-bezier(.45,0,.2,1) .18s both;
+    transform-origin:var(--th-pivot,160px 104px);
+  }
+  .oge-theory .th-fold-left { --th-pivot:160px 52px; --th-start:translate(-108px,108px) rotate(180deg) }
+  .oge-theory .th-fold-right { --th-pivot:160px 52px; --th-start:translate(108px,108px) rotate(-180deg) }
+  .oge-theory .th-fold-over { --th-start:scaleX(-1) }
+  .oge-theory .th-turn { --th-pivot:158px 104px; --th-start:rotate(180deg) }
+  .oge-theory .th-patch { --th-pivot:158.5px 104px; --th-start:rotate(180deg) }
+  .oge-theory .th-shift { --th-start:translateX(-158px) }
+  .oge-theory .th-grow { --th-pivot:center; transform-box:fill-box; --th-start:scale(.5) }
+  .oge-theory .th-rise { --th-start:scale(.96); --th-alpha:0 }
+}
+@keyframes th-draw { from { stroke-dasharray:1; stroke-dashoffset:1 } to { stroke-dasharray:1; stroke-dashoffset:0 } }
+@keyframes th-demonstrate { from { transform:var(--th-start); opacity:var(--th-alpha,1) } to { transform:none; opacity:1 } }
+@media (prefers-reduced-motion:reduce) {
+  .oge-theory [data-theory=replay] { display:none }
+  .oge-theory :is(button,select) { transition:none; transform:none }
+}

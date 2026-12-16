@@ -73,7 +73,21 @@
   padding: 8px 16px; font-size: clamp(14px,2.3cqh,20px); font-weight: 700;
   border-radius: 16px; background: var(--milk); text-wrap: balance;
 }
-.ogr-intro p { margin: 10px auto 0 }
+.ogr-intro p { margin: 10px auto 0; max-width: 46ch }
+.ogr[data-race-obstacle] .ogr-nav, .ogr[data-race-result="slow"] .ogr-nav {
+  background: var(--warm); color: var(--night); box-shadow: 0 2px 0 var(--night);
+}
+.ogr[data-race-obstacle] .ogr-nav.on-pace, .ogr[data-race-result="clean"] .ogr-nav {
+  background: var(--lime); color: var(--night); box-shadow: 0 2px 0 var(--night);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ogr-drive button { transition: transform 110ms ease-out }
+  .ogr-drive button[data-held] { transform: translateY(2px) }
+  .ogr-stop:not([hidden]) .ogr-ticket, .ogr-shade:not([hidden]) .ogr-summary {
+    animation: ogr-arrive 160ms cubic-bezier(.15,.83,.3,1);
+  }
+  @keyframes ogr-arrive { from { opacity: .6; transform: translateY(6px) } }
+}
 .ogr-nav { top: max(66px,12cqh); background: var(--night); color: var(--milk) }
 .ogr-nav:empty { display: none }
 .ogr-drive { bottom: var(--edge); justify-content: space-between; gap: 4px }
@@ -198,7 +212,7 @@
 @container (max-height: 460px) {
   .ogr-intro, .ogr-nav { top: 60px }
   .ogr-intro h2 { font-size: clamp(23px,7cqh,32px) }
-  .ogr-intro p { margin: 3px auto 0; padding-block: 4px; font-size: 13px }
+  .ogr-intro p { margin: 3px auto 0; max-width: 64ch; padding-block: 4px; font-size: 13px }
   .ogr-drive button { height: 48px }
   .ogr-dash b { font-size: 19px }
   .ogr-stop { padding-top: 6px; grid-template-columns: minmax(0,1fr); background: var(--milk) }

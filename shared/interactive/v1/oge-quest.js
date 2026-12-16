@@ -79,8 +79,29 @@ function makeAudio(exam, music, sound, notice) {
     next();
     timer = setInterval(next, 580);
   }
-  function play(chord) {
-    chord.forEach((value,i) => note(sound, value, i * .105, .31, .07));
+  // Pitch steps in this world's key, spacing, decay and peak gain.
+  // Brief, quiet navigation cues leave room for the lesson and the music.
+  const cues = {
+    enable:  [[7,12],        .07, .19, .046],
+    select:  [[16],            0, .09, .032],
+    open:    [[7,12],        .05, .13, .036],
+    back:    [[12,7],        .05, .13, .036],
+    start:   [[0,7,14],      .08, .24, .053],
+    next:    [[12,16],       .06, .16, .042],
+    missing: [[4],             0, .15, .038],
+    retry:   [[4,0],         .09, .23, .052],
+    correct: [[7,12,16],     .10, .31, .064],
+    summary: [[0,7,4],       .09, .23, .050],
+    finish:  [[0,7,12,16,19],.105,.31, .066]
+  };
+  function play(cue) {
+    if (!enabled(sound) || !context || document.hidden || paused || disposed) return;
+    try {
+      // Cancel pending notes from the previous action, never the music.
+      mute(sound);
+      const [chord, spacing, duration, level] = cues[cue];
+      chord.forEach((pitch,i) => note(sound,pitch,i * spacing,duration,level));
+    } catch { unavailable(); }
   }
   function unavailable() {
     if (disposed) return;
@@ -106,7 +127,7 @@ function makeAudio(exam, music, sound, notice) {
         if (context.state === 'suspended') context.resume().catch(unavailable);
         button.setAttribute('aria-pressed', 'true');
         if (button === music) tune();
-        else play([7, 12]);
+        else play('enable');
       } catch { unavailable(); }
     };
   }
@@ -139,6 +160,9 @@ export function createGeometryQuest({
   let journey, queue, index, state, closeZoom, closePane, disposed = false;
   let mode = linkedRoute ? 'linked' : 'mixed';
   const drafts = new Map();
+  let pointerStep = false;
+  body.onpointerdown = () => { pointerStep = true; };
+  body.onkeydown = () => { pointerStep = false; };
   function reset(nextMode = mode, previousIds = null) {
     const saved = previousIds === null && drafts.get(nextMode);
     const cards = saved || (typeof questions === 'function' ? questions(nextMode,previousIds ?? []) : questions);
@@ -187,6 +211,7 @@ export function createGeometryQuest({
     state = host.dataset.questState = value;
     host.dataset.questIndex = String(index);
     host.dataset.questSolved = String(solved());
+    body.classList.toggle('gq-step', pointerStep);
     body.replaceChildren();
     body.scrollTop = 0;
     if (value === 'intro') return;
@@ -211,7 +236,10 @@ export function createGeometryQuest({
     function select(next, keyboard) {
       if (disposed || state !== 'intro' || !group.isConnected || pending()) return;
       try {
-        if (mode !== next) reset(next);
+        if (mode !== next) {
+          reset(next);
+          audio.play('select');
+        }
       } catch {
         status.textContent = 'Не удалось собрать маршрут. Можно начать квест с текущим набором задач.';
         return;
@@ -253,7 +281,10 @@ export function createGeometryQuest({
       if (pane.open) pane.close();
       pane.remove();
       unmount?.();
-      if (restoreFocus && !disposed && trigger.isConnected) focus(trigger);
+      if (restoreFocus && !disposed && trigger.isConnected) {
+        audio.play('back');
+        focus(trigger);
+      }
     }
     const dismiss = () => cleanup(true);
     if (back) back.onclick = dismiss;
@@ -263,6 +294,7 @@ export function createGeometryQuest({
     container.append(pane);
     try {
       pane.showModal();
+      if (back) audio.play('open');
       unmount = mount?.(dismiss);
       if (initial) focus(initial);
       return true;
@@ -305,6 +337,7 @@ export function createGeometryQuest({
   }
   function intro(returnFromShare = false) {
     stage('intro');
+    if (returnFromShare) audio.play('back');
     const preview = button('preview',null,()=>previewRoute(preview),'gq-tool');
     preview.setAttribute('aria-haspopup','dialog');
     preview.innerHTML = glyph('flag');
@@ -354,6 +387,7 @@ export function createGeometryQuest({
             status.textContent = 'Не удалось создать ссылку. Квест можно начать здесь.';
             return;
           }
+          audio.play('select');
           copying = true;
           pendingModes(true);
           status.textContent = '';
@@ -375,6 +409,7 @@ export function createGeometryQuest({
       if (typeof loadLab === 'function') {
         lab = button('lab','Лаборатория',async () => {
           if (copying || openingLab || closePane || !stillHere(lab)) return;
+          audio.play('select');
           openingLab = true;
           lab.setAttribute('aria-busy','true');
           const togglePending = pending => {
@@ -441,6 +476,7 @@ export function createGeometryQuest({
     text.setAttribute('aria-atomic','true');
     const pickers = hints.map((hint,i) => {
       const pick = button('claim-hint',String(i+1),() => {
+        if (pick.getAttribute('aria-pressed') !== 'true') audio.play('select');
         item.helped = true;
         pickers.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
         rich(text,hint);
@@ -473,6 +509,7 @@ export function createGeometryQuest({
       return pane;
     });
     function select(i, moveFocus) {
+      if (moveFocus && panes[i].hidden) audio.play('select');
       for (let j=0; j<tabs.length; j++) {
         tabs[j].setAttribute('aria-selected',String(j===i));
         tabs[j].tabIndex = j===i ? 0 : -1;
@@ -532,7 +569,10 @@ export function createGeometryQuest({
         if (zoom.open) zoom.close();
         original.append(svg);
         zoom.remove();
-        if (restoreFocus && !disposed && trigger.isConnected) focus(trigger);
+        if (restoreFocus && !disposed && trigger.isConnected) {
+          audio.play('back');
+          focus(trigger);
+        }
       }
       zoom.addEventListener('cancel',e => { e.preventDefault(); cleanup(true); });
       zoom.addEventListener('close',()=>cleanup(true));
@@ -542,6 +582,7 @@ export function createGeometryQuest({
       view.append(svg);
       try { zoom.showModal(); }
       catch { cleanup(true); return; }
+      audio.play('open');
       focus(back);
     },'gq-zoom-open');
     trigger.setAttribute('aria-haspopup','dialog');
@@ -583,6 +624,7 @@ export function createGeometryQuest({
     const back = button('review-back','К итогам');
     const reveal = button('reveal','Сверить ход',()=>{
       const show = answer.hidden;
+      audio.play(show ? 'open' : 'back');
       if (show && !answer.firstChild) answer.append(solution(task).review);
       answer.hidden = !show;
       reveal.setAttribute('aria-expanded',String(show));
@@ -599,6 +641,7 @@ export function createGeometryQuest({
   function advance() {
     if (disposed) return;
     if (!queue.length) return finish();
+    audio.play(state === 'cleared' ? 'next' : state === 'question' ? 'select' : 'start');
     index = queue.shift();
     stage('question');
     const item = journey[index], task = item.card;
@@ -642,6 +685,7 @@ export function createGeometryQuest({
     check.type = 'submit';
     const hint = button('hint','Подсказка',()=>{
       note.hidden = !note.hidden;
+      audio.play(note.hidden ? 'back' : 'open');
       hint.textContent = note.hidden ? 'Подсказка' : 'Скрыть';
       hint.setAttribute('aria-expanded',String(!note.hidden));
       if (!note.hidden) {
@@ -664,7 +708,7 @@ export function createGeometryQuest({
       const answer = input.value.trim();
       if (!answer || !checkAnswer(task, answer)) {
         if (answer) item.misses++;
-        audio.play([4,0]);
+        audio.play(answer ? 'retry' : 'missing');
         input.setAttribute('aria-invalid','true');
         status.textContent = answer ? 'Пока неверно. Попробуй ещё.' : 'Сначала введи ответ.';
         focus(input);
@@ -672,7 +716,7 @@ export function createGeometryQuest({
         return;
       }
       item.solved = true;
-      audio.play([7,12,16]);
+      audio.play('correct');
       cleared();
     };
     frame.append(exercise,note,status,actions);
@@ -727,9 +771,9 @@ export function createGeometryQuest({
     focus(first || move);
   }
   function finish() {
-    stage('finished');
     const done = solved() === 3;
-    if (done) audio.play([0,7,12,16,19]);
+    audio.play(state === 'postcard' ? 'back' : done ? 'finish' : 'summary');
+    stage('finished');
     const end = element('section','gq-result');
     const heading = element('div','gq-heading');
     const copy = element('div');
@@ -768,6 +812,7 @@ export function createGeometryQuest({
     focus(done ? replay : retry);
   }
   function openPostcard() {
+    audio.play('open');
     stage('postcard');
     const page = element('figure','gq-photo');
     const photo = element('img');
