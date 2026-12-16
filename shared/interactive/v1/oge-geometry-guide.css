@@ -453,6 +453,10 @@ body.oge-guide {
   }
   .oge-guide .interactive-lesson-ui .board-toolbar { top: calc(50% - 46px); width: 50px; left: calc(4px + var(--safe-l)) }
   .oge-guide .interactive-lesson-ui .board-tools { padding-inline: 2px }
+  /* The keyboard can shrink just the visual viewport. Use answer focus, not height. */
+  .oge-guide:has(#ogeAnswer > #ogeInput:focus) .interactive-lesson-ui #boardToolbar {
+    visibility: hidden; pointer-events: none;
+  }
 }
 @media (max-width: 390px) {
   body.oge-guide { --gutter: 7px }

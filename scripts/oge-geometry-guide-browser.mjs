@@ -1208,6 +1208,55 @@ async function mathPunctuation(){
     assert.ok(await pair(host.locator('.gq-debrief .gq-explain'),'ABC',' опирающийся'),'comma moved away from its formula in review');
   }finally{await p.context().close();}
 }
+async function worksheetAnswerFocus(n,width,height){
+  const p=await visit(n,true);
+  try{
+    await p.setViewportSize({width,height});
+    const input=p.locator('#ogeInput'), toolbar=p.locator('#boardToolbar'), hitCheck=p.locator('#ogeCheck');
+    const pen=p.locator('[data-board-tool="pen"]');
+    if(n===16){
+      await p.selectOption('#ogeIndex','OGE-16.33');
+      await click(p,'#ogeVariant');await click(p,'#ogeVariant');
+      await source(p,{sourceId:'16.33.2'});
+    }else if(n===19)await click(p,'#ogePad');
+    const layer=n===19?'#ogePadInk':'#ogeInk';
+    await draw(p,layer);await ink(p,1,layer);await pen.tap();
+    const strokes=await paths(p,layer);
+    const barBox=()=>toolbar.evaluate(e=>e.getBoundingClientRect().toJSON());
+    const box=await barBox();
+    const draft=n===19?'21':'0';
+    await input.tap();await input.fill(draft);
+    for(const short of [430,345,295]){
+      await p.setViewportSize({width,height:short});
+      await toolbar.waitFor({state:'hidden'});
+      assert.equal(await input.inputValue(),draft);
+      assert.equal(await pen.getAttribute('aria-pressed'),'true');
+      // Programmatic focus also skips the invisible drawing controls.
+      await toolbar.locator('#boardCollapse').evaluate(el=>el.focus());
+      const failures=await input.evaluate(el=>{
+        const r=el.getBoundingClientRect(), c=document.querySelector('#ogeCheck');
+        const b=c.getBoundingClientRect(), y=r.top+r.height/2;
+        const textX=r.left+el.clientLeft+parseFloat(getComputedStyle(el).paddingLeft)+3;
+        return [
+          ['focus',document.activeElement===el],
+          ['input text',document.elementFromPoint(textX,y)===el],
+          ['input centre',document.elementFromPoint(r.left+r.width/2,y)===el],
+          ['check button',c.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2))]
+        ].filter(([,ok])=>!ok).map(([name])=>name);
+      });
+      assert.deepEqual(failures,[],n+' '+width+'×'+short+' focused worksheet controls');
+    }
+    await p.setViewportSize({width,height});
+    await input.press('Tab');await hitCheck.and(p.locator(':focus')).waitFor();
+    await toolbar.waitFor();
+    assert.deepEqual(await barBox(),box,'answer focus shifted the drawing toolbar');
+    assert.deepEqual(await paths(p,layer),strokes);
+    assert.equal(await input.inputValue(),draft);
+    assert.equal(await pen.getAttribute('aria-pressed'),'true');
+    await p.setViewportSize({width:1440,height:900});
+    await input.focus();await toolbar.waitFor();
+  }finally{await p.context().close();}
+}
 try{
   emulator=spawn('java',['-jar',join(deps,'firebase-database-emulator-v4.11.2.jar'),'--host','127.0.0.1','--port',String(port)],{stdio:'ignore'});
   await until(async()=>{assert.equal(emulator.exitCode,null);try{return await db('init')===null;}catch{return false;}},'starting local RTDB');
@@ -1221,6 +1270,8 @@ try{
   await sharedRoute();
   await themedRoute();
   await mathPunctuation();
+  await worksheetAnswerFocus(16,320,568);
+  await worksheetAnswerFocus(19,390,844);
   console.log('OGE 16: mixed, thematic, linked and insufficient-source routes passed');
   for(const n of [15,16,17,18,19]) {
     await geometryLab(n);
