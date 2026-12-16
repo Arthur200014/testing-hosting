@@ -598,8 +598,8 @@ export async function bootGeometryGuide(config){
   });
   if(!remote)announceScene('help',id,{revealed:false,tab:0});
  }
- // Practice activities never write into the shared lesson or contribute to
- // its saved answers or progress.
+ // Practice activities mirror their scene in a joint lesson, but never
+ // contribute to the worksheet's saved answers or progress.
  const activity=create('dialog'),activityHost=create('div');
  let activityController,activityReturn;
  const sceneClient=uuid();
@@ -608,14 +608,15 @@ export async function bootGeometryGuide(config){
  const liveSceneAllowed=()=>joined()&&role!=='observer'&&canDriveWork()&&roomMeta?.collab===1;
  const scenePath=()=>`epochs/${epoch}/scene`;
  const getSceneScope=()=>({epoch,page:current.id,turn:roomMeta?.pageRev??0,client:sceneClient,member});
- let sceneWriting=false;
+ let sceneWriting=false,sceneInFlight;
  const sceneWrites=[];
  async function flushSceneWrites(){
   if(sceneWriting)return;
   sceneWriting=true;
   try{
    while(sceneWrites.length){
-    const {rt,path,valid,scope,change}=sceneWrites.shift();
+    sceneInFlight=sceneWrites.shift();
+    const {rt,path,valid,scope,change}=sceneInFlight;
     if(!valid())continue;
     try{await rt.transaction(path,prior=>{
      const next=valid()?changeLessonScene(prior,scope,change):undefined;
@@ -623,7 +624,7 @@ export async function bootGeometryGuide(config){
     },{applyLocally:false});}
     catch{if(valid()&&change.type==='open')notify('Окно не синхронизировалось. Проверьте соединение.');}
    }
-  }finally{sceneWriting=false;}
+  }finally{sceneWriting=false;sceneInFlight=null;queueMicrotask(()=>void followScene());}
  }
  function sceneEvent(change){
   if(!liveSceneAllowed()||!net||!transport)return;
@@ -667,7 +668,11 @@ export async function bootGeometryGuide(config){
   if(scenePending||!liveSceneAllowed()||!net)return;
   const scene=readLessonScene(sceneRaw,getSceneScope());
   if(!scene||scene.rev<=sceneRev||!knownSceneActor(scene))return;
-  if(scene.client===sceneClient){sceneRev=scene.rev;return;}
+  if(scene.kind==='race'&&scene.driver!==sceneClient&&[sceneInFlight,...sceneWrites].some(event=>
+   event?.change.type==='state'&&event.change.takeover&&event.change.id===scene.id&&event.valid()))return;
+  // A race driver's action may be acknowledged after an in-flight frame
+  // from the previous driver temporarily applied on this same device.
+  if(scene.client===sceneClient&&scene.kind!=='race'){sceneRev=scene.rev;return;}
   if([...document.querySelectorAll('dialog[open]')].some(d=>d!==activity&&d!==reference&&!(d===dialog&&sceneView?.kind==='help')&&!activity.contains(d)))return;
   scenePending=true;
   try{

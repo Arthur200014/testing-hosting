@@ -475,7 +475,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       : mode === 'question' ? $('.ogr-ticket h2 span').textContent
       : covered ? $('.ogr-summary').querySelector('h2').textContent + '. ' + $('.ogr-summary p').textContent
       : $('.ogr-intro p').textContent;
-    if (mode === 'driving' && ownsDrive) startClock();
+    if (mode === 'driving' && ownsDrive && !exit.open) startClock();
     paint();
   }
 
@@ -790,12 +790,15 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   }
 
   function applySync(state, {own = false} = {}) {
-    if (!onSync || own || disposed || !validSync(state)) return false;
+    // An in-flight local action can commit after an earlier peer snapshot
+    // displaced its optimistic UI. Apply that authoritative acknowledgement
+    // only when needed; otherwise don't rewind newer local animation/input.
+    if (!onSync || (own && ownsDrive) || disposed || !validSync(state)) return false;
     const currentRoute = getRoute?.() || [];
     const newRoute = currentRoute.length !== 3 || state.route.some((id,i) => currentRoute[i] !== id);
     if (newRoute && !applyRoute?.(state.route.slice())) return false;
     const previous = mode, oldStation = station, oldCar = visibleCar || car;
-    const animate = !newRoute && previous === 'driving' && state.mode === 'driving' &&
+    const animate = !own && !newRoute && previous === 'driving' && state.mode === 'driving' &&
       oldStation === state.station && !reduced.matches && !exit.open && !document.hidden &&
       within(Math.abs(oldCar.x-state.car.x),0.02,16);
     if (ownsDrive) {
@@ -805,6 +808,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       cancelAnimationFrame(frame);
     }
     cancelFollow();
+    ownsDrive = own;
     station = state.station;
     beforePause = state.beforePause;
     car = Object.fromEntries(Object.keys(carLimits).map(key => [key,state.car[key]]));
@@ -818,7 +822,10 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     if (newQuestion) showQuestion();
     if (newQuestion || (state.mode === 'question' && state.feedback !== feedback)) showFeedback(state.feedback);
     if (previous !== state.mode || newRoute || oldStation !== station) display(state.mode, false);
-    else if (!animate) paint();
+    else if (!animate) {
+      paint();
+      if (own && mode === 'driving' && !exit.open) startClock();
+    }
     if (animate) {
       // Interpolate only the drawing between received positions. A spectator
       // never extrapolates, spends fuel, changes stations or plays audio.

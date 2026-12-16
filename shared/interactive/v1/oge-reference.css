@@ -102,6 +102,30 @@
     min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:17px;
   }
 }
+
+/* At phone widths the title is already repeated in the numbered navigator.
+   Reserve predictable columns for all four tools instead of sizing them from
+   Russian fallback-font metrics in a reversed non-wrapping flex row. */
+@media (max-width:380px) and (orientation:portrait) {
+  .oge-guide .oge-sheet-top:has(#ogeReference) {
+    position:relative; display:grid; min-inline-size:0; gap:3px;
+    grid-template-columns:minmax(44px,1.55fr) 44px 44px minmax(44px,1fr);
+    grid-template-areas:"reference surprise sound theory";
+  }
+  .oge-guide .oge-sheet-top:has(#ogeReference) .oge-figure-title {
+    position:absolute; inline-size:1px; block-size:1px;
+    overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+  }
+  .oge-guide .oge-sheet-top:has(#ogeReference) #ogeReference { grid-area:reference }
+  .oge-guide .oge-sheet-top:has(#ogeReference) #ogeSurprise { grid-area:surprise }
+  .oge-guide .oge-sheet-top:has(#ogeReference) #ogeSheetSound { grid-area:sound }
+  .oge-guide .oge-sheet-top:has(#ogeReference) #ogeTheory { grid-area:theory }
+  .oge-guide .oge-sheet-top:has(#ogeReference) :is(#ogeTheory,#ogeReference) {
+    inline-size:100%; min-inline-size:44px; margin:0;
+    padding-inline:2px; font-size:11.5px; line-height:1.13;
+    white-space:normal; overflow-wrap:anywhere; text-align:center;
+  }
+}
 @media (max-width:435px) {
   .oge-guide .or-ref-tabs { grid-template-columns:repeat(2,minmax(0,1fr)) }
 }
