@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#fff8eb">
 <title>Планиметрия · Задачник ЕГЭ №17</title>
-<link rel="preload" href="./tasks.json?mathm=3" as="fetch" crossorigin>
+<link rel="icon" href="data:,">
 <style>
 :root{color-scheme:light;--ink:#283c43;--wine:#963f4f;--red:#bd5b58;--green:#438578;--blue:#3c77a0;--cream:#fff7e7;--paper:#fffef9;--line:#e2d3bb;--gold:#bd8c4e}
 *{box-sizing:border-box}
@@ -32,8 +32,8 @@ header{display:flex;gap:clamp(12px,1.4cqw,26px);align-items:center;margin-bottom
 .heading h1{font:700 clamp(21px,2.1cqw,36px)/1.1 Georgia,serif;margin:0;color:#543b39;text-wrap:balance}
 #course-actions{display:flex;align-items:center;justify-content:end;gap:8px;max-width:48%}
 #course-actions :is(a,button){display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;min-height:clamp(36px,2.8cqw,44px);padding:6px 12px;border:1px solid #d5b68f;border-radius:10px;font:700 clamp(13px,1.05cqw,16px)/1.2 Arial,sans-serif;box-shadow:0 2px 6px #563d2312;cursor:pointer;color:#fff9ed;text-decoration:none}
-#course-actions #formula-launch{background:#963f4f;border-color:#963f4f}
-#course-actions #formula-launch:hover{background:#79313e}
+#course-actions #download-html{background:#963f4f;border-color:#963f4f}
+#course-actions #download-html:hover{background:#79313e}
 #course-actions #jointLesson{background:#397b68;border-color:#397b68}
 #course-actions #jointLesson:hover{background:#286451}
 #course-actions #pdf{background:#fffaf0;color:#73454c;border-color:#cba97b}
@@ -172,25 +172,11 @@ body.capture .writing #ink{min-width:0}
   #condition{font-size:15px}
   .writing #ink{min-width:0!important}
 }
-/* Same entry card as the theory guide (formula.html). Keep account
-   authentication in its own origin instead of asking for a second code. */
-#lessonModal{box-sizing:border-box;position:fixed;inset:0;width:min(540px,calc(100vw - 24px));max-width:none;max-height:90vh;max-height:90dvh;padding:0;overflow:auto;overscroll-behavior:contain;margin:auto;border:2px solid #caa77b;border-radius:24px;background:#fff7e7;color:#503a36;box-shadow:0 24px 100px #24171388;text-align:left;overflow-wrap:anywhere;color-scheme:light}
-#lessonModal:not([open]){display:none}
-#lessonModal::backdrop{background:#30241dcc;backdrop-filter:blur(6px)}
-#lessonModal .lesson-card{padding:clamp(16px,4vw,25px);margin:0}
-#lessonModal #lessonClose{position:absolute;top:10px;right:10px;width:44px;line-height:1}
-#lessonModal #lessonTitle{font:700 clamp(23px,6vw,30px)/1.2 Georgia,serif;color:#743b43;margin:8px 48px 12px 0}
-#lessonModal #lessonBody{font:15px/1.45 Arial,sans-serif;color:#6f5d52;margin:10px 0}
-#lessonModal :is(button,a){display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;margin:0;padding:7px 10px;cursor:pointer;border:1px solid #d0b18d;background:#fffcf4;border-radius:10px;font:700 15px Arial,sans-serif;color:#74434a;box-shadow:none;text-decoration:none;text-align:center;white-space:normal}
-#lessonModal .lesson-actions{display:flex;flex-direction:column;gap:10px;margin-top:12px}
-#lessonModal .lesson-actions .ink-btn{background:#943f50;color:white;border-color:#943f50}
-#lessonModal :is(button,a):hover{filter:brightness(.96)}
-#lessonModal :is(button,a):focus-visible{outline:3px solid #397b68;outline-offset:2px}
-@media print{#lessonModal{display:none!important}}
 </style>
 </head>
 <body>
-<div id="loading" role="status">Загружаем условия…</div>
+<noscript><p>Чтобы открыть задачник, включите JavaScript в браузере.</p><style>#loading{display:none}</style></noscript>
+<div id="loading" role="status">Открываем задачник…</div>
 <main id="workspace" hidden>
   <div class="workbook">
     <article class="slide">
@@ -198,7 +184,7 @@ body.capture .writing #ink{min-width:0}
         <div class="mini-brand"><span>◈</span> ATELIER<br><small>GÉOMÉTRIE</small></div>
         <div class="heading"><div class="kicker" id="kicker"></div><h1 id="heading"></h1></div>
         <div id="course-actions" aria-label="Режимы занятий">
-        <a id="formula-launch" href="./formula.html" target="_blank" rel="noopener" title="Открыть теорию и формулы в отдельной вкладке">∑   Формулы</a>
+        <a id="download-html" download="tasks.html" title="Скачать весь задачник для работы без интернета" hidden>↓ HTML</a>
         <button id="jointLesson" type="button" aria-haspopup="dialog" hidden><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24" width="20"><circle cx="9" cy="7" r="3"></circle><path d="M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v3"></path></svg>Совместный урок</button>
         <span id="lesson-status" role="status"></span>
         <button id="pdf" type="button" disabled>↓ PDF главы</button>
@@ -256,10 +242,910 @@ body.capture .writing #ink{min-width:0}
   <p id="clear-message"></p>
   <div class="decision"><button class="close">Отмена</button><button class="primary" id="confirm">Очистить</button></div>
 </dialog>
-<script type="module">
-import {buildJpegPdf} from '../../shared/interactive/v1/worksheet-pdf.js';
-import {initLesson,initJointEntry} from './tasks-lesson.js?mathm=3';
-import {createSolutionOverlay} from './solutions.js?mathm=3';
+<script type="application/json" id="task-bank">
+[
+{"id":"25","title":"Треугольники и их свойства","chapter":1,"w":2253,"h":366,"mathm":25,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/25a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/25b.jpg"}],"prototype":"Точка пересечения медиан","intro":"Медианы AA₁, BB₁ и CC₁ треугольника ABC пересекаются в точке M. Известно, что AC = 3MB.","a":"Докажите, что треугольник ABC прямоугольный.","b":"Найдите сумму квадратов медиан AA₁ и CC₁, если AC = 10.","difficulty":1,"aliases":[]},
+{"id":"83","title":"Треугольники и их свойства","chapter":1,"w":2253,"h":488,"mathm":83,"solutions":[],"prototype":"Середины гипотенузы и катета","intro":"В прямоугольном треугольнике ABC точки M и N — середины гипотенузы AC и катета BC соответственно. Точка K лежит на катете BC так, что BK : KC = 1 : 3.","a":"Докажите, что AN = 2KM.","b":"Пусть P — точка пересечения отрезков AN и KM. Найдите длину отрезка BP, если AB = 10, BC = 16.","difficulty":1,"aliases":[]},
+{"id":"2","title":"Треугольники и их свойства","chapter":1,"w":2251,"h":379,"mathm":2,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/2a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/2b.jpg"}],"prototype":"Проекции оснований высот на стороны","intro":"В остроугольном треугольнике ABC проведены высоты AK и CM. Из точки M на сторону BC опущен перпендикуляр ME, а из точки K на сторону AB опущен перпендикуляр KH.","a":"Докажите, что прямые AC и EH параллельны.","b":"Найдите отношение AC к EH, если ∠ABC = 30°.","difficulty":2,"aliases":["4"]},
+{"id":"81","title":"Треугольники и их свойства","chapter":1,"w":2254,"h":509,"mathm":81,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/81a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/81b.jpg"}],"prototype":"Высота и медиана при угле 30°","intro":"В треугольнике ABC угол ACB равен 30°, отрезки AH и AM — высота и медиана соответственно, причём точка H лежит на отрезке BM. Отрезок MQ — высота треугольника AMC, а прямые AH и MQ пересекаются в точке F. Известно, что луч AM — биссектриса угла CAH.","a":"Докажите, что треугольник ABC прямоугольный.","b":"Найдите площадь треугольника CMF, если AB = 8.","difficulty":2,"aliases":[]},
+{"id":"72","title":"Треугольники и их свойства","chapter":1,"w":2253,"h":314,"mathm":72,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/72a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/72b.jpg"}],"prototype":"Углы при пересечении высот","intro":"Высоты BB₁ и CC₁ остроугольного треугольника ABC пересекаются в точке H.","a":"Докажите, что ∠AHB₁ = ∠ACB.","b":"Найдите BC, если AH = 8√3 и ∠BAC = 60°.","difficulty":2,"aliases":[]},
+{"id":"48","title":"Треугольники и их свойства","chapter":1,"w":2253,"h":433,"mathm":48,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/48a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/48b.jpg"}],"prototype":"Трапеция с основаниями в отношении 2 : 1","intro":"В трапеции ABCD основание AD в два раза больше основания BC. Внутри трапеции взяли точку M так, что углы ABM и DCM прямые.","a":"Докажите, что AM = DM.","b":"Найдите угол BAD, если ∠ADC = 55°, а расстояние от точки M до прямой AD равно стороне BC.","difficulty":3,"aliases":[]},
+{"id":"28","title":"Треугольники и их свойства","chapter":1,"w":2252,"h":513,"mathm":28,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/28a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/28b.jpg"}],"prototype":"Вписанная и вневписанная окружности","intro":"Первая окружность с центром O, вписанная в равнобедренный треугольник KLM, касается боковой стороны KL в точке B, а основания ML — в точке A. Вторая окружность с центром O₁ касается основания ML и продолжений боковых сторон.","a":"Докажите, что треугольник OLO₁ прямоугольный.","b":"Найдите радиус второй окружности, если радиус первой равен 6 и AK = 16.","difficulty":3,"aliases":[]},
+{"id":"6","title":"Треугольники и их свойства","chapter":1,"w":2252,"h":450,"mathm":6,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/6a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/6b.jpg"}],"prototype":"Центры окружностей и ортоцентр","intro":"В остроугольном треугольнике ABC точка O — центр вписанной окружности, точка K — центр описанной окружности. Угол AOC равен 120°.","a":"Докажите, что точки A, C, O, K лежат на одной окружности.","b":"Пусть H — точка пересечения высот треугольника ABC и ∠BAC = 70°. Найдите угол HKO.","difficulty":3,"aliases":["1"]},
+{"id":"80","title":"Треугольники и их свойства","chapter":1,"w":2254,"h":445,"mathm":80,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/80a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/80b.jpg"}],"prototype":"Биссектрисы по разные стороны высоты","intro":"В прямоугольном треугольнике ABC проведена высота CH из вершины прямого угла, AM и CN — биссектрисы треугольников ACH и BCH соответственно.","a":"Докажите, что прямые AM и CN перпендикулярны.","b":"Найдите длину отрезка MN, если BC = 21 и sin ∠ABC = 2/5.","difficulty":3,"aliases":[]},
+{"id":"5","title":"Треугольники и их свойства","chapter":1,"w":2252,"h":472,"mathm":5,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/5a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/5b.jpg"}],"prototype":"Биссектриса и продолжение средней линии","intro":"В прямоугольном треугольнике ABC угол A больше угла B, точки M и N — середины гипотенузы AB и катета BC соответственно. Биссектриса угла A пересекает прямую MN в точке L.","a":"Докажите, что треугольники BLC и AML подобны.","b":"Найдите отношение площадей этих треугольников, если cos ∠CAB = 7/25.","difficulty":3,"aliases":["8","82"]},
+{"id":"71","title":"Треугольники и их свойства","chapter":1,"w":2254,"h":431,"mathm":71,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/71a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/71b.jpg"}],"prototype":"Серединный перпендикуляр в равностороннем треугольнике","intro":"На стороне AC равностороннего треугольника ABC отмечена точка M. Серединный перпендикуляр к отрезку BM пересекает стороны AB и BC в точках E и K соответственно.","a":"Докажите, что ∠AEM = ∠CMK.","b":"Найдите отношение площадей треугольников AEM и CMK, если AM : MC = 1 : 4.","difficulty":4,"aliases":[]},
+{"id":"31","title":"Треугольники и их свойства","chapter":1,"w":2252,"h":475,"mathm":31,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/31a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/31b.jpg"}],"prototype":"Биссектриса и серединный перпендикуляр","intro":"Дан треугольник ABC. Серединный перпендикуляр к стороне AB пересекается с биссектрисой угла BAC в точке K, лежащей на стороне BC.","a":"Докажите, что AC² = BC · CK.","b":"Найдите радиус окружности, вписанной в треугольник AKB, если cos B = 2/3, AC = 36, а площадь треугольника AKC равна 126√5.","difficulty":4,"aliases":[]},
+{"id":"33","title":"Треугольники и их свойства","chapter":1,"w":2255,"h":393,"mathm":33,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/33a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/33b.jpg"}],"prototype":"Касательная, параллельная стороне","intro":"В треугольник ABC вписана окружность. Отрезок MN с концами на сторонах AB и BC соответственно касается этой окружности, причём MN ∥ AC.","a":"Докажите, что AC = 3MN, если сторона AC в три раза меньше периметра треугольника ABC.","b":"Найдите AC, если MN = 3 и периметр треугольника ABC равен 24.","difficulty":4,"aliases":[]},
+{"id":"55","title":"Треугольники и их свойства","chapter":1,"w":2258,"h":388,"mathm":55,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/55a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/55b.jpg"}],"prototype":"Деление трёх сторон в заданных отношениях","intro":"На сторонах AB, BC и AC треугольника ABC отмечены точки C₁, A₁ и B₁ соответственно, причём AC₁ : C₁B = 8 : 3, BA₁ : A₁C = 1 : 2, AB₁ : B₁C = 1 : 3. Отрезки BB₁ и CC₁ пересекаются в точке D.","a":"Докажите, что ADA₁B₁ — параллелограмм.","b":"Найдите CD, если отрезки AD и BC перпендикулярны, AC = 28, BC = 18.","difficulty":4,"aliases":[]},
+{"id":"53","title":"Треугольники и их свойства","chapter":1,"w":2251,"h":531,"mathm":53,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/53a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/53b.jpg"}],"prototype":"Перпендикуляр к медиане и пересечение прямых","intro":"Прямая, проходящая через середину M гипотенузы AB прямоугольного треугольника ABC, пересекает катет AC в точке K и перпендикулярна CM. Пусть прямые MK и BC пересекаются в точке P и CM = BP.","a":"Докажите, что ∠BAC = 30°.","b":"Пусть прямые AP и BK пересекаются в точке Q. Найдите QP, если BC = √7.","difficulty":5,"aliases":["23"]},
+{"id":"11","title":"Треугольники и их свойства","chapter":1,"w":2254,"h":443,"mathm":11,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/11a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/11b.jpg"}],"prototype":"Высота и середины обоих катетов","intro":"В прямоугольном треугольнике ABC точки M и N — середины катетов AC и BC соответственно. CH — высота, точка H делит гипотенузу AB в отношении 2 : 1, считая от вершины A. Точка Q — точка пересечения прямых MH и CB, а точка P — точка пересечения прямых HN и AC.","a":"Докажите, что CHQP — равнобедренная трапеция.","b":"Найдите площадь трапеции CHQP, если AH = 2.","difficulty":5,"aliases":["9"]},
+{"id":"29","title":"Четырёхугольники и их свойства","chapter":2,"w":2254,"h":448,"mathm":29,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/29a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/29b.jpg"}],"prototype":"Проекции боковых сторон трапеции","intro":"В равнобедренной трапеции ABCD основание AD втрое больше основания BC.","a":"Докажите, что высота CH делит основание AD на два отрезка, один из которых вдвое больше другого.","b":"Найдите расстояние от вершины C до середины диагонали BD, если AD = 18 и AC = 4√13.","difficulty":1,"aliases":[]},
+{"id":"77","title":"Четырёхугольники и их свойства","chapter":2,"w":2257,"h":290,"mathm":77,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/77a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/77b.jpg"}],"prototype":"Параллельный перенос диагонали","intro":"Диагонали трапеции равны 5 и 12, а сумма оснований равна 13.","a":"Докажите, что диагонали перпендикулярны.","b":"Найдите площадь трапеции.","difficulty":1,"aliases":[]},
+{"id":"24","title":"Четырёхугольники и их свойства","chapter":2,"w":2256,"h":427,"mathm":24,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/24a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/24b.jpg"}],"prototype":"Два равнобедренных треугольника","intro":"В четырёхугольнике ABCD основания AD и BC параллельны. Диагональ BD делит его на два равнобедренных треугольника с основаниями AD и DC.","a":"Докажите, что луч AC является биссектрисой угла BAD.","b":"Найдите CD, если BD = 5 и AC = 8.","difficulty":2,"aliases":[]},
+{"id":"78","title":"Четырёхугольники и их свойства","chapter":2,"w":2254,"h":496,"mathm":78,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/78a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/78b.jpg"},{"part":"b","variant":2,"url":"https://www.mathm.ru/zad/ege/zad17/resh/78c.jpg"}],"prototype":"Высоты параллелограмма и равенство треугольников","intro":"В параллелограмме ABCD с острым углом BAD из вершины B проведены высоты BP и BQ. Точки P и Q лежат на сторонах AD и CD соответственно. На стороне AD отмечена точка M. Известно, что AM = BP и AB = BQ.","a":"Докажите, что BM = PQ.","b":"Найдите площадь треугольника APQ, если AM = BP = 21 и AB = BQ = 29.","difficulty":2,"aliases":[]},
+{"id":"54","title":"Четырёхугольники и их свойства","chapter":2,"w":2247,"h":577,"mathm":54,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/54a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/54b.jpg"}],"prototype":"Деление прямого угла на три части","intro":"Через вершину B прямоугольника ABCD проведена прямая, перпендикулярная диагонали AC. Она пересекает сторону AD в точке M, равноудалённой от вершин B и D.","a":"Докажите, что лучи BM и BD делят угол ABC на три равные части.","b":"Найдите расстояние от центра прямоугольника до прямой CM, если BC = 6√21.","difficulty":3,"aliases":["22"]},
+{"id":"65","title":"Четырёхугольники и их свойства","chapter":2,"w":2254,"h":401,"mathm":65,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/65a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/65b.jpg"}],"prototype":"Биссектриса и серединный перпендикуляр","intro":"В параллелограмме ABCD угол BAC вдвое больше угла CAD. Биссектриса угла BAC пересекает отрезок BC в точке L. На продолжении стороны CD за точку D выбрана точка E так, что CE = AE.","a":"Докажите, что AL · BC = AB · AC.","b":"Найдите EL, если tg ∠BCA = 0,5 и AC = 8.","difficulty":3,"aliases":[]},
+{"id":"63","title":"Четырёхугольники и их свойства","chapter":2,"w":2253,"h":584,"mathm":63,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/63a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/63b.jpg"}],"prototype":"Касательная и средняя линия треугольника","intro":"На катете AC прямоугольного треугольника ABC как на диаметре построена окружность с центром O. Она пересекает гипотенузу AB в точках A и D. Касательная к окружности в точке D пересекает катет BC в точке M.","a":"Докажите, что BM = CM.","b":"Прямая DM пересекает прямую AC в точке P, а прямая OM пересекает прямую BP в точке K. Найдите BK : KP, если cos ∠BAC = 2√5/5.","difficulty":4,"aliases":[]},
+{"id":"69","title":"Четырёхугольники и их свойства","chapter":2,"w":2255,"h":367,"mathm":69,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/69a.jpg"},{"part":"a","variant":2,"url":"https://www.mathm.ru/zad/ege/zad17/resh/69c.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/69b.jpg"}],"prototype":"Отношения отрезков на диагоналях ромба","intro":"Прямая, перпендикулярная стороне BC ромба ABCD, пересекает диагональ AC в точке M, а диагональ BD в точке N. Известно, что AM : MC = 1 : 2 и BN : ND = 1 : 3.","a":"Докажите, что прямая MN делит сторону BC в отношении 1 : 4.","b":"Найдите сторону ромба, если MN = 2√3.","difficulty":4,"aliases":[]},
+{"id":"70","title":"Четырёхугольники и их свойства","chapter":2,"w":2253,"h":428,"mathm":70,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/70a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/70b.jpg"}],"prototype":"Биссектрисы противоположных углов трапеции","intro":"Биссектрисы углов BAD и BCD равнобедренной трапеции ABCD пересекаются в точке O. На боковых сторонах AB и CD отмечены точки M и N соответственно так, что AM = MO и CN = NO.","a":"Докажите, что точки M, O и N лежат на одной прямой.","b":"Найдите отношение AM : MB, если AO = CO и BC : AD = 1 : 7.","difficulty":5,"aliases":[]},
+{"id":"76","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2254,"h":438,"mathm":76,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/76a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/76b.jpg"}],"prototype":"Угол между касательными","intro":"Окружность с центром O касается сторон угла с вершиной N в точках A и B. Отрезок BC — диаметр этой окружности.","a":"Докажите, что ∠ANB = 2∠ABC.","b":"Найдите расстояние от точки N до прямой AB, если AC = 14 и AB = 36.","difficulty":1,"aliases":[]},
+{"id":"57","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2280,"h":369,"mathm":57,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/57a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/57b.jpg"}],"prototype":"Медиана и вписанный прямой угол","intro":"В остроугольном треугольнике ABC проведены высота CC₁ и медиана AA₁. Точки A, C, A₁ и C₁ лежат на одной окружности.","a":"Докажите, что треугольник ABC равнобедренный.","b":"Найдите площадь треугольника ABC, если AA₁ : CC₁ = 3 : 2 и A₁C₁ = 2.","difficulty":1,"aliases":[]},
+{"id":"27","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2251,"h":446,"mathm":27,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/27a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/27b.jpg"}],"prototype":"Радиус и отрезки на стороне треугольника","intro":"В треугольник ABC вписана окружность радиуса r. Она касается стороны AC в точке M, причём AM = 2r и CM = 3r.","a":"Докажите, что треугольник ABC прямоугольный.","b":"Найдите расстояние между центрами его вписанной и описанной окружностей, если r = 2.","difficulty":2,"aliases":[]},
+{"id":"66","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2253,"h":456,"mathm":66,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/66a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/66b.jpg"}],"prototype":"Диагональ параллелограмма и биссектриса","intro":"На стороне BC параллелограмма ABCD выбрана точка M так, что AM = MC.","a":"Докажите, что центр окружности, вписанной в треугольник AMD, лежит на диагонали AC.","b":"Найдите радиус окружности, вписанной в треугольник AMD, если AB = 5, BC = 10 и ∠BAD = 60°.","difficulty":2,"aliases":[]},
+{"id":"36","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2256,"h":447,"mathm":36,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/36a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/36b.jpg"}],"prototype":"Биссектриса и середина дуги","intro":"Точка O — центр окружности, вписанной в треугольник ABC. Прямая BO второй раз пересекает описанную около треугольника ABC окружность в точке P.","a":"Докажите, что ∠POA = ∠PAO.","b":"Найдите площадь треугольника APO, если радиус описанной около треугольника ABC окружности равен 10, ∠BAC = 75° и ∠ABC = 60°.","difficulty":2,"aliases":["37"]},
+{"id":"51","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2251,"h":436,"mathm":51,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/51a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/51b.jpg"}],"prototype":"Отражение относительно биссектрисы","intro":"В треугольник ABC, в котором AC \u003c BC, вписана окружность с центром O. Точка B₁ симметрична точке B относительно прямой CO.","a":"Докажите, что точки A, B, O и B₁ лежат на одной окружности.","b":"Найдите площадь четырёхугольника AOBB₁, если AB = 20, AC = 12 и BC = 16.","difficulty":2,"aliases":[]},
+{"id":"73","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2253,"h":368,"mathm":73,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/73a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/73b.jpg"}],"prototype":"Окружность через основания высот","intro":"Высоты BB₁ и CC₁ остроугольного треугольника ABC пересекаются в точке H.","a":"Докажите, что ∠BAH = ∠BB₁C₁.","b":"Найдите расстояние от центра описанной около треугольника ABC окружности до стороны BC, если B₁C₁ = 18 и ∠BAC = 30°.","difficulty":2,"aliases":[]},
+{"id":"38","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2253,"h":370,"mathm":38,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/38a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/38b.jpg"}],"prototype":"Ортоцентр и радиус описанной окружности","intro":"В остроугольном треугольнике ABC угол A равен 60°. Высоты BN и CM пересекаются в точке H. Точка O — центр описанной около треугольника ABC окружности.","a":"Докажите, что AH = AO.","b":"Найдите площадь треугольника AHO, если BC = 6√3 и ∠ABC = 45°.","difficulty":3,"aliases":["39","56"]},
+{"id":"15","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2254,"h":509,"mathm":15,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/15a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/15b.jpg"}],"prototype":"Диаметр и средняя линия треугольника","intro":"На стороне AC равнобедренного треугольника ABC с основанием BC взята точка M. На отрезке BM как на диаметре построена окружность. Она второй раз пересекает основание BC в точке K так, что CK : KB = 1 : 3.","a":"Докажите, что BM — медиана треугольника ABC.","b":"Окружность пересекает сторону AB в точке N. Найдите площадь треугольника ABC, если BN = 11 и CK = 3.","difficulty":3,"aliases":[]},
+{"id":"52","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2249,"h":477,"mathm":52,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/52a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/52b.jpg"}],"prototype":"Серединный перпендикуляр и два радиуса","intro":"Точка M — середина гипотенузы AB прямоугольного треугольника ABC. Серединный перпендикуляр к гипотенузе пересекает катет BC в точке N.","a":"Докажите, что ∠CAN = ∠CMN.","b":"Найдите отношение радиусов окружностей, описанных около треугольников ANB и CBM, если tg ∠BAC = 12/5.","difficulty":3,"aliases":[]},
+{"id":"3","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2251,"h":439,"mathm":3,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/3a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/3b.jpg"}],"prototype":"Оценка длины через радиус и биссектрису","intro":"В прямоугольный треугольник ABC вписана окружность, которая касается гипотенузы AC в точке M.","a":"Докажите, что отрезок BM меньше утроенного радиуса вписанной окружности.","b":"Найдите sin ∠BMC, если отрезок BM в 2,2 раза больше радиуса вписанной в треугольник ABC окружности.","difficulty":3,"aliases":[]},
+{"id":"47","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2252,"h":518,"mathm":47,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/47a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/47b.jpg"}],"prototype":"Общая хорда и подобие треугольников","intro":"Две окружности с центрами O₁ и O₂ и радиусами 3 и 4 пересекаются в точках A и B. Их центры лежат по разные стороны от прямой AB. Прямая через A второй раз пересекает эти окружности в точках M и K, причём A лежит между M и K.","a":"Докажите, что треугольники MBK и O₁AO₂ подобны.","b":"Найдите расстояние от точки B до прямой MK, если MK = 7 и O₁O₂ = 5.","difficulty":3,"aliases":[]},
+{"id":"64","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2255,"h":444,"mathm":64,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/64a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/64b.jpg"}],"prototype":"Равные хорды и углы между секущими","intro":"Биссектриса BB₁ и высота CC₁ треугольника ABC пересекают его описанную окружность в точках M и N соответственно. Известно, что ∠BCA = 85° и ∠ABC = 40°.","a":"Докажите, что CN = BM.","b":"Прямые MN и BC пересекаются в точке D. Найдите площадь треугольника BDN, если его высота BH равна 7.","difficulty":4,"aliases":[]},
+{"id":"20","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2255,"h":428,"mathm":20,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/20a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/20b.jpg"}],"prototype":"Гомотетия и высота трапеции","intro":"Две окружности касаются внутренним образом в точке A. Их радиусы относятся как 1 : 4. Хорды AB и AC большей окружности пересекают меньшую в точках M и N соответственно.","a":"Докажите, что BC ∥ MN.","b":"Найдите площадь трапеции MNCB, если BC касается меньшей окружности, радиус меньшей окружности равен 5 и BC = 24.","difficulty":4,"aliases":["67","59"]},
+{"id":"68","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2256,"h":455,"mathm":68,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/68a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/68b.jpg"}],"prototype":"Касательная к меньшей окружности и биссектриса","intro":"Две окружности касаются внутренним образом в точке A, причём меньшая проходит через центр большей. Хорда BC большей окружности касается меньшей в точке P. Хорды AB и AC пересекают меньшую окружность в точках K и M соответственно.","a":"Докажите, что AP — биссектриса треугольника ABC.","b":"Найдите PK, если радиус большей окружности равен 10 и BC = 12.","difficulty":4,"aliases":[]},
+{"id":"46","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2251,"h":591,"mathm":46,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/46a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/46b.jpg"}],"prototype":"Середина отрезка и хорда вписанной окружности","intro":"На боковых сторонах AB и AC равнобедренного треугольника ABC отложены равные отрезки AP и CQ соответственно.","a":"Докажите, что средняя линия треугольника ABC, параллельная его основанию, проходит через середину отрезка PQ.","b":"Найдите длину отрезка прямой PQ, заключённого внутри вписанной окружности треугольника ABC, если AB = AC = BC = 3√2 и CQ = AP = √2.","difficulty":4,"aliases":[]},
+{"id":"40","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2253,"h":570,"mathm":40,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/40a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/40b.jpg"}],"prototype":"Проекции катетов и площади кругов","intro":"Из вершины C прямого угла прямоугольного треугольника ABC проведена высота CH.","a":"Докажите, что отношение площадей кругов, построенных на отрезках AH и BH соответственно как на диаметрах, равно tg⁴ ∠ABC.","b":"Окружность с центром O₁ и диаметром AH второй раз пересекает отрезок AC в точке P, а окружность с центром O₂ и диаметром BH — отрезок BC в точке Q. Найдите площадь четырёхугольника O₁PQO₂, если AC = 12 и BC = 10.","difficulty":4,"aliases":[]},
+{"id":"10","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2255,"h":503,"mathm":10,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/10a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/10b.jpg"}],"prototype":"Окружности на катетах и середина дуги","intro":"На катетах AC и BC прямоугольного треугольника ABC как на диаметрах построены окружности. Их вторая общая точка — M. На меньшей дуге MB взята точка Q. Прямая CQ второй раз пересекает окружность с диаметром AC в точке P.","a":"Докажите, что треугольники ABC и PQM подобны.","b":"Найдите площадь треугольника PQM, если AM = 1, MB = 3 и точка Q — середина дуги MB.","difficulty":5,"aliases":["12"]},
+{"id":"30","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2253,"h":508,"mathm":30,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/30a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/30b.jpg"}],"prototype":"Окружность через ортоцентр и две секущие","intro":"Высоты равнобедренного треугольника ABC с основанием AC пересекаются в точке H. Угол B равен 30°. Луч CH второй раз пересекает окружность ω, описанную около треугольника ABH, в точке K.","a":"Докажите, что BA — биссектриса угла KBC.","b":"Отрезок BC пересекает окружность ω в точке E. Найдите CE, если AC = 12.","difficulty":5,"aliases":[]},
+{"id":"35","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2256,"h":574,"mathm":35,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/35a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/35b.jpg"}],"prototype":"Внешнее касание и диагонали трапеции","intro":"Две окружности разных радиусов касаются внешним образом в точке K. Прямая касается первой окружности в точке A, а второй — в точке B. Луч BK пересекает первую окружность в точке D, а луч AK — вторую в точке C.","a":"Докажите, что четырёхугольник ABCD — трапеция.","b":"Найдите радиус окружности, описанной около треугольника BCD, если радиус первой окружности равен 1, а второй — 4.","difficulty":5,"aliases":[]},
+{"id":"16","title":"Задачи с окружностями и треугольниками","chapter":3,"w":2256,"h":574,"mathm":16,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/16a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/16b.jpg"}],"prototype":"Общие касательные и линия центров","intro":"Две окружности касаются внешним образом. PK и LM — общие касательные к этим окружностям; P, K, L, M — точки касания. На прямых PK и LM взяты точки A и B соответственно так, что прямая AB касается большей окружности и перпендикулярна прямой PK. Прямая, проходящая через центры окружностей, пересекает прямую AB в точке Q.","a":"Докажите, что AQ : QB = sin ∠B.","b":"Найдите AB, если радиусы окружностей равны 3 и 1.","difficulty":5,"teacherNote":"Условие допускает два положения прямой AB. Разбор на сайте рассматривает только одно из них.","aliases":[]},
+{"id":"79","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2254,"h":433,"mathm":79,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/79a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/79b.jpg"},{"part":"b","variant":2,"url":"https://www.mathm.ru/zad/ege/zad17/resh/79c.jpg"}],"prototype":"Биссектриса и точка касания","intro":"В четырёхугольник KLMN вписана окружность с центром O. Она касается стороны MN в точке A. Известно, что ∠MNK = 90°, ∠LMN = ∠KLM = 60°.","a":"Докажите, что точка A лежит на прямой LO.","b":"Найдите длину стороны MN, если LA = 9.","difficulty":1,"aliases":[]},
+{"id":"42","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2254,"h":440,"mathm":42,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/42a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/42b.jpg"}],"prototype":"Две окружности между основаниями трапеции","intro":"Окружность с центром O₁ касается оснований BC и AD и боковой стороны AB трапеции ABCD. Окружность с центром O₂ касается сторон BC, CD и AD. Известно, что AB = 10, BC = 9, CD = 30, AD = 39.","a":"Докажите, что прямая O₁O₂ параллельна основаниям трапеции.","b":"Найдите O₁O₂.","difficulty":1,"aliases":[]},
+{"id":"26","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2253,"h":580,"mathm":26,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/26a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/26b.jpg"}],"prototype":"Общая хорда и средняя линия трапеции","intro":"Дана трапеция KLMN с основаниями KN и LM. Окружности, построенные на боковых сторонах KL и MN как на диаметрах, пересекаются в точках A и B.","a":"Докажите, что средняя линия трапеции лежит на серединном перпендикуляре к отрезку AB.","b":"Найдите AB, если боковые стороны трапеции равны 26 и 28, а средняя линия трапеции равна 15.","difficulty":1,"aliases":[]},
+{"id":"44","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2252,"h":307,"mathm":44,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/44a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/44b.jpg"}],"prototype":"Прямые углы на общем диаметре","intro":"В трапеции ABCD с основаниями BC и AD углы ABD и ACD прямые.","a":"Докажите, что AB = CD.","b":"Найдите AD, если AB = 2 и BC = 7.","difficulty":2,"aliases":[]},
+{"id":"17","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2254,"h":365,"mathm":17,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/17a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/17b.jpg"}],"prototype":"Биссектрисы в описанной трапеции","intro":"В трапецию ABCD с основаниями AD и BC вписана окружность с центром в точке O.","a":"Докажите, что sin ∠AOD = sin ∠BOC.","b":"Найдите площадь трапеции, если угол BAD прямой, а основания равны 5 и 7.","difficulty":2,"aliases":[]},
+{"id":"7","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2254,"h":323,"mathm":7,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/7a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/7b.jpg"}],"prototype":"Хорда и диагональ вписанного квадрата","intro":"Квадрат ABCD со стороной a вписан в окружность. Хорда CE пересекает его диагональ BD в точке K.","a":"Докажите, что CE · CK = a².","b":"Найдите отношение BK к KE, если ∠BKC = 60°.","difficulty":2,"aliases":[]},
+{"id":"45","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2253,"h":444,"mathm":45,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/45a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/45b.jpg"}],"prototype":"Равные хорды на сторонах трапеции","intro":"Окружность высекает на сторонах трапеции ABCD с основаниями AD и BC равные отрезки. Эта окружность пересекает боковую сторону AB в точках K и L.","a":"Докажите, что биссектрисы углов трапеции пересекаются в центре этой окружности.","b":"Найдите высоту трапеции, если AK = 6, AL = 10, BL = 2.","difficulty":2,"aliases":[]},
+{"id":"49","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2252,"h":437,"mathm":49,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/49a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/49b.jpg"}],"prototype":"Касательная, секущая и площади в трапеции","intro":"В трапеции ABCD угол BAD прямой. Окружность, построенная на большем основании AD как на диаметре, пересекает меньшее основание BC в точках C и M.","a":"Докажите, что ∠BAM = ∠CAD.","b":"Диагонали трапеции ABCD пересекаются в точке O. Найдите площадь треугольника AOB, если AB = 6 и BC = 4BM.","difficulty":3,"aliases":[]},
+{"id":"43","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2251,"h":309,"mathm":43,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/43a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/43b.jpg"}],"prototype":"Три равные хорды и четвёртая сторона","intro":"Четырёхугольник ABCD вписан в окружность радиуса R = 8. Известно, что AB = BC = CD = 12.","a":"Докажите, что прямая BC параллельна AD.","b":"Найдите AD.","difficulty":3,"aliases":[]},
+{"id":"13","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2253,"h":508,"mathm":13,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/13a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/13b.jpg"}],"prototype":"Касательная к вписанной в квадрат окружности","intro":"К окружности, вписанной в квадрат ABCD, проведена касательная, которая пересекает стороны AB и AD в точках M и N соответственно.","a":"Докажите, что периметр треугольника AMN равен стороне квадрата.","b":"Прямая MN пересекает прямую CD в точке P. В каком отношении делит отрезок BC прямая, проходящая через точку P и центр окружности, если AN : ND = 1 : 2?","difficulty":3,"aliases":["14"]},
+{"id":"41","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2253,"h":369,"mathm":41,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/41a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/41b.jpg"}],"prototype":"Две секущие из вершины параллелограмма","intro":"Окружность проходит через вершины A, B и D параллелограмма ABCD, пересекает сторону BC в точках B и M и продолжение стороны CD за точку D в точке N.","a":"Докажите, что AM = AN.","b":"Найдите отношение CD : DN, если AB : BC = 1 : 3 и cos ∠BAD = 0,4.","difficulty":3,"aliases":[]},
+{"id":"74","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2256,"h":370,"mathm":74,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/74a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/74b.jpg"}],"prototype":"Диагонали вписанного пятиугольника","intro":"Пятиугольник ABCDE вписан в окружность. Известно, что AB = CD = 3, BC = DE = 4.","a":"Докажите, что AC = CE.","b":"Найдите длину диагонали BE, если AD = 6.","difficulty":3,"aliases":["75"]},
+{"id":"62","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2254,"h":520,"mathm":62,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/62a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/62b.jpg"}],"prototype":"Высота вписанной трапеции и отношение площадей","intro":"Трапеция ABCD с большим основанием AD и высотой BH вписана в окружность. Прямая BH вторично пересекает эту окружность в точке K.","a":"Докажите, что прямые AC и AK перпендикулярны.","b":"Прямые CK и AD пересекаются в точке N. Найдите AD, если радиус окружности равен 12, ∠BAC = 30°, а площадь четырёхугольника BCNH в 8 раз больше площади треугольника KNH.","difficulty":4,"aliases":[]},
+{"id":"61","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2255,"h":445,"mathm":61,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/61a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/61b.jpg"}],"prototype":"Продолжения сторон параллелограмма","intro":"Дан параллелограмм ABCD с острым углом A. На продолжении стороны AD за точку D взята точка N такая, что CN = CD, а на продолжении стороны CD за точку D взята точка M такая, что AD = AM.","a":"Докажите, что BM = BN.","b":"Найдите MN, если AC = 7 и sin ∠BAD = 7/25.","difficulty":4,"aliases":[]},
+{"id":"32","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2252,"h":439,"mathm":32,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/32a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/32b.jpg"}],"prototype":"Расстояние от точки касания до прямой","intro":"Окружность с центром O проходит через вершины B и C большей боковой стороны прямоугольной трапеции ABCD и касается боковой стороны AD в точке T. Точка O лежит внутри трапеции ABCD.","a":"Докажите, что угол BOC вдвое больше угла BTC.","b":"Найдите расстояние от точки T до прямой BC, если основания трапеции AB и CD равны 1 и 25 соответственно.","difficulty":4,"aliases":[]},
+{"id":"18","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2253,"h":439,"mathm":18,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/18a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/18b.jpg"}],"prototype":"Диагонали и центр вписанной окружности треугольника","intro":"Диагонали четырёхугольника ABCD, вписанного в окружность, пересекаются в точке P, причём BC = CD.","a":"Докажите, что AD : DC = PD : PC.","b":"Найдите расстояние от точки O до прямой CD, где O — центр окружности, вписанной в треугольник BAD, если известно, что BD — диаметр, BD = 12 и ∠CDA = 75°.","difficulty":4,"aliases":[]},
+{"id":"21","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2257,"h":439,"mathm":21,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/21a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/21b.jpg"}],"prototype":"Деление хорд и дуг диаметрами","intro":"Четырёхугольник ABCD вписан в окружность. Диаметр CC₁ перпендикулярен стороне AD и пересекает её в точке M, а диаметр DD₁ перпендикулярен стороне AB и пересекает её в точке N.","a":"Пусть AA₁ также диаметр окружности. Докажите, что ∠DNM = ∠A₁D₁D.","b":"Найдите углы четырёхугольника ABCD, если ∠CDB : ∠ADB = 3 : 8.","difficulty":4,"aliases":[]},
+{"id":"50","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2252,"h":387,"mathm":50,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/50a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/50b.jpg"}],"prototype":"Хорда между точками касания боковых сторон","intro":"Окружность, вписанная в трапецию ABCD, касается её боковых сторон AB и CD в точках M и N соответственно. Известно, что AM = 6MB и 2DN = 3CN.","a":"Докажите, что AD = 3BC.","b":"Найдите длину отрезка MN, если радиус окружности равен √105.","difficulty":5,"aliases":[]},
+{"id":"34","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2253,"h":520,"mathm":34,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/34a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/34b.jpg"}],"prototype":"Средняя линия и вписанные четырёхугольники","intro":"Дана трапеция ABCD с основаниями AD и BC. Точки M и N — середины сторон AB и CD соответственно. Окружность, проходящая через точки B и C, пересекает отрезки BM и CN в точках P и Q, отличных от концов отрезков, соответственно.","a":"Докажите, что точки M, N, P и Q лежат на одной окружности.","b":"Найдите QN, если отрезки DP и PC перпендикулярны, AB = 26, BC = 4,5, CD = 25, AD = 21,5.","difficulty":5,"aliases":[]},
+{"id":"60","title":"Задачи с окружностями и четырёхугольниками (многоугольниками)","chapter":4,"w":2256,"h":419,"mathm":60,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/60a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/60b.jpg"}],"prototype":"Равные дуги, середина отрезка и площадь","intro":"Точки A, B, C, D и E лежат на окружности в указанном порядке, причём AE = ED = CD, а прямые AC и BE перпендикулярны. Отрезки AC и BD пересекаются в точке T.","a":"Докажите, что прямая EC пересекает отрезок TD в его середине.","b":"Найдите площадь треугольника ABT, если BD = 6 и AE = √6.","difficulty":5,"aliases":[]}
+]
+</script>
+<script>
+(()=>{
+'use strict';
+
+// Shared PDF assembly/capture. Pages supply a snapshot adapter; this code never navigates a live room.
+function buildJpegPdf(images) {
+  if(!Array.isArray(images)||!images.length)throw new TypeError('PDF needs at least one page');
+  const enc=new TextEncoder(),parts=[],offsets=[0];let pos=0;
+  const add=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);pos+=b.length;};
+  const obj=(id,body)=>{offsets[id]=pos;add(`${id} 0 obj\n`);add(body);add('\nendobj\n');};
+  add('%PDF-1.4\n');add(new Uint8Array([37,226,227,207,211,10]));
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,`<< /Type /Pages /Count ${images.length} /Kids [${images.map((_,i)=>`${3+3*i} 0 R`).join(' ')}] >>`);
+  images.forEach((im,i)=>{
+    if(!Number.isInteger(im.w)||!Number.isInteger(im.h)||im.w<1||im.h<1||!(im.bytes instanceof Uint8Array)||im.bytes[0]!==255||im.bytes[1]!==216)throw new TypeError('Invalid JPEG page');
+    const page=3+3*i,image=page+1,content=page+2;
+    const w=Number(im.pageWidth??960),h=w*im.h/im.w;
+    if(!Number.isFinite(w)||w<=0||!Number.isFinite(h)||h<=0)throw new TypeError('Invalid page size');
+    obj(page,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Im0 ${image} 0 R >> >> /Contents ${content} 0 R >>`);
+    offsets[image]=pos;add(`${image} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`);add(im.bytes);add('\nendstream\nendobj\n');
+    const stream=`q\n${w} 0 0 ${h} 0 0 cm\n/Im0 Do\nQ\n`;
+    obj(content,`<< /Length ${enc.encode(stream).length} >>\nstream\n${stream}endstream`);
+  });
+  const xref=pos;add(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);for(let i=1;i<offsets.length;i++)add(`${String(offsets[i]).padStart(10,'0')} 00000 n \n`);
+  add(`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+
+function createInkPlayback({minMs=32,maxMs=140}={}) {
+  const tracks=new Map();
+  function position(t,at){return t.from+(t.to-t.from)*Math.max(0,Math.min(1,(at-t.start)/t.duration));}
+  return {
+    push(record,at,{local=false,history=false}={}){
+      const id=record.id;if(record.deleted||local||history){tracks.delete(id);return;}
+      const pts=record.points||[], old=tracks.get(id);
+      if(!pts.length||!old&&record.done)return;
+      const from=old?position(old,at):0,to=pts.length-1;
+      const elapsed=old?at-old.arrival:48, period=old&&elapsed>8&&elapsed<450?.55*old.period+.45*elapsed:old?.period||48;
+      tracks.set(id,{points:pts,from:Math.min(from,to),to,start:at,arrival:at,period,duration:Math.max(minMs,Math.min(maxMs,period*1.12)),done:record.done});
+    },
+    sample(record,at){
+      const t=tracks.get(record.id);if(!t)return record.points||[];
+      const pos=position(t,at),i=Math.floor(pos),f=pos-i,pts=t.points.slice(0,i+1);
+      if(f>0&&t.points[i+1]){const a=t.points[i],b=t.points[i+1];pts.push([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]);}
+      if(pos>=t.to&&t.done)tracks.delete(record.id);
+      return pts;
+    },
+    isAnimating(at,id){if(id!==undefined){const t=tracks.get(id);return !!t&&position(t,at)<t.to;}return [...tracks.values()].some(t=>position(t,at)<t.to);},
+    clear(){tracks.clear();}
+  };
+}
+
+function smoothInkPath(points) {
+  if(!points?.length)return '';
+  const xy=p=>`${p[0]} ${p[1]}`;
+  let d=`M${xy(points[0])}`;
+  if(points.length===1)return d+' l0.01 0.01';
+  for(let i=1;i<points.length-1;i++){const a=points[i],b=points[i+1];d+=` Q${xy(a)} ${(a[0]+b[0])/2} ${(a[1]+b[1])/2}`;}
+  return d+` L${xy(points[points.length-1])}`;
+}
+
+
+// Reusable SVG rendering and pointer handling for the opt-in live stream.
+function createSvgInkLayer({svg,surface=null,clock=()=>performance.now(),requestFrame=fn=>requestAnimationFrame(fn),cancelFrame=id=>cancelAnimationFrame(id)}={}) {
+  if(!svg)throw new TypeError('SVG required');
+  const records=new Map(),nodes=new Map(),playback=createInkPlayback(),animated=new Set();
+  let current=surface,frame=null,disposed=false;
+  svg.setAttribute('viewBox','0 0 1000 1000');svg.setAttribute('preserveAspectRatio','none');
+  function remove(id){nodes.get(id)?.remove();nodes.delete(id);}
+  function draw(r,at){
+    if(r.deleted||r.surface!==current){remove(r.id);return;}
+    const points=playback.sample(r,at);if(!points.length)return;
+    let node=nodes.get(r.id);
+    if(!node){node=svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg','path');node.setAttribute('data-ink-id',r.id);node.setAttribute('fill','none');node.setAttribute('stroke-linecap','round');node.setAttribute('stroke-linejoin','round');node.setAttribute('vector-effect','non-scaling-stroke');nodes.set(r.id,node);svg.append(node);}
+    const path=smoothInkPath(points);
+    if(node.getAttribute('d')!==path)node.setAttribute('d',path);
+    node.setAttribute('stroke',/^#[0-9a-f]{6}$/i.test(r.color||'')?r.color:'#963f4f');node.setAttribute('stroke-width',String(Math.max(1,Math.min(30,Number(r.width)||4))));
+  }
+  function tick(at){frame=null;if(disposed)return;for(const id of [...animated]){const r=records.get(id);if(r&&r.surface===current&&!r.deleted)draw(r,at);if(!playback.isAnimating(at,id))animated.delete(id);}if(animated.size)frame=requestFrame(tick);}
+  function reset(){if(frame!==null)cancelFrame(frame);frame=null;playback.clear();animated.clear();for(const id of [...nodes.keys()])remove(id);}
+  return {
+    apply(r,{local=false,history=false}={}){
+      if(disposed||!r?.id)return;
+      const old=records.get(r.id);
+      if(old?.deleted||old&&!r.deleted&&old.rev>=r.rev)return;
+      records.set(r.id,r);
+      if(r.surface!==current)return;
+      const at=clock();
+      playback.push(r,at,{local,history});
+      draw(r,at);if(playback.isAnimating(at,r.id))animated.add(r.id);else animated.delete(r.id);if(frame===null&&animated.size)frame=requestFrame(tick);
+    },
+    setSurface(next){if(next===current||disposed)return;reset();current=next;for(const r of records.values())if(r.surface===current&&!r.deleted)draw(r,clock());},
+    clear(){reset();records.clear();},
+    dispose(){if(disposed)return;disposed=true;reset();records.clear();}
+  };
+}
+
+function createInkPointerController({svg,stream,getSurface,getAuthor,getMetadata=()=>undefined,canDraw=()=>true,canErase=()=>true,keyboardTarget=svg?.ownerDocument,initialTool='cursor',color='#963f4f',width=4}={}) {
+  if(!svg||!stream||typeof getSurface!=='function'||typeof getAuthor!=='function')throw new TypeError('Ink pointer controller needs SVG, stream, surface, author');
+  let tool=initialTool,active=null,erasing=null,disposed=false;
+  const valid=()=>!disposed&&canDraw()&&!!getAuthor()&&!!getSurface();
+  const pixel=(p,r)=>[p[0]*r.width/1000,p[1]*r.height/1000];
+  function point(e,r){return [Math.max(0,Math.min(1000,(e.clientX-r.left)/Math.max(1,r.width)*1000)),Math.max(0,Math.min(1000,(e.clientY-r.top)/Math.max(1,r.height)*1000))].map(x=>Math.round(x*10)/10);}
+  function distance(a,b,r){const p=pixel(a,r),q=pixel(b,r);return Math.hypot(p[0]-q[0],p[1]-q[1]);}
+  function segmentDistance(p,a,b,r){
+    const q=pixel(p,r),u=pixel(a,r),v=pixel(b,r),dx=v[0]-u[0],dy=v[1]-u[1];
+    const t=Math.max(0,Math.min(1,((q[0]-u[0])*dx+(q[1]-u[1])*dy)/(dx*dx+dy*dy||1)));
+    return Math.hypot(q[0]-u[0]-t*dx,q[1]-u[1]-t*dy);
+  }
+  function erase(e){
+    const r=erasing.rect,p=point(e,r),from=erasing.last||p;erasing.last=p;
+    const count=Math.max(1,Math.ceil(distance(p,from,r)/6));
+    for(const stroke of stream.getRecords(erasing.surface)){
+      if(!canErase(stroke))continue;
+      const pts=stroke.points,tolerance=Math.max(10,Number(stroke.width)||4);let hit=false;
+      for(let i=0;i<=count&&!hit;i++){
+        const q=[from[0]+(p[0]-from[0])*i/count,from[1]+(p[1]-from[1])*i/count];
+        for(let j=0;j<pts.length&&!hit;j++)hit=segmentDistance(q,pts[j],pts[j+1]||pts[j],r)<=tolerance;
+      }
+      if(hit)stream.erase(stroke.id);
+    }
+  }
+  function collect(e){
+    if(!active)return;
+    const samples=e.getCoalescedEvents?.()||[],add=[];
+    for(const sample of [...samples,e]){const p=point(sample,active.rect);if(distance(p,active.last,active.rect)>=.65){add.push(p);active.last=p;}}
+    if(add.length)stream.append(active.id,add);
+  }
+  function end(){
+    const current=active,eraseSession=erasing;active=null;erasing=null;
+    if(current)stream.finish(current.id);
+    const pointerId=current?.pointerId??eraseSession?.pointerId;
+    if(pointerId!==undefined&&svg.hasPointerCapture?.(pointerId))try{svg.releasePointerCapture(pointerId);}catch{}
+    stream.flush();
+  }
+  function down(e){
+    if(!valid()||tool==='cursor'||active||erasing||e.button!==0)return;
+    e.preventDefault();const rect=svg.getBoundingClientRect(),surface=getSurface();if(!rect.width||!rect.height)return;
+    if(tool==='eraser'){erasing={pointerId:e.pointerId,rect,surface,last:null};erase(e);}
+    else{const p=point(e,rect),id=stream.startStroke(surface,{author:getAuthor(),color,width,meta:getMetadata()},p);active={id,pointerId:e.pointerId,rect,surface,last:p};}
+    try{svg.setPointerCapture(e.pointerId);}catch{}
+  }
+  function move(e){
+    if(erasing?.pointerId===e.pointerId){if(erasing.surface!==getSurface()||!valid()){end();return;}e.preventDefault();erase(e);}
+    else if(active?.pointerId===e.pointerId){if(active.surface!==getSurface()||!valid()){end();return;}e.preventDefault();collect(e);}
+  }
+  function up(e){if(active?.pointerId!==e.pointerId&&erasing?.pointerId!==e.pointerId)return;if(active&&e.type==='pointerup'&&active.surface===getSurface())collect(e);end();}
+  function mode(){svg.style.pointerEvents=tool==='cursor'?'none':'auto';svg.style.touchAction=tool==='cursor'?'auto':'none';svg.style.cursor=tool==='eraser'?'cell':tool==='pen'?'crosshair':'default';}
+  function undo(){
+    if(!valid())return false;
+    end();const mine=stream.getRecords(getSurface()).filter(r=>r.author===getAuthor()&&canErase(r));
+    if(!mine.length)return false;
+    mine.sort((a,b)=>(Number(a.at)||0)-(Number(b.at)||0)||a.id.localeCompare(b.id));stream.erase(mine.at(-1).id);return true;
+  }
+  function key(e){
+    if(!(e.ctrlKey||e.metaKey)||e.shiftKey||e.altKey||e.key?.toLowerCase()!=='z'||e.repeat)return;
+    const target=e.target;if(target?.isContentEditable||target?.closest?.('input,textarea,select,[contenteditable=true]'))return;
+    if(undo())e.preventDefault();
+  }
+  const handlers={pointerdown:down,pointermove:move,pointerup:up,pointercancel:up,lostpointercapture:up};
+  for(const [type,handler] of Object.entries(handlers))svg.addEventListener(type,handler);
+  keyboardTarget?.addEventListener('keydown',key);mode();
+  return {
+    setTool(next){if(!['cursor','pen','eraser'].includes(next))throw new TypeError('Unknown drawing tool');end();tool=next;mode();},
+    setColor(next){color=next;},setWidth(next){width=Math.max(1,Math.min(30,Number(next)||4));},
+    flush:end,undo,
+    dispose(){if(disposed)return;end();disposed=true;for(const [type,handler] of Object.entries(handlers))svg.removeEventListener(type,handler);keyboardTarget?.removeEventListener('keydown',key);svg.style.pointerEvents='none';}
+  };
+}
+
+
+// Offline mode uses the same board/controller contract, without an external service.
+function createLocalInkStream({scope,storage,storageKey,onChange=()=>{},onError=()=>{},now=()=>Date.now(),newId=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`,schedule=(fn,ms)=>setTimeout(fn,ms),cancel=id=>clearTimeout(id)}={}) {
+  if(typeof scope!=='string'||!scope)throw new TypeError('Local ink requires an app-specific scope');
+  const records=new Map(),copy=v=>JSON.parse(JSON.stringify(v)),valid=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite);
+  let disposed=false,timer=null;
+  const report=e=>{try{onError(e);}catch{}};
+  const emit=(r,history=false)=>{try{onChange(copy(r),{local:true,history});}catch(e){report(e);}};
+  function persist(){
+    if(timer!==null){cancel(timer);timer=null;}
+    if(!storage||!storageKey)return;
+    try{storage.setItem(storageKey,JSON.stringify({scope,records:[...records.values()]}));}catch(e){report(e);}
+  }
+  function defer(){if(timer===null)timer=schedule(()=>{timer=null;persist();},150);}
+  if(storage&&storageKey)try{
+    const saved=JSON.parse(storage.getItem(storageKey)||'null');
+    if(saved?.scope===scope)for(const r of saved.records||[]){
+      if(r?.scope!==scope||typeof r.id!=='string'||typeof r.surface!=='string'||!Array.isArray(r.points)||!r.points.length||!r.points.every(valid)||r.deleted)continue;
+      const recovered={...r,done:true};records.set(r.id,recovered);emit(recovered,true);
+    }
+  }catch(e){report(e);}
+  return {
+    startStroke(surface,{author,meta,color='#963f4f',width=4}={},point){
+      if(disposed||typeof surface!=='string'||!surface||typeof author!=='string'||!valid(point))throw new TypeError('Invalid local stroke');
+      const id=newId();if(records.has(id))throw Error('Duplicate stroke id');
+      const r={id,scope,surface,author,color,width:Math.max(1,Math.min(30,Number(width)||4)),at:now(),points:[point.slice()],count:1,rev:1,done:false,...(meta===undefined?{}:{meta:copy(meta)})};records.set(id,r);emit(r);defer();return id;
+    },
+    append(id,points){
+      if(disposed)return;
+      const r=records.get(id);if(!r||r.done||!Array.isArray(points))return;
+      const add=points.filter(valid).map(p=>p.slice());if(!add.length)return;
+      r.points.push(...add);r.count=r.points.length;r.rev++;emit(r);defer();
+    },
+    finish(id){if(disposed)return;const r=records.get(id);if(r&&!r.done){r.done=true;r.rev++;emit(r);persist();}},
+    erase(id){if(disposed)return;const r=records.get(id);if(r){records.delete(id);emit({...r,rev:r.rev+1,deleted:true,points:[]});persist();}},
+    getRecords(surface){return [...records.values()].filter(r=>surface===undefined||r.surface===surface).map(copy);},
+    flush(){if(!disposed)persist();},
+    dispose(){if(disposed)return;persist();disposed=true;}
+  };
+}
+
+// Display the original MathM images locally, outside the worksheet and its ink
+// layer. The active lesson supplies the role. Never send a dialog event to peers.
+const MATHM = 'https://www.mathm.ru/zad/ege/zad17/';
+
+function partsFor(task) {
+  const n = task?.mathm;
+  if (!Number.isInteger(n) || n < 1 || n > 83 || n === 58 || task.id !== String(n)) return [];
+  const parts = task.solutions;
+  if (!Array.isArray(parts)) return [];
+
+  // The source lists only an answer for 82 and 83, not an A/B explanation.
+  if ((n === 82 || n === 83) && !parts.length) {
+    return [{ key:'answer', label:'Ответ к пункту б)', url:MATHM + 'otv/' + n + '.jpg' }];
+  }
+
+  // Use the source's actual part/variant mapping: suffix c can be either
+  // a second proof or a second computation. Never try speculative URLs.
+  const items = [];
+  for (const {part, variant, url} of parts) {
+    if (!['a','b'].includes(part) || ![1,2].includes(variant)) continue;
+    const key = variant === 2 ? 'c' : part;
+    if (url !== MATHM + 'resh/' + n + key + '.jpg' || items.some(item => item.key === key)) continue;
+    const label = part === 'a' ? 'а) Доказательство' : 'б) Вычисление';
+    items.push({key, url, label: variant === 1 ? label : label.slice(0,3) + 'Способ 2'});
+  }
+  return items;
+}
+
+function el(tag, name, text) {
+  const node = document.createElement(tag);
+  if (name) node.className = name;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function control(label, onClick) {
+  const btn = el('button', '', label);
+  btn.type = 'button';
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+function styleDialog() {
+  if (document.getElementById('solution-dialog-css')) return;
+  const style = el('style');
+  style.id = 'solution-dialog-css';
+  style.textContent = `
+    #solution[hidden],#solution-overlay:not([open]),#solution-overlay [hidden]{display:none!important}
+    #solution-overlay{
+      padding:0;border:2px solid #caa77b;border-radius:24px;
+      background:#fff7e7;color:#503a36;box-shadow:0 24px 100px #24171388;
+      box-sizing:border-box;width:min(1020px,calc(100vw - 24px));height:fit-content;
+      max-height:94vh;max-height:94dvh;max-width:none;margin:auto;
+      font:normal 16px/1.45 Arial,sans-serif;text-align:left;
+      overflow:hidden;overscroll-behavior:contain}
+    #solution-overlay[open]{display:flex;flex-direction:column}
+    #solution-overlay::backdrop{background:#30241dcc;backdrop-filter:blur(6px)}
+    #solution-overlay *{box-sizing:border-box}
+    #solution-overlay .answer-top{display:flex;align-items:center;justify-content:space-between;
+      padding:18px 22px 14px;gap:12px;flex:none}
+    #solution-overlay h2{color:#743b43;margin:0;font:700 clamp(22px,5vw,29px)/1.2 Georgia,serif;letter-spacing:normal}
+    #solution-overlay small{display:block;color:#6f5d52;font:600 13px/1.4 Arial,sans-serif;margin:5px 0 0}
+    #solution-overlay button{border:1px solid #d0b18d;background:#fffcf4;cursor:pointer;color:#74434a;
+      padding:8px 13px;min-height:40px;height:auto;width:auto;border-radius:10px;
+      font:700 15px/1.3 Arial,sans-serif;white-space:normal;box-shadow:none}
+    #solution-overlay button:is(:hover,:focus-visible){background:#f7ecdb;border-color:#963f4f}
+    #solution-overlay button:focus-visible{outline:2px solid #963f4f;outline-offset:2px}
+    #solution-overlay button[aria-pressed=true]{background:#943f50;color:white;border-color:#943f50}
+    #solution-overlay .answer-close{padding:0 10px;min-width:40px;font-size:23px}
+    #solution-overlay .answer-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:0 22px 14px;flex:none}
+    #solution-overlay .answer-tabs:empty{display:none}
+    #solution-overlay .answer-body{background:white;border-block:1px solid #e2d3bb;overflow:auto;
+      min-height:0;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom}
+    #solution-overlay .answer-body img{display:block;width:100%;max-width:100%;height:auto;margin:auto;cursor:zoom-in}
+    #solution-overlay .answer-body .answer-image.answer-large{max-width:none;width:max(145%,1050px);cursor:zoom-out}
+    #solution-overlay p{font:inherit;color:inherit;margin:18px 22px}
+    #solution-overlay .answer-note{font:15px/1.4 Arial,sans-serif;color:#6f5d52;margin:0 22px 14px}
+    #solution-overlay .answer-foot{padding:10px 22px;display:flex;justify-content:flex-end;flex:none}
+    #solution-overlay .answer-foot:empty{display:none}
+    #solution-overlay .answer-foot button{padding:6px 12px;min-height:34px;font-size:14px}
+    @media(max-width:680px),(max-height:500px){
+      #solution-overlay{border-radius:16px}
+      #solution-overlay .answer-top{padding:12px}
+      #solution-overlay .answer-tabs{padding:0 12px 10px;gap:6px}
+      #solution-overlay .answer-note{margin:0 12px 10px}
+      #solution-overlay .answer-tabs button{font-size:13px;padding:6px 8px;min-height:36px}
+      #solution-overlay .answer-foot{padding:8px 12px}
+    }
+    @media(max-height:360px){#solution-overlay[open]{display:block;overflow:auto}}
+    @media print{#solution,#solution-overlay,#solution-overlay::backdrop{display:none!important}}
+  `;
+  document.head.append(style);
+}
+
+function createSolutionOverlay({button, getTask, isTeacher}) {
+  styleDialog();
+  let dialog = null, opened = null;
+
+  function active() {
+    try { return isTeacher() === true; } catch { return false; }
+  }
+
+  function dismiss() {
+    const old = dialog;
+    dialog = null;
+    opened = null;
+    if (old) {
+      old.querySelectorAll('img').forEach(img => img.removeAttribute('src'));
+      old.close();
+      old.remove();
+    }
+  }
+
+  function refresh() {
+    const enabled = active();
+    if (!enabled || (dialog && getTask()?.id !== opened)) dismiss();
+    button.disabled = button.hidden = !enabled;
+  }
+
+  function show() {
+    refresh();
+    if (dialog || !active()) return;
+    const task = getTask();
+    if (!task?.id) return;
+    const parts = partsFor(task);
+    const answerOnly = parts[0]?.key === 'answer';
+    opened = task.id;
+    const owner = dialog = el('dialog');
+    owner.id = 'solution-overlay';
+    owner.setAttribute('aria-labelledby', 'solution-heading');
+    const current = () => owner === dialog && owner.open && active() && getTask()?.id === opened;
+    const top = el('div', 'answer-top'), captions = el('div');
+    const title = el('h2', '', answerOnly ? 'Ответ' : 'Решение');
+    title.id = 'solution-heading';
+    captions.append(title);
+    const close = control('×', dismiss);
+    close.className = 'answer-close';
+    close.setAttribute('aria-label', 'Закрыть');
+    top.append(captions, close);
+    const tabs = el('div', 'answer-tabs'), body = el('div', 'answer-body'), foot = el('div', 'answer-foot');
+    owner.append(top);
+    if (task.teacherNote) owner.append(el('p', 'answer-note', task.teacherNote));
+    owner.append(tabs, body, foot);
+    owner.addEventListener('keydown', e => e.stopPropagation());
+    owner.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.target !== owner) return;
+      const r = owner.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dismiss();
+    });
+    owner.addEventListener('close', () => { if (owner === dialog) dismiss(); }, {once:true});
+    document.body.append(owner);
+    owner.showModal();
+
+    function select(part) {
+      if (!current()) return refresh();
+      for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.part === part.key));
+      const image = el('img', 'answer-image');
+      image.referrerPolicy = 'no-referrer';
+      image.alt = part.label;
+      const message = el('p', '', 'Загружаем ' + (answerOnly ? 'ответ' : 'решение') + '…');
+      message.setAttribute('role', 'status');
+      body.replaceChildren(message, image);
+      body.scrollTop = body.scrollLeft = 0;
+      foot.replaceChildren();
+      const zoom = control('Крупнее', () => {
+        if (!current()) return refresh();
+        const large = image.classList.toggle('answer-large');
+        zoom.textContent = large ? 'По ширине' : 'Крупнее';
+        if (!large) body.scrollLeft = 0;
+      });
+      image.onclick = () => zoom.click();
+      image.onload = () => {
+        if (!image.isConnected) return;
+        if (!current()) return refresh();
+        message.remove();
+        foot.replaceChildren(zoom);
+      };
+      image.onerror = () => {
+        if (!image.isConnected) return;
+        if (!current()) return refresh();
+        image.remove();
+        message.textContent = 'Не удалось загрузить изображение. Проверьте подключение к интернету.';
+        foot.replaceChildren(control('Повторить', () => select(part)));
+      };
+      image.src = part.url;
+    }
+
+    if (!parts.length) {
+      body.append(el('p', '', 'Для этой задачи нет проверенной ссылки на решение.'));
+      return;
+    }
+    if (answerOnly) {
+      const note = el('p', 'answer-note', 'В источнике есть только ответ к пункту б). Полного решения пока нет.');
+      note.dataset.part = 'answer';
+      tabs.replaceWith(note);
+    } else {
+      for (const part of parts) {
+        const tab = control(part.label, () => select(part));
+        tab.dataset.part = part.key;
+        tabs.append(tab);
+      }
+    }
+    select(parts[0]);
+  }
+
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', show);
+  window.addEventListener('pagehide', dismiss);
+  refresh();
+  return { refresh, close: dismiss, destroy() {
+    dismiss();
+    window.removeEventListener('pagehide', dismiss);
+    button.removeEventListener('click', show);
+    button.hidden = button.disabled = true;
+  }};
+}
+
+// The same opt-in common lesson runtime used by the theory guide. This file
+// has no account verifier, roster endpoint or service account. Only the public
+// RTDB routing URL is needed; keep the two kinds of exercise in distinct rooms.
+function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
+  const appId='ege-task17-planimetry-workbook-v1';
+  const databaseURL='https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app';
+  const livePages='https://arthur200014.github.io/testing-hosting/';
+  const modulePath='shared/interactive/v1/interactive-lesson-runtime.js';
+  const hostedWorkbook=/\/EGA\/17\/[^/]+\.html$/i.test(location.pathname)&&/^https?:$/.test(location.protocol);
+  const target=hostedWorkbook?new URL('../../'+modulePath,location.href):new URL(modulePath,livePages);
+  const validIds=new Set(pageIds);
+  const newId=()=>crypto.randomUUID();
+  const by=id=>document.getElementById(id);
+  const read=snap=>snap?.val?.()??null;
+  let runtime,loading,current,role='',begin=0,dead=false,authed=false,modal, leaving=false;
+  const roomState='state',seatKey=appId+':seat';
+  function savedSeat() {
+    try{return JSON.parse(sessionStorage.getItem(seatKey)||'null');}
+    catch{return null;}
+  }
+  function rememberSeat(state,actor) {
+    try{if(actor)sessionStorage.setItem(seatKey,JSON.stringify({sessionId:state.sessionId,actor}));
+      else sessionStorage.removeItem(seatKey);}catch{/* Optional reload support. */}
+  }
+  const authUnavailable='Совместный урок требует подключения к интернету. Задачи, рисунки и PDF доступны без сети.';
+  async function connect(){
+    if(!loading)loading=import(target.href).then(api=>{
+      if(dead)return null;
+      runtime=api.createInteractiveLessonRuntime({
+        data:{studentAuth:{callbackPrefix:'ege17Workbook'}},
+        realtime:{config:{databaseURL},namespace:'sharedInteractives',appId,sessionId:'currentSession'},
+        ui:{
+          maskStudentCode:true,
+          labels:{
+            description:'Тот же вход, что в гайде по планиметрии: код учителя или личный код ученика.',
+            studentHint:'Введите личный код ученика.',
+            newLesson:'Начать новый урок',restoreLesson:'Продолжить урок',leave:'Выйти из урока'
+          },
+          theme:{ink:'#372c26',paper:'#fff4de',panel:'#26393ef7',accent:'#deb264',font:'Arial, sans-serif',layerToolbar:10012,layerPresence:10011},
+          callbacks:{
+            onDismiss:()=>{begin++},
+            onTeacherCode:teacherCode,onStudentCode:studentCode,
+            onNewLesson:pickSize,onRestoreLesson:restoreLesson,
+            onLeave:()=>finish(), onSwitchStudent:async()=>{await finish();runtime?.ui.showStudentCode();}
+          }
+        }
+      });
+      runtime.ui.showJoin(false);
+      // The workbook already has the drawing controls at its left edge.
+      by('boardToolbar')?.style.setProperty('display','none','important');
+      return runtime;
+    }).catch(err=>{loading=null;throw err});
+    return loading;
+  }
+  async function teacherCode(code){
+    const tick=++begin;
+    if(!await runtime.data.verifyTeacher(code)){
+      if(tick===begin)runtime.ui.message('Неверный код учителя.',true);
+      return;
+    }
+    if(tick!==begin)return;
+    authed=true;
+    runtime.ui.showTeacherActions();
+  }
+  function shell(){
+    if(modal)return modal;
+    modal=document.createElement('dialog');
+    modal.id='workbookLesson';
+    modal.setAttribute('aria-labelledby','workbookLessonHeading');
+    modal.innerHTML='<div class="dialog-head"><h2 id="workbookLessonHeading">Совместный урок</h2><button id="workbookLessonClose" type="button" aria-label="Закрыть">×</button></div><p id="workbookLessonText"></p><div id="workbookLessonControls" class="decision"></div><p role="status" id="workbookLessonStatus" hidden></p>';
+    document.body.append(modal);
+    by('workbookLessonClose').onclick=()=>modal.close();
+    return modal;
+  }
+  function panel(text){
+    const box=shell();
+    by('workbookLessonText').textContent=text;
+    by('workbookLessonStatus').hidden=true;
+    by('workbookLessonControls').replaceChildren();
+    if(!box.open)box.showModal();
+  }
+  function action(id,text,fn,primary=false){
+    const b=document.createElement('button');
+    b.type='button';b.id=id;b.textContent=text;
+    if(primary)b.className='primary';
+    b.onclick=async()=>{
+      b.disabled=true;
+      try{await fn();}
+      catch(error){
+        if(!modal?.open)return;
+        by('workbookLessonStatus').textContent=error.message||'Не удалось выполнить действие.';
+        by('workbookLessonStatus').hidden=false;
+      }finally{if(b.isConnected)b.disabled=false;}
+    };
+    by('workbookLessonControls').append(b);
+    return b;
+  }
+  function pickSize(){
+    if(!authed)return;
+    runtime.ui.closeModal();
+    panel('Сколько учеников будет на занятии?');
+    action('lessonOne','Один',()=>newLesson(1),true);
+    action('lessonTwo','Двое',()=>newLesson(2));
+    action('lessonBack','Назад',()=>{modal.close();runtime.ui.showTeacherActions()});
+  }
+  const valid=st=>st?.schemaVersion===1&&typeof st.sessionId==='string'&&
+    /^[a-f0-9-]{36}$/i.test(st.sessionId)&&[1,2].includes(st.limit)&&
+    ['lobby','live'].includes(st.status)&&validIds.has(st.page);
+  const seats=st=>Object.values(st.players||{}).filter(x=>x&&Number.isInteger(x.slot)).length;
+  function showRoom(){
+    if(!current)return;
+    const c=current;
+    if(role==='teacher'){
+      if(c.state.status==='lobby'){
+        panel('Лобби · Подключились '+seats(c.state)+' из '+c.state.limit+'. На устройствах учеников откройте этот задачник, затем «Совместный урок».');
+        const launch=action('lessonStart','Начать урок',async()=>{
+          await mutate(c,st=>{if(st.status!=='lobby'||seats(st)!==st.limit)return false;st.status='live';return true;});
+          modal.close();
+        },true);
+        launch.disabled=seats(c.state)!==c.state.limit;
+      }else panel('Совместный урок идёт. Страницы переключает преподаватель.');
+      action('lessonEnd','Завершить урок',()=>finish('Урок завершён.',true));
+    }else{
+      panel(c.state.status==='live'?'Совместный урок идёт.':'Вы в лобби. Дождитесь, пока преподаватель начнёт урок.');
+      action('lessonLeave','Выйти из урока',()=>finish());
+    }
+  }
+  async function mutate(c,fn){
+    const rt=runtime.realtime.transport,scope=c.state.sessionId;
+    const tx=await rt.transaction(roomState,st=>{
+      // RTDB may supply null from a cold local cache. Compare an actual null
+      // value, never recreate the room from an older client snapshot. An
+      // existing server record will cause a retry with its current state.
+      if(st===null)return null;
+      if(!valid(st)||st.sessionId!==scope||!fn(st))return;
+      st.revision=(Number(st.revision)||0)+1;
+      return st;
+    },{applyLocally:false});
+    const result=read(tx.snapshot);
+    if(!tx.committed||!valid(result)||result.sessionId!==scope)
+      throw new Error('Урок изменился. Откройте его заново или повторите действие.');
+    return result;
+  }
+  async function newLesson(limit){
+    if(!authed||current||dead)return;
+    const st={schemaVersion:1,sessionId:newId(),page:pageIds[getPage()-1],limit,status:'lobby',
+      revision:1,createdAt:Date.now()};
+    const tx=await runtime.realtime.transport.transaction(roomState,raw=>raw===null?st:undefined,{applyLocally:false});
+    if(!tx.committed)throw new Error('Урок уже открыт. Нажмите «Назад» и выберите «Продолжить урок».');
+    if(dead)return;
+    enter('teacher',st,'teacher');
+    showRoom();
+  }
+  async function restoreLesson(){
+    if(!authed||current||dead)return;
+    const st=read(await runtime.realtime.transport.get(roomState));
+    if(!valid(st)){runtime.ui.message('Открытого урока нет. Начните новый.',true);return;}
+    runtime.ui.closeModal();
+    enter('teacher',st,'teacher');
+    showRoom();
+  }
+  function confirmStudent(data){
+    const row=data?.student||data?.data||data;
+    const id=row?.studentId||row?.id||row?.studentID||row?.student_id;
+    const name=row?.studentName||row?.name||row?.fullName||row?.student_name;
+    if(data?.ok!==false&&data?.valid!==false&&data?.success!==false&&id&&name)return true;
+    throw new Error('Код не найден. Проверьте личный код ученика.');
+  }
+  async function studentCode(code){
+    if(current||dead)return;
+    const tick=++begin;
+    try{
+      // The official validator receives the entered code; its response never
+      // reaches RTDB, the workbook or a future local-storage session.
+      await runtime.data.studentAuth({code,cacheBust:false,timeout:15000,parseResponse:confirmStudent});
+      if(tick!==begin||dead)return;
+      const st=read(await runtime.realtime.transport.get(roomState));
+      if(!valid(st))throw new Error('Преподаватель ещё не открыл урок.');
+      const savedHere=savedSeat();
+      if(savedHere?.sessionId===st.sessionId&&/^s_[a-f0-9-]{36}$/i.test(savedHere.actor)&&st.players?.[savedHere.actor]){
+        runtime.ui.closeModal();
+        enter('student',st,savedHere.actor);
+        if(st.status==='lobby')showRoom();
+        return;
+      }
+      if(st.status!=='lobby')throw new Error('Урок уже начался. Попросите преподавателя открыть новый.');
+      const actor='s_'+newId();
+      const saved=await mutate({state:st},live=>{
+        if(live.status!=='lobby'||seats(live)>=live.limit)return false;
+        const roster=live.players??(live.players={});
+        const used=new Set(Object.values(roster).map(x=>x.slot));
+        const slot=[1,2].find(x=>x<=live.limit&&!used.has(x));
+        if(!slot)return false;
+        roster[actor]={slot};return true;
+      });
+      if(tick!==begin||dead){
+        await mutate({state:saved},live=>{if(!live.players?.[actor])return false;delete live.players[actor];return true;}).catch(()=>{});
+        return;
+      }
+      rememberSeat(saved,actor);
+      runtime.ui.closeModal();
+      enter('student',saved,actor);
+      showRoom();
+    }catch(error){if(tick===begin)runtime.ui.message(error.message||'Не удалось подтвердить код. Попробуйте ещё раз.',true);}
+  }
+  function enter(newRole,state,actor){
+    role=newRole;
+    const realtime=runtime.realtime,rt=realtime.transport;
+    const c=current={state,actor,online:false,members:{},stop:[]};
+    const scope=state.sessionId;
+    const memberPath='members/'+scope+'/c_'+newId();
+    const runnable=()=>current===c&&!leaving&&c.online&&c.state.status==='live';
+    let stream;
+    c.session={
+      scope,author:actor,canDraw:runnable,canNavigate:()=>role==='teacher'&&runnable(),
+      canClear:runnable,canErase:row=>role==='teacher'||row.author===actor,
+      isTeacher:()=>role==='teacher'&&runnable(),
+      navigate:async(n)=>{
+        if(role!=='teacher'||!runnable()||!pageIds[n-1])throw new Error('Нет связи с уроком.');
+        await mutate(c,st=>{if(st.status!=='live')return false;st.page=pageIds[n-1];return true;});
+      },
+      createStream:options=>{
+        stream=realtime.createDrawing({...options,mode:'live-v2',scope,interval:40});
+        return stream;
+      }
+    };
+    const update=()=>{
+      if(current!==c||leaving)return;
+      const stateLabel=!c.online?'Нет связи с уроком':c.state.status==='lobby'?'Лобби · '+seats(c.state)+' / '+c.state.limit:
+        role==='teacher'?'Учитель · совместный урок':'Ученик · совместный урок';
+      runtime.ui.setSession({role,name:role==='teacher'?'Учитель':'Ученик',joined:c.online,visible:true,studentLimit:c.state.limit});
+      runtime.ui.setStatus(c.online?'online':'offline',c.online?'':'Нет связи с уроком · записи временно отключены');
+      runtime.ui.setMembers(c.members);
+      onChange(c.session,stateLabel);
+      onPage(pageIds.indexOf(c.state.page)+1);
+    };
+    c.disconnect=()=>rt.remove(memberPath).catch(()=>{});
+    update();
+    c.stop.push(realtime.subscribeValue(roomState,snap=>{
+      if(current!==c||leaving)return;
+      const next=read(snap);
+      if(!valid(next)||next.sessionId!==scope||(role==='student'&&!next.players?.[actor])){
+        void finish('Урок завершён или изменился. Подключитесь заново.',false,false,true);return;
+      }
+      const wasLobby=c.state.status==='lobby';
+      c.state=next;
+      update();
+      if(modal?.open&&wasLobby){
+        if(next.status==='live')modal.close();
+        else showRoom();
+      }
+    },()=>{c.online=false;update()}));
+    c.stop.push(realtime.subscribeValue('members/'+scope,snap=>{if(current!==c)return;c.members=read(snap)||{};update();}));
+    c.stop.push(rt.subscribeConnection(async snap=>{
+      if(current!==c||leaving)return;
+      c.online=read(snap)===true;update();
+      if(!c.online)return;
+      try{
+        await rt.onDisconnect(memberPath).remove();
+        if(current!==c||leaving)return;
+        const student={role:'student',name:'Ученик '+c.state.players?.[actor]?.slot,online:true};
+        await rt.set(memberPath,role==='teacher'?{role:'teacher',name:'Учитель',online:true}:student);
+      }catch{if(current===c){c.online=false;update();}}
+    }));
+  }
+  async function finish(text='',end=false,keepSeat=false,remoteClosed=false) {
+    if(leaving)return;
+    const c=current,oldRole=role;
+    leaving=true;
+    try{
+      // Do not announce a closed room until Firebase acknowledges the close.
+      // An existing scope is checked again inside the transaction.
+      if(c&&oldRole==='teacher'&&end){
+        if(!c.online)throw new Error('Нет связи. Завершите урок после восстановления подключения.');
+        const tx=await runtime.realtime.transport.transaction(roomState,raw=>
+          raw===null||valid(raw)&&raw.sessionId===c.state.sessionId?null:undefined,{applyLocally:false});
+        if(!tx.committed||read(tx.snapshot)!==null)text='Урок уже изменился.';
+      }
+      begin++;authed=false;
+      current=null;role='';
+      c?.stop.forEach(stop=>stop?.());
+      if(modal?.open)modal.close();
+      runtime?.ui.closeModal();
+      runtime?.ui.setSession({role:'',joined:false,visible:false});
+      onChange(null,text);
+      if(!c)return;
+      void c.disconnect?.();
+      if(oldRole==='student'&&!keepSeat){
+        rememberSeat(c.state,null);
+        if(!remoteClosed)await mutate(c,st=>{if(!st.players?.[c.actor])return false;delete st.players[c.actor];return true;}).catch(()=>{});
+      }
+    }finally{leaving=false;}
+  }
+  button.hidden=false;
+  button.onclick=async()=>{
+    if(current){showRoom();return;}
+    if(leaving)return;
+    button.disabled=true;
+    try{if(await connect()){authed=false;runtime.ui.showRoles();}}
+    catch{onChange(null,authUnavailable);}
+    finally{button.disabled=false;}
+  };
+  return {finish,suspend(){void finish('',false,true);},
+    dispose(){dead=true;void finish('',false,true);button.onclick=null;modal?.remove();runtime?.dispose();}};
+}
+
+// The exercise ID, not its position in the workbook, owns the private ink.
+// A shared lesson uses a distinct stream and never republishes private notes.
+function initLesson({svg,pageIds,getPage,showPage,onStatus,tool,color,width}) {
+  const personalScope='ege-task17-planimetry-tasks-v1-mathm-solo';
+  const surface=()=> 'p'+(200+Number(pageIds[getPage()-1]));
+  const validPage=n=>Number.isSafeInteger(n)&&n>=1&&n<=pageIds.length;
+  let storage,storageError=false,disposed=false,session=null,sessionText='',localPage=getPage(),moving=false;
+  let layer,pointer,stream,shared,privateNotes;
+  try {storage=window.localStorage;} catch {storageError=true;}
+  const isTeacher=()=>!disposed&&session?.isTeacher()===true;
+  const canNavigate=()=>!disposed&&!moving&&(!session||session.canNavigate()===true);
+  const canDraw=()=>!disposed&&(!session||session.canDraw()===true);
+  const canClear=()=>canDraw()&&(!session||session.canClear()===true);
+  const author=()=>session?.author||'solo';
+  const canErase=record=>session?.canErase?.(record)??(isTeacher()||record.author===author());
+  function publish() {
+    onStatus({canNavigate:canNavigate(),canExport:!disposed,canDraw:canDraw(),canClear:canClear(),
+      message:sessionText||(storageError?'Записи только до закрытия страницы':'')});
+  }
+  function detach() {
+    pointer?.dispose();
+    if(session)stream?.dispose();
+    layer?.dispose();
+    pointer=stream=layer=null;
+  }
+  function attach() {
+    const owner=layer=createSvgInkLayer({svg,surface:surface()});
+    const onChange=(stroke,flags)=>owner.apply(stroke,flags);
+    if(session){
+      stream=session.createStream({onChange,onError:()=>message('Не удалось передать запись. Проверьте соединение.')});
+    }else{
+      if(!privateNotes){
+        privateNotes=createLocalInkStream({scope:personalScope,storage,storageKey:personalScope+':ink',
+          onChange:(stroke,flags)=>{if(!session)layer?.apply(stroke,flags)},
+          onError:()=>{storageError=true;publish()}});
+      }
+      stream=privateNotes;
+      for(const row of stream.getRecords())onChange(row,{local:true,history:true});
+    }
+    pointer=createInkPointerController({svg,stream,getSurface:surface,getAuthor:author,canErase,
+      canDraw:()=>canDraw()&&!document.querySelector('dialog[open]'),
+      initialTool:tool,color,width});
+  }
+  function directPage(n) {
+    if(disposed||!validPage(n)||n===getPage())return;
+    pointer?.flush();
+    showPage(n);
+    layer?.setSurface(surface());
+  }
+  function syncSession(next,text='') {
+    if(disposed)return;
+    sessionText=text;
+    if(next!==session){
+      $('confirm-clear').close();
+      if(!session)localPage=getPage();
+      detach();
+      session=next;
+      if(!session&&validPage(localPage))showPage(localPage);
+      attach();
+    }
+    publish();
+  }
+  attach();
+  shared=createJointLesson({button:$('jointLesson'),getPage,pageIds,onChange:syncSession,
+    onPage:n=>{if(session)directPage(n);}});
+  publish();
+  window.addEventListener('pagehide',event=>{
+    pointer?.flush();
+    if(event.persisted){shared.suspend();return;}
+    disposed=true;
+    shared.dispose();
+    detach();
+    privateNotes.dispose();
+  });
+  return {
+    isTeacher,
+    setTool(value){tool=value;pointer?.setTool(value);},
+    setColor(value){color=value;pointer?.setColor(value);},
+    setWidth(value){width=value;pointer?.setWidth(value);},
+    undo(){return pointer?.undo()??false;},
+    clear(){
+      if(!canClear())return;
+      pointer.flush();
+      for(const row of stream.getRecords(surface()))if(canErase(row))stream.erase(row.id);
+    },
+    async navigate(n){
+      if(!canNavigate()||!validPage(n)||n===getPage())return;
+      if(!session){directPage(n);return;}
+      const owner=session;
+      pointer?.flush();
+      moving=true;publish();
+      try{
+        await owner.navigate(n);
+        if(session===owner&&owner.canNavigate())directPage(n);
+      }catch{message('Не удалось перевести урок на другой лист.');}
+      finally{moving=false;publish();}
+    }
+  };
+}
 
 const $ = id => document.getElementById(id);
 // Keep existing drawings at their original proportions on every screen.
@@ -270,7 +1156,7 @@ const chapterTitle=t=>t.title.replace(/^Задачи с окружностями
   .replace(/^Задачи с окружностями и четырёхугольниками \(многоугольниками\)$/,'Окружности и многоугольники');
 const tools = ['pen','eraser','cursor'];
 const chapters = new Map(), pages = new Map();
-let tasks = [], current = 1, navigating = false, lesson, solutions, status = {}, busy = false, timer;
+let tasks = [], current = 1, lesson, solutions, status = {}, busy = false, timer;
 const getTask = () => tasks[current-1];
 
 function message(text, delay=3600) {
@@ -286,24 +1172,17 @@ function setOptions(select, items, label, value) {
 
 function updateStatus(next) {
   status = next;
-  const noNavigation=navigating||!status.canNavigate;
-  $('lesson-status').textContent = status.inTas || status.message !== 'Самостоятельная работа' ? status.message || '' : '';
-  $('formula-launch').hidden = !!status.inTas;
-  $('print').hidden = !!status.inTas && !status.canExport;
-  $('capture').hidden = !!status.inTas && !status.canExport;
+  const noNavigation=!status.canNavigate;
+  $('lesson-status').textContent=status.message||'';
   for(const id of ['chapter','page','task']) $(id).disabled = noNavigation;
   $('prev').disabled = noNavigation || current===1;
   $('next').disabled = noNavigation || current===tasks.length;
-  $('pdf').disabled = navigating || busy || !status.canExport;
-  $('print').disabled = navigating;
-  $('capture').disabled = navigating;
-  $('pdf').hidden = !!status.inTas && !status.canExport;
+  $('pdf').disabled = busy || !status.canExport;
   for(const el of document.querySelectorAll('.tool,#color,#undo,#thickness')) el.disabled = !status.canDraw;
   $('clear').disabled = !status.canClear;
   $('ink').classList.toggle('locked', !status.canDraw);
   if(!status.canClear) $('confirm-clear').close();
   solutions?.refresh();
-  if(navigating)$('solution').disabled=true;
 }
 
 function setStatement(task) {
@@ -359,23 +1238,11 @@ function enlarge() {
   document.querySelector('.zoom-area').scrollTo(0,0);
 }
 
-async function go(n) {
-  if(navigating)return;
+function go(n) {
   if(!status.canNavigate || !Number.isInteger(n) || n===current || !tasks[n-1]){
     showPage(current);return;
   }
-  // A second relative step must be computed from the confirmed page,
-  // not from the one that was on screen while the first change was in flight.
-  if(status.inTas){navigating=true;updateStatus(status)}
-  try{await lesson.navigate(n)}
-  catch{showPage(current);message('Не удалось перейти к задаче. Проверьте соединение.')}
-  finally{
-    if(navigating){
-      navigating=false;
-      if(current!==n)showPage(current);
-      else updateStatus(status);
-    }
-  }
+  void lesson.navigate(n).catch(()=>message('Не удалось перейти к задаче.'));
 }
 
 function bind() {
@@ -385,7 +1252,14 @@ function bind() {
   $('task').onchange=event=>go(pages.get(event.target.value));
   $('prev').onclick=()=>go(current-1);
   $('next').onclick=()=>go(current+1);
-  initJointEntry($('jointLesson'));
+  // Download the pristine source, never the active sheet or handwritten notes.
+  const source=new URL(location.href);
+  if(['https:','http:'].includes(source.protocol)){
+    source.hash='';
+    source.search='?download=standalone-20261216-95c127c444fe';
+    $('download-html').href=source.href;
+    $('download-html').hidden=false;
+  }
   $('color').oninput=e=>{lesson.setColor(e.target.value);selectTool('pen')};
   $('print').onclick=()=>{if(status.canExport)window.print()};
   function capture(on){
@@ -435,7 +1309,7 @@ function bind() {
   $('undo').onclick=async()=>{try{await lesson.undo()}catch{message('Не удалось отменить штрих.')}};
   document.querySelectorAll('#detail .close,#confirm-clear .close').forEach(button=>button.onclick=()=>button.closest('dialog').close());
   document.addEventListener('keydown',e=>{
-    if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||navigating||!status.canNavigate||
+    if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!status.canNavigate||
        e.target.closest('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
     if(e.code==='KeyF'&&status.canExport){
       e.preventDefault();capture(!document.body.classList.contains('capture'));return;
@@ -507,45 +1381,34 @@ async function cleanPage(task,index,count,grid) {
 }
 
 async function downloadChapter() {
-  if(busy||navigating||!status.canExport)return;
+  if(busy||!status.canExport)return;
   const chapter=getTask().chapter, group=chapters.get(chapter), images=[];
   const grid=$('grid').getAttribute('aria-pressed')==='true';
-  const tas=lesson.inTas();
-  function checkExport() {
-    if(!status.canExport || tas!==lesson.inTas() || (tas&&!lesson.isTeacher()))throw Error('Lesson changed');
-  }
   busy=true;
   $('pdf').disabled=true;
   try {
     for(let i=0;i<group.length;i++){
-      checkExport();
       message('Глава '+chapter+' · Готовим PDF: '+(i+1)+' из '+group.length,0);
       images.push(await cleanPage(group[i],i+1,group.length,grid));
     }
-    checkExport();
     const blob=buildJpegPdf(images);
-    if(tas) await lesson.exportPdf(blob);
-    else {
-      const url=URL.createObjectURL(blob), link=document.createElement('a');
-      link.href=url;
-      link.download='Математика-17-глава-'+chapter+'.pdf';
-      document.body.append(link);
-      link.click();link.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),60000);
-    }
+    const url=URL.createObjectURL(blob), link=document.createElement('a');
+    link.href=url;
+    link.download='Математика-17-глава-'+chapter+'.pdf';
+    document.body.append(link);
+    link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
     message('PDF готов · '+group[0].title+' · '+group.length+' стр.');
   } catch {
-    message('Не удалось сохранить PDF. Проверьте подключение и повторите выгрузку.',6500);
+    message('Не удалось сохранить PDF. Попробуйте сохранить главу ещё раз.',6500);
   } finally {
     busy=false;
-    $('pdf').disabled=navigating||!status.canExport;
+    $('pdf').disabled=!status.canExport;
   }
 }
 
 async function start() {
-  const response=await fetch('./tasks.json?mathm=3');
-  if(!response.ok)throw Error('Bank unavailable');
-  tasks=await response.json();
+  tasks=JSON.parse($('task-bank').textContent);
   if(!Array.isArray(tasks)||!tasks.length)throw Error('Empty bank');
   tasks.forEach((task,i)=>{
     if(![task.intro,task.a,task.b].every(t=>typeof t==='string'&&t.trim())||!Number.isFinite(task.w)||task.w<=0||!Number.isFinite(task.h)||task.h<=0||writingHeight(task)<=0||pages.has(task.id))throw Error('Invalid task');
@@ -559,9 +1422,8 @@ async function start() {
   const target=pages.get(id)||pages.get(tasks.find(t=>t.aliases?.includes(id))?.id);
   showPage(target||1);
   solutions=createSolutionOverlay({button:$('solution'),getTask,isTeacher:()=>lesson?.isTeacher()===true});
-  lesson=await initLesson({
-    svg:$('ink'),pageCount:tasks.length,pageIds:tasks.map(t=>t.id),
-    wirePages:tasks.map(t=>t.wirePage),wireAliases:tasks.map(t=>t.wireAliases),
+  lesson=initLesson({
+    svg:$('ink'),pageIds:tasks.map(t=>t.id),
     getPage:()=>current,showPage,onStatus:updateStatus,
     tool:'pen',color:$('color').value,width:+$('thickness').value
   });
@@ -569,15 +1431,16 @@ async function start() {
   updateStatus(status);
   $('loading').hidden=true;
   $('workspace').hidden=false;
-  if(id&&!target&&!status.inTas)message('Этой задачи нет в подборке.');
+  if(id&&!target)message('Этой задачи нет в подборке.');
 }
 
 start().catch(()=>{
-  $('loading').textContent='Задачник не загрузился. Проверьте соединение.';
+  $('loading').textContent='Не получилось открыть задачник. Скачайте HTML заново.';
   const retry=document.createElement('button');
   retry.textContent='Повторить';retry.onclick=()=>location.reload();
   $('loading').append(document.createElement('br'),retry);
 });
+})();
 </script>
 </body>
 </html>
