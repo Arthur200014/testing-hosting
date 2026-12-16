@@ -130,15 +130,17 @@ export function createSolutionOverlay({button, getTask, isTeacher}) {
     owner.setAttribute('aria-labelledby', 'solution-heading');
     const current = () => owner === dialog && owner.open && active() && getTask()?.id === opened;
     const top = el('div', 'answer-top'), captions = el('div');
-    const title = el('h2', '', (answerOnly ? 'Ответ' : 'Решение') + ' · № ' + task.id);
+    const title = el('h2', '', answerOnly ? 'Ответ' : 'Решение');
     title.id = 'solution-heading';
-    captions.append(title, el('small', '', 'MathM · 1017-' + task.id + ' · только для учителя'));
+    captions.append(title);
     const close = control('×', dismiss);
     close.className = 'answer-close';
     close.setAttribute('aria-label', 'Закрыть');
     top.append(captions, close);
     const tabs = el('div', 'answer-tabs'), body = el('div', 'answer-body'), foot = el('div', 'answer-foot');
-    owner.append(top, tabs, body, foot);
+    owner.append(top);
+    if (task.teacherNote) owner.append(el('p', 'answer-note', task.teacherNote));
+    owner.append(tabs, body, foot);
     owner.addEventListener('keydown', e => e.stopPropagation());
     owner.addEventListener('click', e => {
       e.stopPropagation();
@@ -155,8 +157,8 @@ export function createSolutionOverlay({button, getTask, isTeacher}) {
       for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.part === part.key));
       const image = el('img', 'answer-image');
       image.referrerPolicy = 'no-referrer';
-      image.alt = 'MathM · 1017-' + task.id + ' · ' + part.label;
-      const message = el('p', '', 'Загружаем ' + (answerOnly ? 'ответ' : 'решение') + ' с MathM…');
+      image.alt = part.label;
+      const message = el('p', '', 'Загружаем ' + (answerOnly ? 'ответ' : 'решение') + '…');
       message.setAttribute('role', 'status');
       body.replaceChildren(message, image);
       body.scrollTop = body.scrollLeft = 0;
@@ -178,7 +180,7 @@ export function createSolutionOverlay({button, getTask, isTeacher}) {
         if (!image.isConnected) return;
         if (!current()) return refresh();
         image.remove();
-        message.textContent = 'Не удалось загрузить изображение с MathM. Проверьте подключение к интернету.';
+        message.textContent = 'Не удалось загрузить изображение. Проверьте подключение к интернету.';
         foot.replaceChildren(control('Повторить', () => select(part)));
       };
       image.src = part.url;
@@ -189,7 +191,7 @@ export function createSolutionOverlay({button, getTask, isTeacher}) {
       return;
     }
     if (answerOnly) {
-      const note = el('p', 'answer-note', 'На MathM есть только ответ к пункту б). Полного решения пока нет.');
+      const note = el('p', 'answer-note', 'В источнике есть только ответ к пункту б). Полного решения пока нет.');
       note.dataset.part = 'answer';
       tabs.replaceWith(note);
     } else {
