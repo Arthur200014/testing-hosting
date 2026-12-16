@@ -285,8 +285,36 @@ function raceAudio(sound, music, exam, listen, focusRace) {
   };
 }
 
-/** Mount inside the guide's modal. Nothing in this game writes to lesson state. */
-export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, isAnswerFormatValid, onClose, onRestart, exam}) {
+const syncModes = new Set(['ready','driving','paused','question','empty','finished']);
+const syncFeedback = new Set(['prompt','empty','format','wrong']);
+const syncMessages = new Set(['','refueled','retry','landing','clean','ford','mud']);
+const carLimits = {x:[0,gates.at(-1)], y:[-16,16], vx:[-6.5,20.5], vy:[-64,64],
+  angle:[-.86,.86], spin:[-24,24], air:[0,6], compression:[0,.25], fuel:[0,1], dragUntil:[0,gates.at(-1)]};
+const within = (n, lo, hi) => Number.isFinite(n) && n >= lo && n <= hi;
+
+function validSync(value) {
+  if (!value || value.v !== 1 || !syncModes.has(value.mode) ||
+      !['ready','driving'].includes(value.beforePause) || !syncFeedback.has(value.feedback) ||
+      !syncMessages.has(value.message) || !['','clean','slow'].includes(value.result) ||
+      !Array.isArray(value.route) || value.route.length !== 3 || new Set(value.route).size !== 3 ||
+      value.route.some(id => typeof id !== 'string' || !/^[\w.-]{1,80}$/.test(id)) ||
+      !Number.isInteger(value.station) || !within(value.station,0,3) ||
+      !value.car || !Object.entries(carLimits).every(([key,[lo,hi]]) => within(value.car[key],lo,hi))) return false;
+  const {station,car} = value;
+  if (!within(car.x,gates[station],gates[station+1]) ||
+      (value.mode === 'question' && (station === 3 || car.x !== gates[station+1] || car.fuel !== 0)) ||
+      (value.mode === 'finished' && (station !== 3 || car.x !== gates[4])) ||
+      (value.mode === 'ready' && (station !== 0 || car.x !== 0))) return false;
+  if (!within(value.clock,0,86400) || !within(value.sectorTime,0,value.clock) ||
+      !within(value.until,0,value.clock+3) || !within(value.resultUntil,0,value.clock+3)) return false;
+  return [['crossed',8],['savedCrossed',value.crossed],['clean',value.crossed],
+    ['savedClean',Math.min(value.savedCrossed,value.clean)],
+    ['landings',100000],['previousLandings',value.landings],['attempts',100000]].every(
+      ([key,max]) => Number.isInteger(value[key]) && within(value[key],0,max));
+}
+
+/** The host optionally relays bounded, credential-free game state. */
+export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, isAnswerFormatValid, onClose, onRestart, onSync, getRoute, applyRoute, exam}) {
   host.classList.add('ogr');
   host.innerHTML = layout;
   const $ = sel => host.querySelector(sel);
@@ -303,7 +331,13 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   const pedals = ['gas', 'brake'];
   const held = {gas: new Set(), brake: new Set()};
   let mode, beforePause, car, station, question, clock, sectorTime, attempts, lastTime, frame, carry, disposed = false;
-  let message = '', until = 0, softLandings = 0, previousLandings = 0;
+  let message = '', feedback = 'prompt', until = 0, softLandings = 0, previousLandings = 0;
+  let ownsDrive = !onSync, claim = false, syncStamp = -Infinity, syncMotion = '', visibleCar, followFrame;
+  const messages = () => ({
+    '':'', refueled:'Верно! Бак полон. Нажми газ', retry:'Удерживай газ',
+    landing:'Мягкая посадка! × ' + softLandings, clean:'Чисто! Без штрафа: ' + clean + ' из ' + crossed,
+    ford:'Глубоко! Держи газ', mud:'Буксуем! Держи газ',
+  });
   let crossed, clean, savedCrossed, savedClean, warned, resultUntil;
   let W, H, density;
   const audio = raceAudio(action('sound'), action('music'), exam, listen, focusRace);
@@ -320,7 +354,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   listen(surpriseButton, 'click', async () => {
     // When loaded, the helper handles the actual opening. Pausing here always
     // releases the pedals and gives the user a stable view to return to.
-    if (mode === 'driving') {
+    if (mode === 'driving' && ownsDrive) {
       pause(true);
       focus(surpriseButton);
     }
@@ -364,11 +398,56 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     focus(action('gas'));
   }
 
-  function display(next) {
+  function startClock() {
+    cancelAnimationFrame(frame);
+    lastTime = null;
+    carry = 0;
+    frame = requestAnimationFrame(tick);
+  }
+
+  function cancelFollow() {
+    cancelAnimationFrame(followFrame);
+    visibleCar = undefined;
+  }
+
+  function takeControl() {
+    if (ownsDrive) return;
+    cancelFollow();
+    ownsDrive = claim = true;
+    if (mode === 'driving') startClock();
+  }
+
+  function getSync() {
+    const ids = getRoute?.();
+    if (!Array.isArray(ids) || ids.length !== 3) return null;
+    return {
+      v:1, mode, station, route:ids.slice(), car:{...car}, beforePause:beforePause || 'ready',
+      clock, sectorTime, attempts, landings:softLandings, previousLandings, crossed, clean,
+      savedCrossed, savedClean, until, resultUntil, message, feedback, result:host.dataset.raceResult || '',
+    };
+  }
+
+  function sendSync(force = false, restart = false) {
+    if (!onSync || !ownsDrive || disposed || exit.open) return;
+    const now = performance.now();
+    const motion = [car.x.toFixed(2),car.y.toFixed(2),car.vx.toFixed(2),crossed].join('/');
+    if (!force && (now - syncStamp < 250 || motion === syncMotion)) return;
+    const state = getSync();
+    if (!state) return;
+    syncStamp = now;
+    syncMotion = motion;
+    const takeover = claim;
+    claim = false;
+    onSync(state, {takeover, restart});
+  }
+
+  function display(next, local = true) {
     cancelSurprise();
     audio.hush();
     release();
     cancelAnimationFrame(frame);
+    cancelFollow();
+    const active = document.activeElement;
     mode = host.dataset.raceState = next;
     host.dataset.raceStation = String(station);
     const covered = ['paused', 'empty', 'finished'].includes(mode);
@@ -387,43 +466,53 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
         : mode === 'empty' ? 'Вернись к последней заправке. Решённые задачи останутся.'
           : '← Тормоз и задний ход. → Газ. Въезжай в брод на скорости до 40 км/ч, в грязь от 50 км/ч. Без штрафа: ' + clean + ' из ' + crossed + '.';
     }
-    focusRace();
+    if (!exit.open && !host.querySelector('.oge-surprise-settings[open]') &&
+        (local || (stop.hidden && stop.contains(active)) || (shade.hidden && shade.contains(active)) ||
+          ($('.ogr-drive').inert && $('.ogr-drive').contains(active)) || (action('pause').hidden && active === action('pause'))))
+      focusRace();
     $('.ogr-announce').textContent = mode === 'driving'
-      ? ([message, station < 3 ? 'Следующая заправка: ' + (station + 1) + ' из 3.' : 'Едем к финишу!'].join(' '))
+      ? ([messages()[message], station < 3 ? 'Следующая заправка: ' + (station + 1) + ' из 3.' : 'Едем к финишу!'].join(' '))
       : mode === 'question' ? $('.ogr-ticket h2 span').textContent
       : covered ? $('.ogr-summary').querySelector('h2').textContent + '. ' + $('.ogr-summary p').textContent
       : $('.ogr-intro p').textContent;
-    if (mode === 'driving') {
-      lastTime = null;
-      carry = 0;
-      frame = requestAnimationFrame(tick);
-    }
+    if (mode === 'driving' && ownsDrive) startClock();
     paint();
   }
 
   function start() {
     if (disposed) return;
     audio.reset();
-    if (mode) onRestart?.();
+    const restart = !!mode;
+    if (restart) {
+      takeControl();
+      onRestart?.();
+    }
     car = parked();
+    beforePause = 'ready';
     station = clock = sectorTime = attempts = until = softLandings = previousLandings = 0;
     message = '';
     crossed = clean = savedCrossed = savedClean = resultUntil = 0;
     warned = null;
+    feedback = 'prompt';
     display('ready');
+    if (restart) sendSync(true, true);
   }
 
   function pause(silent = false) {
     if (disposed || exit.open || !['driving','ready'].includes(mode)) return;
+    takeControl();
     beforePause = mode;
     display('paused');
+    sendSync(true);
     if (silent !== true) audio.cue([0]);
   }
 
   function resume() {
     if (disposed || !['paused','empty'].includes(mode)) return;
+    takeControl();
     if (mode === 'paused') {
       display(beforePause);
+      sendSync(true);
       audio.cue([7]);
       return;
     }
@@ -435,11 +524,32 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       clean = savedClean;
       warned = null;
       resultUntil = 0;
-      message = 'Удерживай газ';
+      message = 'retry';
       until = clock + 1.75;
     }
     display('driving');
+    sendSync(true);
     audio.cue([4, 7]);
+  }
+
+  function showFeedback(next) {
+    feedback = next;
+    status.textContent = {
+      prompt:'Верный ответ заполнит бак.',
+      empty:'Сначала введи ответ.',
+      format:exam === 19 ? 'Цифры 1–3 подряд, без запятых и повторов.' : 'Введи число или дробь через «/».',
+      wrong:'Пока неверно. Проверь решение и попробуй ещё.',
+    }[feedback];
+  }
+
+  function showQuestion() {
+    question = getQuestion(station);
+    exercise.replaceChildren();
+    renderQuestion(exercise, question);
+    exercise.scrollTop = 0;
+    input.value = '';
+    input.removeAttribute('aria-invalid');
+    $('.ogr-ticket h2 span').textContent = 'Заправка ' + (station + 1) + ' из 3';
   }
 
   function arrive() {
@@ -448,39 +558,32 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     if (station === 3) {
       car.fuel = remaining;
       display('finished');
+      sendSync(true);
       return audio.cue([7, 9, 12, 16, 19]);
     }
     car.fuel = 0;
-    question = getQuestion(station);
-    exercise.replaceChildren();
-    renderQuestion(exercise, question);
-    exercise.scrollTop = 0;
-    input.value = '';
-    input.removeAttribute('aria-invalid');
-    status.textContent = 'Верный ответ заполнит бак.';
-    $('.ogr-ticket h2 span').textContent = 'Заправка ' + (station + 1) + ' из 3';
+    showQuestion();
+    showFeedback('prompt');
     display('question');
+    sendSync(true);
     audio.cue([12, 7]);
   }
 
   listen($('.ogr-ticket form'), 'submit', e => {
     e.preventDefault();
-    if (mode !== 'question') return;
+    if (mode !== 'question' || exit.open) return;
     const raw = input.value.trim();
+    if (raw) takeControl();
     if (raw) attempts++;
     if (!raw || !checkAnswer(question, raw)) {
       const wrongFormat = raw && isAnswerFormatValid?.(raw) === false;
-      if (!raw) status.textContent = 'Сначала введи ответ.';
-      else if (wrongFormat) {
-        status.textContent = exam === 19
-          ? 'Цифры 1–3 подряд, без запятых и повторов.'
-          : 'Введи число или дробь через «/».';
-      } else status.textContent = 'Пока неверно. Проверь решение и попробуй ещё.';
+      showFeedback(!raw ? 'empty' : wrongFormat ? 'format' : 'wrong');
       if (raw && !wrongFormat && surprise?.wrong(raw)) audio.surprise();
       else audio.cue([2, -3]);
       input.setAttribute('aria-invalid', 'true');
       focus(input);
       input.select();
+      if (raw) sendSync(true);
       return;
     }
     station++;
@@ -489,19 +592,24 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     previousLandings = softLandings;
     savedCrossed = crossed;
     savedClean = clean;
-    message = 'Верно! Бак полон. Нажми газ';
+    message = 'refueled';
+    feedback = 'prompt';
     until = clock + 2.4;
     display('driving');
+    sendSync(true);
     audio.cue([4, 7, 12]);
   });
   listen(input, 'input', () => input.removeAttribute('aria-invalid'));
 
   function press(key, source) {
+    if (exit.open || !['ready','driving'].includes(mode)) return;
+    const transfer = !ownsDrive || mode === 'ready';
+    takeControl();
     if (mode === 'ready') display('driving');
-    if (mode !== 'driving') return;
     if (!held[key].size) audio.cue([key === 'gas' ? 0 : -5]);
     held[key].add(source);
     action(key).dataset.held = '';
+    if (transfer) sendSync(true);
   }
   function lift(key, source) {
     held[key].delete(source);
@@ -570,10 +678,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     if (!exit.open || disposed) return;
     exit.close();
     audio.cue([7]);
-    if (mode === 'driving') {
-      lastTime = null;
-      frame = requestAnimationFrame(tick);
-    }
+    if (mode === 'driving' && ownsDrive) startClock();
   }
   if (activity) listen(activity, 'cancel', e => {
     if (e.target !== activity) return;
@@ -587,7 +692,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   function background() {
     cancelSurprise();
     audio.hush();
-    if (mode === 'driving') pause(true);
+    if (mode === 'driving' && ownsDrive) pause(true);
   }
   listen(window, 'blur', background);
   listen(document, 'visibilitychange', () => { if (document.hidden) background(); });
@@ -607,22 +712,22 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     const success = onPace(car, zone);
     if (success) {
       clean++;
-      message = 'Чисто! Без штрафа: ' + clean + ' из ' + crossed;
+      message = 'clean';
       audio.cue([7, 12, 16]);
     } else {
       car.dragUntil = zone.x + zoneLength;
       car.vx *= .26;
       car.compression = .16;
-      message = zone.kind === 'ford' ? 'Глубоко! Держи газ' : 'Буксуем! Держи газ';
+      message = zone.kind;
       audio.cue([0, -5, -12]);
     }
     host.dataset.raceResult = success ? 'clean' : 'slow';
-    $('.ogr-announce').textContent = message;
+    $('.ogr-announce').textContent = messages()[message];
     resultUntil = until = clock + 2.4;
   }
 
   function tick(now) {
-    if (mode !== 'driving' || exit.open || disposed) return;
+    if (!ownsDrive || mode !== 'driving' || exit.open || disposed) return;
     carry += lastTime == null ? 0 : clamp((now - lastTime) / 1000, 0, .16);
     lastTime = now;
     while (carry >= step) {
@@ -630,16 +735,21 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       clock += step;
       if (advance(car, held.gas.size > 0, held.brake.size > 0, gates[station], gates[station + 1], step)) {
         softLandings++;
-        message = 'Мягкая посадка! × ' + softLandings;
+        message = 'landing';
         until = clock + 1.2;
       }
       crossing();
       if (car.x >= car.dragUntil) car.dragUntil = 0;
       if (car.x >= gates[station + 1]) return arrive();
-      if (!car.fuel) return display('empty');
+      if (!car.fuel) {
+        display('empty');
+        sendSync(true);
+        return;
+      }
     }
     audio.drive(car.vx, held.gas.size > 0, held.brake.size > 0);
     paint();
+    sendSync();
     frame = requestAnimationFrame(tick);
   }
 
@@ -668,10 +778,64 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       $('.ogr-nav').classList.remove('on-pace');
     }
     write($('.ogr-nav'), mode !== 'driving' ? '' : ahead ? zone.hint + ' · ' + Math.ceil(zone.x - car.x) + ' м' :
-      car.air > .28 ? 'Выровняй машину педалями' : clock < until ? message :
+      car.air > .28 ? 'Выровняй машину педалями' : clock < until ? messages()[message] :
       (station < 3 ? 'Заправка ' + (station + 1) : 'Финиш') + ' • ' + remaining + ' м');
+    drawScene(visibleCar || car);
+  }
+
+  function drawScene(view) {
+    if (!W || !H) return;
     ctx.setTransform(density, 0, 0, density, 0, 0);
-    landscape(ctx, W, H, car, station, exam, reduced.matches);
+    landscape(ctx, W, H, view, station, exam, reduced.matches);
+  }
+
+  function applySync(state, {own = false} = {}) {
+    if (!onSync || own || disposed || !validSync(state)) return false;
+    const currentRoute = getRoute?.() || [];
+    const newRoute = currentRoute.length !== 3 || state.route.some((id,i) => currentRoute[i] !== id);
+    if (newRoute && !applyRoute?.(state.route.slice())) return false;
+    const previous = mode, oldStation = station, oldCar = visibleCar || car;
+    const animate = !newRoute && previous === 'driving' && state.mode === 'driving' &&
+      oldStation === state.station && !reduced.matches && !exit.open && !document.hidden &&
+      within(Math.abs(oldCar.x-state.car.x),0.02,16);
+    if (ownsDrive) {
+      ownsDrive = claim = false;
+      release();
+      audio.hush();
+      cancelAnimationFrame(frame);
+    }
+    cancelFollow();
+    station = state.station;
+    beforePause = state.beforePause;
+    car = Object.fromEntries(Object.keys(carLimits).map(key => [key,state.car[key]]));
+    ({clock, sectorTime, attempts, previousLandings, crossed, clean, savedCrossed, savedClean,
+      until, resultUntil, message} = state);
+    softLandings = state.landings;
+    warned = null;
+    if (state.result) host.dataset.raceResult = state.result;
+    else delete host.dataset.raceResult;
+    const newQuestion = state.mode === 'question' && (newRoute || oldStation !== station || previous !== 'question');
+    if (newQuestion) showQuestion();
+    if (newQuestion || (state.mode === 'question' && state.feedback !== feedback)) showFeedback(state.feedback);
+    if (previous !== state.mode || newRoute || oldStation !== station) display(state.mode, false);
+    else if (!animate) paint();
+    if (animate) {
+      // Interpolate only the drawing between received positions. A spectator
+      // never extrapolates, spends fuel, changes stations or plays audio.
+      visibleCar = oldCar;
+      paint();
+      const from = performance.now();
+      const glide = now => {
+        if (ownsDrive || disposed) return;
+        const t = reduced.matches ? 1 : clamp((now-from)/160,0,1);
+        visibleCar = t < 1 ? {...car, x:lerp(oldCar.x,car.x,t),y:lerp(oldCar.y,car.y,t),
+          angle:lerp(oldCar.angle,car.angle,t)} : undefined;
+        drawScene(visibleCar || car);
+        if (t < 1) followFrame = requestAnimationFrame(glide);
+      };
+      followFrame = requestAnimationFrame(glide);
+    }
+    return true;
   }
 
   function resize() {
@@ -687,11 +851,12 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   resize();
   start();
   return {
-    pause, resume, restart: start,
+    pause, resume, restart: start, getSync, applySync,
     destroy() {
       if (disposed) return;
       disposed = true;
       cancelAnimationFrame(frame);
+      cancelFollow();
       events.abort();
       surprise?.destroy();
       audio.destroy();

@@ -152,7 +152,7 @@ function makeAudio(exam, music, sound, notice) {
 
 export function createGeometryQuest({
   host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard, shareRoute, loadLab,
-  topicAvailable = false, linkedRoute = false, linkedRouteUnavailable = false, topicLabel = 'По теме листа'
+  resolveQuestion, onSync, topicAvailable = false, linkedRoute = false, linkedRouteUnavailable = false, topicLabel = 'По теме листа'
 }) {
   const world = getQuestWorld(exam);
   const id = 'gq-' + ++nextQuestId;
@@ -160,6 +160,10 @@ export function createGeometryQuest({
   const badge = element('div','gq-badge'), notice = element('span','gq-notice');
   notice.setAttribute('role','status');
   let journey, queue, index, state, closeZoom, closePane, disposed = false;
+  let activeLab, activePane, applying = false, lastSync, syncEpoch = 0, pendingLab;
+  const remoteActions = new WeakMap();
+  const mathDraft = value => typeof value === 'string' && value.length <= 40 &&
+    /^(?:[+−-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)|[−-]?\d+\/\d+)$/.test(value) ? value : '';
   let mode = linkedRoute ? 'linked' : 'mixed';
   const drafts = new Map();
   let pointerStep = false;
@@ -175,7 +179,7 @@ export function createGeometryQuest({
     if (previousIds !== null) drafts.clear();
     drafts.set(nextMode,route);
     host.dataset.questMode = mode = nextMode;
-    journey = route.map(card => ({card, solved:false, helped:false, draft:'', misses:0}));
+    journey = route.map(card => ({card, solved:false, helped:false, draft:'', sent:'', misses:0}));
     queue = [0, 1, 2]; index = 0;
   }
   reset();
@@ -186,7 +190,10 @@ export function createGeometryQuest({
     const b = element('button',className,label);
     b.type = 'button';
     b.dataset.quest = action;
-    if (fn) b.onclick = fn;
+    if (fn) {
+      remoteActions.set(b,fn);
+      b.onclick = e => { const result = fn(e); publish(); return result; };
+    }
     return b;
   }
   function tool(name, label, fn) {
@@ -225,7 +232,10 @@ export function createGeometryQuest({
   surprises.setAttribute('aria-haspopup','dialog');
   bar.append(badge, music, sound, surprises, close);
   const audio = makeAudio(exam, music, sound, notice);
-  const focus = node => node.focus({preventScroll:true});
+  const focus = node => { if (!applying) node.focus({preventScroll:true}); };
+  const play = cue => { if (!applying) audio.play(cue); };
+  const control = key => host.querySelector('[data-quest="'+key+'"]');
+  const remoteAction = node => remoteActions.get(node)?.();
   const solved = () => journey.filter(item => item.solved).length;
   const rich = (node,value) => {
     if (renderMath) renderMath(node,value);
@@ -233,12 +243,13 @@ export function createGeometryQuest({
   };
   function stage(value) {
     surprise?.cancel();
+    pendingLab = undefined;
     closeZoom?.(false);
     closePane?.(false);
     state = host.dataset.questState = value;
     host.dataset.questIndex = String(index);
     host.dataset.questSolved = String(solved());
-    body.classList.toggle('gq-step', pointerStep);
+    body.classList.toggle('gq-step', !applying && pointerStep);
     body.replaceChildren();
     body.scrollTop = 0;
     if (value === 'intro') return;
@@ -265,7 +276,7 @@ export function createGeometryQuest({
       try {
         if (mode !== next) {
           reset(next);
-          audio.play('select');
+          play('select');
         }
       } catch {
         status.textContent = 'Не удалось собрать маршрут. Можно начать квест с текущим набором задач.';
@@ -274,6 +285,7 @@ export function createGeometryQuest({
       update();
       status.textContent = '';
       if (keyboard) focus(picks[modes.indexOf(next)]);
+      publish();
     }
     const picks = modes.map((value,i) => {
       const pick = button('mode',i === 0 ? 'Смешанный' : topicLabel,()=>select(value,false));
@@ -304,16 +316,17 @@ export function createGeometryQuest({
     function cleanup(restoreFocus) {
       if (closePane !== cleanup) return;
       closePane = undefined;
+      activePane = undefined;
       closeZoom?.(false);
       if (pane.open) pane.close();
       pane.remove();
       unmount?.();
       if (restoreFocus && !disposed && trigger.isConnected) {
-        audio.play('back');
+        play('back');
         focus(trigger);
       }
     }
-    const dismiss = () => cleanup(true);
+    const dismiss = () => { cleanup(true); publish(); };
     if (back) back.onclick = dismiss;
     pane.addEventListener('cancel',e => { e.preventDefault(); dismiss(); });
     pane.addEventListener('close',dismiss);
@@ -321,7 +334,8 @@ export function createGeometryQuest({
     container.append(pane);
     try {
       pane.showModal();
-      if (back) audio.play('open');
+      activePane = pane;
+      if (back) play('open');
       unmount = mount?.(dismiss);
       if (initial) focus(initial);
       return true;
@@ -337,10 +351,13 @@ export function createGeometryQuest({
     return openPane(pane,trigger,{
       container: host.parentElement,
       mount(onClose) {
-        const lab = createLab({host:labHost,exam,onClose});
+        const lab = createLab({host:labHost,exam,onClose,onSync:publish});
+        activeLab = lab;
+        // Keep any already-allowed local music out of the laboratory.
         audio.setPaused(true);
         return () => {
           lab.destroy();
+          activeLab = undefined;
           if (!disposed && !host.closest('dialog:not([open])')) audio.setPaused(false);
         };
       }
@@ -364,7 +381,7 @@ export function createGeometryQuest({
   }
   function intro(returnFromShare = false) {
     stage('intro');
-    if (returnFromShare) audio.play('back');
+    if (returnFromShare) play('back');
     const preview = button('preview',null,()=>previewRoute(preview),'gq-tool');
     preview.setAttribute('aria-haspopup','dialog');
     preview.innerHTML = glyph('flag');
@@ -414,7 +431,7 @@ export function createGeometryQuest({
             status.textContent = 'Не удалось создать ссылку. Квест можно начать здесь.';
             return;
           }
-          audio.play('select');
+          play('select');
           copying = true;
           pendingModes(true);
           status.textContent = '';
@@ -436,7 +453,7 @@ export function createGeometryQuest({
       if (typeof loadLab === 'function') {
         lab = button('lab','Лаборатория',async () => {
           if (copying || openingLab || closePane || !stillHere(lab)) return;
-          audio.play('select');
+          play('select');
           openingLab = true;
           lab.setAttribute('aria-busy','true');
           const togglePending = pending => {
@@ -451,6 +468,7 @@ export function createGeometryQuest({
             const createLab = await loadLab();
             if (!stillHere(lab) || closePane) return;
             status.textContent = openLab(lab,createLab) ? previousStatus : failure;
+            publish();
           } catch {
             if (stillHere(lab)) status.textContent = failure;
           } finally {
@@ -503,7 +521,7 @@ export function createGeometryQuest({
     text.setAttribute('aria-atomic','true');
     const pickers = hints.map((hint,i) => {
       const pick = button('claim-hint',String(i+1),() => {
-        if (pick.getAttribute('aria-pressed') !== 'true') audio.play('select');
+        if (pick.getAttribute('aria-pressed') !== 'true') play('select');
         item.helped = true;
         pickers.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
         rich(text,hint);
@@ -536,13 +554,13 @@ export function createGeometryQuest({
       return pane;
     });
     function select(i, moveFocus) {
-      if (moveFocus && panes[i].hidden) audio.play('select');
+      if (moveFocus && panes[i].hidden) play('select');
       for (let j=0; j<tabs.length; j++) {
         tabs[j].setAttribute('aria-selected',String(j===i));
         tabs[j].tabIndex = j===i ? 0 : -1;
         panes[j].hidden = j!==i;
       }
-      if (moveFocus) focus(tabs[i]);
+      if (moveFocus) { focus(tabs[i]); publish(); }
     }
     const tabs = lines.map((_,i) => {
       const tab = button('claim-explain',String(i+1),()=>select(i,true));
@@ -597,19 +615,19 @@ export function createGeometryQuest({
         original.append(svg);
         zoom.remove();
         if (restoreFocus && !disposed && trigger.isConnected) {
-          audio.play('back');
+          play('back');
           focus(trigger);
         }
       }
-      zoom.addEventListener('cancel',e => { e.preventDefault(); cleanup(true); });
-      zoom.addEventListener('close',()=>cleanup(true));
+      zoom.addEventListener('cancel',e => { e.preventDefault(); cleanup(true); publish(); });
+      zoom.addEventListener('close',()=>{ cleanup(true); publish(); });
       closeZoom = cleanup;
       host.append(zoom);
       // Move the existing safe SVG, keeping its unique ids and fragment links.
       view.append(svg);
       try { zoom.showModal(); }
       catch { cleanup(true); return; }
-      audio.play('open');
+      play('open');
       focus(back);
     },'gq-zoom-open');
     trigger.setAttribute('aria-haspopup','dialog');
@@ -630,6 +648,7 @@ export function createGeometryQuest({
     if (disposed || closePane || state !== 'finished' || !item.solved || !trigger.isConnected) return;
     const task = item.card;
     const pane = element('dialog','gq-debrief');
+    pane.dataset.index = String(journey.indexOf(item));
     const header = element('header');
     const prompt = element('h2',null,exam === 19
       ? 'Как доказать или опровергнуть утверждение?' : 'Какое свойство даёт первый шаг?');
@@ -651,7 +670,7 @@ export function createGeometryQuest({
     const back = button('review-back','К итогам');
     const reveal = button('reveal','Сверить ход',()=>{
       const show = answer.hidden;
-      audio.play(show ? 'open' : 'back');
+      play(show ? 'open' : 'back');
       if (show && !answer.firstChild) answer.append(solution(task).review);
       answer.hidden = !show;
       reveal.setAttribute('aria-expanded',String(show));
@@ -668,8 +687,11 @@ export function createGeometryQuest({
   function advance() {
     if (disposed) return;
     if (!queue.length) return finish();
-    audio.play(state === 'cleared' ? 'next' : state === 'question' ? 'select' : 'start');
+    play(state === 'cleared' ? 'next' : state === 'question' ? 'select' : 'start');
     index = queue.shift();
+    questionStage();
+  }
+  function questionStage() {
     stage('question');
     const item = journey[index], task = item.card;
     const frame = element('section','gq-frame');
@@ -707,12 +729,13 @@ export function createGeometryQuest({
       item.draft = input.value;
       input.removeAttribute('aria-invalid');
       status.textContent = '';
+      delete status.dataset.result;
     };
     const check = button('check','Проверить',null,'gq-main');
     check.type = 'submit';
     const hint = button('hint','Подсказка',()=>{
       note.hidden = !note.hidden;
-      audio.play(note.hidden ? 'back' : 'open');
+      play(note.hidden ? 'back' : 'open');
       hint.textContent = note.hidden ? 'Подсказка' : 'Скрыть';
       hint.setAttribute('aria-expanded',String(!note.hidden));
       if (!note.hidden) {
@@ -733,18 +756,21 @@ export function createGeometryQuest({
       e.preventDefault();
       if (state !== 'question' || disposed) return;
       const answer = input.value.trim();
+      item.sent = mathDraft(answer);
       if (!answer || !checkAnswer(task, answer)) {
-        if (answer) item.misses++;
-        audio.play(surprise?.wrong(answer) ? 'surprise' : answer ? 'retry' : 'missing');
+        if (answer) item.misses = Math.min(99,item.misses+1);
+        play(surprise?.wrong(answer) ? 'surprise' : answer ? 'retry' : 'missing');
         input.setAttribute('aria-invalid','true');
-        status.textContent = answer ? 'Пока неверно. Попробуй ещё.' : 'Сначала введи ответ.';
+        setFeedback(answer ? 'wrong' : 'missing');
         focus(input);
         input.select();
+        publish();
         return;
       }
       item.solved = true;
-      audio.play('correct');
+      play('correct');
       cleared();
+      publish();
     };
     frame.append(exercise,note,status,actions);
     body.append(frame);
@@ -791,7 +817,7 @@ export function createGeometryQuest({
       if (active?.id !== e.pointerId) return;
       const complete = e.clientX - active.x > .8 * active.travel;
       release();
-      if (complete) advance();
+      if (complete) { advance(); publish(); }
     };
     page.append(title,explainer,path,caption,move);
     body.append(page);
@@ -799,7 +825,7 @@ export function createGeometryQuest({
   }
   function finish() {
     const done = solved() === 3;
-    audio.play(state === 'postcard' ? 'back' : done ? 'finish' : 'summary');
+    play(state === 'postcard' ? 'back' : done ? 'finish' : 'summary');
     stage('finished');
     const end = element('section','gq-result');
     const heading = element('div','gq-heading');
@@ -817,6 +843,7 @@ export function createGeometryQuest({
       if (item.solved) {
         const open = button('review',null,()=>debrief(item,open));
         open.setAttribute('aria-haspopup','dialog');
+        open.dataset.index = String(journey.indexOf(item));
         open.append(label,status,element('span','gq-review-link','Разбор'));
         li.append(open);
       } else li.append(label,status);
@@ -828,7 +855,12 @@ export function createGeometryQuest({
       advance();
     },'gq-main');
     const replay = button('replay','Новый квест',()=>{
-      reset(mode === 'linked' ? 'mixed' : mode,journey.map(item=>item.card.id));
+      const previous = journey.map(item=>item.card.id);
+      try { reset(mode === 'linked' ? 'mixed' : mode,previous); }
+      catch (error) {
+        if (mode !== 'topic') throw error;
+        reset('mixed',previous);
+      }
       advance();
     },done ? 'gq-main' : '');
     if (!done) actions.append(retry);
@@ -839,7 +871,7 @@ export function createGeometryQuest({
     focus(done ? replay : retry);
   }
   function openPostcard() {
-    audio.play('open');
+    play('open');
     stage('postcard');
     const page = element('figure','gq-photo');
     const photo = element('img');
@@ -861,8 +893,163 @@ export function createGeometryQuest({
     body.append(page);
     focus(back);
   }
+  function setFeedback(result) {
+    const status = body.querySelector('.gq-status'), input = control('answer');
+    if (!status || !input || (status.dataset.result ?? '') === result) return;
+    if (result) {
+      status.dataset.result = result;
+      status.textContent = result === 'wrong' ? 'Пока неверно. Попробуй ещё.' : 'Сначала введи ответ.';
+      input.setAttribute('aria-invalid','true');
+    } else {
+      delete status.dataset.result;
+      status.textContent = '';
+      input.removeAttribute('aria-invalid');
+    }
+  }
+  function getSync() {
+    const pane = activeLab ? 'lab' : activePane?.classList.contains('gq-preview') ? 'preview'
+      : activePane?.classList.contains('gq-debrief') ? 'review' : 'none';
+    const claim = (kind,attr) => Number(host.querySelector('[data-quest="'+kind+'"]['+attr+'="true"]')?.dataset.claim ?? 0);
+    return {v:1,mode,stage:state === 'share' ? 'intro' : state,index,queue:[...queue],
+      items:journey.map(({card,solved,helped,sent,misses})=>({id:card.id,solved,helped,sent,misses})),
+      feedback:body.querySelector('.gq-status')?.dataset.result ?? '',
+      hint:control('hint')?.getAttribute('aria-expanded') === 'true',
+      hintClaim:claim('claim-hint','aria-pressed'),explainClaim:claim('claim-explain','aria-selected'),
+      pane,review:pane === 'review' ? Number(activePane.dataset.index) : -1,
+      reveal:control('reveal')?.getAttribute('aria-expanded') === 'true',zoom:!!closeZoom,
+      ...(pane === 'lab' && activeLab.getSync ? {lab:activeLab.getSync()} : {})};
+  }
+  function publish() {
+    if (!onSync || disposed || applying) return;
+    const snapshot = getSync(), key = JSON.stringify(snapshot);
+    if (key !== lastSync) {
+      // A local decision overtakes an outstanding remote lab import.
+      pendingLab = undefined;
+      lastSync = key;
+      onSync(snapshot);
+    }
+  }
+  function applySync(raw) {
+    const bounded = (value,min,max) => Number.isInteger(value) && value >= min && value <= max;
+    const bool = value => typeof value === 'boolean';
+    if (disposed || raw?.v !== 1 || !['mixed','topic','linked'].includes(raw.mode) ||
+        !['intro','question','cleared','finished','postcard'].includes(raw.stage) ||
+        !bounded(raw.index,0,2) || !Array.isArray(raw.items) || raw.items.length !== 3 ||
+        !['','missing','wrong'].includes(raw.feedback ?? '') || !bool(raw.hint) ||
+        !bounded(raw.hintClaim,0,3) || !bounded(raw.explainClaim,0,3) ||
+        !['none','preview','review','lab'].includes(raw.pane) || !bool(raw.reveal) || !bool(raw.zoom)) return false;
+    const incoming = raw.queue ?? [];
+    if (!Array.isArray(incoming) || incoming.length > 3 || new Set(incoming).size !== incoming.length ||
+        ![...incoming].every(n=>bounded(n,0,2))) return false;
+    const cards = new Map(journey.map(item=>[item.card.id,item.card]));
+    const pieces = [];
+    for (const piece of raw.items) {
+      if (!piece || typeof piece.id !== 'string' || !/^[\w.\-]{1,64}$/.test(piece.id) ||
+          pieces.some(item=>item.card.id === piece.id) || !bool(piece.solved) ||
+          !bool(piece.helped) || !bounded(piece.misses,0,99)) return false;
+      const card = cards.get(piece.id) ?? resolveQuestion?.(piece.id);
+      if (!card || card.id !== piece.id) return false;
+      const sent = piece.sent ?? '';
+      if (mathDraft(sent) !== sent || (piece.solved && (!sent || !checkAnswer(card,sent)))) return false;
+      pieces.push({card,solved:piece.solved,helped:piece.helped,misses:piece.misses,sent});
+    }
+    const {index:nextIndex,stage:nextStage,pane,review} = raw;
+    if (incoming.some(n=>pieces[n].solved) || (nextStage !== 'intro' && incoming.includes(nextIndex)) ||
+        (nextStage === 'question' && pieces[nextIndex].solved) || (nextStage === 'cleared' && !pieces[nextIndex].solved) ||
+        (nextStage === 'intro' && (incoming.join(',') !== '0,1,2' || nextIndex !== 0)) ||
+        (['finished','postcard'].includes(nextStage) && incoming.length) ||
+        (nextStage === 'postcard' && (!postcard || pieces.some(item=>!item.solved))) ||
+        (pane === 'review' ? nextStage !== 'finished' || !bounded(review,0,2) || !pieces[review].solved : review !== -1) ||
+        (['preview','lab'].includes(pane) && nextStage !== 'intro') ||
+        (pane === 'lab' && (typeof loadLab !== 'function' || !raw.lab || typeof raw.lab !== 'object')) ||
+        (raw.reveal && pane !== 'review') || (raw.zoom && (exam === 19 || (nextStage !== 'question' && pane !== 'review'))) ||
+        (nextStage !== 'question' && (raw.hint || raw.hintClaim || raw.feedback))) return false;
+    if (pane === 'lab') {
+      const lab = raw.lab;
+      if (!bounded(lab.sample,0,20) || !Array.isArray(lab.values) || lab.values.length < 1 ||
+          lab.values.length > 2 || ![...lab.values].every(n=>Number.isFinite(n) && Math.abs(n)<=360) ||
+          !['explore','wrong','solved'].includes(lab.stage) || !bool(lab.blank) ||
+          (lab.answer != null && (typeof lab.answer !== 'string' || !/^[0-9.,]{0,18}$/.test(lab.answer)))) return false;
+    }
+    applying = true;
+    const epoch = ++syncEpoch;
+    // Do not steal focus or wipe a student's unsent response when just the
+    // other participant's hint, points, or submitted answer is being mirrored.
+    const focused = document.activeElement;
+    try {
+      const sameRoute = journey.every((item,i)=>item.card.id === pieces[i].card.id);
+      const oldSent = sameRoute ? journey[nextIndex].sent : undefined;
+      const currentStage = state === 'share' ? 'intro' : state;
+      const changed = !sameRoute || mode !== raw.mode || currentStage !== nextStage || index !== nextIndex ||
+        ((nextStage === 'finished' || nextStage === 'cleared') && journey.some((item,i)=>
+          ['solved','helped','misses'].some(key=>item[key]!==pieces[i][key])));
+      if (sameRoute) pieces.forEach((piece,i)=>{
+        const local = journey[i];
+        if (local.sent !== piece.sent) local.draft = piece.sent;
+        Object.assign(local,piece);
+      });
+      else journey = pieces.map(piece=>({...piece,draft:piece.sent}));
+      drafts.set(raw.mode,journey.map(item=>item.card));
+      host.dataset.questMode = mode = raw.mode;
+      queue = [...incoming];
+      index = nextIndex;
+      if (changed) {
+        ({intro,question:questionStage,cleared,finished:finish,postcard:openPostcard})[nextStage]();
+      } else {
+        host.dataset.questSolved = String(solved());
+        const answer = control('answer');
+        if (answer && oldSent !== journey[index].sent && answer.value !== journey[index].draft) {
+          answer.value = journey[index].draft;
+        }
+      }
+      const viewed = getSync();
+      if (viewed.pane !== pane || (pane === 'review' && viewed.review !== review)) closePane?.(false);
+      if (!raw.zoom) closeZoom?.(false);
+      if (pane === 'preview' && !activePane) remoteAction(control('preview'));
+      if (pane === 'review' && !activePane) remoteAction(host.querySelector('[data-quest="review"][data-index="'+review+'"]'));
+      if (pane === 'lab') {
+        if (activeLab) activeLab.applySync?.(raw.lab);
+        else {
+          const pending = pendingLab = {data:raw.lab,epoch};
+          Promise.resolve().then(loadLab).then(createLab=>{
+            if (disposed || pendingLab !== pending || syncEpoch !== epoch || closePane) return;
+            applying = true;
+            try {
+              const trigger = control('lab');
+              if (trigger && openLab(trigger,createLab)) activeLab?.applySync?.(pending.data);
+              lastSync = JSON.stringify(getSync());
+            } finally { applying = false; }
+          }).catch(()=>{});
+        }
+      } else pendingLab = undefined;
+      if (nextStage === 'question') {
+        setFeedback(raw.feedback ?? '');
+        const hint = control('hint');
+        if ((hint.getAttribute('aria-expanded') === 'true') !== raw.hint) remoteAction(hint);
+        if (raw.hintClaim && viewed.hintClaim !== raw.hintClaim)
+          remoteAction(host.querySelector('[data-quest="claim-hint"][data-claim="'+raw.hintClaim+'"]'));
+        else if (!raw.hintClaim && viewed.hintClaim) {
+          host.querySelector('[data-quest="claim-hint"][aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+          host.querySelector('.gq-claim-copy')?.replaceChildren();
+        }
+      }
+      const reveal = control('reveal');
+      if (reveal && (reveal.getAttribute('aria-expanded') === 'true') !== raw.reveal) remoteAction(reveal);
+      if (raw.explainClaim && getSync().explainClaim !== raw.explainClaim)
+        remoteAction(host.querySelector('[data-quest="claim-explain"][data-claim="'+raw.explainClaim+'"]'));
+      if (raw.zoom && !closeZoom) remoteAction(control('zoom'));
+      lastSync = JSON.stringify(getSync());
+    } finally { applying = false; }
+    // Dialogs necessarily focus their own controls. Ordinary draft/hint
+    // updates keep an existing active control; stage changes never force it.
+    if (focused?.isConnected && !activePane && !closeZoom && host.contains(focused) && document.activeElement !== focused)
+      focused.focus({preventScroll:true});
+    return true;
+  }
   intro();
+  lastSync = JSON.stringify(getSync());
   return {
+    getSync, applySync,
     destroy() {
       if (disposed) return;
       disposed = true;

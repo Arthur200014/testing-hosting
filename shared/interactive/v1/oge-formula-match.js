@@ -23,9 +23,9 @@ function el(tag, name, text) {
   return item;
 }
 
-// A fresh round is local practice. It must not change the worksheet, ink,
-// individual exam answers or progress of either participant in a lesson.
-export function createFormulaMatch({host, task, renderMath}) {
+// Practice may be mirrored inside a joint lesson, never in the worksheet,
+// individual exam answers or progress of either participant.
+export function createFormulaMatch({host, task, renderMath, onSync}) {
   const rounds = sets[task];
   if (!Array.isArray(rounds)) throw new RangeError('Нет карточек для этого номера');
   const controller = new AbortController();
@@ -54,8 +54,20 @@ export function createFormulaMatch({host, task, renderMath}) {
   game.append(header, board, foot);
   host.replaceChildren(game);
 
-  let order = shuffled(rounds), round = order.pop(), cards = [], links = [];
-  let active, gesture, wrong, wrongTimer, ignoreClick = false;
+  let order = shuffled(rounds), round = order.pop(), cards = [], links = [], layout;
+  let active, gesture, wrong, wrongTimer, ignoreClick = false, disposed = false, lastSync;
+  const keyOf = card => card ? card.dataset.side + ':' + card.dataset.pair : '';
+  const byKey = key => cards.find(card => keyOf(card) === key);
+  function getSync() {
+    return {v:1,round:rounds.indexOf(round),order:order.map(r=>rounds.indexOf(r)),
+      left:layout.left.slice(),right:layout.right.slice(),
+      links:links.map(([l])=>Number(l.dataset.pair)),active:keyOf(active),mistake:keyOf(wrong)};
+  }
+  function publish() {
+    if (disposed || !onSync) return;
+    const snapshot = getSync(), key = JSON.stringify(snapshot);
+    if (key !== lastSync) { lastSync = key; onSync(snapshot); }
+  }
   const isFree = card => card && !card.dataset.link;
   const cardAt = target => {
     const card = target?.closest?.('.fm-card');
@@ -112,7 +124,7 @@ export function createFormulaMatch({host, task, renderMath}) {
       redraw();
     }
   }
-  function start() {
+  function start(restored) {
     clearGesture();
     clearSelection();
     links = [];
@@ -121,9 +133,10 @@ export function createFormulaMatch({host, task, renderMath}) {
     title.textContent = name;
     renderMath(intro, context);
     const indices = pairs.map((_, i) => i);
-    const left = shuffled(indices), right = shuffled(indices);
+    const {left,right} = restored ?? {left:shuffled(indices),right:shuffled(indices)};
     // Always distribute answers across rows, even if random returned identity.
-    if (right.every((id, i) => id === left[i])) right.push(right.shift());
+    if (!restored && right.every((id, i) => id === left[i])) right.push(right.shift());
+    layout = {left,right};
     board.replaceChildren(lines);
     for (let i = 0; i < pairs.length; i++) {
       [left[i], right[i]].forEach((id, side) => {
@@ -149,6 +162,29 @@ export function createFormulaMatch({host, task, renderMath}) {
     announce('selected', 'Найди пару ' + (card.dataset.side === 'left' ? 'справа.' : 'слева.'));
     if (keyboard) cards.find(c => isFree(c) && c.dataset.side !== card.dataset.side)?.focus();
   }
+  function markMatch(match) {
+    links.push(match);
+    for (const item of match) {
+      item.dataset.link = String(links.length);
+      item.tabIndex = -1;
+      item.setAttribute('aria-disabled', 'true');
+      item.append(el('span', 'fm-sr', ', пара ' + links.length));
+    }
+  }
+  function wrongSide(card) {
+    return 'Не совпало. Ищи другую ' + (card.dataset.side === 'right' ? 'справа.' : 'слева.');
+  }
+  function correctStatus() {
+    const done = links.length === 4;
+    announce(done ? 'complete' : 'correct', done ? 'Все четыре пары собраны!' : 'Верно! Найди следующую пару.');
+  }
+  function markWrong(card) {
+    clearWrong();
+    wrong = card;
+    wrong.classList.add('fm-wrong');
+    wrongTimer = setTimeout(clearWrong,950);
+    announce('wrong',wrongSide(card));
+  }
   function choose(card, keyboard = false) {
     const first = active;
     if (first === card) {
@@ -157,27 +193,17 @@ export function createFormulaMatch({host, task, renderMath}) {
     } else if (!first || first.dataset.side === card.dataset.side) {
       select(card, keyboard);
     } else if (first.dataset.pair !== card.dataset.pair) {
-      clearWrong();
-      wrong = card;
-      wrong.classList.add('fm-wrong');
-      wrongTimer = setTimeout(clearWrong, 950);
-      announce('wrong', 'Не совпало. Ищи другую ' + (card.dataset.side === 'right' ? 'справа.' : 'слева.'));
+      markWrong(card);
       card.focus({preventScroll: true});
     } else {
       clearSelection();
       const match = first.dataset.side === 'left' ? [first, card] : [card, first];
-      links.push(match);
-      for (const item of match) {
-        item.dataset.link = String(links.length);
-        item.tabIndex = -1;
-        item.setAttribute('aria-disabled', 'true');
-        item.append(el('span', 'fm-sr', ', пара ' + links.length));
-      }
+      markMatch(match);
       redraw();
-      const done = links.length === 4;
-      announce(done ? 'complete' : 'correct', done ? 'Все четыре пары собраны!' : 'Верно! Найди следующую пару.');
+      correctStatus();
       if (keyboard) (cards.find(isFree) || next).focus();
     }
+    publish();
   }
 
   on(board, 'click', e => {
@@ -236,12 +262,13 @@ export function createFormulaMatch({host, task, renderMath}) {
     }
     if (active !== card) select(card);
     if (target && target.dataset.side !== card.dataset.side) choose(target);
+    else publish();
   });
   for (const event of ['pointercancel', 'lostpointercapture']) {
     on(board, event, e => { if (gesture?.id === e.pointerId) clearGesture(); });
   }
   on(window, 'blur', clearGesture);
-  on(reset, 'click', () => { start(); cards[0].focus(); });
+  on(reset, 'click', () => { start(); cards[0].focus(); publish(); });
   on(next, 'click', () => {
     if (!order.length) {
       order = shuffled(rounds);
@@ -250,9 +277,56 @@ export function createFormulaMatch({host, task, renderMath}) {
     round = order.pop();
     start();
     cards[0].focus();
+    publish();
   });
   start();
-  return {destroy() {
+  lastSync = JSON.stringify(getSync());
+  const permutation = (value,max,length) => Array.isArray(value) && length <= max && value.length === length &&
+    new Set(value).size === length && [...value].every(i => Number.isInteger(i) && i >= 0 && i < max);
+  function applySync(raw) {
+    if (disposed || raw?.v !== 1 || !permutation([raw.round],rounds.length,1) ||
+        !permutation(raw.left,4,4) || !permutation(raw.right,4,4)) return false;
+    const backlog = raw.order ?? [], paired = raw.links ?? [];
+    if (!permutation(backlog,rounds.length,backlog?.length) || backlog.includes(raw.round) ||
+        !permutation(paired,4,paired?.length)) return false;
+    const validCard = key => typeof key === 'string' &&
+      (key === '' || (/^(left|right):[0-3]$/.test(key) && !paired.includes(Number(key.at(-1)))));
+    if (!validCard(raw.active) || !validCard(raw.mistake) || (raw.mistake &&
+        (!raw.active || raw.active[0] === raw.mistake[0] || raw.active.at(-1) === raw.mistake.at(-1)))) return false;
+    const snapshot = {v:1,round:raw.round,order:[...backlog],left:[...raw.left],right:[...raw.right],
+      links:[...paired],active:raw.active,mistake:raw.mistake};
+    const key = JSON.stringify(snapshot);
+    if (key === lastSync) return true;
+    const restoreFocus = document.activeElement?.matches('.fm-card') && board.contains(document.activeElement)
+      ? keyOf(document.activeElement) : '';
+    clearGesture();
+    order = snapshot.order.map(i=>rounds[i]);
+    if (round !== rounds[snapshot.round] || layout.left.join(',') !== snapshot.left.join(',') ||
+        layout.right.join(',') !== snapshot.right.join(',')) {
+      round = rounds[snapshot.round];
+      start({left:snapshot.left,right:snapshot.right});
+    } else {
+      clearSelection();
+      links = [];
+      for (const card of cards) {
+        delete card.dataset.link;
+        card.tabIndex = 0;
+        card.removeAttribute('aria-disabled');
+        card.querySelector('.fm-sr')?.remove();
+      }
+    }
+    for (const pair of snapshot.links) markMatch([byKey('left:'+pair),byKey('right:'+pair)]);
+    if (snapshot.active) select(byKey(snapshot.active));
+    else if (links.length) correctStatus();
+    else ready();
+    if (snapshot.mistake) markWrong(byKey(snapshot.mistake));
+    redraw();
+    if (restoreFocus && !board.contains(document.activeElement)) byKey(restoreFocus)?.focus({preventScroll:true});
+    lastSync = key;
+    return true;
+  }
+  return {getSync,applySync,destroy() {
+    disposed = true;
     controller.abort();
     resize.disconnect();
     clearGesture();

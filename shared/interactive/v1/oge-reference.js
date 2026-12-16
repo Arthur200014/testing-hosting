@@ -125,7 +125,7 @@ function trigTable(renderMath){
   block.append(table,node('p','— означает, что тангенс не определён.','or-ref-note'));
   return block;
 }
-function squareTable(){
+function squareTable(changed){
   const block=node('div',null,'or-ref-squares');
   const label=node('label','Десятки'),select=node('select'),
         squares=node('dl',null,'or-ref-square-grid');
@@ -141,18 +141,24 @@ function squareTable(){
     const option=node('option',n*10+'–'+(n*10+9));option.value=String(n);
     select.append(option);
   }
-  select.onchange=fill;
+  select.id='oge-ref-tens';label.htmlFor=select.id;
+  const choice=node('div',null,'or-ref-square-choice');
+  choice.append(label,select);
+  select.onchange=()=>{fill();changed();};
   squares.setAttribute('aria-live','polite');
-  label.append(select);
   const heading=node('div',null,'or-ref-square-head');
-  heading.append(node('h3','Квадраты двузначных чисел'),label);
+  heading.append(node('h3','Квадраты двузначных чисел'),choice);
   block.append(heading,squares);
   fill();
-  return block;
+  return {block,getTens:()=>Number(select.value),setTens(tens){
+    if(Number(select.value)===tens)return;
+    select.value=String(tens);
+    fill();
+  }};
 }
 
 /** A read-only native modal. The caller manages the modal and returns focus. */
-export function createGeometryReference({host,renderMath,onClose}){
+export function createGeometryReference({host,renderMath,onClose,onSync}){
   const content=node('section',null,'or-ref'), header=node('header',null,'or-ref-head');
   const label=node('h2','Справочные материалы'),close=node('button','×');
   close.type='button';
@@ -165,13 +171,23 @@ export function createGeometryReference({host,renderMath,onClose}){
   tabs.setAttribute('aria-label','Разделы справки');
   const appendix=node('footer','По демоверсии ФИПИ ОГЭ 2026, математика · с. 3–6','or-ref-source');
   const buttons=[], bodies=[];
-  function pick(i,focus){
-    buttons.forEach((tab,k)=>{
+  let index=-1, disposed=false;
+  const getSync=()=>({tab:panels[index][0],tens:squares.getTens()});
+  const emit=()=>{if(!disposed)onSync?.(getSync());};
+  const squares=squareTable(emit);
+  function pick(i,local){
+    if(disposed)return;
+    const changed=index!==i;
+    index=i;
+    if(changed)buttons.forEach((tab,k)=>{
       tab.setAttribute('aria-selected',String(k===i));
       tab.tabIndex=k===i?0:-1;
       bodies[k].hidden=k!==i;
     });
-    if(focus)buttons[i].focus({preventScroll:true});
+    if(local){
+      buttons[i].focus({preventScroll:true});
+      if(changed)emit();
+    }
   }
   for(const [i,[key,text]] of panels.entries()){
     const button=node('button',text);
@@ -186,7 +202,7 @@ export function createGeometryReference({host,renderMath,onClose}){
     panel.id='oge-ref-panel-'+key;
     panel.setAttribute('aria-labelledby',button.id);
     panel.tabIndex=0;
-    panel.append(key==='squares'?squareTable():key==='trig'?trigTable(renderMath):
+    panel.append(key==='squares'?squares.block:key==='trig'?trigTable(renderMath):
       formulaBlocks(key==='geometry'?geometry:algebra,renderMath));
     tabs.append(button);buttons.push(button);bodies.push(panel);
   }
@@ -202,4 +218,15 @@ export function createGeometryReference({host,renderMath,onClose}){
   pick(0);
   host.replaceChildren(content);
   buttons[0].focus({preventScroll:true});
+  return {getSync,applySync(snapshot){
+    const {tab,tens}=snapshot??{};
+    const target=panels.findIndex(([key])=>key===tab);
+    if(disposed||target<0||!Number.isInteger(tens)||tens<1||tens>9)return false;
+    squares.setTens(tens);
+    pick(target,false);
+    return true;
+  },destroy(){
+    disposed=true;
+    content.remove();
+  }};
 }

@@ -22,7 +22,10 @@ assert.ok(api.includes(hash) && api.includes(origin + '/validate'));
 const runtime = (await readFile(dir+'oge-geometry-guide.js','utf8'))
   .replace(/const firebaseConfig=\{[^;]*\};/, 'const firebaseConfig=' + JSON.stringify({
     projectId:ns, apiKey:'demo', appId:'demo', databaseURL:'https://' + ns + '.firebaseio.com'
-  }) + ';');
+  }) + ';')
+  // This runner preserves the old A/B room fixtures. The separate joint-mode
+  // runner uses the real new-room default and asserts both-way replication.
+  .replace(',collab:1,pageRev:0','');
 assert.ok(runtime.includes(ns) && !runtime.includes('.firebasedatabase.app'));
 const blocked = [], errors = [], verified = [];
 const db = async (id, path='') => {

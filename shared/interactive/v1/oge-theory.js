@@ -291,7 +291,7 @@ function control(action,text,aria){
 }
 
 /** Local, read-only introduction. The guide owns the dialog, storage and return focus. */
-export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onClose,onReference}){
+export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onClose,onReference,onSync}){
   const pages=lessons[exam];
   if(!pages?.length)throw Error('Для этого задания нет теории');
   const root=element('section','oge-theory');
@@ -300,12 +300,9 @@ export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onC
   const skip=control('skip','К заданиям'), close=control('close','×','Закрыть теорию');
   header.append(title);
   if(onReference){
-    const ref=control('reference','','Справка');
+    const ref=control('reference','Материалы');
     ref.setAttribute('aria-haspopup','dialog');
     ref.title='Справочные материалы';
-    const icon=element('span','or-ref-icon','ⓘ');
-    icon.setAttribute('aria-hidden','true');
-    ref.append(icon,element('span','or-ref-label','Справка'));
     ref.onclick=()=>onReference(ref);
     header.append(ref);
   }
@@ -331,15 +328,18 @@ export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onC
   footer.append(prev,select,replay,next);
   main.append(article,figure);
   root.append(header,progress,main,footer);
-  let index=0;
+  let index=-1,replayId=0,disposed=false;
+  const getSync=()=>({page:index+1,replay:replayId});
+  const emit=()=>onSync?.(getSync());
   function draw(){
     const [description,...shapes]=illustration(pages[index][5]);
     const diagram=svg('svg',{viewBox:'0 0 320 208',role:'img','aria-label':description,focusable:'false'},shapes);
     figure.replaceChildren(diagram,caption);
   }
-  function show(i){
-    if(i<0||i>=pages.length)return;
+  function show(i,local=false){
+    if(disposed||!Number.isInteger(i)||i<0||i>=pages.length||i===index)return;
     index=i;
+    replayId=0;
     const [prototypes,heading,story,formula,example]=pages[i];
     root.dataset.theoryPage=String(i+1);
     progress.value=i+1;
@@ -360,25 +360,44 @@ export function createGeometryTheory({host,exam,groups,renderMath,onPractice,onC
     const lastPage=i===pages.length-1;
     next.dataset.theory=lastPage?'practice':'next';
     next.textContent=lastPage?'К задачам →':'Далее →';
-    if(!i&&document.activeElement===prev)next.focus({preventScroll:true});
+    if(local&&!i&&document.activeElement===prev)next.focus({preventScroll:true});
     prev.disabled=!i;
     main.scrollTop=0;
+    if(local)emit();
   }
-  prev.onclick=()=>show(index-1);
-  next.onclick=()=>index===pages.length-1?onPractice():show(index+1);
+  prev.onclick=()=>show(index-1,true);
+  next.onclick=()=>index===pages.length-1?onPractice():show(index+1,true);
   skip.onclick=()=>onPractice();
   close.onclick=()=>onClose();
-  replay.onclick=draw;
-  select.onchange=()=>show(Number(select.value));
+  replay.onclick=()=>{
+    if(disposed)return;
+    replayId=replayId===Number.MAX_SAFE_INTEGER?1:replayId+1;
+    draw();
+    emit();
+  };
+  select.onchange=()=>show(Number(select.value),true);
   root.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.target===select)return;
     if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
       e.preventDefault();
-      show(index+(e.key==='ArrowRight'?1:-1));
+      show(index+(e.key==='ArrowRight'?1:-1),true);
     }
   });
   show(0);
   host.replaceChildren(root);
   next.focus({preventScroll:true});
-  return {destroy(){root.remove();}};
+  return {getSync,applySync(snapshot){
+    const {page,replay=0}=snapshot??{};
+    if(disposed||!Number.isInteger(page)||page<1||page>pages.length||!Number.isSafeInteger(replay)||replay<0)return false;
+    const samePage=index===page-1;
+    show(page-1);
+    if(replay!==replayId){
+      replayId=replay;
+      if(samePage)draw();
+    }
+    return true;
+  },destroy(){
+    disposed=true;
+    root.remove();
+  }};
 }
