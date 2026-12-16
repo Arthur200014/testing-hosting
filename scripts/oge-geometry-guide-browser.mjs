@@ -1272,11 +1272,13 @@ async function questImportRecovery(failed,width=320){
     });
     await p.setViewportSize({width,height:width===526?320:568});
     await p.reload();
-    const result=p.locator('#ogeResult'), launch=p.locator('#ogeQuest');
+    const result=p.locator('#ogeResult'), notice=p.locator('#ogeQuestError'), launch=p.locator('#ogeQuest');
     const input=p.locator('#ogeInput'), dialog=p.locator('dialog.oge-activity[data-kind="quest"][open]');
     const field=name=>dialog.locator('[data-quest="'+name+'"]');
     const error='Квест не открылся. Повторите.';
     const entry='oge-quest.js', art='oge-quest-art.js';
+    if(width===526)await p.addStyleTag({content:
+      '.oge-guide #ogeQuestError:not(:empty){font-family:monospace;font-size:15px;letter-spacing:.08em}'});
     if(failed===art){await draw(p,'#ogeInk');await ink(p,1,'#ogeInk');}
     await input.fill(optional?'2':'0');
     const snapshot=()=>p.evaluate(()=>[location.href,{...localStorage},{...sessionStorage},
@@ -1288,16 +1290,40 @@ async function questImportRecovery(failed,width=320){
     await launch.press('Enter');
     let worksheetNotice='';
     if(failed&&!optional){
-      await result.filter({hasText:error}).waitFor();
+      await notice.filter({hasText:error}).waitFor();
       await p.locator('#ogeQuest:not([aria-busy]):focus').waitFor();
       assert.equal(await dialog.count(),0);
-      assert.ok(await result.evaluate(el=>{
+      assert.equal(await notice.getAttribute('role'),'status');
+      assert.equal(await notice.getAttribute('aria-live'),'polite');
+      assert.equal(await result.textContent(),'');
+      const covered=await notice.evaluate(async el=>{
         const range=new Range();
-        range.selectNodeContents(el);
-        const text=range.getBoundingClientRect();
-        const board=document.querySelector('#boardToolbar').getBoundingClientRect();
-        return text.right<=board.left||text.left>=board.right||text.bottom<=board.top||text.top>=board.bottom;
-      }),'retry notice is under the drawing toolbar');
+        const node=el.firstChild, board=document.querySelector('#boardToolbar');
+        const styleBefore=board.style.cssText, pointerBefore=el.style.pointerEvents;
+        const box=el.getBoundingClientRect(), misses=[];
+        if(getComputedStyle(el).pointerEvents!=='none')misses.push('notice takes pointer events');
+        try{
+          // Put the movable board over the notice to verify actual paint order, not font widths.
+          range.selectNodeContents(el);
+          const text=range.getBoundingClientRect();
+          Object.assign(board.style,{left:text.left+'px',top:text.top+'px',transform:'none'});
+          const overlay=board.getBoundingClientRect();
+          if(Math.min(overlay.right,text.right)<=Math.max(overlay.left,text.left)||
+             Math.min(overlay.bottom,text.bottom)<=Math.max(overlay.top,text.top))misses.push('no toolbar overlap in test');
+          el.style.pointerEvents='auto';
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          for(let i=0;i<node.length;i++){
+            if(/\s/.test(node.data[i]))continue;
+            range.setStart(node,i);range.setEnd(node,i+1);
+            const r=range.getBoundingClientRect(), x=r.left+r.width/2,y=r.top+r.height/2;
+            if(r.width<=0||r.height<=0||r.left<box.left||r.right>box.right||
+               r.top<box.top||r.bottom>box.bottom||r.left<0||r.right>innerWidth||
+               r.top<0||r.bottom>innerHeight||!el.contains(document.elementFromPoint(x,y)))misses.push(i);
+          }
+        }finally{board.style.cssText=styleBefore;el.style.pointerEvents=pointerBefore;}
+        return misses;
+      });
+      assert.deepEqual(covered,[],'retry notice text is clipped or under the drawing toolbar');
       assert.deepEqual(fetches,failed===entry?[entry]:[entry,art]);
       const before=fetches.slice();
       await sleep(250); // The network is now available; still wait for the user to retry.
@@ -1308,11 +1334,14 @@ async function questImportRecovery(failed,width=320){
         await input.press('Enter');
         assert.equal(await result.getAttribute('data-result'),'bad');
         worksheetNotice=await result.textContent();
+        assert.equal(await notice.textContent(),'');
+        assert.ok(await result.evaluate(el=>el.parentElement.matches('.oge-footer')));
       }
       if(failed===art)await launch.tap();
       else await launch.press('Enter');
     }
     await field('start').waitFor();
+    assert.equal(await notice.textContent(),'');
     await field('preview').tap();
     assert.equal(await dialog.locator('.gq-preview[open] ol li').count(),3);
     await p.keyboard.press('Escape');

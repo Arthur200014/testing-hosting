@@ -125,11 +125,17 @@ export async function bootGeometryGuide(config){
  let roomOwner='', seatOwners={}, roomMembers={}, profileKey='', lastCanvas=0, tool='cursor',brush='#a32b3c',thickness=4,rendered='',feedbackTimer,dialogFocus,loading=false;
  const memberSlots=new Set(['A','B']),joined=()=>!!role,teacher=()=>role==='teacher',writing=()=>role!=='observer';
  const input=$('#ogeInput'), dialog=$('#ogeDialog'), dlgBody=$('#ogeDialogBody'), result=$('#ogeResult');
- const questButton=create('button');
+ const questButton=create('button'), questError=create('p');
  questButton.id='ogeQuest';questButton.type='button';questButton.dataset.action='quest';
  questButton.setAttribute('aria-haspopup','dialog');questButton.setAttribute('aria-label','Квест на 5–10 минут');
  questButton.append(create('span','Квест'),create('small','5–10 мин'));
  $('.oge-room').before(questButton);
+ questError.id='ogeQuestError';questError.className='sr-only';
+ questError.setAttribute('role','status');questError.setAttribute('aria-live','polite');questError.setAttribute('aria-atomic','true');
+ const questHeader=questButton.parentElement;
+ questHeader.classList.add('oge-quest-notice-host');
+ questHeader.append(questError);
+ const clearQuestError=()=>{if(questError.textContent)questError.textContent='';};
  const linkedQuest=readQuestRoute(location.href,config.exam,id=>byId.has(id));
  if(linkedQuest){
   questButton.dataset.route='linked';
@@ -192,6 +198,7 @@ export async function bootGeometryGuide(config){
   $('#ogePad').setAttribute('aria-pressed',String(focus==='ink'));
  }
  function showFeedback(good,message){
+  clearQuestError();
   clearTimeout(feedbackTimer);
   const el=$('#ogeFeedback');el.hidden=true;void el.offsetWidth;el.dataset.result=good?'good':'bad';el.hidden=false;
   el.textContent=good?'✓':'↻';feedbackTimer=setTimeout(()=>{el.hidden=true;},720);
@@ -203,7 +210,7 @@ export async function bootGeometryGuide(config){
   $('#ogeProgressText').textContent=done.size+' / '+pages.length+' освоено';
   $('#ogeSlideCount').textContent=(pages.indexOf(current.prototypeId)+1)+' / '+pages.length;
  }
- function notify(text){result.textContent=text;result.removeAttribute('data-result');}
+ function notify(text){clearQuestError();result.textContent=text;result.removeAttribute('data-result');}
  function roomUI(){
   document.body.dataset.role=role||'solo';
   lesson.ui.setSession({role:role==='observer'?'student':role,name:role==='teacher'?'Учитель':role==='observer'?'Наблюдатель':room?.name,joined:joined(),visible:joined()});
@@ -444,7 +451,7 @@ export async function bootGeometryGuide(config){
     config.exam===19?import('./oge-quest-claims.js').catch(()=>null):null
    ]);
    if(document.querySelector('dialog[open]'))return;
-   if(result.textContent===questLoadError)notify('');
+   clearQuestError();
    const topicCount=new Set(group.map(task=>task.id)).size;
    const prepare=task=>({...task,claimHints:claims?.questClaimHints(task.statement),hint:config.exam===19
     ? 'Проверяй утверждения по одному. Чтобы опровергнуть общее правило, достаточно контрпримера. Чтобы подтвердить его, назови свойство, а не только подходящий рисунок.'
@@ -481,7 +488,7 @@ export async function bootGeometryGuide(config){
     checkAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers,config.exam===19),
     onClose:closeActivity
    }));
-  }catch(error){notify(questLoadError);console.error(error);}
+  }catch(error){questError.textContent=questLoadError;console.error(error);}
   finally{questLoading=false;questButton.removeAttribute('aria-busy');}
  }
  questButton.onclick=()=>void quest();

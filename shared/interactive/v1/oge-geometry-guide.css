@@ -533,6 +533,17 @@ body.oge-guide {
 }
 .oge-guide #ogeResult[data-result="good"] { color: #155c39; background: #e4f7e9; border-color: #9ebfa9 }
 .oge-guide #ogeResult[data-result="bad"] { color: #882e26; background: #fff0e8; border-color: #deaa94 }
+/* The quest notice is anchored to its launch area, outside the lower footer layer. */
+.oge-guide .oge-header.oge-quest-notice-host { position: relative }
+.oge-guide #ogeQuestError:not(:empty) {
+  position: absolute; z-index: 120; inset-block-start: calc(100% + 6px);
+  inset-inline: var(--safe-l) var(--safe-r); margin: 0 auto;
+  width: max-content; max-width: min(460px,calc(100% - var(--safe-l) - var(--safe-r) - 16px)); height: auto;
+  padding: 6px 12px; clip-path: none; overflow: visible; white-space: normal; overflow-wrap: anywhere;
+  pointer-events: none; border: var(--line); border-radius: 12px;
+  background: var(--paper); color: var(--ink); box-shadow: 0 3px 14px #12313f17;
+  font-size: 13px; font-weight: 650; line-height: 1.25; text-align: center;
+}
 @media (max-width: 1170px) {
   .oge-guide #ogeIndex { max-width: 14vw; font-size: 14px }
   .oge-guide .oge-nav-current { gap: 4px }
