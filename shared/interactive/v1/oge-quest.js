@@ -1,4 +1,10 @@
-import { getQuestWorld } from './oge-quest-art.js';
+// Retry a rejected artwork module along with the entry, without changing the
+// normal URL or exposing an async quest factory to the guide.
+const retryParam = new URL(import.meta.url).searchParams.get('retry');
+const retry = Number(retryParam);
+const artSrc = './oge-quest-art.js' +
+  (Number.isSafeInteger(retry) && retry > 0 && String(retry) === retryParam ? '?retry=' + retry : '');
+const { getQuestWorld } = await import(artSrc);
 
 // All progress belongs to this play-through, never the active lesson.
 const icon = {
