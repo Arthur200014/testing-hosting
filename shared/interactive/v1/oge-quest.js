@@ -129,7 +129,7 @@ function makeAudio(exam, music, sound, notice) {
 
 export function createGeometryQuest({
   host, exam, questions, renderQuestion, checkAnswer, onClose, renderMath, postcard, shareRoute, loadLab,
-  topicAvailable = false, linkedRoute = false, topicLabel = 'По теме листа'
+  topicAvailable = false, linkedRoute = false, linkedRouteUnavailable = false, topicLabel = 'По теме листа'
 }) {
   const world = getQuestWorld(exam);
   const id = 'gq-' + ++nextQuestId;
@@ -316,8 +316,14 @@ export function createGeometryQuest({
     const status = element('p','gq-share-status');
     status.setAttribute('role','status');
     const start = button('start','Начать квест',()=>{if (!openingLab) advance();},'gq-main');
+    let introduction = element('p',null,world.intro);
+    if (linkedRouteUnavailable && !linkedRoute) {
+      introduction = element('p','gq-share-status','Маршрут по ссылке не найден. Попросите новую ссылку или начните новый маршрут.');
+      introduction.id = id + '-route-unavailable';
+      start.setAttribute('aria-describedby',introduction.id);
+    }
     copy.append(element('p','gq-small','5–10 минут · ' + world.name),
-      element('h2',null,world.title), element('p',null,world.intro),
+      element('h2',null,world.title), introduction,
       element('p','gq-mission',world.mission));
     const picker = topicAvailable && mode !== 'linked' ? modePicker(status,()=>copying || openingLab) : null;
     if (picker || mode === 'linked') {

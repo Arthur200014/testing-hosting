@@ -710,6 +710,7 @@ async function nextStorage(p) {
 }
 async function sharedRoute({live=true}={}){
   const testIds=['OGE-15.1','OGE-15.2','OGE-15.3'];
+  const routeNotice='[id$="-route-unavailable"]';
   const makeQuery=ids=>'?'+new URLSearchParams({quest:ids.join(',')});
   const source=await visit(15,true,makeQuery(testIds)+'&from=old-placeholder');
   const ss=nextStates(source,'quest');
@@ -732,6 +733,7 @@ async function sharedRoute({live=true}={}){
     assert.equal(await source.locator('#ogeQuest').getAttribute('data-route'),'linked');
     await click(source,'#ogeQuest');
     await ss.state('intro');
+    assert.equal(await ss.host.locator(routeNotice).count(),0);
     await ss.action('share').press('Enter');
     await ss.host.getByRole('status').filter({hasText:'Ссылка скопирована.'}).waitFor();
     await source.waitForFunction(()=>window.testClipboard.length>0);
@@ -773,16 +775,36 @@ async function sharedRoute({live=true}={}){
       await follower.locator('#ogeQuest:focus').waitFor();
     } finally {await follower.context().close();}
   }finally{await source.context().close();}
-  for (const bad of [[testIds[0],testIds[0],testIds[2]],['OGE-16.1',testIds[1],testIds[2]],[testIds[0],'OGE-15.unknown',testIds[2]]]){
+  for (const [i,bad] of [[testIds[0],testIds[0],testIds[2]],['OGE-16.1',testIds[1],testIds[2]],[testIds[0],'OGE-15.unknown',testIds[2]],testIds.slice(0,2),[testIds[0],'OGE-15.999.999',testIds[2]],[]].entries()){
     const p=await visit(15,true,makeQuery(bad));
     try{
-      const q=nextStates(p,'quest');
+      const q=nextStates(p,'quest'),launch=p.locator('#ogeQuest');
+      const [width,height]=i%2?[526,320]:[320,568];
+      await p.setViewportSize({width,height});
+      const prior=await nextStorage(p);
+      assert.equal(await q.dialog.count(),0);
       assert.equal(await p.locator('#ogeQuest').getAttribute('data-route'),null,'an invalid route was accepted');
-      await click(p,'#ogeQuest');
+      await launch.press('Enter');
       await q.state('intro');
+      const notice=q.host.locator(routeNotice);
+      assert.equal(await notice.textContent(),'Маршрут по ссылке не найден. Попросите новую ссылку или начните новый маршрут.');
+      assert.ok(await notice.evaluate(el=>{
+        const range=document.createRange();range.selectNodeContents(el);
+        const scroll=el.closest('.gq-body').getBoundingClientRect();
+        const boxes=[...range.getClientRects()];
+        return boxes.length>0&&boxes.every(r=>r.left>=0 && r.right<=innerWidth &&
+          r.top>=Math.max(0,scroll.top) && r.bottom<=Math.min(innerHeight,scroll.bottom));
+      }),'unavailable-route explanation is clipped');
+      const start=q.action('start');
+      assert.equal(await start.getAttribute('aria-describedby'),await notice.getAttribute('id'));
+      assert.ok(await start.evaluate(el=>document.activeElement===el));
+      assert.equal(await q.host.locator('[data-bank-id]').count(),0,'invalid route started a fallback automatically');
       const actual=await nextQuestIDs(p), data=await p.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent).tasks.map(t=>t.id));
       assert.notDeepEqual(actual,bad);
       assert.ok(actual.every(id=>data.includes(id)));
+      assert.deepEqual(await nextStorage(p),prior);
+      await p.keyboard.press('Escape');
+      await launch.and(p.locator(':focus')).waitFor();
     } finally {await p.context().close();}
   }
 }
@@ -849,6 +871,7 @@ async function themedRoute(){
     });
     await source.locator('#ogeQuest').tap();
     await q.state('intro');
+    assert.equal(await q.host.locator('[id$="-route-unavailable"]').count(),0);
     assert.equal(await q.host.getAttribute('data-quest-mode'),'mixed');
     assert.equal(await mode(q,'mixed').getAttribute('aria-checked'),'true');
     assert.equal(await mode(q,'topic').getAttribute('aria-checked'),'false');
