@@ -371,6 +371,18 @@ test('formula runtime: authenticate with test-only codes, two pupils, sync, teac
  assert.ok(x.fixtureHits.some(r=>r.filename==='platform-api.js'));
  assert.ok(!(await x.allRooms())?.['ege-task17-planimetry-kitchen-v1'],'the workbook overwrote the formula room');
 
+ assert.equal(bank[1].id,'83');
+ await host.locator('#solution').click();
+ const localModal=host.locator('#solution-overlay[open]');
+ await localModal.getByRole('heading',{name:'а) Доказательство'}).waitFor();
+ assert.equal(await localModal.locator('svg[role="img"]').count(),1);
+ assert.match(await localModal.locator('.answer-written').innerText(),/AN = 2KM/);
+ await localModal.locator('[data-part="b"]').click();
+ assert.match(await localModal.locator('.answer-result').innerText(),/6,5/);
+ assert.equal(await localModal.locator('svg[role="img"]').count(),1);
+ assert.deepEqual(x.solutions,[],'the written solution must not request the external answer image');
+ for(const p of [a,b])assert.equal(await p.locator('dialog[open],#solution:visible').count(),0);
+ await host.keyboard.press('Escape');
  await host.locator('#prev').click();await mark(a,bank[0].id);await mark(b,bank[0].id);
  assert.equal(await pen(host).count(),0,'private pencil marks leaked into the room');
  await host.locator('#solution').click();

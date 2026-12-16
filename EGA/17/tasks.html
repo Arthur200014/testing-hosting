@@ -242,6 +242,46 @@ body.capture .writing #ink{min-width:0}
   <p id="clear-message"></p>
   <div class="decision"><button class="close">Отмена</button><button class="primary" id="confirm">Очистить</button></div>
 </dialog>
+<template id="solution-83-diagram">
+  <figure class="answer-diagram">
+    <svg viewBox="65 39 234 165" role="img" aria-label="Прямоугольный треугольник ABC, прямоугольник KTMN, точка P на пересечении его диагоналей, высота PH">
+      <path d="M90 55V175H282Z" fill="none" stroke="#48313a" stroke-width="1.7"/>
+      <path d="M90 166h9v9" fill="none" stroke="#48313a" stroke-width="1.25"/>
+      <path d="M138 175v-60h48v60Z" fill="#e2eee7" stroke="#28644c" stroke-width="1.45"/>
+      <path d="M90 55L186 175M138 175l48-60" fill="none" stroke="#8e4053" stroke-width="1.85"/>
+      <path d="M162 145v30" fill="none" stroke="#326d57" stroke-width="1.3" stroke-dasharray="3 2"/>
+      <g fill="#402b33" font-family="Arial,sans-serif" font-size="12" font-weight="700" text-anchor="middle">
+        <circle cx="162" cy="145" r="2.1"/><text x="86" y="52">A</text>
+        <text x="84" y="190">B</text><text x="287" y="190">C</text>
+        <text x="137" y="190">K</text><text x="186" y="190">N</text>
+        <text x="136" y="110">T</text><text x="190" y="110">M</text>
+        <text x="162" y="139">P</text><text x="161" y="190">H</text>
+      </g>
+    </svg>
+    <figcaption>T — середина AN, H — основание перпендикуляра из P к BC.</figcaption>
+  </figure>
+</template>
+<template id="solution-83-a">
+  <section class="answer-written">
+    <h3>а) Доказательство</h3>
+    <ol>
+      <li><strong>Найдём середину BN.</strong> Из BK : KC = 1 : 3 получаем BK = BC/4. Так как BN = BC/2, то BK = KN. Значит, K — середина BN.</li>
+      <li><strong>Проведём две средние линии.</strong> Обозначим через T середину AN. В △ABN отрезок KT, а в △ABC отрезок MN — средние линии. Поэтому KT ∥ AB, MN ∥ AB и KT = MN = AB/2.</li>
+      <li><strong>Сравним диагонали.</strong> В четырёхугольнике KTMN противоположные стороны KT и MN равны и параллельны, значит, это параллелограмм. Угол между KT и KN прямой, так как AB ⟂ BC. Поэтому KTMN — прямоугольник и его диагонали равны: KM = TN. Так как TN = AN/2, получаем <strong>AN = 2KM</strong>.</li>
+    </ol>
+  </section>
+</template>
+<template id="solution-83-b">
+  <section class="answer-written">
+    <h3>б) Вычисление</h3>
+    <ol>
+      <li><strong>Используем тот же прямоугольник.</strong> Точка P — пересечение диагоналей KM и TN, так как T лежит на AN. Значит, P — центр прямоугольника. Опустим PH ⟂ BC. Точка H — середина KN, а PH = KT/2.</li>
+      <li><strong>Найдём катеты △BHP.</strong> BK = KN = 16/4 = 4, поэтому BH = BK + KH = 4 + 2 = 6. Кроме того, KT = AB/2 = 5, поэтому PH = 5/2.</li>
+      <li><strong>Применим теорему Пифагора.</strong> BP = √(BH² + PH²) = √(36 + 25/4) = √(169/4) = 13/2.</li>
+    </ol>
+    <p class="answer-result"><strong>Ответ: BP = 13/2 = 6,5.</strong></p>
+  </section>
+</template>
 <script type="application/json" id="task-bank">
 [
 {"id":"25","title":"Треугольники и их свойства","chapter":1,"w":2253,"h":366,"mathm":25,"solutions":[{"part":"a","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/25a.jpg"},{"part":"b","variant":1,"url":"https://www.mathm.ru/zad/ege/zad17/resh/25b.jpg"}],"prototype":"Точка пересечения медиан","intro":"Медианы AA₁, BB₁ и CC₁ треугольника ABC пересекаются в точке M. Известно, что AC = 3MB.","a":"Докажите, что треугольник ABC прямоугольный.","b":"Найдите сумму квадратов медиан AA₁ и CC₁, если AC = 10.","difficulty":1,"aliases":[]},
@@ -533,8 +573,14 @@ function partsFor(task) {
   const parts = task.solutions;
   if (!Array.isArray(parts)) return [];
 
-  // The source lists only an answer for 82 and 83, not an A/B explanation.
-  if ((n === 82 || n === 83) && !parts.length) {
+  if (n === 83 && !parts.length) {
+    return [
+      {key:'a', label:'а) Доказательство', template:'solution-83-a', diagram:'solution-83-diagram'},
+      {key:'b', label:'б) Вычисление', template:'solution-83-b', diagram:'solution-83-diagram'}
+    ];
+  }
+  // The source lists only an answer for 82, not an A/B explanation.
+  if (n === 82 && !parts.length) {
     return [{ key:'answer', label:'Ответ к пункту б)', url:MATHM + 'otv/' + n + '.jpg' }];
   }
 
@@ -600,6 +646,21 @@ function styleDialog() {
     #solution-overlay .answer-body .answer-image.answer-large{max-width:none;width:max(145%,1050px);cursor:zoom-out}
     #solution-overlay p{font:inherit;color:inherit;margin:18px 22px}
     #solution-overlay .answer-note{font:15px/1.4 Arial,sans-serif;color:#6f5d52;margin:0 22px 14px}
+    #solution-overlay .answer-local{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,3fr);
+      gap:22px;align-items:start;padding:18px 22px}
+    #solution-overlay .answer-written h3{margin:0 0 12px;color:#743b43;font:700 21px/1.2 Georgia,serif}
+    #solution-overlay .answer-written ol{margin:0;padding-left:23px}
+    #solution-overlay .answer-written li+li{margin-top:10px}
+    #solution-overlay .answer-written .answer-result{margin:14px 0 0;background:#e8f0ea;color:#23533f;
+      padding:9px 12px;border-radius:8px}
+    #solution-overlay .answer-diagram{margin:0;padding:10px;border:1px solid #e2d3bb;
+      border-radius:12px;background:#fffcf4}
+    #solution-overlay .answer-diagram svg{display:block;width:100%;height:auto}
+    #solution-overlay .answer-diagram figcaption{font-size:13px;color:#6f5d52;text-align:center}
+    @media(max-width:680px){
+      #solution-overlay .answer-local{display:flex;flex-direction:column;padding:14px;gap:14px}
+      #solution-overlay .answer-diagram{order:-1;width:min(100%,290px);align-self:center}
+    }
     #solution-overlay .answer-foot{padding:10px 22px;display:flex;justify-content:flex-end;flex:none}
     #solution-overlay .answer-foot:empty{display:none}
     #solution-overlay .answer-foot button{padding:6px 12px;min-height:34px;font-size:14px}
@@ -680,6 +741,15 @@ function createSolutionOverlay({button, getTask, isTeacher}) {
     function select(part) {
       if (!current()) return refresh();
       for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.part === part.key));
+      if (part.template) {
+        const panel = el('div', 'answer-local');
+        panel.append(document.getElementById(part.template).content.cloneNode(true),
+          document.getElementById(part.diagram).content.cloneNode(true));
+        body.replaceChildren(panel);
+        body.scrollTop = body.scrollLeft = 0;
+        foot.replaceChildren();
+        return;
+      }
       const image = el('img', 'answer-image');
       image.referrerPolicy = 'no-referrer';
       image.alt = part.label;
