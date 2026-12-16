@@ -253,6 +253,22 @@ async function fuelRace(p,n,tasks){
     }
   };
   await state('ready');
+  for(const name of ['music','sound']){
+    const control=field(name);
+    assert.equal(await control.getAttribute('aria-pressed'),'false');
+    assert.ok(await control.evaluate(el=>{
+      const {x,y,width,height}=el.getBoundingClientRect();
+      return width>=44 && height>=44 && el.contains(document.elementFromPoint(x+22,y+22));
+    }),'inaccessible race audio: '+name);
+  }
+  await field('sound').tap();
+  await field('music').press('Enter');
+  assert.equal(await field('sound').getAttribute('aria-pressed'),'true');
+  assert.equal(await field('music').getAttribute('aria-pressed'),'true');
+  await field('music').press('Space');
+  assert.equal(await field('music').getAttribute('aria-pressed'),'false');
+  assert.equal(await field('sound').getAttribute('aria-pressed'),'true');
+  await field('music').tap();
   await p.keyboard.press('p');
   await state('paused');
   await p.keyboard.press('Escape');
@@ -308,6 +324,7 @@ async function fuelRace(p,n,tasks){
       assert.equal(await current.getAttribute('data-bank-id'),id);
       assert.equal(await answer.inputValue(),draft);
       assert.equal(await answer.getAttribute('aria-invalid'),'true');
+      for(const name of ['music','sound'])assert.equal(await field(name).getAttribute('aria-pressed'),'true');
       assert.equal(await distance(),stopped);
       assert.equal(await station(),'1');
     }
@@ -346,6 +363,7 @@ async function fuelRace(p,n,tasks){
   await click(p,'#ogeDrive');
   await state('ready');
   assert.equal(await station(),'0');
+  for(const name of ['music','sound'])assert.equal(await field(name).getAttribute('aria-pressed'),'false');
   await field('close').click();
   await p.locator('#ogeDrive:focus').waitFor();
   await click(p,'#ogeDrive');
