@@ -364,7 +364,7 @@ async function quest(p,n,tasks){
   const field=name=>host.locator('[data-quest="'+name+'"]');
   const state=name=>dialog.locator('[data-quest-state="'+name+'"]').waitFor();
   const count=async expected=>assert.equal(await host.getAttribute('data-quest-solved'),String(expected));
-  const answers=field('answer'), seen=new Set();
+  const answers=field('answer'), seen=new Map();
   const claimHints=n===19?(await import('../shared/interactive/v1/oge-quest-claims.js')).questClaimHints:null;
   const choice=(kind,i)=>field('claim-'+kind).and(host.locator('[data-claim="'+i+'"]'));
   async function noSpoilers(){
@@ -451,7 +451,7 @@ async function quest(p,n,tasks){
     const id=await card.getAttribute('data-bank-id');
     const t=tasks.find(t=>t.id===id);
     assert.ok(t&&!seen.has(id),'expected distinct bank card in quest: '+id);
-    seen.add(id);
+    seen.set(id,{id,sourceId:t.sourceId,statement:await card.locator('.ogr-question-text').textContent()});
     assert.doesNotMatch(await card.textContent(),/\$|\\[a-zA-Z]+|\*\*/);
     if(n===19){
       assert.equal(await card.locator('li').count(),3);
@@ -540,6 +540,7 @@ async function quest(p,n,tasks){
   const outcomes=()=>host.locator('.gq-review li').evaluateAll(nodes=>nodes.map(el=>el.dataset.result));
   assert.deepEqual(await outcomes(),[n===19?'solved':'assisted','skipped','solved']);
   assert.equal(await field('postcard').count(),0);
+  await questDebrief(p,n,seen.values().next().value,2);
   await field('retry').click();
   await state('question');
   assert.equal(await host.locator('[data-bank-id]').getAttribute('data-bank-id'),skipped.id);
@@ -549,6 +550,7 @@ async function quest(p,n,tasks){
   await state('finished');
   await count(3);
   assert.deepEqual(await outcomes(),n===19?['solved','assisted','solved']:['assisted','solved','solved']);
+  await questDebrief(p,n,seen.get(skipped.id),3);
   const photo={15:'madagascar',16:'lighthouse',17:'glider',18:'grid',19:'tiles'}[n];
   await field('postcard').tap();
   await state('postcard');
@@ -572,6 +574,50 @@ async function quest(p,n,tasks){
   await p.locator('#ogeQuest:focus').waitFor();
   assert.deepEqual(await snapshot(),before,'quest wrote worksheet answers or position');
   await p.setViewportSize({width:320,height:568});
+}
+async function questDebrief(p,n,task,solved){
+  const original=p.viewportSize();
+  await p.setViewportSize(solved===2?{width:526,height:320}:{width:320,height:568});
+  const host=p.locator('dialog.oge-activity[open] [data-quest-state="finished"]');
+  const rows=host.locator('.gq-review li'), pane=host.locator('dialog.gq-debrief[open]');
+  const field=name=>host.locator('[data-quest="'+name+'"]');
+  assert.equal(await field('review').count(),solved);
+  assert.equal(await host.locator('[data-result="skipped"] button').count(),0);
+  const trigger=rows.nth(solved===2?0:1).locator('button');
+  const summary=await rows.allTextContents();
+  const label=await trigger.locator('span').first().textContent();
+  const detail='OGE '+n+' '+solved+'/3 debrief '+task.id+' «'+label+'»';
+  const [sourceId,title]=label.split(' · ');
+  assert.equal(sourceId,task.sourceId,detail+' source');
+  assert.ok(title?.trim(),detail+' missing title');
+  await trigger.press('Enter');
+  await pane.waitFor();
+  assert.equal(await pane.locator('[data-bank-id]').getAttribute('data-bank-id'),task.id,detail+' card');
+  assert.equal(await pane.locator('.ogr-question-text').textContent(),task.statement,detail+' statement');
+  assert.equal(await pane.locator('.gq-explain').count(),0);
+  if(n!==19){
+    await field('zoom').tap();
+    await host.locator('dialog.gq-zoom[open] svg').waitFor();
+    await p.keyboard.press('Escape');
+    await field('zoom').and(p.locator(':focus')).waitFor();
+  }
+  await field('reveal').tap();
+  assert.equal(await field('reveal').getAttribute('aria-expanded'),'true');
+  if(n===19){
+    const tabs=field('claim-explain');
+    await tabs.first().press('End');
+    assert.equal(await tabs.nth(2).getAttribute('aria-selected'),'true');
+  }
+  assert.ok((await pane.locator('.gq-explain:visible').textContent()).trim());
+  assert.ok(await pane.evaluate(el=>[el,el.querySelector('.gq-debrief-content')].every(node=>
+    node.scrollWidth<=node.clientWidth+1)&&el.scrollHeight<=el.clientHeight+1&&
+    [...el.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=44)));
+  if(solved===2)await p.keyboard.press('Escape');
+  else await field('review-back').tap();
+  await trigger.and(p.locator(':focus')).waitFor();
+  assert.deepEqual(await rows.allTextContents(),summary);
+  assert.equal(await host.getAttribute('data-quest-solved'),String(solved));
+  await p.setViewportSize(original);
 }
 const nextStates=(p,kind)=>{
   const dialog=p.locator('dialog.oge-activity[open]');
