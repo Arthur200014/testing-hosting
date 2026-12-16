@@ -97,7 +97,7 @@ async function offline(c,local){
  });
  let p=await c.newPage();
  await p.goto(local);await ready(p);
- assert.equal(await p.locator('#download-html').isVisible(),false);
+ assert.equal(await p.locator('#download-html,a[download]').count(),0);
  assert.equal(await p.locator('iframe,script[src],link[rel="stylesheet"]').count(),0);
  assert.ok(await p.evaluate(()=>!navigator.onLine));
  assert.equal(await p.locator(strokes).count(),0);
@@ -136,7 +136,7 @@ async function offline(c,local){
  assert.equal(c.pages().length,1);assert.deepEqual(errors,[]);
 }
 
-test('hosted HTML downloads unchanged and opens offline: prompts, navigation, ink, mobile, PDF',{timeout:120000},async t=>{
+test('no HTML download control; standalone still opens offline with prompts, ink, mobile layout and PDF',{timeout:120000},async t=>{
  const b=await chromium.launch({executablePath:process.env.GUIDE_CHROMIUM||undefined});
  t.after(()=>b.close());
  const dir=await mkdtemp(join(tmpdir(),'tasks17-'));
@@ -144,8 +144,7 @@ test('hosted HTML downloads unchanged and opens offline: prompts, navigation, in
  t.after(async()=>{await unlink(path).catch(e=>{if(e.code!=='ENOENT')throw e;});await rmdir(dir);});
  const c=await b.newContext({acceptDownloads:true,viewport:{width:1440,height:900}});
  const errors=[];
- // Browser-managed HTML downloads do not reliably use Playwright routes.
- // Serve only the one file on ephemeral loopback, not the repository tree.
+ // Serve only the standalone file on loopback, not the repository tree.
  const route='/testing-hosting/EGA/17/tasks.html';
  const server=createServer((req,res)=>{
   if(req.url.split('?')[0]===route){
@@ -169,16 +168,10 @@ test('hosted HTML downloads unchanged and opens offline: prompts, navigation, in
  await layout(p,bank.find(t=>t.id==='13'));
  assert.equal(p.url(),old);
  assert.equal(await p.locator('#pen').isEnabled(),true);
- const link=p.locator('#download-html[download]');
- const destination=new URL(await link.evaluate(a=>a.href));
- assert.equal(destination.origin+destination.pathname,url);
- assert.deepEqual([...destination.searchParams.keys()].filter(k=>k!=='download'),[]);
- assert.equal(destination.hash,'');
- const download=p.waitForEvent('download');await link.click();
- const d=await download;
- assert.match(d.suggestedFilename(),/\.html$/i);
- await d.saveAs(path);
- assert.equal(await readFile(path,'utf8'),html,'downloaded HTML must be the original file, with no live state');
+ assert.equal(await p.locator('#download-html,a[download]').count(),0);
+ assert.equal(await p.locator('#pdf').isEnabled(),true);
+ // Validate the actual one-file source without exposing a download control.
+ await writeFile(path,html,'utf8');
  assert.equal(c.pages().length,1);assert.deepEqual(errors,[]);await c.close();
  const local=await b.newContext({offline:true,acceptDownloads:true,viewport:{width:1440,height:900}});
  await offline(local,pathToFileURL(path).href);
