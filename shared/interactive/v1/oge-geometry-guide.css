@@ -760,6 +760,25 @@ body.oge-guide {
   .oge-guide[data-has-diagram="true"] .oge-sheet { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr) }
 }
 
+/* Preserve room for trapezoid statements in split-screen landscape.
+   The title remains the sheet's accessible name and its number is also
+   present in the navigator; it needn't consume a row in this layout. */
+@media (max-width:620px) and (max-height:365px) and (orientation:landscape) {
+  .oge-guide[data-exam="17"][data-has-diagram="true"] .oge-sheet {
+    grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr);
+    gap:3px 10px; padding-block:4px;
+  }
+  .oge-guide[data-exam="17"] .oge-sheet-top {
+    position:absolute; inline-size:1px; block-size:1px;
+    overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+  }
+  .oge-guide[data-exam="17"] #ogeStatement {
+    min-inline-size:0; max-width:none; font-size:13px;
+    line-height:1.18; text-wrap:wrap;
+  }
+}
+
 /* Coexists with the existing lesson entry and progress at 320px. */
 .oge-guide .oge-header #ogeQuest {
   flex: none; gap: .45rem; color: white; background: transparent;
