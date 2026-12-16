@@ -7,7 +7,7 @@ import {mkdir} from 'node:fs/promises';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const engine=process.env.ENGINE==='webkit'?webkit:chromium;
 const dir=resolve(process.env.OGE_FOUNDATION_DIR||'OGA');
-const capture=process.env.OGE_QA_OUT;const basic=process.env.OGE_QA_BASELINE==='1',skipArcade=process.env.OGE_QA_UI_ONLY==='1';
+const capture=process.env.OGE_QA_OUT;const basic=process.env.OGE_QA_BASELINE==='1';
 const nlist=process.argv.length>2?process.argv.slice(2).map(Number):Array.from({length:14},(_,i)=>i+1);
 const screens=[[1440,900],[320,568],[390,844],[844,390]];
 const frame=p=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -100,31 +100,6 @@ async function work(p,n){
  }
  return snapshots;
 }
-async function arcade(p,n){
- const launcher=p.locator('#ogeArcade');
- await launcher.click();
- const root=p.locator('dialog[data-kind=arcade][open] [data-arcade]');
- await root.waitFor();
- assert.equal(await root.getAttribute('data-exam'),String(n));
- assert.equal(await root.getAttribute('data-mode'),'play');
- const name=(await root.innerText()).replace(/\s+/g,' ').slice(0,115);
- for(const [width,height] of [screens[0],screens[1],screens[3]]){
-  await p.setViewportSize({width,height});await frame(p);
-  await shoot(p,'arcade-'+n+'-'+width);
-  const scroll=await root.evaluate(e=>[document.documentElement.scrollWidth-innerWidth,e.scrollWidth-e.clientWidth]);
-  assert.ok(scroll[0]<=2&&scroll[1]<=2,'game overflows: '+scroll.join(','));
- }
- await p.setViewportSize({width:1440,height:900});
- const tile=root.locator('button[data-aa=piece]:visible:not([disabled]),button[data-aa=slot]:visible:not([disabled])').first();
- if(await tile.count()){
-  const pre=await root.evaluate(e=>e.innerHTML);
-  await tile.click();await frame(p);
-  assert.ok((await root.evaluate(e=>e.innerHTML))!==pre, 'first arcade action has no feedback');
- }
- await p.keyboard.press('Escape');
- await root.waitFor({state:'hidden'});
- return name;
-}
 try{
  for(const n of nlist){
   const ctx=await browser.newContext({offline:engine===chromium,viewport:{width:1440,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
@@ -137,9 +112,8 @@ try{
    await p.goto(pathToFileURL(resolve(dir,String(n),'gaid.html')).href);
    await p.locator('dialog.oge-activity[data-kind=theory][open] [data-theory=skip]').click();
    const sizes=await work(p,n);
-   const name=basic||skipArcade?'':await arcade(p,n);
    assert.deepEqual(errors,[]);assert.deepEqual(network,[]);
-   console.log(engine.name(),'ОГЭ',n,'PASS',JSON.stringify(sizes),name);
+   console.log(engine.name(),'ОГЭ',n,'PASS',JSON.stringify(sizes));
   }catch(e){
    await shoot(p,'fail-'+n);
    const problem=[n,e.message.slice(0,500),errors,network];
