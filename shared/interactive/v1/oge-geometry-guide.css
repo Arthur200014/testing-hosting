@@ -364,7 +364,8 @@ body.oge-guide {
   text-shadow: 0 3px 4px white, 0 0 30px white;
   animation: oge-response .68s var(--ease) both;
 }
-.oge-guide :is(.oge-feedback,#ogeFeedback)[data-result="bad"] {
+/* Match the base rule's specificity so the motion preference can override it. */
+.oge-guide :is(.oge-feedback,#ogeFeedback):where([data-result="bad"]) {
   --signal: #922f23;
   background: radial-gradient(ellipse at center,transparent 52%,#f9815c66);
 }

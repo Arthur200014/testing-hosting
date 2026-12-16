@@ -1141,22 +1141,47 @@ async function solo(n){
     }
     const bar=()=>p.locator('#ogeProgressBar').evaluate(el=>el.value);
     const input=p.locator('#ogeInput');
+    const feedback=()=>p.locator('#ogeFeedback').evaluate(el=>{
+      const {animationName,backgroundImage,boxShadow,transform}=getComputedStyle(el);
+      return {outcome:el.dataset.result,animationName,backgroundImage,boxShadow,transform};
+    });
+    const assertAnimated=async outcome=>{
+      const fx=await feedback();
+      assert.equal(fx.outcome,outcome);
+      assert.equal(fx.animationName,'oge-response');
+      assert.match(fx.backgroundImage,/^radial-gradient\(/);
+    };
+    const assertReduced=async outcome=>{
+      const fx=await feedback(),status=p.locator('#ogeResult');
+      assert.equal(fx.outcome,outcome);
+      assert.equal(fx.animationName,'none');
+      assert.equal(fx.backgroundImage,'none','reduced motion must not tint the entire worksheet');
+      assert.equal(fx.transform,'none');
+      assert.match(fx.boxShadow,/0px 0px 0px 4px inset/);
+      assert.equal(await status.getAttribute('aria-live'),'polite');
+      assert.ok(await status.isVisible());
+    };
     const wrong=n===19?(first.answers.includes('1')?'2':'1'):'-999';
     await input.fill(wrong);await click(p,'#ogeCheck');
     if(n===19)assert.equal(await p.locator('[data-oge-choice="'+wrong+'"]').getAttribute('aria-pressed'),'true');
     assert.equal(await bar(),0);
     assert.equal(await p.locator('#ogeResult').getAttribute('data-result'),'bad');
-    assert.equal(await p.locator('#ogeFeedback').getAttribute('data-result'),'bad');
-    assert.notEqual(await p.locator('#ogeFeedback').evaluate(el=>getComputedStyle(el).animationName),'none');
+    await assertAnimated('bad');
     await p.emulateMedia({reducedMotion:'reduce'});
+    await input.press('Enter');
+    await assertReduced('bad');
+    assert.match(await p.locator('#ogeResult').textContent(),/^Пока неверно\./);
     if(n===19){await input.fill('');for(const v of first.answers[0])await click(p,'[data-oge-choice="'+v+'"]');}
     else await input.fill(first.answers[0].replace('.',','));
     await click(p,'#ogeCheck');
     assert.equal(await p.locator('#ogeResult').getAttribute('data-result'),'good');
-    assert.equal(await p.locator('#ogeFeedback').evaluate(el=>getComputedStyle(el).animationName),'none');
+    await assertReduced('good');
     assert.equal(await bar(),1);
+    await p.emulateMedia({reducedMotion:'no-preference'});
     await click(p,'#ogeCheck');
+    await assertAnimated('good');
     assert.equal(await bar(),1);
+    await p.emulateMedia({reducedMotion:'reduce'});
     await click(p,'#ogeHelp');
     await p.getByRole('button',{name:'Показать решение',exact:true}).click();
     assert.equal(await p.locator('#ogeDialogBody p').count(),2);
