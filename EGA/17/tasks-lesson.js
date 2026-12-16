@@ -42,7 +42,41 @@ function createOutbox(channel,active) {
   };
 }
 
-export async function initLesson({svg,pageCount,getPage,showPage,onStatus=()=>{},tool='pen',color='#26364b',width=3}) {
+// The same role picker and Atelier styling as formula.html. Do not copy
+// the legacy code verifier into the workbook. Only the authenticated lesson
+// channel below can grant teacher controls on a shared worksheet.
+export function initJointEntry(button) {
+  button.hidden=inTas;
+  if(inTas)return;
+  button.setAttribute('aria-haspopup','dialog');
+  button.setAttribute('aria-controls','lessonModal');
+  const dialog=document.createElement('dialog');
+  dialog.id='lessonModal';
+  dialog.setAttribute('aria-labelledby','lessonTitle');
+  dialog.setAttribute('aria-describedby','lessonBody');
+  dialog.innerHTML=`
+    <div class="lesson-card">
+      <button id="lessonClose" type="button" aria-label="Закрыть">×</button>
+      <h2 id="lessonTitle">Совместный урок</h2>
+      <p id="lessonBody">Учитель выбирает задачник в разделе «Библиотека» → «Интерактивы». Ученик открывает назначенный урок или переходит по ссылке учителя.</p>
+      <div class="lesson-actions">
+        <a class="ink-btn" target="_blank" rel="noopener noreferrer" href="https://arthur200014-testing-hosting-8c4e.twc1.net/board-pilot/cabinet/teacher.html">Войти как учитель</a>
+        <a target="_blank" rel="noopener noreferrer" href="https://arthur200014-testing-hosting-8c4e.twc1.net/board-pilot/cabinet/student.html">Войти как ученик</a>
+      </div>
+    </div>`;
+  document.body.append(dialog);
+  button.addEventListener('click',()=>{
+    if(dialog.open)return;
+    dialog.showModal();
+    dialog.querySelector('a').focus({preventScroll:true});
+  });
+  dialog.addEventListener('click',event=>{
+    if(event.target===dialog||event.target.closest('button,a'))dialog.close();
+  });
+  dialog.addEventListener('close',()=>button.focus({preventScroll:true}));
+}
+
+export async function initLesson({svg,pageCount,pageIds,getPage,showPage,onStatus=()=>{},tool='pen',color='#26364b',width=3}) {
   let channel,adapter,outbox,unsubscribe,pointer,stream,layer;
   let state=inTas?'syncing':'local',joined=false,disposed=false,storageError=false,lastStatus='';
   const active=()=>!disposed&&joined&&(state==='ready'||state==='pending');
@@ -56,7 +90,16 @@ export async function initLesson({svg,pageCount,getPage,showPage,onStatus=()=>{}
   const canNavigate=()=>canWrite()&&(!inTas||sharedTeacher()||personal()&&writable('personal','page'));
   const canClear=()=>canDraw()&&(!inTas||sharedTeacher()||personal());
   const canExport=()=>!disposed&&(!inTas||sharedTeacher()&&channel.capabilities.pdf===true);
-  const getSurface=()=>'p'+getPage();
+  // Prior worksheets used surfaces p1..p157. New ink follows the original
+  // MathM number (which skips 58), not the position in the chapter list.
+  // Never migrate, clear or overwrite previous lessons or local worksheets.
+  const numbers=pageIds.map(Number);
+  if(numbers.length!==pageCount||new Set(numbers).size!==pageCount||
+     !numbers.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=83&&n!==58))
+    throw new Error('Неверные номера задач');
+  const soloScope=material+'-mathm-solo';
+  const surface=n=>'p'+(200+numbers[n-1]);
+  const getSurface=()=>surface(getPage());
   const getAuthor=()=>adapter?.member||'solo';
   const validPage=n=>Number.isSafeInteger(n)&&n>=1&&n<=pageCount;
   function publish() {
@@ -66,7 +109,7 @@ export async function initLesson({svg,pageCount,getPage,showPage,onStatus=()=>{}
     const message=({
       local:storageError?'Записи только до закрытия страницы':'Самостоятельная работа',
       syncing:'Подключение к уроку…',ready:role,pending:role,offline:'Нет связи с уроком',
-      blocked:'Откройте урок из кабинета TAS',closed:'Урок закрыт',conflict:'Изменения не сохранены. Откройте урок заново.'
+      blocked:'Откройте урок из списка назначенных занятий',closed:'Урок закрыт',conflict:'Изменения не сохранены. Откройте урок заново.'
     })[state]||'Урок недоступен';
     const status={inTas,teacher:sharedTeacher(),student:!!adapter&&!adapter.teacher,personal:personal(),
       connected:active(),readOnly:!canWrite(),canDraw:canDraw(),canClear:canClear(),
@@ -76,7 +119,7 @@ export async function initLesson({svg,pageCount,getPage,showPage,onStatus=()=>{}
   }
   function display(n) {
     if(!validPage(n)||n===getPage())return;
-    pointer?.flush();showPage(n);layer?.setSurface('p'+n);
+    pointer?.flush();showPage(n);layer?.setSurface(surface(n));
   }
   function dispose() {
     if(disposed)return;
@@ -91,16 +134,16 @@ export async function initLesson({svg,pageCount,getPage,showPage,onStatus=()=>{}
   }
   function attachInk() {
     layer=createSvgInkLayer({svg,surface:getSurface()});
-    const options={scope:adapter?.scope||material+'-solo',onError:failed,
+    const options={scope:adapter?.scope||soloScope,onError:failed,
       onChange:(stroke,flags)=>layer.apply(stroke,flags)};
     if(inTas) {
       stream=createDrawingTransport({...options,mode:'live-v2',transport:adapter.ink,interval:40});
     } else {
       let storage;
       try{storage=window.localStorage;}catch{storageError=true;}
-      stream=createDrawingTransport({...options,mode:'solo',storage,storageKey:material+':ink:solo'});
+      stream=createDrawingTransport({...options,mode:'solo',storage,storageKey:soloScope+':ink'});
     }
-    pointer=createInkPointerController({svg,stream,canDraw,getSurface,getAuthor,
+    pointer=createInkPointerController({svg,stream,canDraw:()=>canDraw()&&!document.querySelector('dialog[open]'),getSurface,getAuthor,
       canErase:stroke=>sharedTeacher()||stroke.author===getAuthor(),
       getMetadata:()=>({kind:'page',page:getPage()}),initialTool:tool,color,width});
   }

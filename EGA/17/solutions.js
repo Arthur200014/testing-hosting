@@ -1,122 +1,92 @@
-// The worksheet never contains private answer text or forwards it to the lesson.
-const BANK_SHA256 = '2cb7b202196016e63de9afe8129f434176a663a7991c89251f2e4dcb919d2078';
-const BANK_BYTES = 4734036;
-const SOURCE = 'https://www.mathm.ru/zad/ege/zad17/resh/';
+// Display the original MathM images locally, outside the worksheet and its ink
+// layer. The active lesson supplies the role. Never send a dialog event to peers.
+const MATHM = 'https://www.mathm.ru/zad/ege/zad17/';
 
-function node(tag, name, text) {
-  const el = document.createElement(tag);
-  if (name) el.className = name;
-  if (text) el.textContent = text;
-  return el;
+function partsFor(task) {
+  const n = task?.mathm;
+  if (!Number.isInteger(n) || n < 1 || n > 83 || n === 58 || task.id !== String(n)) return [];
+  const parts = task.solutions;
+  if (!Array.isArray(parts)) return [];
+
+  // The source lists only an answer for 82 and 83, not an A/B explanation.
+  if ((n === 82 || n === 83) && !parts.length) {
+    return [{ key:'answer', label:'Ответ к пункту б)', url:MATHM + 'otv/' + n + '.jpg' }];
+  }
+
+  // Use the source's actual part/variant mapping: suffix c can be either
+  // a second proof or a second computation. Never try speculative URLs.
+  const items = [];
+  for (const {part, variant, url} of parts) {
+    if (!['a','b'].includes(part) || ![1,2].includes(variant)) continue;
+    const key = variant === 2 ? 'c' : part;
+    if (url !== MATHM + 'resh/' + n + key + '.jpg' || items.some(item => item.key === key)) continue;
+    const label = part === 'a' ? 'а) Доказательство' : 'б) Вычисление';
+    items.push({key, url, label: variant === 1 ? label : label.slice(0,3) + 'Способ 2'});
+  }
+  return items;
+}
+
+function el(tag, name, text) {
+  const node = document.createElement(tag);
+  if (name) node.className = name;
+  if (text) node.textContent = text;
+  return node;
 }
 
 function control(label, onClick) {
-  const el = node('button', '', label);
-  el.type = 'button';
-  el.addEventListener('click', onClick);
-  return el;
-}
-
-// Only the teacher's exact, original 157-task book is accepted. Do not mount
-// an uploaded page, its scripts, its stylesheet or its resource references.
-async function readOriginal(file) {
-  if (file.size !== BANK_BYTES) return null;
-  const bytes = await file.arrayBuffer();
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  if (Array.from(hash, b => b.toString(16).padStart(2, '0')).join('') !== BANK_SHA256) return null;
-  const result = new Map();
-  const source = new TextDecoder().decode(bytes);
-  for (const [, id, task] of source.matchAll(/<article [^>]*data-variant="(\d+\.\d+)"[^>]*>([\s\S]*?)<\/article>/g)) {
-    const a = task.match(/<div class="proof">([\s\S]*?)<\/div>/)?.[1];
-    const b = task.match(/<div class="calculation">([\s\S]*?)<\/div>/)?.[1];
-    const svg = task.match(/<svg\b[\s\S]*?<\/svg>/)?.[0];
-    if (!a || !b || !svg || result.has(id)) return null;
-    result.set(id, { a, b, svg });
-  }
-  return result.size === 157 ? result : null;
-}
-
-// Use text nodes and a restricted subset of formatting only; never inject HTML.
-function paragraphs(source) {
-  const text = node('section', 'answer-text');
-  for (const [, tag, cls, body] of source.matchAll(/<(p|h5)( class="equation")?>([\s\S]*?)<\/\1>/g)) {
-    const item = node(tag, cls ? 'equation' : '');
-    let parent = item;
-    for (const token of body.split(/(<\/?(?:strong|b|sub)>)/)) {
-      if (/^<\//.test(token)) parent = parent.parentNode || item;
-      else if (/^<(strong|b|sub)>$/.test(token)) {
-        const inline = node(token.slice(1, -1));
-        parent.append(inline);
-        parent = inline;
-      } else parent.append(document.createTextNode(token.replaceAll('&lt;', '<').replaceAll('&gt;', '>')));
-    }
-    text.append(item);
-  }
-  return text;
-}
-
-// The MathM index lists A and B separately. Some tasks have a second method.
-function partsFor(n) {
-  const parts = [['a', 'а) Доказательство'], ['b', 'б) Вычисление']];
-  if (n === 69) parts.splice(1, 0, ['c', 'а) Способ 2']);
-  if ([67, 78, 79].includes(n)) parts.push(['c', 'б) Способ 2']);
-  return parts;
+  const btn = el('button', '', label);
+  btn.type = 'button';
+  btn.addEventListener('click', onClick);
+  return btn;
 }
 
 function styleDialog() {
   if (document.getElementById('solution-dialog-css')) return;
-  const style = node('style');
+  const style = el('style');
   style.id = 'solution-dialog-css';
   style.textContent = `
-    #solution[hidden],#solution-overlay:not([open]){display:none!important}
-    #solution-overlay { --ink:#243d43;--teal:#24655e;--wine:#913b4f;
-      background:#fffaf0;color:var(--ink);padding:0;border:1px solid #d5cdba;border-radius:20px;
-      box-sizing:border-box;width:min(1000px,96vw);height:fit-content;max-height:92vh;max-height:92dvh;
-      max-width:none;margin:auto;box-shadow:0 20px 70px #112c3440;text-align:left;
-      font:normal 16px/1.45 system-ui,sans-serif;overflow:hidden;overscroll-behavior:contain}
+    #solution[hidden],#solution-overlay:not([open]),#solution-overlay [hidden]{display:none!important}
+    #solution-overlay{
+      padding:0;border:2px solid #caa77b;border-radius:24px;
+      background:#fff7e7;color:#503a36;box-shadow:0 24px 100px #24171388;
+      box-sizing:border-box;width:min(1020px,calc(100vw - 24px));height:fit-content;
+      max-height:94vh;max-height:94dvh;max-width:none;margin:auto;
+      font:normal 16px/1.45 Arial,sans-serif;text-align:left;
+      overflow:hidden;overscroll-behavior:contain}
     #solution-overlay[open]{display:flex;flex-direction:column}
-    #solution-overlay::backdrop{background:rgb(24 42 46 / .48)}
+    #solution-overlay::backdrop{background:#30241dcc;backdrop-filter:blur(6px)}
     #solution-overlay *{box-sizing:border-box}
     #solution-overlay .answer-top{display:flex;align-items:center;justify-content:space-between;
-      padding:18px 24px;gap:12px;border-bottom:1px solid #dedacc;flex:none}
-    #solution-overlay h2{color:inherit;margin:0;font:normal 28px/1.2 Georgia,serif;letter-spacing:normal}
-    #solution-overlay small{display:block;color:var(--teal);font:600 12px/1.5 system-ui,sans-serif;letter-spacing:.025em;margin:4px 0 0}
-    #solution-overlay button{border:1px solid #cec9b8;cursor:pointer;background:#fffdf9;color:var(--ink);
-      padding:9px 14px;min-height:40px;height:auto;width:auto;border-radius:12px;
-      font:600 14px/1.35 system-ui,sans-serif;white-space:normal;box-shadow:none}
-    #solution-overlay button:is(:hover,:focus-visible){border-color:var(--teal);background:#eeeadd}
-    #solution-overlay button:focus-visible{outline:2px solid var(--wine);outline-offset:2px}
-    #solution-overlay button:is([aria-pressed=true],.answer-choose){background:var(--teal);color:white;border-color:var(--teal)}
+      padding:18px 22px 14px;gap:12px;flex:none}
+    #solution-overlay h2{color:#743b43;margin:0;font:700 clamp(22px,5vw,29px)/1.2 Georgia,serif;letter-spacing:normal}
+    #solution-overlay small{display:block;color:#6f5d52;font:600 13px/1.4 Arial,sans-serif;margin:5px 0 0}
+    #solution-overlay button{border:1px solid #d0b18d;background:#fffcf4;cursor:pointer;color:#74434a;
+      padding:8px 13px;min-height:40px;height:auto;width:auto;border-radius:10px;
+      font:700 15px/1.3 Arial,sans-serif;white-space:normal;box-shadow:none}
+    #solution-overlay button:is(:hover,:focus-visible){background:#f7ecdb;border-color:#963f4f}
+    #solution-overlay button:focus-visible{outline:2px solid #963f4f;outline-offset:2px}
+    #solution-overlay button[aria-pressed=true]{background:#943f50;color:white;border-color:#943f50}
     #solution-overlay .answer-close{padding:0 10px;min-width:40px;font-size:23px}
-    #solution-overlay .answer-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:14px 24px 4px;flex:none}
+    #solution-overlay .answer-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:0 22px 14px;flex:none}
     #solution-overlay .answer-tabs:empty{display:none}
-    #solution-overlay .answer-body{padding:20px 24px;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom}
-    #solution-overlay .answer-body img{display:block;max-width:100%;height:auto;margin:auto}
-    #solution-overlay .answer-body .answer-image{cursor:zoom-in}
+    #solution-overlay .answer-body{background:white;border-block:1px solid #e2d3bb;overflow:auto;
+      min-height:0;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom}
+    #solution-overlay .answer-body img{display:block;width:100%;max-width:100%;height:auto;margin:auto;cursor:zoom-in}
     #solution-overlay .answer-body .answer-image.answer-large{max-width:none;width:max(145%,1050px);cursor:zoom-out}
-    #solution-overlay .answer-view{display:grid;grid-template-columns: minmax(0,40fr) minmax(0,60fr);gap:22px;align-items:start}
-    #solution-overlay .answer-view img{position:sticky;top:0;width:100%;background:#fffdf8;border:1px solid #e1dbca;border-radius:14px;padding:8px}
-    #solution-overlay .answer-text{overflow-wrap:anywhere;line-height:1.55}
-    #solution-overlay h5,#solution-overlay p{font:inherit;color:inherit;margin:0 0 .85em}
-    #solution-overlay .equation{font-family:Georgia,serif;background:#f2edde;padding:10px 12px;border-radius:8px}
-    #solution-overlay h5,#solution-overlay strong{font-weight:650;color:var(--teal)}
-    #solution-overlay .answer-import{max-width:635px;margin:auto;padding:14px 0}
-    #solution-overlay .answer-error{color:var(--wine);margin:10px 0 0}
-    #solution-overlay .answer-import p:last-child:empty{display:none}
-    #solution-overlay .answer-foot{padding:0 24px 16px;color:#516865;font-size:13px}
+    #solution-overlay p{font:inherit;color:inherit;margin:18px 22px}
+    #solution-overlay .answer-note{font:15px/1.4 Arial,sans-serif;color:#6f5d52;margin:0 22px 14px}
+    #solution-overlay .answer-foot{padding:10px 22px;display:flex;justify-content:flex-end;flex:none}
     #solution-overlay .answer-foot:empty{display:none}
-    #solution-overlay .answer-foot button{padding:4px 8px;min-height:30px;font-size:13px;margin:2px 6px 0 0}
-    #solution-overlay input[hidden]{display:none!important}
-    #solution-overlay:has(.answer-import){width:min(600px,96vw)}
-    @media(max-width:680px){
-      #solution-overlay .answer-view{display:flex;flex-direction:column;gap:16px}
-      #solution-overlay .answer-view img{position:static;max-height:38vh;object-fit:contain}
-      #solution-overlay .answer-top,#solution-overlay .answer-body{padding:14px}
-      #solution-overlay .answer-tabs{padding:12px 14px 0}
-      #solution-overlay .answer-foot{padding:0 14px 12px}
-      #solution-overlay h2{font-size:23px}
-      #solution-overlay .answer-tabs button{font-size:13px;padding:7px 8px}
+    #solution-overlay .answer-foot button{padding:6px 12px;min-height:34px;font-size:14px}
+    @media(max-width:680px),(max-height:500px){
+      #solution-overlay{border-radius:16px}
+      #solution-overlay .answer-top{padding:12px}
+      #solution-overlay .answer-tabs{padding:0 12px 10px;gap:6px}
+      #solution-overlay .answer-note{margin:0 12px 10px}
+      #solution-overlay .answer-tabs button{font-size:13px;padding:6px 8px;min-height:36px}
+      #solution-overlay .answer-foot{padding:8px 12px}
     }
+    @media(max-height:360px){#solution-overlay[open]{display:block;overflow:auto}}
     @media print{#solution,#solution-overlay,#solution-overlay::backdrop{display:none!important}}
   `;
   document.head.append(style);
@@ -124,7 +94,7 @@ function styleDialog() {
 
 export function createSolutionOverlay({button, getTask, isTeacher}) {
   styleDialog();
-  let dialog = null, bank = null, opened = null;
+  let dialog = null, opened = null;
 
   function active() {
     try { return isTeacher() === true; } catch { return false; }
@@ -143,31 +113,31 @@ export function createSolutionOverlay({button, getTask, isTeacher}) {
 
   function refresh() {
     const enabled = active();
-    if (!enabled) bank = null;
     if (!enabled || (dialog && getTask()?.id !== opened)) dismiss();
-    button.disabled = !enabled;
-    button.hidden = !enabled;
+    button.disabled = button.hidden = !enabled;
   }
 
   function show() {
     refresh();
+    if (dialog || !active()) return;
     const task = getTask();
-    if (!active() || dialog || !task?.id) return;
+    if (!task?.id) return;
+    const parts = partsFor(task);
+    const answerOnly = parts[0]?.key === 'answer';
     opened = task.id;
-    const owner = dialog = node('dialog');
+    const owner = dialog = el('dialog');
     owner.id = 'solution-overlay';
     owner.setAttribute('aria-labelledby', 'solution-heading');
-    const current = () => owner === dialog && owner.open && active() && getTask()?.id === task.id;
-    const top = node('div', 'answer-top'), captions = node('div');
-    const title = node('h2', '', 'Решение · ' + task.id);
+    const current = () => owner === dialog && owner.open && active() && getTask()?.id === opened;
+    const top = el('div', 'answer-top'), captions = el('div');
+    const title = el('h2', '', (answerOnly ? 'Ответ' : 'Решение') + ' · № ' + task.id);
     title.id = 'solution-heading';
-    const source = node('small');
-    captions.append(title, source);
+    captions.append(title, el('small', '', 'MathM · 1017-' + task.id + ' · только для учителя'));
     const close = control('×', dismiss);
     close.className = 'answer-close';
-    close.setAttribute('aria-label', 'Закрыть решение');
+    close.setAttribute('aria-label', 'Закрыть');
     top.append(captions, close);
-    const tabs = node('div', 'answer-tabs'), body = node('div', 'answer-body'), foot = node('div', 'answer-foot');
+    const tabs = el('div', 'answer-tabs'), body = el('div', 'answer-body'), foot = el('div', 'answer-foot');
     owner.append(top, tabs, body, foot);
     owner.addEventListener('keydown', e => e.stopPropagation());
     owner.addEventListener('click', e => {
@@ -180,127 +150,65 @@ export function createSolutionOverlay({button, getTask, isTeacher}) {
     document.body.append(owner);
     owner.showModal();
 
-    function local() {
+    function select(part) {
       if (!current()) return refresh();
-      const entry = bank?.get(task.id);
-      if (!entry) return chooseFile();
-      source.textContent = 'Ваш HTML-задачник · только для учителя';
-      const view = node('div', 'answer-view');
-      const figure = node('img');
-      figure.alt = 'Чертёж к задаче ' + task.id;
-      figure.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(entry.svg);
-      view.append(figure);
-      body.replaceChildren(view);
+      for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.part === part.key));
+      const image = el('img', 'answer-image');
+      image.referrerPolicy = 'no-referrer';
+      image.alt = 'MathM · 1017-' + task.id + ' · ' + part.label;
+      const message = el('p', '', 'Загружаем ' + (answerOnly ? 'ответ' : 'решение') + ' с MathM…');
+      message.setAttribute('role', 'status');
+      body.replaceChildren(message, image);
+      body.scrollTop = body.scrollLeft = 0;
       foot.replaceChildren();
-      if (mathm) foot.append(control('Решение MathM', remote));
-      foot.append(control('Отключить задачник', () => { bank = null; mathm ? remote() : chooseFile(); }));
-      setTabs(partsFor(null), letter => {
-        if (view.lastChild !== figure) view.lastChild.remove();
-        view.append(paragraphs(entry[letter]));
-      });
-    }
-
-    function chooseFile() {
-      if (!current()) return refresh();
-      source.textContent = 'Только для учителя';
-      const tip = node('div', 'answer-import');
-      const note = mathm
-        ? 'Можно открыть разбор из вашего HTML-задачника вместо MathM.'
-        : 'Точного совпадения на MathM не найдено. Для этой задачи есть разбор с чертежом в вашем HTML-задачнике.';
-      const input = node('input');
-      input.type = 'file';
-      input.accept = '.html,.htm,text/html';
-      input.hidden = true;
-      const choose = control('Выбрать HTML-задачник', () => { if (current()) input.click(); });
-      choose.className = 'answer-choose';
-      const status = node('p', 'answer-error');
-      status.setAttribute('role', 'status');
-      input.addEventListener('change', async () => {
-        const file = input.files[0];
-        input.value = '';
-        if (!file || !current()) return;
-        choose.disabled = true;
-        status.textContent = 'Проверяем файл…';
-        try {
-          const loaded = await readOriginal(file);
-          if (!current() || !input.isConnected) return;
-          if (!loaded) status.textContent = 'Нужен оригинальный HTML-задачник № 17 на 157 задач. Выберите исходный файл без изменений.';
-          else { bank = loaded; local(); }
-        } catch {
-          status.textContent = 'Не удалось прочитать файл. Откройте страницу по HTTPS и выберите исходный HTML-задачник.';
-        } finally { choose.disabled = false; }
-      });
-      tip.append(node('p', '', note), node('p', '', 'Выберите файл «ЕГЭ №17 — полный HTML-задачник» один раз за урок. Он останется в этом браузере и не отправится ученикам или на сервер.'), input, choose, status);
-      tabs.replaceChildren();
-      foot.replaceChildren();
-      if (mathm) foot.append(control('Вернуться к MathM', remote));
-      body.replaceChildren(tip);
-    }
-
-    function setTabs(parts, render) {
-      tabs.replaceChildren();
-      function select(letter) {
+      const zoom = control('Крупнее', () => {
         if (!current()) return refresh();
-        for (const el of tabs.children) el.setAttribute('aria-pressed', String(el.dataset.part === letter));
-        body.scrollTop = 0;
-        render(letter);
-      }
-      for (const [letter, label] of parts) {
-        const selectBtn = control(label, () => select(letter));
-        selectBtn.dataset.part = letter;
-        tabs.append(selectBtn);
-      }
-      select('a');
-    }
-
-    function remote() {
-      if (!current() || !mathm) return refresh();
-      source.textContent = 'MathM · 1017-' + mathm + ' · только для учителя';
-      setTabs(partsFor(mathm), letter => {
-        const image = node('img');
-        image.className = 'answer-image';
-        image.referrerPolicy = 'no-referrer';
-        image.alt = 'Решение MathM · 1017-' + mathm;
-        const zoom = control('Крупнее', () => {
-          if (!current()) return refresh();
-          const large = image.classList.toggle('answer-large');
-          zoom.textContent = large ? 'По ширине' : 'Крупнее';
-          if (!large) body.scrollLeft = 0;
-        });
-        zoom.hidden = true;
-        image.onclick = () => zoom.click();
-        foot.replaceChildren(zoom, control('Мой HTML-задачник', local));
-        const loading = node('p', '', 'Загружаем решение MathM…');
-        loading.setAttribute('role', 'status');
-        body.scrollLeft = 0;
-        body.replaceChildren(loading, image);
-        image.onload = () => {
-          if (!current()) return refresh();
-          loading.remove();
-          zoom.hidden = false;
-        };
-        image.onerror = () => {
-          if (!current() || !image.isConnected) return;
-          loading.textContent = 'Сейчас MathM не отвечает. Повторите попытку или откройте свой HTML-задачник.';
-          image.replaceWith(control('Повторить', () => { if (current()) tabs.querySelector('[aria-pressed=true]').click(); }));
-        };
-        image.src = SOURCE + mathm + letter + '.jpg';
+        const large = image.classList.toggle('answer-large');
+        zoom.textContent = large ? 'По ширине' : 'Крупнее';
+        if (!large) body.scrollLeft = 0;
       });
+      image.onclick = () => zoom.click();
+      image.onload = () => {
+        if (!image.isConnected) return;
+        if (!current()) return refresh();
+        message.remove();
+        foot.replaceChildren(zoom);
+      };
+      image.onerror = () => {
+        if (!image.isConnected) return;
+        if (!current()) return refresh();
+        image.remove();
+        message.textContent = 'Не удалось загрузить изображение с MathM. Проверьте подключение к интернету.';
+        foot.replaceChildren(control('Повторить', () => select(part)));
+      };
+      image.src = part.url;
     }
 
-    // Numeric exact matches only, never infer a MathM number from the display ID.
-    const n = task.mathm;
-    const mathm = Number.isInteger(n) && n > 0 && n <= 81 && n !== 58 ? n : null;
-    if (mathm) remote(); else local();
+    if (!parts.length) {
+      body.append(el('p', '', 'Для этой задачи нет проверенной ссылки на решение.'));
+      return;
+    }
+    if (answerOnly) {
+      const note = el('p', 'answer-note', 'На MathM есть только ответ к пункту б). Полного решения пока нет.');
+      note.dataset.part = 'answer';
+      tabs.replaceWith(note);
+    } else {
+      for (const part of parts) {
+        const tab = control(part.label, () => select(part));
+        tab.dataset.part = part.key;
+        tabs.append(tab);
+      }
+    }
+    select(parts[0]);
   }
 
-  function reset() { bank = null; dismiss(); }
+  button.setAttribute('aria-haspopup', 'dialog');
   button.addEventListener('click', show);
-  window.addEventListener('pagehide', reset);
+  window.addEventListener('pagehide', dismiss);
   refresh();
   return { refresh, close: dismiss, destroy() {
-    reset();
-    window.removeEventListener('pagehide', reset);
+    dismiss();
+    window.removeEventListener('pagehide', dismiss);
     button.removeEventListener('click', show);
     button.hidden = button.disabled = true;
   }};
