@@ -175,7 +175,7 @@ def build_modules(tmp):
  for p in SHARED.iterdir():
   if p.suffix in ('.js','.mjs','.css') and p.is_file():
    (tmp/p.name).write_text(transform(p.name,p.read_text(encoding='utf8')),encoding='utf8')
- return LEGACY['compiled_modules'](tmp),LEGACY['leaves'](tmp,'oge-geometry-guide.css')+INLINE_CSS
+ return LEGACY['compiled_modules'](tmp),LEGACY['leaves'](tmp,'oge-geometry-guide.css')+INLINE_CSS+LEGACY['leaves'](tmp,'oge-math-games.css')
 
 def make(n,content,modules,css):
  config,files=convert(content,n)

@@ -1,4 +1,3 @@
-import {adaptBankMission} from './oge-bank-mission-ui.js';
 import {createFoundationDisplay} from './oge-foundation-display.js';
 // Adapt the earlier OGE numbers to the shared lesson without putting bank
 // images, exam-specific lessons or unstable input into the session payload.
@@ -163,7 +162,6 @@ export function prepareFoundation(config,{rich,diagram}) {
     return {group,source};
   }
   function addInline(host,task){
-    adaptBankMission(host,task,rich);
     display.inline(host,task);
     const {group,source}=artifacts(task,'inline');
     if(!group.length&&!source)return;

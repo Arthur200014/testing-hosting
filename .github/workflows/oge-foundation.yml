@@ -8,7 +8,7 @@ on:
       - 'scripts/build-oge-foundation.py'
       - 'scripts/oge_foundation_overlay.py'
       - 'shared/interactive/v1/oge-foundation-*.js'
-      - 'shared/interactive/v1/oge-bank-mission-ui.js'
+      - 'shared/interactive/v1/oge-math-games*'
       - 'scripts/oge-foundation-*.mjs'
       - 'scripts/oge-standalone-online-browser.cjs'
       - '.github/workflows/oge-foundation.yml'
@@ -48,7 +48,7 @@ jobs:
         run: node scripts/oge-foundation-offline-browser.mjs
       - name: Large native mathematics and real choices
         run: node scripts/oge-foundation-redesign-browser.mjs
-      - name: Missions use exact bank cards, not substitute puzzles
+      - name: Games practice mathematical actions from the bank
         run: node scripts/oge-foundation-mission-browser.mjs
       - name: Personal results use permission, one locked attempt and mocked receipts
         run: node scripts/oge-foundation-personal-browser.mjs

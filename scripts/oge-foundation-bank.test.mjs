@@ -16,7 +16,8 @@ for(let n=1;n<=14;n++)test('OGE '+n+' uses the exact bank IDs, answers and conte
  const {assets,imports,sourceImages}=JSON.parse(raw);
  assert.ok(imports['oge:oge-geometry-guide.js']&&imports['oge:oge-foundation-practice.js']);
  assert.ok(imports['oge:oge-foundation-personal-test.js'],'packed personal result flow missing');
- assert.ok(imports['oge:oge-foundation-mission.js'],'packed bank mission missing');
+ for(const name of ['oge-math-games','oge-math-games-practical','oge-math-games-algebra','oge-math-games-special'])assert.ok(imports['oge:'+name+'.js'],'packed game missing: '+name);
+ assert.ok(!imports['oge:oge-foundation-mission.js'],'answer-only game must not be packed');
  assert.ok(assets['oge-reference-pages/geometry.svg']&&assets['oge-reference-pages/algebra.svg']);
  assert.equal(cfg.exam,n);
  assert.equal(cfg.tasks.length,expected[n-1]);

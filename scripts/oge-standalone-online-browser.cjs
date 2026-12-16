@@ -22,90 +22,115 @@ const exams=(process.argv[3]||'18').split(',').map(Number);
 const blocked=[],flows=[];
 const uiLegacy=process.env.QA_BASELINE==='1',skipArcade=process.env.OGE_QA_UI_ONLY==='1';
 const fakeApi='https://oge-fake-script.invalid/validate';
-const selector='dialog[data-kind="mission"][open] [data-arcade]';
+const selector='dialog[data-kind="mission"][open] [data-omg]';
 const sameState=async(a,b,label)=>{
- const view=p=>p.locator(selector).evaluate(n=>JSON.stringify([n.getAttribute('data-step'),n.getAttribute('data-mode'),n.querySelector('[data-bank-id]')?.getAttribute('data-bank-id')]));
+ const view=p=>p.locator(selector).evaluate(node=>JSON.stringify({
+  round:node.dataset.round,phase:node.dataset.phase,diagnosis:node.dataset.diagnosis,progress:node.querySelector('.omg-meter')?.textContent,
+  source:node.querySelector('details.omg-source')?.open,path:node.querySelector('.omg-path')?.textContent,
+  board:[...node.querySelectorAll('.omg-board button[data-omg-act]')].map(e=>[e.dataset.omgAct,e.dataset.id,e.dataset.placed,e.dataset.point,
+   e.dataset.omgAct==='item'&&node.dataset.mechanic!=='route'?null:e.getAttribute('aria-pressed'),
+   e.closest('[data-drop]')?.dataset.drop,e.dataset.link])
+ }));
  await until(async()=>await view(a)===await view(b),label);
  return view(a);
 };
 async function missionBoth(a,b,exam,scope){
- const view=p=>p.locator(selector),bank=p=>view(p).locator('[data-bank-id]');
- const field=(p,k)=>view(p).locator('[data-aa="'+k+'"]');
+ const view=p=>p.locator(selector);
+ const field=(p,k,id)=>view(p).locator('[data-omg-act="'+k+'"]'+(id==null?'':'[data-id='+JSON.stringify(id)+']')).first();
+ const act=(p,k,id)=>field(p,k,id).click();
+ const verdict=(p,name)=>p.locator(selector+'[data-phase="'+name+'"]').waitFor();
  const beforeA=await q(a,'#ogeSource').textContent(),beforeB=await q(b,'#ogeSource').textContent();
  await click(a,'#ogeArcade');
  await view(b).waitFor();
- const before=await sameState(a,b,'launch bank mission for both clients');
- const origId=await bank(a).getAttribute('data-bank-id');
- const card=scope.tasks.find(t=>t.id===origId);
- assert.ok(card&&!card.ungraded);
- assert.ok(beforeA.endsWith('· '+card.sourceId), 'mission did not start at selected card');
- assert.equal(await bank(b).getAttribute('data-bank-id'),card.id);
+ await sameState(a,b,'launch math activity for both clients');
+ const origId=await view(a).getAttribute('data-round');
+ const {games}=await import(pathToFileURL(join(root,'shared/interactive/v1/oge-math-games.js')).href);
+ const card=games[exam]?.find(c=>c.id===origId);
+ assert.ok(card,'initial game has authored content');
+ for(const id of card.sourceIds)assert.ok(scope.tasks.some(t=>t.id===id&&!t.ungraded));
  if(exam===2){
-  assert.equal(card.id,'OGE-2.1');
-  assert.equal(card.answers[0],'41');
-  for(const p of [a,b])assert.ok(await bank(p).locator('.of-materials svg').count());
-  const materials=p=>bank(p).locator('.of-materials details').first();
-  assert.ok(await materials(a).count(),'shared context disclosure');
-  const getOpen=p=>materials(p).evaluate(e=>e.open);
-  const initially=await getOpen(a);
-  await materials(a).locator('summary').click();
-  await until(async()=>await getOpen(b)===!initially,'teacher disclosure remote state');
-  await materials(b).locator('summary').click();
-  await until(async()=>await getOpen(a)===initially,'pupil disclosure remote state');
-  await view(a).locator('[data-theory-ink=tools]').click();
-  const r=await q(a,'#ogeMissionInk').boundingBox();
-  assert.ok(r.width>100&&r.height>50,'visible ink overlay in game');
-  try{
-   await a.mouse.move(r.x+r.width*.5,r.y+r.height*.33);await a.mouse.down();
-   await a.mouse.move(r.x+r.width*.75,r.y+r.height*.5,{steps:10});
-   await until(async()=>await ink(b,'#ogeMissionInk')===1,'live game ink before pointerup');
-  }finally{await a.mouse.up();}
-  await view(a).locator('[data-theory-ink=tools]').click();
+  assert.equal(card.id,'p02-highway-mas');
+  assert.deepEqual(card.order,['p1','p2','p3','p4']);
+  for(const p of [a,b])assert.ok(await view(p).locator('[data-omg-route=true] svg').count());
+  const materials=p=>view(p).locator('details.omg-source');
+  await materials(a).locator(':scope > summary').click();
+  await until(async()=>await materials(b).evaluate(e=>e.open),'teacher disclosure remote state');
+  await materials(b).locator(':scope > summary').click();
+  await until(async()=>!await materials(a).evaluate(e=>e.open),'pupil disclosure remote state');
+  const toggle=view(a).locator('[data-theory-ink=tools]');
+  if(await toggle.count()){
+   await toggle.click();
+   const r=await q(a,'#ogeMissionInk').boundingBox();
+   assert.ok(r.width>100&&r.height>50,'visible ink overlay in game');
+   try{
+    await a.mouse.move(r.x+r.width*.5,r.y+r.height*.33);await a.mouse.down();
+    await a.mouse.move(r.x+r.width*.75,r.y+r.height*.5,{steps:10});
+    await until(async()=>await ink(b,'#ogeMissionInk')===1,'live game ink before pointerup');
+   }finally{await a.mouse.up();}
+   await toggle.click();
+  }
  }
- const wrong='99999999';
- await field(b,'answer').fill(wrong);
- await until(async()=>await field(a,'answer').inputValue()===wrong,'pupil wrong draft');
- await field(b,'submit').click();
- await Promise.all([a,b].map(p=>view(p).locator('[data-tone=bad]').waitFor()));
- assert.equal(await sameState(a,b,'wrong answer must hold position'),before);
- const answer=card.answers[0];
- if(card.choices){
-  const btn=p=>view(p).locator('button[data-of-choice="'+answer+'"]');
-  await btn(a).click();
-  await until(async()=>await btn(b).getAttribute('aria-pressed')==='true','teacher option rendered on pupil controls');
- }else if(card.matchLabels){
-  if(await view(a).locator('select[data-of-match]:visible').count()){
-   for(const [j,key] of [...answer].entries()){
-    const s=p=>view(p).locator('select[data-of-match="'+j+'"]');
-    await s(a).selectOption(key);
-    await until(async()=>await s(b).inputValue()===key,'teacher selection item '+j);
+ const firstMeter=await view(a).locator('.omg-meter').innerText();
+ await act(b,'check');await verdict(a,'incomplete');
+ const diagnose=async()=>{
+  if(!card.diagnosis)return;
+  for(const [j,id] of card.diagnosis.wrong.entries()){
+   await act(j%2?a:b,'diagnose',id);
+   await sameState(a,b,'error identified '+id);
+  }
+  await act(a,'check');
+  await b.locator(selector+'[data-diagnosis=identified]').waitFor();
+  await sameState(a,b,'diagnosis phase shared');
+  assert.equal(await view(a).locator('.omg-meter').innerText(),firstMeter,'diagnosis counted as repair');
+ };
+ const move=async(wrong)=>{
+  if(card.mechanic==='route'){
+   const order=[...card.order];if(wrong)[order[0],order[1]]=[order[1],order[0]];
+   for(const [i,id] of order.entries()){
+    await act(i%2?a:b,'item',id);
+    await sameState(a,b,'route move '+id);
+   }
+  }else if(card.mechanic==='axis'){
+   for(const [i,[id,mark]] of Object.entries(card.axis.expected.points).entries()){
+    const k=wrong&&i===0?(mark==='open'?'closed':'open'):mark;
+    for(let j=0;j<(k==='closed'?2:1);j++){
+     await act(j?a:b,'point',id);
+     await sameState(a,b,'axis point '+id);
+    }
+   }
+   for(const segment of card.axis.expected.segments){
+    await act(a,'segment',segment);await sameState(a,b,'axis segment '+segment);
    }
   }else{
-   for(const [j,key] of [...answer].entries()){
-    const btn=p=>view(p).locator('button[data-of-choice="'+key+'"][data-of-row="'+j+'"]');
-    await btn(a).click();
-    await until(async()=>await btn(b).getAttribute('aria-pressed')==='true','teacher option rendered on pupil '+j);
+   const moves=Object.entries(card.solutions);
+   if(wrong){
+    const different=moves.findIndex((it,i)=>i>0&&it[1]!==moves[0][1]);
+    if(different>0)[moves[0][1],moves[different][1]]=[moves[different][1],moves[0][1]];
+    else moves[0][1]=card.targets.find(t=>t.id!==moves[0][1]).id;
+   }
+   for(const [j,[piece,target]] of moves.entries()){
+    const actor=j%2?a:b;
+    await act(actor,'item',piece);await act(actor,'target',target);
+    await sameState(a,b,'placement '+piece);
    }
   }
- }else await field(a,'answer').fill(answer);
- await until(async()=>await field(b,'answer').inputValue()===answer,'teacher corrected response');
- await field(b,'submit').click();
- for(const p of [a,b])await p.locator(selector+'[data-step="1"]').waitFor();
- const after=await sameState(a,b,'correct answer advances both tracks');
- assert.notEqual(after,before);
- if(await bank(b).count()){
-  const id=await bank(b).getAttribute('data-bank-id');
-  const next=scope.tasks.find(t=>t.id===id);
-  assert.ok(next&&next.id!==card.id&&next.prototypeId===card.prototypeId);
+ };
+ await diagnose();await move(true);
+ await act(b,'check');await verdict(a,'wrong');await verdict(b,'wrong');
+ assert.equal(await view(a).getAttribute('data-round'),origId);
+ assert.equal(await view(a).locator('.omg-meter').innerText(),firstMeter,'wrong answer progressed');
+ await act(a,'reset');await verdict(b,'ready');await sameState(a,b,'reset');
+ await diagnose();await move(false);
+ await act(a,'check');await verdict(a,'correct');await verdict(b,'correct');
+ await sameState(a,b,'correct action and progress');
+ if(games[exam].length>1){
+  await act(b,'next');
+  await until(async()=>await view(a).getAttribute('data-round')!==origId,'advance');
+  await sameState(a,b,'next matching round');
  }
- await field(b,'close').click();
- await view(a).waitFor({state:'hidden'});
- await view(b).waitFor({state:'hidden'});
- assert.equal(await q(a,'#ogeSource').textContent(),beforeA);
- assert.equal(await q(b,'#ogeSource').textContent(),beforeB);
- assert.equal(await q(a,'dialog[data-kind="arcade"][open]').count(),0);
- assert.equal(await q(b,'dialog[data-kind="arcade"][open]').count(),0);
- console.log('Mission peer✓',exam,card.id,'pupil wrong stays, teacher draft, pupil correct advances, close both');
+ await act(b,'close');await view(a).waitFor({state:'hidden'});await view(b).waitFor({state:'hidden'});
+ for(const [p,source] of [[a,beforeA],[b,beforeB]])assert.equal(await q(p,'#ogeSource').textContent(),source);
+ console.log('Math game peer✓',exam,card.id,card.mechanic,'wrong, reset, shared operations, advance, close');
 }
 
 async function until(fn,label){
