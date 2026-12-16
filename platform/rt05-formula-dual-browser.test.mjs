@@ -70,28 +70,32 @@ test('same formula URL: standalone outbox only; authenticated TAS channel person
   assert.ok(await exercise.locator('svg').count()>0,'the exercise still has its diagram');
   assert.equal(await p.locator('#deck .proof-steps.static,#teacher-proof-button,#teacher-proof-dialog').count(),0);
   assert.doesNotMatch(html,/const teacherProofs\b/);
-  // A drawing is an input to every proof, not another task for the learner.
-  const figures=await p.locator('#deck > .slide[data-kind="practice"]').evaluateAll(slides=>{
-   let tasks=0,missing=0;
-   for(const s of slides){
-    const cards=[...s.querySelectorAll('.proof-card,.pair-row')];
-    if(cards.length){for(const c of cards){tasks++;if(!c.querySelector('svg :is(line,path,polygon,ellipse,polyline,circle)'))missing++;}}
-    else{tasks++;if(!s.querySelector('.example-layout svg :is(line,path,polygon,ellipse,polyline,circle)'))missing++;}
-   }
-   return {tasks,missing};
-  });
-  assert.ok(figures.tasks>=258);
-  assert.equal(figures.missing,0);
-  const columns=async selector=>p.locator(selector).first().evaluate(e=>{
+  // Every proof sheet is ready for two learners, with two distinct tasks,
+  // two prepared figures and a separate empty writing field for each task.
+  const pairs=await p.locator('#deck > .slide[data-kind="practice"]').evaluateAll(slides=>
+   slides.flatMap(s=>{
+    const rows=[...s.querySelectorAll('.pair-row')];
+    const valid=rows.length===2 && rows.every(r=>r.querySelector('.pair-condition p')?.textContent.trim()
+      &&r.querySelectorAll('.pair-figure svg').length===1
+      &&r.querySelector('.pair-figure svg :is(line,path,polygon,ellipse,polyline,circle)')
+      &&r.querySelectorAll('.pair-writing .gridpaper').length===1)
+      &&rows[0].querySelector('.pair-condition p').textContent.trim()!==rows[1].querySelector('.pair-condition p').textContent.trim();
+    return valid?[]:[s.dataset.pageKey];
+   }));
+  assert.deepEqual(pairs,[],'practice sheets without two distinct drawn exercises');
+  const columns=async selector=>p.locator(selector).evaluateAll(rows=>rows.map(e=>{
    const style=getComputedStyle(e);
    return [style.gridTemplateColumns,style.columnGap];
-  });
+  }));
   const switchSheet=async n=>{await p.locator('#page').fill(String(n));await p.locator('#page').press('Enter');};
   await switchSheet(2);
-  const theoryColumns=await columns('.slide.active .theory-layout');
-  const firstBank=await p.locator('#deck > .slide').evaluateAll(slides=>1+slides.findIndex(s=>s.classList.contains('proof-bank-sheet')));
-  await switchSheet(firstBank);
-  assert.deepEqual(await columns('.slide.active .proof-v3-layout'),theoryColumns);
+  const [theoryColumns]=await columns('.slide.active .theory-layout');
+  for(const key of ['26','706','801']){
+   const n=await p.locator('#deck > .slide').evaluateAll((slides,key)=>1+slides.findIndex(s=>s.dataset.pageKey===key),key);
+   assert.ok(n>0,'keep old and new practice sheet identities');
+   await switchSheet(n);
+   assert.deepEqual(await columns('.slide.active .pair-row'),[theoryColumns,theoryColumns]);
+  }
   await p.locator('#formula-launch').click();await p.locator('#k-options button').first().waitFor({state:'visible'});
   assert.equal(await p.locator('#k-options button').count(),4);await p.close();
   mode='tas';
