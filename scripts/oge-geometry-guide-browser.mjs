@@ -1725,6 +1725,7 @@ async function questImportRecovery(failed,width=320){
     const field=name=>dialog.locator('[data-quest="'+name+'"]');
     const error='Квест не открылся. Повторите.';
     const entry='oge-quest.js', art='oge-quest-art.js';
+    const initial=entry+'?v=polish-1', retried=initial+'&retry=1';
     if(width===526)await p.addStyleTag({content:
       '.oge-guide #ogeQuestError:not(:empty){font-family:monospace;font-size:15px;letter-spacing:.08em}'});
     if(failed===art){await draw(p,'#ogeInk');await ink(p,1,'#ogeInk');}
@@ -1772,7 +1773,7 @@ async function questImportRecovery(failed,width=320){
         return misses;
       });
       assert.deepEqual(covered,[],'retry notice text is clipped or under the drawing toolbar');
-      assert.deepEqual(fetches,failed===entry?[entry]:[entry,art]);
+      assert.deepEqual(fetches,failed===entry?[initial]:[initial,art]);
       const before=fetches.slice();
       await sleep(250); // The network is now available; still wait for the user to retry.
       assert.deepEqual(fetches,before);
@@ -1804,7 +1805,6 @@ async function questImportRecovery(failed,width=320){
     await launch.and(p.locator(':focus')).waitFor();
     assert.equal(await result.textContent(),worksheetNotice);
     assert.deepEqual(await snapshot(),prior);
-    const initial=entry+'?v=polish-1', retried=initial+'&retry=1';
     const want=failed===entry?[initial,retried,art+'?retry=1']
       : failed===art?[initial,art,retried,art+'?retry=1']
       : optional?[initial,art,failed]:[initial,art];
