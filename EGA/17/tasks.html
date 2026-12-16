@@ -825,7 +825,7 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
   const newId=()=>crypto.randomUUID();
   const by=id=>document.getElementById(id);
   const read=snap=>snap?.val?.()??null;
-  let runtime,loading,current,role='',begin=0,dead=false,authed=false,modal, leaving=false;
+  let runtime,loading,current,role='',begin=0,dead=false,modal, leaving=false;
   const roomState='state',seatKey=appId+':seat';
   function savedSeat() {
     try{return JSON.parse(sessionStorage.getItem(seatKey)||'null');}
@@ -844,16 +844,16 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
         realtime:{config:{databaseURL},namespace:'sharedInteractives',appId,sessionId:'currentSession'},
         ui:{
           maskStudentCode:true,
+          studentLimit:null,
           labels:{
             description:'Тот же вход, что в гайде по планиметрии: код учителя или личный код ученика.',
             studentHint:'Введите личный код ученика.',
-            newLesson:'Начать новый урок',restoreLesson:'Продолжить урок',leave:'Выйти из урока'
+            leave:'Выйти из урока'
           },
           theme:{ink:'#372c26',paper:'#fff4de',panel:'#26393ef7',accent:'#deb264',font:'Arial, sans-serif',layerToolbar:10012,layerPresence:10011},
           callbacks:{
             onDismiss:()=>{begin++},
             onTeacherCode:teacherCode,onStudentCode:studentCode,
-            onNewLesson:pickSize,onRestoreLesson:restoreLesson,
             onLeave:()=>finish(), onSwitchStudent:async()=>{await finish();runtime?.ui.showStudentCode();}
           }
         }
@@ -866,14 +866,32 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
     return loading;
   }
   async function teacherCode(code){
+    if(current||dead)return;
     const tick=++begin;
-    if(!await runtime.data.verifyTeacher(code)){
-      if(tick===begin)runtime.ui.message('Неверный код учителя.',true);
-      return;
-    }
-    if(tick!==begin)return;
-    authed=true;
-    runtime.ui.showTeacherActions();
+    try{
+      if(!await runtime.data.verifyTeacher(code)){
+        if(tick===begin)runtime.ui.message('Неверный код учителя.',true);
+        return;
+      }
+      if(tick!==begin||dead)return;
+      runtime.ui.message('Открываем урок…');
+      const fresh={schemaVersion:1,sessionId:newId(),page:pageIds[getPage()-1],
+        status:'live',revision:1,createdAt:Date.now()};
+      // Join an already open room without changing its page or ink. A prior
+      // lobby is promoted using the same scope; its existing clients can stay.
+      const tx=await runtime.realtime.transport.transaction(roomState,st=>{
+        if(dead||tick!==begin)return undefined;
+        if(st===null)return fresh;
+        if(!valid(st))return undefined;
+        if(st.status==='live')return st;
+        return {...st,status:'live',revision:(Number(st.revision)||0)+1};
+      },{applyLocally:false});
+      if(tick!==begin||dead)return;
+      const st=read(tx.snapshot);
+      if(!tx.committed||!valid(st)||st.status!=='live')throw new Error('Не удалось открыть урок. Попробуйте ещё раз.');
+      runtime.ui.closeModal();
+      enter('teacher',st,'teacher');
+    }catch(error){if(tick===begin)runtime.ui.message(error.message||'Не удалось открыть урок. Попробуйте ещё раз.',true);}
   }
   function shell(){
     if(modal)return modal;
@@ -908,35 +926,15 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
     by('workbookLessonControls').append(b);
     return b;
   }
-  function pickSize(){
-    if(!authed)return;
-    runtime.ui.closeModal();
-    panel('Сколько учеников будет на занятии?');
-    action('lessonOne','Один',()=>newLesson(1),true);
-    action('lessonTwo','Двое',()=>newLesson(2));
-    action('lessonBack','Назад',()=>{modal.close();runtime.ui.showTeacherActions()});
-  }
   const valid=st=>st?.schemaVersion===1&&typeof st.sessionId==='string'&&
-    /^[a-f0-9-]{36}$/i.test(st.sessionId)&&[1,2].includes(st.limit)&&
-    ['lobby','live'].includes(st.status)&&validIds.has(st.page);
-  const seats=st=>Object.values(st.players||{}).filter(x=>x&&Number.isInteger(x.slot)).length;
+    /^[a-f0-9-]{36}$/i.test(st.sessionId)&&['lobby','live'].includes(st.status)&&validIds.has(st.page);
   function showRoom(){
     if(!current)return;
-    const c=current;
-    if(role==='teacher'){
-      if(c.state.status==='lobby'){
-        panel('Лобби · Подключились '+seats(c.state)+' из '+c.state.limit+'. На устройствах учеников откройте этот задачник, затем «Совместный урок».');
-        const launch=action('lessonStart','Начать урок',async()=>{
-          await mutate(c,st=>{if(st.status!=='lobby'||seats(st)!==st.limit)return false;st.status='live';return true;});
-          modal.close();
-        },true);
-        launch.disabled=seats(c.state)!==c.state.limit;
-      }else panel('Совместный урок идёт. Страницы переключает преподаватель.');
-      action('lessonEnd','Завершить урок',()=>finish('Урок завершён.',true));
-    }else{
-      panel(c.state.status==='live'?'Совместный урок идёт.':'Вы в лобби. Дождитесь, пока преподаватель начнёт урок.');
-      action('lessonLeave','Выйти из урока',()=>finish());
-    }
+    panel(role==='teacher'
+      ?'Урок открыт. Ученики могут присоединиться в любой момент по своему коду.'
+      :'Совместный урок идёт. Страницы переключает преподаватель.');
+    if(role==='teacher')action('lessonEnd','Завершить урок',()=>finish('Урок завершён.',true));
+    else action('lessonLeave','Выйти из урока',()=>finish());
   }
   async function mutate(c,fn){
     const rt=runtime.realtime.transport,scope=c.state.sessionId;
@@ -954,24 +952,6 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
       throw new Error('Урок изменился. Откройте его заново или повторите действие.');
     return result;
   }
-  async function newLesson(limit){
-    if(!authed||current||dead)return;
-    const st={schemaVersion:1,sessionId:newId(),page:pageIds[getPage()-1],limit,status:'lobby',
-      revision:1,createdAt:Date.now()};
-    const tx=await runtime.realtime.transport.transaction(roomState,raw=>raw===null?st:undefined,{applyLocally:false});
-    if(!tx.committed)throw new Error('Урок уже открыт. Нажмите «Назад» и выберите «Продолжить урок».');
-    if(dead)return;
-    enter('teacher',st,'teacher');
-    showRoom();
-  }
-  async function restoreLesson(){
-    if(!authed||current||dead)return;
-    const st=read(await runtime.realtime.transport.get(roomState));
-    if(!valid(st)){runtime.ui.message('Открытого урока нет. Начните новый.',true);return;}
-    runtime.ui.closeModal();
-    enter('teacher',st,'teacher');
-    showRoom();
-  }
   function confirmStudent(data){
     const row=data?.student||data?.data||data;
     const id=row?.studentId||row?.id||row?.studentID||row?.student_id;
@@ -988,41 +968,25 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
       await runtime.data.studentAuth({code,cacheBust:false,timeout:15000,parseResponse:confirmStudent});
       if(tick!==begin||dead)return;
       const st=read(await runtime.realtime.transport.get(roomState));
-      if(!valid(st))throw new Error('Преподаватель ещё не открыл урок.');
-      const savedHere=savedSeat();
-      if(savedHere?.sessionId===st.sessionId&&/^s_[a-f0-9-]{36}$/i.test(savedHere.actor)&&st.players?.[savedHere.actor]){
-        runtime.ui.closeModal();
-        enter('student',st,savedHere.actor);
-        if(st.status==='lobby')showRoom();
-        return;
-      }
-      if(st.status!=='lobby')throw new Error('Урок уже начался. Попросите преподавателя открыть новый.');
-      const actor='s_'+newId();
-      const saved=await mutate({state:st},live=>{
-        if(live.status!=='lobby'||seats(live)>=live.limit)return false;
-        const roster=live.players??(live.players={});
-        const used=new Set(Object.values(roster).map(x=>x.slot));
-        const slot=[1,2].find(x=>x<=live.limit&&!used.has(x));
-        if(!slot)return false;
-        roster[actor]={slot};return true;
-      });
-      if(tick!==begin||dead){
-        await mutate({state:saved},live=>{if(!live.players?.[actor])return false;delete live.players[actor];return true;}).catch(()=>{});
-        return;
-      }
-      rememberSeat(saved,actor);
+      if(tick!==begin||dead)return;
+      if(!valid(st)||st.status!=='live')throw new Error('Преподаватель ещё не открыл урок.');
+      const cached=savedSeat();
+      const actor=cached?.sessionId===st.sessionId&&/^s_[a-f0-9-]{36}$/i.test(cached.actor)
+        ?cached.actor:'s_'+newId();
+      // Presence is written to each tab's separate node, never to the room
+      // state. Membership does not require competing for a slot.
+      rememberSeat(st,actor);
       runtime.ui.closeModal();
-      enter('student',saved,actor);
-      showRoom();
+      enter('student',st,actor);
     }catch(error){if(tick===begin)runtime.ui.message(error.message||'Не удалось подтвердить код. Попробуйте ещё раз.',true);}
   }
   function enter(newRole,state,actor){
     role=newRole;
     const realtime=runtime.realtime,rt=realtime.transport;
-    const c=current={state,actor,online:false,members:{},stop:[]};
+    const c=current={state,actor,online:false,confirmed:false,members:{},stop:[]};
     const scope=state.sessionId;
     const memberPath='members/'+scope+'/c_'+newId();
-    const runnable=()=>current===c&&!leaving&&c.online&&c.state.status==='live';
+    const runnable=()=>current===c&&!leaving&&c.online&&c.confirmed&&c.state.status==='live';
     let stream;
     c.session={
       scope,author:actor,canDraw:runnable,canNavigate:()=>role==='teacher'&&runnable(),
@@ -1039,10 +1003,11 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
     };
     const update=()=>{
       if(current!==c||leaving)return;
-      const stateLabel=!c.online?'Нет связи с уроком':c.state.status==='lobby'?'Лобби · '+seats(c.state)+' / '+c.state.limit:
+      const joined=c.online&&c.confirmed;
+      const stateLabel=!joined?'Подключаемся к уроку…':
         role==='teacher'?'Учитель · совместный урок':'Ученик · совместный урок';
-      runtime.ui.setSession({role,name:role==='teacher'?'Учитель':'Ученик',joined:c.online,visible:true,studentLimit:c.state.limit});
-      runtime.ui.setStatus(c.online?'online':'offline',c.online?'':'Нет связи с уроком · записи временно отключены');
+      runtime.ui.setSession({role,name:role==='teacher'?'Учитель':'Ученик',joined,visible:true});
+      runtime.ui.setStatus(joined?'online':c.online?'connecting':'offline',joined||c.online?'':'Нет связи с уроком · записи временно отключены');
       runtime.ui.setMembers(c.members);
       onChange(c.session,stateLabel);
       onPage(pageIds.indexOf(c.state.page)+1);
@@ -1052,17 +1017,12 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
     c.stop.push(realtime.subscribeValue(roomState,snap=>{
       if(current!==c||leaving)return;
       const next=read(snap);
-      if(!valid(next)||next.sessionId!==scope||(role==='student'&&!next.players?.[actor])){
-        void finish('Урок завершён или изменился. Подключитесь заново.',false,false,true);return;
+      if(!valid(next)||next.sessionId!==scope||next.status!=='live'){
+        void finish('Урок завершён или изменился. Подключитесь заново.');return;
       }
-      const wasLobby=c.state.status==='lobby';
-      c.state=next;
+      c.state=next;c.confirmed=true;
       update();
-      if(modal?.open&&wasLobby){
-        if(next.status==='live')modal.close();
-        else showRoom();
-      }
-    },()=>{c.online=false;update()}));
+    },()=>{c.confirmed=false;update()}));
     c.stop.push(realtime.subscribeValue('members/'+scope,snap=>{if(current!==c)return;c.members=read(snap)||{};update();}));
     c.stop.push(rt.subscribeConnection(async snap=>{
       if(current!==c||leaving)return;
@@ -1071,12 +1031,11 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
       try{
         await rt.onDisconnect(memberPath).remove();
         if(current!==c||leaving)return;
-        const student={role:'student',name:'Ученик '+c.state.players?.[actor]?.slot,online:true};
-        await rt.set(memberPath,role==='teacher'?{role:'teacher',name:'Учитель',online:true}:student);
+        await rt.set(memberPath,{role,userId:actor,name:role==='teacher'?'Учитель':'Ученик',online:true});
       }catch{if(current===c){c.online=false;update();}}
     }));
   }
-  async function finish(text='',end=false,keepSeat=false,remoteClosed=false) {
+  async function finish(text='',end=false,keepSeat=false) {
     if(leaving)return;
     const c=current,oldRole=role;
     leaving=true;
@@ -1089,7 +1048,7 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
           raw===null||valid(raw)&&raw.sessionId===c.state.sessionId?null:undefined,{applyLocally:false});
         if(!tx.committed||read(tx.snapshot)!==null)text='Урок уже изменился.';
       }
-      begin++;authed=false;
+      begin++;
       current=null;role='';
       c?.stop.forEach(stop=>stop?.());
       if(modal?.open)modal.close();
@@ -1098,10 +1057,7 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
       onChange(null,text);
       if(!c)return;
       void c.disconnect?.();
-      if(oldRole==='student'&&!keepSeat){
-        rememberSeat(c.state,null);
-        if(!remoteClosed)await mutate(c,st=>{if(!st.players?.[c.actor])return false;delete st.players[c.actor];return true;}).catch(()=>{});
-      }
+      if(oldRole==='student'&&!keepSeat)rememberSeat(c.state,null);
     }finally{leaving=false;}
   }
   button.hidden=false;
@@ -1109,7 +1065,7 @@ function createJointLesson({button,getPage,pageIds,onChange,onPage}) {
     if(current){showRoom();return;}
     if(leaving)return;
     button.disabled=true;
-    try{if(await connect()){authed=false;runtime.ui.showRoles();}}
+    try{if(await connect())runtime.ui.showRoles();}
     catch{onChange(null,authUnavailable);}
     finally{button.disabled=false;}
   };
@@ -1326,7 +1282,7 @@ function bind() {
   const source=new URL(location.href);
   if(['https:','http:'].includes(source.protocol)){
     source.hash='';
-    source.search='?download=standalone-20261216-solution83';
+    source.search='?download=standalone-20261216-open-lesson';
     $('download-html').href=source.href;
     $('download-html').hidden=false;
   }

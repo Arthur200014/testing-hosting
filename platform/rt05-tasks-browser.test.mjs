@@ -194,7 +194,7 @@ const hashes={
  'firebase-app.js':'2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a',
  'firebase-database.js':'3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6'
 };
-const names={PUPIL1:'Тест Первый',PUPIL2:'Тест Второй',PUPIL3:'Тест Третий'};
+const names={PUPIL1:'Тест Первый',PUPIL2:'Тест Второй',PUPIL3:'Тест Третий',PUPIL4:'Тест Четвёртый'};
 const room='sharedInteractives/ege-task17-planimetry-workbook-v1/currentSession';
 async function until(query,label,timeout=14000){
  const stop=Date.now()+timeout;
@@ -300,7 +300,7 @@ async function pointerDown(p){
  return async()=>{await p.mouse.move(x+width/2,y+height*.6,{steps:6});await p.mouse.up();};
 }
 
-test('formula runtime: authenticate with test-only codes, two pupils, sync, teacher solutions and restore',{timeout:140000},async t=>{
+test('formula runtime: instant teacher start, four late pupils, sync, teacher solutions and restore',{timeout:140000},async t=>{
  const x=await isolatedFirebase(t);
  const loginAction=(p,name)=>p.locator('#lessonActions').getByRole('button',{name,exact:true}).click();
  const pen=p=>p.locator(strokes);
@@ -336,28 +336,28 @@ test('formula runtime: authenticate with test-only codes, two pupils, sync, teac
   await loginAction(p,'Подключиться');
  }
  await loginTeacher(host,true);
- await loginAction(host,'Начать новый урок');
- await host.locator('#lessonTwo').click();
- const start=host.locator('#lessonStart');
- await start.waitFor({timeout:8000}).catch(async e=>{
-  t.diagnostic(JSON.stringify({status:await host.locator('#workbookLessonStatus').textContent(), body:await host.locator('#workbookLesson').innerText(), logs:x.trace, errors:x.errors, imports:x.fixtureHits, emulator:x.emulatorLog(), current:await x.db()}));
-  throw e;
- });
- assert.equal(await start.isDisabled(),true);
- assert.equal(await host.locator('#solution').isVisible(),false,'lobby is not an active lesson');
+ await host.locator('#solution').waitFor();
+ assert.equal(await host.locator('#workbookLesson[open],#lessonStart,#lessonOne,#lessonTwo').count(),0);
+ await host.locator('#sessionCount').filter({hasText:'Учеников: 0'}).waitFor();
+ const firstState=await x.db('state');
+ assert.equal(firstState.status,'live');
+ assert.equal(firstState.page,bank[1].id);
+ assert.equal(firstState.limit,undefined);
+ assert.equal(firstState.players,undefined);
+ assert.equal(await host.locator('#next').isEnabled(),true,'teacher can manage the lesson before pupils connect');
+ await host.locator('#prev').click();await mark(host,bank[0].id);
+ await until(async()=> (await x.db('state'))?.page===bank[0].id,'teacher can advance alone');
+ await host.locator('#next').click();await mark(host,bank[1].id);
  await loginStudent(a,'INVALID');
  await a.locator('#lessonMessage').filter({hasText:/Код не найден|Код ученика не подтверждён/i}).waitFor();
- await loginStudent(a,'PUPIL1',{start:false});
- await host.locator('#workbookLessonText').filter({hasText:'Подключились 1 из 2'}).waitFor();
- assert.equal(await start.isDisabled(),true);
- await loginStudent(b,'PUPIL2');
- await host.locator('#workbookLessonText').filter({hasText:'Подключились 2 из 2'}).waitFor();
- await start.click();
- await host.locator('#solution').waitFor();
+ await Promise.all([loginStudent(a,'PUPIL1',{start:false}),loginStudent(b,'PUPIL2')]);
+ await host.locator('#sessionCount').filter({hasText:'Учеников: 2'}).waitFor();
  for(const p of [a,b]){
   await mark(p,bank[1].id);
+  await p.locator('#lesson-status').filter({hasText:'Ученик · совместный урок'}).waitFor();
   assert.equal(await p.locator('#solution').isVisible(),false);
   assert.equal(await p.locator('#next').isDisabled(),true);
+  assert.equal(await p.locator('dialog[open]').count(),0,'pupil opens the board without a second dialog');
  }
  assert.equal(await pen(host).count(),0);
  assert.equal(await pen(a).count(),0);assert.equal(await pen(b).count(),0);
@@ -412,12 +412,12 @@ test('formula runtime: authenticate with test-only codes, two pupils, sync, teac
  for(const p of [a,b]){await mark(p,bank[0].id);await matchInk(host,p,0);}
 
  // A restored teacher tab must attach to the same current session and ink.
- await host.reload();await ready(host);await loginTeacher(host);await loginAction(host,'Продолжить урок');
+ await host.reload();await ready(host);await loginTeacher(host);
  await host.locator('#solution').waitFor();await matchInk(a,host,0);await mark(host,bank[0].id);
  assert.equal(await pen(host).count(),1);
  assert.notEqual(await pen(host).first().getAttribute('d'),initialInk);
  // A pupil reload requires the personal code again, but the same tab reuses
- // its random seat and restores the current page and drawing.
+ // its random author identity and restores the current page and drawing.
  const before=await x.db('state');
  await a.reload();await ready(a);
  await loginStudent(a,'PUPIL1');
@@ -426,12 +426,23 @@ test('formula runtime: authenticate with test-only codes, two pupils, sync, teac
  assert.equal(await pen(a).count(),1);
  const resumed=await x.db('state');
  assert.equal(resumed.sessionId,before.sessionId);
- assert.deepEqual(resumed.players,before.players);
- const late=await x.visit('PUPIL3');await loginStudent(late,'PUPIL3');
- await late.locator('#lessonMessage').filter({hasText:'Урок уже начался'}).waitFor();
- assert.equal(await late.locator('#solution').isVisible(),false);
- await late.context().close();
- assert.deepEqual((await x.db('state')).players,before.players);
+ assert.deepEqual(resumed,before,'student reload must not write room state');
+ const late=await x.visit('PUPIL3');
+ const fourth=await x.visit('PUPIL4');
+ await Promise.all([loginStudent(late,'PUPIL3'),loginStudent(fourth,'PUPIL4')]);
+ await host.locator('#sessionCount').filter({hasText:'Учеников: 4'}).waitFor();
+ for(const p of [late,fourth]){
+  await p.locator('#lesson-status').filter({hasText:'Ученик · совместный урок'}).waitFor();
+  await mark(p,bank[0].id);await matchInk(host,p,0);
+  assert.equal(await p.locator('#solution').isVisible(),false);
+ }
+ assert.deepEqual(await x.db('state'),before,'new pupils must not rewrite a live lesson, its page or capacity');
+ await draw(fourth);
+ for(const p of [host,a,b,late])await matchInk(fourth,p,1);
+ await fourth.locator('#jointLesson').click();
+ await fourth.locator('#lessonLeave').click();
+ await host.locator('#sessionCount').filter({hasText:'Учеников: 3'}).waitFor();
+ await host.locator('#jointLesson').click();
  await host.locator('#lessonEnd').click();
  await until(async()=>await x.db('state')===null,'lesson close committed to Firebase').catch(async e=>{
   t.diagnostic(JSON.stringify({stateStatus:(await x.db('state'))?.status, currentRoom:(await x.db('state'))?.sessionId===before.sessionId,
@@ -439,7 +450,7 @@ test('formula runtime: authenticate with test-only codes, two pupils, sync, teac
    modalOpen:await host.locator('#workbookLesson[open]').count(), trace:x.trace, errors:x.errors}));
   throw e;
  });
- for(const p of [host,a,b]){
+ for(const p of [host,a,b,late,fourth]){
   await p.locator('#solution').waitFor({state:'hidden'});
   await p.locator('#next:enabled').waitFor();
  }
