@@ -23,7 +23,16 @@
 }
 .ogr-top { top: var(--edge) }
 .ogr-top button { border-radius: 50%; width: 44px; height: 44px; padding: 0; flex: none }
-.ogr-top [data-race="close"] { z-index: 3 }
+.ogr-top [data-race="close"], .ogr-top [aria-pressed] { z-index: 3 }
+.ogr-top [data-race="sound"] { margin-inline-start: auto }
+.ogr-top [aria-pressed="true"] { color: var(--night); background: var(--lime) }
+.ogr-top [aria-pressed="false"] { position: relative }
+.ogr-top [aria-pressed="false"]::after {
+  content: ""; position: absolute; inset: 0; margin: auto;
+  width: 25px; height: 2px; border-radius: 2px; transform: rotate(45deg);
+  background: currentColor; box-shadow: 0 0 0 1px var(--night);
+}
+.ogr-top [aria-pressed]:disabled { opacity: .7; cursor: default }
 .ogr-fuel {
   display: flex; align-items: center; gap: 8px; padding: 8px 14px; height: 44px;
   background: var(--night); color: var(--milk); border-radius: 22px;
@@ -111,7 +120,8 @@
 .ogr-exit div { display: flex; flex-wrap: wrap; gap: 12px }
 .ogr-exit [data-race="stay"] { flex: 1; background: var(--lime); color: var(--night) }
 .ogr-exit [data-race="leave"] { background: transparent; color: #962622; border: 1px solid currentColor }
-.ogr-stop { padding-top: calc(var(--edge) + 52px); user-select: text; -webkit-user-select: text }
+.ogr-shade, .ogr-stop { padding-top: calc(var(--edge) + 52px) }
+.ogr-stop { user-select: text; -webkit-user-select: text }
 .ogr-ticket {
   width: min(100%, 990px); height: min(100%, 620px); min-height: 0; min-width: 0;
   display: grid; grid-template-rows: auto minmax(0,1fr) auto; gap: clamp(6px,1.7cqh,18px);
@@ -164,6 +174,27 @@
   .ogr-dash { font-size: 11px }
   .ogr-fuel meter { width: 36px }
 }
+/* Keep the fuel value, meter and every checkpoint visible next to four
+   44px controls. No extra row above the task or the pedals. */
+@container (max-width: 470px) {
+  .ogr-top {
+    display: grid; grid-template-columns: minmax(0,1fr) repeat(4,44px);
+    grid-template-rows: 24px 14px;
+  }
+  .ogr-top button { grid-row: 1 / 3 }
+  .ogr-top [data-race="sound"] { grid-column: 2 }
+  .ogr-top [data-race="music"] { grid-column: 3 }
+  .ogr-top [data-race="pause"] { grid-column: 4 }
+  .ogr-top [data-race="close"] { grid-column: 5 }
+  .ogr-top:has([data-race="pause"][hidden]) [data-race="sound"] { grid-column: 3 }
+  .ogr-top:has([data-race="pause"][hidden]) [data-race="music"] { grid-column: 4 }
+  .ogr-fuel { grid-row: 1; grid-column: 1; height: 24px; padding: 2px 6px }
+  .ogr-fuel svg { width: 16px }
+  .ogr-fuel meter { flex: 1; width: 12px; min-width: 0 }
+  .ogr-route { grid-row: 2; grid-column: 1; max-width: none; margin-inline: 4px 12px }
+  .ogr-route svg { right: -9px; width: 18px; height: 18px }
+  .ogr-route i { width: 11px; height: 11px }
+}
 @container (max-height: 460px) {
   .ogr-intro, .ogr-nav { top: 60px }
   .ogr-intro h2 { font-size: clamp(23px,7cqh,32px) }
@@ -172,13 +203,17 @@
   .ogr-dash b { font-size: 19px }
   .ogr-stop { padding-top: 6px; grid-template-columns: minmax(0,1fr); background: var(--milk) }
   .ogr-ticket { padding: 6px; gap: 5px; box-shadow: none }
-  .ogr-ticket h2 { font-size: 18px; min-height: 40px }
+  .ogr-ticket h2 { font-size: 18px; min-height: 40px; padding-inline-end: 146px }
   .ogr-ticket h2 svg { width: 29px }
   .ogr-ticket form { grid-template-columns: 1fr minmax(96px,.55fr) auto }
   .ogr-ticket form p { grid-column: auto }
   .ogr-question-diagram svg { height: max(110px,calc(100cqh - 136px)) }
   .ogr-exercise { font-size: 15px }
   .ogr-exercise .oge-fuel-question { gap: 4px 10px }
+}
+@container (max-width: 380px) and (max-height: 460px) {
+  .ogr-ticket h2 { font-size: 15px }
+  .ogr-ticket h2 svg { display: none }
 }
 @media (prefers-reduced-motion: reduce) {
   .ogr button { transition: none }

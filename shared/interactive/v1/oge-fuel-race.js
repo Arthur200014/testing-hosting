@@ -69,6 +69,8 @@ function advance(car, gas, brake, start, target, dt) {
 }
 
 const glyph = {
+  sound: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/>',
+  music: '<path d="M9 17V6l11-3v11M9 10l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.6"/><ellipse cx="17" cy="15" rx="3" ry="2.6"/>',
   fuel: '<path d="M3 21h12m-10 0V4a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v17M5 10h9m0 2h2q2 0 2 2v3a1.5 1.5 0 0 0 3 0V8l-4-4m1 1v3h3"/>',
   pause: '<path d="M8 5v14m8-14v14" stroke-width="4"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
@@ -82,6 +84,8 @@ const layout = `
   <div class="ogr-top">
     <div class="ogr-fuel">${icon('fuel')}<meter min="0" max="100" value="100" aria-label="Топливо"></meter><b>100%</b></div>
     <div class="ogr-route"><span></span><i></i><i></i><i></i>${icon('flag')}</div>
+    <button type="button" data-race="sound" aria-label="Звуковые эффекты" title="Звуковые эффекты" aria-pressed="false">${icon('sound')}</button>
+    <button type="button" data-race="music" aria-label="Музыка в движении" title="Музыка в движении" aria-pressed="false">${icon('music')}</button>
     <button type="button" data-race="pause" aria-label="Пауза" title="Пауза (P)">${icon('pause')}</button>
     <button type="button" data-race="close" aria-label="Выйти из заезда" title="Выйти из заезда">${icon('close')}</button>
   </div>
@@ -123,6 +127,93 @@ const layout = `
     </div>
   </dialog>`;
 
+// A quiet, original driving motif. The existing frame clock supplies the beat:
+// no interval keeps playing over a pupil's answer or in a background tab.
+function raceAudio(sound, music, exam, listen, focusRace) {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  const root = 220 * 2 ** (([0, -3, 2, -2, 4][exam - 15] ?? 0) / 12);
+  const riff = [0, 7, 9, null, 4, 7, 2, null, 0, 4, 7, 12, 9, null, 4, 2];
+  const voices = new Map(), buttons = [sound, music];
+  const enabled = b => b.getAttribute('aria-pressed') === 'true';
+  let context, nextBeat = 0, beat = 0, disposed = false;
+  function hush(owner) {
+    for (const [voice, button] of voices) {
+      if (owner && owner !== button) continue;
+      voice.stop();
+      voices.delete(voice);
+    }
+  }
+  function unavailable() {
+    if (disposed || sound.disabled) return;
+    hush();
+    const restore = buttons.includes(document.activeElement);
+    for (const button of buttons) {
+      button.setAttribute('aria-pressed', 'false');
+      button.title = button.getAttribute('aria-label') + ': звук недоступен';
+      button.setAttribute('aria-label', button.title);
+      button.disabled = true;
+    }
+    if (restore) focusRace();
+  }
+  function note(owner, pitch, delay, duration, level) {
+    if (disposed || !enabled(owner) || context?.state !== 'running' || document.hidden) return;
+    try {
+      const voice = context.createOscillator(), gain = context.createGain();
+      const start = context.currentTime + delay;
+      voice.type = owner === music ? 'triangle' : 'sine';
+      voice.frequency.value = root * 2 ** (pitch / 12);
+      gain.gain.setValueAtTime(.0001, start);
+      gain.gain.exponentialRampToValueAtTime(level, start + .014);
+      gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
+      voice.connect(gain).connect(context.destination);
+      voice.onended = () => { voices.delete(voice); voice.disconnect(); gain.disconnect(); };
+      voice.start(start);
+      voices.set(voice, owner);
+      voice.stop(start + duration + .01);
+    } catch { unavailable(); }
+  }
+  if (!Audio) unavailable();
+  for (const button of buttons) listen(button, 'click', () => {
+    if (disposed || button.disabled) return;
+    if (enabled(button)) {
+      button.setAttribute('aria-pressed','false');
+      hush(button);
+      return;
+    }
+    try {
+      context ??= new Audio();
+      button.setAttribute('aria-pressed','true');
+      if (context.state !== 'running') context.resume().catch(() => {
+        if (enabled(button)) unavailable();
+      });
+    } catch { unavailable(); }
+  });
+  return {
+    hush,
+    cue(pitches) {
+      pitches.forEach((pitch, i) => note(sound, pitch, i * .095, .28, .05));
+    },
+    drive(speed) {
+      if (!enabled(music) || context?.state !== 'running' || document.hidden ||
+          Math.abs(speed) < 1 || context.currentTime < nextBeat) return;
+      const pitch = riff[beat];
+      if (pitch !== null) note(music, pitch, 0, .33, .023);
+      beat = (beat + 1) % riff.length;
+      nextBeat = context.currentTime + .36;
+    },
+    reset() {
+      hush();
+      for (const button of buttons) button.setAttribute('aria-pressed','false');
+      nextBeat = beat = 0;
+    },
+    destroy() {
+      disposed = true;
+      hush();
+      if (context && context.state !== 'closed') void context.close().catch(() => {});
+    }
+  };
+}
+
 /** Mount inside the guide's modal. Nothing in this game writes to lesson state. */
 export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, onClose, onRestart, exam}) {
   host.classList.add('ogr');
@@ -143,6 +234,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   let mode, beforePause, car, station, question, clock, sectorTime, attempts, lastTime, frame, carry, disposed = false;
   let message = '', until = 0, softLandings = 0, previousLandings = 0;
   let W, H, density;
+  const audio = raceAudio(action('sound'), action('music'), exam, listen, focusRace);
   if (exam === 19) input.inputMode = 'numeric';
   hops.forEach((hop, i) => { hop.style.left = (100 * gates[i+1] / gates.at(-1)) + '%'; });
 
@@ -153,7 +245,16 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     }
   }
 
+  function focusRace() {
+    // Do not open the virtual keyboard over a diagram before it can be read.
+    if (mode === 'question') return focus(matchMedia('(pointer: coarse)').matches ? exercise : input);
+    if (mode === 'finished') return focus(action('restart'));
+    if (mode === 'paused' || mode === 'empty') return focus(action('resume'));
+    focus(action('gas'));
+  }
+
   function display(next) {
+    audio.hush();
     release();
     cancelAnimationFrame(frame);
     mode = host.dataset.raceState = next;
@@ -173,13 +274,8 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
           (attempts === 3 ? 'Все ответы с первой попытки!' : 'Попыток: ' + attempts + '.')
         : mode === 'empty' ? 'Вернись к последней заправке. Решённые задачи останутся.'
           : 'Влево — тормоз и задний ход. Вправо — газ. В воздухе выровняй машину педалями для мягкой посадки.';
-      focus(action(mode === 'finished' ? 'restart' : 'resume'));
-    } else if (mode === 'question') {
-      // Do not open the virtual keyboard over a diagram before it can be read.
-      focus(matchMedia('(pointer: coarse)').matches ? exercise : input);
-    } else {
-      focus(action('gas'));
     }
+    focusRace();
     $('.ogr-announce').textContent = mode === 'driving'
       ? ([message, station < 3 ? 'Следующая заправка: ' + (station + 1) + ' из 3.' : 'Едем к финишу!'].join(' '))
       : mode === 'question' ? $('.ogr-ticket h2 span').textContent
@@ -195,6 +291,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
 
   function start() {
     if (disposed) return;
+    audio.reset();
     if (mode) onRestart?.();
     car = parked();
     station = clock = sectorTime = attempts = until = softLandings = previousLandings = 0;
@@ -226,7 +323,8 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     car = parked(gates[station + 1]);
     if (station === 3) {
       car.fuel = remaining;
-      return display('finished');
+      display('finished');
+      return audio.cue([7, 9, 12, 16, 19]);
     }
     car.fuel = 0;
     question = getQuestion(station);
@@ -238,6 +336,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     status.textContent = 'Верный ответ заполнит бак.';
     $('.ogr-ticket h2 span').textContent = 'Заправка ' + (station + 1) + ' из 3';
     display('question');
+    audio.cue([12, 7]);
   }
 
   listen($('.ogr-ticket form'), 'submit', e => {
@@ -259,6 +358,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
     message = 'Верно! Бак полон. Нажми газ';
     until = clock + 2.4;
     display('driving');
+    audio.cue([4, 7, 12]);
   });
   listen(input, 'input', () => input.removeAttribute('aria-invalid'));
 
@@ -321,6 +421,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   // scroll position. This is not a restart or a new pause screen.
   function requestExit() {
     if (disposed || exit.open) return;
+    audio.hush();
     if (mode === 'ready' || mode === 'finished') return onClose();
     release();
     cancelAnimationFrame(frame);
@@ -344,8 +445,12 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
   listen(exit, 'cancel', e => { e.preventDefault(); stay(); });
   listen(action('stay'), 'click', stay);
   listen(action('leave'), 'click', () => { exit.close(); onClose(); });
-  listen(window, 'blur', () => { if (mode === 'driving') pause(); });
-  listen(document, 'visibilitychange', () => { if (document.hidden && mode === 'driving') pause(); });
+  function background() {
+    audio.hush();
+    if (mode === 'driving') pause();
+  }
+  listen(window, 'blur', background);
+  listen(document, 'visibilitychange', () => { if (document.hidden) background(); });
 
   function tick(now) {
     if (mode !== 'driving' || exit.open || disposed) return;
@@ -362,6 +467,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       if (car.x >= gates[station + 1]) return arrive();
       if (!car.fuel) return display('empty');
     }
+    audio.drive(car.vx);
     paint();
     frame = requestAnimationFrame(tick);
   }
@@ -404,6 +510,7 @@ export function createFuelRace({host, getQuestion, renderQuestion, checkAnswer, 
       disposed = true;
       cancelAnimationFrame(frame);
       events.abort();
+      audio.destroy();
       observer.disconnect();
       if (exit.open) exit.close();
       host.replaceChildren();
