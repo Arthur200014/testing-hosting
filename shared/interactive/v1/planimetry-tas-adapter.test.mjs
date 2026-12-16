@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPlanimetryTasAdapter,createFormulaTasAdapter} from './planimetry-tas-adapter.mjs';
+import {createPlanimetryTasAdapter,createFormulaTasAdapter,createTasksTasAdapter} from './planimetry-tas-adapter.mjs';
 const scope='11111111-1111-4111-8111-111111111111',roundId='22222222-2222-4222-8222-222222222222';
 function fixture(history=[]){
  const sent=[],callbacks=new Set();
@@ -71,4 +71,22 @@ test('formula material shares the typed adapter without crossing material identi
  assert.throws(()=>createPlanimetryTasAdapter(config),/Wrong lesson/);
  const a=createFormulaTasAdapter(config);assert.equal(a.read().page,2);assert.deepEqual(a.read().game,game);
  await a.game({...game,open:false});assert.equal(f.sent[0].stream,'personal');await assert.rejects(a.game({...game,cardId:99}));a.dispose();
+});
+
+test('workbook accepts only its own lesson, follows teacher navigation, and shares page-specific ink',async()=>{
+ const f=fixture(),options={channel:f.channel,pageCount:157};
+ assert.throws(()=>createTasksTasAdapter(options),/Wrong lesson/);
+ Object.assign(f.channel.session,{materialId:'ege-task17-planimetry-tasks-v1',materialVersion:1,mode:'shared',participantCount:2,participantSlot:2});
+ assert.throws(()=>createPlanimetryTasAdapter(options),/Wrong lesson/);
+ const handlers=new Map();
+ f.channel.subscribe=(name,fn)=>{handlers.set(name,fn);return()=>handlers.delete(name);};
+ const a=createTasksTasAdapter(options);
+ handlers.get('shared')({kind:'page',target:'planimetry:navigation',value:'sheet:157'});
+ handlers.get('shared')({kind:'page',target:'planimetry:navigation',value:'sheet:158'});
+ assert.equal(a.read().page,157);assert.equal(a.slot,2);
+ await assert.rejects(a.navigate(2));
+ const mark={surface:'p157',rev:1,meta:{kind:'page',page:157},author:'student-B',width:2,color:'#222222',count:1,'points/0':[12,7]};
+ await a.ink.update('ink-v2/'+scope+'/'+roundId,mark);
+ assert.deepEqual(f.sent,[{stream:'shared',kind:'ink',target:'stroke:'+roundId,value:mark}]);
+ a.dispose();assert.equal(handlers.size,0);
 });

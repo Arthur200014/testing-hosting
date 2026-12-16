@@ -15,6 +15,7 @@ internal static class InteractiveProtocol
     internal static readonly Material[] Catalog =
     [
         new("ege-task17-geometry-freehand-v2", 1, "Планиметрия ЕГЭ №17", "EGA/17/picture.html", true),
+        new("ege-task17-planimetry-tasks-v1", 1, "ЕГЭ №17 · Задачник по планиметрии", "EGA/17/tasks.html", true),
         new("ege-task14-stereo-mini-v1", 1, "Стереометрия ЕГЭ №14", "EGA/14/stereo-mini.html", true),
         new("ege-task17-planimetry-kitchen-v1", 1, "Формулы планиметрии ЕГЭ №17", "EGA/17/formula.html", true)
     ];

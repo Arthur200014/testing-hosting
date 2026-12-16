@@ -26,6 +26,7 @@ internal static class InteractiveMaterialValidatorRegistry
         new Dictionary<(string MaterialId, int Version), Validator>
         {
             [("ege-task17-geometry-freehand-v2", 1)] = ValidateGeometry,
+            [("ege-task17-planimetry-tasks-v1", 1)] = ValidateTasks,
             [("ege-task14-stereo-mini-v1", 1)] = ValidateStereo,
             [("ege-task17-planimetry-kitchen-v1", 1)] = ValidateKitchen
         };
@@ -51,6 +52,25 @@ internal static class InteractiveMaterialValidatorRegistry
         ValidatePrivateSharedWrites(context);
         ValidatePublicGameShape(context);
         return ValidateAttemptAsync(context, attemptsAllowed: true, formulaState: false);
+    }
+
+    // The workbook only synchronizes the selected sheet and drawing strokes.
+    // The teacher's solution window is never an event in any stream.
+    private static Task<WritePolicy> ValidateTasks(Context context)
+    {
+        var request = context.Request;
+        var page = request.Kind == "page" && request.Target == "planimetry:navigation" &&
+            request.Value.ValueKind == System.Text.Json.JsonValueKind.String &&
+            request.Value.GetString() is { } value && value.StartsWith("sheet:", StringComparison.Ordinal) &&
+            int.TryParse(value.AsSpan(6), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var sheet) &&
+            sheet is >= 1 and <= 157 && value == $"sheet:{sheet}";
+        var stroke = request.Kind == "ink" && request.Target.StartsWith("stroke:", StringComparison.Ordinal) &&
+            Guid.TryParseExact(request.Target.AsSpan(7), "D", out _);
+        if (!page && !stroke)
+            throw new HubException("INVALID_EVENT");
+
+        return Task.FromResult(new WritePolicy(0, false));
     }
 
     private static Task<WritePolicy> ValidateStereo(Context context)

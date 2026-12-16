@@ -3,6 +3,7 @@
 // storage paths, or access to teacher inspection/private notes.
 const catalog=Object.freeze({
   'ege-task17-geometry-freehand-v2':'EGA/17/picture.html',
+  'ege-task17-planimetry-tasks-v1':'EGA/17/tasks.html',
   'ege-task14-stereo-mini-v1':'EGA/14/stereo-mini.html',
   'ege-task17-planimetry-kitchen-v1':'EGA/17/formula.html'
 });
