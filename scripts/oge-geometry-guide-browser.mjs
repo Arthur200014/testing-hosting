@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { unpackGuideFixture } from './oge-guide-source-fixture.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const deps = process.argv[2], port = 19086;
@@ -59,7 +60,7 @@ async function visit(n,hasTouch=false,query='',{keepTheory=false,observeAudio=fa
     const u = new URL(r.request().url()), name = u.pathname.slice('/testing-hosting/'.length);
     const js = body=>r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
     if (u.origin===base) return r.continue();
-    if (u.href===url) return r.fulfill({contentType:'text/html',body:await readFile(name)});
+    if (u.href===url) return r.fulfill({contentType:'text/html',body:unpackGuideFixture(await readFile(name,'utf8'))});
     if (u.href.startsWith(origin+'/testing-hosting/')) {
       if (name===dir+'platform-api.js') return js(api);
       if (name===dir+'oge-geometry-guide.js') return js(runtime);
