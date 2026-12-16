@@ -129,7 +129,7 @@ export function createGeometryQuest({
   const body = element('div','gq-body'), bar = element('div','gq-bar');
   const badge = element('div','gq-badge'), notice = element('span','gq-notice');
   notice.setAttribute('role','status');
-  let journey, queue, index, state, closeZoom, disposed = false;
+  let journey, queue, index, state, closeZoom, closeDebrief, disposed = false;
   let mode = linkedRoute ? 'linked' : 'mixed';
   const drafts = new Map();
   function reset(nextMode = mode, previousIds = null) {
@@ -176,6 +176,7 @@ export function createGeometryQuest({
   };
   function stage(value) {
     closeZoom?.(false);
+    closeDebrief?.(false);
     state = host.dataset.questState = value;
     host.dataset.questIndex = String(index);
     host.dataset.questSolved = String(solved());
@@ -420,7 +421,8 @@ export function createGeometryQuest({
     const caption = element('div','gq-question-caption');
     const title = 'Чертёж · ' + task.sourceId;
     const trigger = button('zoom','Чертёж крупно',() => {
-      if (disposed || closeZoom || state !== 'question' || !trigger.isConnected) return;
+      if (disposed || closeZoom || !trigger.isConnected ||
+          (state !== 'question' && !exercise.closest('.gq-debrief[open]'))) return;
       const zoom = element('dialog','gq-zoom');
       const header = element('header','gq-zoom-bar');
       const view = element('div','gq-zoom-view');
@@ -458,6 +460,68 @@ export function createGeometryQuest({
     trigger.setAttribute('aria-haspopup','dialog');
     source.replaceWith(caption);
     caption.append(source,trigger);
+  }
+  function solution(task) {
+    const lines = exam === 19 && threeExplanations(task.explain);
+    if (lines) return claimReview(lines);
+    const review = explain(task.explain);
+    review.setAttribute('role','region');
+    review.setAttribute('aria-label','Объяснение решения');
+    return {review};
+  }
+  // Review only a solved card. Keep the results (and any pending retry)
+  // mounted underneath, without replaying the win sound or advancing a step.
+  function debrief(item,trigger) {
+    if (disposed || closeDebrief || state !== 'finished' || !item.solved || !trigger.isConnected) return;
+    const task = item.card;
+    const pane = element('dialog','gq-debrief');
+    const header = element('header');
+    const prompt = element('h2',null,exam === 19
+      ? 'Как доказать или опровергнуть утверждение?' : 'Какое свойство даёт первый шаг?');
+    prompt.id = id + '-prompt';
+    pane.setAttribute('aria-labelledby',prompt.id);
+    header.append(illustration('mascot'),prompt);
+    const content = element('div','gq-debrief-content');
+    content.tabIndex = 0;
+    content.setAttribute('role','region');
+    content.setAttribute('aria-label','Разбор задачи ' + task.sourceId);
+    const exercise = element('div','gq-exercise');
+    renderQuestion(exercise,task);
+    if (exam >= 15 && exam <= 18) offerDiagramZoom(exercise,task);
+    const answer = element('div','gq-debrief-answer');
+    answer.hidden = true;
+    answer.id = id + '-answer';
+    content.append(exercise,answer);
+    const actions = element('div','gq-result-actions');
+    const back = button('review-back','К итогам',()=>cleanup(true));
+    const reveal = button('reveal','Сверить ход',()=>{
+      const show = answer.hidden;
+      if (show && !answer.firstChild) answer.append(solution(task).review);
+      answer.hidden = !show;
+      reveal.setAttribute('aria-expanded',String(show));
+      reveal.textContent = show ? 'Скрыть разбор' : 'Сверить ход';
+      content.scrollTop = show ? answer.offsetTop : 0;
+      if (show) focus(answer.querySelector('[aria-selected="true"]') || answer.firstChild);
+    },'gq-main');
+    reveal.setAttribute('aria-controls',answer.id);
+    reveal.setAttribute('aria-expanded','false');
+    actions.append(back,reveal);
+    pane.append(header,content,actions);
+    function cleanup(restoreFocus) {
+      if (closeDebrief !== cleanup) return;
+      closeDebrief = undefined;
+      closeZoom?.(false);
+      if (pane.open) pane.close();
+      pane.remove();
+      if (restoreFocus && !disposed && trigger.isConnected) focus(trigger);
+    }
+    pane.addEventListener('cancel',e => { e.preventDefault(); cleanup(true); });
+    pane.addEventListener('close',()=>cleanup(true));
+    closeDebrief = cleanup;
+    host.append(pane);
+    try { pane.showModal(); }
+    catch { cleanup(true); return; }
+    focus(content);
   }
   function advance() {
     if (disposed) return;
@@ -550,13 +614,7 @@ export function createGeometryQuest({
     const item = journey[index];
     const page = element('section','gq-cleared');
     const title = element('h2',null,item.helped ? 'Верно с подсказкой!' : 'Верно!');
-    const lines = exam === 19 && threeExplanations(item.card.explain);
-    const breakdown = lines ? claimReview(lines) : null;
-    const explainer = breakdown ? breakdown.review : explain(item.card.explain);
-    if (!breakdown) {
-      explainer.setAttribute('role','region');
-      explainer.setAttribute('aria-label','Объяснение решения');
-    }
+    const {review:explainer,first} = solution(item.card);
     const path = element('div','gq-path');
     const pawn = illustration('mascot');
     const goal = element('span','gq-flag');
@@ -593,7 +651,7 @@ export function createGeometryQuest({
     };
     page.append(title,explainer,path,caption,move);
     body.append(page);
-    focus(breakdown ? breakdown.first : move);
+    focus(first || move);
   }
   function finish() {
     stage('finished');
@@ -609,9 +667,15 @@ export function createGeometryQuest({
     for (const item of journey) {
       const li = element('li');
       li.dataset.result = !item.solved ? 'skipped' : item.helped ? 'assisted' : 'solved';
-      li.append(element('span',null,item.card.sourceId + ' · ' + item.card.prototypeLabel),
-        element('b',null,!item.solved ? 'Отложено' : item.helped ? 'С подсказкой'
-          : item.misses ? 'После повтора' : 'Самостоятельно'));
+      const label = element('span',null,item.card.sourceId + ' · ' + item.card.prototypeLabel);
+      const status = element('b',null,!item.solved ? 'Отложено' : item.helped ? 'С подсказкой'
+        : item.misses ? 'После повтора' : 'Самостоятельно');
+      if (item.solved) {
+        const open = button('review',null,()=>debrief(item,open));
+        open.setAttribute('aria-haspopup','dialog');
+        open.append(label,status,element('span','gq-review-link','Разбор'));
+        li.append(open);
+      } else li.append(label,status);
       details.append(li);
     }
     const actions = element('div','gq-result-actions');
@@ -658,6 +722,7 @@ export function createGeometryQuest({
       if (disposed) return;
       disposed = true;
       closeZoom?.(false);
+      closeDebrief?.(false);
       audio.destroy();
       host.replaceChildren();
       host.classList.remove('gq');
