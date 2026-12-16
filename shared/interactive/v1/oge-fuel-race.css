@@ -5,6 +5,7 @@
   --warm: #ffcd55;
   --milk: #fffdf3;
   --edge: clamp(8px,2.2vmin,22px);
+  --race-surprise: 1;
   position: relative; overflow: hidden; isolation: isolate; container-type: size;
   background: #99dbdd; color: var(--night); font: 600 16px/1.35 var(--font-body);
   font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none;
@@ -23,9 +24,9 @@
 }
 .ogr-top { top: var(--edge) }
 .ogr-top button { border-radius: 50%; width: 44px; height: 44px; padding: 0; flex: none }
-.ogr-top [data-race="close"], .ogr-top [aria-pressed] { z-index: 3 }
+.ogr-top [data-race="close"], .ogr-top [data-race="surprise"], .ogr-top [aria-pressed] { z-index: 3 }
 .ogr-top [data-race="sound"] { margin-inline-start: auto }
-.ogr-top [aria-pressed="true"] { color: var(--night); background: var(--lime) }
+.ogr-top [aria-pressed="true"], .ogr-top [data-surprise-enabled="true"] { color: var(--night); background: var(--lime) }
 .ogr-top [aria-pressed="false"] { position: relative }
 .ogr-top [aria-pressed="false"]::after {
   content: ""; position: absolute; inset: 0; margin: auto;
@@ -188,8 +189,7 @@
   .ogr-dash { font-size: 11px }
   .ogr-fuel meter { width: 36px }
 }
-/* Keep the fuel value, meter and every checkpoint visible next to four
-   44px controls. No extra row above the task or the pedals. */
+/* Keep five 44px controls and the fuel gauge in a predictable order. */
 @container (max-width: 470px) {
   .ogr-top {
     display: grid; grid-template-columns: minmax(0,1fr) repeat(4,44px);
@@ -208,6 +208,20 @@
   .ogr-route { grid-row: 2; grid-column: 1; max-width: none; margin-inline: 4px 12px }
   .ogr-route svg { right: -9px; width: 18px; height: 18px }
   .ogr-route i { width: 11px; height: 11px }
+  .ogr.ogr-surprises .ogr-top { grid-template-columns: minmax(0,1fr) repeat(5,44px) }
+  .ogr-surprises .ogr-top [data-race="surprise"] { grid-column: 4 }
+  .ogr-surprises .ogr-top [data-race="pause"] { grid-column: 5 }
+  .ogr-surprises .ogr-top [data-race="close"] { grid-column: 6 }
+  .ogr-surprises .ogr-top:has([data-race="pause"][hidden]) [data-race="surprise"] { grid-column: 5 }
+}
+@container (max-width: 390px) {
+  .ogr.ogr-surprises .ogr-top { gap: 5px; grid-template-rows: 44px 12px }
+  .ogr.ogr-surprises .ogr-top button { grid-row: 1 }
+  .ogr.ogr-surprises .ogr-fuel { height: 28px }
+  .ogr.ogr-surprises .ogr-fuel svg { display: none }
+  .ogr.ogr-surprises .ogr-route { grid-column: 1 / -1; margin-inline: 5px 13px }
+  .ogr-surprises :is(.ogr-intro,.ogr-nav) { top: max(76px,15cqh) }
+  .ogr-surprises :is(.ogr-shade,.ogr-stop) { padding-top: calc(var(--edge) + 66px) }
 }
 @container (max-height: 460px) {
   .ogr-intro, .ogr-nav { top: 60px }
@@ -218,12 +232,17 @@
   .ogr-stop { padding-top: 6px; grid-template-columns: minmax(0,1fr); background: var(--milk) }
   .ogr-ticket { padding: 6px; gap: 5px; box-shadow: none }
   .ogr-ticket h2 { font-size: 18px; min-height: 40px; padding-inline-end: 146px }
+  .ogr.ogr-surprises .ogr-ticket h2 { padding-inline-end: 196px }
   .ogr-ticket h2 svg { width: 29px }
   .ogr-ticket form { grid-template-columns: 1fr minmax(96px,.55fr) auto }
   .ogr-ticket form p { grid-column: auto }
   .ogr-question-diagram svg { height: max(110px,calc(100cqh - 136px)) }
   .ogr-exercise { font-size: 15px }
   .ogr-exercise .oge-fuel-question { gap: 4px 10px }
+}
+@container (max-width: 390px) and (max-height: 460px) {
+  .ogr-surprises :is(.ogr-intro,.ogr-nav) { top: 76px }
+  .ogr-surprises .ogr-stop { padding-top: 6px }
 }
 @container (max-width: 380px) and (max-height: 460px) {
   .ogr-ticket h2 { font-size: 15px }

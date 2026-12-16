@@ -1,7 +1,7 @@
 # Фотографии для геометрических квестов ОГЭ
 
 Файлы хранятся локально: браузер не запрашивает изображения со сторонних сайтов во время урока.
-Фотографии уменьшены и перекодированы в WebP без кадрирования. Условия их лицензий отличаются от лицензии на код проекта.
+Фотографии уменьшены и перекодированы в WebP. Фото совы дополнительно кадрировано и сохранено как WebP внутри загружаемого только при включении сюрпризов JS-модуля. Условия их лицензий отличаются от лицензии на код проекта.
 
 | Файл | Оригинал и автор | Лицензия |
 | --- | --- | --- |
@@ -10,3 +10,4 @@
 | `grid.webp` | [Aerial view of fields in California (July 2022)](https://commons.wikimedia.org/wiki/File:Aerial_view_of_fields_in_California_(July_2022).jpg_-_2.jpg), Benoît Prieur | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `glider.webp` | [Glider (sailplane)](https://commons.wikimedia.org/wiki/File:Glider_(sailplane).jpg), L293D | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `tiles.webp` | [Tile floor example](https://commons.wikimedia.org/wiki/File:Tile_floor_example.jpg), SubscribeTransport | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [`oge-surprise-photo.js`](../oge-surprise-photo.js) | [Burrowing owl (Athene cunicularia) (3)](https://commons.wikimedia.org/wiki/File:Burrowing_owl_(Athene_cunicularia)_(3).jpg), Domdomegg · кадрировано и уменьшено | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |

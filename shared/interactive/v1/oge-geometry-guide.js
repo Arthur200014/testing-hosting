@@ -303,7 +303,8 @@ export async function bootGeometryGuide(config){
   const el=$('#ogeFeedback');el.hidden=true;void el.offsetWidth;el.dataset.result=good?'good':'bad';el.hidden=false;
   el.textContent=good?'✓':'↻';feedbackTimer=setTimeout(()=>{el.hidden=true;},720);
   result.textContent=message;result.dataset.result=good?'good':'bad';
-  cueSheet(good?'good':'bad');
+  if(good)sheetSurprise?.cancel();
+  cueSheet(good?'good':sheetSurprise?.wrong(input.value)?'surprise':'bad');
  }
  function progress(){
   const done=new Set([...solved].map(id=>byId.get(id)?.prototypeId).filter(Boolean));
@@ -357,6 +358,7 @@ export async function bootGeometryGuide(config){
   for(const c of document.querySelectorAll('[data-oge-choice]'))c.disabled=!writing();
   syncInk();progress();
   if(changed){
+   sheetSurprise?.cancel();
    cueSheet('turn');
    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
     for(const node of [$('#ogeStatement'),f]){
@@ -483,17 +485,36 @@ export async function bootGeometryGuide(config){
  sheetSound.setAttribute('aria-label','Звуки урока');sheetSound.setAttribute('aria-pressed','false');
  sheetSound.title='Звуки урока';
  const sheetTop=$('.oge-sheet-top');
+ const surpriseButton=create('button','✦');
+ surpriseButton.id='ogeSurprise';surpriseButton.type='button';
+ surpriseButton.setAttribute('aria-label','Сюрпризы: выключены');
+ surpriseButton.setAttribute('aria-haspopup','dialog');surpriseButton.title='Сюрпризы: выключены';
+ let sheetSurprise,sheetSurpriseLoading=false,sheetSurpriseRetry=0;
+ async function openSurprise(){
+  if(sheetSurpriseLoading)return;
+  sheetSurpriseLoading=true;surpriseButton.setAttribute('aria-busy','true');
+  try{
+   const src='./oge-lesson-surprise.js'+(sheetSurpriseRetry?'?retry='+sheetSurpriseRetry:'');
+   const {createLessonSurprise}=await import(src).catch(error=>{sheetSurpriseRetry++;throw error;});
+   if(document.querySelector('dialog[open]'))return;
+   sheetSurprise=createLessonSurprise({host:document.body,trigger:surpriseButton});
+   surpriseButton.removeEventListener('click',openSurprise);
+   sheetSurprise.open();
+  }catch{notify('Настройки сюрпризов не открылись. Попробуйте ещё раз.');}
+  finally{sheetSurpriseLoading=false;surpriseButton.removeAttribute('aria-busy');}
+ }
+ surpriseButton.addEventListener('click',openSurprise);
  const compactLessonHeader=matchMedia('(max-height:365px) and (orientation:landscape)');
  function placeLessonTools(){
   const activeControl=document.activeElement;
-  if(compactLessonHeader.matches)questButton.before(theoryButton,sheetSound);
-  else sheetTop.append(theoryButton,sheetSound);
-  if(activeControl===theoryButton||activeControl===sheetSound)activeControl.focus({preventScroll:true});
+  if(compactLessonHeader.matches)questButton.before(theoryButton,sheetSound,surpriseButton);
+  else sheetTop.append(theoryButton,sheetSound,surpriseButton);
+  if(activeControl===theoryButton||activeControl===sheetSound||activeControl===surpriseButton)activeControl.focus({preventScroll:true});
  }
  placeLessonTools();compactLessonHeader.addEventListener('change',placeLessonTools);
  const Audio=window.AudioContext||window.webkitAudioContext;
  let sheetAudio,sheetVolume,sheetSoundOn=false;
- const sheetCues={tap:[460],turn:[470,620],good:[520,660,784],bad:[370,294]};
+ const sheetCues={tap:[460],turn:[470,620],good:[520,660,784],bad:[370,294],surprise:[680,390]};
  function cueSheet(name){
   if(!sheetSoundOn||sheetAudio?.state!=='running')return;
   const context=sheetAudio,begin=context.currentTime;
@@ -527,6 +548,7 @@ export async function bootGeometryGuide(config){
  },true);
  document.addEventListener('visibilitychange',()=>{if(sheetVolume)sheetVolume.gain.value=document.hidden||!sheetSoundOn?0:.24;});
  addEventListener('pagehide',()=>{
+  sheetSurprise?.cancel();
   sheetSoundOn=false;sheetSound.setAttribute('aria-pressed','false');
   if(sheetAudio&&sheetAudio.state!=='closed')void sheetAudio.close().catch(()=>{});
   sheetAudio=sheetVolume=null;
