@@ -64,7 +64,8 @@ def transform(name, text):
     return text
 
 def foundation_guide(text):
-    text = "import {foundationProfile,prepareFoundation,createFoundationLab} from './oge-foundation-practice.js';\n"+text
+    text = ("import {foundationProfile,prepareFoundation,createFoundationLab} from './oge-foundation-practice.js';\n"
+        "import {createFoundationPersonalTest} from './oge-foundation-personal-test.js';\n")+text
     return patch(text,
         ("longrightarrow:'⟶',left:'',right:''};",
          "longrightarrow:'⟶',left:'',right:'',infty:'∞',cup:'∪',cap:'∩',varnothing:'∅',emptyset:'∅',iff:'⇔',Longleftrightarrow:'⇔',Longrightarrow:'⇒',leftrightarrow:'↔',rho:'ρ',omega:'ω',Omega:'Ω',Delta:'Δ',ldots:'…',dots:'…',sum:'∑',mid:'∣',to:'→',bigl:'',bigr:''};"),
@@ -108,6 +109,7 @@ def foundation_guide(text):
        script.append(t,...(sub?[sub]:[]),...(sup?[sup]:[]));r.append(script);
      }else r.append(t);"""),
         (' const all=config.tasks;', ''' const all=config.tasks;
+ let personalTest;
  const learning=foundationProfile(config),foundation=prepareFoundation(config,{rich,diagram});
  const gradable=Array.isArray(all)?all.filter(t=>!t.ungraded&&Array.isArray(t.answers)&&t.answers.length):[];
  const gradedIds=new Set(gradable.map(t=>t.id)), graded=id=>gradedIds.has(id);
@@ -179,6 +181,17 @@ def foundation_guide(text):
         ("   onClose:closeActivity,theme:config.theme,exam:config.exam",
          "   onClose:closeActivity,theme:config.theme,exam:config.exam,worldPreset:learning.world"),
         ("  p.append(text);\n  const panels=", "  p.append(text);\n  foundation.addPdf(p,page.task);\n  const panels="),
+        (" function roomUI(){\n", " function roomUI(){\n  personalTest?.refresh();\n"),
+        ("\n pointer=lesson.createInkPointerController({",
+         """
+ personalTest=createFoundationPersonalTest({
+  exam:config.exam,title:config.title,appId:config.appId,tasks:gradable,
+  renderQuestion:renderFuelQuestion,validAnswer:raw=>!!keyAnswer(raw),
+  correctAnswer:(task,raw)=>geometryAnswerMatches(raw,task.answers),
+  canUse:()=>!joined(),loadResults:()=>lesson.loadResults(false),
+  progressHost:$('.oge-progress'),progressText:$('#ogeProgressText')
+ });
+ pointer=lesson.createInkPointerController({"""),
     )
 
 def foundation_theory(text):
