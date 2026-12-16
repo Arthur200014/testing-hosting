@@ -555,18 +555,59 @@ function box(g, x, y, w, h, color) {
   g.fillStyle = color;
   g.fillRect(x, y, w, h);
 }
-function skyline(g, w, h, x, hues) {
+// Original cut-paper silhouettes, drawn well behind the road and its signals.
+// Each ridge path is reusable; a landmark is fixed like the sun, even while driving.
+const ridges = [
+  ['M-.68 1L-.48 .55-.23 .36 0 0 .24 .37 .42 .52 .68 1Z', 'M0 0L.24 .37 .42 .52 .68 1H.43L.12 .46Z', 'M-.23 .36 0 0 .24 .37 .32 .43 .14 .35 .11 .43 .02 .21-.06 .32-.1 .26-.17 .41Z'],
+  ['M-.74 1Q-.44 .55-.27 .49Q-.06 .05 .07 .12L.24 .42Q.48 .53 .74 1Z'],
+  ['M-.73 1Q-.59 .58-.4 .63Q-.37 .32-.2 .35Q-.13 .03 .03 .08Q.2 .04 .25 .38Q.47 .28 .52 .65Q.69 .67 .73 1Z'],
+  ['M-.72 1-.56 .5-.36 .54-.21 .17-.02 .21 .1 .01 .32 .29 .4 .31 .72 1Z', 'M.1 .01 .32 .29 .4 .31 .72 1H.47L.3 .61 .25 .41 .13 .31Z'],
+  ['M-.72 1-.61 .72-.45 .76-.33 .46-.21 .49-.09 .19 .09 .23 .21 .56 .36 .48 .47 .72 .72 1Z'],
+].map(parts => parts.map(d => new Path2D(d)));
+const scenery = [
+  // №15: the dome on the ledge, across the valley from the waterfall.
+  [['far','M-69 1-51-11-44-31-28-26-26-16-5-13 12 1V25H-69Z'],
+   ['light','M-43-30-31-28-33-2-29 5-44 5-40-7Z'],
+   ['mid','M-17 15-3 5 5-3 15-7H43L54 0 64 4 73 15V26H-17Z'],
+   ['mid','M14-7V-14Q14-29 29-29Q43-29 43-14V-7ZM27-23 45-36 49-30 30-16Z'],
+   ['wash','M17-15Q26-21 41-17V-14H17ZM26-29Q32-25 34-18L29-17Q28-24 23-28Z']],
+  // №16: a striped lighthouse, low islands and a sail in the lagoon.
+  [['far','M-79 13Q-58 5-41 10T-5 13Q14 2 32 6Q43 1 61 11L71 16H-79Z'],
+   ['mid','M19 11 26 1H49L58 5 71 16H15ZM33 2 36-32H46L49 2ZM34-35 41-44 49-35ZM35-33H47V-26H35Z'],
+   ['light','M36-33H46V-28H36ZM35-21H47L48-14H35ZM34-8H48V-3H34Z'],
+   ['mid','M-48 5V-12L-60 5ZM-44-9V5H-37ZM-61 8H-36L-40 12H-56Z'],
+   ['wash','M-75 18H-45V19H-75ZM-38 15H-23V16H-38ZM6 20H51V21H6ZM56 18H69V19H56Z']],
+  // №17: a postal balloon and a paper glider above rounded cloudbanks.
+  [['mid','M-30-35C-43-53-27-67-17-62C-4-65 9-51-4-35L-12-27H-22ZM-21-19H-13L-14-14H-20Z'],
+   ['light','M-22-58C-27-50-24-36-17-29C-9-40-10-51-15-59ZM-22-27H-20L-18-19H-20ZM-15-27H-13L-14-19H-16Z'],
+   ['mid','M31-40 66-49 47-28 45-37Z'],
+   ['wash','M45-37 66-49 41-37Z']],
+  // №18: a beveled mine entrance, with a quartz cluster on its ledge.
+  [['mid','M-67 3-56-18-47-21-36-29-24-24-10-25-3-7 12 6V19H-67ZM14 13 32-1 48 4 61-4 72 8 82 12V20H14Z'],
+   ['near','M-52 8-47-13-37-22-23-20-15-12-12 8ZM21 7 15-14 24-26 35-20 38-1 37-31 50-43 60-27 56-3 65-19 73-25 80-13 70 8Z'],
+   ['wash','M16-15 24-24 26-10ZM38-31 49-42 47-23ZM66-18 73-23 72-13Z'],
+   ['light','M-38-14H-28V-3H-38ZM-35-20H-31V-15H-35Z']],
+  // №19: three arched archive windows and a book cut into the pediment.
+  [['mid','M-6 10V-13H1V-27H17V-34L38-46 60-34V-27H70V-12H81V10Z'],
+   ['near','M3 9V-10Q10-20 17-10V9ZM23 9V-15Q38-34 53-15V9ZM61 9V-10Q67-20 74-10V9Z'],
+   ['wash','M30-35Q35-36 38-32Q42-36 47-35V-29Q43-30 38-26Q35-30 30-29ZM22 1H54V3H22ZM36-23H39V8H36Z'],
+   ['far','M-66 16Q-57 2-48 8Q-45-2-37 7L-29 4-20 13 7 12V20H-66Z']],
+].map(scene => scene.map(([tone, d]) => [tone, new Path2D(d)]));
+function skyline(g, w, h, x, hues, exam) {
   const [sky, light, far, mid, near] = hues;
+  const theme = palettes[exam] ? exam - 15 : 0;
   const air = g.createLinearGradient(0, 0, 0, h * .6);
   air.addColorStop(0, sky);
   air.addColorStop(1, light);
   box(g, 0, 0, w, h, air);
   const u = Math.min(h, w * 1.15);
   const sunX = w * .815, sunY = h * .317;
-  dot(g, sunX, sunY, u * .126, '#fff5cb55');
-  dot(g, sunX, sunY, u * .101, '#fff3cd88');
-  dot(g, sunX, sunY, u * .083, '#fff9d8');
-  for (let i = 0; i < 6; i++) {
+  if (theme !== 3) {
+    dot(g, sunX, sunY, u * .126, '#fff5cb55');
+    dot(g, sunX, sunY, u * .101, '#fff3cd88');
+    dot(g, sunX, sunY, u * .083, '#fff9d8');
+  }
+  if (theme !== 3) for (let i = 0; i < 6; i++) {
     const cx = (((i * .23 + .035 - x * .00053) % 1.38 + 1.38) % 1.38 - .09) * w;
     const cy = h * [.187,.328,.108,.397,.227,.28][i];
     const s = u * [.031,.018,.023,.021,.014,.025][i];
@@ -579,23 +620,41 @@ function skyline(g, w, h, x, hues) {
     box(g, -1.5,.41, 2.6,.09, snow);
     g.restore();
   }
-  // Faceted peaks, snow and evergreen silhouettes.
+  const [ridge, facet, cap] = ridges[theme];
+  const amplitude = theme === 1 ? .57 : 1;
   for (let level = 0; level < 3; level++) {
     const span = u * [.54,.42,.28][level];
     const drift = x * u * [.0028,.006,.012][level];
     const low = h * [.57,.63,.695][level];
     const fill = [far, mid, near][level];
+    box(g, 0, low - 1, w, h - low + 1, fill);
     for (let i = Math.floor(drift / span) - 1; i < (w + drift) / span + 1; i++) {
       const px = (i + .23 + .05 * level) * span - drift;
-      const py = low - h * [.23,.173,.1][level] * (1 + Math.sin(i * 2.95 + level * 9) * .32);
-      const base = h - py;
+      const height = h * amplitude * [.23,.173,.1][level] * (1 + Math.sin(i * 2.95 + level * 9) * .32);
       g.save();
-      g.translate(px, py);
-      g.scale(span, low - py);
-      polygon(g, fill, [-1.17,1.21,-.57,.48,-.41,.42,-.22,.14,0,0,.26,.23,.39,.29,.85,1.19,.85,base/(low-py),-1.17,base/(low-py)]);
-      polygon(g, '#143b501d', [0,0,.26,.23,.39,.29,.85,1.19,.5,1.2,.11,.5,.21,.56,-.045,.24]);
-      if (!level) {
-        polygon(g, '#fff9e6d9', [-.41,.42,-.22,.14,0,0,.26,.23,.39,.29,.48,.47,.23,.35,.27,.46,.05,.22,-.13,.37,-.13,.26]);
+      g.translate(px, low - height);
+      g.scale(span, height);
+      g.fillStyle = fill;
+      g.fill(ridge);
+      if (facet) {
+        g.fillStyle = '#143b501d';
+        g.fill(facet);
+      }
+      if (cap && !level) {
+        g.fillStyle = '#fff9e6d9';
+        g.fill(cap);
+      }
+      g.restore();
+    }
+    if (level === 1) {
+      const tones = {far, mid, near, light:'#fff3d4', wash:'#fff7db55'};
+      g.save();
+      g.translate(w * .67, h * .524);
+      const scale = Math.min(u * .0042, w * .0035);
+      g.scale(scale, scale);
+      for (const [tone, path] of scenery[theme]) {
+        g.fillStyle = tones[tone];
+        g.fill(path);
       }
       g.restore();
     }
@@ -714,7 +773,7 @@ function drawCar(g, x, y, scale, car, color, still) {
 function landscape(g, w, h, car, station, exam, still) {
   g.lineJoin = g.lineCap = 'round';
   const hues = palettes[exam] || palettes[15];
-  skyline(g, w, h, still ? 0 : car.x, hues);
+  skyline(g, w, h, still ? 0 : car.x, hues, exam);
   const s = Math.max(19, Math.min(Math.max(25, w/21), h/13.7));
   const cx = w * .29;
   const cy = h * .678;
