@@ -1,0 +1,48 @@
+name: OGE 1–14 standalone guides
+on:
+  pull_request:
+    paths:
+      - 'OGA/[1-9]/gaid.html'
+      - 'OGA/1[0-4]/gaid.html'
+      - 'OGA/foundation/**'
+      - 'scripts/build-oge-foundation.py'
+      - 'scripts/oge_foundation_overlay.py'
+      - 'scripts/oge-foundation-*.mjs'
+      - 'scripts/oge-standalone-online-browser.cjs'
+      - '.github/workflows/oge-foundation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Match original tasks, answers and context sets against every embedded bank
+        run: node --test scripts/oge-foundation-bank.test.mjs
+      - name: Install Chromium and pinned synthetic classroom dependencies
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O https://storage.googleapis.com/firebase-preview-drop/emulator/firebase-database-emulator-v4.11.2.jar
+          for file in firebase-app.js firebase-database.js; do
+            curl -fsSL --retry 3 -O "https://www.gstatic.com/firebasejs/12.18.0/$file"
+          done
+          sha256sum --check <<'HASHES'
+          b70d99344caf17c98b6f910fa8f6edf32a7c016cb1035e8915f70d38901eb97f  firebase-database-emulator-v4.11.2.jar
+          2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a  firebase-app.js
+          3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6  firebase-database.js
+          HASHES
+      - name: Open each packaged guide directly from disk, with all network blocked
+        run: node scripts/oge-foundation-offline-browser.mjs
+      - name: Classroom round trips across filename and HTTPS with an isolated Firebase and fake GAS
+        run: node scripts/oge-standalone-online-browser.cjs "$RUNNER_TEMP" 1,6,14
