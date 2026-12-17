@@ -3,7 +3,7 @@ import re
 
 THEMES = (
  ('routes','Маршруты','1 2','Читай номера на карте, сравнивай маршруты и проверяй единицы.','Маршрут разбей на отрезки. Отдельно выпиши длины и скорости на участках, а потом сложи времена, а не скорости.',r't=\frac{s}{v}','Чтобы сравнить расходы, сначала вычисли расстояния, затем отдельно сравни расход на каждый маршрут.','steps'),
- ('tyres','Шины','3','Читай маркировку, сравнивай диаметры и проверяй допустимую замену.','В маркировке b/p R d ширина шины b дана в миллиметрах, p — высота боковины в процентах от ширины, d — диаметр диска в дюймах. Боковины две. Порядок: прочитай маркировку, найди высоту одной боковины, переведи диаметр диска из дюймов, сложи диск и две боковины, сравни колёса.',r'D=25{,}4d+2b\cdot\frac{p}{100}','Сравнивая два колеса, вычисли оба диаметра в миллиметрах. Для процента дели изменение на исходное значение.','bars'),
+ ('tyres','Шины','3','Читай маркировку, сравнивай диаметры и проверяй допустимую замену.','В маркировке b/p R d ширина шины b дана в миллиметрах, p — высота боковины в процентах от ширины, d — диаметр диска в дюймах. Боковины две. Порядок: прочитай маркировку, найди высоту одной боковины, переведи диаметр диска из дюймов, сложи диск и две боковины, сравни колёса.',r'D=25{,}4d+2b\cdot\frac{p}{100}','Сравнивая два колеса, вычисли оба диаметра в миллиметрах. Для процента дели изменение на исходное значение.','tyre'),
  ('plots','Участки','4','Сопоставляй объекты на плане, считай размеры, площадь и стоимость.','Сначала найди размер клетки по условию. Линейные размеры умножай на масштаб, а площадь клеток — на площадь одной клетки.',r'S=a\cdot b','При сложной форме разбей участок на непересекающиеся прямоугольники или вычти недостающую часть.','steps'),
  ('paper','Бумага','5','Различай площадь, массу, масштаб шрифта и отношение сторон.','При переходе к следующему формату серии A площадь листа уменьшается вдвое. У идеального листа длинная сторона в √2 раза больше короткой; реальные размеры округлены. Для шрифта используй отношение сторон, а не площадей, и округление из условия.',r'S=A\cdot B,\quad m=n\cdot S\cdot\rho','Для массы пачки приведи размеры листа к метрам. Для масштабирования шрифта применяй линейное отношение размеров, а не отношение площадей.','bars'),
  ('stoves','Печки','6','Считай объём парной, проверяй подходящую модель и итоговую стоимость.','Требуемый объём сравнивай с обоими концами диапазона каждой модели. Не смешивай цену печи с ценой установки и дополнительных деталей.',r'V=a\cdot b\cdot h','Дополнительные условия по материалу или оборудованию проверяй до сравнения цен.','steps'),
@@ -73,7 +73,7 @@ def assemble(models):
 THEME_CSS = """
 .oge-practical-entry {display:inline-flex;align-items:center;min-height:44px;padding:.3rem .6rem;color:#153a34;background:#d9eedf;border:1px solid #34705e;border-radius:.45rem;font-weight:750;text-decoration:none}
 .oge-practical-entry:focus-visible,.oge-theme-tools :focus-visible,.oge-theme-library :focus-visible{outline:3px solid #975122;outline-offset:2px}
-.oge-theme-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin:0 0 .45rem;color:var(--ink);font:700 .95rem/1.3 system-ui,sans-serif}
+.oge-theme-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin:0;padding:.24rem .42rem;border-radius:.42rem;background:var(--paper);color:var(--ink);font:700 .95rem/1.3 system-ui,sans-serif}
 .oge-theme-tools :is(button,a){display:inline-flex;align-items:center;min-height:44px;padding:.35rem .65rem}
 .oge-theme-tools a{color:#174c3e;text-decoration:underline}
 .oge-theme-tools .oge-theme-stat{flex:1 1 11rem}
@@ -81,7 +81,22 @@ THEME_CSS = """
 .oge-theme-library{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.6rem;list-style:none;padding:0}
 .oge-theme-library button{display:block;width:100%;height:100%;text-align:left;padding:.68rem;min-height:44px}
 .oge-theme-library small{display:block;margin-top:.25rem;font-weight:400}
-@media (max-width:680px){.oge-theme-tools{gap:.15rem .4rem}.oge-theme-tools .oge-theme-stat{flex-basis:100%}}
+@media (max-width:680px){
+  body.oge-guide[data-foundation] .oge-header:has(.oge-theme-tools){flex-wrap:wrap}
+  .oge-theme-tools{order:10;min-width:0;flex:1 0 100%;gap:.25rem .4rem}
+  .oge-theme-tools .oge-theme-stat{order:-1;flex:1 0 100%;overflow-wrap:anywhere}
+  body.oge-guide[data-foundation] .oge-theory .th-head {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(44px,auto);gap:6px;
+  }
+  body.oge-guide[data-foundation] .oge-theory .th-head strong{
+    grid-column:1/-1;margin:0;min-width:0;white-space:normal;overflow-wrap:anywhere;
+  }
+  body.oge-guide[data-foundation] .oge-theory .th-head button{
+    min-inline-size:44px;min-block-size:44px;padding-inline:.35em;
+    font-size:clamp(.78rem,3.8vw,.9rem);white-space:normal;line-height:1.15;
+  }
+  body.oge-guide[data-foundation] .oge-theory .th-head [data-theory=close]{font-size:1.45rem}
+}
 """
 
 
@@ -94,7 +109,13 @@ def theme_transform(name, source, patch):
             ("'Теория №'+exam", "label||'Теория №'+exam"),
             ('?onPractice():show(index+1,true)', '?onPractice(index):show(index+1,true)'),
             ('skip.onclick=()=>onPractice();', 'skip.onclick=()=>onPractice(index);'),
-            ('  show(0);', '  show(initialPage);'))
+            ('  show(0);', '  show(initialPage);'),
+            ("    case 'lens':return", """    case 'tyre':return ['Диаметр колеса: диаметр диска и две одинаковые боковины.',
+      ring(160,84,66,'th-fill'),ring(160,84,41,'th-fill'),line('M94 84H226'),
+      dotted('M94 91V145M119 91V145M201 91V145M226 91V145'),
+      step('M94 147H226M94 142v10m25-10v10m82-10v10m25-10v10'),
+      label(105,170,'h'),label(160,170,'25,4d'),label(215,170,'h'),label(160,196,'D = h + диск + h')];
+    case 'lens':return"""))
     if name != 'oge-geometry-guide.js':
         return source
     return patch(source,
@@ -216,4 +237,20 @@ def theme_transform(name, source, patch):
     const others=track.filter(t=>!prototypes.has(t.prototypeId));
     const candidates=others.length?others:track.filter(t=>!seen.has(t.id));"""),
         ("rounds:learning.formulas,renderMath:rich", "rounds:[learning.formulas[config.thematic.themes.indexOf(activeTheme())]],renderMath:rich"),
+        (" const linkedQuest=readQuestRoute(location.href,config.exam,graded);",
+         """ function thematicQuest(ids){
+  if(ids.length!==3||new Set(ids).size!==3||!ids.every(graded))return null;
+  const slug=byId.get(ids[0])?.themeSlug;
+  return slug&&ids.every(id=>byId.get(id)?.themeSlug===slug)?ids:null;
+ }
+ const routeQuery=search.getAll('quest');
+ const linkedQuest=routeQuery.length===1&&routeQuery[0].length<=64?thematicQuest(routeQuery[0].split(',')):null;"""),
+        ("    shareRoute:ids=>createQuestRouteLink(location.href,ids,config.exam),",
+         """    shareRoute:ids=>{
+     const route=thematicQuest(ids);if(!route)return null;
+     const target=new URL('https://arthur200014.github.io/testing-hosting/OGA/1/temy.html');
+     target.searchParams.set('theme',byId.get(route[0]).themeSlug);
+     target.searchParams.set('quest',route.join(','));
+     return target.href;
+    },"""),
     )
