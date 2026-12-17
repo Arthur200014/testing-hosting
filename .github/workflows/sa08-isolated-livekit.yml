@@ -1,0 +1,22 @@
+name: SA-08 isolated media probe
+on:
+  push:
+    branches: [probe/sa08-loopback-20261217]
+    paths:
+      - '.github/workflows/sa08-isolated-livekit.yml'
+      - '.ci/sa08-livekit-loopback/**'
+permissions:
+  contents: read
+concurrency:
+  group: sa08-single-isolated-media-probe
+  cancel-in-progress: false
+jobs:
+  loopback:
+    if: github.ref == 'refs/heads/probe/sa08-loopback-20261217'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash .ci/sa08-livekit-loopback/hosted.sh
