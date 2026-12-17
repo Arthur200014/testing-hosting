@@ -203,8 +203,33 @@ def theme_transform(name, source, patch):
   $('#ogeIndex').setAttribute('aria-label','Комплект и номер задания');
  }"""),
         ("  const done=new Set([...solved].filter(graded).map(id=>byId.get(id)?.prototypeId).filter(Boolean));\n  const total=new Set(gradable.map(t=>t.prototypeId)).size;",
-         """  const cards=gradable.filter(t=>t.contextId===current.contextId);
-  const done=new Set(cards.filter(t=>solved.has(t.id)).map(t=>t.id)),total=cards.length;"""),
+         """  const cards=all.filter(t=>t.contextId===current.contextId);
+  const done=new Set(cards.filter(t=>visitedCards.has(t.id)).map(t=>t.id)),total=cards.length;"""),
+        ("  $('#ogeProgressText').textContent=done.size+' / '+total+' освоено';",
+         """  bar.setAttribute('aria-label','Просмотренные задания текущего комплекта');
+  bar.title='Задание отмечается при переходе к другому; оценку это не меняет.';
+  $('#ogeProgressText').textContent=done.size+' / '+total+' пройдено';"""),
+        (" function setTask(task,force=false){\n  if(!task)return;",
+         """ let visitedCards=new Set(),visitScope='';
+ function rememberVisited(task,force){
+  const key=joined()?(profileKey?profileKey+':visited':''):prefix+':visited';
+  const identity=JSON.stringify([key,role,epoch,member]);
+  if(visitScope!==identity){
+   visitScope=identity;visitedCards=key?validSet(read(key,[])):new Set();
+   return;
+  }
+  // An accepted switch leaves the actual previous card, not all intervening
+  // positions. Loader/room reinitialization and duplicate snapshots add none.
+  if(force||!rendered||rendered===task.id||!byId.has(rendered))return;
+  if(key)for(const id of validSet(read(key,[])))visitedCards.add(id);
+  if(!visitedCards.has(rendered)){
+   visitedCards.add(rendered);
+   if(key)save(key,[...visitedCards]);
+  }
+ }
+ function setTask(task,force=false){
+  if(!task)return;
+  rememberVisited(task,force);"""),
         ("  $('#ogeSlideCount').textContent=(pages.indexOf(current.prototypeId)+1)+' / '+pages.length;",
          "  $('#ogeSlideCount').textContent='№'+current.examPosition+' / 5';"),
         ("  const blocked=joined()&&(!net||!canDriveWork()),ix=pages.indexOf(current.prototypeId);\n  $('#ogeIndex').disabled=blocked;\n  $('#ogePrev').disabled=blocked||ix<=0;\n  $('#ogeNext').disabled=blocked||ix>=pages.length-1;\n  $('#ogeVariant').disabled=blocked||(groups.get(current.prototypeId)?.length||0)<2;",
