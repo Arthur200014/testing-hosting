@@ -587,12 +587,40 @@ async function checkRememberedLogin(browser){
   assert.equal(await card(page).count(),0,'legacy non-OGE identity opened new homework');
   assert.equal(await readRemembered(page,legacyRememberKey),teacherCode,'legacy identity mismatch erased unrelated credentials');
   assert.equal(await f(page,'studentCode').isVisible(),true,'revoked credential did not return to login');
+  await authenticate(page,codeA);
+  // A different valid pupil's profile may remain in the legacy forms. Exiting
+  // the new form must not silently open that pupil's homework on reload.
+  await page.evaluate(([code,id,name])=>{
+   localStorage.setItem('egeStudentCode',code);
+   localStorage.setItem('egeStudentId',id);
+   localStorage.setItem('egeStudentName',name);
+  },[codeB,codes.get(codeB).id,codes.get(codeB).name]);
+  await f(page,'changeStudent').click();
+  assert.equal(await readRemembered(page),null,'exit retained the new OGE sign-in');
+  assert.equal(await readRemembered(page,legacyRememberKey),codeB,'exit erased the unrelated legacy sign-in');
+  const beforeExitReload=gas.auth.length;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await f(page,'loginForm').waitFor();
+  assert.equal(await card(page).count(),0,'exit was followed by automatic sign-in as a different legacy pupil');
+  assert.equal(gas.auth.length,beforeExitReload,'reload attempted a deliberately dismissed legacy profile');
+
+  await page.goto(origin+'/OGA/10/dz.html',{waitUntil:'domcontentloaded'});
+  await page.locator('#welcomeScreen.on').waitFor();
+  await f(page,'changeStudent').click();
+  await f(page,'studentCode').fill(codeA);
+  await f(page,'loginButton').click();
+  await page.locator('#welcomeScreen.on').waitFor();
+  const afterLegacySwitch=gas.auth.length;
+  await open();
+  await awaitAuthenticated(page);
+  assert.deepEqual(gas.auth.slice(afterLegacySwitch),[codeA],'changed legacy pupil did not become eligible again');
+  assert.equal(await f(page,'studentName').textContent(),codes.get(codeA).name);
   assert.equal(gas.posts.length,0,'credential restoration caused a journal write');
   await assertNoSensitiveStorage(page);
   assert.deepEqual(errors,[]);
   // Legacy fonts/styles may reference blocked CDNs; unknown GAS calls are not allowed.
   assert.deepEqual(gas.unexpected.filter(line=>!line.startsWith('Off-origin ')),[]);
-  console.log('PASS OGE homework remembered login · legacy → new, new → new, logout, offline recovery, revoked code');
+  console.log('PASS OGE homework remembered login · legacy → new, new → new, logout, offline recovery, revoked code, explicit exit guard');
  }finally{await context.close();}
 }
 let browser;
