@@ -31,7 +31,7 @@ command -v nft >/dev/null
 source_root=$(realpath -- "$1")
 control=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 base=7449c152acd9a570632e651ded5487b09ad047e6
-candidate_tree=40d5561916f97cec5eaa313e0d7d57f3c7ade989
+candidate_tree=19fc4a17670f0efe55ba8f7cbeae6a620df5b35f
 work=$(mktemp -d)
 ns="sa08-close-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 mkdir -p "$work"/{home,dotnet,node,nuget,driver,download} "$work/driver/node_modules/"{playwright,playwright-core}
@@ -42,7 +42,7 @@ stage=EXACT_SOURCE
 (
   [[ $(git -C "$source_root" rev-parse HEAD) == "$base" ]]
   [[ -z $(git -C "$source_root" status --porcelain) ]]
-  printf '%s  %s\n' 2c41268e0fd24185443f80a6fe907e664b4e4e07e504e59359fcd3eeeddab2b8 "$control/candidate.patch" | sha256sum -c
+  printf '%s  %s\n' 085cb0a6367b6b8be7d7b9ce016778b9d015f617cbf03c908ed1832a7d9af7c3 "$control/candidate.patch" | sha256sum -c
   git -C "$source_root" apply --check --index --whitespace=error-all "$control/candidate.patch"
   git -C "$source_root" apply --index --whitespace=error-all "$control/candidate.patch"
   git -C "$source_root" diff --cached --check

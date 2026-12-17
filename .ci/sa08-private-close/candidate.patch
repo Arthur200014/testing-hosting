@@ -490,10 +490,10 @@ index 4dd0fc41847190614957bd260e845c05e5c286ce..8240cde8b032f3dd96ae47be340d04b5
      private static VideoProviderUnavailableException Unavailable() => new("Video preview unavailable.");
 diff --git a/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ObservedLiveKitClose.cs b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ObservedLiveKitClose.cs
 new file mode 100644
-index 0000000000000000000000000000000000000000..c8d8d405d23e53b4290eab56cf481984d8dadb0d
+index 0000000000000000000000000000000000000000..558244e379959636d3dc332c01dac5b6bea5bee9
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ObservedLiveKitClose.cs
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,292 @@
 +using System.Diagnostics;
 +using System.Net;
 +using System.Net.Sockets;
@@ -513,6 +513,7 @@ index 0000000000000000000000000000000000000000..c8d8d405d23e53b4290eab56cf481984
 +    [Sa08RealObservedCloseFact]
 +    public async Task VideoCallsOrdinaryCloseDisconnectsTwoAuthorizedLiveKitBrowsers()
 +    {
++        MarkObservedClose(CloseDiagnosticPhase.FIXTURE_ENTRY);
 +        var inheritedNamespace = RequiredFixtureEnvironment("TAS_SA08_CLOSE_PARENT_NETNS");
 +        var ownNamespace = OperatingSystem.IsLinux() ? new FileInfo("/proc/self/ns/net").LinkTarget : null;
 +        if (Environment.GetEnvironmentVariable(ObservedCloseOptIn) != "1" ||
@@ -542,6 +543,7 @@ index 0000000000000000000000000000000000000000..c8d8d405d23e53b4290eab56cf481984
 +        // The isolated launcher owns disposal of the entire private SFU even on
 +        // failure. No second DeleteRoom in test cleanup, so the evidence can't
 +        // mistake forced teardown for ordinary server-driven departure.
++        MarkObservedClose(CloseDiagnosticPhase.TAS_AUTH);
 +        await VerifyCallHttpAsync(useChromium: false, closeStand: new(provider, transport, RealBrowsers: true));
 +    }
 +
@@ -564,6 +566,7 @@ index 0000000000000000000000000000000000000000..c8d8d405d23e53b4290eab56cf481984
 +    private static async Task VerifyTwoObservedCloseBrowsersAsync(string teacherToken, string pupilToken,
 +        Func<CancellationToken, Task> close)
 +    {
++        MarkObservedClose(CloseDiagnosticPhase.BROWSER_BEFORE_CLOSE);
 +        var node = ExistingFixturePath("TAS_SA08_NODE");
 +        var start = new ProcessStartInfo(node)
 +        {
@@ -593,6 +596,7 @@ index 0000000000000000000000000000000000000000..c8d8d405d23e53b4290eab56cf481984
 +            if (await process.StandardOutput.ReadLineAsync(ct) != "READY")
 +                throw new InvalidOperationException("Both authorized browsers did not confirm their shared room.");
 +            await close(ct);
++            MarkObservedClose(CloseDiagnosticPhase.BROWSER_ROOM_DELETED);
 +            await process.StandardInput.WriteLineAsync("VERIFIED_CLOSE".AsMemory(), ct);
 +            process.StandardInput.Close();
 +            if (await process.StandardOutput.ReadLineAsync(ct) != "BOTH_ROOM_DELETED")
@@ -610,6 +614,33 @@ index 0000000000000000000000000000000000000000..c8d8d405d23e53b4290eab56cf481984
 +                process.Kill(entireProcessTree: true);
 +                await process.WaitForExitAsync();
 +            }
++        }
++    }
++
++    private enum CloseDiagnosticPhase
++    {
++        FIXTURE_ENTRY, TAS_AUTH, LIVEKIT_PROVISION, TAS_JOIN, BROWSER_BEFORE_CLOSE, TAS_END,
++        PROVIDER_AND_DB_RECEIPT, BROWSER_ROOM_DELETED, BOARD_AFTER_CLOSE, WRITE_PRIVATE_PASS
++    }
++
++    private static void MarkObservedClose(CloseDiagnosticPhase stage)
++    {
++        if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable(ObservedCloseOptIn) != "1") return;
++        var file = Environment.GetEnvironmentVariable("TAS_SA08_CLOSE_PHASE_FILE");
++        if (file is null || !Path.IsPathFullyQualified(file)) return;
++        try
++        {
++            using var output = new FileStream(file, new FileStreamOptions
++            {
++                Access = FileAccess.Write, Mode = stage == CloseDiagnosticPhase.FIXTURE_ENTRY
++                    ? FileMode.CreateNew : FileMode.Append,
++                Share = FileShare.None, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
++            });
++            output.Write(System.Text.Encoding.ASCII.GetBytes(stage.ToString() + "\n"));
++        }
++        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
++        {
++            // Diagnostics must not affect acceptance.
 +        }
 +    }
 +
@@ -756,10 +787,10 @@ index 0000000000000000000000000000000000000000..c8d8d405d23e53b4290eab56cf481984
 +    }
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoCalls.cs b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoCalls.cs
-index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..d29b0a7489dabfe12ea90e4a34629f0d031885ea 100644
+index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..099cac852d9ca2712fa249100f4ad9823e624491 100644
 --- a/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoCalls.cs
 +++ b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoCalls.cs
-@@ -33,7 +33,7 @@ public sealed partial class TeacherSessionTests
+@@ -33,7 +33,7 @@
  
      private async Task VerifyCallHttpAsync(
          bool useChromium, bool useLiveKitProtocol = false,
@@ -768,7 +799,7 @@ index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..d29b0a7489dabfe12ea90e4a34629f0d
      {
          var testDatabase = Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING");
          var callDatabase = Environment.GetEnvironmentVariable("TAS_SA08_ISOLATED_POSTGRES");
-@@ -47,13 +47,13 @@ public sealed partial class TeacherSessionTests
+@@ -47,13 +47,13 @@
  
          await ResetAsync(factory);
          await using var dataSource = NpgsqlDataSource.Create(connection.ConnectionString);
@@ -785,7 +816,7 @@ index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..d29b0a7489dabfe12ea90e4a34629f0d
          var store = new PostgresCallSessionStore(dataSource);
          using var fixture = factory.WithWebHostBuilder(builder => builder
              .ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
-@@ -62,7 +62,8 @@ public sealed partial class TeacherSessionTests
+@@ -62,7 +62,8 @@
                  ["BoardPrototype:SigningKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x79, 32).ToArray()),
                  ["BoardPrototype:SceneRootKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)0x6b, 32).ToArray())
              }))
@@ -795,7 +826,7 @@ index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..d29b0a7489dabfe12ea90e4a34629f0d
          fixture.UseKestrel(k => k.Listen(IPAddress.Loopback, 0));
          using var owner = fixture.CreateClient();
          using var student = fixture.CreateClient();
-@@ -119,7 +120,7 @@ public sealed partial class TeacherSessionTests
+@@ -119,7 +120,7 @@
          Assert.Equal(HttpStatusCode.NotFound, (await wrongTeacher.PostAsJsonAsync(create, creation)).StatusCode);
          Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync(create,
              new { creation.idempotencyKey, workspaceId = Guid.NewGuid(), classId = Guid.NewGuid() })).StatusCode);
@@ -804,7 +835,15 @@ index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..d29b0a7489dabfe12ea90e4a34629f0d
  
          async Task<JsonElement> Board(HttpClient actor, string role)
          {
-@@ -141,7 +142,7 @@ public sealed partial class TeacherSessionTests
+@@ -133,6 +134,7 @@
+         Assert.Equal(boardBefore.GetProperty("board").GetString(), pupilBoardBefore.GetProperty("board").GetString());
+         Assert.Equal(boardBefore.GetProperty("sceneKey").GetString(), pupilBoardBefore.GetProperty("sceneKey").GetString());
+ 
++        if (closeStand?.RealBrowsers == true) MarkObservedClose(CloseDiagnosticPhase.LIVEKIT_PROVISION);
+         using var created = await owner.PostAsJsonAsync(create, creation);
+         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+         var session = await created.Content.ReadFromJsonAsync<JsonElement>();
+@@ -141,7 +143,7 @@
          using var repeat = await owner.PostAsJsonAsync(create, creation);
          Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
          Assert.Equal(id, (await repeat.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
@@ -813,7 +852,15 @@ index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..d29b0a7489dabfe12ea90e4a34629f0d
  
          string Teacher(string operation) => $"{CallHttpFixture.Prefix}/teacher/sessions/{id}/{operation}";
          string Student(string operation) => $"{CallHttpFixture.Prefix}/student/sessions/{id}/{operation}";
-@@ -173,7 +174,61 @@ public sealed partial class TeacherSessionTests
+@@ -166,6 +168,7 @@
+             Assert.True(response.Headers.CacheControl?.NoStore);
+             return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+         }
++        if (closeStand?.RealBrowsers == true) MarkObservedClose(CloseDiagnosticPhase.TAS_JOIN);
+         var teacherCredential = await Join(owner, Teacher("join"));
+         var pupilCredential = await Join(student, Student("join"));
+         var persisted = await store.FindAsync(workspace, id, CancellationToken.None);
+@@ -173,7 +176,63 @@
          Assert.Equal(new CallLessonScope(workspace, CallClassKind.Group, classId, lessonId), persisted.Scope);
  
          var remove = Teacher($"participants/{pupil}/revoke");
@@ -830,6 +877,7 @@ index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..d29b0a7489dabfe12ea90e4a34629f0d
 +            Assert.Equal(0, closeStand.Transport.Deletes);
 +            async Task CloseAndVerifyAsync(CancellationToken ct)
 +            {
++                if (closeStand.RealBrowsers) MarkObservedClose(CloseDiagnosticPhase.TAS_END);
 +                Assert.True(await closeStand.Provider.ObserveOwnedRoomAsync(persisted.ProviderRoomId, ct));
 +                async Task<CallSessionState> RequestCloseAsync()
 +                {
@@ -858,6 +906,7 @@ index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..d29b0a7489dabfe12ea90e4a34629f0d
 +                var simultaneous = await Task.WhenAll(first, second);
 +                Assert.Single(simultaneous, state => state == CallSessionState.Ended);
 +                Assert.Single(simultaneous, state => state == CallSessionState.Ending);
++                if (closeStand.RealBrowsers) MarkObservedClose(CloseDiagnosticPhase.PROVIDER_AND_DB_RECEIPT);
 +                Assert.Equal(CallSessionState.Ended, await RequestCloseAsync());
 +                Assert.Equal(1, closeStand.Transport.Deletes);
 +                Assert.Equal(1, closeStand.Transport.DeleteOk);
@@ -876,11 +925,22 @@ index 4d9a626dcdf6feb1c0e8a0f8d883f98c66bc0607..d29b0a7489dabfe12ea90e4a34629f0d
          {
              var teacherIdentity = provider.JoinRequests[0].ParticipantIdentity;
              var pupilIdentity = provider.JoinRequests[1].ParticipantIdentity;
-@@ -227,6 +282,7 @@ public sealed partial class TeacherSessionTests
+@@ -221,12 +280,18 @@
+             }
+         }
+ 
++        if (closeStand?.RealBrowsers == true) MarkObservedClose(CloseDiagnosticPhase.BOARD_AFTER_CLOSE);
+         var boardAfter = await Board(owner, "teacher");
+         var pupilBoardAfter = await Board(student, "student");
+         Assert.Equal(boardBefore.GetProperty("board").GetString(), boardAfter.GetProperty("board").GetString());
          Assert.Equal(boardBefore.GetProperty("sceneKey").GetString(), boardAfter.GetProperty("sceneKey").GetString());
          Assert.Equal(pupilBoardBefore.GetProperty("board").GetString(), pupilBoardAfter.GetProperty("board").GetString());
          Assert.Equal(pupilBoardBefore.GetProperty("sceneKey").GetString(), pupilBoardAfter.GetProperty("sceneKey").GetString());
-+        if (closeStand?.RealBrowsers == true) WriteObservedCloseEvidence();
++        if (closeStand?.RealBrowsers == true)
++        {
++            MarkObservedClose(CloseDiagnosticPhase.WRITE_PRIVATE_PASS);
++            WriteObservedCloseEvidence();
++        }
          if (useChromium)
          {
              await VerifyCallInChromiumAsync(owner, student, lessonId, pupil);

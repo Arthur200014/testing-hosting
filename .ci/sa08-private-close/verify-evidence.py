@@ -17,7 +17,7 @@ EXPECTED = {
 }
 STAGES = {
     "PRIVATE_NAMESPACE", "PINNED_VERSIONS", "BUILD_OFFLINE", "TLS_TRUST", "POSTGRES_TLS",
-    "LIVEKIT_PRIVATE_TLS", "AUTHENTICATED_CLOSE", "TEARDOWN", "COMPLETE",
+    "LIVEKIT_PRIVATE_TLS", "AUTHENTICATED_CLOSE", "RESULT_PERMISSIONS", "TEARDOWN", "COMPLETE",
 }
 
 
@@ -44,6 +44,50 @@ def unique_pairs(pairs):
     return decoded
 
 
+# Only failure telemetry; the existing PASS branch remains unchanged.
+CLOSE_DIAGNOSTIC_PHASES = (
+    "FIXTURE_ENTRY", "TAS_AUTH", "LIVEKIT_PROVISION", "TAS_JOIN",
+    "BROWSER_BEFORE_CLOSE", "TAS_END", "PROVIDER_AND_DB_RECEIPT",
+    "BROWSER_ROOM_DELETED", "BOARD_AFTER_CLOSE", "WRITE_PRIVATE_PASS",
+)
+
+
+def ordinary_close_stage(data):
+    if not data.endswith(b"\n"):
+        return "UNKNOWN"
+    values = data.decode("ascii").splitlines()
+    if not values or tuple(values) != CLOSE_DIAGNOSTIC_PHASES[:len(values)]:
+        return "UNKNOWN"
+    return values[-1]
+
+
+def ordinary_close_outcome(data):
+    if b"<!" in data:
+        return "EXACT_FQN_UNVERIFIED"
+    trx = ElementTree.fromstring(data)
+    cases = trx.findall(".//{*}UnitTestResult")
+    if len(cases) != 1 or cases[0].get("testName") != TEST:
+        return "EXACT_FQN_UNVERIFIED"
+    return {
+        "Failed": "EXACT_FQN_FAILED",
+        "NotExecuted": "EXACT_FQN_NOT_EXECUTED",
+        "Passed": "EXACT_FQN_PASSED",
+    }.get(cases[0].get("outcome"), "EXACT_FQN_UNVERIFIED")
+
+
+def ordinary_close_diagnostics(work):
+    info = {"substage": "UNKNOWN", "testOutcome": "EXACT_FQN_UNVERIFIED"}
+    try:
+        info["substage"] = ordinary_close_stage(own_private(work / "close-phase", 512))
+    except (OSError, ValueError):
+        pass
+    try:
+        info["testOutcome"] = ordinary_close_outcome(
+            own_private(work / "results" / "ordinary-close.trx", 4 * 1024 * 1024))
+    except (OSError, ValueError, ElementTree.ParseError):
+        pass
+    return info
+
 def run(work, exit_code, namespace_removed):
     phase = "UNKNOWN"
     try:
@@ -69,7 +113,10 @@ def run(work, exit_code, namespace_removed):
         if len(cases) != 1 or cases[0].get("testName") != TEST or cases[0].get("outcome") != "Passed":
             raise ValueError
     except (OSError, ValueError, TypeError, ElementTree.ParseError):
-        print(json.dumps({"status": "NOT_CONFIRMED", "stage": phase}, separators=(",", ":")))
+        failure = {"status": "NOT_CONFIRMED", "stage": phase}
+        if phase in {"AUTHENTICATED_CLOSE", "RESULT_PERMISSIONS"}:
+            failure.update(ordinary_close_diagnostics(work))
+        print(json.dumps(failure, separators=(",", ":")))
         return 1
     print(json.dumps({"status": "PASS", "scope": "isolated_authenticated_fixture", **EXPECTED}, separators=(",", ":")))
     return 0

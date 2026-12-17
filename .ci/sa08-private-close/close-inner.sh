@@ -134,6 +134,7 @@ $ready
 
 stage AUTHENTICATED_CLOSE
 [[ ! -e "$WORK/ordinary-close-evidence.json" && ! -L "$WORK/ordinary-close-evidence.json" ]]
+[[ ! -e "$WORK/close-phase" && ! -L "$WORK/close-phase" ]]
 mkdir "$WORK/results"
 cd "$SOURCE"
 env -i HOME="$HOME" PATH="$PATH" DOTNET_ROOT="$DOTNET_ROOT" DOTNET_CLI_HOME="$DOTNET_CLI_HOME" NUGET_PACKAGES="$NUGET_PACKAGES" \
@@ -143,10 +144,12 @@ env -i HOME="$HOME" PATH="$PATH" DOTNET_ROOT="$DOTNET_ROOT" DOTNET_CLI_HOME="$DO
   TAS_SA08_REAL_OBSERVED_CLOSE=1 TAS_SA08_PRIVATE_OBSERVED_CLOSE_STAND=1 TAS_SA08_CLOSE_PARENT_NETNS="$PARENT_NETNS" \
   TAS_SA08_CLOSE_MEDIA_KEY="$key" TAS_SA08_CLOSE_MEDIA_SECRET="$secret" \
   TAS_SA08_NODE="$node" TAS_SA08_CHROMIUM="$chromium" TAS_SA08_PLAYWRIGHT_MODULE="$pw" \
+  TAS_SA08_CLOSE_PHASE_FILE="$WORK/close-phase" \
   TAS_SA08_CLOSE_BROWSER_DRIVER="$driver" TAS_SA08_CLOSE_SDK="$sdk" TAS_SA08_CLOSE_EVIDENCE_FILE="$WORK/ordinary-close-evidence.json" \
   "$dotnet" test "$project" -c Release --no-build --no-restore \
   --filter 'FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.VideoCallsOrdinaryCloseDisconnectsTwoAuthorizedLiveKitBrowsers' \
   --results-directory "$WORK/results" --logger 'trx;LogFileName=ordinary-close.trx' >"$WORK/test.private.log" 2>&1
+stage RESULT_PERMISSIONS
 chmod 600 "$WORK/results/ordinary-close.trx"
 
 stage TEARDOWN
