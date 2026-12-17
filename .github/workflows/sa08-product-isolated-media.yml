@@ -1,0 +1,38 @@
+name: SA-08 exact product cabinet - isolated real media
+on:
+  push:
+    branches: [probe/sa08-product-real-media-20261217]
+    paths:
+      - '.github/workflows/sa08-product-isolated-media.yml'
+      - '.ci/sa08-product-real-media/candidate.patch'
+      - '.ci/sa08-product-real-media/candidate.paths'
+      - '.ci/sa08-product-real-media/candidate.blobs'
+      - '.ci/sa08-product-real-media/product-browser.cjs'
+      - '.ci/sa08-product-real-media/product-inner.sh'
+      - '.ci/sa08-product-real-media/hosted.sh'
+      - '.ci/sa08-product-real-media/summarize.py'
+permissions:
+  contents: read
+concurrency:
+  group: sa08-product-isolated-media-single
+  cancel-in-progress: false
+jobs:
+  exact-product-loopback:
+    if: github.ref == 'refs/heads/probe/sa08-product-real-media-20261217' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout only the isolated job files
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: control
+      - name: Checkout immutable public source base
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: application
+          ref: fc90fb427cca115b22f5d806e4d54b2e40b0dcae
+      - name: Replay the exact candidate and run local-only product acceptance
+        shell: bash
+        run: bash control/.ci/sa08-product-real-media/hosted.sh "$GITHUB_WORKSPACE/application"
