@@ -80,6 +80,7 @@ body.oge-guide[data-foundation][data-focus="work"] .oge-sheet:has(#ogeMaterialPa
 #ogeMaterialViewport:focus-visible {outline:3px solid #975122;outline-offset:-3px}
 #ogeMaterialDocument {padding:.6rem clamp(.55rem,1.3vw,1.05rem) 1rem;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem}
 #ogeMaterialDocument h3 {margin:.3rem 0 0;color:var(--horizon);font:800 clamp(1rem,1.9vw,1.24rem)/1.2 system-ui,sans-serif}
+#ogeMaterialDocument #ogeInlineContextHeading {margin-top:.7rem;padding-top:.7rem;border-top:1px solid #d5dacd}
 #ogeInlineContext,#ogeMaterialDocument #ogeStatement{max-width:none;overflow-wrap:anywhere}
 #ogeMaterialDocument #ogeStatement{max-height:none;overflow:visible}
 #ogeInlineContext .of-text {font:500 clamp(.93rem,1.25vw,1.18rem)/1.45 system-ui,sans-serif;white-space:pre-line}
@@ -341,12 +342,12 @@ def inline_themed_worksheet(source, patch):
  function materialScroll(y,x=materialViewport.scrollLeft){
   pointer?.flush();materialViewport.scrollTo({top:y,left:x,behavior:'instant'});
  }
- jumpContext.onclick=()=>materialScroll(0,0);
- jumpQuestion.onclick=()=>materialScroll(materialViewport.scrollTop+questionTitle.getBoundingClientRect().top-materialViewport.getBoundingClientRect().top-6,0);
+ jumpContext.onclick=()=>materialScroll(materialViewport.scrollTop+commonTitle.getBoundingClientRect().top-materialViewport.getBoundingClientRect().top-6,0);
+ jumpQuestion.onclick=()=>materialScroll(0,0);
  scrollUp.onclick=()=>materialScroll(materialViewport.scrollTop-materialViewport.clientHeight*.65);
  scrollDown.onclick=()=>materialScroll(materialViewport.scrollTop+materialViewport.clientHeight*.65);
- positioning.append(jumpContext,jumpQuestion,scrollUp,scrollDown);
- materialDoc.append(commonTitle,common,questionTitle,question,figureBoard);
+ positioning.append(jumpQuestion,jumpContext,scrollUp,scrollDown);
+ materialDoc.append(questionTitle,question,figureBoard,commonTitle,common);
  materialViewport.append(materialDoc);materialPane.append(materialViewport,materialInk);
  sheet.append(positioning,materialPane);
  let materialFrame=0;

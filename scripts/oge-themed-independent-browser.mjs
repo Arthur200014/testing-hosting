@@ -140,6 +140,10 @@ try{
   assert.match(await common.innerText(),/Заводская маркировка/i);
   assert.ok(await common.locator('svg').count(),'wheel diagram stays inline');
   assert.ok((await question.innerText()).trim(),'question is on the same board');
+  const railBox=await rail.boundingBox(),questionBox=await question.boundingBox();
+  assert.ok(questionBox.y>=railBox.y&&questionBox.y<railBox.y+railBox.height,'current question visible on entry without scrolling');
+  await p.getByRole('button',{name:'К условию',exact:true}).click();
+  assert.ok(await rail.evaluate(node=>node.scrollTop>0),'condition shortcut moves the inline document');
   assert.equal(await p.locator('dialog[open]').count(),0,'no source popup required');
   await openGuide(p,'?set=2.1&task=2',{offline:true});
   await source(p,tasksFor('2.1')[1]);
@@ -158,8 +162,8 @@ try{
   await materialInk.first().waitFor({state:'attached'});
   const before=await materialInk.first().boundingBox(), oldY=(await graph.boundingBox()).y;
   const saved=await rail.evaluate(e=>e.scrollTop);
-  await rail.evaluate(e=>{e.scrollTop+=36});
-  await p.waitForFunction(()=>document.querySelector('#ogeMaterialViewport').scrollTop!==0);
+  await rail.evaluate(e=>{e.scrollTop+=e.scrollHeight-e.clientHeight-e.scrollTop>=36?36:-36});
+  await p.waitForFunction(previous=>Math.abs(document.querySelector('#ogeMaterialViewport').scrollTop-previous)>10,saved);
   const graphY=(await graph.boundingBox()).y;
   assert.ok(Math.abs(graphY-oldY)>10,'scroll actually moves the source');
   await p.waitForFunction(({before,delta})=>Math.abs(document.querySelector('#ogeMaterialInk path[data-ink-id]').getBoundingClientRect().y-before-delta)<3,
