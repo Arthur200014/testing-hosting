@@ -141,7 +141,7 @@ function boot(){
  const session=createOgeHomeworkSession({homeworkId:selected.id,number:data.number,topicName:data.title,
   homeworkName:'ОГЭ №'+data.number+' · ДЗ '+slot+'. '+selected.title,homeworkUrl:location.origin+location.pathname+'?form='+slot});
  const intro=el('section',null,'homework-panel');intro.append(el('h2','ДЗ '+slot+'. '+selected.title),
-  el('p',tasks.length+' заданий. Войди по личному коду, чтобы результат записался за тобой.'));
+  el('p','Заданий: '+tasks.length+'. Войди по личному коду. Для записи в журнал преподаватель должен назначить тебе эту часть.'));
  const login=named('form','loginForm',null,'homework-login-line'),code=named('input','studentCode');
  code.type='password';code.autocomplete='off';code.maxLength=96;code.placeholder='Личный код';code.required=true;
  code.setAttribute('aria-label','Личный код ученика');const go=btn('loginButton','Войти',true);go.type='submit';login.append(code,go);

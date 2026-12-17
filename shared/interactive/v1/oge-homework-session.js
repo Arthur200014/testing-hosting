@@ -32,6 +32,24 @@ function isBoundStatus(records, id, assignmentId, legacy = false) {
       (legacy && agreed(records,'studentId',id) && agreed(records,'assignmentId',assignmentId)))) return true;
   return hasScope && /^HW-OGE\d{2}-/.test(assignmentId) && agreed(records,'programId','EGE_MATH',true);
 }
+// Strict initial and renewed verification for native and historic homework.
+// A cached code is only an input for this fresh scoped lookup, not an identity.
+export async function verifyOgeHomeworkStudent({code,jsonp}) {
+  const invite=token(code).toUpperCase();
+  if (!invite) throw fail('Введите код ученика.');
+  let response;
+  try { response=await jsonp({action:'validateStudent',code:invite,programId:PROGRAM}); } catch { throw fail('Не удалось подтвердить код ученика.'); }
+  const forms=bodies(response);
+  const id=token(forms.find(r=>token(r.studentId))?.studentId);
+  if (!forms.some(r=>r.ok===true) || denied(forms) || !id || id===invite || !agreed(forms,'studentId',id,true)
+      || forms.some(r=>r.active===false || (own(r,'role') && !['student','pupil','ученик'].includes(token(r.role).toLowerCase()))))
+    throw fail('Не удалось подтвердить код ученика.');
+  if (!agreed(forms,'programId',PROGRAM,true))
+    throw fail('Для этой работы нужен действующий код ученика программы ОГЭ.');
+  const name=token(forms.find(r=>token(r.studentName || r.name))?.studentName
+    ?? forms.find(r=>token(r.name))?.name) || 'Ученик';
+  return {id,name};
+}
 function monthAt(ms) {
   const parts = MONTH.formatToParts(ms);
   return parts.find(p=>p.type==='year').value + '-' + parts.find(p=>p.type==='month').value;
@@ -139,21 +157,7 @@ export function createOgeHomeworkSession({
     if (auth.month!==monthAt(now()))
       throw fail('Начался новый месяц по московскому времени. Войдите заново и проверьте статус работы.');
   }
-  async function lookup(invite) {
-    if (!invite) throw fail('Введите код ученика.');
-    let response;
-    try { response=await api.jsonp({action:'validateStudent',code:invite,programId:PROGRAM}); } catch { throw fail('Не удалось подтвердить код ученика.'); }
-    const forms=bodies(response);
-    const id=token(forms.find(r=>token(r.studentId))?.studentId);
-    if (!forms.some(r=>r.ok===true) || denied(forms) || !id || id===invite || !agreed(forms,'studentId',id,true)
-        || forms.some(r=>r.active===false || (own(r,'role') && !['student','pupil','ученик'].includes(token(r.role).toLowerCase()))))
-      throw fail('Не удалось подтвердить код ученика.');
-    if (!agreed(forms,'programId',PROGRAM,true))
-      throw fail('Для этой работы нужен действующий код ученика программы ОГЭ.');
-    const name=token(forms.find(r=>token(r.studentName || r.name))?.studentName
-      ?? forms.find(r=>token(r.name))?.name) || 'Ученик';
-    return {id,name};
-  }
+  function lookup(invite) { return verifyOgeHomeworkStudent({code:invite,jsonp:params=>api.jsonp(params)}); }
   async function authenticate(rawCode) {
     reset();
     const version=epoch, normalized=token(rawCode).toUpperCase();
@@ -228,7 +232,12 @@ export function createOgeHomeworkSession({
       scorePercent,durationSeconds:record.durationSeconds,completedAt:record.completedAt,schemaVersion:1};
     let response;
     try { response=await api.submitResult(payload); }
-    catch {
+    catch (error) {
+      // This explicit provider rejection is not an ambiguous network result.
+      // Keep the original attempt available after the teacher assigns it.
+      if (/^Не найдено назначение этого ДЗ/i.test(error?.message||'')) {
+        throw fail('Эта работа ещё не назначена вам. Попросите преподавателя назначить её. Попытка сохранена в браузере.');
+      }
       // A server-side duplicate may not carry saved:true. Only a separate,
       // strongly scoped status can confirm a previous submission.
       let observed;
@@ -288,12 +297,8 @@ export async function submitLegacyOgeHomework({
   const invite=token(getStudentCode?.()).toUpperCase();
   if (!invite || payload?.action!=='submitHomework' || payload.programId!==PROGRAM
       || !token(payload.assignmentId) || !isEventId(payload.eventId)) throw fail('Не подтверждён ученик или домашняя работа.');
-  const result=bodies(await jsonp({action:'validateStudent',code:invite,programId:PROGRAM}));
-  const id=token(result.find(x=>token(x.studentId))?.studentId);
-  if (!id || id===invite || denied(result) || !result.some(r=>r.ok===true || r.success===true)
-      || !agreed(result,'programId',PROGRAM,true)
-      || result.some(r=>r.active===false || (own(r,'role')&&!['student','pupil','ученик'].includes(token(r.role).toLowerCase())))
-      || ![id,invite].includes(token(payload.studentId))) {
+  const {id}=await verifyOgeHomeworkStudent({code:invite,jsonp});
+  if (![id,invite].includes(token(payload.studentId))) {
     throw fail('Не удалось подтвердить код ученика ОГЭ.');
   }
   const assignmentId=payload.assignmentId;

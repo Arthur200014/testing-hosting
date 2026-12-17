@@ -155,7 +155,7 @@ async function run(browser,origin,file,mode){
  if(process.env.ASSERT_STRICT==='1'&&!row.failure){
   if(row.errors.length)row.failure='Browser exception';
   if(mode==='ok'&&(!row.confirmed||row.posts.length!==1||!row.checks.length||row.checks.some(c=>c.program!=='OGE_MATH'||!c.homework||!c.student)))row.failure='Expected one confirmed verified submission and correct status check';
-  if(mode==='reject-auth'&&(row.posts.length||row.confirmed||!row.validatedRequests))row.failure='Bad identity attempted a save or was never validated';
+  if(mode==='reject-auth'&&(row.invalidOpened!==false||row.posts.length||row.confirmed||!row.validatedRequests))row.failure='Invalid code opened homework, attempted a save or was never validated';
   if(mode!=='ok'&&mode!=='reject-auth'&&(row.confirmed||row.browserStorage?.marker||row.visibleStatus.some(([,v])=>/результат (сохран[её]н|записан|отправлен и подтверждён)|работа уже .*отправлена|успешно отправлен/i.test(v))))row.failure='No stored row, but UI or marker says it exists';
  }
  console.log(JSON.stringify(row));if(row.failure)errs++;
