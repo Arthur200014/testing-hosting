@@ -197,6 +197,35 @@ try{
   assert.deepEqual(network,[]);
  }finally{await ctx.close();}
  console.log('PASS mobile offline exact-set navigation, keyboard theme switch, materials and disputed item note');
+ const progressCtx=await browser.newContext({offline:true,viewport:{width:390,height:844},serviceWorkers:'block',reducedMotion:'reduce'});
+ try{
+  const p=await progressCtx.newPage();
+  const stat=async(n)=>p.waitForFunction(n=>{
+   const bar=document.querySelector('#ogeProgressBar'),label=document.querySelector('#ogeProgressText');
+   return bar?.value===n&&bar.max===5&&label?.textContent.trim()===n+' / 5 пройдено';
+  },n,{timeout:5000});
+  const show=async(set,n,done)=>{await source(p,tasksFor(set)[n-1]);await stat(done);};
+  await openGuide(p,'?set=3.16&task=1',{offline:true});await show('3.16',1,0);
+  const step=async(dir,set,n,done)=>{await p.locator('#oge'+dir).click();await show(set,n,done);};
+  const jump=async(n,done)=>{await p.locator('#ogeIndex').selectOption(tasksFor('3.16')[n-1].id);await show('3.16',n,done);};
+  await step('Next','3.16',2,1);await step('Prev','3.16',1,2);
+  await step('Next','3.16',2,2);
+  await jump(4,2);await jump(5,3);
+  await step('Next','3.17',1,0);await step('Prev','3.16',5,4);
+  await step('Prev','3.16',4,4);
+  await step('Prev','3.16',3,4);await step('Next','3.16',4,5);
+  await p.reload();await show('3.16',1,5);
+  const graded=await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.endsWith(':solved')).flatMap(k=>JSON.parse(localStorage.getItem(k))));
+  assert.deepEqual(graded,[],'navigation does not create solved answers');
+  await openGuide(p,'?set=3.10&task=3',{offline:true});await show('3.10',3,0);
+  await step('Next','3.10',4,1);
+  const previousSolved=tasksFor('5.1')[0];
+  await p.evaluate(({key,id})=>localStorage.setItem(key,JSON.stringify([id])),
+    {key:guide.appId+':slideshow-v2:solved',id:previousSolved.id});
+  await openGuide(p,'?set=5.1&task=1',{offline:true});await show('5.1',1,1);
+  await step('Next','5.1',2,1);
+ }finally{await progressCtx.close();}
+ console.log('PASS independent completion by outgoing task, direct jump, previous, reload, and study-only question');
  const ctx2=await browser.newContext({serviceWorkers:'block',viewport:{width:1000,height:800}});
  try{
   const messages=[],checks=[],posts=[];
