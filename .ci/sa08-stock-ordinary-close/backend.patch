@@ -1,0 +1,537 @@
+diff --git a/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ObservedStockClose.cs b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ObservedStockClose.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae50d2dedb80485581cf39a27e6a047cd45888be
+--- /dev/null
++++ b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ObservedStockClose.cs
+@@ -0,0 +1,531 @@
++using System.Diagnostics;
++using System.Net;
++using System.Net.Http.Headers;
++using System.Net.Http.Json;
++using System.Net.Sockets;
++using System.Security.Claims;
++using System.Security.Cryptography;
++using System.Text.Json;
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.AspNetCore.Authentication.JwtBearer;
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Builder;
++using Microsoft.AspNetCore.Hosting;
++using Microsoft.AspNetCore.Http;
++using Microsoft.AspNetCore.Mvc.Testing;
++using Microsoft.AspNetCore.TestHost;
++using Microsoft.Extensions.Configuration;
++using Microsoft.Extensions.DependencyInjection;
++using Microsoft.Extensions.DependencyInjection.Extensions;
++using Npgsql;
++using TestingHosting.Platform.Persistence;
++using TestingHosting.Platform.IdentityAccess;
++using TestingHosting.Platform.VideoConferencing;
++
++namespace TestingHosting.Platform.IntegrationTests;
++
++public sealed partial class TeacherSessionTests
++{
++    private const string StockCloseOptIn = "TAS_SA08_STOCK_CLOSE";
++    private const string StockCabinetHost = "video-preview.tas.test";
++    private const string StockCabinetOrigin = "https://" + StockCabinetHost + "/";
++    private const string StockReady = "SA08_CLOSE_READY";
++    private const string StockConfirmed = "SA08_CLOSE_SERVER_CONFIRMED";
++    private const string StockBrowserEvidence = "stock-ordinary-close-browser.private.json";
++    private const string StockServerEvidence = "stock-ordinary-close-server.private.json";
++
++    [Sa08StockObservedCloseFact]
++    public async Task StockCabinetOrdinaryCloseDisconnectsBothAuthorizedBrowsers()
++    {
++        RequireStockCloseStand();
++        var work = RequiredFixtureEnvironment("WORK");
++        if (!Path.IsPathFullyQualified(work) || !Directory.Exists(work) ||
++            !File.Exists(Path.Combine(AppContext.BaseDirectory, "board-cabinet", "teacher.html")) ||
++            !File.Exists(Path.Combine(AppContext.BaseDirectory, "board-cabinet", "student.html")))
++            throw new InvalidOperationException("Expected the stock cabinet assets and private work directory.");
++        var seed = ReadStockSeed(Path.Combine(work, "synthetic-fixture.json"));
++        var appDb = StockLoopbackDatabase("Database__ConnectionString", "tas_product_app");
++        var callDb = StockLoopbackDatabase("VideoCallPreview__StoreConnectionString", "tas_product_calls");
++        var mediaKey = RequiredFixtureEnvironment("VideoCallPreview__LiveKitApiKey");
++        var mediaSecret = RequiredFixtureEnvironment("VideoCallPreview__LiveKitApiSecret");
++        if (!mediaKey.StartsWith("sa08_", StringComparison.Ordinal) || mediaKey.Length is < 16 or > 64 ||
++            !mediaKey.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ||
++            mediaSecret.Length != 64 || !mediaSecret.All(Uri.IsHexDigit))
++            throw new InvalidOperationException("Expected private synthetic media material.");
++        var boardSigning = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
++        var boardScene = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
++        var certificate = ExistingFixturePath("Kestrel__Certificates__Default__Path");
++
++        await using var source = NpgsqlDataSource.Create(callDb);
++        using var transport = new ObservedCloseTransport();
++        using var provider = NewObservedCloseProvider(mediaKey, mediaSecret, transport);
++        var stand = new ObservedCloseStand(provider, transport, RealBrowsers: true);
++        var lane = new StockObservedLane(source, provider, seed.Workspace);
++        using var parentFactory = new WebApplicationFactory<Program>();
++        using var stock = parentFactory.WithWebHostBuilder(builder => builder
++            .UseEnvironment("Staging").UseContentRoot(AppContext.BaseDirectory)
++            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
++            {
++                ["Database:ConnectionString"] = appDb,
++                ["Jwt:Issuer"] = RequiredFixtureEnvironment("Jwt__Issuer"),
++                ["Jwt:Audience"] = RequiredFixtureEnvironment("Jwt__Audience"),
++                ["Jwt:SigningKey"] = RequiredFixtureEnvironment("Jwt__SigningKey"),
++                ["StudentCodes:Pepper"] = RequiredFixtureEnvironment("StudentCodes__Pepper"),
++                ["Cors:AllowedOrigins:0"] = StockCabinetOrigin.TrimEnd('/'),
++                ["VideoCallPreview:Enabled"] = "true",
++                ["VideoCallPreview:StagingMediaVerified"] = "true",
++                ["VideoCallPreview:PrivateCabinetVerified"] = "true",
++                ["VideoCallPreview:CabinetOrigin"] = StockCabinetOrigin.TrimEnd('/'),
++                ["VideoCallPreview:WorkspaceAllowlist"] = seed.Workspace.ToString("D"),
++                ["VideoCallPreview:LiveKitHost"] = ObservedMediaHost,
++                ["VideoCallPreview:LiveKitApiKey"] = mediaKey,
++                ["VideoCallPreview:LiveKitApiSecret"] = mediaSecret,
++                ["VideoCallPreview:StoreConnectionString"] = callDb,
++                ["BoardPrototype:Enabled"] = "true",
++                ["BoardPrototype:StagingWorkspaceId"] = seed.Workspace.ToString("D"),
++                ["BoardPrototype:SigningKey"] = boardSigning,
++                ["BoardPrototype:SceneRootKey"] = boardScene,
++                ["HostedSignalRBoard:Enabled"] = "false"
++            }))
++            .ConfigureTestServices(services =>
++            {
++                services.RemoveAll<ILessonVideoPreviewLane>();
++                services.AddSingleton<ILessonVideoPreviewLane>(lane);
++                services.AddSingleton<IStartupFilter>(new StockObservedStart(lane, seed.Lesson, seed.Workspace));
++            }));
++        stock.UseKestrel(k => k.Listen(IPAddress.Loopback, 24443,
++            options => options.UseHttps(certificate, RequiredFixtureEnvironment("Kestrel__Certificates__Default__Password"))));
++        using var startHost = stock.CreateClient(); // Start only; all following requests use the pinned HTTPS authority.
++        using var owner = StockCabinetClient();
++        using var pupil = StockCabinetClient();
++        using var authDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
++        var ct = authDeadline.Token;
++        var teacherToken = await StockLoginAsync(owner, "/api/v1/teacher-sessions",
++            new { email = seed.TeacherEmail, password = seed.TeacherPassword, persistent = true }, ct);
++        var pupilToken = await StockLoginAsync(pupil, "/api/v1/student-sessions/login",
++            new StudentLoginRequest(seed.PupilLogin, seed.PupilPassword, true), ct);
++        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", teacherToken);
++        pupil.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pupilToken);
++        teacherToken = pupilToken = string.Empty;
++        var before = await StockBoardBothAsync(owner, pupil, seed.Lesson, ct);
++        Assert.Equal($"lesson-{seed.Lesson:N}", before.Board);
++
++        using var time = new CancellationTokenSource(TimeSpan.FromSeconds(105));
++        await WithStockBrowserReadyAsync(work, async operation =>
++        {
++            var key = LessonCallReservationKey.For(seed.Lesson);
++            var current = await lane.Store.FindByIdempotencyKeyAsync(seed.Workspace, key, operation);
++            Assert.NotNull(current);
++            Assert.Equal(new CallLessonScope(seed.Workspace, CallClassKind.Group, seed.Group, seed.Lesson), current.Scope);
++            Assert.Equal(CallSessionState.Active, current.State);
++            Assert.Equal(provider.Key, current.ProviderKey);
++            Assert.Equal(1, transport.Creates);
++            Assert.Equal(0, transport.Deletes);
++            Assert.True(await provider.ObserveOwnedRoomAsync(current.ProviderRoomId, operation));
++            Assert.Equal(2, await StockRoleCountAsync(source, current, operation));
++            Assert.Equal(before, await StockBoardBothAsync(owner, pupil, seed.Lesson, operation));
++            var principal = Assert.IsAssignableFrom<ClaimsPrincipal>(lane.StartPrincipal);
++            var finish = new EndCallSessionRequest(current.Id, current.Generation);
++
++            async Task<CallSession> EndOnIndependentScopeAsync()
++            {
++                await using var scope = stock.Services.CreateAsyncScope();
++                var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
++                var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
++                var policy = LessonCallAccessPolicy.TryCreate(db, authorization, principal, "teacher");
++                Assert.NotNull(policy);
++                var lifecycle = new ObservedCallLifecycle(provider, lane.Store,
++                    new StockOrdinaryManagePolicy(policy, stand), TimeProvider.System);
++                return await lifecycle.CloseAndConfirmAsync(policy.Actor, finish, operation);
++            }
++
++            var a = EndOnIndependentScopeAsync();
++            var b = EndOnIndependentScopeAsync();
++            try
++            {
++                var first = await Task.WhenAny(a, b).WaitAsync(TimeSpan.FromSeconds(8), operation);
++                Assert.Equal(CallSessionState.Ending, (await first).State);
++                Assert.Equal(2, stand.AuthorizedActiveReads);
++            }
++            finally { transport.ReleaseDeleteReceipt(); }
++            var outcomes = await Task.WhenAll(a, b);
++            Assert.Single(outcomes, row => row.State == CallSessionState.Ending);
++            Assert.Single(outcomes, row => row.State == CallSessionState.Ended);
++            var final = await EndOnIndependentScopeAsync();
++            Assert.Equal(CallSessionState.Ended, final.State);
++            Assert.Equal(1, transport.Deletes);
++            Assert.Equal(1, transport.DeleteOk);
++            Assert.False(await provider.ObserveOwnedRoomAsync(current.ProviderRoomId, operation));
++            var durable = await new PostgresCallSessionStore(source).FindAsync(seed.Workspace, current.Id, operation);
++            Assert.Equal(CallSessionState.Ended, durable?.State);
++            Assert.NotNull(durable?.EndedAt);
++            Assert.Equal(current.Scope, durable?.Scope);
++            Assert.Equal(before, await StockBoardBothAsync(owner, pupil, seed.Lesson, operation));
++            // WithStockBrowserReadyAsync only emits the CONFIRMED line after all of this succeeds.
++        }, time.Token);
++
++        WriteStockServerEvidence(Path.Combine(work, StockServerEvidence));
++    }
++
++    private static async Task WithStockBrowserReadyAsync(string work, Func<CancellationToken, Task> verifyServer,
++        CancellationToken ct)
++    {
++        var run = new ProcessStartInfo(ExistingFixturePath("TAS_SA08_NODE"))
++        {
++            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
++        };
++        run.ArgumentList.Add(ExistingFixturePath("TAS_SA08_STOCK_BROWSER_DRIVER"));
++        run.ArgumentList.Add("browser-close");
++        run.Environment.Clear();
++        foreach (var name in new[] { "PATH", "HOME", "TMPDIR", "LD_LIBRARY_PATH", "PLAYWRIGHT_BROWSERS_PATH",
++            "SSL_CERT_FILE", "SSL_CERT_DIR", "SA08_CHROMIUM" })
++        {
++            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value) run.Environment[name] = value;
++        }
++        run.Environment["WORK"] = work;
++        run.Environment[StockCloseOptIn] = "1";
++        var reportPath = Path.Combine(work, StockBrowserEvidence);
++        if (File.Exists(reportPath) || new FileInfo(reportPath).LinkTarget is not null)
++            throw new InvalidOperationException("Expected a fresh private browser receipt.");
++
++        using var child = Process.Start(run) ?? throw new InvalidOperationException("Could not start the stock browser fixture.");
++        try
++        {
++            var discard = child.StandardError.BaseStream.CopyToAsync(Stream.Null, ct);
++            await ConfirmStockClosePipeAsync(child.StandardOutput, child.StandardInput, verifyServer, ct);
++            child.StandardInput.Close(); // Fixed packet intentionally requires EOF.
++            if (await child.StandardOutput.ReadLineAsync(ct) is not null)
++                throw new InvalidOperationException("Unexpected browser fixture output.");
++            await child.WaitForExitAsync(ct);
++            await discard;
++            Assert.Equal(0, child.ExitCode);
++            VerifyStockBrowserReceipt(reportPath);
++        }
++        finally
++        {
++            if (!child.HasExited)
++            {
++                child.Kill(entireProcessTree: true);
++                await child.WaitForExitAsync();
++            }
++        }
++    }
++
++    private static async Task ConfirmStockClosePipeAsync(TextReader browser, TextWriter reply,
++        Func<CancellationToken, Task> verifyServer, CancellationToken ct)
++    {
++        if (!await ReadStockReadyAsync(browser, ct))
++            throw new InvalidOperationException("Actual browser media was not ready for ordinary close.");
++        using var closeClock = CancellationTokenSource.CreateLinkedTokenSource(ct);
++        closeClock.CancelAfter(TimeSpan.FromSeconds(16)); // Browser waits 20 s for a fixed reply.
++        await verifyServer(closeClock.Token);
++        // There is deliberately no success frame on a pending/unknown server result.
++        reply.NewLine = "\n";
++        await reply.WriteLineAsync(StockConfirmed.AsMemory(), ct);
++        await reply.FlushAsync(ct);
++    }
++
++    private static async Task<bool> ReadStockReadyAsync(TextReader reader, CancellationToken ct)
++    {
++        // Fixed exact ASCII frame; no attempt to parse or print untrusted child output.
++        var expected = StockReady + "\n";
++        var frame = new char[expected.Length];
++        int read = await reader.ReadBlockAsync(frame.AsMemory(), ct);
++        return read == frame.Length && frame.AsSpan().SequenceEqual(expected.AsSpan());
++    }
++
++    private static void VerifyStockBrowserReceipt(string path)
++    {
++        using var report = ReadStockPrivateJson(path);
++        var r = report.RootElement;
++        string[] names = ["schema", "teacherInitial", "pupilInitial", "teacherStarts", "pupilStarts", "joins",
++            "roomDeleted", "remoteMediaDetached"];
++        Assert.Equal(names.Order().ToArray(), r.EnumerateObject().Select(item => item.Name).Order().ToArray());
++        Assert.Equal(1, r.GetProperty("schema").GetInt32());
++        Assert.Equal(1, r.GetProperty("teacherStarts").GetInt32());
++        Assert.Equal(0, r.GetProperty("pupilStarts").GetInt32());
++        Assert.Equal(2, r.GetProperty("joins").GetInt32());
++        Assert.Equal(2, r.GetProperty("roomDeleted").GetInt32());
++        Assert.Equal(2, r.GetProperty("remoteMediaDetached").GetInt32());
++        foreach (var role in new[] { "teacherInitial", "pupilInitial" })
++        {
++            var stats = r.GetProperty(role);
++            Assert.True(stats.GetProperty("renderedFrames").GetInt32() >= 4);
++            Assert.True(stats.GetProperty("framesDecoded").GetInt32() >= 4);
++            Assert.True(stats.GetProperty("audioPackets").GetInt32() >= 5);
++            Assert.True(stats.GetProperty("audioSamples").GetInt32() >= 1);
++            Assert.True(stats.GetProperty("videoPackets").GetInt32() >= 5);
++        }
++    }
++
++    private static void WriteStockServerEvidence(string path)
++    {
++        if (!OperatingSystem.IsLinux()) throw new InvalidOperationException("Linux fixture only.");
++        using var output = new FileStream(path, new FileStreamOptions
++        {
++            Access = FileAccess.Write, Mode = FileMode.CreateNew, Share = FileShare.None,
++            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
++        });
++        JsonSerializer.Serialize(output, new
++        {
++            schema = 1, exactBoundRoom = true, joinedRoles = 2, closeRequests = 2, deleteDispatches = 1,
++            typedDeleteOk = true, exactRoomAbsent = true, durableEnded = true, sameLessonBoardPermits = true,
++            browserRoomDeleted = 2, boardPermitSamples = 3, boardDrawingNotTested = true
++        });
++    }
++
++    private static async Task<int> StockRoleCountAsync(NpgsqlDataSource source, CallSession room, CancellationToken ct)
++    {
++        await using var command = source.CreateCommand("""
++            SELECT CASE WHEN count(*)=2 AND count(*) FILTER (WHERE role=1)=1
++                   AND count(*) FILTER (WHERE role=2)=1 THEN 2 ELSE 0 END
++            FROM tas_video_sa08.call_participants
++            WHERE workspace_id=@workspace AND session_id=@call AND generation=@generation
++            """);
++        command.Parameters.AddWithValue("workspace", room.WorkspaceId);
++        command.Parameters.AddWithValue("call", room.Id);
++        command.Parameters.AddWithValue("generation", room.Generation);
++        return Assert.IsType<int>(await command.ExecuteScalarAsync(ct));
++    }
++
++    private static async Task<(string Board, string Scene)> StockBoardBothAsync(HttpClient owner, HttpClient pupil,
++        Guid lesson, CancellationToken ct)
++    {
++        async Task<(string Board, string Scene)> Read(HttpClient client, string role)
++        {
++            using var reply = await client.PostAsync($"/api/v1/{role}/board-prototype/lessons/{lesson:D}/permit", null, ct);
++            Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
++            var result = await reply.Content.ReadFromJsonAsync<JsonElement>(ct);
++            return (result.GetProperty("board").GetString()!, result.GetProperty("sceneKey").GetString()!);
++        }
++        var teacherPermit = await Read(owner, "teacher");
++        Assert.Equal(teacherPermit, await Read(pupil, "student"));
++        Assert.False(string.IsNullOrWhiteSpace(teacherPermit.Scene));
++        return teacherPermit;
++    }
++
++    private static async Task<string> StockLoginAsync(HttpClient client, string path, object body, CancellationToken ct)
++    {
++        using var response = await client.PostAsJsonAsync(path, body, ct);
++        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
++        var json = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
++        var token = json.GetProperty("accessToken").GetString();
++        if (token is not { Length: > 10 and <= 8192 }) throw new InvalidOperationException("Expected authenticated fixture session.");
++        return token;
++    }
++
++    private static HttpClient StockCabinetClient()
++    {
++        var http = new HttpClient(new SocketsHttpHandler
++        {
++            AllowAutoRedirect = false, UseProxy = false, UseCookies = false,
++            ConnectCallback = async (context, ct) =>
++            {
++                if (context.DnsEndPoint.Host != StockCabinetHost || context.DnsEndPoint.Port != 443)
++                    throw new InvalidOperationException("Not the disposable cabinet.");
++                var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
++                try
++                {
++                    await socket.ConnectAsync(new IPEndPoint(IPAddress.Loopback, 443), ct);
++                    return new NetworkStream(socket, ownsSocket: true);
++                }
++                catch
++                {
++                    socket.Dispose();
++                    throw;
++                }
++            }
++        }) { BaseAddress = new Uri(StockCabinetOrigin), Timeout = TimeSpan.FromSeconds(6), MaxResponseContentBufferSize = 65536 };
++        return http;
++    }
++
++    private static void RequireStockCloseStand()
++    {
++        var parent = RequiredFixtureEnvironment("TAS_SA08_CLOSE_PARENT_NETNS");
++        var own = OperatingSystem.IsLinux() ? new FileInfo("/proc/self/ns/net").LinkTarget : null;
++        if (Environment.GetEnvironmentVariable(StockCloseOptIn) != "1" ||
++            Environment.GetEnvironmentVariable("TAS_SA08_PRIVATE_OBSERVED_CLOSE_STAND") != "1" ||
++            !parent.StartsWith("net:[", StringComparison.Ordinal) || own is null || own == parent ||
++            !own.StartsWith("net:[", StringComparison.Ordinal) || !File.Exists(RequiredFixtureEnvironment("SSL_CERT_FILE")))
++            throw new InvalidOperationException("Expected the dedicated loopback TLS namespace.");
++    }
++
++    private static string StockLoopbackDatabase(string name, string expectedDatabase)
++    {
++        var value = new NpgsqlConnectionStringBuilder(RequiredFixtureEnvironment(name));
++        if (value.Host != "127.0.0.1" || value.Port != 27433 || value.Database != expectedDatabase ||
++            value.SslMode != SslMode.VerifyFull || value.RootCertificate != RequiredFixtureEnvironment("SSL_CERT_FILE"))
++            throw new InvalidOperationException("Expected the named disposable TLS database.");
++        return value.ConnectionString;
++    }
++
++    private sealed record StockSeed(Guid Workspace, Guid Group, Guid Lesson,
++        string TeacherEmail, string TeacherPassword, string PupilLogin, string PupilPassword);
++
++    private static StockSeed ReadStockSeed(string path)
++    {
++        using var source = ReadStockPrivateJson(path);
++        var value = source.RootElement;
++        var seed = new StockSeed(value.GetProperty("workspaceId").GetGuid(), value.GetProperty("groupId").GetGuid(),
++            value.GetProperty("lessonId").GetGuid(), value.GetProperty("teacherEmail").GetString() ?? "",
++            value.GetProperty("teacherPassword").GetString() ?? "", value.GetProperty("pupilLogin").GetString() ?? "",
++            value.GetProperty("pupilPassword").GetString() ?? "");
++        if (seed.Workspace == Guid.Empty || seed.Group == Guid.Empty || seed.Lesson == Guid.Empty ||
++            !seed.TeacherEmail.StartsWith("synthetic-night-", StringComparison.Ordinal) ||
++            !seed.TeacherEmail.EndsWith("@qa.invalid", StringComparison.Ordinal) ||
++            !seed.PupilLogin.StartsWith("sa08-", StringComparison.Ordinal) ||
++            !seed.TeacherPassword.StartsWith("Synthetic-", StringComparison.Ordinal) ||
++            !seed.PupilPassword.StartsWith("Synthetic-", StringComparison.Ordinal))
++            throw new InvalidOperationException("Expected the existing synthetic seeder's receipt.");
++        return seed;
++    }
++
++    private static JsonDocument ReadStockPrivateJson(string path)
++    {
++        var info = new FileInfo(path);
++        if (!OperatingSystem.IsLinux() || info.LinkTarget is not null || !info.Exists ||
++            info.Length is <= 0 or > 8192 || File.GetUnixFileMode(path) != (UnixFileMode.UserRead | UnixFileMode.UserWrite))
++            throw new InvalidOperationException("Expected a small fresh private receipt.");
++        using var input = File.OpenRead(path);
++        return JsonDocument.Parse(input);
++    }
++
++    private sealed class StockObservedLane(NpgsqlDataSource source, PreviewLiveKitProvider provider, Guid workspace)
++        : ILessonVideoPreviewLane
++    {
++        public bool Allows(Guid id) => id == workspace;
++        public Uri ClientOrigin => provider.ClientOrigin;
++        public IPreviewCallStore Store { get; } = new PostgresCallSessionStore(source);
++        public IVideoProvider Provider => provider;
++        public IScopedVideoJoinProvider JoinProvider => provider;
++        internal IObservedVideoRoomProvider Observed => provider;
++        internal ClaimsPrincipal? StartPrincipal;
++        public Task<bool> IsStoreReadyAsync(CancellationToken ct) => PostgresCallSessionStore.IsPreviewReadyAsync(source, ct);
++        public Task<bool> IsProviderReadyAsync(CancellationToken ct) => provider.IsReadyAsync(ct);
++        public Task<bool> HasRoomAsync(string room, CancellationToken ct) => provider.HasRoomAsync(room, ct);
++    }
++
++    private sealed class StockObservedStart(StockObservedLane lane, Guid lesson, Guid workspace) : IStartupFilter
++    {
++        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
++        {
++            app.Use(following => async http =>
++            {
++                var url = http.Request.Path.Value;
++                if (!HttpMethods.IsPost(http.Request.Method) ||
++                    url?.StartsWith("/api/v1/teacher/lessons/", StringComparison.Ordinal) != true ||
++                    !url.TrimEnd('/').EndsWith("/video-call", StringComparison.OrdinalIgnoreCase))
++                {
++                    await following(http);
++                    return;
++                }
++
++                // Only the stock start request is intercepted. Discovery and both role joins remain
++                // the original Program routes using this test host's exact bound provider.
++                http.Response.Headers.CacheControl = "private, no-store";
++                http.Response.Headers["Referrer-Policy"] = "no-referrer";
++                if (url != $"/api/v1/teacher/lessons/{lesson:D}/video-call" || !http.Request.IsHttps ||
++                    http.Request.Host.Value != StockCabinetHost || http.Request.ContentLength is > 0)
++                {
++                    http.Response.StatusCode = 404;
++                    return;
++                }
++                var authentication = await http.AuthenticateAsync(JwtBearerDefaults.AuthenticationScheme);
++                if (!authentication.Succeeded || authentication.Principal is null)
++                {
++                    http.Response.StatusCode = 401;
++                    return;
++                }
++                var services = http.RequestServices;
++                var policy = LessonCallAccessPolicy.TryCreate(services.GetRequiredService<PlatformDbContext>(),
++                    services.GetRequiredService<IAuthorizationService>(), authentication.Principal, "teacher");
++                if (policy is null || policy.Actor.WorkspaceId != workspace)
++                {
++                    http.Response.StatusCode = 404;
++                    return;
++                }
++                try
++                {
++                    var ct = http.RequestAborted;
++                    if (!await lane.IsStoreReadyAsync(ct) || !await lane.IsProviderReadyAsync(ct))
++                        throw new VideoProviderUnavailableException("Private fixture unavailable.");
++                    var lifecycle = new ObservedCallLifecycle(lane.Observed, lane.Store, policy, TimeProvider.System);
++                    var created = await lifecycle.ProvisionOrObserveAsync(policy.Actor, lesson, ct);
++                    if (created.State != CallSessionState.Active) throw new CallSessionConflictException("Unconfirmed start.");
++                    Interlocked.CompareExchange(ref lane.StartPrincipal, authentication.Principal.Clone(), null);
++                    await http.Response.WriteAsJsonAsync(new { created.Id, created.Generation }, ct);
++                }
++                catch (CallAccessDeniedException) { http.Response.StatusCode = 404; }
++                catch (CallSessionConflictException) { http.Response.StatusCode = 409; }
++                catch (Exception e) when (e is VideoProviderUnavailableException or NpgsqlException or TimeoutException)
++                { http.Response.StatusCode = 503; }
++            });
++            next(app);
++        };
++    }
++
++    private sealed class StockOrdinaryManagePolicy(LessonCallAccessPolicy live, ObservedCloseStand stand) : ICallAccessPolicy
++    {
++        public Task<CallLessonScope?> ResolveAuthorizedCreateScopeAsync(CallActor actor, Guid lesson, CancellationToken ct) =>
++            live.ResolveAuthorizedCreateScopeAsync(actor, lesson, ct);
++        public Task<bool> CanJoinAsync(CallActor actor, CallSession session, CancellationToken ct) =>
++            live.CanJoinAsync(actor, session, ct);
++        public Task<bool> CanRevokeParticipantAsync(CallActor actor, CallSession session, Guid member, CancellationToken ct) =>
++            Task.FromResult(false);
++        public async Task<bool> CanManageAsync(CallActor actor, CallSession session, CancellationToken ct)
++        {
++            if (actor.Role != VideoParticipantRole.Teacher || !await live.CanJoinAsync(actor, session, ct)) return false;
++            await stand.BeforeEndingCompareAndSwapAsync(session, ct);
++            return true;
++        }
++    }
++
++    [Theory]
++    [InlineData("SA08_CLOSE_READY\n", true)]
++    [InlineData("DONE\n", false)]
++    [InlineData("SA08_CLOSE_READY", false)]
++    [InlineData("SA08_CLOSE_READY_WITH_MORE\n", false)]
++    public async Task StockCloseReadyFrameRequiresTheExactBoundedPacket(string frame, bool expected)
++    {
++        using var input = new StringReader(frame);
++        Assert.Equal(expected, await ReadStockReadyAsync(input, CancellationToken.None));
++    }
++
++    [Fact]
++    public async Task StockCloseReadyFrameGatesAnExactServerConfirmation()
++    {
++        using var output = new StringWriter();
++        var attempted = 0;
++        using (var notReady = new StringReader("DONE\n"))
++        {
++            await Assert.ThrowsAsync<InvalidOperationException>(() => ConfirmStockClosePipeAsync(notReady, output,
++                _ => { attempted++; return Task.CompletedTask; }, CancellationToken.None));
++        }
++        Assert.Equal(0, attempted);
++        Assert.Empty(output.ToString());
++        using (var ready = new StringReader("SA08_CLOSE_READY\n"))
++        {
++            await Assert.ThrowsAsync<InvalidOperationException>(() => ConfirmStockClosePipeAsync(ready, output,
++                _ => { attempted++; return Task.FromException(new InvalidOperationException("No durable confirmation.")); },
++                CancellationToken.None));
++        }
++        Assert.Equal(1, attempted);
++        Assert.Empty(output.ToString());
++        using (var ready = new StringReader("SA08_CLOSE_READY\n"))
++        {
++            await ConfirmStockClosePipeAsync(ready, output, _ => { attempted++; return Task.CompletedTask; },
++                CancellationToken.None);
++        }
++        Assert.Equal(2, attempted);
++        Assert.Equal("SA08_CLOSE_SERVER_CONFIRMED\n", output.ToString());
++    }
++
++    private sealed class Sa08StockObservedCloseFactAttribute : FactAttribute
++    {
++        public Sa08StockObservedCloseFactAttribute()
++        {
++            if (Environment.GetEnvironmentVariable(StockCloseOptIn) != "1")
++                Skip = "Requires the pre-provisioned isolated stock cabinet, TLS media and disposable PostgreSQL.";
++        }
++    }
++}
