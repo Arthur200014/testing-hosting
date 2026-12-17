@@ -44,7 +44,7 @@ chromium=$(node -p "require('playwright').chromium.executablePath()")
 test -x "$chromium"
 ./livekit-server --version
 rc=0
-in_sys_net env NODE_ENV=test LOCAL_CHROMIUM="$chromium" LIVEKIT_RTC_MODE=udp timeout 160s node probe.cjs > probe-private.log 2>&1 || rc=$?
+in_sys_net env NODE_ENV=test LOCAL_CHROMIUM="$chromium" LIVEKIT_RTC_MODE=udp SA08_HOSTED_LOOPBACK=1 timeout 160s node probe.cjs > probe-private.log 2>&1 || rc=$?
 python3 - "$rc" <<'EVIDENCE'
 import json,sys
 from pathlib import Path
@@ -53,7 +53,7 @@ d=json.loads(f.read_text()) if f.is_file() else {}
 if int(sys.argv[1]) or d.get('status')!='PASS':
     e=d.get('error','')
     stage='BLOCKED_BEFORE_SIGNALING' if any(k in e for k in ('netlinkrib','signaling HTTP listener','LiveKit exited early')) else 'MEDIA_NOT_CONFIRMED'
-    print(json.dumps({'status':stage,'exit':int(sys.argv[1]),'step':d.get('stage'),'errorCode':d.get('errorCode'),'chromium':d.get('chromium'),'lastObserved':d.get('lastObserved')},ensure_ascii=False))
+    print(json.dumps({'status':stage,'exit':int(sys.argv[1]),'step':d.get('stage'),'errorCode':d.get('errorCode'),'chromium':d.get('chromium'),'lastObserved':d.get('lastObserved'),'connection':d.get('connectionEvidence')},ensure_ascii=False))
     raise SystemExit(1)
 assert d.get('initial') and d.get('toggle',{}).get('framesResumed') is True and d.get('rejoin')
 assert d.get('cleanExit')==['disconnected','disconnected'] and d.get('serverShutdown',{}).get('forced') is False

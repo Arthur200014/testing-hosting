@@ -29,6 +29,14 @@ const html = `<!doctype html><meta charset="utf-8"><title>TAS local media fixtur
 <script src="/sdk.js"></script>
 <script>
  let room; const remote={};
+ let signal=false, connected=false;
+ window.connectionEvidence=()=>({
+   signal, connected,
+   ice:PCs.filter(pc=>pc.connectionState!=='closed').map(pc=>({
+     state:pc.iceConnectionState,
+     gathering:pc.iceGatheringState,
+   })).slice(-4)
+ });
  const stats=async()=> {
    const types={};
    for(const pc of PCs) {
@@ -45,6 +53,9 @@ const html = `<!doctype html><meta charset="utf-8"><title>TAS local media fixtur
  window.probe={ async join(url,token){
    for(const key of Object.keys(remote)) delete remote[key];
    room = new LivekitClient.Room({adaptiveStream:false,dynacast:false});
+   signal=false; connected=false;
+   room.on(LivekitClient.RoomEvent.SignalConnected,()=>{signal=true;});
+   room.on(LivekitClient.RoomEvent.Connected,()=>{connected=true;});
    room.on(LivekitClient.RoomEvent.TrackSubscribed,(track,pub,participant)=>{
        let media=track.attach();
        media.autoplay=true;
@@ -100,7 +111,7 @@ async function phase(name, p1, p2, threshold=2, report) {
  return found;
 }
 async function main(){
- let child, browser;
+ let child, browser, t, p;
  const logs=[];
  const report={provider:'LiveKit 1.14.0',sdk:'livekit-client 2.18.6',scope:'Private local namespace; synthetic cameras/microphones; test page, not TAS; no TURN, no WAN, no real participant'};
  try{
@@ -131,14 +142,15 @@ keys:
     report.stage='browser_launch';
     browser=await chromium.launch({executablePath,headless:true,args:[
       '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required',
-      '--disable-background-networking','--no-proxy-server','--no-sandbox'
+      '--disable-background-networking','--no-proxy-server','--no-sandbox',
+      ...(process.env.SA08_HOSTED_LOOPBACK==='1'?['--allow-loopback-in-peer-connection']:[])
     ]});
     report.chromium = browser.version();
     report.stage='browser_context';
     const [tc,pc]=await Promise.all([browser.newContext({permissions:['camera','microphone']}),browser.newContext({permissions:['camera','microphone']})]);
     assert.notEqual(tc,pc);
     report.stage='page_load';
-    const [t,p]=await Promise.all([tc.newPage(),pc.newPage()]);
+    [t,p]=await Promise.all([tc.newPage(),pc.newPage()]);
     for(const page of [t,p]){
         page.on('pageerror',e=>console.error('fixture page error:',e.message));
         await page.goto(origin);
@@ -184,10 +196,22 @@ keys:
      [/NotAllowedError|Permission denied by system|NotReadableError|NotFoundError/i,'CAPTURE_DEVICE'],
      [/401|403|invalid token|not authorized/i,'AUTH_REFUSED'],
      [/could not establish signal|could not connect|failed to connect|WebSocket/i,'SIGNAL_OR_ICE'],
+     [/could not establish pc connection|negotiation timed out/i,'PEER_CONNECTION_TIMEOUT'],
+     [/room connection has timed out \(signal\)/i,'SIGNAL_TIMEOUT'],
      [/timed out|timeout/i,'TIMEOUT'],
      [/Target page, context or browser has been closed/i,'PAGE_CLOSED'],
    ];
    report.errorCode=classes.find(([pattern])=>pattern.test(e.message))?.[1]??'UNCLASSIFIED';
+   if(t && p){
+     const record=async page=>page.evaluate(()=>{
+       const d=window.connectionEvidence?.();
+       const iceStates=['new','checking','connected','completed','failed','disconnected','closed'];
+       const gatheringStates=['new','gathering','complete'];
+       return d ? {signal:d.signal===true,connected:d.connected===true,ice:d.ice.slice(0,4).map(v=>({state:iceStates.includes(v.state)?v.state:'unknown',gathering:gatheringStates.includes(v.gathering)?v.gathering:'unknown'}))} : null;
+     }).catch(()=>null);
+     const [teacher,pupil]=await Promise.all([record(t),record(p)]);
+     report.connectionEvidence={teacher,pupil};
+   }
  }
  finally{
    if(browser) await browser.close();
