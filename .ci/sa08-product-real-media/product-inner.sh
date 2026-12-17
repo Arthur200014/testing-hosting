@@ -34,14 +34,24 @@ trap 'cleanup || :' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-stage NETWORK
+stage NETWORK_IDENTITY
 [[ $(id -u) -ne 0 && $(readlink /proc/self/ns/net) != "$PARENT_NETNS" ]]
 [[ $(ip -j link show | jq -r '.[].ifname') == lo ]]
 [[ $(ip -j -4 addr show lo | jq -r '.[].addr_info[] | .local + "/" + (.prefixlen|tostring)') == 127.0.0.1/8 ]]
+stage NETWORK_ROUTES
 [[ -z $(ip -4 route show default) && -z $(ip -6 route show default) ]]
 [[ -z $(ip -j addr show | jq -r '.[].addr_info[] | select(.scope=="global") | .local') ]]
-[[ $(getent ahostsv4 video-preview.tas.test | awk 'NR==1{print $1}') == 127.0.0.1 ]]
-[[ $(getent ahostsv4 media.tas.test | awk 'NR==1{print $1}') == 127.0.0.2 ]]
+stage NETWORK_HOSTS
+# glibc's default AI_ADDRCONFIG can discard IPv4 in an all-loopback namespace.
+[[ $(getent --no-addrconfig -s files ahostsv4 video-preview.tas.test | awk 'NR==1{print $1}') == 127.0.0.1 ]]
+[[ $(getent --no-addrconfig -s files ahostsv4 media.tas.test | awk 'NR==1{print $1}') == 127.0.0.2 ]]
+stage NETWORK_PROCESS_RESOLVER
+"$node" -e '
+const {lookup}=require("node:dns/promises");
+(async()=>{for(const [host,address] of [["video-preview.tas.test","127.0.0.1"],["media.tas.test","127.0.0.2"]]) {
+ const r=await lookup(host,{family:4,hints:0}); if(r.address!==address) process.exitCode=1;
+}})().catch(()=>{process.exitCode=1;});'
+stage NETWORK_ENV
 for forbidden in GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN HTTPS_PROXY HTTP_PROXY ALL_PROXY https_proxy http_proxy all_proxy NODE_USE_ENV_PROXY NODE_OPTIONS; do
   [[ -z ${!forbidden:-} ]]
 done
