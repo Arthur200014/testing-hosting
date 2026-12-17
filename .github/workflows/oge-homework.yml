@@ -13,6 +13,7 @@ on:
       - 'shared/interactive/v1/homework-transport.test.mjs'
       - 'shared/interactive/v1/homework-gas-boundary.test.mjs'
       - 'scripts/build-oge-homework.py'
+      - 'scripts/oge_practical_retired.py'
       - 'scripts/oge-homework*.mjs'
       - 'scripts/oge-themed-independent-browser.mjs'
       - 'scripts/oge_practical_curriculum.py'

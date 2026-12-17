@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build standalone OGE 1–14 from the canonical MathStart bank and common lesson engine."""
+from oge_practical_retired import retired_practical_html
 import argparse, base64, gzip, hashlib, html, io, json, re, runpy, tempfile
 from functools import lru_cache
 from pathlib import Path
@@ -204,30 +205,13 @@ def make(n,content,modules,css,prepared=None):
  template=template.replace('>№19<',f'>№{n}<').replace('Задание номер 19',f'Задание номер {n}')
  if thematic:
   template=template.replace('>№1<','>№1–5<').replace('Задание номер 1','Задания №1–5 по темам')
- elif n<=5:
-  entry='https://arthur200014.github.io/testing-hosting/OGA/1/temy.html'
-  template=re.sub(r'(<h1 class="oge-title">.*?</h1>)',lambda m:m[1]+f'<a id="ogeThemeEntry" class="oge-practical-entry" style="display:inline-flex;align-items:center;min-height:44px;padding:0 .6rem;color:#153a34;background:#d9eedf;border:1px solid #34705e;border-radius:.45rem;font-weight:750" href="{entry}">Уроки №1–5 по темам →</a>',template,count=1)
  template=re.sub(r'(<h1 class="oge-title">).*?(</h1>)',lambda m:m[1]+html.escape(config['title'])+m[2],template,count=1)
  template=re.sub(r'(<span class="oge-kicker">).*?(</span>)',r'\1Математика ОГЭ\2',template,count=1)
  config_json=json.dumps(config,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
  template=re.sub(r'(<script id="ogeData" type="application/json">).*?(</script>)',lambda m:m[1]+config_json+m[2],template,count=1,flags=re.S)
  template=LEGACY['preload_ref'].sub('',template)
  template=LEGACY['replace_once'](LEGACY['style_href'],lambda m:'<style id="ogeInlineCss">\n'+css+'\n</style>',template)
- if n<=5 and not thematic:
-  legacy_link=r"""<script>
-(() => {
- const set=new URLSearchParams(location.search).get('set');
- if(!set||!/^\d+(?:\.\d+)?$/.test(set))return;
- const link=document.querySelector('#ogeThemeEntry');
- if(!link)return;
- const target=new URL(link.href);
- target.searchParams.set('set',set);target.searchParams.set('task','__EXAM__');
- link.href=target.href;
-})();
-</script>""".replace('__EXAM__',str(n))
- else:
-  legacy_link=''
- template=LEGACY['replace_once'](LEGACY['module_href'],lambda m:legacy_link+payload+'\n'+loader,template)
+ template=LEGACY['replace_once'](LEGACY['module_href'],lambda m:payload+'\n'+loader,template)
  return template.encode('utf8'),len(config['tasks'])
 
 def main():
@@ -243,7 +227,10 @@ def main():
  with tempfile.TemporaryDirectory() as d:
   modules,css=build_modules(Path(d))
   for n in numbers:
-   out,total=make(n,study.get(n,{}),modules,css)
+   if n in range(1,6):
+    out,total=retired_practical_html(n,'guide').encode('utf-8'),0
+   else:
+    out,total=make(n,study.get(n,{}),modules,css)
    target=(a.out or ROOT/'OGA')/str(n)/'gaid.html'
    if a.check:
     if target.read_bytes()!=out:raise SystemExit(f'Stale guide {target}')

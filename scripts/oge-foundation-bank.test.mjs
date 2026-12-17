@@ -8,8 +8,14 @@ const expected=[73,73,73,73,73,95,181,332,123,216,101,182,129,117];
 let practical=null;
 for(let n=1;n<=14;n++)test('OGE '+n+' uses the exact bank IDs, answers and context links in one HTML',()=>{
  const source=JSON.parse(read(dir+'/bank/task'+String(n).padStart(2,'0')+'.json','utf8'));
- const page=read('OGA/'+n+'/gaid.html','utf8');
+ const page=read(n<=5?'OGA/1/temy.html':'OGA/'+n+'/gaid.html','utf8');
  const cfg=JSON.parse(page.match(/<script id="ogeData" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+ if(n<=5){
+  const inTheme=new Map(cfg.tasks.filter(t=>t.examPosition===n).map(t=>[t.id,t]));
+  assert.equal(inTheme.size,source.length);
+  cfg.tasks=source.map(t=>inTheme.get(t.id));
+  assert.ok(cfg.tasks.every(Boolean));
+ }
  const [,digest,data]=page.match(/<script id="ogeStandalonePayload" type="application\/octet-stream" data-sha256="([a-f0-9]{64})">([A-Za-z0-9+/=]+)<\/script>/);
  const raw=gunzipSync(Buffer.from(data,'base64'));
  assert.equal(createHash('sha256').update(raw).digest('hex'),digest);
@@ -19,13 +25,13 @@ for(let n=1;n<=14;n++)test('OGE '+n+' uses the exact bank IDs, answers and conte
  for(const name of ['oge-math-games','oge-math-games-practical','oge-math-games-algebra','oge-math-games-special'])assert.ok(imports['oge:'+name+'.js'],'packed game missing: '+name);
  assert.ok(!imports['oge:oge-foundation-mission.js'],'answer-only game must not be packed');
  assert.ok(assets['oge-reference-pages/geometry.svg']&&assets['oge-reference-pages/algebra.svg']);
- assert.equal(cfg.exam,n);
+ assert.equal(cfg.exam,n<=5?1:n);
  assert.equal(cfg.tasks.length,expected[n-1]);
  assert.equal(new Set(cfg.tasks.map(task=>task.id)).size,cfg.tasks.length);
  assert.deepEqual(cfg.tasks.map(task=>task.id),source.map(task=>task.id));
  assert(cfg.learning.theory.length>=3, 'teaching plan is missing');
  assert(cfg.learning.formulas.length>=2, 'formula matching is missing');
- assert(cfg.learning.lab?.options?.length>=2, 'mini-lab is missing');
+ if(n>5)assert(cfg.learning.lab?.options?.length>=2, 'mini-lab is missing');
  for(const [i,t] of cfg.tasks.entries()){
   const original=source[i];
   assert.equal(t.sourceId,original.sourceId);

@@ -23,13 +23,12 @@ const byId=new Map(guide.tasks.map(t=>[t.id,t]));
 const tasksFor=(set)=>guide.tasks.filter(t=>String(t.contextId)===set);
 const orig=new Map();
 for(let n=1;n<=5;n++){
- const original=execFileSync('git',['show','788fa830:OGA/'+n+'/homework.html'],{cwd:root,encoding:'utf8'});
- assert.deepEqual(await load('OGA/'+n+'/homework.html','homeworkData'),parse(original,'homeworkData'),'old numbered assignment structure changed '+n);
- const numbered=await load('OGA/'+n+'/gaid.html','ogeData');
- for(const task of numbered.tasks)orig.set(task.id,task);
+ const oldHomework=await readFile(resolve(root,'OGA/'+n+'/homework.html'),'utf8');
+ const oldGuide=await readFile(resolve(root,'OGA/'+n+'/gaid.html'),'utf8');
+ assert.ok(oldHomework.includes('id="ogeReplacement"')&&!oldHomework.includes('id="homeworkData"'));
+ assert.ok(oldGuide.includes('id="ogeReplacement"')&&!oldGuide.includes('id="ogeData"'));
  const previous=parse(execFileSync('git',['show','788fa830:OGA/'+n+'/gaid.html'],{cwd:root,encoding:'utf8',maxBuffer:20e6}),'ogeData');
- assert.equal(numbered.appId,previous.appId,'old guide room scope changed '+n);
- assert.deepEqual(numbered.tasks.map(x=>x.id),previous.tasks.map(x=>x.id),'old numbered source changed '+n);
+ for(const task of previous.tasks)orig.set(task.id,task);
 }
 assert.equal(guide.tasks.length,365);
 assert.equal(byId.size,365);
@@ -74,7 +73,7 @@ for(const form of hw.forms){
   seen.add(context);
  }
 }
-console.log('PASS 73 exact context chains, six labelled source issues and seven distinct homework IDs; all old IDs/payloads stable');
+console.log('PASS 73 exact context chains, six labelled source issues and seven distinct homework IDs; retired URLs serve only forwarders');
 const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.json':'application/json','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
 const server=createServer(async(req,res)=>{
  try{
@@ -142,10 +141,10 @@ try{
   await source(p,tasksFor('3.10')[2]);
   assert.match(await p.locator('.of-source-issue').first().innerText(),/47,3/);
   assert.deepEqual(errors,[]);
-  const old=pathToFileURL(resolve(root,'OGA/4/gaid.html')).href+'?set=3.16';
-  await p.goto(old);
+  const old=pathToFileURL(resolve(root,'OGA/4/gaid.html')).href+'?set=3.16&code=QA-DO-NOT-FORWARD&task=2';
+  await p.goto(old,{waitUntil:'commit'});
   await source(p,tasksFor('3.16')[3]);
-  assert.match(await p.locator('#ogeThemeEntry').getAttribute('href'),/\/OGA\/1\/temy.html\?set=3\.16&task=4$/);
+  assert.match(p.url(),/\/OGA\/1\/temy.html\?set=3\.16&task=4$/);
   assert.deepEqual(network,[]);
  }finally{await ctx.close();}
  console.log('PASS mobile offline exact-set navigation, keyboard theme switch, materials and disputed item note');

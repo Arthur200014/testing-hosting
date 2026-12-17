@@ -20,11 +20,11 @@ catch(error){
 }
 const argc=(name,fallback)=>process.argv.find(s=>s.startsWith('--'+name+'='))?.slice(name.length+3)||fallback;
 const root=resolve(argc('root',process.env.OGE_HW_REPO||'.'));
-const missing=[1,2,3,4,5,14,16,17,19];
+const missing=[14,16,17,19];
 const selected=argc('only','').split(',').filter(Boolean).map(Number);
 assert.ok(selected.every(n=>missing.includes(n)),'--only must identify a newly added number');
 const exams=selected.length?selected:missing;
-const chooseDeep=new Set(argc('deep','1,14,16,17,19').split(',').map(Number));
+const chooseDeep=new Set(argc('deep','14,16,17,19').split(',').map(Number));
 const type={
  '.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.mjs':'text/javascript;charset=utf-8',
  '.json':'application/json;charset=utf-8','.css':'text/css;charset=utf-8','.svg':'image/svg+xml',
@@ -277,7 +277,7 @@ async function checkLinks(page){
  const newRoutes=[...targets].filter(x=>/^\/OGA\/\d+\/homework\.html$/.test(x)).map(x=>Number(x.split('/')[2])).sort((a,b)=>a-b);
  assert.deepEqual(newRoutes,missing,'catalog must add only the previously missing numbers');
  const authorForms=[...catalogHrefs].filter(x=>/^\/OGA\/\d+\/homework\.html\?form=\d+$/.test(x));
- assert.equal(authorForms.length,32,'catalog omitted or duplicated a new homework form');
+ assert.equal(authorForms.length,12,'catalog omitted or duplicated a new homework form');
  let total=0;
  for(const n of missing){
   const html=await (await fetch(origin+'/OGA/'+n+'/homework.html')).text();
@@ -286,7 +286,7 @@ async function checkLinks(page){
   const data=JSON.parse(raw);
   total+=data.forms.reduce((k,form)=>k+form.taskIds.length,0);
  }
- assert.equal(total,180,'wrong total bank coverage across the 32 new forms');
+ assert.equal(total,100,'wrong total bank coverage across the 12 active numbered forms');
  assert.equal(legacyHrefs.size,20,'catalog should link each original work once');
  const old={
    6:['dz1','dz2'],7:['dz','dz_new_system_v4'],
@@ -309,9 +309,19 @@ async function thematicHomework(browser){
  try{
   const catalog=await page.goto(origin+'/OGA/homework.html',{waitUntil:'domcontentloaded'});
   assert.equal(catalog.status(),200);
-  const old=page.locator('.homework-previous-parts');
-  assert.equal(await old.locator('a[href*="?form="]').count(),20);
-  assert.equal(await old.evaluate(el=>el.open),false,'historical numbered forms must be secondary');
+  assert.equal(await page.locator('.homework-previous-parts').count(),0,'retired numbered forms remain in the catalog');
+  for(let n=1;n<=5;n++){
+   const oldPath='/OGA/'+n+'/homework.html';
+   assert.ok(!catalogHrefs.has(oldPath),'catalog still links a retired numbered homework');
+   const redirect=page.waitForURL(/\/OGA\/homework\.html#homework-themed$/);
+   await page.goto(origin+oldPath+'?form=1&code=QA-DO-NOT-FORWARD',{waitUntil:'commit'});
+   await redirect;
+   assert.equal(await page.evaluate(()=>document.referrer),'','retired homework forwarded sensitive referrer');
+   assert.equal(new URL(page.url()).search,'','retired homework forwarded old query');
+   assert.equal(await page.locator('#homeworkData, #studentCode').count(),0,'retired URL can still open a graded form');
+  }
+  assert.equal(gas.auth.length,0,'retired homework checked identity');
+  assert.equal(gas.posts.length,0,'retired homework tried to submit');
   const originals=new Map();
   for(let n=1;n<=5;n++){
    const ref=JSON.parse(await readFile(resolve(root,'EGA/config/oge-bank-v1/bank/task'+String(n).padStart(2,'0')+'.json'),'utf8'));
@@ -615,7 +625,7 @@ async function browserNumber(browser,n,part=1){
 }
 async function checkRememberedLogin(browser){
  const {context,gas,page,errors}=await newFixture(browser,{width:390,height:700});
- const href='/OGA/1/homework.html?form=1';
+ const href='/OGA/homework-1-5.html?theme=tyres';
  const open=()=>page.goto(origin+href,{waitUntil:'domcontentloaded'});
  try{
   // Exercise an actual unchanged legacy form, rather than only seeding the browser.
@@ -730,10 +740,6 @@ try{
  for(const n of exams){
   try{await browserNumber(browser,n);}
   catch(error){fails.push([n,error]);}
- }
- if(exams.includes(1)&&!process.argv.includes('--no-extra')){
-  try{await browserNumber(browser,1,4);}
-  catch(error){fails.push(['1 part 4',error]);}
  }
  for(const [n,line] of reports)console.log('PASS OGE homework №'+n+' · '+line);
  for(const [n,error] of fails)console.error('FAIL OGE homework №'+n+': '+error.message);

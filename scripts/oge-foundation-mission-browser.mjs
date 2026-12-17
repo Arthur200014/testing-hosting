@@ -9,7 +9,7 @@ const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const engine=process.env.ENGINE==='webkit'?webkit:chromium;
 const dir=resolve(process.env.OGE_FOUNDATION_DIR||'OGA');
 const capture=process.env.OGE_QA_OUT,screenTest=process.env.QA_TOUCH==='1';
-const nlist=process.argv.length>2?process.argv.slice(2).map(Number):Array.from({length:14},(_,i)=>i+1);
+const nlist=process.argv.length>2?process.argv.slice(2).map(Number):Array.from({length:9},(_,i)=>i+6);
 const screens=[[1440,900],[320,568],[390,844],[526,320],[844,390]];
 const frame=p=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
 if(capture)await mkdir(capture,{recursive:true});
