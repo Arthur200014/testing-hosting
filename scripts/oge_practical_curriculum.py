@@ -72,7 +72,7 @@ def assemble(models):
 
 THEME_CSS = """
 
-body.oge-guide[data-foundation] .oge-sheet:has(#ogeMaterialPane){
+body.oge-guide[data-foundation][data-focus="work"] .oge-sheet:has(#ogeMaterialPane){
  display:flex;min-block-size:0;gap:clamp(3px,.7vh,9px);
 }
 #ogeMaterialPane {position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;border:1px solid #d5dacd;border-radius:.5rem;background:var(--paper)}
