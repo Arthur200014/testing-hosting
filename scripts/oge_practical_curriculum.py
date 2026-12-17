@@ -81,6 +81,7 @@ body.oge-guide[data-foundation][data-focus="work"] .oge-sheet:has(#ogeMaterialPa
 #ogeMaterialDocument {padding:.6rem clamp(.55rem,1.3vw,1.05rem) 1rem;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem}
 #ogeMaterialDocument h3 {margin:.3rem 0 0;color:var(--horizon);font:800 clamp(1rem,1.9vw,1.24rem)/1.2 system-ui,sans-serif}
 #ogeInlineContext,#ogeMaterialDocument #ogeStatement{max-width:none;overflow-wrap:anywhere}
+#ogeMaterialDocument #ogeStatement{max-height:none;overflow:visible}
 #ogeInlineContext .of-text {font:500 clamp(.93rem,1.25vw,1.18rem)/1.45 system-ui,sans-serif;white-space:pre-line}
 #ogeInlineContext > :is(img,svg),#ogeMaterialDocument .of-task-original img {
  display:block;width:100%;height:auto;max-height:none;object-fit:contain;margin:.3rem auto .5rem;
@@ -95,6 +96,9 @@ body.oge-guide[data-foundation][data-focus="work"] .oge-sheet:has(#ogeMaterialPa
 @media (max-width:420px) {
  .oge-material-links {display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(2,44px)}
  .oge-material-links button {white-space:normal;line-height:1.12}
+ #ogeMaterialDocument #ogeStatement .of-matching:not(.of-selects) .of-match-row {grid-template-columns:1fr}
+ #ogeMaterialDocument #ogeStatement .of-matching:not(.of-selects) button {display:none}
+ #ogeMaterialDocument #ogeStatement .of-matching:not(.of-selects) select {display:block;min-block-size:44px}
 }
 @media (max-height:430px) and (orientation:landscape) {
  #ogeMaterialDocument {padding:.25rem .55rem .65rem}
@@ -129,6 +133,13 @@ body.oge-guide[data-foundation][data-focus="work"] .oge-sheet:has(#ogeMaterialPa
 
 
 def theme_transform(name, source, patch):
+    if name == 'oge-foundation-display.js':
+        return patch(source,
+            ('    host.append(prompt);add(host,task);',
+             """    host.append(prompt);add(host,task);
+    // The full statement is already visible in a single document scroll pane.
+    if(config.thematic){host.dataset.ofSize='normal';return;}"""),
+            ('  function fit(){\n', '  function fit(){\n    if(config.thematic)return;\n'))
     if name == 'oge-foundation-practice.js':
         return patch(source, ('if(context&&config.exam<=5&&', 'if(!config.thematic&&context&&config.exam<=5&&'),
                      ('  return {addInline,addWorksheet,addPdf};', INLINE_CONTEXT_METHOD))
