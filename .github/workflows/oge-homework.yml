@@ -1,0 +1,42 @@
+name: OGE homework browser
+on:
+  pull_request:
+    paths:
+      - 'OGA/homework.html'
+      - 'OGA/homework/**'
+      - 'OGA/*/dz*.html'
+      - 'OGA/[1-9]/homework.html'
+      - 'OGA/1[0-9]/homework.html'
+      - 'EGA/config/oge-bank-v1/**'
+      - 'shared/interactive/v1/oge-homework*'
+      - 'shared/interactive/v1/homework-transport.js'
+      - 'shared/interactive/v1/homework-transport.test.mjs'
+      - 'shared/interactive/v1/homework-gas-boundary.test.mjs'
+      - 'scripts/build-oge-homework.py'
+      - 'scripts/oge-homework*.mjs'
+      - 'scripts/oge-homework-legacy-browser.cjs'
+      - '.github/workflows/oge-homework.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Check generated index and homework forms
+        run: python3 scripts/build-oge-homework.py --check
+      - name: Check source grading, shared GAS receipts and homework queue
+        run: node --test scripts/oge-homework-grader.test.mjs shared/interactive/v1/oge-homework-session.test.mjs shared/interactive/v1/homework-gas-boundary.test.mjs shared/interactive/v1/homework-transport.test.mjs
+      - name: Open all canonical homework numbers and run synthetic submissions
+        run: node scripts/oge-homework-browser.mjs
+      - name: Check login and journal confirmation at every legacy URL
+        run: MODES=ok,reject-auth,ambiguous-save,reject-save ASSERT_STRICT=1 node scripts/oge-homework-legacy-browser.cjs .

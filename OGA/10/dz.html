@@ -400,28 +400,9 @@
     function showScreen(id){$$(".screen").forEach(x=>x.classList.toggle("on",x.id===id));window.scrollTo({top:Math.max(0,$(".hero").offsetHeight-8),behavior:"smooth"})}
     function toast(msg,error=false){const b=$("#toast");b.textContent=msg;b.classList.toggle("error",error);b.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>b.classList.remove("on"),3500)}
     function jsonp(params,timeout=20000){return new Promise((resolve,reject)=>{const callback="hwCb_"+Date.now()+"_"+Math.random().toString(36).slice(2),script=document.createElement("script"),timer=setTimeout(()=>finish(new Error("Сервер не ответил")),timeout);function finish(e,d){clearTimeout(timer);delete window[callback];script.remove();e?reject(e):resolve(d)}window[callback]=d=>finish(null,d);script.onerror=()=>finish(new Error("Не удалось подключиться к серверу"));script.src=API_URL+"?"+new URLSearchParams({...params,callback});document.head.appendChild(script)})}
-    async function postApi(payload){
-      let timer=null;
-      const controller=typeof AbortController!=="undefined"?new AbortController():null;
-      if(controller)timer=setTimeout(()=>controller.abort(),25000);
-      try{
-        let response;
-        try{response=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow",signal:controller?.signal})}
-        catch(networkError){
-          let sent=false;
-          try{if(navigator.sendBeacon){const blob=new Blob([JSON.stringify(payload)],{type:"text/plain;charset=utf-8"});sent=navigator.sendBeacon(API_URL,blob)}}catch(_){sent=false}
-          if(!sent){try{await fetch(API_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),keepalive:true});sent=true}catch(_){sent=false}}
-          if(!sent)throw networkError;
-          return {data:null,confirmed:false,fallback:true};
-        }
-        const text=await response.text();let data;
-        try{data=JSON.parse(text)}catch{const error=new Error("Сервер вернул непонятный ответ");error.serverRejected=true;throw error}
-        if(!response.ok||data?.success===false||data?.ok===false){const error=new Error(data?.message||data?.error||"Запрос отклонён");error.serverRejected=true;throw error}
-        return {data,confirmed:true,fallback:false};
-      }finally{if(timer)clearTimeout(timer)}
-    }
+    async function postApi(payload){const {submitLegacyOgeHomework}=await import('../../shared/interactive/v1/oge-homework-session.js');const data=await submitLegacyOgeHomework({payload,jsonp,url:API_URL,getStudentCode:()=>state.student?.code});return {data,confirmed:true,fallback:false};}
     async function checkHomeworkAfterSubmit(){
-      const params={action:"checkHomeworkSubmission",studentId:state.student.id,assignmentId:HOMEWORK_META.assignmentId};
+      const params={action:"checkHomeworkSubmission",programId:'OGE_MATH',studentId:state.student.id,assignmentId:HOMEWORK_META.assignmentId};
       let lastError=null;
       for(let attempt=0;attempt<5;attempt++){
         if(attempt)await new Promise(resolve=>setTimeout(resolve,900+attempt*250));
@@ -443,7 +424,7 @@
     function saveStudent(st){localStorage.setItem("egeStudentId",st.id);localStorage.setItem("egeStudentName",st.name);localStorage.setItem("egeStudentCode",st.code)}
     function cachedStudent(){const id=localStorage.getItem("egeStudentId"),name=localStorage.getItem("egeStudentName"),code=localStorage.getItem("egeStudentCode");return id&&code?{id,name:name||"Ученик",code}:null}
     async function activateStudent(st){state.student=st;saveStudent(st);$("#studentName").textContent=st.name;$("#studentBar").hidden=false;showScreen("welcomeScreen")}
-        async function validateCode(code){return extractStudent(await jsonp({action:"validateStudent",code}),code)}
+        async function validateCode(code){return extractStudent(await jsonp({action:"validateStudent",programId:'OGE_MATH',code}),code)}
     function renderSummary(){const counts=new Map();state.questions.forEach(q=>counts.set(q.type,(counts.get(q.type)||0)+1));$("#prototypeSummary").innerHTML="<li><b>ОГЭ №10 · 12 заданий</b></li>"+[...counts].map(([n,c])=>"<li>"+n+" — "+c+"</li>").join("")}
     function renderTasks(){$("#taskList").innerHTML=state.questions.map((q,i)=>'<article class="task" data-index="'+i+'"><div class="task-head"><span class="task-num">Задание '+(i+1)+'</span><span class="tag">ОГЭ №10 · '+q.type+'</span></div><div class="task-grid"><div><div class="task-text">'+q.text+'</div><div class="answer-row"><label for="answer-'+i+'">Ответ:</label><input class="answer" id="answer-'+i+'" inputmode="decimal" autocomplete="off" aria-label="Ответ на задание '+(i+1)+'"></div></div><div class="graph">'+renderGraph(q.plot)+'</div></div></article>').join("")}
     function normalize(v){const s=String(v).trim().replace(/\s+/g,"").replace(",",".");return s===""?NaN:Number(s)}
@@ -468,8 +449,7 @@
         const currentPayload=payload(state.durationSeconds,state.scorePercent),submitStartedAt=Date.now();
         const delivery=await postApi(currentPayload);
         $("#submitStatus").textContent="Проверяем, была ли работа уже отправлена в этом месяце…";
-        const monthly=await checkHomeworkAfterSubmit();
-        const repeat=delivery.confirmed&&typeof delivery.data?.alreadySubmitted!=="undefined"?Boolean(delivery.data.alreadySubmitted):isEarlierMonthlySubmission(monthly,currentPayload,submitStartedAt);
+        const repeat=delivery.data?.alreadySubmitted===true;
         lockInputs();renderSolutions();$("#scoreValue").textContent=state.scorePercent+"%";$("#correctValue").textContent=state.correct+" / "+state.questions.length;$("#timeValue").textContent=fmtTime(state.durationSeconds);
         if(repeat){$("#repeatWarning").hidden=false;showScreen("lockedScreen");audio.bad();return}
         $("#repeatWarning").hidden=true;showScreen("resultScreen");state.correct===state.questions.length?audio.good():audio.bad();
