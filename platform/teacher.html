@@ -618,6 +618,22 @@
       const API = 'https://arthur200014-testing-hosting-8c4e.twc1.net';
       const browserSession = createBrowserSession(API, 'teacher');
       const state = { token: '', expiresAt: '', workspace: '', view: 'home', data: {}, loadedAt: {}, inflight: {}, generation: 0, viewLoadId: 0, pending: {}, resultStudent: '', reportStudent: '', editStudent: '', editSnapshot: null, studentCard:null, studentSearch:'', editLesson: null, classSearch: '', classTab: 'classes', classDetailTab: 'summary', topicFilter: 'all', classStatsMonth: calendarDay().slice(0,7), classStatsType: 'all', classStatsSort:'attention',classStatsMobile:'summary',classStatsAttention:false,classStatsPage:1,classStatsMemberPage:1,classStatsExpanded: '', selectedClass: '', classEdit: '', groupEdit: '', groupCreate: false, learningModal: false, classCreate: false, lessonPlan: null, scheduleEdit: null, calendarDate: calendarDay(), calendarMode: 'day', calendarHistoryOpen:false, periodPreview: null };
+      const lessonVideoEnabled=location.protocol==='https:'&&location.pathname==='/video-pilot/cabinet/teacher.html'&&document.head.querySelector('meta[name="tas-video-call-preview"]')?.content==='1';
+      let lessonVideoCall=null,lessonVideoPageLeaving=false;
+      function syncLessonVideo(){
+        if(!lessonVideoCall)return;
+        const slot=$('content').querySelector('[data-lesson-video-call-slot]');
+        lessonVideoCall.sync(slot,slot?.dataset.lessonVideoCallSlot,state.generation);
+      }
+      if(lessonVideoEnabled){
+        import('./lesson-video-call.mjs').then(({createLessonVideoMount})=>{
+          if(lessonVideoPageLeaving)return;
+          lessonVideoCall=createLessonVideoMount({role:'teacher',getToken:()=>state.token});
+          syncLessonVideo();
+        }).catch(()=>{});
+        window.addEventListener('pagehide',()=>{lessonVideoPageLeaving=true;lessonVideoCall?.clear();});
+        window.addEventListener('pageshow',event=>{if(event.persisted){lessonVideoPageLeaving=false;syncLessonVideo();}});
+      }
       if(SA06_QUERY_READS_ENABLED&&sa06Bundle?.createTeacherQueryReads)state.queryReads=sa06Bundle.createTeacherQueryReads();
       const lessonBoard = createLessonBoard(API, () => state.token, 'teacher', ({id,classKind,independent})=>{
         if(classKind==='individual'){const row=(state.data.classes||[]).find(x=>x.id===id);return row?{title:row.title,roster:[row.studentName]}:null;}
@@ -714,6 +730,7 @@
         setTasBusy($('teacherMain'),false);
         $('notice').hidden=true; delete $('notice').dataset.tasQuiet;
         lessonBoard.close();interactiveLibrary.reset();lessonInteractives.reset();lessonInteractiveKey='';lessonInteractiveTarget=null;
+        lessonVideoCall?.clear();
         if (directFormula17) {
           $('formula17Screen').hidden = true;
           $('formula17Library').replaceChildren();
@@ -1460,6 +1477,7 @@
             <button type="button" data-back-class-lessons>${safe(item.title)}</button><span>›</span><span>${safe(lesson.title || 'Занятие')}</span></nav>
           <nav class="row lesson-quick-nav" aria-label="Работа с занятием"><button class="primary" type="button" data-edit-lesson="${safe(lesson.id)}">Посещаемость и завершение</button>${lessonBoard.enabled&&item.persistent&&!item.isArchived?`<button type="button" class="secondary" data-open-class-board="${safe(item.id)}" data-class-kind="${safe(item.kind)}">Доска</button>`:''}${kitchen?'<a class="secondary" href="#lessonInteractiveSection">Кухня формул</a>':''}<a class="secondary" href="#lessonMaterialSection">Материалы</a><a class="secondary" href="#lessonHomeworkSection">ДЗ</a></nav><div class="lesson-detail-grid"><div class="stack">
             <header class="lesson-detail-hero"><p>${safe(hero.date)}</p><h1>${safe(hero.title)}</h1><div class="lesson-detail-status">${safe(hero.status)}</div></header>
+            ${lessonVideoEnabled&&item.persistent&&!item.isArchived&&!lesson.completedAt?`<div data-lesson-video-call-slot="${safe(lesson.id)}" hidden></div>`:''}
             ${kitchen?'<section class="card stack" id="lessonInteractiveSection" data-lesson-interactive></section>':''}
             ${renderLessonRecordings(lesson,item,state.data,safe)}
             <section class="card stack"><h2>Темы и комментарии</h2>${list(participants.filter(p=>p.topicComment),'Темы пока не указаны.',p=>`<div><strong>${safe(studentName(p.membershipId))}</strong><p>${safe(p.topicComment)}</p></div>`)}</section>
@@ -2661,6 +2679,7 @@
         {
           const missing = requiredKeys(state.view).filter(key => key!=='practiceResults'&&!Object.hasOwn(state.data, key));
           if (missing.length) {
+            lessonVideoCall?.clear();
             const error = missing.map(key => state.loadErrors?.[key]).find(Boolean);
             if (error) {
               $('content').innerHTML = `<div class="card"><h2>Не удалось загрузить раздел</h2><p role="alert">${safe(error.message)}</p><button type="button" class="secondary" ${state.view==='overview'?'data-retry-overview':'data-retry-section'}>Повторить загрузку</button></div>`;
@@ -2674,6 +2693,7 @@
         const homeData={students:state.data.homeStudents,lessons:state.data[homeLessonReadKey(homeDay)],dashboardDebts:state.data[homeDebtKey(homeDay)]};
         const homeStudentName=id=>homeData.students?.find(x=>x.membershipId===id)?.studentName||'Ученик';
         $('content').innerHTML = ({ home:()=>renderTeacherHome(homeData,homeStudentName,homeNow,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        syncLessonVideo();
         if(sa06Bundle&&state.token&&!state.restrictedPilot){
           if(SA06_ACCOUNT_ENABLED&&['profile','workspaceAccess'].includes(state.view)&&sa06AccountModel){
             for(const [id,key] of [['teacherProfileForm','profile'],['teacherRemindersForm','reminders'],['teacherPaymentDetailsForm','payment'],['teacherInviteForm','invite']])mountSa06Detail($(id),sa06Bundle.mountAccountForm,sa06AccountModel[key]);

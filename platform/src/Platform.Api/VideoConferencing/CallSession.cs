@@ -9,24 +9,22 @@ public sealed record CallActor(
     Guid MemberId,
     VideoParticipantRole Role);
 
-public sealed record CreateCallSessionRequest(
-    Guid ClassId,
-    Guid LessonId,
-    Guid BoardId,
-    Guid AttemptId,
-    string IdempotencyKey);
+public sealed record CreateCallSessionRequest(Guid LessonId, string IdempotencyKey);
 
 public sealed record JoinCallSessionRequest(Guid CallSessionId, int ExpectedGeneration);
+
+public sealed record RevokeCallParticipantRequest(
+    Guid CallSessionId,
+    int ExpectedGeneration,
+    Guid ParticipantMemberId);
+
+public sealed record EndCallSessionRequest(Guid CallSessionId, int ExpectedGeneration);
 
 public sealed record StartNewCallGenerationRequest(Guid CallSessionId, int ExpectedGeneration);
 
 public sealed record CallSession(
     Guid Id,
-    Guid WorkspaceId,
-    Guid ClassId,
-    Guid LessonId,
-    Guid BoardId,
-    Guid AttemptId,
+    CallLessonScope Scope,
     string IdempotencyKey,
     string ProviderKey,
     string ProviderRoomId,
@@ -34,7 +32,11 @@ public sealed record CallSession(
     CallSessionState State,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? EndedAt);
+    DateTimeOffset? EndedAt)
+{
+    public Guid WorkspaceId => Scope.WorkspaceId;
+    public Guid LessonId => Scope.LessonId;
+}
 
 public sealed record CallParticipant(
     Guid CallSessionId,
@@ -48,6 +50,14 @@ public sealed record CallParticipant(
     DateTimeOffset? RemovedAt);
 
 public sealed record CallSessionReservation(CallSession Session, bool Created);
+
+public enum CallJoinCommitResult
+{
+    Committed,
+    SessionNotActive,
+    GenerationMismatch,
+    ParticipantRevoked
+}
 
 public interface ICallSessionStore
 {
@@ -69,6 +79,12 @@ public interface ICallSessionStore
         int expectedGeneration,
         CancellationToken cancellationToken);
 
+    // Change state only if workspace, generation, provider room and expected state still match.
+    Task<bool> TryTransitionStateAsync(
+        CallSession session,
+        CallSessionState expectedState,
+        CancellationToken cancellationToken);
+
     Task<CallParticipant?> FindParticipantAsync(
         Guid workspaceId,
         Guid callSessionId,
@@ -76,21 +92,46 @@ public interface ICallSessionStore
         int generation,
         CancellationToken cancellationToken);
 
-    Task UpsertParticipantAsync(
+    Task<bool> IsParticipantRevokedAsync(
+        Guid workspaceId,
+        Guid callSessionId,
+        Guid memberId,
+        CancellationToken cancellationToken);
+
+    // Check state, generation and revocation atomically with the participant write.
+    Task<CallJoinCommitResult> TryCommitJoinAsync(
         CallParticipant participant,
+        CancellationToken cancellationToken);
+
+    // Require the expected active room and persist the session-wide revocation
+    // atomically. An already revoked participant in this room is an idempotent success.
+    Task<bool> TryRevokeParticipantAsync(
+        CallSession session,
+        Guid memberId,
+        DateTimeOffset removedAt,
         CancellationToken cancellationToken);
 }
 
 public interface ICallAccessPolicy
 {
-    Task<bool> CanCreateAsync(
+    // Resolve only the server-side lesson from the authenticated actor's
+    // workspace, then authorize creation in the exact class. Null denies it.
+    Task<CallLessonScope?> ResolveAuthorizedCreateScopeAsync(
         CallActor actor,
-        CreateCallSessionRequest request,
+        Guid lessonId,
         CancellationToken cancellationToken);
 
+    // Re-check the current lesson and actor against the immutable call scope.
     Task<bool> CanJoinAsync(
         CallActor actor,
         CallSession session,
+        CancellationToken cancellationToken);
+
+    // Check the target against trusted lesson/roster data; the request supplies only an ID.
+    Task<bool> CanRevokeParticipantAsync(
+        CallActor actor,
+        CallSession session,
+        Guid participantMemberId,
         CancellationToken cancellationToken);
 
     Task<bool> CanManageAsync(

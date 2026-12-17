@@ -189,6 +189,28 @@
     const $ = id => document.getElementById(id);
     let token = '', sessionVersion = 0;
     const browserSession = createBrowserSession(new URL(API).origin, 'student');
+    const lessonVideoEnabled=location.protocol==='https:'&&location.pathname==='/video-pilot/cabinet/student.html'&&document.head.querySelector('meta[name="tas-video-call-preview"]')?.content==='1';
+    let lessonVideoCall=null,lessonVideoIdFromHash=null,lessonVideoSlot=null,lessonVideoPageLeaving=false;
+    function syncLessonVideo(){
+      if(!lessonVideoCall)return;
+      const id=token&&lessonVideoIdFromHash(location.hash);
+      if(!id){lessonVideoCall.clear();lessonVideoSlot?.remove();lessonVideoSlot=null;return;}
+      if(!lessonVideoSlot){
+        lessonVideoSlot=document.createElement('div');lessonVideoSlot.hidden=true;
+        $('joinedClass').after(lessonVideoSlot);
+      }
+      lessonVideoCall.sync(lessonVideoSlot,id,sessionVersion);
+    }
+    if(lessonVideoEnabled){
+      import('./lesson-video-call.mjs').then(({createLessonVideoMount,studentVideoLessonId})=>{
+        if(lessonVideoPageLeaving)return;
+        lessonVideoCall=createLessonVideoMount({role:'student',getToken:()=>token});
+        lessonVideoIdFromHash=studentVideoLessonId;syncLessonVideo();
+      }).catch(()=>{});
+      window.addEventListener('pagehide',()=>{lessonVideoPageLeaving=true;lessonVideoCall?.clear();});
+      window.addEventListener('pageshow',event=>{if(event.persisted){lessonVideoPageLeaving=false;syncLessonVideo();}});
+    }
+
     const classBoards = new Map();
     const sharedBoards = createLessonBoard(new URL(API).origin, () => token, 'student', ({id,classKind})=>classBoards.get(classKind+'/'+id)||null);
     const interactiveLibrary=createInteractiveLibrary({origin:new URL(API).origin,role:'student',getToken:()=>token,fresh:()=>browserSession.fresh(),getClasses:()=>[...classBoards.values()]});
@@ -221,6 +243,7 @@
       const data = await response.json().catch(() => null);
       if(response.status===401 && authorized && requestingToken && requestingToken===token) {
         sessionVersion++;
+        lessonVideoCall?.clear();
         clearWorksPilot();
         setTasBusy($('assignments'),false);
         $('assignments').replaceChildren();
@@ -299,6 +322,7 @@
       if (sessionVersion === expected && version === boardLoadVersion) await openSharedLink();
     }
     window.addEventListener('hashchange', () => {
+      syncLessonVideo();
       if (/^#invite=/i.test(location.hash)) { location.reload(); return; }
       if(interactiveLibrary.enabled&&token&&location.hash.startsWith('#interactive=')){void interactiveLibrary.openLink(location.hash);return;}
       if (!sharedBoards.enabled) return;
@@ -384,6 +408,7 @@
       token = session.accessToken;
     }
     function resetSession() {
+      lessonVideoCall?.clear();
       clearWorksPilot();
       browserSession.stop();
       sessionVersion++;
@@ -412,6 +437,7 @@
       $('sessionStartup').hidden = true;
       $('dashboard').hidden = false;
       $('studentHeading').textContent = 'Кабинет ученика';
+      syncLessonVideo();
       message('');
       if (focus) $('dashboard').focus();
       try { await Promise.all([refresh(),loadSharedBoards()]); }

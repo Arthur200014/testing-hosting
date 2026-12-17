@@ -106,6 +106,7 @@ builder.Services.AddSingleton<IStudentCodeHasher>(serviceProvider =>
 SessionEndpoints.Register(builder.Services);
 StudentEndpoints.Register(builder.Services);
 LessonEndpoints.Register(builder.Services);
+TestingHosting.Platform.VideoConferencing.LessonVideoPreviewLane.Register(builder);
 SubscriptionEndpoints.Register(builder.Services);
 HomeworkEndpoints.Register(builder.Services);
 builder.Services.AddSingleton(serviceProvider => new TeacherInviteCodeIssuer(
@@ -170,6 +171,11 @@ builder.Services.AddRateLimiter(options =>
 {
     var studentSessionOptions = StartupConfiguration.GetStudentSessionOptions(builder.Configuration);
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddConcurrencyLimiter("sa08-video-preview", limit =>
+    {
+        limit.PermitLimit = 8;
+        limit.QueueLimit = 0;
+    });
     options.AddConcurrencyLimiter("file-uploads", limiter => { limiter.PermitLimit=2;limiter.QueueLimit=0; });
     options.AddPolicy("teacher-signups", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -346,6 +352,8 @@ IndividualClassEndpoints.Map(app);
 StudentEndpoints.MapLifecycle(app);
 
 LessonEndpoints.Map(app);
+TestingHosting.Platform.VideoConferencing.LessonVideoPreviewEndpoints.Map(app);
+TestingHosting.Platform.VideoConferencing.LessonVideoPreviewCabinet.Map(app);
 
 SubscriptionEndpoints.Map(app);
 

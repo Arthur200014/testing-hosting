@@ -1,0 +1,126 @@
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using TestingHosting.Platform.Configuration;
+
+namespace TestingHosting.Platform.VideoConferencing;
+
+// Private staging cabinet entry point. Deliberately independent of HostedSignalRBoard;
+// serving static files never instantiates a call data source or a provider.
+internal static class LessonVideoPreviewCabinet
+{
+    internal const string Prefix = "/video-pilot/cabinet";
+    internal const string Marker = "<meta name=\"tas-video-call-preview\" content=\"1\">";
+    private const string Charset = "<meta charset=\"utf-8\">";
+    private const string ProductionApi = "https://arthur200014-testing-hosting-8c4e.twc1.net";
+    private const string Module = "lesson-video-call.mjs";
+    private const string Styles = "lesson-video-call.css";
+    private const string Sdk = "lesson-video-livekit-2-18-6.mjs";
+
+    // Explicit current cabinet dependency closure, not a directory listing or
+    // wildcard capable of serving tests, arbitrary files, or future uploads.
+    private static readonly HashSet<string> Files = new(StringComparer.Ordinal)
+    {
+        "teacher.html", "student.html", Module, Styles, Sdk, "lesson-video-livekit-license.mjs",
+        "board-catalog-ui.mjs", "browser-session.mjs", "cabinet.css", "class-invitation.css",
+        "class-materials-ui.mjs", "class-native-homework.mjs", "class-program-ui.mjs", "design-tokens.css",
+        "homework-deadline.mjs", "interactive-lesson-broker.mjs", "interactive-library.mjs", "interactive-session-client.mjs",
+        "lesson-board-ui.mjs", "lesson-materials-ui.mjs", "lesson-recordings.mjs", "lesson-topics-ui.mjs",
+        "material-file.mjs", "meleto-fidelity.css", "pupil-feedback.mjs", "pupil-history.mjs", "sa06-agenda-bundle.mjs",
+        "sa06-session-pilot.mjs", "student-cabinet-view.mjs", "student-card.mjs", "student-entry.mjs",
+        "tas-collection.css", "tas-collection.mjs", "tas-experience.css", "tas-experience.mjs", "tas-select.css",
+        "tas-select.mjs", "tas-workspace.css", "teacher-account-view.mjs", "teacher-calendar.css", "teacher-calendar.mjs",
+        "teacher-class-stats.css", "teacher-class-stats.mjs", "teacher-data.mjs", "teacher-finance.css",
+        "teacher-finance.mjs", "teacher-home.css", "teacher-home.mjs", "teacher-homework.css", "teacher-homework.mjs",
+        "teacher-library.mjs", "teacher-mutation.mjs", "teacher-quick-invite.mjs", "teacher-report.mjs",
+        "teacher-result-journal.mjs", "teacher-students.css", "teacher-students.mjs", "ui-motion.mjs"
+    };
+
+    internal static void Map(WebApplication app, string? localTestAssets = null)
+    {
+        var lane = VideoPreviewOptions.TryRead(app.Environment, app.Configuration);
+        var origin = ReadOrigin(app.Environment, app.Configuration);
+        if (origin is null || lane is null) return;
+        var root = localTestAssets ?? Path.Combine(AppContext.BaseDirectory, "board-cabinet");
+        var authority = origin.GetLeftPart(UriPartial.Authority);
+
+        app.MapGet(Prefix + "/{asset}", async (string asset, HttpContext http, CancellationToken ct) =>
+        {
+            // Require endpoint TLS (or trusted proxy TLS normalization by the
+            // hosting operator), and never trust raw X-Forwarded-* headers here.
+            if (!http.Request.IsHttps || !string.Equals(http.Request.Host.Value, origin.Authority,
+                    StringComparison.OrdinalIgnoreCase) || !Files.Contains(asset))
+                return Results.NotFound();
+            if (!PathFor(root, asset, out var path)) return Results.NotFound();
+
+            http.Response.Headers.CacheControl = "private, no-store";
+            http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            http.Response.Headers["X-Frame-Options"] = "DENY";
+            http.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (asset.EndsWith(".mjs", StringComparison.Ordinal))
+                return Results.File(path, "text/javascript; charset=utf-8");
+            if (asset.EndsWith(".css", StringComparison.Ordinal))
+                return Results.File(path, "text/css; charset=utf-8");
+
+            // The shell cannot advertise a video lane whose matched UI or pinned
+            // same-origin SDK did not make it into this exact build.
+            if (!PathFor(root, Module, out _) || !PathFor(root, Styles, out _) ||
+                !PathFor(root, Sdk, out _) || !PathFor(root, "lesson-video-livekit-license.mjs", out _))
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            var html = await File.ReadAllTextAsync(path, ct);
+            if (!TryBuildHtml(html, authority, out var rendered, out var nonce))
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            http.Response.Headers["Content-Security-Policy"] =
+                $"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; " +
+                $"connect-src 'self' https://{lane.Host} wss://{lane.Host}; " +
+                "img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; worker-src 'self' blob:; " +
+                "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+            return Results.Content(rendered, "text/html; charset=utf-8");
+        }).RequireHost(origin.Authority);
+    }
+
+    internal static Uri? ReadOrigin(IHostEnvironment env, IConfiguration config)
+    {
+        if (!env.IsStaging() ||
+            !string.Equals(config["VideoCallPreview:PrivateCabinetVerified"], "true", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var raw = config["VideoCallPreview:CabinetOrigin"];
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            raw != uri.GetLeftPart(UriPartial.Authority) || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
+            !VideoPreviewOptions.IsCanonicalHost(uri.Host) ||
+            !uri.Host.StartsWith("video-preview.", StringComparison.Ordinal) ||
+            uri.Host.EndsWith(".twc1.net", StringComparison.Ordinal) || uri.Host.EndsWith(".github.io", StringComparison.Ordinal))
+            return null;
+        var allowed = StartupConfiguration.GetAllowedOrigins(config);
+        return allowed.Length == 1 && string.Equals(allowed[0], raw, StringComparison.Ordinal) ? uri : null;
+    }
+
+    private static bool PathFor(string root, string asset, out string path)
+    {
+        path = Path.Combine(root, asset); // Callers pass only exact names in Files.
+        var file = new FileInfo(path);
+        return file.Exists && file.LinkTarget is null && file.Length is > 0 and < 4_194_304;
+    }
+
+    private static bool TryBuildHtml(string html, string authority, out string rendered, out string nonce)
+    {
+        rendered = nonce = string.Empty;
+        var charset = html.IndexOf(Charset, StringComparison.Ordinal);
+        if (charset < 0 || html.IndexOf(Charset, charset + Charset.Length, StringComparison.Ordinal) >= 0 ||
+            Regex.IsMatch(html, """<meta\s+[^>]*\bname\s*=\s*['"]tas-video-call-preview['"]""", RegexOptions.IgnoreCase) ||
+            !html.Contains(ProductionApi, StringComparison.Ordinal) ||
+            !html.Contains(Module, StringComparison.Ordinal))
+            return false;
+
+        nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
+        var scriptNonce = nonce;
+        rendered = Regex.Replace(html.Replace(ProductionApi, authority, StringComparison.Ordinal)
+                .Replace(Charset, Charset + Marker, StringComparison.Ordinal),
+            "<script(?=[\\s>])", m => m.Value + " nonce=\"" + scriptNonce + "\"", RegexOptions.IgnoreCase);
+        // Fonts can fall back to the packaged CSS font stack; do not preconnect
+        // sending preview navigation metadata to external font services.
+        rendered = Regex.Replace(rendered, """(?im)^\s*<link\b[^>]*\bhref="https://fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>\s*$""", "");
+        return !rendered.Contains(ProductionApi, StringComparison.Ordinal);
+    }
+}

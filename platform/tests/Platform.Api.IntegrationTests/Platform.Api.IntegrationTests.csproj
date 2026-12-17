@@ -19,5 +19,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="Contracts/teacher-read.openapi.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="VideoConferencing/sa08-call-browser-check.mjs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
