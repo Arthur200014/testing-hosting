@@ -232,14 +232,28 @@ async function roomJoin(a, callId) {
   return token;
 }
 async function media(a, after = null) {
-  const observed = await a.page.waitForFunction(async ({video,audio,after}) => {
-    const s = await window.sa08UiQa.media(video,audio);
-    if (!s || s.renderedFrames < 4 || s.inboundAudioPackets < 5 || s.inboundVideoPackets < 5) return false;
-    if (after && (s.renderedFrames < after.renderedFrames+2 ||
-        s.inboundAudioPackets < after.inboundAudioPackets+2 || s.inboundVideoPackets < after.inboundVideoPackets+2)) return false;
-    return s;
-  }, {video:ids.video,audio:ids.audio,after}, {polling:200,timeout:duration});
-  return observed.jsonValue();
+  // The pinned Playwright waitForFunction tests the predicate return before
+  // awaiting it. A Promise is truthy even when it resolves to false. Await each
+  // getStats sample here, including on rejoin and on the post-mute delta checks.
+  const timeoutError = new Error();
+  timeoutError.name = 'TimeoutError';
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(timeoutError), duration);
+  });
+  const minimum = { renderedFrames:4, inboundAudioPackets:5, inboundVideoPackets:5 };
+  try {
+    for (;;) {
+      const s = await Promise.race([timeout, a.page.evaluate(({video,audio}) =>
+        window.sa08UiQa.media(video,audio), {video:ids.video,audio:ids.audio})]);
+      if (s && Object.entries(minimum).every(([key, floor]) =>
+        Number.isSafeInteger(s[key]) && s[key] >= floor && s[key] < 1_000_000_000 &&
+          (after === null || s[key] >= after[key] + 2))) return s;
+      await Promise.race([timeout, new Promise(resolve => setTimeout(resolve, 200))]);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function pressed(a,id,val) {
   await a.page.waitForFunction(({id,val}) =>

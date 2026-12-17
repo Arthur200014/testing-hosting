@@ -37,7 +37,7 @@ stage=EXACT_SOURCE
   [[ $(git -C "$source_root" rev-parse HEAD) == "$base" ]]
   [[ -z $(git -C "$source_root" status --porcelain) ]]
   printf '%s  %s\n' c246a70335714b01c65181572aa2b011e373d030828e5c32caaf30a0cd7471ba "$control/candidate.patch" | sha256sum -c
-  printf '%s  %s\n' 5da02570d7030230e59cf0503c7391e7fc540e2327d7475dfb09862109e9c648 "$control/ui-probe.cjs" | sha256sum -c
+  printf '%s  %s\n' f04456dfd688d9817873a6f92faf2f7188e88479ce7bc483d8c897218e5d68eb "$control/ui-probe.cjs" | sha256sum -c
   printf '%s  %s\n' 49c6b7a3511c0c2660064847ddb1151a89cb5b204b9cf18e302216556d6e6f5c "$control/summarize-ui.py" | sha256sum -c
   if grep -Ev '^platform/(src/Platform[.]Api/VideoConferencing/|tests/Platform[.]Api[.]IntegrationTests/|test-fixtures/)[-A-Za-z0-9._/]+$' "$control/candidate.paths"; then exit 1; fi
   git -C "$source_root" apply --check --index --whitespace=error-all "$control/candidate.patch"
