@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Build the canonical homework index and task pages from versioned OGE guide tasks."""
+import argparse
+import html
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLAN = ROOT/'OGA/homework/plan.json'
+SOLUTIONS = ROOT/'OGA/homework/solutions.json'
+THEMES = {
+    1:('остров','Остров ориентиров','⌖'), 2:('дороги','Дорожный атлас','↗'),
+    3:('чертёж','Чертёжная мастерская','△'), 4:('дневник','Дневник расчётов','✎'),
+    5:('смета','Касса и смета','₽'), 14:('звёзды','Орбиты последовательностей','✦'),
+    16:('циркуль','Мастерская циркуля','◯'), 17:('лес','Лесная геометрия','◇'),
+    19:('неон','Бюро доказательств','✓'),
+}
+LEGACY = {
+    6:('Дроби',[('dz1.html','Десятичные дроби',12),('dz2.html','Обыкновенные дроби',12)]),
+    7:('Остров координат',[('dz.html','Сравнение на прямой',10)]),
+    8:('Дневник степеней и корней',[('dz1.html','Дневник I',10),('dz2.html','Дневник II',10)]),
+    9:('Уравнения',[('dz1.html','Линейные и неполные квадратные',10),('dz2.html','Квадратные',10)]),
+    10:('Кубок вероятности',[('dz.html','Вероятности',12)]),
+    11:('Галактика графиков',[('dz1.html','Линейные функции',10),('dz2.html','Квадратичные и смешанные',10)]),
+    12:('Морские формулы',[('dz1.html','Линейная зависимость',6),('dz2.html','Квадратичная зависимость',6)]),
+    13:('Неравенства',[('dz1.html','Линейные и системы',6),('dz2.html','Метод интервалов',6),('dz3.html','Квадратные и обратные задачи',6)]),
+    15:('Треугольники',[('dz1.html','Углы и линии',8),('dz2.html','Равносторонний и площади',8),('dz3.html','Пифагор и тригонометрия',8)]),
+    18:('Клетчатая лаборатория',[('dz1.html','Длины, средние линии и отношения',8),('dz2.html','Площади и круги',8)]),
+}
+TASK_FIELDS = {'id','prototypeId','sourceId','prototypeLabel','answers','statement','svg','table','choices','choiceValues',
+               'choiceSvgs','matchLabels','matchOptions','contextId'}
+CONTEXT_FIELDS = {'title','text','svg','table'}
+def pick(obj, fields):
+    return {key: value for key, value in obj.items() if key in fields}
+
+def load(number):
+    data = (ROOT/f'OGA/{number}/gaid.html').read_text(encoding='utf-8')
+    match = re.search(r'<script id="ogeData" type="application/json">(.*?)</script>', data, re.S)
+    if not match:
+        raise ValueError(f'No OGE guide data for {number}')
+    return json.loads(match[1])
+
+def build_data(number, specs, solutions):
+    guide=load(number)
+    order=list(dict.fromkeys(t['prototypeId'] for t in guide['tasks']))
+    rank={k:i for i,k in enumerate(order)}
+    tasks={t['id']:t for t in guide['tasks']}
+    chosen={}
+    forms=[]
+    collected=[]
+    if not 1<=len(specs)<=5:
+        raise ValueError(f'OGE {number}: expected 1–5 homework forms')
+    for num,spec in enumerate(specs,1):
+        ids=spec['taskIds']
+        if not ids or not spec['title'].strip():
+            raise ValueError(f'OGE {number}, part {num}: empty task list/title')
+        for ident in ids:
+            t=tasks.get(ident)
+            if not t or t.get('ungraded') or t.get('sourceIssue') or not t.get('answers') or not t.get('statement') or (number<=14 and not t.get('nativeEdition')) or ident in chosen:
+                raise ValueError(f'OGE {number}, part {num}: ungradable, missing, or repeated {ident}')
+            collected.append(t['prototypeId'])
+            answer=solutions.get(ident,{})
+            if not isinstance(answer.get('rule'),str) or not answer['rule'].strip() or not isinstance(answer.get('steps'),list)                 or not answer['steps'] or not all(isinstance(step,str) and step.strip() for step in answer['steps']):
+                raise ValueError(f'No worked solution for {ident}')
+            chosen[ident]={**pick(t,TASK_FIELDS),'solution':answer}
+        forms.append({'id':f'HW-OGE{number:02d}-GUIDE-PART{num}-MONTHLY','title':spec['title'],'taskIds':ids})
+    if list(dict.fromkeys(collected))!=order or list(map(rank.get,collected))!=sorted(map(rank.get,collected)):
+        raise ValueError(f'OGE {number}: skipped prototype or sequence differs from the guide')
+    contexts=guide.get('contexts',{})
+    available={key:pick(contexts[key],CONTEXT_FIELDS) for key in dict.fromkeys(t['contextId'] for t in chosen.values() if 'contextId' in t)}
+    return {'number':number,'title':guide['title'],'forms':forms,'tasks':list(chosen.values()),'contexts':available,'theme':THEMES[number][0]}
+
+def start(title, relative):
+    return f'''<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(title)}</title>
+<link rel="stylesheet" href="{relative}shared/interactive/v1/oge-homework.css"></head>'''
+
+def number_html(data):
+    n=data['number']
+    theme,theme_name,icon=THEMES[n]
+    payload=json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
+    forms=''.join(f'<a href="?form={idx}">ДЗ {idx}. {html.escape(f["title"])}</a>' for idx,f in enumerate(data['forms'],1))
+    return start(f'Домашняя работа ОГЭ №{n}: {data["title"]}','../../')+f'''
+<body data-homework-theme="{theme}">
+<header class="homework-header"><nav aria-label="Навигация"><a href="../homework.html">Все домашние работы</a><a href="gaid.html">Открыть гайд №{n}</a></nav>
+<div class="homework-theme-line"><span class="homework-theme-badge" aria-hidden="true">{icon}</span><div><p class="homework-eyebrow">{html.escape(theme_name)} · Практика по гайду</p><h1>ОГЭ №{n}. {html.escape(data['title'])}</h1></div></div>
+<nav class="homework-parts" id="homeworkParts" aria-label="Части домашней работы">{forms}</nav></header>
+<main id="homeworkHost"><noscript>Для выполнения и отправки домашней работы нужен JavaScript.</noscript></main>
+<script id="homeworkData" type="application/json">{payload}</script>
+<script type="module" src="../../shared/interactive/v1/oge-homework.js"></script>
+</body></html>
+'''
+
+def index_html(collection):
+    rows=[]
+    for d in collection:
+        n=d['number']
+        forms=''.join(f'<li><a href="{n}/homework.html?form={i}">ДЗ {i}. {html.escape(f["title"])}</a>'
+                      f'<small>{len(f["taskIds"])} заданий</small></li>' for i,f in enumerate(d['forms'],1))
+        rows.append(f'<section class="homework-index-card"><h2><a href="{n}/homework.html">№{n}. {html.escape(d["title"])}</a></h2><ol>{forms}</ol></section>')
+    legacy=[]
+    for n,(title, forms) in LEGACY.items():
+        links=[]
+        for path,label,count in forms:
+            if not (ROOT/f'OGA/{n}/{path}').exists():
+                raise ValueError(f'Legacy link OGA/{n}/{path} not found')
+            links.append(f'<li><a href="{n}/{path}">{html.escape(label)}</a><small>{count} заданий</small></li>')
+        legacy.append(f'<section class="homework-index-card"><h3>№{n}. {html.escape(title)}</h3><ol>{"".join(links)}</ol></section>')
+    return start('Домашние работы ОГЭ','../')+'''
+<body><header class="homework-header"><p class="homework-eyebrow">ОГЭ · Математика</p><h1>Домашние работы</h1>
+<p>Новые части идут в порядке гайдов. У уже существовавших домашних работ сохранились прежние ссылки.</p></header>
+<main><h2 class="homework-index-heading">Новые формы</h2><div class="homework-catalog">'''+''.join(rows)+'''</div>
+<h2 class="homework-index-heading">Старые формы</h2><div class="homework-legacy-catalog">'''+''.join(legacy)+'''</div></main>
+</body></html>
+'''
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check',action='store_true')
+    parser.add_argument('--plan',type=Path,default=PLAN)
+    args=parser.parse_args()
+    plans=json.loads(args.plan.read_text(encoding='utf-8'))
+    if set(plans)!={str(n) for n in THEMES} or set(THEMES)&set(LEGACY) or set(THEMES)|set(LEGACY)!=set(range(1,20)):
+        raise SystemExit('Новые формы разрешены только для номеров без старых форм')
+    solutions=json.loads(SOLUTIONS.read_text(encoding='utf-8'))
+    selected=[ident for specs in plans.values() for f in specs for ident in f['taskIds']]
+    if len(set(selected))!=len(selected) or set(selected)!=set(solutions):
+        raise SystemExit('Нужно ровно одно решение для каждой выбранной задачи')
+    collection=[build_data(n,plans[str(n)],solutions) for n in THEMES]
+    outputs={ROOT/'OGA/homework.html':index_html(collection)}
+    outputs.update({ROOT/f'OGA/{d["number"]}/homework.html':number_html(d) for d in collection})
+    for path,body in outputs.items():
+        raw=body.encode('utf-8')
+        if args.check:
+            if not path.exists() or path.read_bytes()!=raw:
+                raise SystemExit(f'Stale generated file: {path}')
+        else:
+            path.write_bytes(raw)
+    print(f'{len(collection)} numbers, {sum(len(d["forms"]) for d in collection)} forms, {sum(len(d["tasks"]) for d in collection)} tasks')
+if __name__=='__main__':
+    main()

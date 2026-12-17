@@ -1,0 +1,533 @@
+/**
+ * Isolated browser acceptance for the OGE homework links.
+ * No request to Google or any other provider leaves this test process.
+ * Usage: node scripts/oge-homework-browser.mjs [--root=/path/to/repository] [--only=1,7,19]
+ */
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {resolve,extname,sep} from 'node:path';
+
+const require=createRequire(import.meta.url);
+let chromium;
+try { ({chromium}=require('playwright')); }
+catch(error){
+  const runtime='/opt/codex/runtimes/codex-primary-runtime/dependencies/node';
+  if(!existsSync(runtime+'/node_modules/playwright/package.json'))throw error;
+  ({chromium}=createRequire(runtime+'/index.js')('playwright'));
+}
+const argc=(name,fallback)=>process.argv.find(s=>s.startsWith('--'+name+'='))?.slice(name.length+3)||fallback;
+const root=resolve(argc('root',process.env.OGE_HW_REPO||'.'));
+const missing=[1,2,3,4,5,14,16,17,19];
+const selected=argc('only','').split(',').filter(Boolean).map(Number);
+assert.ok(selected.every(n=>missing.includes(n)),'--only must identify a newly added number');
+const exams=selected.length?selected:missing;
+const chooseDeep=new Set(argc('deep','1,14,16,17,19').split(',').map(Number));
+const type={
+ '.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.mjs':'text/javascript;charset=utf-8',
+ '.json':'application/json;charset=utf-8','.css':'text/css;charset=utf-8','.svg':'image/svg+xml',
+ '.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.jpeg':'image/jpeg'
+};
+const isTestOrigin=url=>url.origin===origin;
+const server=createServer(async (req,res)=>{
+  let path;
+  try {path=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);}
+  catch{res.writeHead(400).end();return;}
+  if(!['GET','HEAD'].includes(req.method)||
+      !/^\/(?:OGA\/|shared\/interactive\/v1\/|EGA\/config\/oge-bank-v1\/)/.test(path)){
+    res.writeHead(404).end();return;
+  }
+  const rel=path.slice(1), absolute=resolve(root,rel), ct=type[extname(path)];
+  if(!absolute.startsWith(root+sep)||!ct||rel.split('/').some(s=>s==='..'||s.startsWith('.'))){
+    res.writeHead(404).end();return;
+  }
+  try{
+    const body=await readFile(absolute);
+    res.writeHead(200,{'Content-Type':ct,'Cache-Control':'no-store','Content-Length':body.length});
+    res.end(req.method==='HEAD'?undefined:body);
+  }catch{res.writeHead(404).end();}
+});
+await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
+const origin='http://127.0.0.1:'+server.address().port;
+const codes=new Map([
+ ['SYNTH-OGE-PUPIL-A',{studentId:'STU-OGE-HW-A',id:'STU-OGE-HW-A',name:'Ученик А'}],
+ ['SYNTH-OGE-PUPIL-B',{studentId:'STU-OGE-HW-B',id:'STU-OGE-HW-B',name:'Ученик Б'}],
+]);
+const [codeA,codeB]=[...codes.keys()];
+const teacherCode='SYNTH-OGE-TEACHER-ONLY';
+const invalidCode='SYNTH-OGE-UNKNOWN';
+const launch=process.env.OGE_CHROMIUM_PATH?{executablePath:process.env.OGE_CHROMIUM_PATH}:{};
+
+function stubGas(){
+ const auth=[],authPackets=[],checks=[],posts=[],unexpected=[],confirmations=new Map();
+ let mode='accept';
+ const cors={'access-control-allow-origin':'*'};
+ return {
+  auth,authPackets,checks,posts,unexpected,confirmations,
+  set mode(value){mode=value;},
+  async route(r){
+   const req=r.request(),url=new URL(req.url());
+   if(isTestOrigin(url))return r.continue();
+   // Only the simulated boundary below can answer any off-origin request.
+   if(url.protocol!=='https:'||url.hostname!=='script.google.com'||!/^\/macros\/s\/[^/]+\/exec\/?$/.test(url.pathname)){
+    unexpected.push('Off-origin '+url.hostname);return r.abort('blockedbyclient');
+   }
+   const method=req.method();
+   if(method==='OPTIONS')return r.fulfill({status:204,headers:{...cors,'access-control-allow-headers':'content-type','access-control-allow-methods':'GET,POST,OPTIONS'}});
+   let packet;
+   try{packet=method==='POST'?req.postDataJSON():Object.fromEntries(url.searchParams);}
+   catch{unexpected.push('Malformed request JSON');return r.abort('blockedbyclient');}
+   const action=String(packet?.action??'');
+   let reply;
+   if(method==='GET'&&action==='validateStudent'){
+    const code=String(packet.code??'').trim().toUpperCase();
+    auth.push(code);authPackets.push(packet);
+    const student=codes.get(code);
+    const programId=packet.programId==='OGE_MATH'?'OGE_MATH':'EGE_MATH';
+    reply=student?{ok:true,programId,studentId:student.studentId,studentName:student.name}:
+      code===teacherCode?{ok:true,programId,role:'teacher'}:{ok:false,error:'Тестовый код ученика не найден'};
+   }else if(['GET','POST'].includes(method)&&action==='checkHomeworkSubmission'){
+    checks.push(packet);
+    const key=String(packet.assignmentId??packet.homeworkId??'')+':'+String(packet.studentId??packet.studentCode??'');
+    const saved=confirmations.get(key);
+    reply={ok:true,submitted:!!saved,assignmentId:packet.assignmentId,studentId:packet.studentId,
+      programId:packet.programId==='OGE_MATH'?'OGE_MATH':'EGE_MATH',...saved};
+   }else if(method==='POST'&&action==='submitHomework'){
+    posts.push(packet);
+    if(mode==='drop')return r.abort('failed');
+    if(mode==='html')return r.fulfill({status:200,contentType:'text/html',headers:cors,body:'<!doctype html><title>Login</title>'});
+    if(mode==='deny')reply={ok:false,error:'Тестовая ошибка записи'};
+    else if(mode==='unassigned')reply={ok:false,error:'Не найдено назначение этого ДЗ для ученика. Проверьте studentId и homeworkId.'};
+    else if(mode==='ambiguous')reply={ok:true};
+    else if(mode==='bad-assignment')reply={ok:true,saved:true,assignmentId:'SYNTH-OTHER',eventId:packet.eventId};
+    else if(mode==='bad-event')reply={ok:true,saved:true,assignmentId:packet.assignmentId,eventId:'SYNTH-OTHER'};
+    else if(mode==='bad-student')reply={ok:true,saved:true,assignmentId:packet.assignmentId,eventId:packet.eventId,studentId:codes.get(codeB).id};
+    else if(mode==='no-event')reply={ok:true,saved:true,assignmentId:packet.assignmentId};
+    else{
+      const key=String(packet.assignmentId??packet.homeworkId??'')+':'+String(packet.studentId??packet.studentCode??'');
+      const old=confirmations.get(key);
+      reply=old?{ok:true,saved:true,duplicate:true,assignmentId:old.assignmentId,eventId:old.eventId}:
+        {ok:true,saved:true,assignmentId:packet.assignmentId,eventId:packet.eventId};
+      if(!old)confirmations.set(key,{assignmentId:packet.assignmentId,eventId:packet.eventId,scorePercent:packet.scorePercent});
+      if(mode==='drop-after-save')return r.abort('failed');
+      if(mode==='saved-without-event')reply={ok:true,saved:true,assignmentId:packet.assignmentId};
+    }
+   }else{
+    unexpected.push(method+' '+action);return r.abort('blockedbyclient');
+   }
+   const callback=url.searchParams.get('callback');
+   if(callback){
+    assert.match(callback,/^[\w$]+$/);
+    return r.fulfill({status:200,contentType:'text/javascript',headers:cors,body:`${callback}(${JSON.stringify(reply)});`});
+   }
+   return r.fulfill({status:200,contentType:'application/json',headers:cors,body:JSON.stringify(reply)});
+  }
+ };
+}
+const assertNoSensitiveStorage=async page=>{
+ const found=await page.evaluate(()=>{
+  const storageText=s=>Array.from({length:s.length},(_,i)=>String(s.key(i))+' '+String(s.getItem(s.key(i)))).join(' ');
+  return /SYNTH-OGE-PUPIL-|SYNTH-OGE-TEACHER-ONLY|SYNTH-OGE-UNKNOWN/.test(storageText(localStorage)+' '+storageText(sessionStorage));
+ });
+ assert.equal(found,false,'raw verification codes must not persist in browser storage');
+};
+const card=page=>page.locator('.homework-question[data-task-id]:visible');
+const f=(page,id)=>page.locator('#'+id);
+const visibleStatus=async (page,id,pattern)=>{
+ await page.waitForFunction(([selector,source,flags])=>new RegExp(source,flags).test(document.querySelector(selector)?.textContent||''),
+   ['#'+id,pattern.source,pattern.flags]);
+};
+const statusPositive=/результат записан в журнал|эта работа уже сдана/i;
+const solutions=page=>page.locator('details[data-homework-solution]');
+async function expectNoSolutions(page,phase){
+ assert.equal(await solutions(page).count(),0,'worked solution rendered before write confirmation: '+phase);
+ assert.equal(await page.locator('.homework-mark:visible').count(),0,'per-item solutions leaked before write confirmation: '+phase);
+}
+async function expectWorkedSolutions(page,ids,taskMap){
+ const rows=solutions(page);
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),ids.length,'expected one worked reason per task');
+ for(let i=0;i<ids.length;i++){
+  const row=rows.nth(i),id=ids[i],task=taskMap.get(id);
+  assert.ok(task,'worked solution points to a non-source task');
+  assert.equal(await row.evaluate(el=>el.closest('.homework-question[data-task-id]')?.getAttribute('data-task-id')),id,
+   'worked solution attached to the wrong task');
+  const summary=row.locator(':scope > summary');
+  assert.equal((await summary.innerText()).trim(),'Разбор задания');
+  if(!await row.evaluate(el=>el.open))await summary.click();
+  const rule=row.locator('.homework-rule'),steps=row.locator('ol.homework-steps > li');
+  await rule.waitFor();
+  const ruleText=(await rule.innerText()).trim();
+  const stepText=(await steps.allInnerTexts()).filter(x=>x.trim());
+  assert.ok((ruleText.match(/[а-яё]{3,}/gi)||[]).length>=3,'missing or generic rule: '+id);
+  assert.ok(stepText.length>=1&&stepText.join(' ').trim().length>=25,'no mathematical reasoning: '+id);
+  assert.doesNotMatch(stepText.join(' ').trim(),/^Ответ:\s*[\d,.;+\-\s]+$/i,'bare answer is not a worked solution: '+id);
+  if(task.solution?.steps)assert.equal(stepText.length,task.solution.steps.length,'known solution steps were omitted: '+id);
+ }
+}
+async function authenticate(page,code,{shouldSucceed=true}={}){
+ await f(page,'studentCode').fill(code);
+ await f(page,'loginButton').click();
+ if(shouldSucceed){
+  await card(page).first().waitFor();
+  await page.waitForFunction(()=>document.querySelector('#loginButton')?.disabled===false);
+ }else{
+  await page.locator('#loginStatus[data-tone=bad]').waitFor();
+  assert.equal(await card(page).count(),0,'failed login opened homework');
+ }
+}
+function filterAnswers(task){return (task.acceptedAnswers??task.answers??[task.answer]).map(String);}
+async function inputFor(card,value,wantRight,task){
+ const targets=card.locator('[data-answer]:visible');
+ if(Array.isArray(task.matchLabels)&&task.matchLabels.length){
+  const options=task.matchOptions.map(String).sort((a,b)=>b.length-a.length);
+  const arity=task.matchLabels.length,accepted=filterAnswers(task);
+  // A single option can have multiple digits (e.g. answer 31242 =
+  // options 3, 12, 4, 2). Reconstruct actual option values, not glyphs.
+  function split(key,left){
+   if(left===0)return key===''?[]:null;
+   for(const option of options){
+    if(key.startsWith(option)){
+     const suffix=split(key.slice(option.length),left-1);
+     if(suffix)return [option,...suffix];
+    }
+   }
+   return null;
+  }
+  let known=accepted.map(x=>split(x,arity)).find(Boolean);
+  assert.ok(known,'source answer is not expressible using the visible match options');
+  assert.equal(await targets.count(),arity);
+  if(!wantRight){
+   const possibilities=known.flatMap((_,i)=>options.map(v=>known.map((x,j)=>i===j?v:x)));
+   known=possibilities.find(x=>!accepted.includes(x.join('')));
+   assert.ok(known,'cannot choose an intentionally wrong matching answer');
+  }
+  for(const [index,choice] of known.entries())await targets.nth(index).selectOption(choice);
+  return;
+ }
+ if(await targets.count()===1){
+  const editable=targets.first();
+  if(await editable.evaluate(el=>el.matches('select'))){
+   const values=await editable.locator('option:not([disabled])').evaluateAll(nodes=>nodes.map(el=>el.value).filter(Boolean));
+   const picked=wantRight?values.find(x=>filterAnswers(task).includes(x)):values.find(x=>!filterAnswers(task).includes(x));
+   assert.ok(picked,'no selectable answer');
+   await editable.selectOption(picked);return;
+  }
+  if(await editable.isEditable()){
+   await editable.fill(value);return;
+  }
+ }
+ const buttons=targets;
+ const values=await buttons.evaluateAll(els=>els.map(e=>e.getAttribute('value')||e.getAttribute('data-answer')||e.getAttribute('data-value')||''));
+ const index=values.findIndex(v=>wantRight?filterAnswers(task).includes(v):v&&!filterAnswers(task).includes(v));
+ assert.ok(index>=0,'no accepted '+(wantRight?'right':'wrong')+' option exposed to QA');
+ await buttons.nth(index).click();
+}
+const reports=[];
+async function newFixture(browser,viewport){
+ const context=await browser.newContext({viewport,serviceWorkers:'block'});
+ const gas=stubGas();await context.route(/^https?:\/\//,r=>gas.route(r));
+ const page=await context.newPage();page.setDefaultTimeout(12500);
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ return {context,gas,page,errors};
+}
+async function targetData(page,n,part){
+ const response=await page.goto(origin+'/OGA/'+n+'/homework.html?form='+part,{waitUntil:'domcontentloaded'});
+ assert.equal(response?.status(),200,'canonical homework HTML not found');
+ const data=await f(page,'homeworkData').evaluate(el=>JSON.parse(el.textContent));
+ assert.equal(Number(data.number),n);
+ assert.equal(typeof data.title,'string');
+ assert.ok(Array.isArray(data.forms)&&data.forms.length>0);
+ assert.ok(Array.isArray(data.tasks)&&data.tasks.length>0);
+ const tasks=new Map(data.tasks.map(t=>[t.id,t]));
+ assert.equal(tasks.size,data.tasks.length);
+ assert.equal(new Set(data.forms.map(form=>String(form.id))).size,data.forms.length);
+ const published=JSON.parse(await readFile(resolve(root,'EGA/config/oge-bank-v1/bank/task'+String(n).padStart(2,'0')+'.json'),'utf8'));
+ const original=new Map(published.map(t=>[t.id,t]));
+ for(const form of data.forms){
+  assert.ok(form.id&&form.title&&Array.isArray(form.taskIds)&&form.taskIds.length>0);
+  assert.equal(new Set(form.taskIds).size,form.taskIds.length);
+  for(const id of form.taskIds){
+   const provided=tasks.get(id),source=original.get(id);
+   assert.ok(provided&&source,'non-source or absent task id '+id);
+   assert.equal(provided.contextId??null,source.contextId??null,'changed practical context');
+   assert.deepEqual(filterAnswers(provided).sort(),filterAnswers(source).sort(),'changed source key '+id);
+  }
+ }
+ return {data,tasks};
+}
+let catalogHrefs=new Set();
+async function checkLinks(page){
+ const response=await page.goto(origin+'/OGA/homework.html',{waitUntil:'domcontentloaded'});
+ assert.equal(response?.status(),200,'canonical homework catalog not found');
+ const links=await page.locator('a[href]').evaluateAll(nodes=>nodes.map(el=>el.href));
+ catalogHrefs=new Set(links.map(url=>new URL(url)).filter(u=>isTestOrigin(u)).map(u=>u.pathname+u.search));
+ const targets=new Set(links.map(url=>new URL(url)).filter(u=>isTestOrigin(u)).map(u=>u.pathname));
+ const legacyHrefs=new Set(await page.locator('.homework-legacy-catalog a[href]').evaluateAll(els=>els.map(el=>new URL(el.href).pathname)));
+ const newRoutes=[...targets].filter(x=>/^\/OGA\/\d+\/homework\.html$/.test(x)).map(x=>Number(x.split('/')[2])).sort((a,b)=>a-b);
+ assert.deepEqual(newRoutes,missing,'catalog must add only the previously missing numbers');
+ const authorForms=[...catalogHrefs].filter(x=>/^\/OGA\/\d+\/homework\.html\?form=\d+$/.test(x));
+ assert.equal(authorForms.length,32,'catalog omitted or duplicated a new homework form');
+ let total=0;
+ for(const n of missing){
+  const html=await (await fetch(origin+'/OGA/'+n+'/homework.html')).text();
+  const raw=html.match(/<script\b[^>]+\bid=["']homeworkData["'][^>]*>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(raw,'catalog target missing data for №'+n);
+  const data=JSON.parse(raw);
+  total+=data.forms.reduce((k,form)=>k+form.taskIds.length,0);
+ }
+ assert.equal(total,180,'wrong total bank coverage across the 32 new forms');
+ assert.equal(legacyHrefs.size,20,'catalog should link each original work once');
+ const old={
+   6:['dz1','dz2'],7:['dz','dz_new_system_v4'],
+   8:['dz1','dz1_new_system_v4','dz2','dz2_new_system_v4'],
+   9:['dz1','dz2'],10:['dz'],11:['dz1','dz2'],12:['dz1','dz2'],
+   13:['dz1','dz2','dz3'],15:['dz1','dz2','dz3'],18:['dz1','dz2'],
+ };
+ for(const [n,names] of Object.entries(old))for(const name of names){
+  const path='/OGA/'+n+'/'+name+'.html';
+  if(!name.includes('_new_system_v4'))assert.ok(legacyHrefs.has(path),'legacy catalog lost original href '+path);
+  else assert.ok(!legacyHrefs.has(path),'legacy alias was listed as a separate homework '+path);
+  const legacy=await fetch(origin+path);
+  assert.equal(legacy.status,200,'removed legacy URL '+path);
+  assert.match(await legacy.text(),/<html[\s>]/i,'not a legacy guide '+path);
+ }
+}
+async function checkAllFormUrls(data,n){
+ for(const [index,form] of data.forms.entries()){
+  const path='/OGA/'+n+'/homework.html?form='+(index+1);
+  assert.ok(catalogHrefs.has(path),'missing form link '+path);
+  assert.match(form.id,new RegExp('^HW-OGE'+String(n).padStart(2,'0')+'-GUIDE-PART'+(index+1)+'-MONTHLY$'));
+  const res=await fetch(origin+path);
+  assert.equal(res.status,200,'broken canonical form URL '+path);
+  const html=await res.text();
+  assert.match(html,/<script\b[^>]+\bid=["']homeworkData["'][^>]*>/,'form has no embedded source data');
+ }
+}
+function veryWrong(task,n){
+ const options=new Set(filterAnswers(task).map(f=>String(f).trim().replace(',','.')));
+ for (const bad of (n===19?['1','2','3','12','13','23']:['9999999','-9999998','9999997']))if(!options.has(bad))return bad;
+ throw Error('Cannot choose a wrong answer');
+}
+async function browserNumber(browser,n,part=1){
+ const wide=chooseDeep.has(n)&&n%2===1&&part===1;
+ const {context,gas,page,errors}=await newFixture(browser,wide?{width:1280,height:840}:{width:390,height:700});
+ const readPosts=()=>gas.posts.length;
+ try{
+  const {data,tasks}=await targetData(page,n,part);
+  await checkAllFormUrls(data,n);
+  const form=data.forms[part-1];assert.ok(form,'number '+n+' has no canonical form='+part);
+  const actualParts=await page.locator('#homeworkParts a[href]').evaluateAll(els=>els.map(el=>new URL(el.href).searchParams.get('form')));
+  assert.deepEqual(actualParts,data.forms.map((_,i)=>String(i+1)));
+  assert.equal(await page.locator('#homeworkParts a[aria-current=page]').getAttribute('href'),'?form='+part);
+  await f(page,'loginForm').waitFor();
+  await expectNoSolutions(page,'not verified');
+  assert.equal(await card(page).count(),0,'work visible before code verification');
+  assert.equal(gas.auth.length,0,'automatic authorization without a user action');
+  if(n===14){
+   await authenticate(page,invalidCode,{shouldSucceed:false});
+   await authenticate(page,teacherCode,{shouldSucceed:false});
+   assert.deepEqual(gas.auth,[invalidCode,teacherCode]);
+   assert.equal(readPosts(),0);
+  }
+  await authenticate(page,codeA);
+  const ids=await card(page).evaluateAll(els=>els.map(el=>el.dataset.taskId));
+  assert.deepEqual(ids,form.taskIds,'browser opened wrong form identity');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'homework page overflows its viewport');
+  if(n===1&&part===4){
+   assert.ok(ids.includes('OGE-1.8.2'),'fixture no longer exercises multi-digit matching options');
+   const month=tasks.get('OGE-1.8.2');
+   assert.ok(month.matchOptions.map(String).includes('12')&&filterAnswers(month).includes('31242'),
+      'matching regression source card changed');
+  }
+  if(n<=5){
+   const contextMaterial=page.locator('.homework-context:visible');
+   assert.ok(await contextMaterial.count(),'practical homework missing shared condition');
+   assert.ok((await contextMaterial.first().textContent()).trim().length>20,'empty practical condition');
+  }
+  assert.ok(gas.auth.includes(codeA));
+  assert.ok(gas.checks.length>0,'monthly official submission status was not checked');
+  assert.ok(gas.authPackets.every(x=>x.programId==='OGE_MATH'),'code validation missing explicit OGE_MATH program');
+  assert.ok(gas.checks.every(x=>x.programId==='OGE_MATH'),'status check missing explicit OGE_MATH program');
+  assert.equal(readPosts(),0);
+  await assertNoSensitiveStorage(page);
+  await expectNoSolutions(page,'verified but not submitted');
+  if(!chooseDeep.has(n)){
+   reports.push([n,'browser login + form '+form.id+'; '+data.forms.length+' structural links']);
+   assert.deepEqual(errors,[]);
+   assert.deepEqual(gas.unexpected,[]);
+   return;
+  }
+  const check=f(page,'checkButton'),submit=f(page,'submitButton');
+  await check.waitFor();
+  assert.equal(await submit.isVisible(),false,'submit exposed before review');
+  if(await check.isEnabled()){
+   await check.click();
+   assert.equal(readPosts(),0,'empty homework issued a write');
+  }
+  const pads=card(page);
+  if(n===14){
+   const firstTask=tasks.get(ids[0]);const sourceValue=filterAnswers(firstTask)[0];
+   await inputFor(pads.first(),sourceValue,true,firstTask);
+   await page.reload({waitUntil:'domcontentloaded'});
+   assert.equal(await card(page).count(),0,'draft became readable before reauthentication');
+   await authenticate(page,codeA);
+   assert.equal(await pads.first().locator('[data-answer]').inputValue(),sourceValue,'draft did not survive reload');
+  }
+  const wantRight=i=>n===1||i%3!==1;
+  let correctCount=0;
+  for(let i=0;i<ids.length;i++){
+   const task=tasks.get(ids[i]);
+   if(n===14&&i===ids.length-1&&i>0)continue; // one deliberately blank item still counts in the total
+   const right=wantRight(i);correctCount+=Number(right);
+   await inputFor(pads.nth(i),right?filterAnswers(task)[0]:veryWrong(task,n),right,task);
+  }
+  await check.click();
+  await submit.waitFor();
+  await visibleStatus(page,'resultStatus',new RegExp('Предварительный итог: '+correctCount+' из '+ids.length+'\\b'));
+  assert.equal(readPosts(),0,'review issued a write before explicit submission');
+  await expectNoSolutions(page,'local score preview');
+  if(n===14){
+   await f(page,'returnToAnswers').click();
+   await check.waitFor();
+   assert.ok(await pads.first().locator('[data-answer]').isEditable(),'preview cannot be corrected before official submission');
+   assert.equal(await submit.isVisible(),false,'submit remains exposed after returning to answers');
+   assert.equal(readPosts(),0);
+   await check.click();
+   await submit.waitFor();
+  }
+  const before=readPosts();
+  async function send(mode){
+   gas.mode=mode;
+   const pending=page.waitForRequest(req=>{
+    try{return req.method()==='POST'&&req.postDataJSON()?.action==='submitHomework';}
+    catch{return false;}
+   });
+   await submit.click();
+   await pending;
+   if(mode==='accept'||mode==='saved-without-event'||mode==='drop-after-save')await visibleStatus(page,'resultStatus',statusPositive);
+   else await page.locator('#resultStatus[data-tone=bad]').waitFor();
+  }
+  if(n===14){
+   for(const [index,mode] of ['drop','html','deny','ambiguous','bad-assignment','bad-event','bad-student','no-event'].entries()){
+    await send(mode);
+    assert.equal(readPosts(),before+index+1,'unexpected POST count after '+mode);
+    assert.equal(gas.confirmations.size,0,'negative fixture did not save');
+    await expectNoSolutions(page,mode);
+    assert.ok(await submit.isEnabled(),'retry unavailable after '+mode);
+    assert.equal(await f(page,'returnToAnswers').isVisible(),false,'pending attempt can be edited');
+    if(index===0){
+     await page.reload({waitUntil:'domcontentloaded'});
+     await f(page,'loginForm').waitFor();
+     assert.equal(readPosts(),1,'reload automatically retried before verified pupil chose to send');
+     await authenticate(page,codeB);
+     assert.equal(await submit.isVisible(),false,'another pupil inherited the pending result');
+     await f(page,'changeStudent').click();
+     await authenticate(page,codeA);
+     await submit.waitFor();
+     assert.equal(readPosts(),1,'reauthentication automatically retried prior pupil result');
+    }
+   }
+  }
+  if(n===19){
+   // The demo identity is real-shaped, but this precise form has no active
+   // assignment until the mock teacher assigns it for the second attempt.
+   await send('unassigned');
+   assert.equal(readPosts(),1);
+   assert.equal(gas.confirmations.size,0,'unassigned submission created a result');
+   await visibleStatus(page,'resultStatus',/не назначен|назначение .*не найдено|не найдено назначение/i);
+   assert.equal(await page.locator('#resultStatus[data-tone=success]').count(),0);
+   await expectNoSolutions(page,'unassigned response');
+  }
+  if(n===17){
+   await send('drop-after-save');
+   assert.equal(gas.confirmations.size,1,'fixture did not model save before network loss');
+   assert.equal(readPosts(),1);
+   assert.equal(await submit.isVisible(),false,'a reconciled save is no longer retryable');
+   await visibleStatus(page,'resultStatus',statusPositive);
+   assert.equal(readPosts(),1,'bound positive status did not prevent duplicate POST after lost acknowledgment');
+  }else{
+   await send(n===16?'saved-without-event':'accept');
+   await visibleStatus(page,'resultStatus',/результат записан в журнал/i);
+  }
+  const packet=gas.posts.at(-1),first=gas.posts[0];
+  assert.equal(packet.action,'submitHomework');
+  assert.equal(packet.studentId,codes.get(codeA).id,'submission attributed to a different or unverified student');
+  if(packet.studentCode!=null)assert.equal(packet.studentCode,codeA);
+  assert.equal(Number(packet.taskNumber),n);
+  assert.equal(packet.programId,'OGE_MATH');
+  assert.equal(packet.topicId,'oge-task-'+String(n).padStart(2,'0'));
+  assert.ok(Number.isFinite(Number(packet.durationSeconds))&&Number(packet.durationSeconds)>=1);
+  assert.equal(Number(packet.correctCount??packet.correct),correctCount);
+  assert.equal(Number(packet.totalCount??packet.total),ids.length);
+  assert.equal(Number(packet.scorePercent??packet.percent),Math.round(correctCount*100/ids.length));
+  assert.match(String(packet.eventId),/^[\w-]{12,100}$/);
+  assert.equal(packet.assignmentId,form.id,'wrong stable form assignment id');
+  assert.equal(gas.confirmations.size,1);
+  assert.deepEqual(gas.posts.map(x=>x.eventId),new Array(gas.posts.length).fill(first.eventId),'retry created a new event id');
+  for(const x of gas.posts)assert.deepEqual(x,first,'retry modified the frozen submission payload');
+  const count=readPosts();
+  assert.ok(!await submit.isVisible()||!await submit.isEnabled(),'confirmed attempt can be submitted again');
+  await expectWorkedSolutions(page,ids,tasks);
+  assert.equal(readPosts(),count,'opening worked solutions wrote a second result');
+  await assertNoSensitiveStorage(page);
+  if(n===14){
+   // Reload still must not create another write or reopen a confirmed submit.
+   await page.reload({waitUntil:'domcontentloaded'});
+   if(await f(page,'loginForm').isVisible())await authenticate(page,codeA);
+   assert.equal(readPosts(),count,'reload initiated automatic write');
+   assert.ok(!await submit.isVisible()||!await submit.isEnabled(),'confirmed attempt reopened after reload');
+   if(data.forms.length>1){
+    await page.goto(origin+'/OGA/'+n+'/homework.html?form=2',{waitUntil:'domcontentloaded'});
+    await authenticate(page,codeA);
+    assert.deepEqual(await card(page).evaluateAll(els=>els.map(el=>el.dataset.taskId)),data.forms[1].taskIds,
+      'deep link opened the wrong numbered form');
+    assert.equal(await page.locator('#homeworkParts a[aria-current=page]').getAttribute('href'),'?form=2');
+    assert.ok(await f(page,'checkButton').isVisible(),'submission on part 1 incorrectly locked part 2');
+    assert.equal(readPosts(),count,'changing form triggered an automatic write');
+   }
+  }
+  if(n===19&&await f(page,'changeStudent').isVisible()){
+   await f(page,'changeStudent').click();
+   await f(page,'loginForm').waitFor();
+   assert.equal(await card(page).count(),0,'student switch retained old student homework');
+   await authenticate(page,codeB);
+   await expectNoSolutions(page,'switched to a different pupil');
+   assert.equal(readPosts(),count,'changing pupil initiated a write');
+   assert.ok(!await submit.isVisible()||!await submit.isEnabled(),'changing pupil retained previous student submit state');
+   assert.ok(await f(page,'checkButton').isVisible(),'new pupil is incorrectly locked by the old pupil’s submission');
+   assert.ok(await card(page).locator('[data-answer]').evaluateAll(fields=>fields.every(field=>
+     field.matches('[type=radio]')?!field.checked:!field.value)), 'changing pupil leaked previous answers');
+  }
+  assert.deepEqual(gas.unexpected,[]);
+  assert.deepEqual(errors,[]);
+  assert.ok(gas.authPackets.every(x=>x.programId==='OGE_MATH'),'retry auth switched program');
+  assert.ok(gas.checks.every(x=>x.programId==='OGE_MATH'),'monthly check switched program');
+  assert.equal(gas.confirmations.size,1,'unexpected extra accept');
+  reports.push([n,'browser login, preview, permission, form '+part+': '+correctCount+'/'+ids.length+' confirmed; '+data.forms.length+' structural links']);
+ }finally{await context.close();}
+}
+let browser;
+try{
+ browser=await chromium.launch(launch);
+ const fixture=await newFixture(browser,{width:980,height:720});
+ try{await checkLinks(fixture.page);assert.deepEqual(fixture.errors,[]);assert.deepEqual(fixture.gas.unexpected,[]);}
+ finally{await fixture.context.close();}
+ const fails=[];
+ for(const n of exams){
+  try{await browserNumber(browser,n);}
+  catch(error){fails.push([n,error]);}
+ }
+ if(exams.includes(1)&&!process.argv.includes('--no-extra')){
+  try{await browserNumber(browser,1,4);}
+  catch(error){fails.push(['1 part 4',error]);}
+ }
+ for(const [n,line] of reports)console.log('PASS OGE homework №'+n+' · '+line);
+ for(const [n,error] of fails)console.error('FAIL OGE homework №'+n+': '+error.message);
+ assert.equal(fails.length,0,'browser homework acceptance failures are listed above');
+}finally{
+ await browser?.close();
+ await new Promise(ok=>server.close(ok));
+}
