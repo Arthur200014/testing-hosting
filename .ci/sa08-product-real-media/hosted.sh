@@ -88,7 +88,7 @@ env -i HOME="$work/home" PATH="/usr/local/bin:/usr/bin:/bin" DOTNET_ROOT="$work/
   DOTNET_CLI_HOME="$work/home" NUGET_PACKAGES="$work/nuget" DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 \
   "$work/dotnet/dotnet" restore "$project" --source https://api.nuget.org/v3/index.json > "$private" 2>&1
 
-stage=NETWORK_NAMESPACE
+stage=NETNS_CREATE
 uid=$(id -u)
 gid=$(id -g)
 parent_namespace=$(readlink /proc/self/ns/net)
@@ -97,11 +97,15 @@ ns_active=true
 sudo -n ip -n "$ns" link set lo up > "$private" 2>&1
 # Use only the disposable network namespace's mounts and NAT table. Neither
 # the runner host's /etc/hosts nor its privileged-port setting is modified.
+stage=NETNS_HOSTS_PARENT
+sudo -n mkdir -p -m 0755 -- /etc/netns > "$private" 2>&1
+stage=NETNS_HOSTS_PRIVATE
 sudo -n mkdir -m 0755 -- "/etc/netns/$ns" > "$private" 2>&1
 ns_hosts=true
 printf '127.0.0.1 localhost video-preview.tas.test\n127.0.0.2 media.tas.test\n::1 localhost ip6-localhost\n' |
   sudo -n tee "/etc/netns/$ns/hosts" > "$private" 2>&1
 [[ $(sudo -n ip netns exec "$ns" readlink /proc/self/ns/net) != "$parent_namespace" ]]
+stage=NETNS_LOCAL_NAT
 sudo -n ip netns exec "$ns" nft -f - > "$private" 2>&1 <<'NAT'
 table ip tas_product_private {
   chain output {
