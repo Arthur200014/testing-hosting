@@ -104,6 +104,11 @@ body.oge-guide[data-foundation][data-focus="work"] .oge-sheet:has(#ogeMaterialPa
 @media (max-height:430px) and (orientation:landscape) {
  #ogeMaterialDocument {padding:.25rem .55rem .65rem}
 }
+
+.oge-guide #ogeAnswer[data-choice-only] :is(#ogeInput,#ogeCheck){display:none!important}
+.oge-guide #ogeAnswer[data-choice-only] #ogeResult{grid-column:1/-1}
+#ogeStatement button[data-oge-choice-result=good]{border-color:#1d6b43;box-shadow:inset 0 0 0 2px #1d6b43}
+#ogeStatement button[data-oge-choice-result=bad]{border-color:#9c2339;box-shadow:inset 0 0 0 2px #9c2339}
 .oge-practical-entry {display:inline-flex;align-items:center;min-height:44px;padding:.3rem .6rem;color:#153a34;background:#d9eedf;border:1px solid #34705e;border-radius:.45rem;font-weight:750;text-decoration:none}
 .oge-practical-entry:focus-visible,.oge-theme-tools :focus-visible,.oge-theme-library :focus-visible{outline:3px solid #975122;outline-offset:2px}
 .oge-theme-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin:0;padding:.24rem .42rem;border-radius:.42rem;background:var(--paper);color:var(--ink);font:700 .95rem/1.3 system-ui,sans-serif}
@@ -322,7 +327,7 @@ def theme_transform(name, source, patch):
     },"""),
     )
 
-    return inline_themed_worksheet(source, patch)
+    return choice_and_feedback(inline_themed_worksheet(source, patch), patch)
 
 
 INLINE_CONTEXT_METHOD = """
@@ -445,4 +450,45 @@ def inline_themed_worksheet(source, patch):
          """  foundation.renderWorksheetInline($('#ogeStatement'),common,task,openDialog);
   if(changed)materialScroll(0,0);
   refreshMaterial();"""),
+    )
+
+
+def choice_and_feedback(source, patch):
+    return patch(source,
+        (" function answer(e){\n  e.preventDefault();if(!canWriteSheet()||!graded(current.id))return;\n  remember();",
+         """ function usesSingleChoice(task){
+  return Array.isArray(task?.choices)&&task.choices.length>1&&!task.matchLabels?.length;
+ }
+ function answer(e,preparedChoice=false){
+  e.preventDefault();if(!canWriteSheet()||!graded(current.id))return false;
+  if(!preparedChoice)remember();"""),
+        ("  if(good)signalCelebration();\n }",
+         "  if(good)signalCelebration();\n  return good;\n }"),
+        ("  foundation.renderWorksheetInline($('#ogeStatement'),common,task,openDialog);",
+         """  foundation.renderWorksheetInline($('#ogeStatement'),common,task,openDialog);
+  const choiceOnly=usesSingleChoice(task);
+  $('#ogeAnswer').toggleAttribute('data-choice-only',choiceOnly);
+  input.hidden=$('#ogeCheck').hidden=choiceOnly;
+  if(choiceOnly)$('#ogeStatement .of-options-grid:not(.of-matching)')?.setAttribute('aria-describedby','ogeResult');"""),
+        (" $('#ogeAnswer').onsubmit=answer;input.oninput=remember;",
+         """ $('#ogeAnswer').onsubmit=answer;input.oninput=remember;
+ $('#ogeStatement').addEventListener('click',event=>{
+  const option=event.target?.closest?.('button[data-of-choice]:not([data-of-row])');
+  if(!event.isTrusted||!option||option.disabled||!usesSingleChoice(current)||!canWriteSheet()||!graded(current.id))return;
+  const group=option.closest('.of-options-grid:not(.of-matching)');
+  if(!group||input.value!==option.dataset.ofChoice)return;
+  // The normal option control has already stored the exact bank value and
+  // emitted one input event. Score only this genuine activation, not draft
+  // restores or room subscription updates.
+  const good=answer(event,true);
+  for(const previous of group.querySelectorAll('[data-oge-choice-result]'))delete previous.dataset.ogeChoiceResult;
+  option.dataset.ogeChoiceResult=good?'good':'bad';
+ });"""),
+        ("  cueSheet(good?'good':sheetSurprise?.wrong(input.value)?'surprise':'bad');",
+         """  if(!good)sheetSurprise?.wrong(input.value);
+  cueSheet(good?'good':'bad');"""),
+        ("good:[520,660,784],bad:[370,294]", "good:[520,660,784],bad:[385,272,192]"),
+        ("control.matches('#ogePrev,#ogeNext,#ogeVariant')||control.closest",
+         """(usesSingleChoice(current)&&control.matches('#ogeStatement button[data-of-choice]:not([data-of-row])'))||
+    control.matches('#ogePrev,#ogeNext,#ogeVariant')||control.closest"""),
     )
