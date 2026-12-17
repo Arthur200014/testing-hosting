@@ -1,0 +1,37 @@
+name: SA-08 private ordinary LiveKit close
+on:
+  push:
+    branches: [probe/sa08-private-close-20261217]
+    paths:
+      - '.github/workflows/sa08-private-close.yml'
+      - '.ci/sa08-private-close/candidate.blobs'
+      - '.ci/sa08-private-close/candidate.patch'
+      - '.ci/sa08-private-close/candidate.paths'
+      - '.ci/sa08-private-close/close-inner.sh'
+      - '.ci/sa08-private-close/close-tls-reverse.cjs'
+      - '.ci/sa08-private-close/hosted.sh'
+      - '.ci/sa08-private-close/verify-evidence.py'
+permissions:
+  contents: read
+concurrency:
+  group: sa08-private-close-single
+  cancel-in-progress: false
+jobs:
+  close-loopback:
+    if: github.ref == 'refs/heads/probe/sa08-private-close-20261217' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Fetch isolated job files
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: control
+          persist-credentials: false
+      - name: Fetch exact published application base
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: application
+          ref: 7449c152acd9a570632e651ded5487b09ad047e6
+          persist-credentials: false
+      - name: Require exact candidate and check two disconnected clients
+        run: bash control/.ci/sa08-private-close/hosted.sh "$GITHUB_WORKSPACE/application"
