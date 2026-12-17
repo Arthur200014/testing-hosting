@@ -12,15 +12,16 @@ const {chromium}=createRequire(join(process.cwd(),'package.json'))('playwright')
 // Run from the repository root with the pinned Firebase SDK/emulator directory.
 const root=process.cwd(),sdk=resolve(process.argv[2]||'.');
 let tmp;
-const fixtureSource=exam=>process.env.OGE_PACKAGED_FIXTURE_DIR?
+const thematic=process.env.OGE_THEMATIC_CLASSROOM==='1';
+const fixtureSource=exam=>thematic?join(root,'OGA','1','temy.html'):process.env.OGE_PACKAGED_FIXTURE_DIR?
  join(process.env.OGE_PACKAGED_FIXTURE_DIR,'OGE-'+exam+'.html'):join(root,'OGA',String(exam),'gaid.html');
 const ns='demo-portable-'+randomUUID().slice(0,8),teacherCode='SYNTHETIC-'+randomUUID();
 const demoHash=createHash('sha256').update(teacherCode).digest('hex');
 const port=Number(process.env.OGE_PACKAGED_EMULATOR_PORT)||19656,emulator='http://127.0.0.1:'+port,hosted='https://oge-preview.test';
 const firebaseJs='shared/interactive/v1/oge-geometry-guide.js',platformJs='shared/interactive/v1/platform-api.js';
-const exams=(process.argv[3]||'18').split(',').map(Number);
+const exams=thematic?[1]:(process.argv[3]||'18').split(',').map(Number);
 const blocked=[],flows=[];
-const uiLegacy=process.env.QA_BASELINE==='1',skipArcade=process.env.OGE_QA_UI_ONLY==='1';
+const uiLegacy=process.env.QA_BASELINE==='1',skipArcade=thematic||process.env.OGE_QA_UI_ONLY==='1';
 const fakeApi='https://oge-fake-script.invalid/validate';
 const selector='dialog[data-kind="mission"][open] [data-omg]';
 const sameState=async(a,b,label)=>{
@@ -171,7 +172,7 @@ async function stored(browser,exam,local){
  const name='OGE-'+exam+'.html',raw=fixtureSource(exam),path=join(tmp,name);
  const fixture=patchedPage(await fs.readFile(raw,'utf8'));
  if(local)await fs.writeFile(path,fixture);
- const url=local?pathToFileURL(path).href:hosted+'/OGA/'+exam+'/gaid.html';
+ const url=local?pathToFileURL(path).href:hosted+(thematic?'/OGA/1/temy.html':'/OGA/'+exam+'/gaid.html');
  const seen={sdk:0,gas:0,ws:0,requests:[]};
  await ctx.routeWebSocket('**/*',ws=>{
   const u=new URL(ws.url());
@@ -199,6 +200,7 @@ async function stored(browser,exam,local){
  p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,160));});
  await p.goto(url);
  await p.locator('#ogeStatement').filter({hasText:/\S/}).waitFor();
+ if(thematic)await p.getByRole('button',{name:/^Маршруты/}).click();
  const theory=p.locator('dialog.oge-activity[data-kind=theory][open]');
  await theory.locator('[data-theory=skip]').click();await theory.waitFor({state:'hidden'});
  if(local){
@@ -213,7 +215,7 @@ async function stored(browser,exam,local){
   await p.locator('dialog.oge-activity[open][data-kind=quest]').getByRole('button',{name:'Скопировать ссылку',exact:true}).click();
   await p.waitForFunction(()=>typeof window.sharedRoute==='string');
   const route=await p.evaluate(()=>window.sharedRoute), url=new URL(route);
-  assert.equal(url.origin,'https://arthur200014.github.io');assert.equal(url.pathname,'/testing-hosting/OGA/'+exam+'/gaid.html');
+  assert.equal(url.origin,'https://arthur200014.github.io');assert.equal(url.pathname,thematic?'/testing-hosting/OGA/1/temy.html':'/testing-hosting/OGA/'+exam+'/gaid.html');
   assert.match(url.searchParams.get('quest'),/^OGE-(?:[1-9]|1\d)\.\d+(?:\.\d+)?,OGE-(?:[1-9]|1\d)\.\d+(?:\.\d+)?,OGE-(?:[1-9]|1\d)\.\d+(?:\.\d+)?$/);
   await p.keyboard.press('Escape');
   await p.locator('dialog.oge-activity[open]').waitFor({state:'hidden'});
@@ -282,7 +284,15 @@ async function test(browser,exam,fileTeacher){
     return now?.pageRev===1&&now.id!==m.id?now:null;
   },'peer moves shared sheet');
   const next=scope.tasks.find(t=>t.id===current.id);assert.ok(next);
-  await a.locator('#ogeSource').filter({hasText:'· '+next.sourceId}).waitFor();
+  if(thematic){
+   assert.equal(next.contextId,scope.tasks[0].contextId);assert.equal(next.examPosition,2);
+   await b.getByRole('button',{name:'Темы №1–5'}).click();
+   await b.getByRole('button',{name:/^Шины/}).click();
+   const chosen=await until(async()=>{const row=await response(prefix+'/meta');return scope.tasks.find(t=>t.id===row?.id&&t.themeSlug==='tyres')},'pupil chooses tyre theme');
+   assert.equal(chosen.examPosition,1);
+   await a.locator('#ogeSource').filter({hasText:'· '+chosen.sourceId}).waitFor();
+   await b.locator('#ogeSource').filter({hasText:'· '+chosen.sourceId}).waitFor();
+  }else await a.locator('#ogeSource').filter({hasText:'· '+next.sourceId}).waitFor();
   await click(b,'#ogeTheory');
   for(const p of [a,b])await p.locator('dialog.oge-activity[open][data-kind=theory]').waitFor();
   await click(b,'[data-theory-ink=tools]');
@@ -305,7 +315,7 @@ async function test(browser,exam,fileTeacher){
  const server=spawn('java',['-jar',join(sdk,'firebase-database-emulator-v4.11.2.jar'),'--host','127.0.0.1','--port',String(port)],{stdio:'ignore'});
  try{
   await until(async()=>await response('startup')===null,'local emulator');
-  const browser=await chromium.launch();
+  const browser=await chromium.launch(process.env.OGE_CHROMIUM_PATH?{executablePath:process.env.OGE_CHROMIUM_PATH}:{});
   try{for(const exam of exams)for(const mode of [false,true])await test(browser,exam,mode);}
   finally{await browser.close();}
  }finally{server.kill();await fs.rm(tmp,{recursive:true,force:true});}

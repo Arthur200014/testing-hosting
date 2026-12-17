@@ -1,0 +1,232 @@
+/** Independent browser acceptance for themed practical OGE 1–5. No live student data. */
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {resolve,extname,sep} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+let chromium;
+try { ({chromium}=require('playwright')); }
+catch { ({chromium}=createRequire('/opt/codex/runtimes/codex-primary-runtime/dependencies/node/index.js')('playwright')); }
+const root=resolve(process.argv[2]??'.');
+const guideFile='OGA/1/temy.html', hwFile='OGA/homework-1-5.html';
+const themes=['tyres','paper','routes','plots','stoves','apartments','tariffs'];
+const expected=new Map([['routes',24],['tyres',21],['plots',8],['paper',4],['stoves',2],['apartments',8],['tariffs',6]]);
+const warns=new Map([['1.6',2],['3.10',3],['3.15',5],['3.18',1],['4.7',3],['7.4',5]]);
+const parse=(html,id)=>JSON.parse(html.split('<script id="'+id+'" type="application/json">')[1].split('</script>')[0]);
+const load=(p,id)=>readFile(resolve(root,p),'utf8').then(s=>parse(s,id));
+const guide=await load(guideFile,'ogeData');
+const hw=await load(hwFile,'homeworkData');
+const byId=new Map(guide.tasks.map(t=>[t.id,t]));
+const tasksFor=(set)=>guide.tasks.filter(t=>String(t.contextId)===set);
+const orig=new Map();
+for(let n=1;n<=5;n++){
+ const original=execFileSync('git',['show','788fa830:OGA/'+n+'/homework.html'],{cwd:root,encoding:'utf8'});
+ assert.deepEqual(await load('OGA/'+n+'/homework.html','homeworkData'),parse(original,'homeworkData'),'old numbered assignment structure changed '+n);
+ const numbered=await load('OGA/'+n+'/gaid.html','ogeData');
+ for(const task of numbered.tasks)orig.set(task.id,task);
+ const previous=parse(execFileSync('git',['show','788fa830:OGA/'+n+'/gaid.html'],{cwd:root,encoding:'utf8',maxBuffer:20e6}),'ogeData');
+ assert.equal(numbered.appId,previous.appId,'old guide room scope changed '+n);
+ assert.deepEqual(numbered.tasks.map(x=>x.id),previous.tasks.map(x=>x.id),'old numbered source changed '+n);
+}
+assert.equal(guide.tasks.length,365);
+assert.equal(byId.size,365);
+const deck=new Map();
+for(const task of guide.tasks){
+ const k=String(task.contextId);
+ if(!deck.has(k))deck.set(k,[]);
+ const before=orig.get(task.id);
+ assert.ok(before,'unknown source task '+task.id);
+ for(const field of ['answers','statement','sourceId','contextId','sourceIssue','ungraded']){
+  assert.deepEqual(task[field],before[field],task.id+' mutated '+field);
+ }
+ deck.get(k).push(task);
+}
+assert.equal(deck.size,73);
+for(const [set,tasks] of deck){
+ assert.deepEqual(tasks.map(t=>Number(t.examPosition)),[1,2,3,4,5],set+' wrong item progression');
+ assert.equal(new Set(tasks.map(t=>t.themeSlug)).size,1,set+' mixed theme inside shared condition');
+ assert.equal(tasks.filter(t=>t.ungraded).length,warns.has(set)?1:0,set+' source discrepancy changed');
+ if(warns.has(set))assert.ok(tasks[warns.get(set)-1].sourceIssue);
+}
+for(const [slug,count] of expected){
+ assert.equal([...deck.values()].filter(tasks=>tasks[0].themeSlug===slug).length,count,slug+' missing source sets');
+}
+const hwTasks=new Map(hw.tasks.map(t=>[t.id,t]));
+assert.equal(hw.forms.length,7);
+assert.equal(new Set(hw.forms.map(f=>f.id)).size,7);
+for(const form of hw.forms){
+ assert.ok(themes.includes(form.slug),form.slug+' unknown theme');
+ assert.ok(/^HW-OGE\d{2}-/.test(form.id));
+ assert.ok(!/^HW-OGE0[1-5]-GUIDE-PART\d-MONTHLY$/.test(form.id));
+ assert.equal(form.taskIds.length,form.slug==='routes'?20:10,form.slug+' wrong volume');
+ const seen=new Set();
+ for(let i=0;i<form.taskIds.length;i+=5){
+  const cards=form.taskIds.slice(i,i+5).map(id=>hwTasks.get(id));
+  assert.deepEqual(cards.map(t=>Number(t.examNumber)),[1,2,3,4,5]);
+  const context=String(cards[0].contextId);
+  assert.ok(!seen.has(context),form.slug+' repeated context '+context);
+  assert.ok(!warns.has(context),form.slug+' assigned invalid scoring context '+context);
+  assert.ok(cards.every(t=>String(t.contextId)===context&&byId.get(t.id).themeSlug===form.slug));
+  assert.ok(cards.every(t=>t.solution?.rule?.trim()&&t.solution?.steps?.length));
+  seen.add(context);
+ }
+}
+console.log('PASS 73 exact context chains, six labelled source issues and seven distinct homework IDs; all old IDs/payloads stable');
+const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.json':'application/json','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
+const server=createServer(async(req,res)=>{
+ try{
+  const path=resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname));
+  if(!path.startsWith(root+sep)||!MIME[extname(path)])throw Error('not a local asset');
+  const body=await readFile(path);
+  res.writeHead(200,{'content-type':MIME[extname(path)],'cache-control':'no-store'}).end(body);
+ }catch{res.writeHead(404).end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const origin='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch(process.env.OGE_CHROMIUM_PATH?{executablePath:process.env.OGE_CHROMIUM_PATH}:{});
+async function openGuide(page,params,{offline=false}={}){
+ await page.goto((offline?pathToFileURL(resolve(root,guideFile)).href:origin+'/'+guideFile)+params);
+ const tools=page.locator('.oge-theme-tools');
+ await tools.waitFor({state:'visible'});
+ const theory=page.locator('dialog.oge-activity[data-kind=theory][open]');
+ const skip=theory.locator('[data-theory=skip]');
+ if(await skip.isVisible()){
+  if(offline){
+   const layout=await theory.locator('.th-head').evaluate(head=>{
+    const nodes=[...head.querySelectorAll('strong,button')].filter(n=>n.getClientRects().length);
+    const boxes=nodes.map(n=>n.getBoundingClientRect());const overlaps=boxes.some((a,i)=>boxes.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>.5&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>.5));
+    const undersized=nodes.filter(n=>n.matches('button')).some(n=>n.getBoundingClientRect().width<43.5||n.getBoundingClientRect().height<43.5||n.scrollWidth>n.clientWidth+2);
+    return {overlaps,undersized};
+   });
+   assert.deepEqual(layout,{overlaps:false,undersized:false},'mobile theory header needs readable actions and hit targets');
+  }
+  await skip.click();
+ }
+ return tools;
+}
+function source(page,task){
+ assert.ok(task);
+ return page.waitForFunction(value=>document.getElementById('ogeSource')?.textContent?.trim().endsWith('· '+value),task.sourceId);
+}
+try{
+ const ctx=await browser.newContext({offline:true,viewport:{width:390,height:844},serviceWorkers:'block',reducedMotion:'reduce'});
+ try{
+  const errors=[],network=[];
+  await ctx.route(/^https?:/,route=>{network.push(route.request().url().split('?')[0]);return route.abort();});
+  const p=await ctx.newPage();p.on('pageerror',err=>errors.push(err.message));
+  const tools=await openGuide(p,'?theme=tyres',{offline:true});
+  const tyres=[...deck.values()].filter(ts=>ts[0].themeSlug==='tyres');
+  for(let i=0;i<5;i++){
+   await source(p,tyres[0][i]);
+   if(i!==4)await p.locator('#ogeNext').click();
+  }
+  await p.locator('#ogeNext').click();await source(p,tyres[1][0]);
+  await p.locator('#ogePrev').click();await source(p,tyres[0][4]);
+  const chooser=tools.getByRole('button',{name:/Темы/}).first();
+  await chooser.focus();await p.keyboard.press('Enter');
+  const choice=p.getByRole('button',{name:/Бумага/}).last();
+  await choice.waitFor();await choice.focus();await p.keyboard.press('Enter');
+  const paper=[...deck.values()].find(ts=>ts[0].themeSlug==='paper');
+  await source(p,paper[0]);
+  const paperTheory=p.locator('dialog.oge-activity[data-kind=theory][open] [data-theory=skip]');
+  if(await paperTheory.isVisible())await paperTheory.click();
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'mobile horizontal overflow');
+  await openGuide(p,'?set=3.16&task=4',{offline:true});
+  await source(p,tasksFor('3.16')[3]);
+  await p.getByRole('button',{name:'Общее условие'}).first().click();
+  await p.locator('dialog[open]').getByRole('heading',{name:/Общее условие/}).waitFor();
+  await openGuide(p,'?set=3.10&task=3',{offline:true});
+  await source(p,tasksFor('3.10')[2]);
+  assert.match(await p.locator('.of-source-issue').first().innerText(),/47,3/);
+  assert.deepEqual(errors,[]);
+  const old=pathToFileURL(resolve(root,'OGA/4/gaid.html')).href+'?set=3.16';
+  await p.goto(old);
+  await source(p,tasksFor('3.16')[3]);
+  assert.match(await p.locator('#ogeThemeEntry').getAttribute('href'),/\/OGA\/1\/temy.html\?set=3\.16&task=4$/);
+  assert.deepEqual(network,[]);
+ }finally{await ctx.close();}
+ console.log('PASS mobile offline exact-set navigation, keyboard theme switch, materials and disputed item note');
+ const ctx2=await browser.newContext({serviceWorkers:'block',viewport:{width:1000,height:800}});
+ try{
+  const messages=[],checks=[],posts=[];
+  const id='STU-OGE-THEME-SIM',code='SYNTH-THEMED-PUPIL';
+  const theme=hw.forms.find(f=>f.slug==='tyres');
+  let allow=false,receipt=null;
+  await ctx2.route('**/*',async r=>{
+   const req=r.request(),url=new URL(req.url()),method=req.method();
+   if(url.origin===origin)return r.continue();
+   if(url.protocol!=='https:'||url.hostname!=='script.google.com')return r.abort();
+   const headers={'access-control-allow-origin':'*'};
+   if(method==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-headers':'content-type','access-control-allow-methods':'GET,POST,OPTIONS'}});
+   const packet=method==='POST'?req.postDataJSON():Object.fromEntries(url.searchParams);
+   let reply;
+   if(packet.action==='validateStudent'){
+    messages.push(packet);
+    reply=packet.code===code&&packet.programId==='OGE_MATH'?{ok:true,studentId:id,studentName:'Тестовый ученик',programId:'OGE_MATH'}:{ok:false,error:'Тестовый код ученика не найден'};
+   }else if(packet.action==='checkHomeworkSubmission'){
+    checks.push(packet);
+    reply={ok:true,submitted:Boolean(receipt&&receipt.assignmentId===packet.assignmentId),assignmentId:packet.assignmentId,studentId:id,programId:'EGE_MATH',...(receipt?.assignmentId===packet.assignmentId?receipt:null)};
+   }else if(packet.action==='submitHomework'&&method==='POST'){
+    posts.push(packet);
+    if(!allow)reply={ok:false,error:'Не найдено назначение этого ДЗ для ученика. Проверьте studentId и homeworkId.'};
+    else{
+     receipt={assignmentId:packet.assignmentId,eventId:packet.eventId,scorePercent:packet.scorePercent};
+     reply={ok:true,saved:true,...receipt};
+    }
+   }else return r.abort();
+   const cb=url.searchParams.get('callback');
+   if(cb){assert.match(cb,/^[\w$]+$/);return r.fulfill({headers,contentType:'text/javascript',body:cb+'('+JSON.stringify(reply)+');'});}
+   return r.fulfill({headers,contentType:'application/json',body:JSON.stringify(reply)});
+  });
+  const p=await ctx2.newPage();
+  await p.addInitScript(saved=>{
+   if(!sessionStorage.getItem('independentHarnessSeeded')){
+    localStorage.setItem('egeStudentCode',saved);
+    localStorage.setItem('egeStudentId','STU-OGE-THEME-SIM');
+    sessionStorage.setItem('independentHarnessSeeded','1');
+   }
+  },code);
+  await p.goto(origin+'/'+hwFile+'?theme=tyres');
+  const cards=p.locator('.homework-case[data-practice-case]');
+  await cards.first().waitFor();
+  assert.equal(await cards.count(),2);
+  for(const card of await cards.all()){
+   assert.equal(await card.locator('.homework-context[open]').count(),1);
+   const exam=await card.locator('.homework-question[data-exam-number]').evaluateAll(xs=>xs.map(x=>Number(x.dataset.examNumber)));
+   assert.deepEqual(exam,[1,2,3,4,5]);
+  }
+  assert.ok(messages.some(p=>p.programId==='OGE_MATH'&&p.code===code));
+  assert.equal(posts.length,0);
+  const items=p.locator('.homework-question');
+  const testTask=hwTasks.get(theme.taskIds[1]);
+  await items.nth(1).locator('input[data-answer]').fill(String(testTask.answers[0]));
+  await p.locator('#checkButton').click();
+  const solutions=p.locator('details[data-homework-solution]');
+  assert.equal(await solutions.count(),0);
+  await p.locator('#submitButton').click();
+  await p.getByText(/Не найдено назначение|попроси преподавателя|Попросите преподавателя/i).first().waitFor();
+  assert.equal(await solutions.count(),0);
+  assert.equal(posts.length,1);
+  allow=true;
+  await p.locator('#submitButton').click();
+  await solutions.first().waitFor();
+  assert.equal(await solutions.count(),10);
+  assert.equal(posts.length,2);
+  assert.equal(posts[0].eventId,posts[1].eventId);
+  assert.equal(posts[1].assignmentId,theme.id);
+  assert.equal(posts[1].programId,'OGE_MATH');
+  assert.equal(posts[1].totalCount,10);
+  assert.equal(posts[1].correctCount,1);
+  await p.reload();await solutions.first().waitFor();
+  assert.equal(await solutions.count(),10);
+  assert.equal(posts.length,2);
+  assert.ok(checks.every(p=>p.assignmentId===theme.id));
+ }finally{await ctx2.close();}
+ console.log('PASS themed homework exact case ordering, remembered OGE auth, unassigned denial, preserved event, confirmed and reloaded journal receipt');
+}finally{
+ await browser.close();
+ await new Promise(r=>server.close(r));
+}

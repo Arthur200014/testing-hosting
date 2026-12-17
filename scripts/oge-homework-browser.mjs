@@ -303,6 +303,99 @@ async function checkLinks(page){
   assert.match(await legacy.text(),/<html[\s>]/i,'not a legacy guide '+path);
  }
 }
+async function thematicHomework(browser){
+ const {context,gas,page,errors}=await newFixture(browser,{width:390,height:700});
+ const slugs=['routes','tyres','plots','paper','stoves','apartments','tariffs'];
+ try{
+  const catalog=await page.goto(origin+'/OGA/homework.html',{waitUntil:'domcontentloaded'});
+  assert.equal(catalog.status(),200);
+  const old=page.locator('.homework-previous-parts');
+  assert.equal(await old.locator('a[href*="?form="]').count(),20);
+  assert.equal(await old.evaluate(el=>el.open),false,'historical numbered forms must be secondary');
+  const originals=new Map();
+  for(let n=1;n<=5;n++){
+   const ref=JSON.parse(await readFile(resolve(root,'EGA/config/oge-bank-v1/bank/task'+String(n).padStart(2,'0')+'.json'),'utf8'));
+   for(const t of ref)originals.set(t.id,t);
+  }
+  for(const [index,slug] of slugs.entries()){
+   const path='/OGA/homework-1-5.html?theme='+slug;
+   assert.ok(catalogHrefs.has(path),'missing thematic assignment link '+slug);
+   const open=()=>page.goto(origin+path,{waitUntil:'domcontentloaded'});
+   assert.equal((await open()).status(),200);
+   const data=await f(page,'homeworkData').evaluate(el=>JSON.parse(el.textContent));
+   assert.deepEqual(data.forms.map(f=>f.slug),slugs);
+   assert.equal(data.tasks.length,80);
+   assert.equal(data.thematic,true);
+   const picked=data.forms[index];
+   const expected='HW-OGE01-PRACTICE-'+slug.toUpperCase()+'-MONTHLY';
+   assert.equal(picked.id,expected);
+   assert.equal(await page.locator('#homeworkParts a[aria-current=page]').getAttribute('href'),'?theme='+slug);
+   assert.equal(await page.locator('#homeworkGuide').getAttribute('href'),'1/temy.html?theme='+slug);
+   if(index===0)await authenticate(page,codeA);
+   else await awaitAuthenticated(page);
+   assert.equal(await card(page).count(),slug==='routes'?20:10);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'theme overflows mobile viewport '+slug);
+   const cases=page.locator('.homework-case');
+   assert.equal(await cases.count(),picked.taskIds.length/5);
+   const seen=new Set(),tasks=new Map(data.tasks.map(t=>[t.id,t]));
+   for(let c=0;c<picked.taskIds.length/5;c++){
+    const section=cases.nth(c),actual=await section.locator('.homework-question').evaluateAll(els=>els.map(e=>[Number(e.dataset.examNumber),e.dataset.taskId]));
+    const group=picked.taskIds.slice(c*5,c*5+5).map((id,i)=>[i+1,id]);
+    assert.deepEqual(actual,group);
+    const id=await section.getAttribute('data-practice-case');
+    assert.ok(!seen.has(id),'duplicated case in a themed assignment');seen.add(id);
+    assert.equal(await section.locator('.homework-context[open]').count(),1);
+    assert.equal(await section.locator('.homework-context summary').textContent(),'Общее условие к заданиям №1–5');
+    for(const [n,ident] of group){
+     const t=tasks.get(ident),ref=originals.get(ident);
+     assert.equal(t.examNumber,n);
+     assert.equal(t.contextId,id);assert.equal(ref.contextId,id);
+     assert.equal(ref.sourceIssue??null,null);assert.notEqual(ref.ungraded,true);
+     assert.deepEqual(filterAnswers(t).sort(),filterAnswers(ref).sort());
+     assert.ok(t.solution.rule&&t.solution.steps.length);
+    }
+   }
+   assert.equal(gas.posts.length,0,'theme navigation/authentication must not write');
+   await expectNoSolutions(page,'thematic work before submission');
+   if(slug!=='tariffs')continue;
+   for(const [i,id] of picked.taskIds.entries()){
+    const t=tasks.get(id);
+    // Source matching cases include month options >= 10, not just digit-by-digit input.
+    await inputFor(card(page).nth(i),filterAnswers(t)[0],true,t);
+   }
+   await f(page,'checkButton').click();
+   await visibleStatus(page,'resultStatus',/10 из 10/);
+   assert.equal(gas.posts.length,0,'thematic preview must not write');
+   gas.mode='unassigned';
+   await f(page,'submitButton').click();
+   await visibleStatus(page,'resultStatus',/не назначен|назначение .*не найдено|не найдено назначение/i);
+   assert.equal(gas.confirmations.size,0);
+   await expectNoSolutions(page,'thematic unassigned');
+   const event=gas.posts.at(-1).eventId;
+   await page.reload({waitUntil:'domcontentloaded'});
+   await awaitAuthenticated(page);
+   assert.equal(gas.posts.length,1,'remembered thematic reload must not POST pending result');
+   gas.mode='accept';
+   await f(page,'submitButton').click();
+   await visibleStatus(page,'resultStatus',statusPositive);
+   assert.equal(gas.posts.length,2);
+   const posted=gas.posts.at(-1);
+   assert.equal(posted.eventId,event);
+   assert.equal(posted.programId,'OGE_MATH');
+   assert.equal(posted.assignmentId,expected);
+   assert.equal(posted.taskNumber,1);
+   assert.equal(posted.correctCount,10);
+   assert.equal(posted.totalCount,10);
+   assert.equal(posted.homeworkUrl,origin+path);
+   assert.equal(await solutions(page).count(),10);
+  }
+  await page.goto(origin+'/OGA/homework-1-5.html?theme=invalid',{waitUntil:'domcontentloaded'});
+  assert.equal(await f(page,'loginForm').count(),0,'invalid slug must not open another assignment');
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(gas.unexpected,[]);
+  console.log('PASS OGE thematic homework · seven themes, 80 source tasks, 16 intact №1–5 cases, authenticated and exactly scoped preview/official submission');
+ }finally{await context.close();}
+}
 async function checkAllFormUrls(data,n){
  for(const [index,form] of data.forms.entries()){
   const path='/OGA/'+n+'/homework.html?form='+(index+1);
@@ -630,6 +723,8 @@ try{
  try{await checkLinks(fixture.page);assert.deepEqual(fixture.errors,[]);assert.deepEqual(fixture.gas.unexpected,[]);}
  finally{await fixture.context.close();}
  const fails=[];
+ try{await thematicHomework(browser);}
+ catch(error){fails.push(['thematic homework',error]);}
  try{await checkRememberedLogin(browser);}
  catch(error){fails.push(['remembered login',error]);}
  for(const n of exams){

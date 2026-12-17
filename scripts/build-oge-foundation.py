@@ -169,16 +169,21 @@ def convert(study,n):
   model['tasks'].append(value)
  return model,files
 
-def build_modules(tmp):
+def build_modules(tmp, thematic=False):
  transform_path=ROOT/'scripts/oge_foundation_overlay.py'
- transform=runpy.run_path(str(transform_path))['transform']
+ transformations=runpy.run_path(str(transform_path))
+ transform=transformations['transform']
+ curriculum=runpy.run_path(str(ROOT/'scripts/oge_practical_curriculum.py')) if thematic else None
  for p in SHARED.iterdir():
   if p.suffix in ('.js','.mjs','.css') and p.is_file():
-   (tmp/p.name).write_text(transform(p.name,p.read_text(encoding='utf8')),encoding='utf8')
- return LEGACY['compiled_modules'](tmp),LEGACY['leaves'](tmp,'oge-geometry-guide.css')+INLINE_CSS+LEGACY['leaves'](tmp,'oge-math-games.css')
+   source=transform(p.name,p.read_text(encoding='utf8'))
+   if curriculum:source=curriculum['theme_transform'](p.name,source,transformations['patch'])
+   (tmp/p.name).write_text(source,encoding='utf8')
+ return LEGACY['compiled_modules'](tmp,rewrite_quest_link=not thematic),LEGACY['leaves'](tmp,'oge-geometry-guide.css')+INLINE_CSS+LEGACY['leaves'](tmp,'oge-math-games.css')+(curriculum['THEME_CSS'] if curriculum else '')
 
-def make(n,content,modules,css):
- config,files=convert(content,n)
+def make(n,content,modules,css,prepared=None):
+ config,files=prepared if prepared else convert(content,n)
+ thematic=bool(config.get('thematic'))
  assets={}
  for name in ('oge-reference.css','oge-quest.css','oge-reference-pages/algebra.svg','oge-reference-pages/geometry.svg'):
   f=SHARED/name
@@ -193,21 +198,42 @@ def make(n,content,modules,css):
  template=original_template()
  # Use the proven worksheet DOM, keep the canonical guide path and independent
  # storage identifier; unchanged geometry pages retain their exact prior bytes.
- template=re.sub(r'<title>.*?</title>',lambda _:f'<title>ОГЭ №{n} · {html.escape(config["title"])}</title>',template,count=1)
+ title_number='1–5' if thematic else str(n)
+ template=re.sub(r'<title>.*?</title>',lambda _:f'<title>ОГЭ №{title_number} · {html.escape(config["title"])}</title>',template,count=1)
  template=template.replace('data-exam="19"',f'data-exam="{n}" data-foundation="true" style="--oge-foundation-color:{COLORS[n-1]}"')
  template=template.replace('>№19<',f'>№{n}<').replace('Задание номер 19',f'Задание номер {n}')
+ if thematic:
+  template=template.replace('>№1<','>№1–5<').replace('Задание номер 1','Задания №1–5 по темам')
+ elif n<=5:
+  entry='https://arthur200014.github.io/testing-hosting/OGA/1/temy.html'
+  template=re.sub(r'(<h1 class="oge-title">.*?</h1>)',lambda m:m[1]+f'<a id="ogeThemeEntry" class="oge-practical-entry" style="display:inline-flex;align-items:center;min-height:44px;padding:0 .6rem;color:#153a34;background:#d9eedf;border:1px solid #34705e;border-radius:.45rem;font-weight:750" href="{entry}">Уроки №1–5 по темам →</a>',template,count=1)
  template=re.sub(r'(<h1 class="oge-title">).*?(</h1>)',lambda m:m[1]+html.escape(config['title'])+m[2],template,count=1)
  template=re.sub(r'(<span class="oge-kicker">).*?(</span>)',r'\1Математика ОГЭ\2',template,count=1)
  config_json=json.dumps(config,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
  template=re.sub(r'(<script id="ogeData" type="application/json">).*?(</script>)',lambda m:m[1]+config_json+m[2],template,count=1,flags=re.S)
  template=LEGACY['preload_ref'].sub('',template)
  template=LEGACY['replace_once'](LEGACY['style_href'],lambda m:'<style id="ogeInlineCss">\n'+css+'\n</style>',template)
- template=LEGACY['replace_once'](LEGACY['module_href'],lambda m:payload+'\n'+loader,template)
+ if n<=5 and not thematic:
+  legacy_link=r"""<script>
+(() => {
+ const set=new URLSearchParams(location.search).get('set');
+ if(!set||!/^\d+(?:\.\d+)?$/.test(set))return;
+ const link=document.querySelector('#ogeThemeEntry');
+ if(!link)return;
+ const target=new URL(link.href);
+ target.searchParams.set('set',set);target.searchParams.set('task','__EXAM__');
+ link.href=target.href;
+})();
+</script>""".replace('__EXAM__',str(n))
+ else:
+  legacy_link=''
+ template=LEGACY['replace_once'](LEGACY['module_href'],lambda m:legacy_link+payload+'\n'+loader,template)
  return template.encode('utf8'),len(config['tasks'])
 
 def main():
  p=argparse.ArgumentParser(description=__doc__)
  p.add_argument('--out',type=Path);p.add_argument('--check',action='store_true');p.add_argument('--in-place',action='store_true')
+ p.add_argument('--thematic',action='store_true',help='also build the standalone thematic practical guide')
  p.add_argument('--draft',action='store_true',help='allow incomplete pedagogy while testing the runtime')
  p.add_argument('exam',nargs='*',type=int)
  a=p.parse_args()
@@ -225,5 +251,19 @@ def main():
     target.parent.mkdir(parents=True,exist_ok=True)
     target.write_bytes(out)
    print(f'№{n}: {total} source cards · {len(out):,} bytes')
+ if a.thematic or not a.exam:
+  curriculum=runpy.run_path(str(ROOT/'scripts/oge_practical_curriculum.py'))
+  base=[convert(study.get(n,{}),n) for n in range(1,6)]
+  config=curriculum['assemble']([model for model,_ in base]); files=set().union(*(files for _,files in base))
+  with tempfile.TemporaryDirectory() as d:
+   modules,css=build_modules(Path(d),thematic=True)
+   out,total=make(1,{},modules,css,prepared=(config,files))
+  target=(a.out or ROOT/'OGA')/'1'/'temy.html'
+  if a.check:
+   if target.read_bytes()!=out:raise SystemExit(f'Stale guide {target}')
+  else:
+   target.parent.mkdir(parents=True,exist_ok=True)
+   target.write_bytes(out)
+  print(f'№1–5: {total} cards in thematic guide · {len(out):,} bytes')
 
 if __name__=='__main__':main()

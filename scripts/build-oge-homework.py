@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = ROOT/'OGA/homework/plan.json'
 SOLUTIONS = ROOT/'OGA/homework/solutions.json'
+PRACTICAL = ROOT/'OGA/homework/thematic-plan.json'
 THEMES = {
     1:('остров','Остров ориентиров','⌖'), 2:('дороги','Дорожный атлас','↗'),
     3:('чертёж','Чертёжная мастерская','△'), 4:('дневник','Дневник расчётов','✎'),
@@ -71,6 +72,52 @@ def build_data(number, specs, solutions):
     available={key:pick(contexts[key],CONTEXT_FIELDS) for key in dict.fromkeys(t['contextId'] for t in chosen.values() if 'contextId' in t)}
     return {'number':number,'title':guide['title'],'forms':forms,'tasks':list(chosen.values()),'contexts':available,'theme':THEMES[number][0]}
 
+PRACTICAL_FAMILIES = {'routes':{'1','2'}, 'tyres':{'3'}, 'plots':{'4'}, 'paper':{'5'},
+                      'stoves':{'6'}, 'apartments':{'7'}, 'tariffs':{'8'}}
+PRACTICAL_TITLE = 'Практические задачи'
+
+def build_thematic(numbered, specs):
+    if [spec['slug'] for spec in specs] != list(PRACTICAL_FAMILIES):
+        raise ValueError('Thematic homework must cover the seven practical topics in guide order')
+    guides={d['number']:d for d in numbered if d['number'] in range(1,6)}
+    all_ids={t['id'] for d in guides.values() for t in d['tasks']}
+    selected={}
+    contexts={}
+    forms=[]
+    for spec in specs:
+        slug=spec['slug']
+        case_ids=spec['contextIds']
+        families=PRACTICAL_FAMILIES[slug]
+        if len(case_ids)!=2*len(families) or len(case_ids)!=len(set(case_ids)) or not spec['title'].strip():
+            raise ValueError(f'Theme {slug} needs two distinct source variants per subtype')
+        if any(sum(ctx.split('.')[0]==family for ctx in case_ids)!=2 for family in families):
+            raise ValueError(f'Theme {slug} mixes unrelated contexts')
+        ids=[]
+        for ctx in case_ids:
+            reference=None
+            for number in range(1,6):
+                d=guides[number]
+                options=[t for t in d['tasks'] if t.get('contextId')==ctx]
+                if len(options)!=1:
+                    raise ValueError(f'{slug}, context {ctx}: expected one graded source item for №{number}')
+                task=options[0]
+                material=d['contexts'][ctx]
+                if reference is not None and reference!=material:
+                    raise ValueError(f'{slug}, context {ctx}: condition changes within its №1–5 set')
+                if task['id'] in selected:
+                    raise ValueError(f'Thematic homework repeats {task["id"]}')
+                reference=material
+                selected[task['id']]={**task,'examNumber':number}
+                ids.append(task['id'])
+            contexts[ctx]=reference
+        forms.append({'id':f'HW-OGE01-PRACTICE-{slug.upper()}-MONTHLY',
+                      'slug':slug,'title':spec['title'],'taskIds':ids})
+    if set(selected)!=all_ids:
+        raise ValueError('Practical homework must regroup exactly the verified 80 source tasks, not invent any')
+    # The integer is the shared reporting anchor; every task carries its true examNumber.
+    return {'number':1,'title':PRACTICAL_TITLE,'forms':forms,'tasks':list(selected.values()),
+            'contexts':contexts,'theme':'остров','thematic':True}
+
 def start(title, relative):
     return f'''<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -93,13 +140,33 @@ def number_html(data):
 </body></html>
 '''
 
-def index_html(collection):
+def thematic_html(data):
+    payload=json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
+    forms=''.join(f'<a href="?theme={f["slug"]}">{html.escape(f["title"])}</a>' for f in data['forms'])
+    return start('Домашние работы ОГЭ №1–5 по темам','../')+f'''
+<body data-homework-theme="остров">
+<header class="homework-header"><nav aria-label="Навигация"><a href="homework.html">Все домашние работы</a><a id="homeworkGuide" href="1/temy.html">Тематический гайд №1–5</a></nav>
+<div class="homework-theme-line"><span class="homework-theme-badge" aria-hidden="true">⌖</span><div><p class="homework-eyebrow">Практика по сюжетам</p><h1>ОГЭ №1–5. Домашние работы по темам</h1></div></div>
+<nav class="homework-parts" id="homeworkParts" aria-label="Темы домашней работы">{forms}</nav></header>
+<main id="homeworkHost"><noscript>Для выполнения и отправки домашней работы нужен JavaScript.</noscript></main>
+<script id="homeworkData" type="application/json">{payload}</script>
+<script type="module" src="../shared/interactive/v1/oge-homework.js"></script>
+</body></html>
+'''
+
+def index_html(collection, thematic):
     rows=[]
+    previous=[]
     for d in collection:
         n=d['number']
         forms=''.join(f'<li><a href="{n}/homework.html?form={i}">ДЗ {i}. {html.escape(f["title"])}</a>'
                       f'<small>{len(f["taskIds"])} заданий</small></li>' for i,f in enumerate(d['forms'],1))
-        rows.append(f'<section class="homework-index-card"><h2><a href="{n}/homework.html">№{n}. {html.escape(d["title"])}</a></h2><ol>{forms}</ol></section>')
+        section=previous if n in range(1,6) else rows
+        section.append(f'<section class="homework-index-card"><h2><a href="{n}/homework.html">№{n}. {html.escape(d["title"])}</a></h2><ol>{forms}</ol></section>')
+    topics=''.join(f'<li><a href="homework-1-5.html?theme={f["slug"]}">{html.escape(f["title"])}</a>'
+                   f'<small>{len(f["taskIds"])//5} комплекта · {len(f["taskIds"])} заданий</small></li>'
+                   for f in thematic['forms'])
+    overview=f'<section class="homework-index-card"><h3><a href="homework-1-5.html">Практические задачи №1–5</a></h3><ol>{topics}</ol></section>'
     legacy=[]
     for n,(title, forms) in LEGACY.items():
         links=[]
@@ -110,8 +177,10 @@ def index_html(collection):
         legacy.append(f'<section class="homework-index-card"><h3>№{n}. {html.escape(title)}</h3><ol>{"".join(links)}</ol></section>')
     return start('Домашние работы ОГЭ','../')+'''
 <body><header class="homework-header"><p class="homework-eyebrow">ОГЭ · Математика</p><h1>Домашние работы</h1>
-<p>Новые части идут в порядке гайдов. У уже существовавших домашних работ сохранились прежние ссылки.</p></header>
-<main><h2 class="homework-index-heading">Новые формы</h2><div class="homework-catalog">'''+''.join(rows)+'''</div>
+<p>В практических задачах выбирай тему и решай №1–5 на каждом общем условии. Остальные части идут в порядке гайдов.</p></header>
+<main><h2 class="homework-index-heading">Домашние работы №1–5 по темам</h2><div class="homework-catalog">'''+overview+'''</div>
+<h2 class="homework-index-heading">Новые формы по отдельным номерам</h2><div class="homework-catalog">'''+''.join(rows)+'''</div>
+<details class="homework-previous-parts"><summary>Прежние формы №1–5 по отдельным номерам (для уже назначенных работ)</summary><div class="homework-catalog">'''+''.join(previous)+'''</div></details>
 <h2 class="homework-index-heading">Старые формы</h2><div class="homework-legacy-catalog">'''+''.join(legacy)+'''</div></main>
 </body></html>
 '''
@@ -129,7 +198,9 @@ def main():
     if len(set(selected))!=len(selected) or set(selected)!=set(solutions):
         raise SystemExit('Нужно ровно одно решение для каждой выбранной задачи')
     collection=[build_data(n,plans[str(n)],solutions) for n in THEMES]
-    outputs={ROOT/'OGA/homework.html':index_html(collection)}
+    thematic=build_thematic(collection,json.loads(PRACTICAL.read_text(encoding='utf-8')))
+    outputs={ROOT/'OGA/homework.html':index_html(collection,thematic),
+             ROOT/'OGA/homework-1-5.html':thematic_html(thematic)}
     outputs.update({ROOT/f'OGA/{d["number"]}/homework.html':number_html(d) for d in collection})
     for path,body in outputs.items():
         raw=body.encode('utf-8')
@@ -138,6 +209,6 @@ def main():
                 raise SystemExit(f'Stale generated file: {path}')
         else:
             path.write_bytes(raw)
-    print(f'{len(collection)} numbers, {sum(len(d["forms"]) for d in collection)} forms, {sum(len(d["tasks"]) for d in collection)} tasks')
+    print(f'7 thematic assignments; {len(collection)} numbers, {sum(len(d["forms"]) for d in collection)} forms, {sum(len(d["tasks"]) for d in collection)} tasks')
 if __name__=='__main__':
     main()
