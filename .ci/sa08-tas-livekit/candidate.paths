@@ -1,0 +1,17 @@
+platform/src/Platform.Api/VideoConferencing/CallLessonScope.cs
+platform/src/Platform.Api/VideoConferencing/CallSession.cs
+platform/src/Platform.Api/VideoConferencing/CallSessionCoordinator.cs
+platform/src/Platform.Api/VideoConferencing/PostgresCallSessionStore.cs
+platform/src/Platform.Api/VideoConferencing/VideoProviderContracts.cs
+platform/test-fixtures/sa08-call-store.sql
+platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj
+platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.LiveKitLoopback.cs
+platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoCalls.cs
+platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallHttpFixture.cs
+platform/tests/Platform.Api.IntegrationTests/VideoConferencing/FakeVideoProvider.cs
+platform/tests/Platform.Api.IntegrationTests/VideoConferencing/LoopbackLiveKitProvider.cs
+platform/tests/Platform.Api.IntegrationTests/VideoConferencing/LoopbackLiveKitProviderTests.cs
+platform/tests/Platform.Api.IntegrationTests/VideoConferencing/PostgresCallSessionStoreTests.cs
+platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.LiveKitBoundary.cs
+platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.cs
+platform/tests/Platform.Api.IntegrationTests/VideoConferencing/sa08-call-browser-check.mjs

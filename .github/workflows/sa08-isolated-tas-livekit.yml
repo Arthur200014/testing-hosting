@@ -1,0 +1,38 @@
+name: SA-08 authenticated isolated media
+on:
+  push:
+    branches: [probe/sa08-tas-livekit-20261217]
+    paths:
+      - '.github/workflows/sa08-isolated-tas-livekit.yml'
+      - '.ci/sa08-tas-livekit/hosted.sh'
+      - '.ci/sa08-tas-livekit/isolated.sh'
+      - '.ci/sa08-tas-livekit/summarize.py'
+      - '.ci/sa08-tas-livekit/probe.cjs'
+      - '.ci/sa08-tas-livekit/candidate.patch'
+      - '.ci/sa08-tas-livekit/candidate.paths'
+      - '.ci/sa08-tas-livekit/candidate.blobs'
+permissions:
+  contents: read
+concurrency:
+  group: sa08-authenticated-loopback-media-single
+  cancel-in-progress: false
+jobs:
+  tas-loopback:
+    if: github.ref == 'refs/heads/probe/sa08-tas-livekit-20261217' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Fetch exact probe branch event
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: control
+          persist-credentials: false
+      - name: Fetch exact published application base
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: application
+          ref: fc90fb427cca115b22f5d806e4d54b2e40b0dcae
+          persist-credentials: false
+      - name: Verify source and run the sole private media fixture
+        shell: bash
+        run: bash control/.ci/sa08-tas-livekit/hosted.sh "$GITHUB_WORKSPACE/application"
