@@ -2,12 +2,43 @@ import { createHomeworkApi } from './homework-transport.js';
 
 const PROGRAM = 'OGE_MATH';
 const STORAGE_PREFIX = 'oge-homework-attempt:v1';
+const OGE_LOGIN_KEY = 'ogeHomeworkStudentCode';
+const LEGACY_KEYS = ['egeStudentCode','egeStudentId','egeStudentName'];
+const REJECTED_LOGIN = 'student-credential-rejected';
 const MONTH = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit',
 });
 const localLocks = new Map();
 const fail = message => new Error(message);
 const token = value => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+const inviteCode = value => token(value).toUpperCase();
+function rejectedLogin(message) { return Object.assign(fail(message),{code:REJECTED_LOGIN}); }
+export function isRejectedOgeHomeworkLogin(error) { return error?.code===REJECTED_LOGIN; }
+
+export function createOgeHomeworkLoginMemory(storage) {
+  let store=storage;
+  if (store===undefined) { try { store=globalThis.localStorage; } catch {} }
+  function read(key) { try { return inviteCode(store?.getItem(key)); } catch { return ''; } }
+  function remove(key) { try { store?.removeItem(key); } catch {} }
+  return {
+    saved() { return read(OGE_LOGIN_KEY) || read(LEGACY_KEYS[0]); },
+    remember(value) {
+      const code=inviteCode(value);
+      if (code) { try { store?.setItem(OGE_LOGIN_KEY,code); } catch {} }
+    },
+    discardRejected(value) {
+      if (value && read(OGE_LOGIN_KEY)===inviteCode(value)) remove(OGE_LOGIN_KEY);
+    },
+    forgetVerified(value) {
+      const code=inviteCode(value);
+      if (!code) return;
+      if (read(OGE_LOGIN_KEY)===code) remove(OGE_LOGIN_KEY);
+      // The old OGE and EGE forms share these keys. Do not remove another pupil.
+      if (read(LEGACY_KEYS[0])===code) LEGACY_KEYS.forEach(remove);
+    },
+  };
+}
+
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
 
@@ -38,14 +69,20 @@ export async function verifyOgeHomeworkStudent({code,jsonp}) {
   const invite=token(code).toUpperCase();
   if (!invite) throw fail('Введите код ученика.');
   let response;
-  try { response=await jsonp({action:'validateStudent',code:invite,programId:PROGRAM}); } catch { throw fail('Не удалось подтвердить код ученика.'); }
+  try { response=await jsonp({action:'validateStudent',code:invite,programId:PROGRAM}); }
+  catch (error) {
+    if (isRejectedOgeHomeworkLogin(error)) throw rejectedLogin('Код ученика больше не подтверждается. Введи действующий код.');
+    throw fail('Не удалось подтвердить код ученика. Проверь подключение и попробуй снова.');
+  }
   const forms=bodies(response);
+  if (forms.some(r=>r.valid===false || r.active===false ||
+      (own(r,'role') && !['student','pupil','ученик'].includes(token(r.role).toLowerCase()))))
+    throw rejectedLogin('Для этой работы нужен действующий код ученика программы ОГЭ.');
   const id=token(forms.find(r=>token(r.studentId))?.studentId);
-  if (!forms.some(r=>r.ok===true) || denied(forms) || !id || id===invite || !agreed(forms,'studentId',id,true)
-      || forms.some(r=>r.active===false || (own(r,'role') && !['student','pupil','ученик'].includes(token(r.role).toLowerCase()))))
+  if (!forms.some(r=>r.ok===true) || denied(forms) || !id || id===invite || !agreed(forms,'studentId',id,true))
     throw fail('Не удалось подтвердить код ученика.');
   if (!agreed(forms,'programId',PROGRAM,true))
-    throw fail('Для этой работы нужен действующий код ученика программы ОГЭ.');
+    throw rejectedLogin('Для этой работы нужен действующий код ученика программы ОГЭ.');
   const name=token(forms.find(r=>token(r.studentName || r.name))?.studentName
     ?? forms.find(r=>token(r.name))?.name) || 'Ученик';
   return {id,name};

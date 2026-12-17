@@ -211,7 +211,12 @@ export function createHomeworkApi({
             const student = bodies.map(body => body.student).find(value => value && typeof value === 'object') || bodies[1] || bodies[0];
             const id = student?.studentId ?? student?.studentID ?? student?.id ?? data?.studentId ?? data?.studentID ?? data?.id;
             if (bodies.some(body => body.ok === false || body.success === false || body.valid === false) || !String(id ?? '').trim()) {
-              throw gasError(data, 'Не удалось проверить код ученика.');
+              const error=gasError(data, 'Не удалось проверить код ученика.');
+              const explicitlyRejected=bodies.some(body=>body.valid===false ||
+                ((body.ok===false || body.success===false) &&
+                 /(?:код|ученик)[\p{L}\s-]*(?:не найден|отозван|недейств)|(?:неверн|недейств|отозван)\p{L}*\s+(?:личн\p{L}*\s+)?код/iu.test(String(body.message || body.error || ''))));
+              if (explicitlyRejected) error.code='student-credential-rejected';
+              throw error;
             }
           }
           finish(null, data);

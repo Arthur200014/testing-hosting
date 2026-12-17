@@ -1,5 +1,5 @@
 import {rich,diagram} from './oge-homework-math.js';
-import {createOgeHomeworkSession} from './oge-homework-session.js';
+import {createOgeHomeworkSession,createOgeHomeworkLoginMemory,isRejectedOgeHomeworkLogin} from './oge-homework-session.js';
 
 const el=(tag,label,cls)=>{const node=document.createElement(tag);if(label!=null)node.textContent=label;if(cls)node.className=cls;return node;};
 const named=(tag,id,label,cls)=>{const node=el(tag,label,cls);node.id=id;return node;};
@@ -153,8 +153,9 @@ function boot(){
  if(tasks.some(x=>!x))throw Error('Карточки формы не загрузились.');
  const session=createOgeHomeworkSession({homeworkId:selected.id,number:data.number,topicName:data.title,
   homeworkName:'ОГЭ №'+data.number+' · ДЗ '+slot+'. '+selected.title,homeworkUrl:location.origin+location.pathname+'?form='+slot});
+ const loginMemory=createOgeHomeworkLoginMemory();
  const intro=el('section',null,'homework-panel');intro.append(el('h2','ДЗ '+slot+'. '+selected.title),
-  el('p','Заданий: '+tasks.length+'. Войди по личному коду. Для записи в журнал преподаватель должен назначить тебе эту часть. После сдачи откроются разборы.'));
+  el('p','Заданий: '+tasks.length+'. Войди по личному коду. На этом устройстве вход запомнится до выхода. Для записи в журнал преподаватель должен назначить тебе эту часть. После сдачи откроются разборы.'));
  const login=named('form','loginForm',null,'homework-login-line'),code=named('input','studentCode');
  code.type='password';code.autocomplete='off';code.maxLength=96;code.placeholder='Личный код';code.required=true;
  code.setAttribute('aria-label','Личный код ученика');const go=btn('loginButton','Войти',true);go.type='submit';login.append(code,go);
@@ -171,7 +172,7 @@ function boot(){
  check.type='submit';send.type='button';edit.type='button';send.hidden=true;edit.hidden=true;actions.append(check,edit,send);
  const result=named('p','resultStatus',null,'homework-status');result.setAttribute('role','status');
  bottom.append(el('p','Пустые ответы считаются ошибками. Без кнопки «Отправить результат» запись в журнал не появится.','homework-small'),actions,result);form.append(taskHost,bottom);flow.append(top,dashboard,form);host.append(flow);
- let widgets=[],verified=null,phase='idle',busy=false,started=0,grade=null;
+ let widgets=[],verified=null,activeCode='',phase='idle',busy=false,started=0,grade=null,attemptIssue='';
  const moscowMonth=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit'}).format(new Date());
  const draftKey=()=>JSON.stringify(['oge.homework.draft',selected.id,verified?.id,moscowMonth()]);
  const answers=()=>widgets.map(v=>v.read());
@@ -189,7 +190,7 @@ function boot(){
   send.hidden=phase!=='review'&&phase!=='pending';
   edit.hidden=phase!=='review';edit.disabled=busy;
   send.textContent=phase==='pending'?'Повторить отправку':'Отправить результат';
-  send.disabled=busy;change.disabled=busy;
+  send.disabled=busy||Boolean(attemptIssue);change.disabled=busy;
  }
  function renderQuestions(){
   taskHost.replaceChildren();let last=null;
@@ -217,31 +218,41 @@ function boot(){
   widgets.forEach((w,i)=>w.mark(showReview?grade?.checks?.[i]?.correct:undefined));
   readyButtons();
  }
- login.addEventListener('submit',async e=>{
-  e.preventDefault();if(busy)return;busy=true;go.disabled=true;
-  status(loginStatus,'Проверяем код ученика…');
+ async function signIn(rawCode,{automatic=false}={}){
+  if(busy)return;
+  const candidate=String(rawCode).trim().toUpperCase();
+  busy=true;go.disabled=true;
+  status(loginStatus,automatic?'Проверяем сохранённый вход…':'Проверяем код ученика…');
   try{
-   verified=await session.authenticate(code.value);
+   verified=await session.authenticate(candidate);
+   if(automatic&&loginMemory.saved()!==candidate)throw Error('Сохранённый вход изменился. Войди по личному коду.');
+   loginMemory.remember(candidate);activeCode=candidate;
    code.value='';studentName.textContent=verified.name;
-   intro.hidden=true;flow.hidden=false;phase='answering';renderQuestions();readyButtons();
-   const pending=session.pending();
+   intro.hidden=true;flow.hidden=false;phase='answering';renderQuestions();
+   let pending;
+   try{pending=session.pending();}catch(err){attemptIssue=err.message;}
+   readyButtons();
    if(pending){
     grade={...evaluate(answers()),...pending};phase='pending';
     status(result,'Предыдущая отправка ещё не подтверждена. Повтори отправку: черновик не изменится.');
    }else{
-    status(result,'');
+    status(result,attemptIssue,attemptIssue?'bad':'');
     try{const receipt=await session.check();if(receipt.submitted)official({...receipt,outcome:'previous'},false);}catch{
-     status(result,'Не удалось проверить прошлую сдачу. Перед отправкой проверим снова.');
+     if(!attemptIssue)status(result,'Не удалось проверить прошлую сдачу. Перед отправкой проверим снова.');
     }
    }
    studentName.tabIndex=-1;studentName.focus();
   }catch(err){
-   verified=null;session.reset();intro.hidden=false;flow.hidden=true;phase='idle';
+   verified=null;activeCode='';session.reset();intro.hidden=false;flow.hidden=true;phase='idle';
+   if(isRejectedOgeHomeworkLogin(err))loginMemory.discardRejected(candidate);
    status(loginStatus,err?.message||'Код не подтверждён. Попробуй ещё раз.','bad');
   }finally{busy=false;go.disabled=false;readyButtons();}
- });
+ }
+ login.addEventListener('submit',e=>{e.preventDefault();void signIn(code.value);});
  change.addEventListener('click',()=>{
-  if(busy)return;session.reset();verified=null;
+  if(busy)return;
+  loginMemory.forgetVerified(activeCode);activeCode='';attemptIssue='';
+  session.reset();verified=null;
   taskHost.replaceChildren();widgets=[];grade=null;phase='idle';
   flow.hidden=true;intro.hidden=false;status(loginStatus,'');status(result,'');code.focus();
  });
@@ -255,24 +266,27 @@ function boot(){
    status(result,'Проверь формат ответа в задании '+(malformed+1)+'.','bad');widgets[malformed].focus();return;
   }
   remember();grade=checked;phase='review';
-  status(result,'Предварительный итог: '+grade.correctCount+' из '+grade.totalCount+' ('+grade.scorePercent+'%). Ничего ещё не отправлено.');
+  status(result,'Предварительный итог: '+grade.correctCount+' из '+grade.totalCount+' ('+grade.scorePercent+'%). Ничего ещё не отправлено.'+(attemptIssue?' '+attemptIssue:''),attemptIssue?'bad':'');
   readyButtons();send.focus();
  });
  edit.addEventListener('click',()=>{
-  if(busy||phase!=='review'||session.pending())return;
+  if(busy||phase!=='review'||(!attemptIssue&&session.pending()))return;
   phase='answering';grade=null;status(result,'');readyButtons();widgets.find(w=>!filled(w.read()))?.focus();
  });
  send.addEventListener('click',async ()=>{
-  if((phase!=='review'&&phase!=='pending')||busy||!grade)return;
+  if((phase!=='review'&&phase!=='pending')||busy||!grade||attemptIssue)return;
   busy=true;readyButtons();status(result,'Отправляем и ждём подтверждения журнала…');
   try{
    const receipt=await session.submit({correctCount:grade.correctCount,totalCount:grade.totalCount,durationSeconds:grade.durationSeconds});
    official(receipt,receipt.outcome!=='previous');
   }catch(err){
-   phase=session.pending()?'pending':'review';
+   phase='review';
+   try{if(session.pending())phase='pending';}catch(storageError){attemptIssue=storageError.message;}
    status(result,(err?.message||'Результат ещё не подтверждён.')+' Нажми «'+(phase==='pending'?'Повторить отправку':'Отправить результат')+'».','bad');
   }finally{busy=false;readyButtons();}
  });
+ const previousCode=loginMemory.saved();
+ if(previousCode)void signIn(previousCode,{automatic:true});
 }
 if(typeof document!=='undefined'){
  try{boot();}catch(e){const host=document.getElementById('homeworkHost');host?.append(el('p','Не удалось открыть форму. Обнови страницу или выбери часть заново.'));console.error(e.message);}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createOgeHomeworkSession} from './oge-homework-session.js';
+import {createOgeHomeworkSession,createOgeHomeworkLoginMemory,isRejectedOgeHomeworkLogin,verifyOgeHomeworkStudent} from './oge-homework-session.js';
 
 const FORM='HW-OGE14-GUIDE-PART1-MONTHLY', CODE='SYNTH-ONE';
 const PROGRAM='OGE_MATH';
@@ -188,4 +188,44 @@ test('two instances for the same scope serialize and do not send a second POST a
   const values=await Promise.all([a.submit(score),b.submit({correctCount:5,totalCount:5,durationSeconds:10})]);
   assert.deepEqual(values,[{outcome:'saved',scorePercent:80,eventId:'evt-1'},{outcome:'previous',scorePercent:80,eventId:'evt-1'}]);
   assert.equal(posts().length,1);
+});
+
+test('saved OGE login has its own key and can bootstrap from legacy storage',()=>{
+  const keys=new Map([['egeStudentCode',' synth-legacy '],['egeStudentId','L-ID'],['egeStudentName','Legacy']]);
+  const storage={getItem:k=>keys.get(k),setItem:(k,v)=>keys.set(k,v),removeItem:k=>keys.delete(k)};
+  const loginMemory=createOgeHomeworkLoginMemory(storage);
+  assert.equal(loginMemory.saved(),'SYNTH-LEGACY');
+  loginMemory.remember(' synth-oge ');
+  assert.equal(loginMemory.saved(),'SYNTH-OGE');
+  assert.equal(keys.get('egeStudentCode'),' synth-legacy ');
+  loginMemory.discardRejected('OTHER-CODE');
+  assert.equal(loginMemory.saved(),'SYNTH-OGE');
+  loginMemory.discardRejected('SYNTH-OGE');
+  assert.equal(loginMemory.saved(),'SYNTH-LEGACY');
+  loginMemory.remember('SYNTH-LEGACY');
+  loginMemory.forgetVerified('SYNTH-LEGACY');
+  assert.equal(loginMemory.saved(),'');
+  assert.equal(keys.size,0);
+});
+
+test('blocked browser storage is optional for login memory',()=>{
+  const denied=()=>{throw new Error('storage blocked');};
+  const memory=createOgeHomeworkLoginMemory({getItem:denied,setItem:denied,removeItem:denied});
+  assert.equal(memory.saved(),'');
+  assert.doesNotThrow(()=>memory.remember(CODE));
+  assert.doesNotThrow(()=>memory.discardRejected(CODE));
+  assert.doesNotThrow(()=>memory.forgetVerified(CODE));
+});
+
+test('ambiguous lookup failures do not signal that a cached code was revoked',async()=>{
+  for (const jsonp of [async()=>{throw new Error('offline');},async()=>({ok:false,error:'temporary error'})]){
+    await assert.rejects(verifyOgeHomeworkStudent({code:CODE,jsonp}),err=>!isRejectedOgeHomeworkLogin(err));
+  }
+  for(const jsonp of [
+    async()=>{throw Object.assign(new Error('invalid'),{code:'student-credential-rejected'});},
+    async()=>({ok:true,studentId:'ST-A',programId:'EGE_MATH'}),
+    async()=>({ok:true,studentId:'ST-A',programId:'OGE_MATH',active:false}),
+  ]){
+    await assert.rejects(verifyOgeHomeworkStudent({code:CODE,jsonp}),isRejectedOgeHomeworkLogin);
+  }
 });
