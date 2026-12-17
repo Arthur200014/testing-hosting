@@ -3,6 +3,8 @@ import { createHomeworkApi } from './homework-transport.js';
 const PROGRAM = 'OGE_MATH';
 const STORAGE_PREFIX = 'oge-homework-attempt:v1';
 const OGE_LOGIN_KEY = 'ogeHomeworkStudentCode';
+const LEGACY_BASELINE_KEY = 'ogeHomeworkLegacyProfile';
+const LEGACY_EXIT_KEY = 'ogeHomeworkLegacyExit';
 const LEGACY_KEYS = ['egeStudentCode','egeStudentId','egeStudentName'];
 const REJECTED_LOGIN = 'student-credential-rejected';
 const MONTH = new Intl.DateTimeFormat('en-CA', {
@@ -18,13 +20,31 @@ export function isRejectedOgeHomeworkLogin(error) { return error?.code===REJECTE
 export function createOgeHomeworkLoginMemory(storage) {
   let store=storage;
   if (store===undefined) { try { store=globalThis.localStorage; } catch {} }
-  function read(key) { try { return inviteCode(store?.getItem(key)); } catch { return ''; } }
+  function hint(key) { try { return token(store?.getItem(key)); } catch { return ''; } }
+  function read(key) { return inviteCode(hint(key)); }
+  function put(key,value) { try { store?.setItem(key,value); } catch {} }
   function remove(key) { try { store?.removeItem(key); } catch {} }
+  // Old forms sometimes fill the local ID field with the code itself before
+  // verification. Only record a non-credential identifier as a comparison hint.
+  function legacyProfile() {
+    const code=read(LEGACY_KEYS[0]),id=hint(LEGACY_KEYS[1]);
+    return code && id && inviteCode(id)!==code ? 'id:'+id : 'unknown';
+  }
   return {
-    saved() { return read(OGE_LOGIN_KEY) || read(LEGACY_KEYS[0]); },
+    saved() {
+      const current=read(OGE_LOGIN_KEY),legacy=read(LEGACY_KEYS[0]),profile=legacyProfile();
+      const last=hint(LEGACY_BASELINE_KEY),exited=hint(LEGACY_EXIT_KEY);
+      const legacyIsNew=profile!=='unknown' && last && profile!==last;
+      if (current && !legacyIsNew) return current;
+      if (legacy && (!exited || (profile!=='unknown' && profile!==exited))) return legacy;
+      return current;
+    },
     remember(value) {
       const code=inviteCode(value);
-      if (code) { try { store?.setItem(OGE_LOGIN_KEY,code); } catch {} }
+      if (!code) return;
+      put(OGE_LOGIN_KEY,code);
+      put(LEGACY_BASELINE_KEY,legacyProfile());
+      remove(LEGACY_EXIT_KEY);
     },
     discardRejected(value) {
       if (value && read(OGE_LOGIN_KEY)===inviteCode(value)) remove(OGE_LOGIN_KEY);
@@ -35,6 +55,8 @@ export function createOgeHomeworkLoginMemory(storage) {
       if (read(OGE_LOGIN_KEY)===code) remove(OGE_LOGIN_KEY);
       // The old OGE and EGE forms share these keys. Do not remove another pupil.
       if (read(LEGACY_KEYS[0])===code) LEGACY_KEYS.forEach(remove);
+      put(LEGACY_EXIT_KEY,legacyProfile());
+      remove(LEGACY_BASELINE_KEY);
     },
   };
 }

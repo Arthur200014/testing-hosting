@@ -205,7 +205,8 @@ test('saved OGE login has its own key and can bootstrap from legacy storage',()=
   loginMemory.remember('SYNTH-LEGACY');
   loginMemory.forgetVerified('SYNTH-LEGACY');
   assert.equal(loginMemory.saved(),'');
-  assert.equal(keys.size,0);
+  assert.equal(keys.has('egeStudentCode'),false);
+  assert.equal(keys.has('ogeHomeworkStudentCode'),false);
 });
 
 test('blocked browser storage is optional for login memory',()=>{
@@ -228,4 +229,24 @@ test('ambiguous lookup failures do not signal that a cached code was revoked',as
   ]){
     await assert.rejects(verifyOgeHomeworkStudent({code:CODE,jsonp}),isRejectedOgeHomeworkLogin);
   }
+});
+
+test('logout blocks old fallback until the legacy profile actually changes',()=>{
+  const keys=new Map([['egeStudentCode','SYNTH-OTHER'],['egeStudentId','ST-OTHER']]);
+  const storage={getItem:k=>keys.get(k),setItem:(k,v)=>keys.set(k,v),removeItem:k=>keys.delete(k)};
+  const first=createOgeHomeworkLoginMemory(storage);
+  first.remember('SYNTH-CURRENT');
+  first.forgetVerified('SYNTH-CURRENT');
+  const reloaded=createOgeHomeworkLoginMemory(storage);
+  assert.equal(reloaded.saved(),'');
+  assert.equal(keys.get('egeStudentCode'),'SYNTH-OTHER');
+  keys.set('egeStudentCode','SYNTH-FRESH');
+  keys.set('egeStudentId','ST-FRESH');
+  assert.equal(reloaded.saved(),'SYNTH-FRESH');
+  reloaded.remember('SYNTH-FRESH');
+  keys.set('egeStudentCode','SYNTH-LATER');
+  keys.set('egeStudentId','ST-LATER');
+  assert.equal(reloaded.saved(),'SYNTH-LATER');
+  reloaded.remember('SYNTH-LATER');
+  assert.equal(reloaded.saved(),'SYNTH-LATER');
 });
