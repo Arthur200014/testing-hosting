@@ -188,7 +188,9 @@ async function observe(page) {
   }
   throw Error('REAL_MEDIA_COUNTERS_STALLED');
 }
-async function runBrowser() {
+async function runBrowser(closeMode=false) {
+  if(closeMode && process.env.TAS_SA08_STOCK_CLOSE!=='1')throw Error('STOCK_CLOSE_OPT_IN_REQUIRED');
+  const close=closeMode?require('./ordinary-close-observer.cjs'):null;
   await progress('CHROMIUM_TRUST');
   const {chromium} = require(path.join(work,'driver/node_modules/playwright'));
   const fixture = JSON.parse(await fs.readFile(seedFile,'utf8'));
@@ -203,6 +205,7 @@ async function runBrowser() {
     const c=await browser.newContext({permissions:['microphone','camera'],viewport:{width:1440,height:870}});
     contexts.push(c);
     await validateRoots(c);
+    if(close)await close.installStockCloseObservation(c);
     await c.route('**/*',r=>{
       const u=new URL(r.request().url());
       if(u.origin===origin||u.origin===media)return r.continue();
@@ -255,6 +258,30 @@ async function runBrowser() {
   await joinedDevices(pupil);
   await progress('BOTH_ROLE_MEDIA');
   const [teacherInitial,pupilInitial]=await Promise.all([observe(teacher),observe(pupil)]);
+  if(close){
+    // Both users took the normal stock start/join paths and already rendered
+    // real media. No handwritten SDK bootstrap or client leave in this branch.
+    await progress('STOCK_CLOSE_ARM');
+    await close.armStockClosePair(teacher,pupil);
+    await progress('STOCK_CLOSE_SERVER');
+    await close.waitForTrustedCloseController(process.stdin,process.stdout);
+    await progress('STOCK_CLOSE_EVENTS');
+    const roomDeleted=await close.waitForStockRoomDeleted(teacher,pupil);
+    await Promise.all([teacher,pupil].map(async p=>{
+      await waitState(p,'ready');
+      await pane(p).locator('video,audio').first().waitFor({state:'detached',timeout:12000});
+    }));
+    assert.deepEqual(routes.filter(r=>r.method==='POST'&&!r.join),[{role:'teacher',method:'POST',join:false,status:200}]);
+    assert.deepEqual(routes.filter(r=>r.method==='POST'&&r.join).map(x=>[x.role,x.status]),[['teacher',200],['student',200]]);
+    assert.equal(badPage.length,0);
+    if(external.length)throw Error('UNEXPECTED_EXTERNAL_REQUEST');
+    for(const context of contexts)await context.close();
+    await browser.close(); browser=undefined;
+    await fs.writeFile(path.join(work,'stock-ordinary-close-browser.private.json'),JSON.stringify({
+      schema:1,teacherInitial,pupilInitial,teacherStarts:1,pupilStarts:0,joins:2,roomDeleted,remoteMediaDetached:2
+    }),{mode:0o600,flag:'wx'});
+    return;
+  }
   await progress('PUPIL_REJOIN');
   await button(pupil,'Выйти из звонка').click();
   await waitState(pupil,'ready');
@@ -284,6 +311,7 @@ async function runBrowser() {
     if(process.argv[2]==='seed') await seed();
     else if(process.argv[2]==='tls-reverse') await reverse();
     else if(process.argv[2]==='browser') await runBrowser();
+    else if(process.argv[2]==='browser-close') await runBrowser(true);
     else throw Error('unsupported');
   }catch{
     // Do not render exceptions, test selectors, identifiers, credentials or raw logs in hosted CI.
