@@ -1,0 +1,60 @@
+[
+  {
+    "slug": "routes",
+    "title": "Маршруты",
+    "contextIds": [
+      "1.2",
+      "1.5",
+      "2.1",
+      "2.3"
+    ]
+  },
+  {
+    "slug": "tyres",
+    "title": "Шины",
+    "contextIds": [
+      "3.16",
+      "3.17"
+    ]
+  },
+  {
+    "slug": "plots",
+    "title": "Дачные участки",
+    "contextIds": [
+      "4.1",
+      "4.6"
+    ]
+  },
+  {
+    "slug": "paper",
+    "title": "Форматы бумаги",
+    "contextIds": [
+      "5.1",
+      "5.3"
+    ]
+  },
+  {
+    "slug": "stoves",
+    "title": "Печи",
+    "contextIds": [
+      "6",
+      "6.1"
+    ]
+  },
+  {
+    "slug": "apartments",
+    "title": "Планы квартир",
+    "contextIds": [
+      "7.1",
+      "7.6"
+    ]
+  },
+  {
+    "slug": "tariffs",
+    "title": "Тарифы связи",
+    "contextIds": [
+      "8.2",
+      "8.4"
+    ]
+  }
+]

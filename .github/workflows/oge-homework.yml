@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'OGA/homework.html'
+      - 'OGA/homework-1-5.html'
       - 'OGA/homework/**'
       - 'OGA/[1-9]/homework.html'
       - 'OGA/1[0-9]/homework.html'

@@ -81,10 +81,10 @@ function renderContext(context,key,caption='Общее условие'){
  if(shape)body.append(shape);if(table)body.append(table);
  details.append(body);return details;
 }
-function question(task,index,number,onInput){
+function question(task,index,number,onInput,displayNumber=index+1){
  const card=el('article',null,'homework-question');card.dataset.taskId=task.id;
  card.setAttribute('aria-labelledby','homework-q-'+index);
- const title=named('h3','homework-q-'+index,(index+1)+'. '+(task.prototypeLabel||'Задание'));
+ const title=named('h3','homework-q-'+index,displayNumber+'. '+(task.prototypeLabel||'Задание'));
  const prompt=format('div',task.statement,'homework-statement');
  card.append(title,prompt);
  const shape=renderFigure(task.svg,'q-'+index),table=renderTable(task.table);
@@ -145,17 +145,24 @@ function question(task,index,number,onInput){
 }
 function boot(){
  const data=JSON.parse(document.getElementById('homeworkData').textContent);
- const raw=new URLSearchParams(location.search).get('form'),slot=raw==null?1:readPositive(raw);
+ const query=new URLSearchParams(location.search),thematic=data.thematic===true;
+ const raw=query.get(thematic?'theme':'form');
+ const slot=thematic?(raw==null?1:data.forms.findIndex(form=>form.slug===raw)+1):(raw==null?1:readPositive(raw));
  const selected=data.forms[slot-1], host=document.getElementById('homeworkHost');
  if(!selected){host.append(el('p','Эта часть не найдена. Выбери домашнюю работу в меню сверху.'));return;}
  document.querySelectorAll('#homeworkParts a')[slot-1]?.setAttribute('aria-current','page');
  const map=new Map(data.tasks.map(t=>[t.id,t])),tasks=selected.taskIds.map(id=>map.get(id));
  if(tasks.some(x=>!x))throw Error('Карточки формы не загрузились.');
- const session=createOgeHomeworkSession({homeworkId:selected.id,number:data.number,topicName:data.title,
-  homeworkName:'ОГЭ №'+data.number+' · ДЗ '+slot+'. '+selected.title,homeworkUrl:location.origin+location.pathname+'?form='+slot});
+ if(thematic)document.getElementById('homeworkGuide').href='1/temy.html?theme='+selected.slug;
+ const heading=thematic?selected.title:'ДЗ '+slot+'. '+selected.title;
+ const homeworkName=thematic?'ОГЭ №1–5 · '+heading:'ОГЭ №'+data.number+' · '+heading;
+ const homeworkUrl=location.origin+location.pathname+(thematic?'?theme='+selected.slug:'?form='+slot);
+ const session=createOgeHomeworkSession({homeworkId:selected.id,number:data.number,
+  topicName:thematic?'№1–5 · '+heading:data.title,homeworkName,homeworkUrl});
  const loginMemory=createOgeHomeworkLoginMemory();
- const intro=el('section',null,'homework-panel');intro.append(el('h2','ДЗ '+slot+'. '+selected.title),
+ const intro=el('section',null,'homework-panel');intro.append(el('h2',heading),
   el('p','Заданий: '+tasks.length+'. Войди по личному коду. На этом устройстве вход запомнится до выхода. Для записи в журнал преподаватель должен назначить тебе эту часть. После сдачи откроются разборы.'));
+ if(thematic)intro.append(el('p','В каждом из '+(tasks.length/5)+' вариантов своё общее условие и задания №1–5. Решай варианты по порядку.','homework-small'));
  const login=named('form','loginForm',null,'homework-login-line'),code=named('input','studentCode');
  code.type='password';code.autocomplete='off';code.maxLength=96;code.placeholder='Личный код';code.required=true;
  code.setAttribute('aria-label','Личный код ученика');const go=btn('loginButton','Войти',true);go.type='submit';login.append(code,go);
@@ -180,7 +187,7 @@ function boot(){
  function progress(){const n=answers().filter(filled).length;meter.value=n;count.textContent='Ответы: '+n+' из '+tasks.length;}
  function remember(){if(verified)safeSet(draftKey(),{version:1,started,answers:answers()});}
  function evaluate(values){
-  const checks=tasks.map((t,i)=>gradeHomeworkAnswer(t,values[i],data.number));
+  const checks=tasks.map((t,i)=>gradeHomeworkAnswer(t,values[i],t.examNumber??data.number));
   const correctCount=checks.filter(q=>q.correct).length,totalCount=checks.length;
   return {checks,correctCount,totalCount,durationSeconds:Math.max(1,Math.round((Date.now()-started)/1000)),scorePercent:Math.round(100*correctCount/totalCount)};
  }
@@ -193,16 +200,25 @@ function boot(){
   send.disabled=busy||Boolean(attemptIssue);change.disabled=busy;
  }
  function renderQuestions(){
-  taskHost.replaceChildren();let last=null;
+  taskHost.replaceChildren();let last=null,caseNumber=0,caseHost=taskHost;
   widgets=tasks.map((task,i)=>{
    const context=task.contextId?data.contexts[task.contextId]:null;
    if(context&&last!==task.contextId){
+    if(thematic){
+     caseNumber+=1;caseHost=el('section',null,'homework-case');
+     const label=named('h2','homework-case-'+caseNumber,'Вариант '+caseNumber+' из '+(tasks.length/5)+' · '+context.title);
+     caseHost.setAttribute('aria-labelledby',label.id);caseHost.dataset.practiceCase=task.contextId;
+     caseHost.append(label);taskHost.append(caseHost);
+    }
     const material=renderContext(context,i);
-    material.querySelector('summary').textContent='Общее условие к заданию '+(i+1)+(tasks[i+1]?.contextId===task.contextId?' и следующим в комплекте':'');
-    taskHost.append(material);
+    material.querySelector('summary').textContent=thematic?'Общее условие к заданиям №1–5':
+     'Общее условие к заданию '+(i+1)+(tasks[i+1]?.contextId===task.contextId?' и следующим в комплекте':'');
+    caseHost.append(material);
    }
    last=task.contextId;
-   const control=question(task,i,data.number,()=>{progress();remember();});taskHost.append(control.card);return control;
+   const control=question(task,i,task.examNumber??data.number,()=>{progress();remember();},thematic?task.examNumber:i+1);
+   if(thematic)control.card.dataset.examNumber=String(task.examNumber);
+   caseHost.append(control.card);return control;
   });
   const draft=safeGet(draftKey());
   started=draft?.version===1&&draft.started>0&&draft.started<=Date.now()?draft.started:Date.now();
