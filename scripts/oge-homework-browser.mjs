@@ -99,7 +99,7 @@ function stubGas(){
     if(mode==='drop')return r.abort('failed');
     if(mode==='html')return r.fulfill({status:200,contentType:'text/html',headers:cors,body:'<!doctype html><title>Login</title>'});
     if(mode==='deny')reply={ok:false,error:'Тестовая ошибка записи'};
-    else if(mode==='unassigned')reply={ok:false,error:'Не найдено назначение этого ДЗ для ученика'};
+    else if(mode==='unassigned')reply={ok:false,error:'Не найдено назначение этого ДЗ для ученика. Проверьте studentId и homeworkId.'};
     else if(mode==='ambiguous')reply={ok:true};
     else if(mode==='bad-assignment')reply={ok:true,saved:true,assignmentId:'SYNTH-OTHER',eventId:packet.eventId};
     else if(mode==='bad-event')reply={ok:true,saved:true,assignmentId:packet.assignmentId,eventId:'SYNTH-OTHER'};
@@ -140,28 +140,31 @@ const visibleStatus=async (page,id,pattern)=>{
    ['#'+id,pattern.source,pattern.flags]);
 };
 const statusPositive=/результат записан в журнал|эта работа уже сдана/i;
-const solutionButton=page=>f(page,'showSolutions');
-const solutions=page=>page.locator('[data-homework-solution]:visible');
+const solutions=page=>page.locator('details[data-homework-solution]');
 async function expectNoSolutions(page,phase){
- assert.equal(await solutionButton(page).isVisible(),false,'solution control appeared before write confirmation: '+phase);
- assert.equal(await solutions(page).count(),0,'worked solution leaked before write confirmation: '+phase);
+ assert.equal(await solutions(page).count(),0,'worked solution rendered before write confirmation: '+phase);
  assert.equal(await page.locator('.homework-mark:visible').count(),0,'per-item solutions leaked before write confirmation: '+phase);
 }
 async function expectWorkedSolutions(page,ids,taskMap){
- await solutionButton(page).waitFor();
- assert.equal(await solutions(page).count(),0,'solutions should stay collapsed until requested');
- await solutionButton(page).click();
  const rows=solutions(page);
  await rows.first().waitFor();
  assert.equal(await rows.count(),ids.length,'expected one worked reason per task');
  for(let i=0;i<ids.length;i++){
   const row=rows.nth(i),id=ids[i],task=taskMap.get(id);
   assert.ok(task,'worked solution points to a non-source task');
-  const mathOrText=(await row.innerText()).replace(/\s+/g,' ').trim();
-  const taskId=await row.evaluate(el=>el.getAttribute('data-homework-solution')||el.closest('[data-task-id]')?.getAttribute('data-task-id'));
-  if(taskId)assert.equal(taskId,id,'worked reason attached to the wrong task');
-  assert.ok((mathOrText.match(/[а-яё]{3,}/gi)||[]).length>=4,'worked reason is missing or only repeats the answer: '+id);
-  assert.doesNotMatch(mathOrText,/^(?:Разбор:?)?\s*Ответ:\s*[\d,.;+\-\s]+$/i,'bare answer is not a worked solution: '+id);
+  assert.equal(await row.evaluate(el=>el.closest('.homework-question[data-task-id]')?.getAttribute('data-task-id')),id,
+   'worked solution attached to the wrong task');
+  const summary=row.locator(':scope > summary');
+  assert.equal((await summary.innerText()).trim(),'Разбор задания');
+  if(!await row.evaluate(el=>el.open))await summary.click();
+  const rule=row.locator('.homework-rule'),steps=row.locator('ol.homework-steps > li');
+  await rule.waitFor();
+  const ruleText=(await rule.innerText()).trim();
+  const stepText=(await steps.allInnerTexts()).filter(x=>x.trim());
+  assert.ok((ruleText.match(/[а-яё]{3,}/gi)||[]).length>=3,'missing or generic rule: '+id);
+  assert.ok(stepText.length>=1&&stepText.join(' ').trim().length>=25,'no mathematical reasoning: '+id);
+  assert.doesNotMatch(stepText.join(' ').trim(),/^Ответ:\s*[\d,.;+\-\s]+$/i,'bare answer is not a worked solution: '+id);
+  if(task.solution?.steps)assert.equal(stepText.length,task.solution.steps.length,'known solution steps were omitted: '+id);
  }
 }
 async function authenticate(page,code,{shouldSucceed=true}={}){
@@ -262,6 +265,7 @@ async function checkLinks(page){
  const links=await page.locator('a[href]').evaluateAll(nodes=>nodes.map(el=>el.href));
  catalogHrefs=new Set(links.map(url=>new URL(url)).filter(u=>isTestOrigin(u)).map(u=>u.pathname+u.search));
  const targets=new Set(links.map(url=>new URL(url)).filter(u=>isTestOrigin(u)).map(u=>u.pathname));
+ const legacyHrefs=new Set(await page.locator('.homework-legacy-catalog a[href]').evaluateAll(els=>els.map(el=>new URL(el.href).pathname)));
  const newRoutes=[...targets].filter(x=>/^\/OGA\/\d+\/homework\.html$/.test(x)).map(x=>Number(x.split('/')[2])).sort((a,b)=>a-b);
  assert.deepEqual(newRoutes,missing,'catalog must add only the previously missing numbers');
  const authorForms=[...catalogHrefs].filter(x=>/^\/OGA\/\d+\/homework\.html\?form=\d+$/.test(x));
@@ -275,6 +279,7 @@ async function checkLinks(page){
   total+=data.forms.reduce((k,form)=>k+form.taskIds.length,0);
  }
  assert.equal(total,180,'wrong total bank coverage across the 32 new forms');
+ assert.equal(legacyHrefs.size,20,'catalog should link each original work once');
  const old={
    6:['dz1','dz2'],7:['dz','dz_new_system_v4'],
    8:['dz1','dz1_new_system_v4','dz2','dz2_new_system_v4'],
@@ -283,7 +288,9 @@ async function checkLinks(page){
  };
  for(const [n,names] of Object.entries(old))for(const name of names){
   const path='/OGA/'+n+'/'+name+'.html';
- const legacy=await fetch(origin+path);
+  if(!name.includes('_new_system_v4'))assert.ok(legacyHrefs.has(path),'legacy catalog lost original href '+path);
+  else assert.ok(!legacyHrefs.has(path),'legacy alias was listed as a separate homework '+path);
+  const legacy=await fetch(origin+path);
   assert.equal(legacy.status,200,'removed legacy URL '+path);
   assert.match(await legacy.text(),/<html[\s>]/i,'not a legacy guide '+path);
  }
@@ -463,7 +470,7 @@ async function browserNumber(browser,n,part=1){
   for(const x of gas.posts)assert.deepEqual(x,first,'retry modified the frozen submission payload');
   const count=readPosts();
   assert.ok(!await submit.isVisible()||!await submit.isEnabled(),'confirmed attempt can be submitted again');
-  if(n!==17)await expectWorkedSolutions(page,ids,tasks);
+  await expectWorkedSolutions(page,ids,tasks);
   assert.equal(readPosts(),count,'opening worked solutions wrote a second result');
   await assertNoSensitiveStorage(page);
   if(n===14){
