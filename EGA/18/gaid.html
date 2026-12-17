@@ -646,6 +646,28 @@ html:has(body.deck-mode){overflow:hidden!important;height:100dvh;}
 </style>
 
 <style id="skillPrepStyles">
+/* Scroll through complete chapters without shrinking the content to the viewport. */
+.guide-scroll .top-nav-wrap{display:none!important}
+.guide-scroll .topbar{position:relative!important;top:auto!important}
+.guide-scroll #deckBar{position:sticky;top:0}
+.guide-scroll #deckBar [hidden]{display:none!important}
+.guide-scroll #top.app{min-width:0}
+.guide-scroll #lessonRoot,.guide-scroll #bankSection{min-width:0}
+.guide-scroll #lessonRoot :is(section,article,.critical-graph,.critical-controls,.graph-grid,.intro-graph-grid,.quiz,.worksheet,#assignmentPane,#translatorStage,.workshop-basics),
+.guide-scroll #bankSection :is(.bank-card,details){scroll-margin-top:calc(var(--guide-nav-height,86px) + 10px)}
+.guide-scroll .prep-stage>.prep-actions{position:static;justify-content:flex-end;margin-bottom:8px}
+.guide-scroll .prep-stage>.prep-actions:empty{display:none}
+.guide-scroll .prep-sheet{position:relative;padding:16px;margin:0 0 20px;background:#fffdf4;border:1px solid var(--line);border-radius:16px}
+.guide-scroll .prep-heading{padding-right:0}
+.guide-scroll .prep-sheet:has(.prep-solution-inline) .prep-heading{padding-right:104px}
+.guide-scroll .prep-kicker{padding-right:0}
+.guide-scroll .prep-grid{min-height:clamp(280px,53vh,540px)}
+.guide-scroll .prep-solution-inline{position:absolute;right:12px;top:12px;z-index:72}
+.guide-scroll .critical-layout{min-width:0}
+.guide-scroll .deck-view-switch{min-height:30px}
+#deckBar .deck-view-switch{margin-inline-start:auto;white-space:nowrap;color:#684e34;font-size:12px}
+@media(min-width:990px){.guide-scroll #top.app{width:min(calc(100vw - 91px),1450px);position:relative;left:34px}}
+@media(max-width:650px){#deckBar .deck-view-switch{font-size:11px}}
 /* Pencil work stays on the same per-slide ink layer as the rest of the guide. */
 .prep-stage{position:relative}
 .prep-sheet{color:var(--ink);display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -2091,6 +2113,7 @@ function cvDeepLink(visit=false){
   if(PREP_SHEETS[pos])state.workshop['deckL'+PREP_LESSON]=pos;
   if(!visit){state.lesson=PREP_LESSON;return;}
   if(state.lesson===PREP_LESSON&&!inBank())renderLesson();else showLesson(PREP_LESSON,true);
+  if(!slideView&&PREP_SHEETS[pos])scrollToDeckTarget(pos,true);
   return;
  }
  const m=window.location.hash.match(/^#(?:cv-|1018-)(\d{1,2})$/);
@@ -3250,7 +3273,8 @@ function prepPage(row,index){
  const group=PREP_GROUPS.indexOf(row.group)+1;
  const next=PREP_SHEETS[index+1];
  const end=next?'Дальше: '+next.title:'Дальше: «Что такое параметр?»';
- return '<article class="prep-sheet" data-prep-id="'+e(row.id)+'">'+
+ const inline=canOpenGuideSolution()&&!slideView?'<button type="button" class="secondary prep-solution-inline" data-prep-index="'+index+'" aria-haspopup="dialog">Решение</button>':'';
+ return '<article class="prep-sheet" data-prep-id="'+e(row.id)+'">'+inline+
   '<header class="prep-heading"><div class="prep-kicker">'+group+' / '+PREP_GROUPS.length+' · '+e(row.group)+'</div><h2>'+e(row.title)+'</h2></header>'+
   '<p class="prep-rule">'+e(row.rule)+'</p>'+
   '<div class="prep-pair">'+row.tasks.map(({prompt},j)=>'<p class="prep-task"><strong>'+('АБ'[j])+'</strong><span>'+e(prompt)+'</span></p>').join('')+'</div>'+
@@ -3258,19 +3282,20 @@ function prepPage(row,index){
   '<footer class="prep-tail"><span>Практика '+(index+1)+' / '+PREP_SHEETS.length+'</span><span>'+e(end)+' →</span></footer></article>';
 }
 function renderPrep(){
- const key=canOpenGuideSolution()?'<button type="button" class="guide-solution-trigger" data-prep-solution aria-haspopup="dialog">Решение</button>':'';
+ const key=canOpenGuideSolution()&&slideView?'<button type="button" class="guide-solution-trigger" data-prep-solution aria-haspopup="dialog">Решение</button>':'';
  $('#lessonHost').innerHTML='<section id="lessonRoot" class="lesson-shell prep-stage">'+
   (paper?'':'<div class="prep-actions">'+key+'</div>')+PREP_SHEETS.map(prepPage).join('')+'</section>';
  if(paper)return;
- const opener=$('[data-prep-solution]');
- opener?.addEventListener('click',()=>{
-  if(!canOpenGuideSolution()||!solutionDialog||state.lesson!==PREP_LESSON||inBank())return;
-  const row=PREP_SHEETS[deckPage];
+ $('#lessonRoot').addEventListener('click',ev=>{
+  const opener=ev.target.closest('[data-prep-solution],[data-prep-index]');
+  if(!opener||!canOpenGuideSolution()||!solutionDialog||state.lesson!==PREP_LESSON||inBank())return;
+  const index=opener.hasAttribute('data-prep-index')?Number(opener.dataset.prepIndex):deckPage;
+  const row=PREP_SHEETS[index];
   solutionEntries=row.tasks.map(({prompt,answer},j)=>({
    label:'Задание '+('АБ'[j]),
    html:'<div class="prep-key"><h5>'+('АБ'[j])+'. '+e(row.title)+'</h5><p>'+e(prompt)+'</p><p>'+e(answer)+'</p></div>'
   }));
-  presentGuideSolution('Подготовка навыков · лист '+(deckPage+1),opener);
+  presentGuideSolution('Подготовка навыков · лист '+(index+1),opener);
  });
  updateStatus();updateMenu();updateProgress();
 }
@@ -3292,6 +3317,9 @@ function renderLessonBody(){if(state.lesson===PREP_LESSON){renderPrep();return;}
  displayAssignment(state.assignment[state.lesson]);drawLab();updateMenu();updateProgress(); updateStatus();newChallenge();formula();
 }
 /* Presentation: reuse live controls and worksheet nodes; never clone the interactive body. */
+// Scroll by chapter by default. Keep the previous page geometry available
+// for any notes already saved against the presentation's individual leaves.
+const slideView=new URLSearchParams(location.search).get('view')==='slides';
 const DECK_LESSONS=[PREP_LESSON,-1,0,.5,5,6,7,8,9,10,11,12];
 let deckSlots=[],deckPage=0,deckBankId=0,deckBankPart=0,deckBankIds=[],deckPaperKey=null,deckFrame=0;
 const deckKeys=()=>inBank()?'deckBank':'deckL'+String(state.lesson).replace('.','_')+(state.lesson===.5?'C'+cvScene().key:'');
@@ -3375,7 +3403,7 @@ function deckSetup(){
  deckSlots=deckCollect(root,state.lesson);
  const saved=Number(state.workshop[deckKeys()]||0);
  deckPage=Math.max(0,Math.min(deckSlots.length-1,Number.isInteger(saved)?saved:0));
- if(deckSlots.length)deckMask(root,deckSlots[deckPage].nodes);
+ if(slideView&&deckSlots.length)deckMask(root,deckSlots[deckPage].nodes);
  deckUpdate();
 }
 function deckTitle(){
@@ -3411,7 +3439,12 @@ function deckUpdate(){
  deckQueueFit();
 }
 function deckFit(){
- if(paper||!document.body.classList.contains('deck-mode'))return;
+ if(paper)return;
+ if(!slideView){
+  const bar=$('#deckBar');
+  if(bar)document.body.style.setProperty('--guide-nav-height',Math.ceil(bar.getBoundingClientRect().height)+'px');
+  return;
+ }
  const app=$('#top'),root=$(inBank()?'#bankSection':'#lessonRoot'),bar=$('#deckBar');
  if(!app||!root||!bar)return;
  document.body.style.setProperty('--deck-top',Math.ceil(bar.getBoundingClientRect().bottom+4)+'px');
@@ -3429,14 +3462,29 @@ function deckQueueFit(){
 function deckChoose(index,remote=false){
  if(!deckSlots.length||inBank())return;
  index=Math.min(deckSlots.length-1,Math.max(0,Number(index)||0));
+ if(!slideView){
+  deckPage=index;workshopSet(deckKeys(),index,!remote);deckUpdate();scrollToDeckTarget(index,remote);return;
+ }
  if(index===deckPage)return;
  detachSurface();deckPage=index;workshopSet(deckKeys(),index,!remote);
  deckMask($('#lessonRoot'),deckSlots[index].nodes);deckUpdate();attachSurface();
+}
+function scrollToDeckTarget(index,remote=false){
+ const target=deckSlots[index]?.nodes.find(node=>!node.matches('.prep-actions,#cvTabs'));
+ const nav=$('#deckBar');
+ if(!target||!nav)return;
+ const top=target.getBoundingClientRect().top+scrollY-nav.getBoundingClientRect().height-10;
+ window.scrollTo({top:Math.max(0,top),behavior:remote?'instant':'smooth'});
 }
 function deckChooseBank(id,part=0,remote=false){
  if(!inBank()||!deckBankIds.includes(Number(id)))return;
  detachSurface();deckBankId=Number(id);deckBankPart=Number(part)||0;
  renderBank();workshopSet('deckBankView',{id:deckBankId,part:deckBankPart},!remote);attachSurface();
+ if(!slideView)scrollToBankPart(remote);
+}
+function scrollToBankPart(remote=false){
+ const target=deckBankPart?$$('.bank-card-body > details')[deckBankPart-1]:$('#bankList .bank-card');
+ if(target){if(deckBankPart)target.open=true;target.scrollIntoView({block:'start',behavior:remote?'instant':'smooth'});}
 }
 function deckMove(dir){
  if(inBank()){
@@ -3460,9 +3508,19 @@ function deckJumpTo(node,remote=false){
 }
 function deckInit(){
  if(paper)return;
- document.body.classList.add('deck-mode');
+ document.body.classList.add(slideView?'deck-mode':'guide-scroll');
  const bar=document.createElement('nav');bar.id='deckBar';bar.setAttribute('aria-label','Переключение листов');
  bar.innerHTML='<select id="deckChapter" aria-label="Раздел курса">'+DECK_LESSONS.map((id,i)=>'<option value="'+id+'">'+(i+1)+'. '+e(id===PREP_LESSON?'Подготовка навыков':id===-1?'Что такое параметр?':id===0?'Графический полигон':id===.5?'Контрольные значения':L[id-1].name)+'</option>').join('')+'<option value="bank">Банк задач</option></select><button type="button" id="deckPrev" aria-label="Предыдущий лист">←</button><select id="deckSelect" aria-label="Выбрать лист"></select><button type="button" id="deckNext" aria-label="Следующий лист">→</button><span id="deckMeter" aria-live="polite"></span><select id="deckBankPage" aria-label="Часть задания" hidden></select><span id="deckTitle" class="deck-sr"></span>';
+ const mode=document.createElement('a');mode.className='deck-view-switch';
+ const setModeLink=()=>{
+  const url=new URL(location.href);
+  if(slideView)url.searchParams.delete('view');else url.searchParams.set('view','slides');
+  mode.href=url.href;
+ };
+ setModeLink();window.addEventListener('hashchange',setModeLink);
+ mode.textContent=slideView?'Прокрутка':'Режим листов';
+ mode.title=slideView?'Показать раздел целиком':'Открыть по одному листу, в том числе прежние записи';
+ bar.append(mode);
  $('.top-nav-wrap').after(bar);
  $('#deckChapter').addEventListener('change',ev=>{const v=ev.target.value;if(v==='bank')openBank();else showLesson(Number(v));});
  $('#deckPrev').onclick=()=>deckMove(-1);$('#deckNext').onclick=()=>deckMove(1);
@@ -3476,6 +3534,7 @@ function deckInit(){
  document.addEventListener('click',ev=>{if(ev.target.closest('#top'))deckQueueFit();},true);
  document.addEventListener('keydown',ev=>{
    if(ev.altKey||ev.ctrlKey||ev.metaKey||ev.shiftKey||ev.target.closest('input,textarea,select,button,summary,[contenteditable=true],dialog')||document.querySelector('dialog[open]'))return;
+   if(!slideView)return;
    if(ev.key==='ArrowRight'||ev.key==='PageDown'){ev.preventDefault();deckMove(1);}
    else if(ev.key==='ArrowLeft'||ev.key==='PageUp'){ev.preventDefault();deckMove(-1);}
  });
@@ -3491,6 +3550,7 @@ function showLesson(n,fromRemote=false){
  flushNotes(); $('#bankSection').style.display='none';$('#lessonHost').style.display='';$$('[data-bank-nav]').forEach(x=>x.classList.remove('active'));
  stopPlay();stopSpeed();state.lesson=n;renderLesson();saveLocal();
  if(!fromRemote)broadcast('lesson',n);
+ if(!slideView)scrollToDeckTarget(0,fromRemote);
 
 }
 function updateMenu(){$$('.lesson-tab').forEach(b=>{if(b.hasAttribute('data-bank-nav'))return;b.classList.toggle('active',+b.dataset.lesson===state.lesson);const badge=b.querySelector('.num');badge.textContent=state.progress[+b.dataset.lesson]?'✓':(+b.dataset.lesson===-1?'0':+b.dataset.lesson===0?'1':+b.dataset.lesson===0.5?'2':+b.dataset.lesson-2);});}
@@ -3788,7 +3848,8 @@ function renderBank(){
  $('#bankList').innerHTML=t?bankHTML(t):'<p class="no-results">Нет совпадений. Сбросьте фильтры.</p>';
  const c=$('.bank-card',root);if(c)c.open=true;
  deckBankPart=Math.max(0,Math.min(deckBankPart,deckBankMax(root)));
- deckMask(root,deckBankNodes(root,deckBankPart));if(!paper)deckUpdate();
+ if(paper||slideView)deckMask(root,deckBankNodes(root,deckBankPart));else deckClear(root);
+ if(!paper)deckUpdate();
  if(hadInk&&before!==deckBankId)attachSurface();
 }
 function openBank(id,fromRemote=false){
@@ -3801,6 +3862,7 @@ function openBank(id,fromRemote=false){
  deckBankId=t?.id||Number(view.id)||0;deckBankPart=t?0:Number(view.part)||0;
  renderBank();if(!fromRemote){broadcast('view:bank',Number(id)||0);workshopSet('deckBankView',{id:deckBankId,part:deckBankPart});}
  restoreMirroredUI();attachSurface();placeResultLauncher();deckUpdate();
+ if(!slideView&&t)scrollToBankPart(fromRemote);
 }
 
 // Синхронизация раскрытия объяснений и полей ответа без изменения модели графиков.
@@ -5178,7 +5240,7 @@ function applyRemote(key,value){if(key.startsWith('ui:')){state.ui[key]=value;ap
  if(key==='quizCheck'){const lesson=typeof value==='object'?Number(value?.lesson):Number(value);if(value?.answers&&typeof value.answers==='object')Object.assign(state.answers,value.answers);if(lesson===state.lesson&&lesson>=5)checkQuiz();return;}
  if(key.startsWith('progress:')){state.progress[Number(key.slice(9))]=!!value;updateMenu();updateProgress();saveLocal();return;}
  if(key==='reset'){resetCourse(value?.epoch);return}
- if(key==='pull'){if(state.role!=='Учитель'&&value&&typeof value==='object'){const l=Number(value.lesson);if(value.bank)openBank(0,true);else if(validLesson(l))showLesson(l,true);if(value.bank&&value.bankId)deckChooseBank(value.bankId,value.bankPart,true);else if(!value.bank&&Number.isInteger(value.slide))deckChoose(value.slide,true)}return}
+ if(key==='pull'){if(state.role!=='Учитель'&&value&&typeof value==='object'){const l=Number(value.lesson);if(value.bank)openBank(0,true);else if(validLesson(l))showLesson(l,true);if(value.bank&&value.bankId)deckChooseBank(value.bankId,value.bankPart,true);else if(!value.bank&&Number.isInteger(value.slide))deckChoose(value.slide,true);if(!slideView&&Number.isFinite(value.ratio))requestAnimationFrame(()=>scrollTo({top:Math.max(0,Math.min(1,value.ratio))*Math.max(0,document.documentElement.scrollHeight-innerHeight),behavior:'instant'}));}return}
  if(key==='teacherCursor'){if(state.role!=='Учитель'){const mark=$('#globalTeacherCursor');if(mark){mark.style.display='block';mark.style.left=Number(value?.x)*innerWidth+'px';mark.style.top=Number(value?.y)*innerHeight+'px';clearTimeout(mark.hideTimer);mark.hideTimer=setTimeout(()=>mark.style.display='none',1500)}}return}
  if(key==='lesson'){if(Number(value)!==state.lesson||$('#lessonHost').style.display==='none')showLesson(+value,true)}
  else if(key.startsWith('lab:')){const n=+key.split(':')[1];state.values[n]=+value;if(n===state.lesson&&n>=5)setLab(+value,true)}
@@ -5596,6 +5658,7 @@ function bindGuidePdf(){
 }
 async function guidePdfPages(mode){
  const surfaces=[-1,0,0.5,5,6,7,8,9,10,11,12,'bank'];
+ if(mode!=='all')surfaces.unshift(PREP_LESSON);
  if(mode==='all')return surfaces.map(n=>({n}));
  for(const n of Object.keys(state.ink))if(n.startsWith('sl_')&&validSurface(n))surfaces.push(n);
  pointer?.flush();
@@ -5855,7 +5918,7 @@ async function printGuidePdf(selected,{mode,assertActive}){
 function downloadProgress(){const payload={version:3,created:new Date().toISOString(),room:state.room||null,lessons:state.progress,answers:state.answers,notes:state.notes,ink:state.ink,assignment:state.assignment,workshop:state.workshop};let blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='parametry-progress-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
 function restoreProgress(file){if(!file)return;file.text().then(s=>{let data=JSON.parse(s);if(data.version!==3)throw Error('Неподдерживаемый формат');Object.assign(state.progress,data.lessons||{});Object.assign(state.answers,data.answers||{});Object.assign(state.notes,data.notes||{});Object.assign(state.ink,data.ink||{});Object.assign(state.assignment,data.assignment||{});Object.assign(state.workshop,data.workshop||{});renderLesson();saveLocal();toast('Прогресс восстановлен из файла.')}).catch(()=>toast('Не удалось прочитать файл. Требуется экспорт этого гайда.'))}
 function init(){installSolutionDialog();installMirroring();buildMenu();deckInit();buildBank();$('#openRoom').addEventListener('click',openRoom);$('#exportProgress').addEventListener('click',downloadProgress);$('#importProgress').addEventListener('change',ev=>restoreProgress(ev.target.files?.[0]));$('#toggleSound').addEventListener('click',ev=>{autosound=!autosound;ev.target.textContent=autosound?'🔊 Звук включён':'🔈 Звук выключен';if(autosound)beep(420)});$('#toggleMotion').addEventListener('click',ev=>{document.body.classList.toggle('motion-off');ev.target.textContent=document.body.classList.contains('motion-off')?'Включить анимации':'Отключить анимации';stopPlay()});$('#printGuide').addEventListener('click',()=>window.print());
- restoreLocal();if(!validLesson(state.lesson))state.lesson=-1;cvDeepLink();renderLesson();startControls();}
+ restoreLocal();if(!validLesson(state.lesson))state.lesson=-1;cvDeepLink();renderLesson();startControls();if(!slideView&&/^#prep-\d{1,2}$/.test(location.hash)&&state.lesson===PREP_LESSON)requestAnimationFrame(()=>scrollToDeckTarget(deckPage,true));}
 if(paper)return renderPaperWorkbook();
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })(document,window);
