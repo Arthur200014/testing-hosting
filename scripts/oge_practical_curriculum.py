@@ -1,0 +1,209 @@
+"""Theme-first study of the original MathStart practical sets (OGE 1–5)."""
+import re
+
+THEMES = (
+ ('routes','Маршруты','1 2','Читай номера на карте, сравнивай маршруты и проверяй единицы.','Маршрут разбей на отрезки. Отдельно выпиши длины и скорости на участках, а потом сложи времена, а не скорости.',r't=\frac{s}{v}','Чтобы сравнить расходы, сначала вычисли расстояния, затем отдельно сравни расход на каждый маршрут.','steps'),
+ ('tyres','Шины','3','Читай маркировку, сравнивай диаметры и проверяй допустимую замену.','В маркировке b/p R d ширина шины b дана в миллиметрах, p — высота боковины в процентах от ширины, d — диаметр диска в дюймах. Боковины две. Порядок: прочитай маркировку, найди высоту одной боковины, переведи диаметр диска из дюймов, сложи диск и две боковины, сравни колёса.',r'D=25{,}4d+2b\cdot\frac{p}{100}','Сравнивая два колеса, вычисли оба диаметра в миллиметрах. Для процента дели изменение на исходное значение.','bars'),
+ ('plots','Участки','4','Сопоставляй объекты на плане, считай размеры, площадь и стоимость.','Сначала найди размер клетки по условию. Линейные размеры умножай на масштаб, а площадь клеток — на площадь одной клетки.',r'S=a\cdot b','При сложной форме разбей участок на непересекающиеся прямоугольники или вычти недостающую часть.','steps'),
+ ('paper','Бумага','5','Различай площадь, массу, масштаб шрифта и отношение сторон.','При переходе к следующему формату серии A площадь листа уменьшается вдвое. У идеального листа длинная сторона в √2 раза больше короткой; реальные размеры округлены. Для шрифта используй отношение сторон, а не площадей, и округление из условия.',r'S=A\cdot B,\quad m=n\cdot S\cdot\rho','Для массы пачки приведи размеры листа к метрам. Для масштабирования шрифта применяй линейное отношение размеров, а не отношение площадей.','bars'),
+ ('stoves','Печки','6','Считай объём парной, проверяй подходящую модель и итоговую стоимость.','Требуемый объём сравнивай с обоими концами диапазона каждой модели. Не смешивай цену печи с ценой установки и дополнительных деталей.',r'V=a\cdot b\cdot h','Дополнительные условия по материалу или оборудованию проверяй до сравнения цен.','steps'),
+ ('apartments','Квартиры','7','Читай план, находи площади и сравнивай расходы на ремонт.','Помещения определяй по расположению дверей и взаимному соседству. Для площадей учитывай масштаб; для закупки отличай материал от целых упаковок.',r'S=a\cdot b','Округляй число упаковок вверх, если часть упаковки купить нельзя. Различай цену единицы и общую смету.','steps'),
+ ('tariffs','Тарифы','8','Читай график по месяцам и считай плату с учётом сверхлимита.','Ось X показывает время, ось Y — расход в указанных единицах. Базовую плату добавляй один раз, а превышение считай отдельно по каждому виду услуг.',r'\text{плата}=\text{база}+\text{сверхлимит}','Проверь, как округляется превышение по условию. Для соответствий выбирай месяц полностью, включая 10, 11 или 12.','axes'),
+)
+
+FORMULAS = [
+ ['Маршруты','Соедини величину и способ расчёта.', ['Время на участке','$s/v$'],['Расстояние за известное время','$vt$'],['Время всего пути','Сумма времён по участкам']],
+ ['Шины','Соедини обозначение с правилом.', ['Диаметр диска в миллиметрах','$25{,}4d$'],['Высота одной боковины','$bp/100$'],['Диаметр колеса','$25{,}4d+2bp/100$']],
+ ['Участки','Соедини величину и единицу или правило.', ['Длина ограды','Периметр'],['Место на плане внутри контура','Площадь'],['Площадь одной квадратной клетки со стороной a','$a^2$']],
+ ['Бумага','Соедини вопрос с приёмом.', ['Площадь листа','Произведение длины и ширины'],['Масса пачки','Граммы на м² × площадь листа × число листов'],['Масштаб шрифта','Линейное отношение размеров']],
+ ['Печки','Соедини действие с величиной.', ['Перемножить длину, ширину и высоту','Объём парной'],['Сравнить с нижней и верхней границей','Подходящий диапазон'],['Сложить цену и установку','Итоговая стоимость']],
+ ['Квартиры','Соедини действие с правилом.', ['Найти площадь прямоугольной комнаты','$ab$'],['Посчитать целые упаковки с запасом','Округлить необходимое количество вверх'],['Распознать помещение по плану','Сопоставить двери и соседние комнаты']],
+ ['Тарифы','Соедини элемент графика или расчёта и смысл.', ['Горизонтальная ось','Месяц'],['Вертикальная ось','Расход услуги'],['Плата при превышении лимита','База + доплата за превышение']],
+]
+
+def assemble(models):
+    """Preserve every card and key, validate the cross-number set relation."""
+    records, contexts, taskids = {}, {}, set()
+    for exam, model in enumerate(models, 1):
+        for key, context in model['contexts'].items():
+            if key in contexts and context != contexts[key]:
+                raise ValueError(f'Inconsistent practical context {key}')
+            contexts[key] = context
+        for task in model['tasks']:
+            key = task['contextId']
+            if task['id'] in taskids or task['setId'] != contexts[key]['setId']:
+                raise ValueError(f'Inconsistent practical task {task["id"]}')
+            taskids.add(task['id'])
+            row = records.setdefault(key, {})
+            if exam in row:
+                raise ValueError(f'Duplicate position {exam} in {key}')
+            row[exam] = task
+    out, theme_data, theory = [], [], []
+    def context_order(key):
+        if not re.fullmatch(r'\d+(?:\.\d+)?', key):
+            raise ValueError(f'Unexpected practical context {key}')
+        parts = tuple(map(int, key.split('.')))
+        return (*parts, -1)[:2]
+    for slug, title, families, note, rule, formula, example, scene in THEMES:
+        ids = sorted((key for key in records if key.split('.')[0] in families.split()), key=context_order)
+        theme = {'slug':slug,'title':title,'note':note,'contexts':[]}
+        for key in ids:
+            row = records[key]
+            if set(row) != {1,2,3,4,5} or len({t['setId'] for t in row.values()}) != 1:
+                raise ValueError(f'Incomplete practical set {key}')
+            warning = any(task.get('ungraded') for task in row.values())
+            theme['contexts'].append({'id':key,'setId':row[1]['setId'],'sourceIssue':warning})
+            for exam, task in sorted(row.items()):
+                out.append({**task,'examPosition':exam,'themeSlug':slug,'discussionSet':warning})
+        if not ids:
+            raise ValueError(f'Missing theme {slug}')
+        theme_data.append(theme)
+        theory.append(['',title,rule,('$'+formula+'$') if not formula.startswith(r'\text') else 'Плата = базовый тариф + доплата за превышение лимита.',example,scene])
+    if len(out) != len(taskids) or not out:
+        raise ValueError('Some practical tasks do not belong to a theme')
+    return {
+        **models[0],
+        'title':'Практикум ОГЭ №1–5 по темам',
+        'appId':'oge-practical-themes-guide-v1',
+        'tasks':out,'contexts':contexts,
+        'thematic':{'themes':theme_data},
+        'learning':{'world':15,'theory':theory,'formulas':FORMULAS},
+    }
+
+THEME_CSS = """
+.oge-practical-entry {display:inline-flex;align-items:center;min-height:44px;padding:.3rem .6rem;color:#153a34;background:#d9eedf;border:1px solid #34705e;border-radius:.45rem;font-weight:750;text-decoration:none}
+.oge-practical-entry:focus-visible,.oge-theme-tools :focus-visible,.oge-theme-library :focus-visible{outline:3px solid #975122;outline-offset:2px}
+.oge-theme-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin:0 0 .45rem;color:var(--ink);font:700 .95rem/1.3 system-ui,sans-serif}
+.oge-theme-tools :is(button,a){display:inline-flex;align-items:center;min-height:44px;padding:.35rem .65rem}
+.oge-theme-tools a{color:#174c3e;text-decoration:underline}
+.oge-theme-tools .oge-theme-stat{flex:1 1 11rem}
+.oge-theme-library{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.6rem;list-style:none;padding:0}
+.oge-theme-library button{display:block;width:100%;height:100%;text-align:left;padding:.68rem;min-height:44px}
+.oge-theme-library small{display:block;margin-top:.25rem;font-weight:400}
+@media (max-width:680px){.oge-theme-tools{gap:.15rem .4rem}.oge-theme-tools .oge-theme-stat{flex-basis:100%}}
+"""
+
+
+def theme_transform(name, source, patch):
+    if name == 'oge-foundation-practice.js':
+        return patch(source, ('if(context&&config.exam<=5&&', 'if(!config.thematic&&context&&config.exam<=5&&'))
+    if name == 'oge-theory.js':
+        return patch(source,
+            ('pages: authored,renderMath', 'pages: authored,initialPage=0,label,renderMath'),
+            ("'Теория №'+exam", "label||'Теория №'+exam"),
+            ('?onPractice():show(index+1,true)', '?onPractice(index):show(index+1,true)'),
+            ('skip.onclick=()=>onPractice();', 'skip.onclick=()=>onPractice(index);'),
+            ('  show(0);', '  show(initialPage);'))
+    if name != 'oge-geometry-guide.js':
+        return source
+    return patch(source,
+        (" const setParam=new URLSearchParams(location.search).get('set');", """ const search=new URLSearchParams(location.search);
+ const requestedTheme=config.thematic.themes.find(group=>group.slug===search.get('theme'));
+ const setParam=search.get('set');
+ const exactPosition=Number(search.get('task'));
+ const studySet=(id)=>all.find(t=>t.contextId===id&&t.examPosition===1);
+ const firstThemeCard=(group)=>studySet((group.contexts.find(x=>!x.sourceIssue)??group.contexts[0]).id);"""),
+        (" let current=(linkedSet&&all.find(t=>t.contextId===linkedSet))||byId.get(read(prefix+':page',''))||all[0],localCurrent=current;",
+         """ let current=(linkedSet&&(all.find(t=>t.contextId===linkedSet&&t.examPosition===exactPosition)||studySet(linkedSet)))||
+    (requestedTheme&&firstThemeCard(requestedTheme))||byId.get(read(prefix+':page',''))||all[0],localCurrent=current;"""),
+        (" const input=$('#ogeInput'), dialog=$('#ogeDialog'), dlgBody=$('#ogeDialogBody'), result=$('#ogeResult');",
+         """ const input=$('#ogeInput'), dialog=$('#ogeDialog'), dlgBody=$('#ogeDialogBody'), result=$('#ogeResult');
+ const activeTheme=()=>config.thematic.themes.find(g=>g.slug===current.themeSlug);
+ const position=task=>activeTheme().contexts.findIndex(c=>c.id===task.contextId);
+ const themesButton=create('button','Темы №1–5'),homeworkLink=create('a','Домашка этой темы');
+ const themeStat=create('span',null,'oge-theme-stat'), routeTools=create('nav',null,'oge-theme-tools');
+ routeTools.setAttribute('aria-label','Практикум по темам');themeStat.setAttribute('aria-live','polite');
+ themesButton.type='button';themesButton.setAttribute('aria-haspopup','dialog');
+ routeTools.append(themesButton,themeStat,homeworkLink);$('.oge-progress').after(routeTools);
+ function openThemes(){
+  openDialog('Темы практикума №1–5',body=>{
+   body.append(create('p','Выбери тему. В каждом комплекте пять заданий к одному условию. Номера идут подряд.'));
+   const list=create('ul',null,'oge-theme-library');
+   for(const g of config.thematic.themes){
+    const row=create('li'),b=create('button',g.title+' · '+g.contexts.length+' компл.');
+    b.type='button';b.disabled=joined()&&(!net||!canDriveWork());
+    b.append(create('small',g.note));b.onclick=async()=>{if(await choose(firstThemeCard(g))){closeDialog();if(!joined())void openTheory();}};
+    row.append(b);list.append(row);
+   }
+   body.append(list);
+  });
+ }
+ themesButton.onclick=openThemes;
+ function updateTheme(task){
+  const g=activeTheme(),nr=position(task)+1;
+  themeStat.textContent=g.title+' · комплект '+nr+' из '+g.contexts.length+' · №'+task.examPosition+' из 5';
+  homeworkLink.href='https://arthur200014.github.io/testing-hosting/OGA/homework-1-5.html?theme='+g.slug;
+  $('#ogeIndex').setAttribute('aria-label','Комплект и номер задания');
+ }"""),
+        ("  const done=new Set([...solved].filter(graded).map(id=>byId.get(id)?.prototypeId).filter(Boolean));\n  const total=new Set(gradable.map(t=>t.prototypeId)).size;",
+         """  const cards=gradable.filter(t=>t.contextId===current.contextId);
+  const done=new Set(cards.filter(t=>solved.has(t.id)).map(t=>t.id)),total=cards.length;"""),
+        ("  $('#ogeSlideCount').textContent=(pages.indexOf(current.prototypeId)+1)+' / '+pages.length;",
+         "  $('#ogeSlideCount').textContent='№'+current.examPosition+' / 5';"),
+        ("  const blocked=joined()&&(!net||!canDriveWork()),ix=pages.indexOf(current.prototypeId);\n  $('#ogeIndex').disabled=blocked;\n  $('#ogePrev').disabled=blocked||ix<=0;\n  $('#ogeNext').disabled=blocked||ix>=pages.length-1;\n  $('#ogeVariant').disabled=blocked||(groups.get(current.prototypeId)?.length||0)<2;",
+         """  const blocked=joined()&&(!net||!canDriveWork()),ix=all.indexOf(current), next=all[ix+1];
+  $('#ogeIndex').disabled=blocked;
+  $('#ogePrev').disabled=blocked||ix<=0;
+  $('#ogeNext').disabled=blocked||!next;
+  $('#ogeNext').ariaLabel=next?.themeSlug!==current.themeSlug&&next?'Следующая тема: '+config.thematic.themes.find(g=>g.slug===next.themeSlug).title:
+    current.examPosition===5?'Перейти к началу следующего комплекта':'К следующему номеру';
+  $('#ogeVariant').disabled=blocked||activeTheme().contexts.length<2;"""),
+        ("  $('#ogeIndex').value=task.prototypeId;", "  $('#ogeIndex').value=task.id;\n  updateTheme(task);"),
+        ("  $('#ogeChapter').textContent=task.prototypeLabel;\n  $('#ogeFigureTitle').textContent='Задача '+task.sourceId;",
+         """  $('#ogeChapter').textContent=activeTheme().title;
+  $('#ogeFigureTitle').textContent='№'+task.examPosition+' · '+task.sourceId;"""),
+        (" function step(delta){const ix=pages.indexOf(current.prototypeId)+delta;if(pages[ix])void choose(groups.get(pages[ix])[0]);}",
+         " function step(delta){const task=all[all.indexOf(current)+delta];if(task)void choose(task);}"),
+        ("  const cards=groups.get(current.prototypeId),i=cards.findIndex(x=>x.id===current.id);\n  if(cards.length>1)void choose(cards[(i+1)%cards.length]);",
+         """  const {contexts}=activeTheme(), i=position(current);
+  const next=contexts[(i+1)%contexts.length];
+  if(next)void choose(studySet(next.id));"""),
+        (" const select=$('#ogeIndex');\n for(const id of pages){\n  const t=groups.get(id)[0],o=create('option',t.sourceId+' · '+t.prototypeLabel);o.value=id;select.append(o);\n }\n select.onchange=()=>void choose(groups.get(select.value)?.[0]);",
+         """ const select=$('#ogeIndex');
+ for(const g of config.thematic.themes){
+  const options=create('optgroup');options.label=g.title;
+  for(const [index,entry] of g.contexts.entries()){
+   for(const t of all.filter(t=>t.contextId===entry.id)){
+    const o=create('option','Комплект '+(index+1)+' · №'+t.examPosition+(entry.sourceIssue?' · разбор':''));o.value=t.id;options.append(o);
+   }
+  }
+  select.append(options);
+ }
+ select.onchange=()=>void choose(byId.get(select.value));
+ const nextSetButton=$('#ogeVariant');nextSetButton.textContent='Другой комплект';nextSetButton.title='Начать следующий комплект этой темы с №1';"""),
+        (" personalTest=createFoundationPersonalTest({", " personalTest=undefined;\n if(!config.thematic)personalTest=createFoundationPersonalTest({"),
+        ("   exam:config.exam,host:activityHost,current,renderMath:rich,onSync,onCorrect:signalCelebration,onClose:closeActivity,cue:cueSheet,\n   tasks:gradable,contexts:config.contexts,renderQuestion:renderFuelQuestion,renderDiagram:diagram,",
+         """   exam:current.examPosition,host:activityHost,current,renderMath:rich,onSync,onCorrect:signalCelebration,onClose:closeActivity,cue:cueSheet,
+   tasks:gradable.filter(t=>t.themeSlug===current.themeSlug),contexts:config.contexts,renderQuestion:renderFuelQuestion,renderDiagram:diagram,"""),
+        ("  if(remote&&remote.state?.v!==2)return;\n  startActivity('mission'",
+         """  if(remote&&remote.state?.v!==2)return;
+  if(!orderMathGames(current.examPosition,gradable.filter(t=>t.themeSlug===current.themeSlug),current).length){
+   notify('Для этой темы нет отдельной игры. Можно решить комплект или открыть формулы.');return;
+  }
+  startActivity('mission'"""),
+        ("import {createMathGames} from './oge-math-games.js';","import {createMathGames,orderMathGames} from './oge-math-games.js';"),
+        ("host:activityHost,exam:config.exam,groups,pages:learning.theory,renderMath:rich",
+         """host:activityHost,exam:config.exam,groups,pages:learning.theory,
+    initialPage:config.thematic.themes.indexOf(activeTheme()),label:'Теория практикума №1–5',renderMath:rich"""),
+        ("onPractice:()=>{save(theorySeenKey,true);closeActivity();}",
+         """onPractice:index=>{save(theorySeenKey,true);closeActivity();
+     const theme=config.thematic.themes[index];
+     if(theme&&theme!==activeTheme())void choose(firstThemeCard(theme));
+    }"""),
+        (" if(!new URLSearchParams(location.search).has('quest')&&!read(theorySeenKey,false))void openTheory(true);",
+         """ if(!linkedSet&&!requestedTheme&&!read(prefix+':theme-picked',false)&&!search.has('quest'))openThemes();
+ else if(requestedTheme&&!linkedSet&&!search.has('quest')&&!read(theorySeenKey,false))void openTheory(true);"""),
+        ("  if(!joined()){localCurrent=task;save(prefix+':page',task.id);}",
+         """  if(!joined()){localCurrent=task;save(prefix+':page',task.id);
+   if(rendered)save(prefix+':theme-picked',true);
+  }"""),
+        ("const distinct=gradable.filter(t=>!route.some(chosen=>chosen.prototypeId===t.prototypeId));\n     const remaining=distinct.length?distinct:gradable.filter(t=>!route.includes(t));",
+         """const track=gradable.filter(t=>t.themeSlug===start.themeSlug);
+     const distinct=track.filter(t=>!route.some(chosen=>chosen.prototypeId===t.prototypeId));
+     const remaining=distinct.length?distinct:track.filter(t=>!route.includes(t));"""),
+        ("const others=gradable.filter(t=>!prototypes.has(t.prototypeId));\n    const candidates=others.length?others:gradable.filter(t=>!seen.has(t.id));",
+         """const track=gradable.filter(t=>t.themeSlug===start.themeSlug);
+    const others=track.filter(t=>!prototypes.has(t.prototypeId));
+    const candidates=others.length?others:track.filter(t=>!seen.has(t.id));"""),
+        ("rounds:learning.formulas,renderMath:rich", "rounds:[learning.formulas[config.thematic.themes.indexOf(activeTheme())]],renderMath:rich"),
+    )
