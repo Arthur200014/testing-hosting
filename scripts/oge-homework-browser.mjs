@@ -313,9 +313,9 @@ async function thematicHomework(browser){
   for(let n=1;n<=5;n++){
    const oldPath='/OGA/'+n+'/homework.html';
    assert.ok(!catalogHrefs.has(oldPath),'catalog still links a retired numbered homework');
-   const redirect=page.waitForURL(/\/OGA\/homework\.html#homework-themed$/);
+   // Leaving the catalog first avoids resolving the next waiter on the previous redirect.
    await page.goto(origin+oldPath+'?form=1&code=QA-DO-NOT-FORWARD',{waitUntil:'commit'});
-   await redirect;
+   await page.waitForURL(/\/OGA\/homework\.html#homework-themed$/,{waitUntil:'domcontentloaded'});
    assert.equal(await page.evaluate(()=>document.referrer),'','retired homework forwarded sensitive referrer');
    assert.equal(new URL(page.url()).search,'','retired homework forwarded old query');
    assert.equal(await page.locator('#homeworkData, #studentCode').count(),0,'retired URL can still open a graded form');
