@@ -1,6 +1,6 @@
 diff --git a/platform/src/Platform.Api/VideoConferencing/CallLessonScope.cs b/platform/src/Platform.Api/VideoConferencing/CallLessonScope.cs
 new file mode 100644
-index 0000000..bf51858
+index 0000000000000000000000000000000000000000..bf518587255f00994102d9eaac145fca9c8ead36
 --- /dev/null
 +++ b/platform/src/Platform.Api/VideoConferencing/CallLessonScope.cs
 @@ -0,0 +1,57 @@
@@ -62,7 +62,7 @@ index 0000000..bf51858
 +    }
 +}
 diff --git a/platform/src/Platform.Api/VideoConferencing/CallSession.cs b/platform/src/Platform.Api/VideoConferencing/CallSession.cs
-index e73ca8e..295397a 100644
+index e73ca8ed4508cebf564d814a966bdd9de41b819f..295397ad49f18320cbb02e48fd03c17060d8c49d 100644
 --- a/platform/src/Platform.Api/VideoConferencing/CallSession.cs
 +++ b/platform/src/Platform.Api/VideoConferencing/CallSession.cs
 @@ -9,24 +9,22 @@ public sealed record CallActor(
@@ -193,7 +193,7 @@ index e73ca8e..295397a 100644
          CallActor actor,
          CallSession session,
 diff --git a/platform/src/Platform.Api/VideoConferencing/CallSessionCoordinator.cs b/platform/src/Platform.Api/VideoConferencing/CallSessionCoordinator.cs
-index 4d68312..df2abaf 100644
+index 4d683120f8c258aa49a39d3324a764a8b9f1507f..df2abaf5af0c23c21c45c72dd5942aaedff3fcd3 100644
 --- a/platform/src/Platform.Api/VideoConferencing/CallSessionCoordinator.cs
 +++ b/platform/src/Platform.Api/VideoConferencing/CallSessionCoordinator.cs
 @@ -58,17 +58,16 @@ public sealed class CallSessionCoordinator
@@ -503,7 +503,7 @@ index 4d68312..df2abaf 100644
  }
 diff --git a/platform/src/Platform.Api/VideoConferencing/PostgresCallSessionStore.cs b/platform/src/Platform.Api/VideoConferencing/PostgresCallSessionStore.cs
 new file mode 100644
-index 0000000..478d147
+index 0000000000000000000000000000000000000000..478d1470374a43694885f96f805a495aa0e2a71e
 --- /dev/null
 +++ b/platform/src/Platform.Api/VideoConferencing/PostgresCallSessionStore.cs
 @@ -0,0 +1,296 @@
@@ -804,7 +804,7 @@ index 0000000..478d147
 +    }
 +}
 diff --git a/platform/src/Platform.Api/VideoConferencing/VideoProviderContracts.cs b/platform/src/Platform.Api/VideoConferencing/VideoProviderContracts.cs
-index d93575a..34d1f0c 100644
+index d93575a1b9338d7ba91878d2a7ac4814032caf12..34d1f0c90c227b46ec721fa91d02120f690537ed 100644
 --- a/platform/src/Platform.Api/VideoConferencing/VideoProviderContracts.cs
 +++ b/platform/src/Platform.Api/VideoConferencing/VideoProviderContracts.cs
 @@ -69,6 +69,8 @@ public interface IScopedVideoJoinProvider
@@ -836,7 +836,7 @@ index d93575a..34d1f0c 100644
  public sealed class VideoProviderUnavailableException(string message)
 diff --git a/platform/test-fixtures/sa08-call-store.sql b/platform/test-fixtures/sa08-call-store.sql
 new file mode 100644
-index 0000000..0e76b8f
+index 0000000000000000000000000000000000000000..0e76b8fff30babc332a9023597b56ea4569629aa
 --- /dev/null
 +++ b/platform/test-fixtures/sa08-call-store.sql
 @@ -0,0 +1,49 @@
@@ -890,7 +890,7 @@ index 0000000..0e76b8f
 +);
 +COMMIT;
 diff --git a/platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj b/platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj
-index 6f811f9..b1746c5 100644
+index 6f811f92e629294ad88c39b2d9091110d3fed531..b1746c594a8d28e039c59dc427ef2d511d0d2ea5 100644
 --- a/platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj
 +++ b/platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj
 @@ -19,5 +19,7 @@
@@ -903,10 +903,10 @@ index 6f811f9..b1746c5 100644
  </Project>
 diff --git a/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.LiveKitLoopback.cs b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.LiveKitLoopback.cs
 new file mode 100644
-index 0000000..d3600cc
+index 0000000000000000000000000000000000000000..d9e24aff9c348e1d892791ed0386ca4dc7238b1a
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.LiveKitLoopback.cs
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,178 @@
 +using System.Diagnostics;
 +using System.Globalization;
 +using System.Text.Json;
@@ -921,7 +921,7 @@ index 0000000..d3600cc
 +    [Sa08RealLiveKitFact]
 +    public Task VideoCallsUseTasCredentialsInTwoRealLoopbackBrowsers() => VerifyLiveKitLoopbackAsync(useCallUi: false);
 +
-+    private async Task VerifyLiveKitLoopbackAsync(bool useCallUi)
++    private async Task VerifyLiveKitLoopbackAsync(bool useCallUi, PrivateCallUiProgress? progress = null)
 +    {
 +        if (Environment.GetEnvironmentVariable(RealLoopbackOptIn) != "1" ||
 +            Environment.GetEnvironmentVariable("TAS_SA08_LIVEKIT_PRIVATE_STAND") != "1" ||
@@ -940,7 +940,7 @@ index 0000000..d3600cc
 +        Exception? mainFailure = null;
 +        try
 +        {
-+            await VerifyCallHttpAsync(useChromium: false, realAdapter: realAdapter, realPort: port, useCallUi: useCallUi);
++            await VerifyCallHttpAsync(useChromium: false, realAdapter: realAdapter, realPort: port, useCallUi: useCallUi, progress: progress);
 +        }
 +        catch (Exception error)
 +        {
@@ -953,6 +953,7 @@ index 0000000..d3600cc
 +            {
 +                // Transport cleanup only, never advertised as a strong
 +                // EndCall capability or sent through the public controller.
++                if (mainFailure is null && progress is not null) progress.Stage = "PROVIDER_CLEANUP";
 +                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 +                foreach (var room in realAdapter.AttemptedRooms)
 +                {
@@ -1086,10 +1087,10 @@ index 0000000..d3600cc
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.LiveKitLoopbackUi.cs b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.LiveKitLoopbackUi.cs
 new file mode 100644
-index 0000000..93860f0
+index 0000000000000000000000000000000000000000..82402d4ab74b77d1646bd26b1aa3cbbca9f4c675
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.LiveKitLoopbackUi.cs
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,226 @@
 +using System.Diagnostics;
 +using System.Globalization;
 +using System.Net;
@@ -1138,11 +1139,44 @@ index 0000000..93860f0
 +    }
 +
 +    [Sa08RealLiveKitUiFact]
-+    public Task VideoCallsUseLessonControlsInTwoTasLiveKitBrowsers() => VerifyLiveKitLoopbackAsync(useCallUi: true);
++    public async Task VideoCallsUseLessonControlsInTwoTasLiveKitBrowsers()
++    {
++        var progress = new PrivateCallUiProgress();
++        try { await VerifyLiveKitLoopbackAsync(useCallUi: true, progress: progress); }
++        catch
++        {
++            await WritePrivateUiFailureAsync(progress);
++            throw;
++        }
++    }
++
++    private sealed class PrivateCallUiProgress
++    {
++        internal string Stage = "PRIVATE_PREFLIGHT";
++        internal string Code = "UI_ASSERTION";
++    }
++
++    private static async Task WritePrivateUiFailureAsync(PrivateCallUiProgress progress)
++    {
++        // Diagnostic evidence only. Never include exception, identity, URL, headers, or payload.
++        if (Environment.GetEnvironmentVariable("TAS_SA08_LIVEKIT_UI_FAILURE") is not { Length: > 0 } path ||
++            !Path.IsPathFullyQualified(path)) return;
++        try
++        {
++            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
++            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
++            await using var file = new FileStream(path, options);
++            await JsonSerializer.SerializeAsync(file, new { status = "FAIL", stage = progress.Stage, errorCode = progress.Code });
++        }
++        catch (IOException) { } // Preserve the first test failure even if no diagnostic can be written.
++        catch (UnauthorizedAccessException) { }
++    }
 +
 +    private static async Task VerifyRealLiveKitCallUiAsync(
-+        HttpClient teacher, HttpClient pupil, int port, Guid lessonId, string boardKey)
++        HttpClient teacher, HttpClient pupil, int port, Guid lessonId, string boardKey, PrivateCallUiProgress progress)
 +    {
++        progress.Stage = "BROWSER_PROCESS";
++
 +        var node = ExistingFixturePath("TAS_SA08_NODE");
 +        var runner = ExistingFixturePath("TAS_SA08_LIVEKIT_UI_PROBE");
 +        var chromium = ExistingFixturePath("TAS_SA08_CHROMIUM");
@@ -1196,7 +1230,11 @@ index 0000000..93860f0
 +            _ = await errors;
 +            JsonDocument report;
 +            try { report = JsonDocument.Parse(await output); }
-+            catch (JsonException) { throw new InvalidOperationException("The private call UI fixture did not return valid evidence."); }
++            catch (JsonException)
++            {
++                progress.Code = "NO_VALID_BROWSER_RECEIPT";
++                throw new InvalidOperationException("The private call UI fixture did not return valid evidence.");
++            }
 +            using (report)
 +            {
 +                var value = report.RootElement;
@@ -1205,15 +1243,22 @@ index 0000000..93860f0
 +                    // Neither raw errors nor untrusted JSON fields are printed in test logs.
 +                    string? category = value.TryGetProperty("errorCode", out var code) && code.ValueKind == JsonValueKind.String
 +                        ? code.GetString() : null;
-+                    string[] known = ["INPUT_REJECTED", "SIGNAL_OR_ICE", "PEER_CONNECTION_TIMEOUT", "SIGNAL_TIMEOUT",
-+                        "TIMEOUT", "AUTH_REFUSED", "UNCLASSIFIED", "CAPTURE_DEVICE", "BROWSER_EXEC", "PAGE_CLOSED",
-+                        "SDK_NOT_LOADED", "MISSING_BROWSER_LIBRARY", "HOST_PERMISSION", "UI_ASSERTION"];
++                    string[] known = ["INPUT_REJECTED", "BROWSER_EXEC", "UI_ASSET_HTTP", "UI_BOOTSTRAP_REJECTED",
++                        "BOARD_SCOPE", "CALL_HTTP_REJECTED", "CALL_SCOPE", "MEDIA_CREDENTIAL", "CAPTURE_POLICY",
++                        "ADMIN_CAPABILITY", "STORAGE_POLICY", "PAGE_EXCEPTION", "UNAVAILABLE_NOT_EXERCISED", "TIMEOUT", "UI_ASSERTION"];
 +                    var stage = value.TryGetProperty("stage", out var seenStage) && seenStage.ValueKind == JsonValueKind.String
 +                        ? seenStage.GetString() : null;
-+                    string[] knownStages = ["INPUT", "BROWSER", "TEACHER_START", "STUDENT_JOIN", "DEVICE_OPT_IN", "INITIAL_MEDIA", "DEVICE_CONTROLS",
-+                        "STUDENT_LEAVE", "TRANSIENT_UNAVAILABLE", "STUDENT_REJOIN", "CLEAN_LEAVE"];
-+                    throw new InvalidOperationException($"Private TAS lesson call UI failed: {(known.Contains(category) ? category : "UI_ASSERTION")}, {(knownStages.Contains(stage) ? stage : "UNKNOWN_STAGE")}.");
++                    string[] knownStages = ["INPUT", "BROWSER", "TEACHER_PAGE", "TEACHER_BOOTSTRAP", "TEACHER_BOARD",
++                        "TEACHER_CREATE", "TEACHER_JOIN", "TEACHER_CONNECT", "PUPIL_PAGE", "PUPIL_BOOTSTRAP", "PUPIL_BOARD",
++                        "PUPIL_JOIN", "PUPIL_CONNECT", "TEACHER_DEVICE_OPT_IN", "PUPIL_DEVICE_OPT_IN", "TEACHER_INITIAL_MEDIA",
++                        "PUPIL_INITIAL_MEDIA", "BROWSER_STATE_AUDIT", "MICROPHONE_MUTE", "MICROPHONE_RESTORE", "CAMERA_MUTE",
++                        "CAMERA_RESTORE", "PUPIL_LEAVE", "TRANSIENT_UNAVAILABLE", "PUPIL_REJOIN", "PUPIL_RECONNECT",
++                        "PUPIL_REJOIN_DEVICE_OPT_IN", "TEACHER_REJOIN_MEDIA", "PUPIL_REJOIN_MEDIA", "CLEAN_LEAVE", "BROWSER_TEARDOWN"];
++                    progress.Stage = knownStages.Contains(stage) ? stage! : "BROWSER_PROCESS";
++                    progress.Code = known.Contains(category) ? category! : "UI_ASSERTION";
++                    throw new InvalidOperationException($"Private TAS lesson call UI failed: {progress.Code}, {progress.Stage}.");
 +                }
++                progress.Stage = "UI_RECEIPT";
 +                Assert.Equal("tas_lesson_call_ui", value.GetProperty("mode").GetString());
 +                Assert.Equal(2, value.GetProperty("contexts").GetInt32());
 +                string[] checks = ["initialMedia", "cleanLeave", "pupilRejoin", "transientUnavailable", "sameBoard", "noPersistentJwt", "independentDeviceControls", "noAutoCapture", "remoteMuteObserved", "freshMediaAfterRestore"];
@@ -1274,10 +1319,10 @@ index 0000000..93860f0
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoCalls.cs b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoCalls.cs
 new file mode 100644
-index 0000000..2365bae
+index 0000000000000000000000000000000000000000..ee1b8d50777fa4c08fe71952e70cf864fbf489d9
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoCalls.cs
-@@ -0,0 +1,370 @@
+@@ -0,0 +1,377 @@
 +using System.Diagnostics;
 +using System.Net;
 +using System.Net.Http.Headers;
@@ -1313,8 +1358,9 @@ index 0000000..2365bae
 +
 +    private async Task VerifyCallHttpAsync(
 +        bool useChromium, bool useLiveKitProtocol = false,
-+        LoopbackLiveKitProvider? realAdapter = null, int realPort = 0, bool useCallUi = false)
++        LoopbackLiveKitProvider? realAdapter = null, int realPort = 0, bool useCallUi = false, PrivateCallUiProgress? progress = null)
 +    {
++        if (progress is not null) progress.Stage = "DATABASE_FIXTURE";
 +        var testDatabase = Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING");
 +        var callDatabase = Environment.GetEnvironmentVariable("TAS_SA08_ISOLATED_POSTGRES");
 +        var connection = new NpgsqlConnectionStringBuilder(testDatabase);
@@ -1353,6 +1399,7 @@ index 0000000..2365bae
 +                }
 +            }));
 +        fixture.UseKestrel(k => k.Listen(IPAddress.Loopback, 0));
++        if (progress is not null) progress.Stage = "AUTH_SETUP";
 +        using var owner = fixture.CreateClient();
 +        using var student = fixture.CreateClient();
 +        using var wrongPupil = fixture.CreateClient();
@@ -1398,6 +1445,7 @@ index 0000000..2365bae
 +            Assert.Equal(2, await db.TeacherGroupEnrollments.CountAsync(x => x.GroupClassId == classId && x.IsApproved));
 +        }
 +
++        if (progress is not null) progress.Stage = "AUTH_BOUNDARY";
 +        normal.DefaultRequestHeaders.Authorization = owner.DefaultRequestHeaders.Authorization;
 +
 +        string create = $"{CallHttpFixture.Prefix}/teacher/lessons/{lessonId}/sessions";
@@ -1417,6 +1465,7 @@ index 0000000..2365bae
 +            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 +            return await response.Content.ReadFromJsonAsync<JsonElement>();
 +        }
++        if (progress is not null) progress.Stage = "BOARD_BASELINE";
 +        var boardBefore = await Board(owner, "teacher");
 +        var pupilBoardBefore = await Board(student, "student");
 +        Assert.Equal(boardBefore.GetProperty("board").GetString(), pupilBoardBefore.GetProperty("board").GetString());
@@ -1424,6 +1473,7 @@ index 0000000..2365bae
 +
 +        if (useCallUi)
 +        {
++            if (progress is not null) progress.Stage = "UI_ROUTE";
 +            using var absent = await normal.GetAsync(CallUiAssetsFixture.Prefix + "/lesson");
 +            Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
 +            using var asset = await anonymous.GetAsync(CallUiAssetsFixture.Prefix + "/lesson");
@@ -1432,7 +1482,9 @@ index 0000000..2365bae
 +            Assert.True(asset.Headers.Contains("Content-Security-Policy"));
 +            Assert.Contains("tas-call-panel", await asset.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 +            await VerifyRealLiveKitCallUiAsync(owner, student, realPort, lessonId,
-+                boardBefore.GetProperty("board").GetString()!);
++                boardBefore.GetProperty("board").GetString()!, progress ??
++                    throw new InvalidOperationException("Missing private UI diagnostics context."));
++            if (progress is not null) progress.Stage = "BOARD_AFTER";
 +            // UI path creates and uses the one real private room; no out-of-band creation or joins.
 +            Assert.Equal(1, realAdapter!.CreateRoomRequestCount);
 +            var boardAfterUi = await Board(owner, "teacher");
@@ -1650,7 +1702,7 @@ index 0000000..2365bae
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallHttpFixture.cs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallHttpFixture.cs
 new file mode 100644
-index 0000000..70b919b
+index 0000000000000000000000000000000000000000..70b919b13a08a46c6171eaf531d59b9a129c1096
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallHttpFixture.cs
 @@ -0,0 +1,169 @@
@@ -1825,7 +1877,7 @@ index 0000000..70b919b
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/call-model.js b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/call-model.js
 new file mode 100644
-index 0000000..20490a0
+index 0000000000000000000000000000000000000000..20490a0c119578d75df8eb9ddf88a012f7d1dd52
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/call-model.js
 @@ -0,0 +1,177 @@
@@ -2008,7 +2060,7 @@ index 0000000..20490a0
 +})(globalThis);
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/index.html b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/index.html
 new file mode 100644
-index 0000000..ea885ee
+index 0000000000000000000000000000000000000000..ea885ee50fe5bf3f214f1b426490ba331a9ff789
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/index.html
 @@ -0,0 +1,53 @@
@@ -2067,7 +2119,7 @@ index 0000000..ea885ee
 +</body></html>
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/lesson-call.js b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/lesson-call.js
 new file mode 100644
-index 0000000..6239122
+index 0000000000000000000000000000000000000000..6239122a8e2b224a7f9fa51362136eb7f877d720
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/lesson-call.js
 @@ -0,0 +1,190 @@
@@ -2263,7 +2315,7 @@ index 0000000..6239122
 +})();
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/style.css b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/style.css
 new file mode 100644
-index 0000000..aae7127
+index 0000000000000000000000000000000000000000..aae71277b92b517bf4a7c86197843c5afe232e5b
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUi/style.css
 @@ -0,0 +1,63 @@
@@ -2332,7 +2384,7 @@ index 0000000..aae7127
 +.board[data-board-access=verified] #board-access{background:#e8f4ec;color:#245838;border-color:#c3dfca}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUiAssetsFixture.cs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUiAssetsFixture.cs
 new file mode 100644
-index 0000000..bf439b5
+index 0000000000000000000000000000000000000000..bf439b59f23b0197cf5a94e57bd202bfef0c09d3
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/CallUiAssetsFixture.cs
 @@ -0,0 +1,44 @@
@@ -2381,7 +2433,7 @@ index 0000000..bf439b5
 +        routes.MapGet(uri, () => Results.File(path, contentType));
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/FakeVideoProvider.cs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/FakeVideoProvider.cs
-index 1c6eaff..5fb4064 100644
+index 1c6eaff39fe0f4aaaad50852f58d8bfb343c6b40..5fb40643083d7d32ba9972918bb171ff1a8d6205 100644
 --- a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/FakeVideoProvider.cs
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/FakeVideoProvider.cs
 @@ -20,11 +20,13 @@ internal sealed class FakeVideoProvider(TimeProvider clock)
@@ -2437,7 +2489,7 @@ index 1c6eaff..5fb4064 100644
                  RemovedParticipants.Add((providerRoomId, participantIdentity));
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/LoopbackLiveKitProvider.cs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/LoopbackLiveKitProvider.cs
 new file mode 100644
-index 0000000..c91c506
+index 0000000000000000000000000000000000000000..c91c5062ae5896bb6fc5aa8e96e7075b4a8e2765
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/LoopbackLiveKitProvider.cs
 @@ -0,0 +1,309 @@
@@ -2752,7 +2804,7 @@ index 0000000..c91c506
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/LoopbackLiveKitProviderTests.cs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/LoopbackLiveKitProviderTests.cs
 new file mode 100644
-index 0000000..43ee4aa
+index 0000000000000000000000000000000000000000..43ee4aad2100941da78a9ea1fa68275a00d237ab
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/LoopbackLiveKitProviderTests.cs
 @@ -0,0 +1,209 @@
@@ -2967,7 +3019,7 @@ index 0000000..43ee4aa
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/PostgresCallSessionStoreTests.cs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/PostgresCallSessionStoreTests.cs
 new file mode 100644
-index 0000000..b1c7dcd
+index 0000000000000000000000000000000000000000..b1c7dcd4996b506c31f9535a028e7aa83a03afee
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/PostgresCallSessionStoreTests.cs
 @@ -0,0 +1,244 @@
@@ -3217,7 +3269,7 @@ index 0000000..b1c7dcd
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.LiveKitBoundary.cs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.LiveKitBoundary.cs
 new file mode 100644
-index 0000000..dccdf8b
+index 0000000000000000000000000000000000000000..dccdf8b142ddd564f9930e0a1a0ffbafd8c89e6f
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.LiveKitBoundary.cs
 @@ -0,0 +1,176 @@
@@ -3398,7 +3450,7 @@ index 0000000..dccdf8b
 +    }
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.cs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.cs
-index e739a90..39f941e 100644
+index e739a90b138ca95c1ca9fd4f5c665ec46195d2c8..39f941e61453ade455cc4a16357b367b33514a9d 100644
 --- a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.cs
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.cs
 @@ -3,12 +3,13 @@ using System.Collections.Generic;
@@ -3999,7 +4051,7 @@ index e739a90..39f941e 100644
  }
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/sa08-call-browser-check.mjs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/sa08-call-browser-check.mjs
 new file mode 100644
-index 0000000..b39885b
+index 0000000000000000000000000000000000000000..b39885b42f4197396e721a6fe6aa0e9a913cebf7
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/sa08-call-browser-check.mjs
 @@ -0,0 +1,87 @@

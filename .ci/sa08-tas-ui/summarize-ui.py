@@ -25,6 +25,23 @@ PHASES = {
     "NETWORK_BOUNDARY", "VERSIONS", "BUILD_OFFLINE", "POSTGRES_START", "LIVEKIT_START",
     "AUTHENTICATED_TAS_UI", "AUTHENTICATED_TAS_MEDIA", "SHUTDOWN", "COMPLETE",
 }
+DIAGNOSTIC_STAGES = {
+    "PRIVATE_PREFLIGHT", "DATABASE_FIXTURE", "AUTH_SETUP", "AUTH_BOUNDARY", "BOARD_BASELINE",
+    "UI_ROUTE", "BROWSER_PROCESS", "UI_RECEIPT", "BOARD_AFTER", "PROVIDER_CLEANUP",
+    "INPUT", "BROWSER", "TEACHER_PAGE", "TEACHER_BOOTSTRAP", "TEACHER_BOARD",
+    "TEACHER_CREATE", "TEACHER_JOIN", "TEACHER_CONNECT", "PUPIL_PAGE", "PUPIL_BOOTSTRAP",
+    "PUPIL_BOARD", "PUPIL_JOIN", "PUPIL_CONNECT", "TEACHER_DEVICE_OPT_IN", "PUPIL_DEVICE_OPT_IN",
+    "TEACHER_INITIAL_MEDIA", "PUPIL_INITIAL_MEDIA", "BROWSER_STATE_AUDIT", "MICROPHONE_MUTE",
+    "MICROPHONE_RESTORE", "CAMERA_MUTE", "CAMERA_RESTORE", "PUPIL_LEAVE", "TRANSIENT_UNAVAILABLE",
+    "PUPIL_REJOIN", "PUPIL_RECONNECT", "PUPIL_REJOIN_DEVICE_OPT_IN", "TEACHER_REJOIN_MEDIA",
+    "PUPIL_REJOIN_MEDIA", "CLEAN_LEAVE", "BROWSER_TEARDOWN",
+}
+DIAGNOSTIC_CODES = {
+    "INPUT_REJECTED", "BROWSER_EXEC", "UI_ASSET_HTTP", "UI_BOOTSTRAP_REJECTED", "BOARD_SCOPE",
+    "CALL_HTTP_REJECTED", "CALL_SCOPE", "MEDIA_CREDENTIAL", "CAPTURE_POLICY", "ADMIN_CAPABILITY",
+    "STORAGE_POLICY", "PAGE_EXCEPTION", "UNAVAILABLE_NOT_EXERCISED", "TIMEOUT", "UI_ASSERTION",
+    "NO_VALID_BROWSER_RECEIPT",
+}
 
 
 def require(condition):
@@ -56,9 +73,29 @@ def runner_phase(root):
         return "NO_PRIVATE_RUNNER_EVIDENCE"
 
 
-def validate(root):
+def verify_private_directory(root):
     info = root.lstat()
     require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and info.st_mode & 0o077 == 0)
+
+
+def failure_evidence(root):
+    try:
+        verify_private_directory(root)
+        value = private_json(root / "ui-failure.json")
+        position = value.get("stage")
+        reason = value.get("errorCode")
+        if value.get("status") != "FAIL" or not isinstance(position, str) or position not in DIAGNOSTIC_STAGES \
+                or not isinstance(reason, str) or reason not in DIAGNOSTIC_CODES:
+            return {"diagnosticCode": "INVALID_FAILURE_RECEIPT"}
+        return {"diagnosticStage": position, "diagnosticCode": reason}
+    except FileNotFoundError:
+        return {"diagnosticCode": "NO_FAILURE_RECEIPT"}
+    except (OSError, ValueError):
+        return {"diagnosticCode": "INVALID_FAILURE_RECEIPT"}
+
+
+def validate(root):
+    verify_private_directory(root)
     cleanup = private_json(root / "cleanup.json")
     require(all(cleanup.get(key) is True for key in CLEANUP))
 
@@ -122,7 +159,10 @@ def main(argv):
         require(root.is_absolute() and 0 <= exit_code <= 255)
         phase = runner_phase(root)
         if exit_code or phase != "COMPLETE":
-            emit({"status": "NOT_CONFIRMED", "stage": phase, "exit": exit_code})
+            payload = {"status": "NOT_CONFIRMED", "stage": phase, "exit": exit_code}
+            if exit_code and phase == "AUTHENTICATED_TAS_UI":
+                payload.update(failure_evidence(root))
+            emit(payload)
             return 1
         emit(validate(root))
         return 0

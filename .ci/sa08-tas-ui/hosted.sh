@@ -25,7 +25,7 @@ trap cleanup_outer EXIT
 source_root=$(realpath -- "$1")
 control=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 base=fc90fb427cca115b22f5d806e4d54b2e40b0dcae
-candidate_tree=38d11d489566004d393fbbe69d36526d3b11d815
+candidate_tree=e0e849b3482910a24ed563790e1d3ce89e45a60a
 work=$(mktemp -d)
 ns="sa08-ui-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 mkdir -p "$work"/{home,dotnet,node,nuget,client,driver,download} "$work/driver/node_modules/"{playwright,playwright-core}
@@ -36,9 +36,9 @@ stage=EXACT_SOURCE
 (
   [[ $(git -C "$source_root" rev-parse HEAD) == "$base" ]]
   [[ -z $(git -C "$source_root" status --porcelain) ]]
-  printf '%s  %s\n' 741a941931a1b7bf569ee2e7004fbdc5a056d0829606988a2f43fa3a66a576a5 "$control/candidate.patch" | sha256sum -c
-  printf '%s  %s\n' c1dcfc0cab88e02a4d25cca1d69a964e9c6265e33db62e2789b37716d971f37e "$control/ui-probe.cjs" | sha256sum -c
-  printf '%s  %s\n' 1c896345f712bb246a0ceea1946e5037437db81aa471099a99465dbbbc627416 "$control/summarize-ui.py" | sha256sum -c
+  printf '%s  %s\n' c246a70335714b01c65181572aa2b011e373d030828e5c32caaf30a0cd7471ba "$control/candidate.patch" | sha256sum -c
+  printf '%s  %s\n' 5da02570d7030230e59cf0503c7391e7fc540e2327d7475dfb09862109e9c648 "$control/ui-probe.cjs" | sha256sum -c
+  printf '%s  %s\n' 49c6b7a3511c0c2660064847ddb1151a89cb5b204b9cf18e302216556d6e6f5c "$control/summarize-ui.py" | sha256sum -c
   if grep -Ev '^platform/(src/Platform[.]Api/VideoConferencing/|tests/Platform[.]Api[.]IntegrationTests/|test-fixtures/)[-A-Za-z0-9._/]+$' "$control/candidate.paths"; then exit 1; fi
   git -C "$source_root" apply --check --index --whitespace=error-all "$control/candidate.patch"
   git -C "$source_root" apply --index --whitespace=error-all "$control/candidate.patch"
@@ -105,7 +105,8 @@ stage=NAMESPACE_TEARDOWN
 sudo -n ip netns pids "$ns" > "$work/namespace-pids" 2> "$private"
 sudo -n ip netns del "$ns" > "$private" 2>&1
 ns_active=false
-[[ -z $(sudo -n ip netns list | awk -v label="$ns" '$1 == label { print $1 }') ]]
+sudo -n ip netns list > "$work/namespace-list" 2> "$private"
+[[ -z $(awk -v label="$ns" '$1 == label { print $1 }' "$work/namespace-list") ]]
 if [[ ! -s "$work/namespace-pids" && -f "$work/inner-cleanup" && $(<"$work/inner-cleanup") == BOTH_STOPPED ]]; then
   printf '%s\n' '{"liveKitStopped":true,"postgresStopped":true,"namespaceRemoved":true}' > "$work/cleanup.json"
 fi

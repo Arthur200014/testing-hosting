@@ -120,7 +120,9 @@ export TAS_SA08_LIVEKIT_SDK="$WORK/client/livekit-client.umd.js"
 export TAS_SA08_REAL_LOOPBACK_LIVEKIT_UI=1
 export TAS_SA08_LIVEKIT_UI_PROBE="$CONTROL/ui-probe.cjs"
 export TAS_SA08_LIVEKIT_UI_RECEIPT="$WORK/ui-evidence.json"
-[[ ! -e "$TAS_SA08_LIVEKIT_UI_RECEIPT" ]]
+export TAS_SA08_LIVEKIT_UI_FAILURE="$WORK/ui-failure.json"
+[[ ! -e "$TAS_SA08_LIVEKIT_UI_RECEIPT" && ! -L "$TAS_SA08_LIVEKIT_UI_RECEIPT" ]]
+[[ ! -e "$TAS_SA08_LIVEKIT_UI_FAILURE" && ! -L "$TAS_SA08_LIVEKIT_UI_FAILURE" ]]
 "$dotnet" test "$project" -c Release --no-build --no-restore \
   --filter 'FullyQualifiedName=TestingHosting.Platform.IntegrationTests.TeacherSessionTests.VideoCallsUseLessonControlsInTwoTasLiveKitBrowsers' \
   --results-directory "$WORK/results" --logger 'trx;LogFileName=authenticated-ui.trx' > "$WORK/test-private.log" 2>&1
@@ -130,8 +132,8 @@ chmod 600 "$WORK/results/authenticated-ui.trx"
 stage SHUTDOWN
 # The C# fixture's independently-cancelled DeleteRoom already succeeded if its
 # exact test passed. Also stop both isolated local processes before evidence.
-[[ -n "$live_pid" ]] && $pg_started
+[[ -n "$live_pid" && "$pg_started" == true ]]
 stop_processes
-[[ -z "$live_pid" ]] && ! $pg_started
+[[ -z "$live_pid" && "$pg_started" == false ]]
 printf '%s\n' BOTH_STOPPED > "$WORK/inner-cleanup"
 stage COMPLETE
