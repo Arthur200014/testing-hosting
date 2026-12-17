@@ -226,6 +226,53 @@ try{
   await step('Next','5.1',2,1);
  }finally{await progressCtx.close();}
  console.log('PASS independent completion by outgoing task, direct jump, previous, reload, and study-only question');
+ const feedbackCtx=await browser.newContext({offline:true,viewport:{width:1440,height:900},serviceWorkers:'block',reducedMotion:'reduce'});
+ try{
+  await feedbackCtx.addInitScript(()=>{
+   window.testAnswerTones=[];
+   const C=window.AudioContext||window.webkitAudioContext, oscillator=C.prototype.createOscillator;
+   C.prototype.createOscillator=function(...args){
+    const node=oscillator.apply(this,args),start=node.start;
+    node.start=function(...args){window.testAnswerTones.push(this.frequency.value);return start.apply(this,args);};
+    return node;
+   };
+  });
+  const p=await feedbackCtx.newPage();
+  await openGuide(p,'?set=3.16&task=1',{offline:true});await source(p,tasksFor('3.16')[0]);
+  const answerResult=p.locator('#ogeResult'),sound=p.locator('#ogeSheetSound');
+  const choice=value=>p.locator('#ogeStatement .of-options-grid button[data-of-choice="'+value+'"]');
+  const answerState=kind=>p.waitForFunction(kind=>document.querySelector('#ogeResult')?.dataset.result===kind,kind,{timeout:5000});
+  const tones=()=>p.evaluate(()=>window.testAnswerTones);
+  const played=after=>p.waitForFunction(n=>window.testAnswerTones.length>n,after,{timeout:5000});
+  assert.equal(await sound.getAttribute('aria-pressed'),'true','sound effects are on for a new visitor');
+  assert.equal(await p.locator('#ogeInput').isVisible(),false,'single-choice answer needs no extra typing field');
+  assert.equal(await p.locator('#ogeCheck').isVisible(),false,'single-choice answer needs no extra submit button');
+  await choice('175').click();await answerState('bad');await played(0);
+  assert.equal(await p.locator('#ogeInput').inputValue(),'175');
+  assert.equal(await p.locator('#ogeProgressBar').evaluate(el=>el.value),0,'wrong choice is not correct progress');
+  const wrong=await tones();
+  await choice('195').focus();await p.keyboard.press('Enter');await answerState('good');await played(wrong.length);
+  assert.equal(await p.locator('#ogeInput').inputValue(),'195');
+  assert.equal(await p.locator('#ogeProgressBar').evaluate(el=>el.value),1,'correct choice counts with no extra check');
+  const correct=(await tones()).slice(wrong.length);
+  assert.notDeepEqual(wrong,correct,'wrong and correct cues differ');
+  await sound.click();assert.equal(await sound.getAttribute('aria-pressed'),'false');
+  await p.reload();await source(p,tasksFor('3.16')[0]);
+  assert.equal(await sound.getAttribute('aria-pressed'),'false','explicit mute survives reload');
+  await choice('175').click();await answerState('bad');assert.deepEqual(await tones(),[]);
+  await openGuide(p,'?set=6&task=1',{offline:true});await source(p,tasksFor('6')[0]);
+  assert.equal(await p.locator('#ogeCheck').isVisible(),true,'matching retains one complete-answer check');
+  for(const [row,value] of ['3','1','2'].entries()){
+   await p.locator('#ogeStatement button[data-of-row="'+row+'"][data-of-choice="'+value+'"]').click();
+   assert.doesNotMatch(await answerResult.innerText(),/Верно!|Пока неверно/,'matching rows do not submit separately');
+  }
+  await p.locator('#ogeCheck').click();await answerState('good');
+  await openGuide(p,'?set=3.16&task=2',{offline:true});await source(p,tasksFor('3.16')[1]);
+  await p.locator('#ogeInput').fill('113,75');
+  assert.doesNotMatch(await answerResult.innerText(),/Верно!|Пока неверно/);
+  await p.locator('#ogeCheck').click();await answerState('good');
+ }finally{await feedbackCtx.close();}
+ console.log('PASS instant whole-option grading, strong distinct audio, saved mute and manual structured/numeric inputs');
  const ctx2=await browser.newContext({serviceWorkers:'block',viewport:{width:1000,height:800}});
  try{
   const messages=[],checks=[],posts=[];
