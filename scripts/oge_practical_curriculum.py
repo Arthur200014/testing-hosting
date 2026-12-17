@@ -77,6 +77,7 @@ THEME_CSS = """
 .oge-theme-tools :is(button,a){display:inline-flex;align-items:center;min-height:44px;padding:.35rem .65rem}
 .oge-theme-tools a{color:#174c3e;text-decoration:underline}
 .oge-theme-tools .oge-theme-stat{flex:1 1 11rem}
+.oge-theme-discussion{display:block;color:#763519;font-weight:700}
 .oge-theme-library{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.6rem;list-style:none;padding:0}
 .oge-theme-library button{display:block;width:100%;height:100%;text-align:left;padding:.68rem;min-height:44px}
 .oge-theme-library small{display:block;margin-top:.25rem;font-weight:400}
@@ -132,6 +133,7 @@ def theme_transform(name, source, patch):
  function updateTheme(task){
   const g=activeTheme(),nr=position(task)+1;
   themeStat.textContent=g.title+' · комплект '+nr+' из '+g.contexts.length+' · №'+task.examPosition+' из 5';
+  if(task.discussionSet){const mark=create('small','В комплекте есть спорное задание без оценки.','oge-theme-discussion');themeStat.append(mark);}
   homeworkLink.href='https://arthur200014.github.io/testing-hosting/OGA/homework-1-5.html?theme='+g.slug;
   $('#ogeIndex').setAttribute('aria-label','Комплект и номер задания');
  }"""),
