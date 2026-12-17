@@ -420,11 +420,9 @@
       if(Number.isFinite(savedAt)&&savedAt<submitStartedAt-10000)return true;
       return false;
     }
-    function extractStudent(d,code){const st=d?.student||d?.data?.student||d?.data||d?.result||d||{},id=st.id||st.studentId||d?.studentId,name=st.name||st.studentName||d?.studentName||"Ученик",valid=d?.valid===true||d?.success===true||d?.ok===true||d?.status==="ok"||Boolean(id);if(!valid||!id)throw new Error(d?.message||d?.error||"Код ученика не найден");return{id:String(id),name:String(name),code:String(code)}}
     function saveStudent(st){localStorage.setItem("egeStudentId",st.id);localStorage.setItem("egeStudentName",st.name);localStorage.setItem("egeStudentCode",st.code)}
-    function cachedStudent(){const id=localStorage.getItem("egeStudentId"),name=localStorage.getItem("egeStudentName"),code=localStorage.getItem("egeStudentCode");return id&&code?{id,name:name||"Ученик",code}:null}
+    function cachedCode(){try{return localStorage.getItem('egeStudentCode')||''}catch{return ''}}
     async function activateStudent(st){state.student=st;saveStudent(st);$("#studentName").textContent=st.name;$("#studentBar").hidden=false;showScreen("welcomeScreen")}
-        async function validateCode(code){return extractStudent(await jsonp({action:"validateStudent",programId:'OGE_MATH',code}),code)}
     function renderSummary(){const counts=new Map();state.questions.forEach(q=>counts.set(q.type,(counts.get(q.type)||0)+1));$("#prototypeSummary").innerHTML="<li><b>ОГЭ №10 · 12 заданий</b></li>"+[...counts].map(([n,c])=>"<li>"+n+" — "+c+"</li>").join("")}
     function renderTasks(){$("#taskList").innerHTML=state.questions.map((q,i)=>'<article class="task" data-index="'+i+'"><div class="task-head"><span class="task-num">Задание '+(i+1)+'</span><span class="tag">ОГЭ №10 · '+q.type+'</span></div><div class="task-grid"><div><div class="task-text">'+q.text+'</div><div class="answer-row"><label for="answer-'+i+'">Ответ:</label><input class="answer" id="answer-'+i+'" inputmode="decimal" autocomplete="off" aria-label="Ответ на задание '+(i+1)+'"></div></div><div class="graph">'+renderGraph(q.plot)+'</div></div></article>').join("")}
     function normalize(v){const s=String(v).trim().replace(/\s+/g,"").replace(",",".");return s===""?NaN:Number(s)}
@@ -434,14 +432,30 @@
     function grade(){const vals=$$(".answer").map(x=>normalize(x.value)),correct=vals.reduce((s,v,i)=>s+(Number.isFinite(v)&&Math.abs(v-state.questions[i].answer)<1e-7?1:0),0);return{correct,scorePercent:Math.round(correct/state.questions.length*100)}}
     function renderSolutions(){$("#solutions").innerHTML=state.questions.map((q,i)=>'<article class="solution"><h3>Задание '+(i+1)+' · Ответ: '+show(q.answer)+'</h3><div class="condition">'+q.text+'</div><div class="solution-graph graph">'+renderGraph(q.plot)+'</div><div class="recall"><b>Вспомним.</b> '+q.recall+'</div><div class="formula">'+q.formula+'</div><div class="hack"><b>Лайфхак.</b> '+q.tip+'</div><ol class="steps">'+q.steps.map(s=>"<li>"+s+"</li>").join("")+"</ol></article>").join("")}
     function lockInputs(){$$(".answer").forEach(x=>x.disabled=true);$("#submitButton").disabled=true}
-    $("#loginForm").addEventListener("submit",async e=>{e.preventDefault();audio.click();const code=$("#studentCode").value.trim();if(!code)return;$("#loginButton").disabled=true;$("#loginStatus").className="status";$("#loginStatus").textContent="Проверяем код…";try{const s=await validateCode(code);$("#loginStatus").className="status ok";$("#loginStatus").textContent="✓ Код подтверждён";await activateStudent(s)}catch(err){audio.bad();$("#loginStatus").className="status error";$("#loginStatus").textContent=err.message}finally{$("#loginButton").disabled=false}})
-    $("#retryCheck").addEventListener("click",()=>showScreen("welcomeScreen"));
+    async function requestVerifiedLogin(rawCode,playAudio=false){
+      const code=String(rawCode||"").trim();
+      const input=$("#studentCode"),button=$("#loginButton"),note=$("#loginStatus");
+      if(!code||button.disabled)return;
+      input.value=code;input.disabled=true;button.disabled=true;
+      note.className="status";note.textContent="Проверяем код…";
+      try{
+        const {verifyOgeHomeworkStudent}=await import("../../shared/interactive/v1/oge-homework-session.js");
+        const {id,name}=await verifyOgeHomeworkStudent({code,jsonp:params=>jsonp(params,20000)});
+        note.className="status ok";note.textContent="✓ Код подтверждён";
+        await activateStudent({id,name,code});
+      }catch{
+        if(playAudio)audio.bad();
+        note.className="status error";note.textContent="Не удалось подтвердить код ученика ОГЭ. Проверьте код или попробуйте ещё раз.";
+      }finally{input.disabled=false;button.disabled=false}
+    }
+    $("#loginForm").addEventListener("submit",e=>{e.preventDefault();audio.click();requestVerifiedLogin($("#studentCode").value,true)})
+    $("#retryCheck").addEventListener("click",()=>{if(state.student)showScreen("welcomeScreen")});
     $("#reviewLocked").addEventListener("click",()=>{showScreen("resultScreen");const box=$("#solutions");box.classList.add("on");$("#solutionsButton").textContent="Скрыть разбор"});
     $("#changeStudent").addEventListener("click",()=>{if($("#workScreen").classList.contains("on"))return;["egeStudentId","egeStudentName","egeStudentCode"].forEach(k=>localStorage.removeItem(k));const u=new URL(location.href);u.searchParams.delete("code");location.href=u.pathname+u.search});
-    $("#startButton").addEventListener("click",()=>{audio.click();audio.start();renderTasks();state.startedAt=Date.now();state.eventId=null;state.submitted=false;$("#changeStudent").disabled=true;showScreen("workScreen");updateProgress()});
+    $("#startButton").addEventListener("click",()=>{if(!state.student)return;audio.click();audio.start();renderTasks();state.startedAt=Date.now();state.eventId=null;state.submitted=false;$("#changeStudent").disabled=true;showScreen("workScreen");updateProgress()});
     $("#taskList").addEventListener("input",updateProgress);
     $("#homeworkForm").addEventListener("submit",async e=>{
-      e.preventDefault();if($("#submitButton").disabled||state.submitted)return;
+      e.preventDefault();if(!state.student||$("#submitButton").disabled||state.submitted)return;
       state.submitted=true;$("#submitButton").disabled=true;$("#submitStatus").textContent="Сохраняем результат…";
       try{
         state.durationSeconds=Math.max(1,Math.round((Date.now()-state.startedAt)/1000));
@@ -456,7 +470,7 @@
       }catch(err){state.submitted=false;$("#submitButton").disabled=false;$("#submitStatus").textContent="Не удалось отправить или подтвердить результат: "+err.message+". Ответы остались на странице — попробуйте ещё раз.";toast("Результат не подтверждён",true);audio.bad()}
     });
     $("#solutionsButton").addEventListener("click",()=>{audio.click();const b=$("#solutions"),open=b.classList.toggle("on");$("#solutionsButton").textContent=open?"Скрыть разбор":"Разобрать решения";if(open)b.scrollIntoView({behavior:"smooth",block:"start"})});
-    function setScreenshotMode(on){
+    function setScreenshotMode(on){if(!state.student)return;
       if(on){state.screenshotReturn=$("#workScreen").classList.contains("on")?"workScreen":"welcomeScreen";if(!$("#taskList").children.length)renderTasks();document.body.classList.add("screenshot");showScreen("workScreen");$("#screenshotButton").textContent="↩ Обычный режим"}
       else{document.body.classList.remove("screenshot");showScreen(state.screenshotReturn||"welcomeScreen");$("#screenshotButton").textContent="📸 Режим скриншота"}
     }
@@ -464,14 +478,21 @@
     $("#screenshotExit").addEventListener("click",()=>setScreenshotMode(false));
     document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("screenshot"))setScreenshotMode(false)});
     $("#soundButton").addEventListener("click",()=>{const on=audio.toggle();$("#soundButton").textContent=on?"🔊":"🔇";$("#soundButton").setAttribute("aria-pressed",String(on))});
-    async function boot(){renderSummary();const urlCode=new URLSearchParams(location.search).get("code");if(urlCode){$("#studentCode").value=urlCode;$("#loginStatus").textContent="Проверяем код из ссылки…";try{await activateStudent(await validateCode(urlCode))}catch(e){$("#loginStatus").className="status error";$("#loginStatus").textContent=e.message}return}const c=cachedStudent();if(c)await activateStudent(c)}
+    function boot(){renderSummary();const code=new URLSearchParams(location.search).get("code")||cachedCode();if(code)requestVerifiedLogin(code)}
     const selftestMode=new URLSearchParams(location.search).get("selftest");
-    if(selftestMode){
+    async function publishSelftestDiagnostic(){
       const previousStudent=state.student;
       state.student={id:"SELFTEST"};
       const samplePayload=payload(125,83);
       state.student=previousStudent;
-      const sampleStudent=extractStudent({success:true,student:{studentId:"SELFTEST",studentName:"Тест"}},"CODE");
+      let loginParsingValid=false;
+      try{
+        const {verifyOgeHomeworkStudent}=await import("../../shared/interactive/v1/oge-homework-session.js");
+        const sampleStudent=await verifyOgeHomeworkStudent({code:"CODE",jsonp:async({code,programId})=>({
+          ok:code==="CODE"&&programId==="OGE_MATH",programId,studentId:"SELFTEST",studentName:"Тест"
+        })});
+        loginParsingValid=sampleStudent.id==="SELFTEST";
+      }catch{}
       document.documentElement.dataset.selftest=JSON.stringify({
         meta:HOMEWORK_META,
         questionCount:state.questions.length,
@@ -479,12 +500,13 @@
         answers:state.questions.map(q=>q.answer),
         answersValid:state.questions.every(q=>Number.isFinite(q.answer)),
         solutionsValid:state.questions.every(q=>q.steps.length>=2&&q.recall&&q.tip&&q.formula),
-        loginParsingValid:sampleStudent.id==="SELFTEST"&&sampleStudent.code==="CODE",
+        loginParsingValid,
         monthlyCheckTiming:"after-submit-only",
         samplePayload,
         submissionKeys:Object.keys(samplePayload).sort()
       });
     }
+    if(selftestMode)publishSelftestDiagnostic();
     if(selftestMode==="result"){
       renderTasks();
       $$(".answer").forEach((input,index)=>input.value=show(state.questions[index].answer));
