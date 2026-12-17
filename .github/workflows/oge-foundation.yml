@@ -54,3 +54,5 @@ jobs:
         run: node scripts/oge-foundation-personal-browser.mjs
       - name: Classroom round trips across filename and HTTPS with an isolated Firebase and fake GAS
         run: node scripts/oge-standalone-online-browser.cjs "$RUNNER_TEMP" 1,2,6,13,14
+      - name: Thematic classroom across file and hosted guide with isolated Firebase and fake GAS
+        run: OGE_THEMATIC_CLASSROOM=1 node scripts/oge-standalone-online-browser.cjs "$RUNNER_TEMP"

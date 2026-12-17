@@ -106,3 +106,11 @@ body[data-homework-theme="неон"]{--theme-hero:#233447;--accent:#214e60;--the
 .homework-steps{margin:0;padding-inline-start:1.55rem}
 .homework-steps li+li{margin-top:.35rem}
 @media(max-width:76rem){body[data-homework-theme] .homework-header{margin-inline:clamp(.35rem,1.4vw,1rem)}}
+
+/* Practical groups: the shared condition and its original numbered questions stay together. */
+.homework-case{display:grid;gap:1rem;min-width:0}
+.homework-case+.homework-case{margin-top:1.75rem;padding-top:1.5rem;border-top:1px solid var(--line)}
+.homework-case>h2{font-size:clamp(1.25rem,3vw,1.6rem);margin:.25rem 0 0}
+.homework-previous-parts{margin:1.5rem 0}
+.homework-previous-parts>summary{cursor:pointer;min-height:44px;padding:.65rem .75rem;font-weight:650}
+.homework-previous-parts>.homework-catalog{margin-top:.75rem}

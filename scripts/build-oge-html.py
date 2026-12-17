@@ -60,7 +60,7 @@ def leaves(root, name, stack=()):
         raise ValueError('Unsupported external CSS resource in ' + name)
     return output
 
-def compiled_modules(root):
+def compiled_modules(root, *, rewrite_quest_link=True):
     modules = {}
     pending = collections.deque(['oge-geometry-guide.js'])
     while pending:
@@ -84,7 +84,7 @@ def compiled_modules(root):
             deps = computed_name[name]
             pending.extend(deps)
             text = "const packModule=href=>'oge:'+href.slice(2).split('?')[0];\n" + text
-        if name == 'oge-geometry-guide.js':
+        if name == 'oge-geometry-guide.js' and rewrite_quest_link:
             hosted = "('"+public+"'+config.exam+'/gaid.html')"
             text,n = re.subn(r'createQuestRouteLink\(location\.href,ids,config\.exam\)',
                 'createQuestRouteLink('+hosted+',ids,config.exam)',text)
