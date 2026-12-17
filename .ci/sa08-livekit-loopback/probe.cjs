@@ -91,9 +91,10 @@ function media(summary,peer,minFrames=1) {
  const goodV=summary.stats.video?.some(x=>x.packetsReceived>4 && x.bytesReceived>0 && x.framesDecoded>=minFrames);
  return a?.peer===peer && v?.peer===peer && a.trackState==='live' && a.playing && v.playing && v.width>0 && v.height>0 && v.frames>=minFrames && goodA && goodV;
 }
-async function phase(name, p1, p2, threshold=2) {
+async function phase(name, p1, p2, threshold=2, report) {
  const found = await waitFor(name,async()=>{
   const [teacher,pupil]=await Promise.all([evaluate(p1),evaluate(p2)]);
+  if(report) report.lastObserved=Object.fromEntries(Object.entries({teacher,pupil}).map(([role,summary])=>[role,{tracks:Object.keys(summary.attached).filter(k=>k==='audio'||k==='video'),frames:Number(summary.attached.video?.frames)||0,audioPackets:Number(summary.stats.audio?.[0]?.packetsReceived)||0,videoPackets:Number(summary.stats.video?.[0]?.packetsReceived)||0}]));
   return media(teacher,'pupil',threshold) && media(pupil,'teacher',threshold) ? {name,teacher,pupil} : null;
  });
  return found;
@@ -103,6 +104,7 @@ async function main(){
  const logs=[];
  const report={provider:'LiveKit 1.14.0',sdk:'livekit-client 2.18.6',scope:'Private local namespace; synthetic cameras/microphones; test page, not TAS; no TURN, no WAN, no real participant'};
  try{
+    report.stage='provider_config';
     await fs.writeFile('livekit-ephemeral.yaml',`port: ${PORT}
 bind_addresses: ["127.0.0.1"]
 rtc:
@@ -119,34 +121,43 @@ keys:
     child.stdout.on('data',x=>logs.push(x.toString()));
     child.stderr.on('data',x=>logs.push(x.toString()));
     child.once('error',e=>logs.push(String(e)));
+    report.stage='provider_listen';
     await waitFor('signaling HTTP listener',async()=>{
       if(child.exitCode!==null) throw new Error('LiveKit exited early: '+logs.join(''));
       try{return (await fetch(`http://${HOST}:${PORT}/`)).ok;}catch{return false;}
     },8000);
     const bound=once(sock,'listening');sock.listen(0,HOST);await bound;
     const origin=`http://${HOST}:${sock.address().port}`;
+    report.stage='browser_launch';
     browser=await chromium.launch({executablePath,headless:true,args:[
       '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required',
       '--disable-background-networking','--no-proxy-server','--no-sandbox'
     ]});
     report.chromium = browser.version();
+    report.stage='browser_context';
     const [tc,pc]=await Promise.all([browser.newContext({permissions:['camera','microphone']}),browser.newContext({permissions:['camera','microphone']})]);
     assert.notEqual(tc,pc);
+    report.stage='page_load';
     const [t,p]=await Promise.all([tc.newPage(),pc.newPage()]);
     for(const page of [t,p]){
         page.on('pageerror',e=>console.error('fixture page error:',e.message));
         await page.goto(origin);
     }
     const join=(page,identity)=>page.evaluate(([s,token])=>window.probe.join(s,token),[service,credential(identity)]);
+    report.stage='join';
     await Promise.all([join(t,'teacher'),join(p,'pupil')]);
+    report.stage='publish';
     await Promise.all([t.evaluate(()=>window.probe.media()),p.evaluate(()=>window.probe.media())]);
-    report.initial=await phase('bidi rendered video and decoded audio',t,p,4);
+    report.stage='initial_media';
+    report.initial=await phase('bidi rendered video and decoded audio',t,p,4,report);
+    report.stage='mute';
     await t.evaluate(()=>window.probe.media(false));
     await waitFor('pupil observes teacher audio+video mute',async()=>{
        const snapshot=await evaluate(p);
        const pubs=snapshot.peerTracks.find(([id])=>id==='teacher')?.[1]??[];
        return ['audio','video'].every(kind=>pubs.some(x=>x.kind===kind&&x.muted));
     });
+    report.stage='unmute';
     await t.evaluate(()=>window.probe.media(true));
     await waitFor('pupil observes teacher audio+video unmute and new frames',async()=>{
        const snapshot=await evaluate(p);
@@ -154,14 +165,30 @@ keys:
        return ['audio','video'].every(kind=>pubs.some(x=>x.kind===kind&&!x.muted)) && media(snapshot,'teacher',report.initial.pupil.attached.video.frames+2);
     });
     report.toggle={audioMute:true,videoMute:true,audioUnmute:true,videoUnmute:true,framesResumed:true};
+    report.stage='rejoin';
     await p.evaluate(()=>window.probe.disconnect());
     await waitFor('teacher sees pupil leave',async()=>!(await evaluate(t)).peerTracks.some(([id])=>id==='pupil'));
     await join(p,'pupil');await p.evaluate(()=>window.probe.media());
-    report.rejoin=await phase('bidi clean rejoin',t,p,3);
+    report.rejoin=await phase('bidi clean rejoin',t,p,3,report);
+    report.stage='disconnect';
     const clean = await Promise.all([t,p].map(async page=>{await page.evaluate(()=>window.probe.disconnect());return (await evaluate(page)).state;}));
     assert.deepEqual(clean,['disconnected','disconnected']);report.cleanExit=clean;
     report.status='PASS';
- }catch(e){report.status='FAIL';report.error=e.message; process.exitCode=1; }
+ }catch(e){
+   report.status='FAIL';report.error=e.message;process.exitCode=1;
+   const classes=[
+     [/netlinkrib|operation not permitted/i,'HOST_PERMISSION'],
+     [/error while loading shared libraries|host system is missing dependencies/i,'MISSING_BROWSER_LIBRARY'],
+     [/Executable doesn.t exist|Failed to launch|browser process/i,'BROWSER_EXEC'],
+     [/LivekitClient is not defined|probe is undefined/i,'SDK_NOT_LOADED'],
+     [/NotAllowedError|Permission denied by system|NotReadableError|NotFoundError/i,'CAPTURE_DEVICE'],
+     [/401|403|invalid token|not authorized/i,'AUTH_REFUSED'],
+     [/could not establish signal|could not connect|failed to connect|WebSocket/i,'SIGNAL_OR_ICE'],
+     [/timed out|timeout/i,'TIMEOUT'],
+     [/Target page, context or browser has been closed/i,'PAGE_CLOSED'],
+   ];
+   report.errorCode=classes.find(([pattern])=>pattern.test(e.message))?.[1]??'UNCLASSIFIED';
+ }
  finally{
    if(browser) await browser.close();
    if(sock.listening) await new Promise(resolve=>sock.close(resolve));
