@@ -69,6 +69,8 @@ public interface IScopedVideoJoinProvider
 
 public interface IVideoParticipantControlProvider
 {
+    // Idempotently remove the participant and reject their already issued credentials.
+    // Disconnect-only implementations must not advertise this capability.
     Task RemoveParticipantAsync(
         string providerRoomId,
         string participantIdentity,
@@ -77,6 +79,7 @@ public interface IVideoParticipantControlProvider
 
 public interface IVideoRoomLifecycleProvider
 {
+    // Idempotently end the room. A terminated room must not admit old credentials.
     Task EndRoomAsync(string providerRoomId, CancellationToken cancellationToken);
 }
 
@@ -97,7 +100,8 @@ public enum CallSessionState
     Active = 2,
     Degraded = 3,
     Ended = 4,
-    Failed = 5
+    Failed = 5,
+    Ending = 6
 }
 
 public sealed class VideoProviderUnavailableException(string message)

@@ -58,17 +58,16 @@ public sealed class CallSessionCoordinator
             throw new CallAccessDeniedException();
         }
 
-        if (request.ClassId == Guid.Empty ||
-            request.LessonId == Guid.Empty ||
-            request.BoardId == Guid.Empty ||
-            request.AttemptId == Guid.Empty ||
+        if (request.LessonId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.IdempotencyKey) ||
             request.IdempotencyKey.Length > 128)
         {
-            throw new ArgumentException("The call scope and idempotency key are required.", nameof(request));
+            throw new ArgumentException("The lesson and idempotency key are required.", nameof(request));
         }
 
-        if (!await _accessPolicy.CanCreateAsync(actor, request, cancellationToken))
+        var scope = await _accessPolicy.ResolveAuthorizedCreateScopeAsync(
+            actor, request.LessonId, cancellationToken);
+        if (scope is null || scope.WorkspaceId != actor.WorkspaceId || scope.LessonId != request.LessonId)
         {
             throw new CallAccessDeniedException();
         }
@@ -76,11 +75,7 @@ public sealed class CallSessionCoordinator
         var now = _clock.GetUtcNow();
         var candidate = new CallSession(
             Guid.NewGuid(),
-            actor.WorkspaceId,
-            request.ClassId,
-            request.LessonId,
-            request.BoardId,
-            request.AttemptId,
+            scope,
             request.IdempotencyKey,
             _videoProvider.Key,
             string.Empty,
@@ -196,6 +191,14 @@ public sealed class CallSessionCoordinator
             throw new CallAccessDeniedException();
         }
 
+        RequireOwningProvider(session);
+
+        if (await _store.IsParticipantRevokedAsync(
+            session.WorkspaceId, session.Id, actor.MemberId, cancellationToken))
+        {
+            throw new CallAccessDeniedException();
+        }
+
         if (!_videoProvider.Capabilities.SupportsScopedJoinCredentials || _joinProvider is null)
         {
             throw new VideoProviderCapabilityException(
@@ -204,7 +207,7 @@ public sealed class CallSessionCoordinator
 
         var now = _clock.GetUtcNow();
         var latestAllowedExpiry = now + _credentialLifetime;
-        var participantIdentity = $"tas:{session.Id:N}:{actor.MemberId:N}";
+        var participantIdentity = ParticipantIdentity(session.Id, actor.MemberId);
         var credential = await _joinProvider.CreateJoinCredentialAsync(
             new CreateVideoJoinCredentialRequest(
                 session.ProviderRoomId,
@@ -240,13 +243,15 @@ public sealed class CallSessionCoordinator
             throw new CallAccessDeniedException();
         }
 
+        RequireOwningProvider(latest);
+
         if (credential.ExpiresAt <= _clock.GetUtcNow())
         {
             throw new InvalidJoinCredentialException();
         }
 
         // Persist expiry and opaque identity only. Never persist the bearer token.
-        await _store.UpsertParticipantAsync(
+        var result = await _store.TryCommitJoinAsync(
             new CallParticipant(
                 session.Id,
                 session.WorkspaceId,
@@ -259,7 +264,133 @@ public sealed class CallSessionCoordinator
                 null),
             cancellationToken);
 
-        return credential;
+        switch (result)
+        {
+            case CallJoinCommitResult.Committed:
+                return credential;
+            case CallJoinCommitResult.ParticipantRevoked:
+                throw new CallAccessDeniedException();
+            case CallJoinCommitResult.GenerationMismatch:
+                throw new CallGenerationMismatchException();
+            default:
+                throw new CallSessionConflictException("The call session is not active.");
+        }
+    }
+
+    public async Task RevokeParticipantAsync(
+        CallActor actor,
+        RevokeCallParticipantRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.ParticipantMemberId == Guid.Empty)
+        {
+            throw new ArgumentException("A participant is required.", nameof(request));
+        }
+
+        var session = await FindManageableSessionAsync(
+            actor, request.CallSessionId, request.ExpectedGeneration, cancellationToken);
+        if (session.State != CallSessionState.Active)
+        {
+            throw new CallSessionConflictException("The call session is not active.");
+        }
+
+        if (actor.MemberId == request.ParticipantMemberId ||
+            !await _accessPolicy.CanRevokeParticipantAsync(
+                actor, session, request.ParticipantMemberId, cancellationToken))
+        {
+            throw new CallAccessDeniedException();
+        }
+
+        if (!_videoProvider.Capabilities.SupportsParticipantRevocation ||
+            _videoProvider is not IVideoParticipantControlProvider participantControl)
+        {
+            throw new VideoProviderCapabilityException(
+                "This provider cannot revoke an already issued participant credential.");
+        }
+
+        // Block fresh credentials first. If the provider call fails, the
+        // revocation remains effective in TAS and the teacher may retry it.
+        if (!await _store.TryRevokeParticipantAsync(
+            session, request.ParticipantMemberId, _clock.GetUtcNow(), cancellationToken))
+        {
+            throw new CallSessionConflictException("The expected room is no longer active.");
+        }
+
+        await participantControl.RemoveParticipantAsync(
+            session.ProviderRoomId,
+            ParticipantIdentity(session.Id, request.ParticipantMemberId),
+            cancellationToken);
+    }
+
+    public async Task<CallSession> EndAsync(
+        CallActor actor,
+        EndCallSessionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var session = await FindManageableSessionAsync(
+            actor, request.CallSessionId, request.ExpectedGeneration, cancellationToken);
+        if (session.State == CallSessionState.Ended)
+        {
+            return session;
+        }
+
+        if (session.State is not (CallSessionState.Active or CallSessionState.Ending))
+        {
+            throw new CallSessionConflictException("This call cannot be ended in its current state.");
+        }
+
+        if (!_videoProvider.Capabilities.SupportsRoomTermination ||
+            _videoProvider is not IVideoRoomLifecycleProvider roomLifecycle)
+        {
+            throw new VideoProviderCapabilityException("This provider cannot terminate a room.");
+        }
+
+        if (session.State == CallSessionState.Active)
+        {
+            var ending = session with
+            {
+                State = CallSessionState.Ending,
+                UpdatedAt = _clock.GetUtcNow()
+            };
+            if (await _store.TryTransitionStateAsync(ending, CallSessionState.Active, cancellationToken))
+            {
+                session = ending;
+            }
+            else
+            {
+                session = await FindManageableSessionAsync(
+                    actor, request.CallSessionId, request.ExpectedGeneration, cancellationToken);
+                if (session.State == CallSessionState.Ended)
+                {
+                    return session;
+                }
+
+                if (session.State != CallSessionState.Ending)
+                {
+                    throw new CallSessionConflictException("The expected room is no longer active.");
+                }
+            }
+        }
+
+        // During a provider failure or cancellation, Ending blocks joins and
+        // rollovers but does not misreport a remote room as closed. Retry is safe.
+        await roomLifecycle.EndRoomAsync(session.ProviderRoomId, cancellationToken);
+        var now = _clock.GetUtcNow();
+        var ended = session with { State = CallSessionState.Ended, UpdatedAt = now, EndedAt = now };
+        if (await _store.TryTransitionStateAsync(ended, CallSessionState.Ending, CancellationToken.None))
+        {
+            return ended;
+        }
+
+        var latest = await _store.FindAsync(actor.WorkspaceId, request.CallSessionId, CancellationToken.None);
+        if (latest?.State == CallSessionState.Ended && latest.Generation == request.ExpectedGeneration)
+        {
+            return latest;
+        }
+
+        throw new CallSessionConflictException("The call changed while ending.");
     }
 
     public async Task<CallSession> StartNewGenerationAsync(
@@ -290,6 +421,8 @@ public sealed class CallSessionCoordinator
         {
             throw new CallAccessDeniedException();
         }
+
+        RequireOwningProvider(session);
 
         if (session.State != CallSessionState.Active)
         {
@@ -352,6 +485,15 @@ public sealed class CallSessionCoordinator
                 return latest;
             }
 
+            if (latest is not null &&
+                latest.Generation == request.ExpectedGeneration &&
+                latest.State is CallSessionState.Ending or CallSessionState.Ended)
+            {
+                // Termination won before the next generation was reserved.
+                // No retry can adopt this newly provisioned room.
+                await roomLifecycle.EndRoomAsync(room.ProviderRoomId, CancellationToken.None);
+            }
+
             throw new CallGenerationMismatchException();
         }
 
@@ -390,6 +532,54 @@ public sealed class CallSessionCoordinator
         }
     }
 
+    private async Task<CallSession> FindManageableSessionAsync(
+        CallActor actor,
+        Guid callSessionId,
+        int expectedGeneration,
+        CancellationToken cancellationToken)
+    {
+        ValidateActor(actor);
+        if (actor.Role != VideoParticipantRole.Teacher)
+        {
+            throw new CallAccessDeniedException();
+        }
+
+        if (callSessionId == Guid.Empty || expectedGeneration < 1)
+        {
+            throw new ArgumentException("A call session and positive expected generation are required.");
+        }
+
+        var session = await _store.FindAsync(actor.WorkspaceId, callSessionId, cancellationToken);
+        if (session is null)
+        {
+            throw new CallSessionNotFoundException();
+        }
+
+        if (!await _accessPolicy.CanManageAsync(actor, session, cancellationToken))
+        {
+            throw new CallAccessDeniedException();
+        }
+
+        if (session.Generation != expectedGeneration)
+        {
+            throw new CallGenerationMismatchException();
+        }
+
+        RequireOwningProvider(session);
+        return session;
+    }
+
+    private void RequireOwningProvider(CallSession session)
+    {
+        if (!string.Equals(session.ProviderKey, _videoProvider.Key, StringComparison.Ordinal))
+        {
+            throw new VideoProviderCapabilityException("This coordinator is not bound to the call's provider.");
+        }
+    }
+
+    private static string ParticipantIdentity(Guid sessionId, Guid memberId) =>
+        $"tas:{sessionId:N}:{memberId:N}";
+
     private static void ValidateActor(CallActor actor)
     {
         ArgumentNullException.ThrowIfNull(actor);
@@ -402,11 +592,7 @@ public sealed class CallSessionCoordinator
     }
 
     private static bool SameScope(CallSession left, CallSession right) =>
-        left.WorkspaceId == right.WorkspaceId &&
-        left.ClassId == right.ClassId &&
-        left.LessonId == right.LessonId &&
-        left.BoardId == right.BoardId &&
-        left.AttemptId == right.AttemptId &&
+        left.Scope == right.Scope &&
         string.Equals(left.ProviderKey, right.ProviderKey, StringComparison.Ordinal);
 
 }

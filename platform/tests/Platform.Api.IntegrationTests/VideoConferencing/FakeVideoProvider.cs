@@ -20,11 +20,13 @@ internal sealed class FakeVideoProvider(TimeProvider clock)
     private readonly HashSet<(string RoomId, string Identity)> _revokedParticipants = new();
     private int _nextCredential;
 
-    public string Key => "fake";
+    public string Key { get; set; } = "fake";
 
     public bool SupportsScopedCredentials { get; set; } = true;
     public bool FailRoomCreation { get; set; }
     public bool ReturnExpiredCredential { get; set; }
+    public bool SupportsParticipantRevocation { get; set; } = true;
+    public bool FailParticipantRevocation { get; set; }
     public bool SupportsRoomTermination { get; set; } = true;
     public bool FailRoomTermination { get; set; }
 
@@ -34,13 +36,14 @@ internal sealed class FakeVideoProvider(TimeProvider clock)
     public Func<CreateVideoRoomRequest, CancellationToken, Task>? BeforeRoomReturnAsync { get; set; }
     public Func<CreateVideoJoinCredentialRequest, CancellationToken, Task>? BeforeCredentialReturnAsync { get; set; }
 
+    public List<CreateVideoRoomRequest> CreatedRequests { get; } = [];
     public List<CreateVideoJoinCredentialRequest> JoinRequests { get; } = [];
     public List<(string RoomId, string Identity)> RemovedParticipants { get; } = [];
     public List<string> EndedRooms { get; } = [];
 
     public VideoProviderCapabilities Capabilities => new(
         SupportsScopedCredentials,
-        SupportsParticipantRevocation: true,
+        SupportsParticipantRevocation,
         SupportsRoomTermination,
         SupportsHealthChecks: true);
 
@@ -65,6 +68,7 @@ internal sealed class FakeVideoProvider(TimeProvider clock)
             else
             {
                 CreateRoomCalls++;
+                CreatedRequests.Add(request);
                 room = new VideoRoom($"fake-room-{CreateRoomCalls}", clock.GetUtcNow());
                 _rooms.Add(key, room);
                 _activeRooms.Add(room.ProviderRoomId, request.Generation);
@@ -134,6 +138,11 @@ internal sealed class FakeVideoProvider(TimeProvider clock)
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
         {
+            if (FailParticipantRevocation)
+            {
+                throw new VideoProviderUnavailableException("Synthetic participant revocation failure.");
+            }
+
             if (_revokedParticipants.Add((providerRoomId, participantIdentity)))
             {
                 RemovedParticipants.Add((providerRoomId, participantIdentity));
