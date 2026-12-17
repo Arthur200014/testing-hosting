@@ -77,7 +77,7 @@ THEME_CSS = """
 .oge-theme-tools :is(button,a){display:inline-flex;align-items:center;min-height:44px;padding:.35rem .65rem}
 .oge-theme-tools a{color:#174c3e;text-decoration:underline}
 .oge-theme-tools .oge-theme-stat{flex:1 1 11rem}
-.oge-theme-discussion{display:block;color:#763519;font-weight:700}
+.oge-theme-discussion,.oge-theme-boundary{display:block;color:#763519;font-weight:700}
 .oge-theme-library{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.6rem;list-style:none;padding:0}
 .oge-theme-library button{display:block;width:100%;height:100%;text-align:left;padding:.68rem;min-height:44px}
 .oge-theme-library small{display:block;margin-top:.25rem;font-weight:400}
@@ -112,14 +112,15 @@ def theme_transform(name, source, patch):
  const activeTheme=()=>config.thematic.themes.find(g=>g.slug===current.themeSlug);
  const position=task=>activeTheme().contexts.findIndex(c=>c.id===task.contextId);
  const themesButton=create('button','Темы №1–5'),homeworkLink=create('a','Домашка этой темы');
- const themeStat=create('span',null,'oge-theme-stat'), routeTools=create('nav',null,'oge-theme-tools');
+ const themeStat=create('span'), routeTools=create('nav');
+ themeStat.className='oge-theme-stat';routeTools.className='oge-theme-tools';
  routeTools.setAttribute('aria-label','Практикум по темам');themeStat.setAttribute('aria-live','polite');
  themesButton.type='button';themesButton.setAttribute('aria-haspopup','dialog');
  routeTools.append(themesButton,themeStat,homeworkLink);$('.oge-progress').after(routeTools);
  function openThemes(){
   openDialog('Темы практикума №1–5',body=>{
    body.append(create('p','Выбери тему. В каждом комплекте пять заданий к одному условию. Номера идут подряд.'));
-   const list=create('ul',null,'oge-theme-library');
+   const list=create('ul');list.className='oge-theme-library';
    for(const g of config.thematic.themes){
     const row=create('li'),b=create('button',g.title+' · '+g.contexts.length+' компл.');
     b.type='button';b.disabled=joined()&&(!net||!canDriveWork());
@@ -133,7 +134,9 @@ def theme_transform(name, source, patch):
  function updateTheme(task){
   const g=activeTheme(),nr=position(task)+1;
   themeStat.textContent=g.title+' · комплект '+nr+' из '+g.contexts.length+' · №'+task.examPosition+' из 5';
-  if(task.discussionSet){const mark=create('small','В комплекте есть спорное задание без оценки.','oge-theme-discussion');themeStat.append(mark);}
+  if(task.discussionSet){const mark=create('small','В комплекте есть спорное задание без оценки.');mark.className='oge-theme-discussion';themeStat.append(mark);}
+  const next=all[all.indexOf(task)+1];
+  if(next&&next.themeSlug!==task.themeSlug){const boundary=create('small','Следующая тема: '+config.thematic.themes.find(group=>group.slug===next.themeSlug).title);boundary.className='oge-theme-boundary';themeStat.append(boundary);}
   homeworkLink.href='https://arthur200014.github.io/testing-hosting/OGA/homework-1-5.html?theme='+g.slug;
   $('#ogeIndex').setAttribute('aria-label','Комплект и номер задания');
  }"""),
@@ -155,7 +158,12 @@ def theme_transform(name, source, patch):
          """  $('#ogeChapter').textContent=activeTheme().title;
   $('#ogeFigureTitle').textContent='№'+task.examPosition+' · '+task.sourceId;"""),
         (" function step(delta){const ix=pages.indexOf(current.prototypeId)+delta;if(pages[ix])void choose(groups.get(pages[ix])[0]);}",
-         " function step(delta){const task=all[all.indexOf(current)+delta];if(task)void choose(task);}"),
+         """ async function step(delta){
+  const task=all[all.indexOf(current)+delta];
+  if(!task)return;
+  const crosses=delta>0&&task.themeSlug!==current.themeSlug;
+  if(await choose(task)&&crosses&&!joined())void openTheory();
+ }"""),
         ("  const cards=groups.get(current.prototypeId),i=cards.findIndex(x=>x.id===current.id);\n  if(cards.length>1)void choose(cards[(i+1)%cards.length]);",
          """  const {contexts}=activeTheme(), i=position(current);
   const next=contexts[(i+1)%contexts.length];
