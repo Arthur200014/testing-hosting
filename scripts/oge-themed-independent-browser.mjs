@@ -119,6 +119,8 @@ try{
   await choice.waitFor();await choice.focus();await p.keyboard.press('Enter');
   const paper=[...deck.values()].find(ts=>ts[0].themeSlug==='paper');
   await source(p,paper[0]);
+  const paperTheory=p.locator('dialog.oge-activity[data-kind=theory][open] [data-theory=skip]');
+  if(await paperTheory.isVisible())await paperTheory.click();
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'mobile horizontal overflow');
   await openGuide(p,'?set=3.16&task=4',{offline:true});
   await source(p,tasksFor('3.16')[3]);
