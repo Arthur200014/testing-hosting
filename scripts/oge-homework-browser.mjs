@@ -84,6 +84,7 @@ function stubGas(){
    if(method==='GET'&&action==='validateStudent'){
     const code=String(packet.code??'').trim().toUpperCase();
     auth.push(code);authPackets.push(packet);
+    if(mode==='auth-offline')return r.abort('failed');
     const student=codes.get(code);
     const programId=packet.programId==='OGE_MATH'?'OGE_MATH':'EGE_MATH';
     reply=student?{ok:true,programId,studentId:student.studentId,studentName:student.name}:
@@ -126,12 +127,16 @@ function stubGas(){
   }
  };
 }
+const rememberKey='ogeHomeworkStudentCode';
+const legacyRememberKey='egeStudentCode';
+const readRemembered=(page,key=rememberKey)=>page.evaluate(name=>localStorage.getItem(name),key);
 const assertNoSensitiveStorage=async page=>{
- const found=await page.evaluate(()=>{
-  const storageText=s=>Array.from({length:s.length},(_,i)=>String(s.key(i))+' '+String(s.getItem(s.key(i)))).join(' ');
-  return /SYNTH-OGE-PUPIL-|SYNTH-OGE-TEACHER-ONLY|SYNTH-OGE-UNKNOWN/.test(storageText(localStorage)+' '+storageText(sessionStorage));
- });
- assert.equal(found,false,'raw verification codes must not persist in browser storage');
+ const found=await page.evaluate(keys=>{
+  const storageText=(s,except)=>Array.from({length:s.length},(_,i)=>s.key(i))
+   .filter(k=>!except.includes(k)).map(k=>String(k)+' '+String(s.getItem(k))).join(' ');
+  return /SYNTH-OGE-PUPIL-|SYNTH-OGE-TEACHER-ONLY|SYNTH-OGE-UNKNOWN/.test(storageText(localStorage,keys)+' '+storageText(sessionStorage,[]));
+ },[rememberKey,legacyRememberKey]);
+ assert.equal(found,false,'raw credentials appeared outside the intentional same-site login storage key');
 };
 const card=page=>page.locator('.homework-question[data-task-id]:visible');
 const f=(page,id)=>page.locator('#'+id);
@@ -167,12 +172,15 @@ async function expectWorkedSolutions(page,ids,taskMap){
   if(task.solution?.steps)assert.equal(stepText.length,task.solution.steps.length,'known solution steps were omitted: '+id);
  }
 }
+async function awaitAuthenticated(page){
+ await card(page).first().waitFor();
+ await page.waitForFunction(()=>document.querySelector('#loginButton')?.disabled===false);
+}
 async function authenticate(page,code,{shouldSucceed=true}={}){
  await f(page,'studentCode').fill(code);
  await f(page,'loginButton').click();
  if(shouldSucceed){
-  await card(page).first().waitFor();
-  await page.waitForFunction(()=>document.querySelector('#loginButton')?.disabled===false);
+  await awaitAuthenticated(page);
  }else{
   await page.locator('#loginStatus[data-tone=bad]').waitFor();
   assert.equal(await card(page).count(),0,'failed login opened homework');
@@ -371,9 +379,10 @@ async function browserNumber(browser,n,part=1){
   if(n===14){
    const firstTask=tasks.get(ids[0]);const sourceValue=filterAnswers(firstTask)[0];
    await inputFor(pads.first(),sourceValue,true,firstTask);
+   const beforeReload=gas.auth.length;
    await page.reload({waitUntil:'domcontentloaded'});
-   assert.equal(await card(page).count(),0,'draft became readable before reauthentication');
-   await authenticate(page,codeA);
+   await awaitAuthenticated(page);
+   assert.deepEqual(gas.auth.slice(beforeReload),[codeA],'draft reload did not revalidate the cached pupil');
    assert.equal(await pads.first().locator('[data-answer]').inputValue(),sourceValue,'draft did not survive reload');
   }
   const wantRight=i=>n===1||i%3!==1;
@@ -420,8 +429,9 @@ async function browserNumber(browser,n,part=1){
     assert.equal(await f(page,'returnToAnswers').isVisible(),false,'pending attempt can be edited');
     if(index===0){
      await page.reload({waitUntil:'domcontentloaded'});
-     await f(page,'loginForm').waitFor();
+     await awaitAuthenticated(page);
      assert.equal(readPosts(),1,'reload automatically retried before verified pupil chose to send');
+     await f(page,'changeStudent').click();
      await authenticate(page,codeB);
      assert.equal(await submit.isVisible(),false,'another pupil inherited the pending result');
      await f(page,'changeStudent').click();
@@ -476,12 +486,13 @@ async function browserNumber(browser,n,part=1){
   if(n===14){
    // Reload still must not create another write or reopen a confirmed submit.
    await page.reload({waitUntil:'domcontentloaded'});
-   if(await f(page,'loginForm').isVisible())await authenticate(page,codeA);
+   await awaitAuthenticated(page);
+   await visibleStatus(page,'resultStatus',statusPositive);
    assert.equal(readPosts(),count,'reload initiated automatic write');
    assert.ok(!await submit.isVisible()||!await submit.isEnabled(),'confirmed attempt reopened after reload');
    if(data.forms.length>1){
     await page.goto(origin+'/OGA/'+n+'/homework.html?form=2',{waitUntil:'domcontentloaded'});
-    await authenticate(page,codeA);
+    await awaitAuthenticated(page);
     assert.deepEqual(await card(page).evaluateAll(els=>els.map(el=>el.dataset.taskId)),data.forms[1].taskIds,
       'deep link opened the wrong numbered form');
     assert.equal(await page.locator('#homeworkParts a[aria-current=page]').getAttribute('href'),'?form=2');
@@ -509,6 +520,109 @@ async function browserNumber(browser,n,part=1){
   reports.push([n,'browser login, preview, permission, form '+part+': '+correctCount+'/'+ids.length+' confirmed; '+data.forms.length+' structural links']);
  }finally{await context.close();}
 }
+async function checkRememberedLogin(browser){
+ const {context,gas,page,errors}=await newFixture(browser,{width:390,height:700});
+ const href='/OGA/1/homework.html?form=1';
+ const open=()=>page.goto(origin+href,{waitUntil:'domcontentloaded'});
+ try{
+  // Exercise an actual unchanged legacy form, rather than only seeding the browser.
+  await page.goto(origin+'/OGA/10/dz.html',{waitUntil:'domcontentloaded'});
+  await f(page,'studentCode').fill(codeA);
+  await f(page,'loginButton').click();
+  await page.locator('#welcomeScreen.on').waitFor();
+  assert.equal(await readRemembered(page,legacyRememberKey),codeA,'the legacy form did not save its login');
+  const before=gas.auth.length;
+  await open();
+  await awaitAuthenticated(page);
+  assert.deepEqual(gas.auth.slice(before),[codeA],'the legacy code was not freshly verified by the new form');
+  assert.equal(gas.authPackets.at(-1).programId,'OGE_MATH');
+  assert.equal(await f(page,'studentName').textContent(),codes.get(codeA).name);
+  assert.equal(gas.posts.length,0,'legacy → new autologin caused a journal write');
+
+  await f(page,'changeStudent').click();
+  await f(page,'loginForm').waitFor();
+  assert.equal(await readRemembered(page),null,'change pupil did not clear the same-site cached credential');
+  assert.equal(await readRemembered(page,legacyRememberKey),null,'change pupil left the consumed legacy credential available');
+  const afterChange=gas.auth.length;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await f(page,'loginForm').waitFor();
+  assert.equal(await card(page).count(),0,'change pupil left the previous homework visible');
+  assert.equal(gas.auth.length,afterChange,'logged out pupil was automatically authenticated');
+
+  await authenticate(page,codeB);
+  assert.equal(await readRemembered(page),codeB,'successful manual sign-in was not remembered');
+  await page.goto(origin+'/OGA/14/homework.html?form=1',{waitUntil:'domcontentloaded'});
+  await awaitAuthenticated(page);
+  assert.equal(await f(page,'studentName').textContent(),codes.get(codeB).name);
+
+  gas.mode='auth-offline';
+  const offlineLookup=page.waitForRequest(req=>new URL(req.url()).searchParams.get('action')==='validateStudent');
+  await open();
+  await offlineLookup;
+  await page.waitForFunction(()=>document.querySelector('#loginButton')?.disabled===false);
+  assert.equal(await card(page).count(),0,'offline auth opened cached homework before verification');
+  assert.equal(await readRemembered(page),codeB,'temporary outage erased the credential');
+  assert.equal(await f(page,'studentCode').isVisible(),true,'offline auth removed fallback login');
+  gas.mode='accept';
+  await open();
+  await awaitAuthenticated(page);
+  assert.equal(await f(page,'studentName').textContent(),codes.get(codeB).name);
+
+  await page.evaluate(([key,code])=>localStorage.setItem(key,code),[legacyRememberKey,teacherCode]);
+  await f(page,'changeStudent').click();
+  assert.equal(await readRemembered(page),null,'switching did not clear saved OGE login');
+  assert.equal(await readRemembered(page,legacyRememberKey),teacherCode,'switching cleared an unrelated legacy credential');
+  await authenticate(page,codeB);
+  assert.equal(await readRemembered(page,legacyRememberKey),teacherCode,'new OGE login overwrote an unrelated legacy credential');
+
+  await page.evaluate(([key,code])=>localStorage.setItem(key,code),[rememberKey,invalidCode]);
+  await open();
+  await page.waitForFunction(k=>localStorage.getItem(k)===null,rememberKey);
+  assert.equal(await card(page).count(),0,'revoked credential opened homework');
+  assert.equal(await readRemembered(page,legacyRememberKey),teacherCode,'a revoked OGE code cleared a separate legacy login');
+  const beforeLegacyReject=gas.auth.length;
+  await open();
+  await page.waitForFunction(()=>document.querySelector('#loginButton')?.disabled===false);
+  assert.deepEqual(gas.auth.slice(beforeLegacyReject),[teacherCode],'legacy-only credential was not revalidated');
+  assert.equal(await card(page).count(),0,'legacy non-OGE identity opened new homework');
+  assert.equal(await readRemembered(page,legacyRememberKey),teacherCode,'legacy identity mismatch erased unrelated credentials');
+  assert.equal(await f(page,'studentCode').isVisible(),true,'revoked credential did not return to login');
+  await authenticate(page,codeA);
+  // A different valid pupil's profile may remain in the legacy forms. Exiting
+  // the new form must not silently open that pupil's homework on reload.
+  await page.evaluate(([code,id,name])=>{
+   localStorage.setItem('egeStudentCode',code);
+   localStorage.setItem('egeStudentId',id);
+   localStorage.setItem('egeStudentName',name);
+  },[codeB,codes.get(codeB).id,codes.get(codeB).name]);
+  await f(page,'changeStudent').click();
+  assert.equal(await readRemembered(page),null,'exit retained the new OGE sign-in');
+  assert.equal(await readRemembered(page,legacyRememberKey),codeB,'exit erased the unrelated legacy sign-in');
+  const beforeExitReload=gas.auth.length;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await f(page,'loginForm').waitFor();
+  assert.equal(await card(page).count(),0,'exit was followed by automatic sign-in as a different legacy pupil');
+  assert.equal(gas.auth.length,beforeExitReload,'reload attempted a deliberately dismissed legacy profile');
+
+  await page.goto(origin+'/OGA/10/dz.html',{waitUntil:'domcontentloaded'});
+  await page.locator('#welcomeScreen.on').waitFor();
+  await f(page,'changeStudent').click();
+  await f(page,'studentCode').fill(codeA);
+  await f(page,'loginButton').click();
+  await page.locator('#welcomeScreen.on').waitFor();
+  const afterLegacySwitch=gas.auth.length;
+  await open();
+  await awaitAuthenticated(page);
+  assert.deepEqual(gas.auth.slice(afterLegacySwitch),[codeA],'changed legacy pupil did not become eligible again');
+  assert.equal(await f(page,'studentName').textContent(),codes.get(codeA).name);
+  assert.equal(gas.posts.length,0,'credential restoration caused a journal write');
+  await assertNoSensitiveStorage(page);
+  assert.deepEqual(errors,[]);
+  // Legacy fonts/styles may reference blocked CDNs; unknown GAS calls are not allowed.
+  assert.deepEqual(gas.unexpected.filter(line=>!line.startsWith('Off-origin ')),[]);
+  console.log('PASS OGE homework remembered login · legacy → new, new → new, logout, offline recovery, revoked code, explicit exit guard');
+ }finally{await context.close();}
+}
 let browser;
 try{
  browser=await chromium.launch(launch);
@@ -516,6 +630,8 @@ try{
  try{await checkLinks(fixture.page);assert.deepEqual(fixture.errors,[]);assert.deepEqual(fixture.gas.unexpected,[]);}
  finally{await fixture.context.close();}
  const fails=[];
+ try{await checkRememberedLogin(browser);}
+ catch(error){fails.push(['remembered login',error]);}
  for(const n of exams){
   try{await browserNumber(browser,n);}
   catch(error){fails.push([n,error]);}
