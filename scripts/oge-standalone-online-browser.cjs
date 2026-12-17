@@ -248,6 +248,25 @@ async function draw(p,fy,others,tally){
  }finally{await p.mouse.up();}
  await click(p,'[data-board-tool=cursor]');
 }
+async function drawMaterial(p,other,tally){
+ await click(p,'[data-board-tool=cursor]');
+ for(const page of [p,other])await q(page,'#ogeMaterialViewport').evaluate(rail=>{
+  const graphic=rail.querySelector('#ogeInlineContext svg[aria-label]');
+  if(!graphic)throw new Error('shared route map is not inline');
+  rail.scrollTop+=graphic.getBoundingClientRect().top-rail.getBoundingClientRect().top-55;
+ });
+ await click(p,'[data-board-tool=pen]');
+ const graphic=await q(p,'#ogeInlineContext svg[aria-label]').first().boundingBox();
+ const rail=await q(p,'#ogeMaterialViewport').boundingBox();
+ const x=graphic.x+graphic.width*(tally===1?.36:.52),y=Math.max(rail.y+25,graphic.y+35);
+ assert.ok(y+16<Math.min(rail.y+rail.height,graphic.y+graphic.height));
+ await p.mouse.move(x,y);await p.mouse.down();
+ try{
+  await p.mouse.move(x+24,y+13,{steps:10});
+  await until(async()=>await ink(other,'#ogeMaterialInk')===tally,'live annotation on common condition before release');
+ }finally{await p.mouse.up();}
+ await click(p,'[data-board-tool=cursor]');
+}
 async function test(browser,exam,fileTeacher){
  const staff=await stored(browser,exam,fileTeacher),student=await stored(browser,exam,!fileTeacher);
  const a=staff.p,b=student.p,personal=fileTeacher?staff:student,web=fileTeacher?student:staff;
@@ -261,6 +280,12 @@ async function test(browser,exam,fileTeacher){
   const m=await response(prefix+'/meta');assert.equal(m.collab,1);assert.equal(m.id,scope.tasks[0].id);
   await draw(a,.3,[b],1);await draw(b,.65,[a],2);
   assert.equal(await ink(a),2);assert.equal(await ink(b),2);
+  if(thematic){
+   await b.setViewportSize({width:1060,height:800});
+   await drawMaterial(a,b,1);await drawMaterial(b,a,2);
+   assert.equal(await ink(a),2);assert.equal(await ink(b),2);
+   for(const p of [a,b])assert.equal(await ink(p,'#ogeMaterialInk'),2);
+  }
   const answer=exam===19?scope.tasks[0].answers[0]:'37';
   await b.locator('#ogeInput').fill(answer);
   await a.locator('#ogeSharedAnswers').getByText('Ученик A: '+answer,{exact:true}).waitFor();
@@ -286,6 +311,12 @@ async function test(browser,exam,fileTeacher){
   const next=scope.tasks.find(t=>t.id===current.id);assert.ok(next);
   if(thematic){
    assert.equal(next.contextId,scope.tasks[0].contextId);assert.equal(next.examPosition,2);
+   for(const p of [a,b]){
+    await p.locator('#ogeSource').filter({hasText:'· '+next.sourceId}).waitFor();
+    assert.equal(await ink(p,'#ogeMaterialInk'),0);
+   }
+   await b.locator('#ogePrev').click();
+   await until(async()=>(await ink(a,'#ogeMaterialInk'))===2&&(await ink(b,'#ogeMaterialInk'))===2,'inline annotations restored on original question');
    await b.getByRole('button',{name:'Темы №1–5'}).click();
    await b.getByRole('button',{name:/^Шины/}).click();
    const chosen=await until(async()=>{const row=await response(prefix+'/meta');return scope.tasks.find(t=>t.id===row?.id&&t.themeSlug==='tyres')},'pupil chooses tyre theme');

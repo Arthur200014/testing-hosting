@@ -71,6 +71,38 @@ def assemble(models):
     }
 
 THEME_CSS = """
+
+body.oge-guide[data-foundation][data-focus="work"] .oge-sheet:has(#ogeMaterialPane){
+ display:flex;min-block-size:0;gap:clamp(3px,.7vh,9px);
+}
+#ogeMaterialPane {position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;border:1px solid #d5dacd;border-radius:.5rem;background:var(--paper)}
+#ogeMaterialViewport {position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;touch-action:pan-x pan-y}
+#ogeMaterialViewport:focus-visible {outline:3px solid #975122;outline-offset:-3px}
+#ogeMaterialDocument {padding:.6rem clamp(.55rem,1.3vw,1.05rem) 1rem;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem}
+#ogeMaterialDocument h3 {margin:.3rem 0 0;color:var(--horizon);font:800 clamp(1rem,1.9vw,1.24rem)/1.2 system-ui,sans-serif}
+#ogeInlineContext,#ogeMaterialDocument #ogeStatement{max-width:none;overflow-wrap:anywhere}
+#ogeMaterialDocument #ogeStatement{max-height:none;overflow:visible}
+#ogeInlineContext .of-text {font:500 clamp(.93rem,1.25vw,1.18rem)/1.45 system-ui,sans-serif;white-space:pre-line}
+#ogeInlineContext > :is(img,svg),#ogeMaterialDocument .of-task-original img {
+ display:block;width:100%;height:auto;max-height:none;object-fit:contain;margin:.3rem auto .5rem;
+}
+#ogeMaterialDocument .of-task-original {margin:.5rem 0}
+#ogeMaterialDocument :is(.of-source-issue,.of-task-original) {font-size:.875rem}
+#ogeMaterialDocument > .oge-board {min-height:clamp(160px,35vh,360px)}
+#ogeMaterialDocument > .oge-board:has(#ogeFigure[aria-hidden=true]){display:none}
+#ogeMaterialInk {position:absolute;inset:0;display:block;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:2}
+.oge-material-links{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.oge-material-links button{min-block-size:44px;min-inline-size:44px;font-size:clamp(12px,3vw,14px);padding-inline:.4rem}
+@media (max-width:420px) {
+ .oge-material-links {display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(2,44px)}
+ .oge-material-links button {white-space:normal;line-height:1.12}
+ #ogeMaterialDocument #ogeStatement .of-matching:not(.of-selects) .of-match-row {grid-template-columns:1fr}
+ #ogeMaterialDocument #ogeStatement .of-matching:not(.of-selects) button {display:none}
+ #ogeMaterialDocument #ogeStatement .of-matching:not(.of-selects) select {display:block;min-block-size:44px}
+}
+@media (max-height:430px) and (orientation:landscape) {
+ #ogeMaterialDocument {padding:.25rem .55rem .65rem}
+}
 .oge-practical-entry {display:inline-flex;align-items:center;min-height:44px;padding:.3rem .6rem;color:#153a34;background:#d9eedf;border:1px solid #34705e;border-radius:.45rem;font-weight:750;text-decoration:none}
 .oge-practical-entry:focus-visible,.oge-theme-tools :focus-visible,.oge-theme-library :focus-visible{outline:3px solid #975122;outline-offset:2px}
 .oge-theme-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin:0;padding:.24rem .42rem;border-radius:.42rem;background:var(--paper);color:var(--ink);font:700 .95rem/1.3 system-ui,sans-serif}
@@ -101,8 +133,16 @@ THEME_CSS = """
 
 
 def theme_transform(name, source, patch):
+    if name == 'oge-foundation-display.js':
+        return patch(source,
+            ('    host.append(prompt);add(host,task);',
+             """    host.append(prompt);add(host,task);
+    // The full statement is already visible in a single document scroll pane.
+    if(config.thematic){host.dataset.ofSize='normal';return;}"""),
+            ('  function fit(){\n', '  function fit(){\n    if(config.thematic)return;\n'))
     if name == 'oge-foundation-practice.js':
-        return patch(source, ('if(context&&config.exam<=5&&', 'if(!config.thematic&&context&&config.exam<=5&&'))
+        return patch(source, ('if(context&&config.exam<=5&&', 'if(!config.thematic&&context&&config.exam<=5&&'),
+                     ('  return {addInline,addWorksheet,addPdf};', INLINE_CONTEXT_METHOD))
     if name == 'oge-theory.js':
         return patch(source,
             ('pages: authored,renderMath', 'pages: authored,initialPage=0,label,renderMath'),
@@ -118,7 +158,7 @@ def theme_transform(name, source, patch):
     case 'lens':return"""))
     if name != 'oge-geometry-guide.js':
         return source
-    return patch(source,
+    source=patch(source,
         (" const setParam=new URLSearchParams(location.search).get('set');", """ const search=new URLSearchParams(location.search);
  const requestedTheme=config.thematic.themes.find(group=>group.slug===search.get('theme'));
  const setParam=search.get('set');
@@ -253,4 +293,129 @@ def theme_transform(name, source, patch):
      target.searchParams.set('quest',route.join(','));
      return target.href;
     },"""),
+    )
+
+    return inline_themed_worksheet(source, patch)
+
+
+INLINE_CONTEXT_METHOD = """
+  function renderWorksheetInline(host,common,task,openDialog){
+    display.worksheet(host,task,openDialog);
+    const context=getContext(task);
+    const {group,source}=artifacts(task,'worksheet-inline');
+    // Keep the entire original context together. Native MathML, SVG and tables
+    // are already present when supported; the source image is the bank fallback.
+    common.replaceChildren(...group);
+    for(const n of common.querySelectorAll('img')){n.loading='eager';n.decoding='sync';}
+    if(source&&task.showSourceInline!==false&&task.sourceImageKey!==context?.imageKey){
+      if(task.statement.startsWith('Условие целиком'))host.prepend(source);
+      else{
+        const details=control('details',null,'of-task-original');
+        details.append(control('summary','Оригинал карточки задания'),source);host.append(details);
+      }
+    }
+    if(task.sourceIssue)host.prepend(control('p',task.sourceIssue,'of-source-issue'));
+  }
+  return {addInline,addWorksheet,addPdf,renderWorksheetInline};
+"""
+
+
+def inline_themed_worksheet(source, patch):
+    return patch(source,
+        (" const main=$('.oge-main'), paper=document.createElementNS(svgNS,'svg');",
+         """ const main=$('.oge-main'), paper=document.createElementNS(svgNS,'svg');
+ const sheet=$('.oge-sheet'), materialPane=create('div'),materialViewport=create('div'),materialDoc=create('article');
+ const materialInk=document.createElementNS(svgNS,'svg'),common=create('section');
+ const commonTitle=create('h3','Общее условие'),questionTitle=create('h3','Задание');
+ const question=$('#ogeStatement'),figureBoard=$('#ogeFigure').parentElement;
+ materialPane.id='ogeMaterialPane';materialViewport.id='ogeMaterialViewport';materialDoc.id='ogeMaterialDocument';
+ materialInk.id='ogeMaterialInk';materialInk.setAttribute('aria-label','Пометки на условии и задании');
+ common.id='ogeInlineContext';common.setAttribute('aria-labelledby','ogeInlineContextHeading');
+ commonTitle.id='ogeInlineContextHeading';questionTitle.id='ogeInlineQuestionHeading';
+ materialViewport.tabIndex=0;materialViewport.setAttribute('role','region');materialViewport.setAttribute('aria-label','Общее условие и задание');
+ const positioning=create('nav');positioning.className='oge-material-links';positioning.setAttribute('aria-label','Чтение условия и задания');
+ const jumpContext=create('button','К условию'),jumpQuestion=create('button','К заданию');
+ const scrollUp=create('button','↑'),scrollDown=create('button','↓');
+ for(const b of [jumpContext,jumpQuestion,scrollUp,scrollDown])b.type='button';
+ scrollUp.setAttribute('aria-label','Прокрутить условие вверх');scrollDown.setAttribute('aria-label','Прокрутить условие вниз');
+ function materialScroll(y,x=materialViewport.scrollLeft){
+  pointer?.flush();materialViewport.scrollTo({top:y,left:x,behavior:'instant'});
+ }
+ jumpContext.onclick=()=>materialScroll(0,0);
+ jumpQuestion.onclick=()=>materialScroll(materialViewport.scrollTop+questionTitle.getBoundingClientRect().top-materialViewport.getBoundingClientRect().top-6,0);
+ scrollUp.onclick=()=>materialScroll(materialViewport.scrollTop-materialViewport.clientHeight*.65);
+ scrollDown.onclick=()=>materialScroll(materialViewport.scrollTop+materialViewport.clientHeight*.65);
+ positioning.append(jumpContext,jumpQuestion,scrollUp,scrollDown);
+ materialDoc.append(commonTitle,common,questionTitle,question,figureBoard);
+ materialViewport.append(materialDoc);materialPane.append(materialViewport,materialInk);
+ sheet.append(positioning,materialPane);
+ let materialFrame=0;
+ function refreshMaterial(){
+  if(materialFrame)return;
+  materialFrame=requestAnimationFrame(()=>{
+   materialFrame=0;
+   if(materialViewport.clientHeight){
+    scrollUp.disabled=materialViewport.scrollTop<1;
+    scrollDown.disabled=materialViewport.scrollTop+materialViewport.clientHeight>=materialViewport.scrollHeight-1;
+   }
+   if(JSON.stringify(layout())!==JSON.stringify(frames)){pointer?.flush();syncInk();}
+  });
+ }
+ materialViewport.addEventListener('scroll',refreshMaterial,{capture:true,passive:true});
+ materialDoc.addEventListener('load',refreshMaterial,true);
+ materialDoc.addEventListener('toggle',refreshMaterial,true);
+ paper.addEventListener('wheel',e=>{
+  const r=materialViewport.getBoundingClientRect();
+  if(!r.width||e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;
+  let amount=e.deltaMode===1?16:e.deltaMode===2?materialViewport.clientHeight:1;
+  const sideways=e.deltaX|| (e.shiftKey?e.deltaY:0);
+  if(sideways){
+   const scrollable=[...materialDoc.querySelectorAll('.of-scroll')].find(el=>{
+    const b=el.getBoundingClientRect();return b.top<=e.clientY&&b.bottom>=e.clientY&&b.left<=e.clientX&&b.right>=e.clientX;
+   });
+   if(scrollable&&scrollable.scrollWidth>scrollable.clientWidth){scrollable.scrollLeft+=sideways*amount;e.preventDefault();return;}
+  }
+  materialScroll(materialViewport.scrollTop+(e.shiftKey?0:e.deltaY*amount),materialViewport.scrollLeft);
+  e.preventDefault();
+ },{passive:false});"""),
+        (" const zones=['figure','pad','page'],boards=[$('#ogeInk'),$('#ogePadInk'),paper];",
+         " const zones=['figure','pad','page','material'],boards=[$('#ogeInk'),$('#ogePadInk'),paper,materialInk];"),
+        ("anchors=['figure','pad','claim1','claim2','claim3','text','left','right'];",
+         """anchors=['figure','pad','claim1','claim2','claim3',
+  ...Array.from({length:8},(_,i)=>'materialAsset'+i),
+  'commonText','text','materialContent','left','right'];"""),
+        ("const p=main.getBoundingClientRect(),frames={page:unit};",
+         """const p=main.getBoundingClientRect(),frames={page:unit};
+  const sourceNodes=[...common.querySelectorAll('svg,img,table'),...question.querySelectorAll('svg,img,table')].slice(0,8);
+  const scope={material:materialInk,materialContent:materialDoc,commonText:common.querySelector('.of-text')};
+  sourceNodes.forEach((node,index)=>{scope['materialAsset'+index]=node;
+   const contain=node.closest('.of-scroll');if(contain)scope['materialClip'+index]=contain;
+  });
+  for(const [key,node] of Object.entries(scope)){const r=box(node,p);if(r)frames[key]=r;}"""),
+        ("   if(!frames[key]){bridge(null);continue;}",
+         "   if(!frames[key]||zone==='material'&&!frames.material){bridge(null);continue;}"),
+        ("  if(i<0)return;\n  const layer=frames[zones[i]]?i:2;",
+         "  if(i<0||zones[i]==='material'&&!frames.material)return;\n  const layer=frames[zones[i]]?i:2;"),
+        ("   const i=contains(frames.figure,point)?0:contains(frames.pad,point)?1:2;",
+         "   const i=contains(frames.material,point)?3:contains(frames.figure,point)?0:contains(frames.pad,point)?1:2;"),
+        ("   const list=editableInk().map(r=>({...r,points:project(r,r.zone,frames)})).filter(r=>r.points.length);",
+         "   const list=editableInk().filter(r=>r.zone!=='material'||frames.material).map(r=>({...r,points:project(r,r.zone,frames)})).filter(r=>r.points.length);"),
+        (" for(const node of [main,boards[0],boards[1],$('#ogeStatement')])resizeInk.observe(node);",
+         """ for(const node of [main,boards[0],boards[1],$('#ogeStatement')])resizeInk.observe(node);
+ const materialResize=new ResizeObserver(refreshMaterial);
+ for(const node of [materialViewport,materialDoc])materialResize.observe(node);"""),
+        ("   const dest=mapPoint(q,source[key],frames[key]);",
+         """   const dest=mapPoint(q,source[key],frames[key]);
+   const clip=key.startsWith('materialAsset')&&frames['materialClip'+key.slice('materialAsset'.length)];
+   if(clip&&!contains(clip,dest)){bridge(null);continue;}"""),
+        ("    claims.forEach((c,i)=>out['claim'+(i+1)]=box(c,rect));",
+         """    claims.forEach((c,i)=>out['claim'+(i+1)]=box(c,rect));
+    const material=p.querySelector('[data-oge-pdf-materials]');
+    out.material=unit;out.materialContent=box(material||text,rect);
+    out.commonText=box(material?.querySelector('.of-text'),rect);
+    [...material?.querySelectorAll('svg,img,table')??[]].slice(0,8).forEach((el,i)=>out['materialAsset'+i]=box(el,rect));"""),
+        ("  foundation.addWorksheet($('#ogeStatement'),task,openDialog);",
+         """  foundation.renderWorksheetInline($('#ogeStatement'),common,task,openDialog);
+  if(changed)materialScroll(0,0);
+  refreshMaterial();"""),
     )
