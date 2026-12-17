@@ -1,0 +1,32 @@
+name: SA-08 shipped ordinary close in stock cabinet
+on:
+  push:
+    branches: [probe/sa08-shipped-ordinary-close-20261217]
+    paths:
+      - '.github/workflows/sa08-shipped-ordinary-close.yml'
+      - '.ci/sa08-shipped-ordinary-close/**'
+permissions:
+  contents: read
+concurrency:
+  group: sa08-shipped-ordinary-close-single
+  cancel-in-progress: false
+jobs:
+  shipped-close-loopback:
+    if: github.ref == 'refs/heads/probe/sa08-shipped-ordinary-close-20261217' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout only the isolated workflow
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: control
+      - name: Checkout immutable public application base
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: application
+          ref: 7449c152acd9a570632e651ded5487b09ad047e6
+      - name: Exercise the actual teacher button and product close route
+        shell: bash
+        run: bash control/.ci/sa08-shipped-ordinary-close/hosted.sh "$GITHUB_WORKSPACE/application"

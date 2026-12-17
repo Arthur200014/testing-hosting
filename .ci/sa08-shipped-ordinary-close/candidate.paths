@@ -1,0 +1,14 @@
+docs/deployment/sa08-observed-room-lifecycle.md
+platform/lesson-video-call.css
+platform/lesson-video-call.mjs
+platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs
+platform/src/Platform.Api/VideoConferencing/CallSession.cs
+platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewEndpoints.cs
+platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewLane.cs
+platform/src/Platform.Api/VideoConferencing/ObservedCallLifecycle.cs
+platform/src/Platform.Api/VideoConferencing/PreviewLiveKitProvider.cs
+platform/student.html
+platform/teacher.html
+platform/test-fixtures/lesson-video-call-browser.mjs
+platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoOrdinaryClose.cs
+platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.ObservedLifecycle.cs

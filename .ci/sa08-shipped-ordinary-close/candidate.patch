@@ -1,0 +1,2355 @@
+diff --git a/docs/deployment/sa08-observed-room-lifecycle.md b/docs/deployment/sa08-observed-room-lifecycle.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..24149f07c8f55a883a941f896d5a57f5ca295275
+--- /dev/null
++++ b/docs/deployment/sa08-observed-room-lifecycle.md
+@@ -0,0 +1,103 @@
++# SA-08 observed ordinary close, private staging candidate
++
++No production activation or migration is performed by this candidate. The
++normal host and the existing unbound pilot keep their previous behavior. The
++ordinary-close action is mapped only in explicitly configured private staging;
++its feature flag is OFF by default. Ordinary room shutdown is
++weaker than the existing strong room termination or participant revocation
++contracts. A confirmed ordinary close does not prove hard expiry or revocation
++of issued credentials. Board rooms, content, permits, lessons, attendance and
++student attempts are not written.
++
++## Private pilot contract
++
++Require the existing verified video preview and its exact HTTPS cabinet
++origin, restricted workspace allowlist, isolated call database, and a dedicated
++provider. The immutable **VideoCallPreview:ObservedProviderDeploymentId**
++binds new reservations to that exact provider deployment. The separate
++**VideoCallPreview:OrdinaryCloseEnabled** controls the new action/status. Do
++not rotate the deployment identifier or point the new binding at a database
++with active unbound/foreign reservations. Switching off the action alone keeps
++the existing bound provider so it does not change active room identity.
++Without a binding, an enabled close flag fails closed. Production never
++maps the new action.
++
++The existing teacher/lesson video-call API adds **POST /end** (that prefix,
++not an external or provider endpoint), accepting only sessionId plus
++expectedGeneration. It returns state ended with HTTP 200, ending with
++HTTP 202, or an unconfirmed/unavailable response. Both ordinary roles can
++read an authorized persisted status via the existing GET, including after
++lesson completion while exact class/lesson access applies. Only the teacher
++can close. Once a call exists, that teacher may close it after lesson
++completion if their current class rights still apply; no new start/join is
++allowed on a completed lesson. There is no second generation.
++
++After HTTP admission, the endpoint awaits one server-owned attempt in the
++same dependency-injection scope. The initial policy is 17 seconds plus up to
++3 seconds of total deadline reserved for a trusted terminal write. Its token
++is linked to host shutdown, not to browser navigation. An admitted request
++may finish after its client goes away, but never survives process shutdown.
++Unconfirmed client responses must use read-only status, never automatic
++repeat of a provider write. No new endpoints open at default configuration.
++
++## Durable sequence
++
++1. An authorized teacher starts an exact lesson-scoped call. Derive the same
++   existing preview reservation key from the trusted lesson ID, independent of
++   actor or client; PostgreSQL enforces uniqueness by workspace and key. An
++   unbound reservation from the existing preview blocks rather than spawning a
++   second room. Reserve the bound deployment's exact room name before
++   CreateRoom. Require the expected opaque ownership marker when observing it.
++2. After ambiguous creation remain in provisioning with no grants. An
++   authorized repeat observes the existing reservation and adopts only a
++   positively identified room. Missing does not prove CreateRoom was never
++   dispatched; do not repeat CreateRoom, remove the reservation or roll over.
++3. An authorized teacher requests ordinary close of the exact session and
++   generation. Atomically commit active → ending, which stops new TAS grants.
++   Only the winner of that durable transition can attempt remote DeleteRoom.
++   If its own read reports the room absent, it needs no DeleteRoom. Otherwise
++   require the expected marker, one application-level DeleteRoom dispatch,
++   a trusted reply and a separate positive observation of absence. Unknown
++   reply, untrusted room identity or continued presence leaves ending.
++4. Only the original winner records ended from that sequence, using a bounded
++   receipt write and the conditional PostgreSQL transition. Repeat close does
++   not repeat the delete or mark ended. An authorized diagnostic can observe
++   presence, absence, or unknown, but cannot change ending. Even absence
++   observed by another process is only a point-in-time result, possibly while
++   the winner's remote operation is in flight. A crash before dispatch or an
++   interrupted reply/receipt can leave the reservation pending.
++
++LiveKit DeleteRoom is name-only: a separate ListRooms marker check is not a
++condition the provider enforces atomically. In the pinned source the service
++uses an existence check followed by the room router's CreateRoom internally,
++so a provider-side disappearance race still needs staged validation. This
++candidate only prevents duplicate application dispatches, not provider-side
++race or retry semantics. Require an exclusive dedicated provider and room-name
++namespace with no other writers. Keep the instance identity stable for the
++same provider and change it on replacement. Do not adopt rows or trust results
++from another deployment, partition, DNS cutover, or backup.
++
++## Interrupted close and criteria to wire it
++
++- Leave an indeterminate row in ending and stop issuing new TAS grants. An
++  operator must first establish that the original dispatcher and any provider
++  request have settled, then inspect trusted provider logs/inventory for the
++  exact reserved identity. Do not assume quiescence from elapsed time, a lone
++  absence snapshot, or a short token lifetime. There is no automatic retry,
++  fallback, force-close, direct data edit, or automatic generation rollover.
++  If quiescence cannot be proved, keep the call unavailable. A reviewed
++  operator reconciliation mechanism is required before enabling this workflow;
++  this candidate intentionally only supplies read-only diagnostics.
++- Validate the tagged provider in an isolated TLS stand: two authorized
++  browsers disconnect, the exact room is absent, the independent board
++  still draws, and repeated close, natural disappearance, provider failure,
++  restart and persistence behave as described. Test on the same deployment
++  and permissions intended for activation.
++- Review teacher authority to manage the exact lesson (including a lesson
++  just completed), operator recovery of indeterminate creates/closes, UI
++  pending-state copy, availability flags and log redaction. No hard participant
++  revocation, credential lifetime or strong-room-end claim follows.
++
++LiveKit protocol references:
++[RoomService](https://docs.livekit.io/reference/other/roomservice-api/) and
++[server v1.14.0](https://github.com/livekit/livekit/blob/v1.14.0/pkg/service/roomservice.go).
+diff --git a/platform/lesson-video-call.css b/platform/lesson-video-call.css
+index bf45bee2041c2c6f1446abb460f159509586e836..44dc3eb672292b1aa3fb8425ac55b29a9e840797 100644
+--- a/platform/lesson-video-call.css
++++ b/platform/lesson-video-call.css
+@@ -11,3 +11,4 @@
+ .tas-lesson-video-remote button{margin-top:8px}
+ .tas-lesson-video input{width:100%;min-height:var(--tas-target,44px);font-size:14px}
+ @media(max-width:430px){.tas-lesson-video-actions button{flex:1 1 125px}}
++.tas-lesson-video-actions .tas-lesson-video-end{border-color:#b15c66;color:#782b36;margin-inline-start:auto}
+diff --git a/platform/lesson-video-call.mjs b/platform/lesson-video-call.mjs
+index 28c000fe83b40e716ec615522d6dd5d16b9a489d..572b8ea63508d4feb7850ed005e7ef6f5b059caf 100644
+--- a/platform/lesson-video-call.mjs
++++ b/platform/lesson-video-call.mjs
+@@ -11,8 +11,25 @@ const sessionOf=x=>x&&validId(x.id)&&Number.isSafeInteger(x.generation)&&x.gener
+ export function videoAvailability(x,role) {
+   if(!x||x.available!==true||typeof x.canStart!=='boolean'||!('session' in x)||
+      (x.session!==null&&!sessionOf(x.session))) return null;
+-  return {session:sessionOf(x.session),canStart:role==='teacher'&&x.canStart===true};
++  const session=sessionOf(x.session);
++  const canStart=role==='teacher'&&x.canStart===true;
++  // Older previews retain their exact contract and never expose an end-for-all action.
++  if(!('state' in x)&&!('canEnd' in x)&&!('canJoin' in x))return {session,canStart};
++  if(!['idle','starting','active','ending','ended','unavailable'].includes(x.state)||
++     typeof x.canEnd!=='boolean'||typeof x.canJoin!=='boolean'||
++     (['active','ending','ended'].includes(x.state)&&!session)||
++     (x.state==='idle'&&session))return null;
++  const isActive=x.state==='active';
++  return {session,state:x.state,canStart:x.state==='idle'&&canStart,
++    canEnd:role==='teacher'&&isActive&&x.canEnd,canJoin:isActive&&x.canJoin};
+ }
++const sameSession=(a,b)=>a&&b&&a.id.toLowerCase()===b.id.toLowerCase()&&a.generation===b.generation;
++const joinable=a=>!!a&&(a.state===undefined?!!a.session:a.canJoin===true);
++const endCopy={
++  ending:'Завершаем звонок для всех. Урок и доска остаются открыты.',
++  endUnknown:'Не удалось подтвердить завершение звонка для всех. Проверьте состояние. Если связь ещё открыта, можете выйти только за себя.',
++  ended:'Звонок завершён для всех. Урок и доска остаются открыты.'
++};
+ function credentialOf(x) {
+   const url=new URL(x?.url);
+   if(url.protocol!=='wss:'||url.username||url.password||url.search||url.hash||
+@@ -56,24 +73,43 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+   if(page.protocol!=='https:'||page.pathname!=='/video-pilot/cabinet/'+role+'.html'||
+      new URL(import.meta.url).origin!==page.origin||
+      doc.head.querySelector('meta[name="tas-video-call-preview"]')?.content!=='1')
+-    return {sync(){},clear(){}};
++    return {sync(){},clear(){},reset(){}};
+   const apiOrigin=page.origin;
+-  let target=null;
++  let target=null,authInstance;
++  // No bearer in this memory. Bound it without discarding a previous local write fence.
++  const closureHistory=new Map(),historyLimit=64;
+   const active=t=>target===t&&!t.signal.aborted;
++  const closureKey=(t,session)=>t.id+':'+session.id.toLowerCase()+':'+session.generation;
++  const canRemember=(t,session)=>!!session&&
++    (closureHistory.has(closureKey(t,session))||closureHistory.size<historyLimit);
++  function rememberClosure(t,fence){
++    if(canRemember(t,fence.session))closureHistory.set(closureKey(t,fence.session),{...fence});
++  }
++  function showClosure(t) {
++    if(t.closeFence)show(t,t.closeFence.phase,endCopy[t.closeFence.phase]);
++  }
+   function show(t,phase,message) {
+     if(!active(t))return;
+-    const {wrap,label,primary,mic,camera,leave,refresh,share}=t.ui;
++    const {wrap,label,primary,mic,camera,leave,refresh,share,shareLink,end}=t.ui;
++    t.uiPhase=phase;t.uiText=message;
+     wrap.dataset.callState=phase;label.textContent=message;
++    const fenced=!!t.closeFence;
++    const canJoin=joinable(t.availability),canStart=!!t.availability?.canStart;
+     const connected=phase==='connected', busy=['requesting','granted','reconnecting','leaving'].includes(phase);
+-    primary.hidden=busy||connected||phase==='leaveFailed'||!(t.availability?.session||t.availability?.canStart);
+-    primary.textContent=t.availability?.session?'Подключиться':'Начать звонок';
+-    refresh.hidden=busy||connected||!!t.availability?.session||!!t.availability?.canStart;
+-    mic.hidden=camera.hidden=!connected;
++    primary.hidden=fenced||busy||connected||phase==='leaveFailed'||!(canJoin||canStart);
++    primary.textContent=canJoin?'Подключиться':'Начать звонок';
++    refresh.textContent=fenced?'Проверить состояние':'Проверить звонок';
++    refresh.hidden=fenced
++      ? t.closeFence.phase==='ended'||t.endWrite||t.closeReading||busy
++      : busy||connected||canJoin||canStart;
++    mic.hidden=camera.hidden=!connected||fenced;
+     mic.disabled=camera.disabled=t.devicePending;
+     mic.setAttribute('aria-pressed',String(t.mic));camera.setAttribute('aria-pressed',String(t.camera));
+-    leave.hidden=!connected&&phase!=='leaveFailed'&&phase!=='reconnecting';
++    leave.hidden=!connected&&phase!=='leaveFailed'&&phase!=='reconnecting'&&!(fenced&&t.handle&&!busy);
+     leave.textContent=phase==='leaveFailed'?'Повторить выход':'Выйти из звонка';
+-    share.hidden=role!=='teacher'||!t.availability?.session;
++    share.hidden=fenced||role!=='teacher'||!canJoin;
++    if(share.hidden){shareLink.hidden=true;shareLink.value='';}
++    if(end)end.hidden=fenced||busy||phase==='leaveFailed'||!t.availability?.canEnd||!canRemember(t,t.availability.session);
+   }
+   function hide(t) {
+     if(!active(t))return;
+@@ -84,7 +120,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+     if(t.ui.wrap.parentNode!==t.slot)t.slot.append(t.ui.wrap);
+     t.slot.hidden=false;
+   }
+-  async function request(t,method,suffix='',body) {
++  async function request(t,method,suffix='',body,includeStatus=false) {
+     const token=getToken();
+     if(!active(t)||!token)throw new Error();
+     const headers={Authorization:'Bearer '+token,Accept:'application/json'};
+@@ -95,7 +131,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+     });
+     if(!res.ok){const error=new Error();error.status=res.status;throw error;}
+     const x=await res.json();if(!active(t))throw new Error();
+-    return x;
++    return includeStatus?{status:res.status,value:x}:x;
+   }
+   function detachTracks(t,h) {
+     for(const {track,node} of h.tracks.values()){
+@@ -112,24 +148,102 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+     h.closing=job;
+     try{await job;}finally{h.closing=null;}
+   }
++  function clearClosedMedia(t) {
++    const handle=t.handle||t.connectingHandle;
++    t.handle=t.connectingHandle=null;t.camera=t.mic=false;
++    if(handle){
++      handle.retired=true;detachTracks(t,handle);
++      for(const pub of handle.room.localParticipant.trackPublications?.values()||[]){
++        try{pub.track?.stop();}catch{}
++      }
++      void disconnect(t,handle).catch(()=>{});
++    }
++  }
++  function closure(t,session,phase) {
++    if(!active(t)||!session)return;
++    const prev=t.closeFence;
++    if(prev&&(!sameSession(prev.session,session)||prev.phase==='ended'))return;
++    if(phase==='endUnknown'&&prev?.phase==='ending'&&prev.accepted)phase='ending';
++    t.closeFence={session,phase,accepted:prev?.accepted===true};
++    rememberClosure(t,t.closeFence);
++    if(phase==='ended')clearClosedMedia(t);
++    showClosure(t);
++  }
++  async function reconcileClosure(t) {
++    const fence=t.closeFence;
++    if(!active(t)||!fence||fence.phase==='ended'||t.closeReading||t.endWrite)return;
++    t.closeReading=true;show(t,fence.phase,endCopy[fence.phase]);
++    try {
++      const current=videoAvailability(await request(t,'GET'),role);
++      if(!active(t)||t.closeFence.phase==='ended')return;
++      if(sameSession(current?.session,fence.session)&&['ending','ended'].includes(current.state)){
++        if(current.state==='ending')t.closeFence.accepted=true;
++        closure(t,fence.session,current.state);
++      }else closure(t,fence.session,'endUnknown');
++    }catch{closure(t,fence.session,'endUnknown');}
++    finally{
++      t.closeReading=false;
++      if(active(t))showClosure(t);
++    }
++  }
++  async function endForEveryone(t) {
++    const expected=t.availability?.session;
++    if(role!=='teacher'||!active(t)||!canRemember(t,expected)||!t.availability.canEnd||t.busy||t.closeFence)return;
++    t.endWrite=true;closure(t,expected,'ending');
++    try{
++      const {status,value}=await request(t,'POST','/end',
++        {sessionId:expected.id,expectedGeneration:expected.generation},true);
++      if(!active(t))return;
++      if(!sameSession(sessionOf(value?.session),expected))throw new Error();
++      if(status===200&&value.state==='ended')closure(t,expected,'ended');
++      else if(status===202&&value.state==='ending'){
++        t.closeFence.accepted=true;rememberClosure(t,t.closeFence);
++      }
++      else throw new Error();
++    }catch{closure(t,expected,'endUnknown');}
++    finally{
++      t.endWrite=false;
++      if(active(t))showClosure(t);
++    }
++    // A write is never replayed. At most one automatic read, then an explicit refresh.
++    if(active(t)&&t.closeFence.phase!=='ended')await reconcileClosure(t);
++  }
++  function showAvailability(t,state) {
++    t.availability=state;
++    if(!t.ui){installStyle(doc);t.ui=build(t);}
++    place(t);
++    const saved=state.state!==undefined&&state.session&&closureHistory.get(closureKey(t,state.session));
++    if(saved)t.closeFence={...saved};
++    if(['ending','ended'].includes(state.state)){
++      closure(t,state.session,state.state);
++      if(state.state==='ending'&&t.closeFence.phase!=='ended'){
++        t.closeFence.accepted=true;rememberClosure(t,t.closeFence);
++      }
++      showClosure(t);return;
++    }
++    if(t.closeFence){showClosure(t);return;}
++    show(t,'ready',joinable(state)?'Можно подключиться к звонку.':
++      state.canStart?'Звонок ещё не начался.':
++      state.state==='starting'?'Звонок запускается.':
++      state.state==='unavailable'||state.state==='active'?'Подключение пока недоступно.':
++      'Преподаватель ещё не начал звонок.');
++  }
+   async function discovery(t) {
+     if(!active(t)||t.discovering)return;
++    if(t.closeFence){await reconcileClosure(t);return;}
+     t.discovering=true;
+     try{
+       const state=videoAvailability(await request(t,'GET'),role);
++      if(t.closeFence)return;
+       if(!state){hide(t);return;}
+-      t.availability=state;
+-      if(!t.ui){installStyle(doc);t.ui=build(t);}
+-      place(t);
+-      show(t,'ready',state.session?'Можно подключиться к звонку.':
+-        state.canStart?'Звонок ещё не начался.':'Преподаватель ещё не начал звонок.');
+-    }catch{hide(t);}
++      showAvailability(t,state);
++    }catch{if(!t.closeFence)hide(t);}
+     finally{t.discovering=false;}
+   }
+   async function join(t) {
+-    if(!active(t)||t.busy||t.handle||!t.availability||(!t.availability.session&&!t.availability.canStart))return;
++    if(!active(t)||t.busy||t.closeFence||t.handle||(!joinable(t.availability)&&!t.availability?.canStart))return;
+     t.busy=true;show(t,'requesting','Проверяем доступ к звонку.');
+-    let access,handle;
++    let access,handle,needsObservedRefresh=false;
+     try {
+       // Do not fetch the SDK or create a room until an explicit button press.
+       const sdk=await sdkLoader(doc);
+@@ -139,6 +253,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+         if(!session&&role==='teacher'&&t.availability.canStart){
+           session=sessionOf(await request(t,'POST'));
+           if(!session)throw new Error();
++          needsObservedRefresh=t.availability.state!==undefined;
+           t.availability={...t.availability,session};
+         }
+         if(!session)throw new Error();
+@@ -149,11 +264,12 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+       }
+       show(t,'granted','Доступ получен. Устанавливаем связь.');
+       const room=new sdk.Room({adaptiveStream:false,dynacast:false});
+-      handle={room,tracks:new Map(),closed:false,closing:null};
++      handle={room,session,tracks:new Map(),closed:false,closing:null};
++      t.connectingHandle=handle;
+       const abort=()=>void disconnect(t,handle).catch(()=>{});
+       t.signal.addEventListener('abort',abort,{once:true});
+       room.on(sdk.RoomEvent.TrackSubscribed,(track,pub)=>{
+-        if(!active(t)||handle.closed||handle.closing||!['audio','video'].includes(track.kind))return;
++        if(!active(t)||handle.retired||handle.closed||handle.closing||!['audio','video'].includes(track.kind))return;
+         const previous=handle.tracks.get(pub.trackSid);
+         if(previous){previous.track.detach(previous.node);previous.node.remove();}
+         const node=track.attach();node.autoplay=true;node.playsInline=true;
+@@ -171,26 +287,47 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+       });
+       if(sdk.RoomEvent.Reconnecting&&sdk.RoomEvent.Reconnected){
+         room.on(sdk.RoomEvent.Reconnecting,()=>{
+-          if(active(t)&&t.handle===handle&&!handle.closing)show(t,'reconnecting','Восстанавливаем связь. Урок остаётся открыт.');
++          if(active(t)&&t.handle===handle&&!t.closeFence&&!handle.closing)show(t,'reconnecting','Восстанавливаем связь. Урок остаётся открыт.');
+         });
+         room.on(sdk.RoomEvent.Reconnected,()=>{
+-          if(active(t)&&t.handle===handle&&!handle.closing)show(t,'connected','Связь восстановлена.');
++          if(active(t)&&t.handle===handle&&!t.closeFence&&!handle.closing)show(t,'connected','Связь восстановлена.');
+         });
+       }
+-      room.on(sdk.RoomEvent.Disconnected,()=>{
+-        if(!active(t)||handle.closing||t.handle!==handle)return;
+-        handle.closed=true;detachTracks(t,handle);t.handle=null;t.camera=t.mic=false;
+-        show(t,'ready','Связь прервалась. Можно подключиться снова.');
++      room.on(sdk.RoomEvent.Disconnected,reason=>{
++        const roomDeleted=sdk.DisconnectReason?.ROOM_DELETED;
++        const wasDeleted=t.availability?.state!==undefined&&typeof roomDeleted==='number'&&reason===roomDeleted;
++        if(!active(t)||handle.retired||(!wasDeleted&&handle.closing)||
++           !(t.handle===handle||t.connectingHandle===handle))return;
++        handle.closed=true;detachTracks(t,handle);t.handle=t.connectingHandle=null;t.camera=t.mic=false;
++        if(wasDeleted){
++          closure(t,handle.session,'endUnknown');
++          void reconcileClosure(t);
++        }else if(t.closeFence)showClosure(t);
++        else show(t,'ready','Связь прервалась. Можно подключиться снова.');
+       });
+       try{await room.connect(access.url,access.token,{autoSubscribe:true});}
+       finally{access=null;t.signal.removeEventListener('abort',abort);}
+       if(!active(t)){await disconnect(t,handle).catch(()=>{});return;}
++      if(t.closeFence)return;
+       if(room.state!=='connected')throw new Error();
+-      t.handle=handle;show(t,'connected','Связь установлена. Включите микрофон или камеру, когда будете готовы.');
++      t.handle=handle;t.connectingHandle=null;
++      show(t,'connected','Связь установлена. Включите микрофон или камеру, когда будете готовы.');
++      if(needsObservedRefresh){
++        try {
++          const state=videoAvailability(await request(t,'GET'),role);
++          if(active(t)&&!t.closeFence&&t.handle===handle&&sameSession(state?.session,session)){
++            if(['ending','ended'].includes(state.state))showAvailability(t,state);
++            else if(state.state==='active'){
++              t.availability=state;
++              show(t,t.uiPhase,t.uiText);
++            }
++          }
++        }catch{/* Still allow leaving an established local connection. */}
++      }
+     }catch{
+       await disconnect(t,handle).catch(()=>{});
+-      if(active(t))hide(t);
+-    }finally{access=null;t.busy=false;}
++      if(active(t)&&!t.closeFence)hide(t);
++    }finally{if(t.connectingHandle===handle)t.connectingHandle=null;access=null;t.busy=false;}
+   }
+   async function leave(t) {
+     if(!active(t)||!t.handle||t.busy)return;
+@@ -199,12 +336,15 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+       await disconnect(t,handle);
+       if(!active(t))return;
+       t.handle=null;t.mic=t.camera=false;
+-      show(t,'ready','Вы вышли. Звонок остальных участников и урок продолжаются.');
+-    }catch{show(t,'leaveFailed','Выход не подтверждён. Можно повторить выход.');}
+-    finally{t.busy=false;}
++      if(t.closeFence)showClosure(t);
++      else show(t,'ready','Вы вышли. Звонок остальных участников и урок продолжаются.');
++    }catch{
++      if(t.closeFence)showClosure(t);
++      else show(t,'leaveFailed','Выход не подтверждён. Можно повторить выход.');
++    }finally{t.busy=false;}
+   }
+   async function device(t,name) {
+-    if(!active(t)||!t.handle||t.busy||t.devicePending)return;
++    if(!active(t)||!t.handle||t.busy||t.devicePending||t.closeFence)return;
+     const handle=t.handle,next=!t[name];t.devicePending=true;
+     show(t,'connected','Меняем настройку.');
+     let message='Связь установлена.';
+@@ -215,7 +355,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+     }catch{message='Не получилось изменить настройку. Проверьте разрешения браузера.';}
+     finally{
+       t.devicePending=false;
+-      if(active(t)&&t.handle===handle&&!t.busy)show(t,'connected',message);
++      if(active(t)&&t.handle===handle&&!t.busy&&!t.closeFence)show(t,'connected',message);
+       else if(handle.closed)try{await handle.room.disconnect();}catch{}
+     }
+   }
+@@ -240,6 +380,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+     });
+     play.hidden=true;remote.append(media,play);
+     const share=button('Ссылка ученику','secondary',()=>{
++      if(t.closeFence||!active(t)||!joinable(t.availability))return;
+       const href=new URL('./student.html',doc.location.href);href.hash='lesson-call='+t.id;
+       shareLink.value=href.href;shareLink.hidden=false;shareLink.focus();shareLink.select();
+       // Returning an authorized lesson URL does not copy/send credentials.
+@@ -247,27 +388,39 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
+     const shareLink=element(doc,'input');shareLink.type='url';shareLink.readOnly=true;shareLink.hidden=true;
+     shareLink.setAttribute('aria-label','Ссылка ученику на звонок');
+     controls.append(primary,refresh,mic,camera,leaveButton,share);
++    const end=role==='teacher'?button('Завершить для всех','secondary tas-lesson-video-end',()=>void endForEveryone(t)):null;
++    if(end){end.hidden=true;controls.append(end);}
+     wrap.append(heading,label,remote,controls,shareLink);
+-    return {wrap,label,primary,refresh,mic,camera,leave:leaveButton,share,remote,media,play};
++    return {wrap,label,primary,refresh,mic,camera,leave:leaveButton,share,shareLink,end,remote,media,play};
+   }
+   function clear(){
+     const old=target;target=null;
+     if(!old)return;
++    const fence=old.closeFence;
++    if(fence)rememberClosure(old,old.endWrite&&fence.phase==='ending'&&!fence.accepted
++      ?{...fence,phase:'endUnknown'}:fence);
+     old.controller.abort();
+     old.ui?.wrap.remove();old.slot.hidden=true;
+     if(old.handle)void disconnect(old,old.handle).catch(()=>{});
+   }
++  function reset(){
++    clear();closureHistory.clear();authInstance=undefined;
++  }
+   function sync(slot,lessonId,instance) {
+-    if(!slot||!validId(lessonId)||!getToken()) {clear();return;}
+-    if(target?.id===lessonId&&target.instance===instance){
++    if(!getToken()){reset();return;}
++    if(!Object.is(authInstance,instance)){reset();authInstance=instance;}
++    if(!slot||!validId(lessonId)){clear();return;}
++    lessonId=lessonId.toLowerCase();
++    if(target?.id===lessonId&&Object.is(target.instance,instance)){
+       if(target.slot!==slot)target.slot.hidden=true;
+       target.slot=slot;slot.hidden=true;place(target);return;
+     }
+     clear();slot.hidden=true;
+     const controller=new AbortController();
+     target={id:lessonId,slot,instance,controller,signal:controller.signal,availability:null,ui:null,
+-      handle:null,busy:false,discovering:false,devicePending:false,camera:false,mic:false};
++      handle:null,connectingHandle:null,busy:false,discovering:false,devicePending:false,camera:false,mic:false,
++      closeFence:null,endWrite:false,closeReading:false};
+     void discovery(target);
+   }
+-  return {sync,clear};
++  return {sync,clear,reset};
+ }
+diff --git a/platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs b/platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs
+index 21040b4c383cf26ff8e17e74d2b1d7d69a02893d..8bcad419d74b8d7cb3fe5db8136fdc9660725b3d 100644
+--- a/platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs
++++ b/platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs
+@@ -199,23 +199,30 @@ public sealed class ActiveTeacherSessionHandler(PlatformDbContext db, TimeProvid
+     protected override async Task HandleRequirementAsync(
+         AuthorizationHandlerContext context, ActiveTeacherSessionRequirement requirement)
+     {
+-        if (!Guid.TryParse(context.User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var teacherId) ||
+-            !Guid.TryParse(context.User.FindFirstValue(JwtRegisteredClaimNames.Jti), out var sessionId) ||
+-            !Guid.TryParse(context.User.FindFirstValue("workspace_id"), out var workspaceId) ||
+-            !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId))
+-            return;
++        if (await IsActiveAsync(db, context.User, clock.GetUtcNow(), CancellationToken.None))
++            context.Succeed(requirement);
++    }
+ 
+-        var scopedRole = context.User.FindFirstValue("workspace_role");
+-        var active = await db.TeacherSessions.AsNoTracking().AnyAsync(s =>
++    // The ordinary-close operation shares these exact auth predicates, but must
++    // re-check them with its own bounded server token after HTTP admission.
++    internal static Task<bool> IsActiveAsync(PlatformDbContext db, ClaimsPrincipal principal,
++        DateTimeOffset now, CancellationToken ct)
++    {
++        if (!Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out var teacherId) ||
++            !Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Jti), out var sessionId) ||
++            !Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspaceId) ||
++            !Guid.TryParse(principal.FindFirstValue("membership_id"), out var membershipId))
++            return Task.FromResult(false);
++
++        var scopedRole = principal.FindFirstValue("workspace_role");
++        return db.TeacherSessions.AsNoTracking().AnyAsync(s =>
+             s.Id == sessionId && s.MembershipId == membershipId &&
+-            s.RevokedAt == null && s.ExpiresAt > clock.GetUtcNow() &&
++            s.RevokedAt == null && s.ExpiresAt > now &&
+             s.Membership.TeacherUserId == teacherId &&
+             s.Membership.WorkspaceId == workspaceId &&
+             s.Membership.IsActive && s.Membership.TeacherUser.IsActive &&
+             s.Membership.Workspace.IsActive &&
+             s.Membership.Role == scopedRole &&
+-            (s.Membership.Role == "owner" || s.Membership.Role == "teacher"));
+-
+-        if (active) context.Succeed(requirement);
++            (s.Membership.Role == "owner" || s.Membership.Role == "teacher"), ct);
+     }
+ }
+diff --git a/platform/src/Platform.Api/VideoConferencing/CallSession.cs b/platform/src/Platform.Api/VideoConferencing/CallSession.cs
+index 295397ad49f18320cbb02e48fd03c17060d8c49d..c86b975d7ee29153deeb375430d5aa4d3ddf9cef 100644
+--- a/platform/src/Platform.Api/VideoConferencing/CallSession.cs
++++ b/platform/src/Platform.Api/VideoConferencing/CallSession.cs
+@@ -11,6 +11,13 @@ public sealed record CallActor(
+ 
+ public sealed record CreateCallSessionRequest(Guid LessonId, string IdempotencyKey);
+ 
++// The store enforces uniqueness on (WorkspaceId, key). All lesson-preview
++// paths share the same reservation, independent of browser, request or teacher.
++internal static class LessonCallReservationKey
++{
++    internal static string For(Guid lessonId) => $"lesson-preview-v1:{lessonId:N}";
++}
++
+ public sealed record JoinCallSessionRequest(Guid CallSessionId, int ExpectedGeneration);
+ 
+ public sealed record RevokeCallParticipantRequest(
+diff --git a/platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewEndpoints.cs b/platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewEndpoints.cs
+index 7327ce7d9dd0bed2fea2dd0009c7140c824bd974..c8192580a4cd436b4826232f1f486ee6346f1f26 100644
+--- a/platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewEndpoints.cs
++++ b/platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewEndpoints.cs
+@@ -12,61 +12,136 @@ namespace TestingHosting.Platform.VideoConferencing;
+ internal static class LessonVideoPreviewEndpoints
+ {
+     private sealed record CallSummary(Guid Id, int Generation);
+-    private sealed record Discovery(bool Available, bool CanStart, CallSummary? Session);
++    private sealed record Discovery(bool Available, bool CanStart, CallSummary? Session,
++        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? State = null,
++        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanEnd = null,
++        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanJoin = null);
++    private sealed record CloseReceipt(string State, CallSummary Session);
+     private static readonly Discovery Unavailable = new(false, false, null);
+ 
+     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+-    private sealed record JoinBody(Guid SessionId, int ExpectedGeneration);
++    private sealed record SessionBody(Guid SessionId, int ExpectedGeneration);
+ 
+     internal static void Map(WebApplication app)
+     {
++        // This is a distinct private pilot, not a public capability. An off,
++        // misconfigured, or Production host does not map the new action at all.
++        var closeOrigin = VideoPreviewOptions.TryRead(app.Environment, app.Configuration) is { OrdinaryCloseEnabled: true }
++            ? LessonVideoPreviewCabinet.ReadOrigin(app.Environment, app.Configuration) : null;
+         foreach (var role in new[] { "teacher", "student" })
+         {
++            var teacher = role == "teacher";
+             var route = app.MapGroup($"/api/v1/{role}/lessons/{{lessonId:guid}}/video-call")
+                 .RequireAuthorization(role).RequireRateLimiting("sa08-video-preview")
+                 .WithMetadata(RestrictedAccessPilot.Covered);
+             route.MapGet("", (Guid lessonId, HttpContext http, PlatformDbContext db, IAuthorizationService auth, CancellationToken ct) =>
+-                RunAsync(http, db, auth, role, lessonId, true, async (lane, policy, scope, _) =>
++            {
++                var privateClose = IsPrivateAuthority(http, closeOrigin);
++                return RunAsync(http, db, auth, role, lessonId, true, async (lane, policy, scope, lessonOpen, _, clock) =>
+                 {
+-                    var active = await FindAsync(lane, scope, ct);
+-                    if (active is null)
++                    var closingPilot = privateClose && lane.OrdinaryCloseEnabled && lane.ObservedProvider is not null;
++                    var row = await FindAsync(lane, scope, ct);
++                    if (row is null)
+                     {
+-                        var ready = await lane.IsProviderReadyAsync(ct);
+-                        return Results.Ok(new Discovery(ready, role == "teacher" && ready, null));
++                        var ready = lessonOpen && await lane.IsProviderReadyAsync(ct);
++                        return Results.Ok(closingPilot
++                            ? new Discovery(ready, teacher && ready, null, ready ? "idle" : "unavailable", false, false)
++                            : new Discovery(ready, teacher && ready, null));
+                     }
+ 
+-                    if (active.State == CallSessionState.Provisioning)
+-                        return Results.Ok(new Discovery(true, false, null));
+-                    if (active.State != CallSessionState.Active ||
+-                        await lane.Store.IsParticipantRevokedAsync(active.WorkspaceId, active.Id, policy.Actor.MemberId, ct) ||
+-                        !await lane.HasRoomAsync(active.ProviderRoomId, ct))
++                    if (row.State == CallSessionState.Provisioning)
++                        return Results.Ok(closingPilot ? new Discovery(true, false, null, "starting", false, false)
++                            : new Discovery(true, false, null));
++                    if (closingPilot && row.State is (CallSessionState.Ending or CallSessionState.Ended))
++                        return Results.Ok(new Discovery(true, false, Summary(row),
++                            row.State == CallSessionState.Ended ? "ended" : "ending", false, false));
++                    if (row.State != CallSessionState.Active ||
++                        await lane.Store.IsParticipantRevokedAsync(row.WorkspaceId, row.Id, policy.Actor.MemberId, ct))
+                         return Results.Ok(Unavailable);
+-                    return Results.Ok(new Discovery(true, false, new(active.Id, active.Generation)));
+-                }, ct));
+ 
+-            if (role == "teacher")
++                    if (!closingPilot)
++                        return Results.Ok(await lane.HasRoomAsync(row.ProviderRoomId, ct)
++                            ? new Discovery(true, false, Summary(row)) : Unavailable);
++                    // Durable status stays useful without a media read on completed
++                    // lessons. An authorized teacher can close an already-absent room.
++                    var canJoin = lessonOpen && await CanReadProviderRoomAsync(lane, row, ct);
++                    var canEnd = teacher;
++                    return Results.Ok(new Discovery(canJoin || canEnd, false, Summary(row),
++                        canJoin || canEnd ? "active" : "unavailable", canEnd, canJoin));
++                }, ct, allowCompletedScope: privateClose);
++            });
++
++            if (teacher)
+             {
+                 route.MapPost("", (Guid lessonId, HttpContext http, PlatformDbContext db, IAuthorizationService auth, CancellationToken ct) =>
+-                    RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, calls) =>
++                    RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, _, calls, clock) =>
+                     {
+                         var existing = await FindAsync(lane, scope, ct);
+-                        if (existing is not null)
++                        var observed = lane.ObservedProvider;
++                        if (existing is not null && (existing.State != CallSessionState.Provisioning || observed is null))
+                         {
+                             if (existing.State == CallSessionState.Provisioning) return Results.Conflict();
+                             if (existing.State != CallSessionState.Active || !await lane.HasRoomAsync(existing.ProviderRoomId, ct))
+                                 return Unready();
+-                            return Results.Ok(new CallSummary(existing.Id, existing.Generation));
++                            return Results.Ok(Summary(existing));
+                         }
+-                        if (!await lane.IsProviderReadyAsync(ct)) return Unready();
+-                        var created = await calls.CreateAsync(policy.Actor, new(lessonId, Key(lessonId)), ct);
++                        if (existing is null && !await lane.IsProviderReadyAsync(ct)) return Unready();
++                        var created = observed is null
++                            ? await calls.CreateAsync(policy.Actor, new(lessonId, LessonCallReservationKey.For(lessonId)), ct)
++                            : await new ObservedCallLifecycle(observed, lane.Store, policy, clock)
++                                .ProvisionOrObserveAsync(policy.Actor, lessonId, ct);
++                        if (created.State != CallSessionState.Active) return Unready();
+                         if (!await policy.CanJoinAsync(policy.Actor, created, ct)) return Results.NotFound();
+-                        return Results.Ok(new CallSummary(created.Id, created.Generation));
++                        return Results.Ok(Summary(created));
+                     }, ct));
++                if (closeOrigin is not null)
++                {
++                    route.MapPost("/end", (Guid lessonId, SessionBody request, HttpContext http, PlatformDbContext db,
++                            IAuthorizationService auth, IHostApplicationLifetime host, CancellationToken ct) =>
++                    {
++                        if (!IsPrivateAuthority(http, closeOrigin)) return Task.FromResult<IResult>(Results.NotFound());
++                        return RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, _, _, clock) =>
++                        {
++                            if (!lane.OrdinaryCloseEnabled || lane.ObservedProvider is not { } provider) return Results.NotFound();
++                            if (request.SessionId == Guid.Empty || request.ExpectedGeneration < 1) return Results.BadRequest();
++                            var row = await FindAsync(lane, scope, ct);
++                            if (row is null || request.SessionId != row.Id) return Results.NotFound();
++                            if (request.ExpectedGeneration != 1 || request.ExpectedGeneration != row.Generation) return Results.Conflict();
++
++                            ct.ThrowIfCancellationRequested();
++                            using var total = CancellationTokenSource.CreateLinkedTokenSource(host.ApplicationStopping);
++                            total.CancelAfter(TimeSpan.FromSeconds(20));
++                            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(total.Token);
++                            attempt.CancelAfter(TimeSpan.FromSeconds(17));
++                            // Await in the same request scope. Once admitted, a browser
++                            // disconnect is not a second command or a cancellation of the
++                            // one server-owned bounded attempt. No background work.
++                            var lifecycle = new ObservedCallLifecycle(provider, lane.Store,
++                                new OrdinaryCloseAccess(policy, clock), clock);
++                            try
++                            {
++                                var observed = await lifecycle.CloseAndConfirmAsync(policy.Actor,
++                                    new(row.Id, request.ExpectedGeneration), attempt.Token, total.Token);
++                                return observed.State switch
++                                {
++                                    CallSessionState.Ended => Results.Ok(new CloseReceipt("ended", Summary(observed))),
++                                    CallSessionState.Ending => Results.Json(new CloseReceipt("ending", Summary(observed)),
++                                        statusCode: StatusCodes.Status202Accepted),
++                                    _ => UnknownClose()
++                                };
++                            }
++                            catch (OperationCanceledException) when (attempt.IsCancellationRequested || total.IsCancellationRequested)
++                            {
++                                return UnknownClose();
++                            }
++                        }, ct, allowCompletedScope: true, closeResponse: true);
++                    }).RequireHost(closeOrigin.Authority);
++                }
+             }
+ 
+-            route.MapPost("/join", (Guid lessonId, JoinBody request, HttpContext http, PlatformDbContext db,
++            route.MapPost("/join", (Guid lessonId, SessionBody request, HttpContext http, PlatformDbContext db,
+                     IAuthorizationService auth, CancellationToken ct) =>
+-                RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, calls) =>
++                RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, _, calls, _) =>
+                 {
+                     if (request.SessionId == Guid.Empty || request.ExpectedGeneration < 1) return Results.BadRequest();
+                     var selected = await FindAsync(lane, scope, ct);
+@@ -75,45 +150,63 @@ internal static class LessonVideoPreviewEndpoints
+                     if (selected.State != CallSessionState.Active || selected.Generation != request.ExpectedGeneration)
+                         return Results.Conflict();
+                     var credential = await calls.JoinAsync(policy.Actor, new(selected.Id, request.ExpectedGeneration), ct);
+-                    // A missing/expired provider room cannot be resurrected by the browser.
+                     return Results.Ok(new { url = lane.ClientOrigin.AbsoluteUri, credential.Token, credential.ExpiresAt });
+                 }, ct));
+         }
+     }
+ 
+-    private static string Key(Guid lessonId) => $"lesson-preview-v1:{lessonId:N}";
++    private static bool IsPrivateAuthority(HttpContext http, Uri? origin) =>
++        origin is not null && http.Request.IsHttps &&
++        string.Equals(http.Request.Host.Value, origin.Authority, StringComparison.OrdinalIgnoreCase);
++
++    private static async Task<bool> CanReadProviderRoomAsync(ILessonVideoPreviewLane lane, CallSession row, CancellationToken ct)
++    {
++        try { return await lane.HasRoomAsync(row.ProviderRoomId, ct); }
++        catch (VideoProviderUnavailableException) { return false; }
++    }
++
++    private static CallSummary Summary(CallSession row) => new(row.Id, row.Generation);
+ 
+     private static async Task<CallSession?> FindAsync(ILessonVideoPreviewLane lane, CallLessonScope scope, CancellationToken ct)
+     {
+-        var row = await lane.Store.FindByIdempotencyKeyAsync(scope.WorkspaceId, Key(scope.LessonId), ct);
++        var row = await lane.Store.FindByIdempotencyKeyAsync(scope.WorkspaceId, LessonCallReservationKey.For(scope.LessonId), ct);
+         if (row is not null && (row.Scope != scope || row.ProviderKey != lane.Provider.Key))
+             throw new CallAccessDeniedException();
+         return row;
+     }
+ 
+     private static IResult Unready() => Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
++    private static IResult UnknownClose() => Results.Json(new { state = "unknown" }, statusCode: StatusCodes.Status503ServiceUnavailable);
++
+     private static async Task<IResult> RunAsync(
+         HttpContext http, PlatformDbContext db, IAuthorizationService auth, string role, Guid lessonId, bool discovery,
+-        Func<ILessonVideoPreviewLane, LessonCallAccessPolicy, CallLessonScope, CallSessionCoordinator, Task<IResult>> action,
+-        CancellationToken ct)
++        Func<ILessonVideoPreviewLane, LessonCallAccessPolicy, CallLessonScope, bool, CallSessionCoordinator, TimeProvider, Task<IResult>> action,
++        CancellationToken ct, bool allowCompletedScope = false, bool closeResponse = false)
+     {
+         http.Response.Headers.CacheControl = "private, no-store";
+         http.Response.Headers["Referrer-Policy"] = "no-referrer";
+-        IResult UnavailableResult() => discovery ? Results.Ok(Unavailable) : Unready();
++        IResult UnavailableResult() => discovery ? Results.Ok(Unavailable) : closeResponse ? UnknownClose() : Unready();
+         var lane = http.RequestServices.GetService<ILessonVideoPreviewLane>();
+-        if (lane is null) return UnavailableResult(); // No media client or call-store pool in a disabled host.
++        if (lane is null) return UnavailableResult();
++        if (lane.ObservedProvider is not null && !IsPrivateAuthority(http, lane.ObservedCabinetOrigin))
++            return closeResponse ? Results.NotFound() : UnavailableResult();
++        if (closeResponse && (!lane.OrdinaryCloseEnabled || lane.ObservedProvider is null)) return Results.NotFound();
+         var policy = LessonCallAccessPolicy.TryCreate(db, auth, http.User, role);
+         if (policy is null) return Results.NotFound();
+-        if (!lane.Allows(policy.Actor.WorkspaceId)) return UnavailableResult();
+-        var scope = await policy.ResolveAsync(policy.Actor, lessonId, ct);
+-        if (scope is null) return Results.NotFound();
++        if (!lane.Allows(policy.Actor.WorkspaceId)) return closeResponse ? Results.NotFound() : UnavailableResult();
+ 
+         try
+         {
++            var clock = http.RequestServices.GetRequiredService<TimeProvider>();
++            var scope = await policy.ResolveAsync(policy.Actor, lessonId, ct);
++            var lessonOpen = scope is not null;
++            if (scope is null && allowCompletedScope && lane.OrdinaryCloseEnabled && lane.ObservedProvider is not null)
++                scope = closeResponse ? await policy.ResolveForOrdinaryCloseAsync(policy.Actor, lessonId, clock, ct)
++                    : await policy.ResolveForObservedStatusAsync(policy.Actor, lessonId, ct);
++            if (scope is null) return Results.NotFound();
+             if (!await lane.IsStoreReadyAsync(ct)) return UnavailableResult();
+-            var calls = new CallSessionCoordinator(lane.Provider, lane.JoinProvider, lane.Store, policy,
+-                http.RequestServices.GetRequiredService<TimeProvider>(), TimeSpan.FromSeconds(90));
+-            return await action(lane, policy, scope, calls);
++            var calls = new CallSessionCoordinator(lane.Provider, lane.JoinProvider, lane.Store, policy, clock, TimeSpan.FromSeconds(90));
++            return await action(lane, policy, scope, lessonOpen, calls, clock);
+         }
+         catch (Exception e) when (e is CallAccessDeniedException or CallSessionNotFoundException)
+         {
+@@ -126,9 +219,22 @@ internal static class LessonVideoPreviewEndpoints
+         catch (Exception e) when (e is VideoProviderUnavailableException or VideoProviderCapabilityException or
+             InvalidJoinCredentialException or NpgsqlException or TimeoutException)
+         {
+-            return UnavailableResult(); // No provider response, endpoint, or DB details.
++            return UnavailableResult();
+         }
+     }
++
++    // Do not enable strong termination, rollover or revocation on the general
++    // call policy. This path can only manage an existing ordinary call row.
++    private sealed class OrdinaryCloseAccess(LessonCallAccessPolicy policy, TimeProvider clock) : ICallAccessPolicy
++    {
++        public Task<CallLessonScope?> ResolveAuthorizedCreateScopeAsync(CallActor actor, Guid lesson, CancellationToken ct) =>
++            Task.FromResult<CallLessonScope?>(null);
++        public Task<bool> CanJoinAsync(CallActor actor, CallSession session, CancellationToken ct) => Task.FromResult(false);
++        public Task<bool> CanRevokeParticipantAsync(CallActor actor, CallSession session, Guid member, CancellationToken ct) =>
++            Task.FromResult(false);
++        public async Task<bool> CanManageAsync(CallActor actor, CallSession session, CancellationToken ct) =>
++            session.Scope == await policy.ResolveForOrdinaryCloseAsync(actor, session.LessonId, clock, ct);
++    }
+ }
+ 
+ internal sealed class LessonCallAccessPolicy(
+@@ -164,14 +270,30 @@ internal sealed class LessonCallAccessPolicy(
+     public Task<bool> CanRevokeParticipantAsync(CallActor subject, CallSession session, Guid member, CancellationToken ct) =>
+         Task.FromResult(false);
+ 
+-    internal async Task<CallLessonScope?> ResolveAsync(CallActor subject, Guid lessonId, CancellationToken ct)
++    internal Task<CallLessonScope?> ResolveAsync(CallActor subject, Guid lessonId, CancellationToken ct) =>
++        ResolveExactAsync(subject, lessonId, allowCompleted: false, null, ct);
++
++    internal Task<CallLessonScope?> ResolveForObservedStatusAsync(CallActor subject, Guid lessonId, CancellationToken ct) =>
++        ResolveExactAsync(subject, lessonId, allowCompleted: true, null, ct);
++
++    internal Task<CallLessonScope?> ResolveForOrdinaryCloseAsync(CallActor subject, Guid lessonId, TimeProvider clock, CancellationToken ct) =>
++        ResolveExactAsync(subject, lessonId, allowCompleted: true, clock, ct);
++
++    // A teacher with the same exact current class/lesson rights may close a
++    // call already in progress after attendance completion. This does not
++    // grant historical start or join, nor does closing modify the lesson.
++    private async Task<CallLessonScope?> ResolveExactAsync(CallActor subject, Guid lessonId, bool allowCompleted,
++        TimeProvider? closeClock, CancellationToken ct)
+     {
+-        if (subject != Actor || lessonId == Guid.Empty || !(await authorization.AuthorizeAsync(principal, null, role)).Succeeded)
+-            return null;
++        if (subject != Actor || lessonId == Guid.Empty) return null;
++        var authenticated = closeClock is null ? (await authorization.AuthorizeAsync(principal, null, role)).Succeeded
++            : role == "teacher" && await ActiveTeacherSessionHandler.IsActiveAsync(db, principal, closeClock.GetUtcNow(), ct);
++        if (!authenticated) return null;
+         var restricted = role == "teacher" && await db.IsRestrictedTeacherAsync(principal, ct);
+         var lessons = restricted ? new TeacherEducationalScope(principal, db).Lessons()
+             : db.Lessons.AsNoTracking().Where(l => l.WorkspaceId == Actor.WorkspaceId);
+-        var lesson = await lessons.SingleOrDefaultAsync(l => l.Id == lessonId && l.CompletedAt == null && l.Participants.Any() && (role == "teacher" ||
++        var lesson = await lessons.SingleOrDefaultAsync(l => l.Id == lessonId && (allowCompleted || l.CompletedAt == null) &&
++            l.Participants.Any() && (role == "teacher" ||
+             l.Participants.Any(p => p.WorkspaceId == Actor.WorkspaceId && p.MembershipId == Actor.MemberId &&
+                 p.StudentId == user && p.Membership.ProgramId == p.ProgramId)), ct);
+         var scope = lesson is null ? null : CallLessonScope.FromLesson(lesson, Actor.WorkspaceId);
+diff --git a/platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewLane.cs b/platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewLane.cs
+index 5b18ac89a3e55e1b01a2c31d997243b7519bffd6..9694db5a5d26dbcbf652bacfa969768201ce7c32 100644
+--- a/platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewLane.cs
++++ b/platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewLane.cs
+@@ -15,6 +15,9 @@ internal interface ILessonVideoPreviewLane
+     IPreviewCallStore Store { get; }
+     IVideoProvider Provider { get; }
+     IScopedVideoJoinProvider JoinProvider { get; }
++    IObservedVideoRoomProvider? ObservedProvider => null;
++    bool OrdinaryCloseEnabled => false;
++    Uri? ObservedCabinetOrigin => null;
+     Task<bool> IsStoreReadyAsync(CancellationToken ct);
+     Task<bool> IsProviderReadyAsync(CancellationToken ct);
+     Task<bool> HasRoomAsync(string room, CancellationToken ct);
+@@ -40,7 +43,7 @@ internal sealed class LessonVideoPreviewLane : ILessonVideoPreviewLane, IAsyncDi
+         _options = options;
+         _source = NpgsqlDataSource.Create(options.StoreConnectionString);
+         _store = new PostgresCallSessionStore(_source);
+-        _provider = new PreviewLiveKitProvider(options, clock);
++        _provider = new PreviewLiveKitProvider(options, clock, providerDeploymentId: options.ObservedProviderDeploymentId);
+     }
+ 
+     public bool Allows(Guid workspaceId) => _options.Workspaces.Contains(workspaceId);
+@@ -48,6 +51,9 @@ internal sealed class LessonVideoPreviewLane : ILessonVideoPreviewLane, IAsyncDi
+     public IPreviewCallStore Store => _store;
+     public IVideoProvider Provider => _provider;
+     public IScopedVideoJoinProvider JoinProvider => _provider;
++    public IObservedVideoRoomProvider? ObservedProvider => _provider.HasDurableBinding ? _provider : null;
++    public bool OrdinaryCloseEnabled => _options.OrdinaryCloseEnabled;
++    public Uri? ObservedCabinetOrigin => _options.ObservedCabinetOrigin;
+ 
+     public Task<bool> IsProviderReadyAsync(CancellationToken ct) => _provider.IsReadyAsync(ct);
+     public Task<bool> HasRoomAsync(string room, CancellationToken ct) => _provider.HasRoomAsync(room, ct);
+@@ -68,6 +74,9 @@ internal sealed class VideoPreviewOptions
+     public required string ApiKey { get; init; }
+     public required string ApiSecret { get; init; }
+     public required string StoreConnectionString { get; init; }
++    internal Guid? ObservedProviderDeploymentId { get; init; }
++    internal bool OrdinaryCloseEnabled { get; init; }
++    internal Uri? ObservedCabinetOrigin { get; init; }
+ 
+     internal static VideoPreviewOptions? TryRead(IHostEnvironment env, IConfiguration config)
+     {
+@@ -81,6 +90,18 @@ internal sealed class VideoPreviewOptions
+         var secret = config["VideoCallPreview:LiveKitApiSecret"];
+         var configuredWorkspaces = config["VideoCallPreview:WorkspaceAllowlist"];
+         var connection = config["VideoCallPreview:StoreConnectionString"];
++        var deploymentValue = config["VideoCallPreview:ObservedProviderDeploymentId"];
++        var ordinaryClose = string.Equals(config["VideoCallPreview:OrdinaryCloseEnabled"], "true", StringComparison.OrdinalIgnoreCase);
++        Guid? deployment = null;
++        Uri? observedOrigin = null;
++        if (!string.IsNullOrWhiteSpace(deploymentValue))
++        {
++            observedOrigin = LessonVideoPreviewCabinet.ReadOrigin(env, config);
++            if (!Guid.TryParseExact(deploymentValue, "D", out var id) || id == Guid.Empty || observedOrigin is null)
++                return null;
++            deployment = id;
++        }
++        if (ordinaryClose && deployment is null) return null;
+         if (!IsCanonicalHost(host) || !Opaque(key, 1, 128) || !Opaque(secret, 32, 512) ||
+             configuredWorkspaces is null || configuredWorkspaces.Length is 0 or > 320 || string.IsNullOrWhiteSpace(connection))
+             return null;
+@@ -107,7 +128,10 @@ internal sealed class VideoPreviewOptions
+             return new VideoPreviewOptions
+             {
+                 Host = host!, ApiKey = key!, ApiSecret = secret!, Workspaces = workspaces,
+-                StoreConnectionString = builder.ConnectionString
++                StoreConnectionString = builder.ConnectionString,
++                ObservedProviderDeploymentId = deployment,
++                OrdinaryCloseEnabled = ordinaryClose,
++                ObservedCabinetOrigin = observedOrigin
+             };
+         }
+         catch (ArgumentException)
+diff --git a/platform/src/Platform.Api/VideoConferencing/ObservedCallLifecycle.cs b/platform/src/Platform.Api/VideoConferencing/ObservedCallLifecycle.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a9adda868bcf8852a316da4cea285865c4d844e
+--- /dev/null
++++ b/platform/src/Platform.Api/VideoConferencing/ObservedCallLifecycle.cs
+@@ -0,0 +1,205 @@
++namespace TestingHosting.Platform.VideoConferencing;
++
++// Ordinary room shutdown is not credential revocation. This isolated contract is
++// intentionally not registered in DI or mapped to HTTP; no provider is enabled by it.
++internal interface IObservedVideoRoomProvider : IVideoProvider
++{
++    bool HasDurableBinding { get; }
++    string PlanRoom(CreateVideoRoomRequest request);
++    Task<bool> ObserveOwnedRoomAsync(string roomId, CancellationToken ct);
++    Task<bool> TryDeleteOwnedRoomAndObserveAbsenceAsync(string roomId, CancellationToken ct);
++}
++
++internal enum ObservedClosePresence
++{
++    Unknown,
++    OwnedRoomPresent,
++    RoomAbsentAtObservation
++}
++
++internal sealed class ObservedCallLifecycle
++{
++    private readonly IObservedVideoRoomProvider _provider;
++    private readonly ICallSessionStore _store;
++    private readonly ICallAccessPolicy _access;
++    private readonly TimeProvider _clock;
++
++    internal ObservedCallLifecycle(IObservedVideoRoomProvider provider, ICallSessionStore store,
++        ICallAccessPolicy access, TimeProvider clock)
++    {
++        if (!provider.HasDurableBinding || string.IsNullOrWhiteSpace(provider.Key))
++            throw new VideoProviderCapabilityException("An immutable provider deployment binding is required.");
++        (_provider, _store, _access, _clock) = (provider, store, access, clock);
++    }
++
++    internal async Task<CallSession> ProvisionOrObserveAsync(CallActor teacher, Guid lessonId,
++        CancellationToken ct = default)
++    {
++        RequireTeacher(teacher);
++        if (lessonId == Guid.Empty) throw new ArgumentException("An exact lesson is required.", nameof(lessonId));
++
++        var scope = await ResolveScopeAsync(teacher, lessonId, ct);
++        var key = LessonCallReservationKey.For(scope.LessonId);
++        var now = _clock.GetUtcNow();
++        var draft = new CallSession(Guid.NewGuid(), scope, key, _provider.Key,
++            "", 1, CallSessionState.Provisioning, now, now, null);
++        draft = draft with { ProviderRoomId = _provider.PlanRoom(RoomOperation(draft)) };
++        if (string.IsNullOrWhiteSpace(draft.ProviderRoomId)) throw new InvalidOperationException("Missing planned room identity.");
++        var reserved = await _store.TryReserveAsync(draft, ct);
++        var current = reserved.Session;
++        if (current.Scope != scope || current.IdempotencyKey != key ||
++            !MatchesBinding(current))
++            throw new CallSessionConflictException("The reservation belongs to another call scope or provider deployment.");
++
++        if (current.State == CallSessionState.Active) return current;
++        if (current.State != CallSessionState.Provisioning)
++            throw new CallSessionConflictException("The lesson cannot open a second call while this reservation exists.");
++
++        if (current.Scope != await ResolveScopeAsync(teacher, lessonId, ct))
++            throw new CallAccessDeniedException();
++
++        try
++        {
++            if (reserved.Created)
++            {
++                var room = await _provider.CreateRoomAsync(RoomOperation(current), ct);
++                if (room?.ProviderRoomId != current.ProviderRoomId)
++                    return current; // The persisted expected room is still the only recoverable identity.
++            }
++            else if (!await _provider.ObserveOwnedRoomAsync(current.ProviderRoomId, ct))
++            {
++                // Absence after an ambiguous request is not proof that it was never created.
++                // A duplicate only observes; it must never repeat CreateRoom or reopen a name.
++                return current;
++            }
++        }
++        catch (VideoProviderUnavailableException)
++        {
++            return current; // Pending provider decision; no grants while provisioning.
++        }
++
++        if (current.Scope != await ResolveScopeAsync(teacher, lessonId, ct))
++            throw new CallAccessDeniedException();
++        var active = current with { State = CallSessionState.Active, UpdatedAt = _clock.GetUtcNow() };
++        try
++        {
++            await _store.UpdateAsync(active, ct);
++            return active;
++        }
++        catch (CallSessionConflictException)
++        {
++            var latest = await LoadExactAsync(teacher, current.Id, current.Generation, ct);
++            if (latest.State == CallSessionState.Active && SameRoom(current, latest)) return latest;
++            throw;
++        }
++    }
++
++    internal async Task<CallSession> CloseAndConfirmAsync(CallActor teacher, EndCallSessionRequest request,
++        CancellationToken ct = default, CancellationToken receiptWindow = default)
++    {
++        RequireTeacher(teacher);
++        var current = await LoadAuthorizedAsync(teacher, request, ct);
++        if (current.State is CallSessionState.Ended or CallSessionState.Ending) return current;
++        if (current.State != CallSessionState.Active)
++            throw new CallSessionConflictException("Only an active call can begin closing.");
++
++        var ending = current with { State = CallSessionState.Ending, UpdatedAt = _clock.GetUtcNow() };
++        if (!await _store.TryTransitionStateAsync(ending, CallSessionState.Active, ct))
++        {
++            var raced = await LoadAuthorizedAsync(teacher, request, ct);
++            if (SameRoom(current, raced) && raced.State is (CallSessionState.Ending or CallSessionState.Ended))
++                return raced;
++            throw new CallSessionConflictException("The call changed while closing.");
++        }
++        current = ending;
++
++        // Only the committed Active→Ending winner may dispatch the name-only operation.
++        // A second caller must never delete or finalize while the winner could be in flight.
++        if (!await _access.CanManageAsync(teacher, current, ct)) throw new CallAccessDeniedException();
++        try
++        {
++            if (!await _provider.TryDeleteOwnedRoomAndObserveAbsenceAsync(current.ProviderRoomId, ct)) return current;
++        }
++        catch (VideoProviderUnavailableException)
++        {
++            return current; // No final state from an unconfirmed provider response.
++        }
++
++        // Once the provider has confirmed absence, recording that fact is bounded
++        // and independent of browser navigation/cancellation. No credentials or board writes.
++        using var receiptDeadline = CancellationTokenSource.CreateLinkedTokenSource(receiptWindow);
++        receiptDeadline.CancelAfter(TimeSpan.FromSeconds(3));
++        var now = _clock.GetUtcNow();
++        var ended = current with { State = CallSessionState.Ended, EndedAt = now, UpdatedAt = now };
++        if (await _store.TryTransitionStateAsync(ended, CallSessionState.Ending, receiptDeadline.Token)) return ended;
++        var latest = await LoadExactAsync(teacher, current.Id, current.Generation, receiptDeadline.Token);
++        if (latest.State == CallSessionState.Ended && SameRoom(current, latest)) return latest;
++        throw new CallSessionConflictException("The provider confirmed absence, but the call record changed.");
++    }
++
++    // Diagnostic snapshot only. Absence alone cannot distinguish a settled write
++    // from an earlier dispatch still in flight. Reconciliation must establish
++    // quiescence explicitly; this method never updates the row or contacts DeleteRoom.
++    internal async Task<ObservedClosePresence> ObservePendingCloseAsync(CallActor teacher, EndCallSessionRequest request,
++        CancellationToken ct = default)
++    {
++        RequireTeacher(teacher);
++        var current = await LoadAuthorizedAsync(teacher, request, ct);
++        if (current.State != CallSessionState.Ending)
++            throw new CallSessionConflictException("Only a pending close can be observed.");
++        try
++        {
++            return await _provider.ObserveOwnedRoomAsync(current.ProviderRoomId, ct)
++                ? ObservedClosePresence.OwnedRoomPresent : ObservedClosePresence.RoomAbsentAtObservation;
++        }
++        catch (VideoProviderUnavailableException)
++        {
++            return ObservedClosePresence.Unknown;
++        }
++    }
++
++    private async Task<CallLessonScope> ResolveScopeAsync(CallActor teacher, Guid lessonId, CancellationToken ct)
++    {
++        var scope = await _access.ResolveAuthorizedCreateScopeAsync(teacher, lessonId, ct);
++        return scope is not null && scope.WorkspaceId == teacher.WorkspaceId && scope.LessonId == lessonId
++            ? scope : throw new CallAccessDeniedException();
++    }
++
++    private async Task<CallSession> LoadAuthorizedAsync(CallActor teacher, EndCallSessionRequest request, CancellationToken ct)
++    {
++        var row = await LoadExactAsync(teacher, request.CallSessionId, request.ExpectedGeneration, ct);
++        if (!await _access.CanManageAsync(teacher, row, ct)) throw new CallAccessDeniedException();
++        return row;
++    }
++
++    private async Task<CallSession> LoadExactAsync(CallActor teacher, Guid id, int generation, CancellationToken ct)
++    {
++        if (id == Guid.Empty || generation != 1)
++            throw new ArgumentException("A valid call and observed generation one are required.");
++        var row = await _store.FindAsync(teacher.WorkspaceId, id, ct);
++        if (row is null || row.Id != id || row.WorkspaceId != teacher.WorkspaceId)
++            throw new CallSessionNotFoundException();
++        if (row.Generation != generation) throw new CallGenerationMismatchException();
++        if (!MatchesBinding(row)) throw new CallAccessDeniedException();
++        return row;
++    }
++
++    private static void RequireTeacher(CallActor actor)
++    {
++        if (actor.WorkspaceId == Guid.Empty || actor.MemberId == Guid.Empty || actor.Role != VideoParticipantRole.Teacher)
++            throw new CallAccessDeniedException();
++    }
++
++    private bool MatchesBinding(CallSession row) =>
++        row.ProviderKey == _provider.Key && row.Generation == 1 &&
++        row.IdempotencyKey == LessonCallReservationKey.For(row.LessonId) &&
++        !string.IsNullOrWhiteSpace(row.ProviderRoomId) &&
++        row.ProviderRoomId == _provider.PlanRoom(RoomOperation(row));
++
++    private static CreateVideoRoomRequest RoomOperation(CallSession row) =>
++        new(row.Id, row.WorkspaceId, row.Generation, $"tas:{row.Id:N}:generation:{row.Generation}");
++
++    private static bool SameRoom(CallSession a, CallSession b) =>
++        a.Id == b.Id && a.Scope == b.Scope && a.IdempotencyKey == b.IdempotencyKey &&
++        a.Generation == b.Generation && a.ProviderKey == b.ProviderKey && a.ProviderRoomId == b.ProviderRoomId;
++}
+diff --git a/platform/src/Platform.Api/VideoConferencing/PreviewLiveKitProvider.cs b/platform/src/Platform.Api/VideoConferencing/PreviewLiveKitProvider.cs
+index 4dd0fc41847190614957bd260e845c05e5c286ce..8240cde8b032f3dd96ae47be340d04b5078cf749 100644
+--- a/platform/src/Platform.Api/VideoConferencing/PreviewLiveKitProvider.cs
++++ b/platform/src/Platform.Api/VideoConferencing/PreviewLiveKitProvider.cs
+@@ -11,7 +11,7 @@ namespace TestingHosting.Platform.VideoConferencing;
+ 
+ // Distinct from the loopback test signer. A privileged HTTP origin and the WSS
+ // client origin both derive from one fixed TLS host supplied by the operator.
+-internal sealed class PreviewLiveKitProvider : IVideoProvider, IScopedVideoJoinProvider, IDisposable
++internal sealed class PreviewLiveKitProvider : IVideoProvider, IScopedVideoJoinProvider, IObservedVideoRoomProvider, IDisposable
+ {
+     private const string RoomPrefix = "tas-live-preview-";
+     private const string ReadinessProbeRoom = "tas-live-preview-readiness-v1";
+@@ -20,10 +20,17 @@ internal sealed class PreviewLiveKitProvider : IVideoProvider, IScopedVideoJoinP
+     private readonly TimeProvider _clock;
+     private readonly HttpClient _http;
+     private readonly Uri _management;
++    private readonly string? _observedBinding;
+ 
+-    internal PreviewLiveKitProvider(VideoPreviewOptions options, TimeProvider clock, HttpMessageHandler? testTransport = null)
++    internal PreviewLiveKitProvider(VideoPreviewOptions options, TimeProvider clock,
++        HttpMessageHandler? testTransport = null, Guid? providerDeploymentId = null)
+     {
+         if (!VideoPreviewOptions.IsCanonicalHost(options.Host)) throw new ArgumentException("Invalid preview host.");
++        if (providerDeploymentId == Guid.Empty) throw new ArgumentException("A provider deployment identity cannot be empty.");
++        // A new deployment (even at the same origin) must use a new ID. The default
++        // runtime constructor does not opt in and cannot close observed rooms.
++        _observedBinding = providerDeploymentId is Guid deployment
++            ? "livekit-observed-v1:" + Hash($"{options.Host}:{deployment:N}") : null;
+         _apiKey = options.ApiKey;
+         _clock = clock;
+         _signing = new(new SymmetricSecurityKey(Encoding.ASCII.GetBytes(options.ApiSecret)), SecurityAlgorithms.HmacSha256);
+@@ -39,23 +46,52 @@ internal sealed class PreviewLiveKitProvider : IVideoProvider, IScopedVideoJoinP
+         };
+     }
+ 
+-    public string Key => "livekit-staging-v1";
++    public string Key => _observedBinding ?? "livekit-staging-v1";
++    public bool HasDurableBinding => _observedBinding is not null;
+     public Uri ClientOrigin { get; }
+     public VideoProviderCapabilities Capabilities { get; } = new(true, false, false, false);
+ 
+-    public async Task<VideoRoom> CreateRoomAsync(CreateVideoRoomRequest request, CancellationToken ct)
++    public string PlanRoom(CreateVideoRoomRequest request)
+     {
+         if (request.WorkspaceId == Guid.Empty || request.CallSessionId == Guid.Empty || request.Generation != 1 ||
+             string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 128)
+             throw new ArgumentException("Invalid preview room operation.");
+-        var name = RoomPrefix + Convert.ToHexStringLower(SHA256.HashData(
+-            Encoding.UTF8.GetBytes($"{request.WorkspaceId:N}:{request.IdempotencyKey}")));
+-        var body = await RoomServiceAsync("CreateRoom", new { name, emptyTimeout = 900, departureTimeout = 300 },
+-            "roomCreate", ct);
+-        if (!HasName(body, name)) throw Unavailable();
++        var seed = $"{request.WorkspaceId:N}:{request.IdempotencyKey}";
++        return RoomPrefix + Hash(HasDurableBinding ? $"{seed}:{_observedBinding}" : seed);
++    }
++
++    public async Task<VideoRoom> CreateRoomAsync(CreateVideoRoomRequest request, CancellationToken ct)
++    {
++        var name = PlanRoom(request);
++        var metadata = HasDurableBinding ? RoomMarker(name) : null;
++        object payload = metadata is null
++            ? new { name, emptyTimeout = 900, departureTimeout = 300 }
++            : new { name, emptyTimeout = 900, departureTimeout = 300, metadata };
++        var body = await RoomServiceAsync("CreateRoom", payload, "roomCreate", ct);
++        if (!HasName(body, name) || (metadata is not null && !HasMetadata(body, metadata))) throw Unavailable();
+         return new VideoRoom(name, _clock.GetUtcNow());
+     }
+ 
++    public Task<bool> ObserveOwnedRoomAsync(string roomId, CancellationToken ct)
++    {
++        RequireBoundRoom(roomId);
++        return FindExactRoomAsync(roomId, ct, RoomMarker(roomId));
++    }
++
++    public async Task<bool> TryDeleteOwnedRoomAndObserveAbsenceAsync(string roomId, CancellationToken ct)
++    {
++        RequireBoundRoom(roomId);
++        // An already absent room needs no destructive operation. A present room
++        // must carry our marker. This read is not an atomic condition on LiveKit's
++        // name-only DeleteRoom; use only in an exclusive deployment/name namespace.
++        // The caller must be the sole dispatcher for this reservation.
++        if (!await ObserveOwnedRoomAsync(roomId, ct)) return true;
++        var receipt = await RoomServiceAsync("DeleteRoom", new { room = roomId }, "roomCreate", ct, acceptTypedMissing: true);
++        if (!receipt.TryGetProperty("code", out _) && receipt.EnumerateObject().MoveNext()) throw Unavailable();
++        // A success or typed missing receipt alone is not proof of final absence.
++        return !await ObserveOwnedRoomAsync(roomId, ct);
++    }
++
+     public async Task<VideoJoinCredential> CreateJoinCredentialAsync(CreateVideoJoinCredentialRequest request, CancellationToken ct)
+     {
+         if (!ValidRoom(request.ProviderRoomId) || request.Generation != 1 ||
+@@ -83,9 +119,9 @@ internal sealed class PreviewLiveKitProvider : IVideoProvider, IScopedVideoJoinP
+     internal async Task<bool> IsReadyAsync(CancellationToken ct) => !await FindExactRoomAsync(ReadinessProbeRoom, ct);
+ 
+     internal Task<bool> HasRoomAsync(string room, CancellationToken ct) =>
+-        ValidRoom(room) ? FindExactRoomAsync(room, ct) : Task.FromResult(false);
++        ValidRoom(room) ? FindExactRoomAsync(room, ct, HasDurableBinding ? RoomMarker(room) : null) : Task.FromResult(false);
+ 
+-    private async Task<bool> FindExactRoomAsync(string room, CancellationToken ct)
++    private async Task<bool> FindExactRoomAsync(string room, CancellationToken ct, string? expectedMetadata = null)
+     {
+         var body = await RoomServiceAsync("ListRooms", new { names = new[] { room } }, "roomList", ct);
+         // An empty proto3 repeated field can be omitted by the official Twirp encoder.
+@@ -93,10 +129,12 @@ internal sealed class PreviewLiveKitProvider : IVideoProvider, IScopedVideoJoinP
+             return !body.EnumerateObject().MoveNext() ? false : throw Unavailable();
+         if (rooms.ValueKind != JsonValueKind.Array || rooms.GetArrayLength() > 1) throw Unavailable();
+         if (rooms.GetArrayLength() == 0) return false;
+-        return HasName(rooms[0], room) ? true : throw Unavailable();
++        return HasName(rooms[0], room) && (expectedMetadata is null || HasMetadata(rooms[0], expectedMetadata))
++            ? true : throw Unavailable();
+     }
+ 
+-    private async Task<JsonElement> RoomServiceAsync(string method, object body, string permission, CancellationToken ct)
++    private async Task<JsonElement> RoomServiceAsync(string method, object body, string permission, CancellationToken ct,
++        bool acceptTypedMissing = false)
+     {
+         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_management, method));
+         request.Content = JsonContent.Create(body);
+@@ -106,13 +144,16 @@ internal sealed class PreviewLiveKitProvider : IVideoProvider, IScopedVideoJoinP
+         try
+         {
+             using var response = await _http.SendAsync(request, ct);
+-            if (response.StatusCode != HttpStatusCode.OK ||
+-                response.Content.Headers.ContentType?.MediaType != "application/json")
+-                throw Unavailable();
++            var missing = acceptTypedMissing && response.StatusCode == HttpStatusCode.NotFound;
++            if ((response.StatusCode != HttpStatusCode.OK && !missing) ||
++                response.Content.Headers.ContentType?.MediaType != "application/json") throw Unavailable();
+             using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+-            if (json.RootElement.ValueKind != JsonValueKind.Object || json.RootElement.TryGetProperty("code", out _))
++            var root = json.RootElement;
++            if (root.ValueKind != JsonValueKind.Object) throw Unavailable();
++            var hasCode = root.TryGetProperty("code", out var code);
++            if (missing ? !hasCode || code.ValueKind != JsonValueKind.String || code.GetString() != "not_found" : hasCode)
+                 throw Unavailable();
+-            return json.RootElement.Clone();
++            return root.Clone();
+         }
+         catch (Exception e) when (e is HttpRequestException or JsonException ||
+             (e is OperationCanceledException && !ct.IsCancellationRequested))
+@@ -133,6 +174,18 @@ internal sealed class PreviewLiveKitProvider : IVideoProvider, IScopedVideoJoinP
+         n.GetString() == name && obj.TryGetProperty("sid", out var sid) && sid.ValueKind == JsonValueKind.String &&
+         !string.IsNullOrWhiteSpace(sid.GetString());
+ 
++    private void RequireBoundRoom(string roomId)
++    {
++        if (!HasDurableBinding || !ValidRoom(roomId))
++            throw new VideoProviderCapabilityException("A bound provider room is required for observed operations.");
++    }
++
++    private string RoomMarker(string room) => "tas-observed:" + Hash($"{_observedBinding}:{room}");
++    private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
++    private static bool HasMetadata(JsonElement data, string expected) =>
++        data.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.String &&
++        metadata.GetString() == expected;
++
+     private static bool ValidRoom(string s) => s.Length == RoomPrefix.Length + 64 &&
+         s.StartsWith(RoomPrefix, StringComparison.Ordinal) && s.Skip(RoomPrefix.Length).All(Uri.IsHexDigit);
+     private static VideoProviderUnavailableException Unavailable() => new("Video preview unavailable.");
+diff --git a/platform/student.html b/platform/student.html
+index 6dffe70a7eaafca0e4c4badd3fdcd49527a77ad3..45171f700a6adee4f8c2b5f32f9f001616a98a46 100644
+--- a/platform/student.html
++++ b/platform/student.html
+@@ -243,7 +243,7 @@
+       const data = await response.json().catch(() => null);
+       if(response.status===401 && authorized && requestingToken && requestingToken===token) {
+         sessionVersion++;
+-        lessonVideoCall?.clear();
++        lessonVideoCall?.reset();
+         clearWorksPilot();
+         setTasBusy($('assignments'),false);
+         $('assignments').replaceChildren();
+@@ -408,7 +408,7 @@
+       token = session.accessToken;
+     }
+     function resetSession() {
+-      lessonVideoCall?.clear();
++      lessonVideoCall?.reset();
+       clearWorksPilot();
+       browserSession.stop();
+       sessionVersion++;
+diff --git a/platform/teacher.html b/platform/teacher.html
+index 3ff06412551fffb1afdfbc281481ec12da00c9ec..4a0d1775953b5e692314a27994bfbff7548237b1 100644
+--- a/platform/teacher.html
++++ b/platform/teacher.html
+@@ -730,7 +730,7 @@
+         setTasBusy($('teacherMain'),false);
+         $('notice').hidden=true; delete $('notice').dataset.tasQuiet;
+         lessonBoard.close();interactiveLibrary.reset();lessonInteractives.reset();lessonInteractiveKey='';lessonInteractiveTarget=null;
+-        lessonVideoCall?.clear();
++        lessonVideoCall?.reset();
+         if (directFormula17) {
+           $('formula17Screen').hidden = true;
+           $('formula17Library').replaceChildren();
+diff --git a/platform/test-fixtures/lesson-video-call-browser.mjs b/platform/test-fixtures/lesson-video-call-browser.mjs
+index 6c893cfe122502082604b0a8e87e83e13d67a8e8..0d43612a2df06a37b249b7bc3da41911afcc6306 100644
+--- a/platform/test-fixtures/lesson-video-call-browser.mjs
++++ b/platform/test-fixtures/lesson-video-call-browser.mjs
+@@ -24,30 +24,48 @@ for(const hash of ['', '#board='+lesson,'#lesson-call='+lesson+'&anything=1','#l
+ assert.equal(videoAvailability({available:true,canStart:true},'teacher'),null);
+ assert.deepEqual(videoAvailability({available:true,canStart:true,session:{id:room,generation:1}},'student'),
+   {canStart:false,session:{id:room,generation:1}});
++const observed=state=>({available:true,canStart:false,session:{id:room,generation:1},state,canEnd:true,canJoin:true});
++assert.equal(videoAvailability({...observed('active'),canEnd:'true'},'teacher'),null);
++assert.equal(videoAvailability(observed('active'),'student').canEnd,false);
++assert.equal(videoAvailability(observed('ended'),'teacher').canJoin,false);
++assert.equal(videoAvailability(observed('ending'),'teacher').canEnd,false);
+ 
+ const pageSource=marker=>`<!doctype html><html><head><meta charset="utf-8">${marker?'<meta name="tas-video-call-preview" content="1">':''}</head><body><h1>Занятие</h1><div id="board"><textarea>Неизменная доска</textarea></div><div id="slot" hidden></div><script type="module">
+ import {createLessonVideoMount} from './lesson-video-call.mjs';
+ window.initTestUi=(auth,mediaToken)=>{
+ delete window.initTestUi;
+ const role=location.pathname.endsWith('/student.html')?'student':'teacher';
+-let authReads=0, loads=0, connects=0, leaves=0, transitions=[],currentRoom,failNextDisconnect=false;
++let authReads=0, loads=0, connects=0, leaves=0, stopped=0, transitions=[],currentRoom,failNextDisconnect=false;
++let holdDisconnect=false,rejectDisconnect=null;
+ class FakeRoom {
+   constructor(){currentRoom=this;this.state='new';this.listeners=new Map();this.localParticipant={
+     setMicrophoneEnabled:async value=>transitions.push(['mic',value]),
+-    setCameraEnabled:async value=>transitions.push(['camera',value])
++    setCameraEnabled:async value=>transitions.push(['camera',value]),
++    trackPublications:new Map([['fake-local',{track:{stop(){stopped++;}}}]])
+   };}
+   on(type,fn){this.listeners.set(type,fn);}
+   async connect(url,token){if(url!=='wss://synthetic.invalid/'||token!==mediaToken)throw Error();connects++;this.state='connected';}
+-  async disconnect(){if(failNextDisconnect){failNextDisconnect=false;throw Error();}leaves++;this.state='disconnected';this.listeners.get('dc')?.();}
++  async disconnect(){
++    if(failNextDisconnect){failNextDisconnect=false;throw Error();}
++    if(holdDisconnect){holdDisconnect=false;await new Promise((_,reject)=>{rejectDisconnect=reject;});}
++    leaves++;this.state='disconnected';this.listeners.get('dc')?.();
++  }
+ }
+-const sdkLoader=async()=>{loads++;return {Room:FakeRoom,RoomEvent:{TrackSubscribed:'sub',TrackUnsubscribed:'unsub',Disconnected:'dc',Reconnecting:'reconnecting',Reconnected:'reconnected'}};};
++const sdkLoader=async()=>{loads++;return {Room:FakeRoom,DisconnectReason:{ROOM_DELETED:52},RoomEvent:{TrackSubscribed:'sub',TrackUnsubscribed:'unsub',Disconnected:'dc',Reconnecting:'reconnecting',Reconnected:'reconnected'}};};
+ const usePinnedSdk=new URL(location.href).searchParams.get('sdk')==='native';
+ const mount=createLessonVideoMount({role,getToken:()=>{authReads++;return auth;},sdkLoader:usePinnedSdk?undefined:sdkLoader});
+ window.testUi={
+   sync:(lesson,key=1)=>mount.sync(document.getElementById('slot'),lesson,key), clear:()=>mount.clear(),
+-  failLeave:()=>{failNextDisconnect=true;}, network:event=>currentRoom.listeners.get(event)?.(),
++  reset:()=>mount.reset(),
++  failLeave:()=>{failNextDisconnect=true;},
++  holdLeave:()=>{holdDisconnect=true;},
++  rejectLeave:()=>{const reject=rejectDisconnect;rejectDisconnect=null;reject(new Error());},
++  network:(event,reason)=>currentRoom.listeners.get(event)?.(reason),
++  fakeRemote:()=>currentRoom.listeners.get('sub')?.({kind:'video',attach(){
++    const node=document.createElement('video');node.play=()=>Promise.resolve();return node;
++  },detach(){}},{trackSid:'remote-fixture'}),
+   remount:(lesson)=>{const old=document.getElementById('slot');const fresh=old.cloneNode(false);old.replaceWith(fresh);mount.sync(fresh,lesson,1);},
+-  audit:()=>({authReads,loads,connects,leaves,transitions,local:localStorage.length,session:sessionStorage.length,
++  audit:()=>({authReads,loads,connects,leaves,stopped,disconnectPending:!!rejectDisconnect,transitions,local:localStorage.length,session:sessionStorage.length,
+     hidden:document.getElementById('slot').hidden,board:document.querySelector('#board textarea').value,
+     exposed:document.documentElement.outerHTML.includes(auth)||location.href.includes(auth)||
+      document.documentElement.outerHTML.includes(mediaToken)||location.href.includes(mediaToken)})
+@@ -64,6 +82,7 @@ try {
+ } finally {await rm(pem,{recursive:true,force:true});}
+ const pending=[];
+ let mode='off', activeSession=false, joinFailure=false, api=[];
++let observedState='active',observedGeneration=1,endResult='accepted',finishWait=null,permissionEnd=true;
+ const server=https.createServer(tls,async(req,res)=>{
+   const url=new URL(req.url,'https://127.0.0.1');
+   const path=url.pathname;
+@@ -77,7 +96,7 @@ const server=https.createServer(tls,async(req,res)=>{
+     const type=cabinetAsset.endsWith('.mjs')?'text/javascript':cabinetAsset.endsWith('.css')?'text/css':'text/html; charset=utf-8';
+     return res.writeHead(200,{'Content-Type':type}).end(data);
+   }
+-  if(!/^\/api\/v1\/(teacher|student)\/lessons\/[0-9a-f-]+\/video-call(\/join)?$/.test(path))
++  if(!/^\/api\/v1\/(teacher|student)\/lessons\/[0-9a-f-]+\/video-call(\/(?:join|end))?$/.test(path))
+     return res.writeHead(404).end();
+   const authorized=req.headers.authorization==='Bearer synthetic-cabinet-test-bearer';
+   const role=path.split('/')[3];
+@@ -89,6 +108,9 @@ const server=https.createServer(tls,async(req,res)=>{
+     if(mode==='legacy')return send(404,{});
+     if(mode==='failure')return send(503,{});
+     if(mode==='off')return send(200,{available:false,canStart:false,session:null});
++    if(mode==='observed')return send(200,{available:true,canStart:role==='teacher'&&observedState==='idle',
++      state:observedState,canEnd:role==='teacher'&&permissionEnd&&observedState==='active',canJoin:observedState==='active',
++      session:observedState==='idle'?null:{id:room,generation:observedGeneration}});
+     return send(200,{available:true,canStart:role==='teacher',session:activeSession?{id:room,generation:1}:null});
+   }
+   if(req.method==='POST'&&path.endsWith('/join')){
+@@ -97,7 +119,22 @@ const server=https.createServer(tls,async(req,res)=>{
+     if(joinFailure)return send(503,{});
+     return send(200,{url:'wss://synthetic.invalid/',token:'aaa.bbb.ccc',expiresAt:new Date(Date.now()+20000).toISOString()});
+   }
+-  if(req.method==='POST'&&role==='teacher'){activeSession=true;return send(200,{id:room,generation:1});}
++  if(req.method==='POST'&&path.endsWith('/end')){
++    if(role!=='teacher'||mode!=='observed')return send(404,{});
++    let body='';for await(const chunk of req)body+=chunk;
++    record.data=JSON.parse(body);
++    const session={id:room,generation:observedGeneration};
++    if(endResult==='unknown')return send(503,{state:'unknown'});
++    if(endResult==='stale')return send(409,{});
++    if(endResult==='wait'){finishWait=()=>{if(!res.destroyed)send(200,{state:'ended',session});};return;}
++    if(endResult==='ended'){observedState='ended';return send(200,{state:'ended',session});}
++    observedState='ending';
++    return send(202,{state:'ending',session});
++  }
++  if(req.method==='POST'&&role==='teacher'){
++    activeSession=true;if(mode==='observed')observedState='active';
++    return send(200,{id:room,generation:observedGeneration});
++  }
+   return send(404,{});
+ });
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+@@ -166,6 +203,7 @@ try{
+   assert.equal((await audit(teacher)).loads,0);
+   await teacher.getByRole('button',{name:'Начать звонок',exact:true}).click();
+   await teacher.locator('[data-call-state=connected]').waitFor();
++  assert.equal(await teacher.getByRole('button',{name:'Завершить для всех',exact:true}).count(),0);
+   assert.deepEqual((await audit(teacher)).transitions,[]);
+   await teacher.getByRole('button',{name:'Микрофон',exact:true}).click();
+   await teacher.waitForFunction(()=>window.testUi.audit().transitions.length===1);
+@@ -226,11 +264,155 @@ try{
+   const sdkResponse=pinned.waitForResponse(r=>new URL(r.url()).pathname===sdkPath);
+   await pinned.getByRole('button',{name:'Подключиться',exact:true}).click();
+   assert.equal((await sdkResponse).status(),200);
+-  await pinned.waitForFunction(()=>typeof window.LivekitClient?.Room==='function');
++  await pinned.waitForFunction(()=>typeof window.LivekitClient?.Room==='function'&&
++    typeof window.LivekitClient?.DisconnectReason?.ROOM_DELETED==='number');
+   await pinned.waitForFunction(()=>window.testUi.audit().hidden); // test API returns 503, hence no provider connection
+   assert.deepEqual(sdkRequests,[origin+sdkPath]);
+-  assert.deepEqual(errors,[]);
+   report.push('pinned real LiveKit SDK loads same origin with browser-enforced SRI only after explicit join; no provider calls');
++
++  await Promise.all([teacher.close(),pupil.close(),pinned.close()]);
++  mode='on';joinFailure=false;observedState='idle';
++  const legacyDrop=await open(ctx2,'student');
++  await sync(legacyDrop,lesson);
++  await legacyDrop.getByRole('button',{name:'Подключиться',exact:true}).click();
++  await legacyDrop.locator('[data-call-state=connected]').waitFor();
++  const beforeLegacyDrop=api.length;
++  await legacyDrop.evaluate(()=>window.testUi.network('dc',52));
++  await legacyDrop.locator('[data-call-state=ready]').waitFor();
++  assert.match(await panel(legacyDrop).getByRole('status').textContent(),/Связь прервалась/);
++  assert.equal(api.length,beforeLegacyDrop);
++  await legacyDrop.getByRole('button',{name:'Подключиться',exact:true}).click();
++  await legacyDrop.locator('[data-call-state=connected]').waitFor();
++  assert.equal((await audit(legacyDrop)).connects,2);
++  await legacyDrop.close();
++  report.push('legacy availability treats even ROOM_DELETED as a regular disconnect: no new read, existing reconnect available');
++
++  mode='observed';
++  const teacherEnd=await open(ctx,'teacher'),pupilEnd=await open(ctx2,'student');
++  const endButton=page=>page.getByRole('button',{name:'Завершить для всех',exact:true});
++  const readButton=page=>page.getByRole('button',{name:'Проверить состояние',exact:true});
++  const countWrites=()=>api.filter(x=>x.method==='POST'&&x.path.endsWith('/end')).length;
++  const freshRead=page=>page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/video-call'));
++  const checkNoJoin=async page=>{
++    assert.equal(await page.getByRole('button',{name:'Подключиться',exact:true}).count(),0);
++    assert.equal(await page.getByRole('button',{name:'Ссылка ученику',exact:true}).count(),0);
++  };
++  await sync(teacherEnd,lesson);await panel(teacherEnd).waitFor();
++  assert.equal(await endButton(teacherEnd).count(),0);
++  await teacherEnd.getByRole('button',{name:'Начать звонок',exact:true}).click();
++  await endButton(teacherEnd).waitFor();
++  await sync(pupilEnd,lesson);await panel(pupilEnd).waitFor();
++  await pupilEnd.getByRole('button',{name:'Подключиться',exact:true}).click();
++  await pupilEnd.locator('[data-call-state=connected]').waitFor();
++  assert.equal(await pupilEnd.locator('button').filter({hasText:'Завершить для всех'}).count(),0);
++  await pupilEnd.locator('#board textarea').fill('Работа ученика не исчезла');
++  await teacherEnd.locator('#board textarea').fill('Работа учителя не исчезла');
++  for(const page of [teacherEnd,pupilEnd]){
++    await page.evaluate(()=>window.testUi.fakeRemote());assert.equal(await page.locator('[data-lesson-call-track]').count(),1);
++  }
++  const teacherRead=freshRead(teacherEnd);
++  await endButton(teacherEnd).click();
++  await teacherEnd.locator('[data-call-state=ending]').waitFor();await teacherRead;
++  await readButton(teacherEnd).waitFor();
++  assert.equal(countWrites(),1);await checkNoJoin(teacherEnd);
++  assert.equal(await teacherEnd.getByRole('button',{name:'Выйти из звонка',exact:true}).count(),1);
++  const write=api.find(x=>x.path.endsWith('/end'));
++  assert.equal(write.path,'/api/v1/teacher/lessons/'+lesson+'/video-call/end');assert.equal(write.authorized,true);
++  assert.deepEqual(write.data,{sessionId:room,expectedGeneration:1});
++  const pupilRead=freshRead(pupilEnd);
++  await pupilEnd.evaluate(()=>window.testUi.network('dc',52));await pupilRead;
++  await pupilEnd.locator('[data-call-state=ending]').waitFor();
++  assert.equal(await pupilEnd.locator('[data-lesson-call-track]').count(),0);await checkNoJoin(pupilEnd);
++  observedState='ended';
++  for(const [page,notes] of [[teacherEnd,'Работа учителя не исчезла'],[pupilEnd,'Работа ученика не исчезла']]){
++    await readButton(page).click();await page.locator('[data-call-state=ended]').waitFor();
++    assert.equal(await page.locator('[data-lesson-call-track]').count(),0);
++    assert.equal(await endButton(page).count(),0);await checkNoJoin(page);
++    assert.equal((await audit(page)).board,notes);
++  }
++  assert.equal((await audit(teacherEnd)).stopped,1);
++  assert.equal(countWrites(),1);
++  report.push('observed private role-gated POST 202, typed ROOM_DELETED removes media, read-only 200 end for matching session, both boards kept');
++
++  observedState='active';endResult='unknown';permissionEnd=false;
++  await sync(teacherEnd,lesson,2);await panel(teacherEnd).waitFor();
++  assert.equal(await endButton(teacherEnd).count(),0);
++  assert.equal(await teacherEnd.getByRole('button',{name:'Подключиться',exact:true}).count(),1);
++  permissionEnd=true;
++  await sync(teacherEnd,lesson,3);await endButton(teacherEnd).waitFor();
++  const unknownRead=freshRead(teacherEnd);
++  await endButton(teacherEnd).click();await unknownRead;
++  await teacherEnd.locator('[data-call-state=endUnknown]').waitFor();
++  await checkNoJoin(teacherEnd);assert.equal(countWrites(),2);
++  assert.match(await panel(teacherEnd).getByRole('status').textContent(),/Не удалось подтвердить/);
++  // Same authenticated cabinet, different lesson, then reopen the same UUID in upper case.
++  await sync(teacherEnd,lessonOther,3);await endButton(teacherEnd).waitFor();
++  await teacherEnd.evaluate(()=>window.testUi.clear());
++  await sync(teacherEnd,lesson.toUpperCase(),3);
++  await teacherEnd.locator('[data-call-state=endUnknown]').waitFor();
++  await checkNoJoin(teacherEnd);assert.equal(await endButton(teacherEnd).count(),0);
++  assert.equal(countWrites(),2);
++  observedGeneration=2;observedState='ended';
++  const differentGeneration=freshRead(teacherEnd);
++  await readButton(teacherEnd).click();await differentGeneration;await readButton(teacherEnd).waitFor();
++  assert.equal(await teacherEnd.locator('[data-call-state=endUnknown]').count(),1);assert.equal(countWrites(),2);
++  observedGeneration=1;
++  await readButton(teacherEnd).click();await teacherEnd.locator('[data-call-state=ended]').waitFor();
++  assert.equal(countWrites(),2);
++  observedState='active';observedGeneration=2;
++  await sync(teacherEnd,lessonOther,3);await endButton(teacherEnd).waitFor();
++  await sync(teacherEnd,lesson,3);await endButton(teacherEnd).waitFor(); // different session generation
++  assert.equal(countWrites(),2);
++  await teacherEnd.evaluate(()=>window.testUi.reset());
++  observedGeneration=1;
++  await sync(teacherEnd,lesson,4);await endButton(teacherEnd).waitFor(); // a new auth epoch
++  report.push('one 503 write across same-auth navigation, case-normalized lesson and matching generation; another generation/new auth are independent');
++
++  endResult='stale';
++  await sync(teacherEnd,lesson,4);await endButton(teacherEnd).waitFor();
++  const staleRead=freshRead(teacherEnd);
++  await endButton(teacherEnd).click();await staleRead;
++  await teacherEnd.locator('[data-call-state=endUnknown]').waitFor();
++  await checkNoJoin(teacherEnd);assert.equal(countWrites(),3);
++  endResult='wait';
++  await sync(teacherEnd,lesson,5);await endButton(teacherEnd).waitFor();
++  await endButton(teacherEnd).click();
++  await teacherEnd.locator('[data-call-state=ending]').waitFor();
++  assert.equal(await endButton(teacherEnd).count(),0);
++  await sync(teacherEnd,lessonOther,6);
++  await endButton(teacherEnd).waitFor();
++  finishWait?.();
++  assert.equal(await teacherEnd.locator('[data-call-state=ended]').count(),0);
++  assert.equal(countWrites(),4);
++  assert.ok(api.filter(x=>x.path.endsWith('/end')).every(x=>x.path.includes('/'+lesson+'/')));
++  report.push('409 reconciles read-only; a pending end for the old lesson cannot affect the newly selected lesson');
++
++  endResult='ended';
++  const readsBefore=api.filter(x=>x.method==='GET').length;
++  await endButton(teacherEnd).click();await teacherEnd.locator('[data-call-state=ended]').waitFor();
++  assert.equal(countWrites(),5);assert.equal(readsBefore,api.filter(x=>x.method==='GET').length);
++  assert.equal(await readButton(teacherEnd).count(),0);
++  assert.equal((await audit(teacherEnd)).board,'Работа учителя не исчезла');
++  report.push('direct authoritative matching HTTP 200 ends without an extra write or read; board remains editable');
++
++  observedState='active';
++  const pupilRace=await open(ctx2,'student');
++  await sync(pupilRace,lesson);await pupilRace.getByRole('button',{name:'Подключиться',exact:true}).click();
++  await pupilRace.locator('[data-call-state=connected]').waitFor();
++  await pupilRace.locator('#board textarea').fill('Работа сохранена при гонке');
++  await pupilRace.evaluate(()=>window.testUi.holdLeave());
++  await pupilRace.getByRole('button',{name:'Выйти из звонка',exact:true}).click();
++  await pupilRace.waitForFunction(()=>window.testUi.audit().disconnectPending);
++  observedState='ended';
++  await pupilRace.evaluate(()=>window.testUi.network('dc',52));
++  await pupilRace.locator('[data-call-state=ended]').waitFor();
++  await pupilRace.evaluate(async()=>{window.testUi.rejectLeave();await new Promise(r=>setTimeout(r,0));});
++  assert.equal(await pupilRace.locator('[data-call-state=ended]').count(),1);
++  assert.equal(await pupilRace.getByRole('button',{name:'Повторить выход',exact:true}).count(),0);
++  assert.equal((await audit(pupilRace)).board,'Работа сохранена при гонке');
++  assert.equal(countWrites(),5);
++  report.push('confirmed matching end survives a racing rejected local leave without a false retry or lost board');
++  assert.deepEqual(errors,[]);
+   console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,pinnedSdkLoading:true,scenarios:report},null,2));
+ }finally{
+   if(browser)await browser.close();
+diff --git a/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoOrdinaryClose.cs b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoOrdinaryClose.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f0bad4f35080bf712433018c093f2f446a196a5
+--- /dev/null
++++ b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.VideoOrdinaryClose.cs
+@@ -0,0 +1,320 @@
++using System.Net;
++using System.Net.Http.Headers;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Microsoft.AspNetCore.Hosting;
++using Microsoft.AspNetCore.Mvc.Testing;
++using Microsoft.AspNetCore.TestHost;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.Extensions.Configuration;
++using Microsoft.Extensions.DependencyInjection;
++using Microsoft.Extensions.DependencyInjection.Extensions;
++using Npgsql;
++using TestingHosting.Platform.Classes;
++using TestingHosting.Platform.IdentityAccess;
++using TestingHosting.Platform.Persistence;
++using TestingHosting.Platform.StudentSessions;
++using TestingHosting.Platform.VideoConferencing;
++
++namespace TestingHosting.Platform.IntegrationTests;
++
++public sealed partial class TeacherSessionTests
++{
++    private static readonly Uri OrdinaryPilotOrigin = new("https://video-preview.tests.invalid");
++    private static readonly Guid OrdinaryDeployment = Guid.Parse("65000000-0000-4000-8000-000000000011");
++
++    private static Dictionary<string, string?> OrdinaryPilotSettings(Guid workspace) => new()
++    {
++        ["Cors:AllowedOrigins:0"] = OrdinaryPilotOrigin.GetLeftPart(UriPartial.Authority),
++        ["VideoCallPreview:Enabled"] = "true",
++        ["VideoCallPreview:StagingMediaVerified"] = "true",
++        ["VideoCallPreview:PrivateCabinetVerified"] = "true",
++        ["VideoCallPreview:CabinetOrigin"] = OrdinaryPilotOrigin.GetLeftPart(UriPartial.Authority),
++        ["VideoCallPreview:WorkspaceAllowlist"] = workspace.ToString("D"),
++        ["VideoCallPreview:LiveKitHost"] = "media.tests.invalid",
++        ["VideoCallPreview:LiveKitApiKey"] = "synthetic-close-staging",
++        ["VideoCallPreview:LiveKitApiSecret"] = new string('s', 32),
++        ["VideoCallPreview:StoreConnectionString"] =
++            "Host=db.tests.invalid;Database=synthetic;Username=synthetic;Password=synthetic;Ssl Mode=VerifyFull",
++        ["VideoCallPreview:ObservedProviderDeploymentId"] = OrdinaryDeployment.ToString("D"),
++        ["VideoCallPreview:OrdinaryCloseEnabled"] = "true"
++    };
++
++    [Fact]
++    public void OrdinaryCloseRequiresAnExplicitPrivateStagingBindingAndDefaultsOff()
++    {
++        var settings = OrdinaryPilotSettings(Guid.NewGuid());
++        VideoPreviewOptions? Read(Dictionary<string, string?> cfg, string environment = "Staging") =>
++            VideoPreviewOptions.TryRead(new PreviewTestEnvironment { EnvironmentName = environment },
++                new ConfigurationBuilder().AddInMemoryCollection(cfg).Build());
++        Assert.Null(Read(settings, "Production"));
++        Assert.Null(Read(new(settings) { ["VideoCallPreview:ObservedProviderDeploymentId"] = null }));
++        Assert.Null(Read(new(settings) { ["VideoCallPreview:ObservedProviderDeploymentId"] = Guid.Empty.ToString("D") }));
++        Assert.Null(Read(new(settings) { ["VideoCallPreview:PrivateCabinetVerified"] = "false" }));
++        var toggledOff = Assert.IsType<VideoPreviewOptions>(Read(new(settings) { ["VideoCallPreview:OrdinaryCloseEnabled"] = null }));
++        Assert.False(toggledOff.OrdinaryCloseEnabled);
++        Assert.Equal(OrdinaryDeployment, toggledOff.ObservedProviderDeploymentId);
++        Assert.Equal(OrdinaryPilotOrigin, toggledOff.ObservedCabinetOrigin);
++        Assert.True(Assert.IsType<VideoPreviewOptions>(Read(settings)).OrdinaryCloseEnabled);
++    }
++
++    [Sa08CallHttpFact]
++    public async Task OrdinaryCloseUsesExactPrivateTeacherScopeAndDoesNotRetryAnUnconfirmedDelete()
++    {
++        var cfg = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
++        Assert.Equal("127.0.0.1", cfg.Host);
++        Assert.StartsWith("tas_sa08_disposable", cfg.Database, StringComparison.Ordinal);
++        Assert.Equal(cfg.ConnectionString, new NpgsqlConnectionStringBuilder(
++            Environment.GetEnvironmentVariable("TAS_SA08_ISOLATED_POSTGRES")).ConnectionString);
++        await ResetAsync(factory);
++
++        using var seedOwner = factory.CreateClient();
++        using var seedPupil = factory.CreateClient();
++        using var seedForeign = factory.CreateClient();
++        var (workspace, _) = await QuickTeacher(seedOwner, "ordinary-close-owner");
++        await QuickTeacher(seedForeign, "ordinary-close-foreign");
++        using var groupResponse = await seedOwner.PostAsJsonAsync("/api/v1/teacher/groups",
++            new TeacherCreateGroupRequest(Guid.NewGuid(), "Ordinary close synthetic", Capacity: 3, AutoApproveInvites: true));
++        Assert.Equal(HttpStatusCode.Created, groupResponse.StatusCode);
++        var group = (await groupResponse.Content.ReadFromJsonAsync<TeacherGroupClassView>())!;
++        var invite = await QuickIssue(seedOwner, $"/api/v1/teacher/groups/{group.Id}/invitation");
++        using var signup = await seedPupil.PostAsJsonAsync(Quick + "register",
++            new StudentSignupRequest(invite, "Ordinary pupil", "ordinary-pupil", Password, true));
++        Assert.Equal(HttpStatusCode.OK, signup.StatusCode);
++        using var login = await seedPupil.PostAsJsonAsync(LoginPath, new StudentLoginRequest("ordinary-pupil", Password, true));
++        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
++        var pupil = (await login.Content.ReadFromJsonAsync<StudentSessionResponse>())!;
++        var member = Guid.Parse(new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(pupil.AccessToken)
++            .Claims.Single(c => c.Type == "membership_id").Value);
++        await SeedHistoryAsync(factory, workspace, [member]);
++        Guid lessonId;
++        var anotherLesson = Guid.NewGuid();
++        var disconnectLesson = Guid.NewGuid();
++        await using (var scope = factory.Services.CreateAsyncScope())
++        {
++            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
++            var lesson = await db.Lessons.SingleAsync(row => row.WorkspaceId == workspace);
++            var sent = await db.LessonParticipants.SingleAsync(row => row.LessonId == lesson.Id);
++            lessonId = lesson.Id;
++            lesson.GroupClassId = group.Id;
++            foreach (var (id, key) in new[] { (anotherLesson, "ordinary-close-second"), (disconnectLesson, "ordinary-close-third") })
++            {
++                var another = new TestingHosting.Platform.Lessons.Lesson
++                {
++                    Id = id, WorkspaceId = workspace, GroupClassId = group.Id, LegacyLessonId = key,
++                    LessonAt = lesson.LessonAt.AddDays(1), CreatedAt = lesson.CreatedAt
++                };
++                another.Participants.Add(new TestingHosting.Platform.Lessons.LessonParticipant
++                {
++                    Id = Guid.NewGuid(), LessonId = id, WorkspaceId = workspace, MembershipId = member,
++                    StudentId = sent.StudentId, ProgramId = sent.ProgramId, DurationMinutes = 60, AttendanceStatus = "Present",
++                    CreatedAt = lesson.CreatedAt
++                });
++                db.Lessons.Add(another);
++            }
++            await db.SaveChangesAsync();
++        }
++
++        await using var source = NpgsqlDataSource.Create(cfg.ConnectionString);
++        var transport = new OrdinaryCloseWire();
++        using var provider = new PreviewLiveKitProvider(new VideoPreviewOptions
++        {
++            Workspaces = new HashSet<Guid> { workspace }, Host = "media.tests.invalid", ApiKey = "synthetic-close-staging",
++            ApiSecret = new string('s', 32), StoreConnectionString = cfg.ConnectionString
++        }, TimeProvider.System, transport, OrdinaryDeployment);
++        var lane = new OrdinaryHttpLane(workspace, source, provider);
++        using var staged = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Staging")
++            .ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(OrdinaryPilotSettings(workspace)))
++            .ConfigureTestServices(services =>
++            {
++                services.RemoveAll<ILessonVideoPreviewLane>();
++                services.AddSingleton<ILessonVideoPreviewLane>(lane);
++            }));
++        HttpClient StageClient() => staged.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = OrdinaryPilotOrigin });
++        using var teacherClient = StageClient();
++        using var pupilClient = StageClient();
++        using var foreign = StageClient();
++        teacherClient.DefaultRequestHeaders.Authorization = seedOwner.DefaultRequestHeaders.Authorization;
++        pupilClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pupil.AccessToken);
++        foreign.DefaultRequestHeaders.Authorization = seedForeign.DefaultRequestHeaders.Authorization;
++        string Call(Guid lesson, string role = "teacher") => $"/api/v1/{role}/lessons/{lesson:D}/video-call";
++        async Task<JsonElement> ReadOnly(HttpClient client, string where)
++        {
++            using var result = await client.GetAsync(where);
++            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
++            Assert.True(result.Headers.CacheControl?.NoStore);
++            return await result.Content.ReadFromJsonAsync<JsonElement>();
++        }
++
++        Assert.Equal(HttpStatusCode.NotFound, (await seedOwner.PostAsJsonAsync(Call(lessonId) + "/end",
++            new { sessionId = Guid.NewGuid(), expectedGeneration = 1 })).StatusCode);
++        Assert.Equal(0, transport.Commands);
++        var discovered = await ReadOnly(teacherClient, Call(lessonId));
++        Assert.Equal("idle", discovered.GetProperty("state").GetString());
++        Assert.False(discovered.GetProperty("canEnd").GetBoolean());
++        using var start = await teacherClient.PostAsync(Call(lessonId), null);
++        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
++        var sessionId = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
++        var target = new { sessionId, expectedGeneration = 1 };
++        Assert.Equal(1, transport.Creates);
++        Assert.True((await ReadOnly(teacherClient, Call(lessonId))).GetProperty("canEnd").GetBoolean());
++        var pupilPanel = await ReadOnly(pupilClient, Call(lessonId, "student"));
++        Assert.True(pupilPanel.GetProperty("canJoin").GetBoolean());
++        Assert.False(pupilPanel.GetProperty("canEnd").GetBoolean());
++        Assert.Equal(HttpStatusCode.Forbidden, (await pupilClient.PostAsJsonAsync(Call(lessonId) + "/end", target)).StatusCode);
++        Assert.Equal(HttpStatusCode.NotFound, (await foreign.PostAsJsonAsync(Call(lessonId) + "/end", target)).StatusCode);
++        Assert.Equal(HttpStatusCode.NotFound, (await teacherClient.PostAsJsonAsync(Call(anotherLesson) + "/end", target)).StatusCode);
++        Assert.Equal(HttpStatusCode.Conflict, (await teacherClient.PostAsJsonAsync(Call(lessonId) + "/end",
++            new { sessionId, expectedGeneration = 2 })).StatusCode);
++        Assert.Equal(HttpStatusCode.BadRequest, (await teacherClient.PostAsJsonAsync(Call(lessonId) + "/end",
++            new { sessionId, expectedGeneration = 1, provider = "not-trusted" })).StatusCode);
++        using var wrongAuthority = staged.CreateClient(new WebApplicationFactoryClientOptions
++        {
++            BaseAddress = new Uri("https://other.tests.invalid")
++        });
++        wrongAuthority.DefaultRequestHeaders.Authorization = seedOwner.DefaultRequestHeaders.Authorization;
++        Assert.Equal(HttpStatusCode.NotFound, (await wrongAuthority.PostAsJsonAsync(Call(lessonId) + "/end", target)).StatusCode);
++        Assert.Equal(0, transport.Deletes);
++
++        var completedAt = DateTimeOffset.UtcNow;
++        await using (var scope = factory.Services.CreateAsyncScope())
++        {
++            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
++            (await db.Lessons.SingleAsync(row => row.Id == lessonId)).CompletedAt = completedAt;
++            await db.SaveChangesAsync();
++        }
++        var historical = await ReadOnly(teacherClient, Call(lessonId));
++        Assert.True(historical.GetProperty("canEnd").GetBoolean());
++        Assert.False(historical.GetProperty("canJoin").GetBoolean());
++        Assert.Equal(HttpStatusCode.NotFound, (await teacherClient.PostAsJsonAsync(Call(lessonId) + "/join", target)).StatusCode);
++        using var ended = await teacherClient.PostAsJsonAsync(Call(lessonId) + "/end", target);
++        Assert.Equal(HttpStatusCode.OK, ended.StatusCode);
++        Assert.True(ended.Headers.CacheControl?.NoStore);
++        Assert.Equal("ended", (await ended.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
++        Assert.Equal("ended", (await ReadOnly(teacherClient, Call(lessonId))).GetProperty("state").GetString());
++        var pupilHistory = await ReadOnly(pupilClient, Call(lessonId, "student"));
++        Assert.Equal("ended", pupilHistory.GetProperty("state").GetString());
++        Assert.False(pupilHistory.GetProperty("canJoin").GetBoolean());
++        Assert.Equal(HttpStatusCode.NotFound, (await pupilClient.PostAsJsonAsync(Call(lessonId, "student") + "/join", target)).StatusCode);
++        Assert.Equal(1, transport.Deletes);
++        Assert.Equal(CallSessionState.Ended, (await lane.Store.FindAsync(workspace, sessionId, CancellationToken.None))!.State);
++        await using (var scope = factory.Services.CreateAsyncScope())
++        {
++            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
++            Assert.Equal(completedAt.ToUnixTimeSeconds(),
++                (await db.Lessons.SingleAsync(row => row.Id == lessonId)).CompletedAt!.Value.ToUnixTimeSeconds());
++        }
++
++        using var next = await teacherClient.PostAsync(Call(anotherLesson), null);
++        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
++        var nextId = (await next.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
++        var nextTarget = new { sessionId = nextId, expectedGeneration = 1 };
++        transport.UnknownDelete = true;
++        using var pending = await teacherClient.PostAsJsonAsync(Call(anotherLesson) + "/end", nextTarget);
++        Assert.Equal(HttpStatusCode.Accepted, pending.StatusCode);
++        Assert.Equal("ending", (await pending.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
++        var calls = transport.Commands;
++        var stillEnding = await ReadOnly(pupilClient, Call(anotherLesson, "student"));
++        Assert.Equal("ending", stillEnding.GetProperty("state").GetString());
++        Assert.False(stillEnding.GetProperty("canJoin").GetBoolean());
++        Assert.Equal(HttpStatusCode.Conflict, (await pupilClient.PostAsJsonAsync(Call(anotherLesson, "student") + "/join", nextTarget)).StatusCode);
++        Assert.Equal(HttpStatusCode.Accepted, (await teacherClient.PostAsJsonAsync(Call(anotherLesson) + "/end", nextTarget)).StatusCode);
++        Assert.Equal(calls, transport.Commands);
++        Assert.Equal(2, transport.Deletes);
++        Assert.Equal(CallSessionState.Ending, (await lane.Store.FindAsync(workspace, nextId, CancellationToken.None))!.State);
++
++        transport.UnknownDelete = false;
++        using var separate = await teacherClient.PostAsync(Call(disconnectLesson), null);
++        Assert.Equal(HttpStatusCode.OK, separate.StatusCode);
++        var separateId = (await separate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
++        var separateTarget = new { sessionId = separateId, expectedGeneration = 1 };
++        var enteredDelete = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++        var returnReceipt = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++        transport.BeforeDeleteReceipt = async token =>
++        {
++            enteredDelete.SetResult(true);
++            await returnReceipt.Task.WaitAsync(token);
++            Assert.False(token.IsCancellationRequested);
++        };
++        using var callerGone = new CancellationTokenSource();
++        var aborted = teacherClient.PostAsJsonAsync(Call(disconnectLesson) + "/end", separateTarget, callerGone.Token);
++        try
++        {
++            await enteredDelete.Task.WaitAsync(TimeSpan.FromSeconds(5));
++            callerGone.Cancel();
++            // TestServer delivers cancellation to RequestAborted immediately
++            // but its client task can wait for the in-process server pipeline.
++            returnReceipt.TrySetResult(true);
++            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => { using var _ = await aborted; });
++        }
++        finally
++        {
++            returnReceipt.TrySetResult(true);
++        }
++
++        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++        CallSession? afterDisconnect = null;
++        while (!wait.IsCancellationRequested)
++        {
++            afterDisconnect = await lane.Store.FindAsync(workspace, separateId, wait.Token);
++            if (afterDisconnect?.State == CallSessionState.Ended) break;
++            await Task.Delay(60, wait.Token);
++        }
++        Assert.Equal(CallSessionState.Ended, afterDisconnect?.State);
++        Assert.Equal(3, transport.Deletes);
++    }
++
++    private sealed class OrdinaryHttpLane(Guid workspace, NpgsqlDataSource source, PreviewLiveKitProvider provider) : ILessonVideoPreviewLane
++    {
++        public bool Allows(Guid id) => id == workspace;
++        public Uri ClientOrigin => provider.ClientOrigin;
++        public Uri? ObservedCabinetOrigin => OrdinaryPilotOrigin;
++        public bool OrdinaryCloseEnabled => true;
++        public IObservedVideoRoomProvider? ObservedProvider => provider;
++        public IPreviewCallStore Store { get; } = new PostgresCallSessionStore(source);
++        public IVideoProvider Provider => provider;
++        public IScopedVideoJoinProvider JoinProvider => provider;
++        public Task<bool> IsStoreReadyAsync(CancellationToken ct) => PostgresCallSessionStore.IsPreviewReadyAsync(source, ct);
++        public Task<bool> IsProviderReadyAsync(CancellationToken ct) => provider.IsReadyAsync(ct);
++        public Task<bool> HasRoomAsync(string room, CancellationToken ct) => provider.HasRoomAsync(room, ct);
++    }
++
++    private sealed class OrdinaryCloseWire : HttpMessageHandler
++    {
++        private readonly Dictionary<string, string> _rooms = new();
++        public int Creates, Deletes, Commands;
++        public bool UnknownDelete;
++        public Func<CancellationToken, Task>? BeforeDeleteReceipt;
++        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
++        {
++            Assert.Equal("https://media.tests.invalid", request.RequestUri!.GetLeftPart(UriPartial.Authority));
++            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
++            Commands++;
++            object Room(string name, string metadata) => new { name, metadata, sid = "RM_synthetic" };
++            switch (request.RequestUri.Segments[^1])
++            {
++                case "CreateRoom":
++                    var name = body.GetProperty("name").GetString()!;
++                    var marker = body.GetProperty("metadata").GetString()!;
++                    Assert.StartsWith("tas-observed:", marker);
++                    _rooms.Add(name, marker);
++                    Creates++;
++                    return Json(Room(name, marker));
++                case "ListRooms":
++                    var exact = Assert.Single(body.GetProperty("names").EnumerateArray()).GetString()!;
++                    return _rooms.TryGetValue(exact, out var found) ? Json(new { rooms = new[] { Room(exact, found) } }) : Json(new { });
++                case "DeleteRoom":
++                    Deletes++;
++                    var deleting = body.GetProperty("room").GetString()!;
++                    Assert.True(_rooms.Remove(deleting));
++                    if (BeforeDeleteReceipt is not null) await BeforeDeleteReceipt(ct);
++                    // The room actually disappears, but the response is ambiguous.
++                    // A duplicate application request must not close on observation alone.
++                    return UnknownDelete ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Json(new { });
++                default:
++                    throw new InvalidOperationException("Unexpected synthetic media request.");
++            }
++        }
++        private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
++    }
++}
+diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.ObservedLifecycle.cs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.ObservedLifecycle.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff7805d6a630157a0ef8a5c7c6228de2dbe77fa3
+--- /dev/null
++++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/VideoProviderContractTests.ObservedLifecycle.cs
+@@ -0,0 +1,410 @@
++using System.IdentityModel.Tokens.Jwt;
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Npgsql;
++using TestingHosting.Platform.VideoConferencing;
++using Xunit;
++
++namespace TestingHosting.Platform.IntegrationTests.VideoConferencing;
++
++public sealed partial class VideoProviderContractTests
++{
++    private static readonly Guid ObservedDeployment = Guid.Parse("65000000-0000-4000-8000-000000000001");
++
++    [Fact]
++    public async Task ObservedLifecycleRetainsReservationAndAdoptsOnlyTheObservedRoomWithoutAnotherCreate()
++    {
++        var store = new InMemoryCallSessionStore();
++        var wire = new ObservedLiveKitWire { LoseCreateReceipt = true };
++        using var provider = NewObservedProvider(wire);
++        var policy = NewObservedPolicy();
++        var operations = new ObservedCallLifecycle(provider, store, policy, TimeProvider.System);
++        var key = LessonCallReservationKey.For(LessonId);
++        wire.OnCreate = roomName =>
++        {
++            var reserved = Assert.IsType<CallSession>(store.FindByIdempotencyKey(NorthWorkspace, key));
++            Assert.Equal(CallSessionState.Provisioning, reserved.State);
++            Assert.Equal(roomName, reserved.ProviderRoomId);
++        };
++
++        var pending = await operations.ProvisionOrObserveAsync(Teacher(), LessonId);
++        Assert.Equal(CallSessionState.Provisioning, pending.State);
++        Assert.Equal(wire.Name, pending.ProviderRoomId);
++        Assert.False(provider.Capabilities.SupportsRoomTermination);
++        Assert.False(provider.Capabilities.SupportsParticipantRevocation);
++
++        wire.ReportForeignMarker = true;
++        var untrusted = await operations.ProvisionOrObserveAsync(Teacher(), LessonId);
++        Assert.Equal(CallSessionState.Provisioning, untrusted.State);
++        Assert.Equal(1, wire.Creates);
++
++        wire.ReportForeignMarker = false;
++        var active = await operations.ProvisionOrObserveAsync(Teacher(), LessonId);
++        Assert.Equal(pending.Id, active.Id);
++        Assert.Equal(CallSessionState.Active, active.State);
++        Assert.Equal(active.Scope.LessonBoardRoomKey, pending.Scope.LessonBoardRoomKey);
++        Assert.Equal(1, wire.Creates);
++        Assert.Equal(0, wire.Deletes);
++    }
++
++    [Fact]
++    public async Task ObservedLifecycleDoesNotRetryCreationAfterAnUnverifiedMissingRoom()
++    {
++        var store = new InMemoryCallSessionStore();
++        var wire = new ObservedLiveKitWire { LoseCreateReceipt = true, AllocateRoom = false };
++        using var provider = NewObservedProvider(wire);
++        var operations = new ObservedCallLifecycle(provider, store, NewObservedPolicy(), TimeProvider.System);
++
++        var first = await operations.ProvisionOrObserveAsync(Teacher(), LessonId);
++        var repeated = await operations.ProvisionOrObserveAsync(Teacher(), LessonId);
++        Assert.Equal(first.Id, repeated.Id);
++        Assert.Equal(CallSessionState.Provisioning, repeated.State);
++        Assert.Equal(1, wire.Creates);
++        Assert.Equal(0, wire.Deletes);
++    }
++
++    [Fact]
++    public async Task ObservedLifecycleDoesNotRetryDeleteOrRecordAStandaloneAbsenceAsTerminal()
++    {
++        var store = new InMemoryCallSessionStore();
++        var policy = NewObservedPolicy();
++        var wire = new ObservedLiveKitWire { KeepAfterDelete = true };
++        using var provider = NewObservedProvider(wire);
++        var operations = new ObservedCallLifecycle(provider, store, policy, TimeProvider.System);
++        var current = await operations.ProvisionOrObserveAsync(Teacher(), LessonId);
++        var end = new EndCallSessionRequest(current.Id, 1);
++        wire.OnDelete = () =>
++        {
++            Assert.Equal(CallSessionState.Ending, store.FindByIdempotencyKey(NorthWorkspace, current.IdempotencyKey)!.State);
++        };
++
++        var pending = await operations.CloseAndConfirmAsync(Teacher(), end);
++        Assert.Equal(CallSessionState.Ending, pending.State);
++        Assert.Null(pending.EndedAt);
++        var joins = new CallSessionCoordinator(provider, provider, store, policy);
++        await Assert.ThrowsAsync<CallSessionConflictException>(
++            () => joins.JoinAsync(Student(), new JoinCallSessionRequest(current.Id, 1)));
++
++        Assert.Equal(ObservedClosePresence.OwnedRoomPresent, await operations.ObservePendingCloseAsync(Teacher(), end));
++        wire.Name = null; // Another observer saw the room disappear; absence is only a snapshot.
++        var operationsCount = wire.Operations;
++        Assert.Equal(pending, await operations.CloseAndConfirmAsync(Teacher(), end));
++        Assert.Equal(operationsCount, wire.Operations);
++        Assert.Equal(ObservedClosePresence.RoomAbsentAtObservation, await operations.ObservePendingCloseAsync(Teacher(), end));
++        Assert.Equal(pending, await store.FindAsync(NorthWorkspace, current.Id, CancellationToken.None));
++        Assert.Equal(1, wire.Deletes);
++    }
++
++    [Fact]
++    public async Task ObservedLifecycleCannotAllocateIfTheOrdinaryLaneAlreadyReservedTheSameLesson()
++    {
++        var store = new InMemoryCallSessionStore();
++        var wire = new ObservedLiveKitWire();
++        using var provider = NewObservedProvider(wire);
++        var policy = NewObservedPolicy();
++        var existingScope = (await policy.ResolveAuthorizedCreateScopeAsync(Teacher(), LessonId, CancellationToken.None))!;
++        var now = DateTimeOffset.UtcNow;
++        Assert.True((await store.TryReserveAsync(new CallSession(Guid.NewGuid(), existingScope,
++            $"lesson-preview-v1:{LessonId:N}", "livekit-staging-v1", "previous-room", 1,
++            CallSessionState.Active, now, now, null), CancellationToken.None)).Created);
++        var operations = new ObservedCallLifecycle(provider, store, policy, TimeProvider.System);
++
++        await Assert.ThrowsAsync<CallSessionConflictException>(() => operations.ProvisionOrObserveAsync(Teacher(), LessonId));
++        Assert.Equal(0, wire.Operations);
++    }
++
++    [Fact]
++    public async Task ObservedLifecycleDoesNotDeleteWithWrongTeacherOrDeploymentOrMarker()
++    {
++        var store = new InMemoryCallSessionStore();
++        var policy = NewObservedPolicy();
++        var wire = new ObservedLiveKitWire();
++        using var provider = NewObservedProvider(wire);
++        using var foreignProvider = NewObservedProvider(wire, Guid.NewGuid());
++        using var unbound = new PreviewLiveKitProvider(ObservedOptions(), TimeProvider.System, new ObservedLiveKitWire());
++        var operations = new ObservedCallLifecycle(provider, store, policy, TimeProvider.System);
++        var foreignOperations = new ObservedCallLifecycle(foreignProvider, store, policy, TimeProvider.System);
++        Assert.Throws<VideoProviderCapabilityException>(
++            () => new ObservedCallLifecycle(unbound, store, policy, TimeProvider.System));
++        var current = await operations.ProvisionOrObserveAsync(Teacher(), LessonId);
++        var end = new EndCallSessionRequest(current.Id, 1);
++
++        await Assert.ThrowsAsync<CallAccessDeniedException>(() => operations.CloseAndConfirmAsync(Student(), end));
++        await Assert.ThrowsAsync<CallAccessDeniedException>(() => foreignOperations.CloseAndConfirmAsync(Teacher(), end));
++        policy.JoinableMembers.Remove(TeacherMember);
++        await Assert.ThrowsAsync<CallAccessDeniedException>(() => operations.CloseAndConfirmAsync(Teacher(), end));
++        Assert.Equal(0, wire.Reads);
++        Assert.Equal(0, wire.Deletes);
++
++        policy.JoinableMembers.Add(TeacherMember);
++        wire.ReportForeignMarker = true;
++        var pending = await operations.CloseAndConfirmAsync(Teacher(), end);
++        Assert.Equal(CallSessionState.Ending, pending.State);
++        Assert.Equal(ObservedClosePresence.Unknown, await operations.ObservePendingCloseAsync(Teacher(), end));
++        Assert.Equal(0, wire.Deletes);
++    }
++
++    [Fact]
++    public async Task ObservedLifecycleClosesAnAlreadyAbsentRoomWithoutSendingDelete()
++    {
++        var store = new InMemoryCallSessionStore();
++        var wire = new ObservedLiveKitWire();
++        using var provider = NewObservedProvider(wire);
++        var operations = new ObservedCallLifecycle(provider, store, NewObservedPolicy(), TimeProvider.System);
++        var active = await operations.ProvisionOrObserveAsync(Teacher(), LessonId);
++        wire.Name = null;
++        var ended = await operations.CloseAndConfirmAsync(Teacher(), new EndCallSessionRequest(active.Id, 1));
++        Assert.Equal(CallSessionState.Ended, ended.State);
++        Assert.Equal(1, wire.Reads);
++        Assert.Equal(0, wire.Deletes);
++    }
++
++    [ObservedPostgresFact]
++    public async Task ObservedLifecycleDispatchesOnceAcrossParallelAuthorizedStartsAndCloses()
++    {
++        await using var source = NewObservedDataSource();
++        var lessonId = Guid.NewGuid();
++        var policy = NewObservedPolicy();
++        policy.Lessons.Add(lessonId, NewLesson(lessonId));
++        var secondTeacher = Teacher() with { MemberId = Guid.NewGuid() };
++        policy.JoinableMembers.Add(secondTeacher.MemberId);
++        var wire = new ObservedLiveKitWire { LoseCreateReceipt = true, TypedMissingDuringDeletion = true };
++        using var firstProvider = NewObservedProvider(wire);
++        using var secondProvider = NewObservedProvider(wire);
++        ObservedCallLifecycle OnReplica(PreviewLiveKitProvider provider, ICallAccessPolicy? closePolicy = null) =>
++            new(provider, new PostgresCallSessionStore(source), closePolicy ?? policy, TimeProvider.System);
++
++        var createEntered = NewSignal();
++        var allowCreateResult = NewSignal();
++        wire.AfterCreate = () =>
++        {
++            createEntered.SetResult(true);
++            return allowCreateResult.Task;
++        };
++        var firstStart = OnReplica(firstProvider).ProvisionOrObserveAsync(Teacher(), lessonId);
++        CallSession active;
++        try
++        {
++            await createEntered.Task.WaitAsync(TimeSpan.FromSeconds(8));
++            active = await OnReplica(secondProvider).ProvisionOrObserveAsync(secondTeacher, lessonId);
++            Assert.Equal(CallSessionState.Active, active.State);
++            Assert.Equal($"lesson-preview-v1:{lessonId:N}", active.IdempotencyKey);
++            Assert.Equal(1, wire.Creates);
++        }
++        finally
++        {
++            allowCreateResult.TrySetResult(true);
++        }
++        Assert.Equal(active.Id, (await firstStart).Id);
++        Assert.Equal(active.Id, (await OnReplica(secondProvider).ProvisionOrObserveAsync(Teacher(), lessonId)).Id);
++        await using (var count = source.CreateCommand("""
++            SELECT count(*) FROM tas_video_sa08.call_sessions WHERE workspace_id=@workspace AND lesson_id=@lesson
++            """))
++        {
++            count.Parameters.AddWithValue("workspace", NorthWorkspace);
++            count.Parameters.AddWithValue("lesson", lessonId);
++            Assert.Equal(1L, Assert.IsType<long>(await count.ExecuteScalarAsync()));
++        }
++
++        var deletionEntered = NewSignal();
++        var allowDeleteResult = NewSignal();
++        wire.AfterDelete = () =>
++        {
++            deletionEntered.SetResult(true);
++            return allowDeleteResult.Task;
++        };
++        var end = new EndCallSessionRequest(active.Id, 1);
++        var bothReadActive = NewSignal();
++        var activeReads = 0;
++        var closeBarrier = new ObservedCloseAuthorizationBarrier(policy, async (session, ct) =>
++        {
++            if (session.State != CallSessionState.Active) return;
++            if (Interlocked.Increment(ref activeReads) == 2) bothReadActive.TrySetResult(true);
++            await bothReadActive.Task.WaitAsync(TimeSpan.FromSeconds(8), ct);
++        });
++        var firstClose = OnReplica(firstProvider, closeBarrier).CloseAndConfirmAsync(Teacher(), end);
++        var secondClose = OnReplica(secondProvider, closeBarrier).CloseAndConfirmAsync(secondTeacher, end);
++        try
++        {
++            await deletionEntered.Task.WaitAsync(TimeSpan.FromSeconds(8));
++            // Both requests read Active before mutually racing the database CAS.
++            Assert.Equal(2, activeReads);
++            var firstResolved = await Task.WhenAny(firstClose, secondClose).WaitAsync(TimeSpan.FromSeconds(8));
++            var pending = await firstResolved;
++            Assert.Equal(CallSessionState.Ending, pending.State);
++            // Real DB sees committed Ending while the winning remote request has not returned.
++            Assert.Equal(ObservedClosePresence.RoomAbsentAtObservation,
++                await OnReplica(secondProvider).ObservePendingCloseAsync(secondTeacher, end));
++            var durable = await new PostgresCallSessionStore(source).FindAsync(NorthWorkspace, active.Id, CancellationToken.None);
++            Assert.Equal(CallSessionState.Ending, durable?.State);
++            Assert.Equal(1, wire.Deletes);
++        }
++        finally
++        {
++            allowDeleteResult.TrySetResult(true);
++        }
++        var resolutions = await Task.WhenAll(firstClose, secondClose);
++        var final = Assert.Single(resolutions, row => row.State == CallSessionState.Ended);
++        var stored = await new PostgresCallSessionStore(source).FindAsync(NorthWorkspace, active.Id, CancellationToken.None);
++        Assert.Equal(CallSessionState.Ended, final.State);
++        Assert.Equal(final.State, stored?.State);
++        Assert.NotNull(stored?.EndedAt);
++        Assert.Equal(active.Scope.LessonBoardRoomKey, stored?.Scope.LessonBoardRoomKey);
++        Assert.Equal(1, wire.Creates);
++        Assert.Equal(1, wire.Deletes);
++        var calls = wire.Operations;
++        Assert.Equal(CallSessionState.Ended, (await OnReplica(secondProvider).CloseAndConfirmAsync(secondTeacher, end)).State);
++        Assert.Equal(calls, wire.Operations);
++        await Assert.ThrowsAsync<CallSessionConflictException>(() => OnReplica(secondProvider).ProvisionOrObserveAsync(secondTeacher, lessonId));
++    }
++
++    [ObservedPostgresFact]
++    public async Task ObservedLifecyclePersistsUnknownCloseAndDoesNotRedispatchAfterRestart()
++    {
++        await using var source = NewObservedDataSource();
++        var lessonId = Guid.NewGuid();
++        var wire = new ObservedLiveKitWire { LoseCreateReceipt = true, UntrustedMissingReceipt = true };
++        using var provider = NewObservedProvider(wire);
++        var policy = NewObservedPolicy();
++        policy.Lessons.Add(lessonId, NewLesson(lessonId));
++        ObservedCallLifecycle Restarted() => new(provider, new PostgresCallSessionStore(source), policy, TimeProvider.System);
++        var provisioned = await Restarted().ProvisionOrObserveAsync(Teacher(), lessonId);
++        Assert.Equal(CallSessionState.Provisioning, provisioned.State);
++        var actual = await new PostgresCallSessionStore(source).FindAsync(NorthWorkspace, provisioned.Id, CancellationToken.None);
++        Assert.Equal(provisioned.ProviderRoomId, actual?.ProviderRoomId);
++
++        var active = await Restarted().ProvisionOrObserveAsync(Teacher(), lessonId);
++        Assert.Equal(CallSessionState.Active, active.State);
++        var closing = new EndCallSessionRequest(active.Id, 1);
++        var pendingEnd = await Restarted().CloseAndConfirmAsync(Teacher(), closing);
++        Assert.Equal(CallSessionState.Ending, pendingEnd.State);
++        Assert.Equal(ObservedClosePresence.RoomAbsentAtObservation, await Restarted().ObservePendingCloseAsync(Teacher(), closing));
++        Assert.Equal(CallSessionState.Ending, (await Restarted().CloseAndConfirmAsync(Teacher(), closing)).State);
++        var stored = await new PostgresCallSessionStore(source).FindAsync(NorthWorkspace, active.Id, CancellationToken.None);
++        Assert.Equal(CallSessionState.Ending, stored?.State);
++        Assert.Null(stored?.EndedAt);
++        Assert.Equal(active.Scope.LessonBoardRoomKey, stored?.Scope.LessonBoardRoomKey);
++        Assert.Equal(1, wire.Creates);
++        Assert.Equal(1, wire.Deletes);
++    }
++
++    private sealed class ObservedCloseAuthorizationBarrier(ICallAccessPolicy policy,
++        Func<CallSession, CancellationToken, Task> beforeManage) : ICallAccessPolicy
++    {
++        public async Task<bool> CanManageAsync(CallActor actor, CallSession session, CancellationToken ct)
++        {
++            await beforeManage(session, ct);
++            return await policy.CanManageAsync(actor, session, ct);
++        }
++
++        public Task<CallLessonScope?> ResolveAuthorizedCreateScopeAsync(CallActor actor, Guid lessonId, CancellationToken ct) =>
++            policy.ResolveAuthorizedCreateScopeAsync(actor, lessonId, ct);
++
++        public Task<bool> CanJoinAsync(CallActor actor, CallSession session, CancellationToken ct) =>
++            policy.CanJoinAsync(actor, session, ct);
++
++        public Task<bool> CanRevokeParticipantAsync(CallActor actor, CallSession session, Guid member, CancellationToken ct) =>
++            policy.CanRevokeParticipantAsync(actor, session, member, ct);
++    }
++
++    private static TaskCompletionSource<bool> NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
++
++    private static NpgsqlDataSource NewObservedDataSource()
++    {
++        var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TAS_SA08_ISOLATED_POSTGRES"));
++        Assert.Equal("127.0.0.1", connection.Host);
++        Assert.StartsWith("tas_sa08_disposable", connection.Database, StringComparison.Ordinal);
++        return NpgsqlDataSource.Create(connection.ConnectionString);
++    }
++
++    private static PreviewLiveKitProvider NewObservedProvider(ObservedLiveKitWire wire, Guid? deployment = null) =>
++        new(ObservedOptions(), TimeProvider.System, wire, deployment ?? ObservedDeployment);
++
++    private static VideoPreviewOptions ObservedOptions() => new()
++    {
++        Host = "observed-media.tests.invalid", ApiKey = "synthetic-observed-adapter", ApiSecret = new string('s', 32),
++        Workspaces = new HashSet<Guid> { NorthWorkspace }, StoreConnectionString = "none"
++    };
++
++    private static FakeCallAccessPolicy NewObservedPolicy()
++    {
++        var policy = new FakeCallAccessPolicy();
++        policy.JoinableMembers.UnionWith([TeacherMember, StudentMember]);
++        policy.Lessons.Add(LessonId, NewLesson(LessonId));
++        return policy;
++    }
++
++    private sealed class ObservedPostgresFactAttribute : FactAttribute
++    {
++        public ObservedPostgresFactAttribute()
++        {
++            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TAS_SA08_ISOLATED_POSTGRES")))
++                Skip = "Requires a disposable localhost SA-08 schema.";
++        }
++    }
++
++    private sealed class ObservedLiveKitWire : HttpMessageHandler
++    {
++        internal string? Name;
++        private string? _marker;
++        internal bool LoseCreateReceipt;
++        internal bool AllocateRoom = true;
++        internal bool ReportForeignMarker;
++        internal bool KeepAfterDelete;
++        internal bool UntrustedMissingReceipt;
++        internal bool TypedMissingDuringDeletion;
++        internal Action<string>? OnCreate;
++        internal Action? OnDelete;
++        internal Func<Task>? AfterCreate;
++        internal Func<Task>? AfterDelete;
++        internal int Creates;
++        internal int Reads;
++        internal int Deletes;
++        internal int Operations => Creates + Reads + Deletes;
++
++        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
++        {
++            Assert.Equal("https://observed-media.tests.invalid", request.RequestUri!.GetLeftPart(UriPartial.Authority));
++            Assert.Equal(HttpMethod.Post, request.Method);
++            var control = new JwtSecurityTokenHandler().ReadJwtToken(request.Headers.Authorization!.Parameter);
++            using var grants = JsonDocument.Parse(control.Claims.Single(c => c.Type == "video").Value);
++            Assert.Single(grants.RootElement.EnumerateObject());
++            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
++            switch (request.RequestUri.AbsolutePath)
++            {
++                case "/twirp/livekit.RoomService/CreateRoom":
++                    Assert.True(grants.RootElement.GetProperty("roomCreate").GetBoolean());
++                    Interlocked.Increment(ref Creates);
++                    var name = body.GetProperty("name").GetString()!;
++                    OnCreate?.Invoke(name);
++                    _marker = body.GetProperty("metadata").GetString();
++                    Assert.StartsWith("tas-observed:", _marker);
++                    Name = AllocateRoom ? name : null;
++                    if (AfterCreate is not null) await AfterCreate();
++                    return LoseCreateReceipt ? Json(new { code = "unavailable" }, HttpStatusCode.ServiceUnavailable)
++                        : Json(Room(name));
++                case "/twirp/livekit.RoomService/ListRooms":
++                    Assert.True(grants.RootElement.GetProperty("roomList").GetBoolean());
++                    Interlocked.Increment(ref Reads);
++                    var selected = Assert.Single(body.GetProperty("names").EnumerateArray()).GetString();
++                    return Name is not null && selected == Name ? Json(new { rooms = new[] { Room(Name) } }) : Json(new { });
++                case "/twirp/livekit.RoomService/DeleteRoom":
++                    Assert.True(grants.RootElement.GetProperty("roomCreate").GetBoolean());
++                    Interlocked.Increment(ref Deletes);
++                    Assert.Equal(Name, body.GetProperty("room").GetString());
++                    OnDelete?.Invoke();
++                    if (!KeepAfterDelete) Name = null;
++                    if (AfterDelete is not null) await AfterDelete();
++                    if (UntrustedMissingReceipt) return Json(new { }, HttpStatusCode.NotFound);
++                    return TypedMissingDuringDeletion ? Json(new { code = "not_found" }, HttpStatusCode.NotFound) : Json(new { });
++                default:
++                    throw new InvalidOperationException("The fixture accepts only fixed room commands.");
++            }
++        }
++
++        private object Room(string name) => new { name, sid = "RM_synthetic", metadata = ReportForeignMarker ? "different" : _marker };
++        private static HttpResponseMessage Json(object body, HttpStatusCode status = HttpStatusCode.OK) =>
++            new(status) { Content = JsonContent.Create(body) };
++    }
++}
