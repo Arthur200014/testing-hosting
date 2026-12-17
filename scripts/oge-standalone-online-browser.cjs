@@ -237,6 +237,10 @@ async function pupil(p,id='A'){
  await q(p,'#ogeRoom').filter({hasText:'Урок · '+id}).waitFor();
 }
 const ink=(p,id='#ogePadInk')=>q(p,id+' path[data-ink-id]').count();
+const learned=(p,n)=>p.waitForFunction(n=>{
+ const bar=document.querySelector('#ogeProgressBar');
+ return bar?.max===5&&bar.value===n;
+},n,{timeout:6000});
 async function draw(p,fy,others,tally){
  await click(p,'[data-board-tool=pen]');
  const r=await q(p,'#ogePadInk').boundingBox();
@@ -278,6 +282,7 @@ async function test(browser,exam,fileTeacher){
   assert.equal(await b.locator('#ogeData').evaluate(el=>JSON.parse(el.textContent).appId),scope.appId);
   const prefix='sharedGuides/'+scope.appId+'/slideSessionV2';
   const m=await response(prefix+'/meta');assert.equal(m.collab,1);assert.equal(m.id,scope.tasks[0].id);
+  if(thematic)for(const p of [a,b])await learned(p,0);
   await draw(a,.3,[b],1);await draw(b,.65,[a],2);
   assert.equal(await ink(a),2);assert.equal(await ink(b),2);
   if(thematic){
@@ -314,15 +319,18 @@ async function test(browser,exam,fileTeacher){
    for(const p of [a,b]){
     await p.locator('#ogeSource').filter({hasText:'· '+next.sourceId}).waitFor();
     assert.equal(await ink(p,'#ogeMaterialInk'),0);
+    await learned(p,1);
    }
    await b.locator('#ogePrev').click();
    await until(async()=>(await ink(a,'#ogeMaterialInk'))===2&&(await ink(b,'#ogeMaterialInk'))===2,'inline annotations restored on original question');
+   for(const p of [a,b])await learned(p,2);
    await b.getByRole('button',{name:'Темы №1–5'}).click();
    await b.getByRole('button',{name:/^Шины/}).click();
    const chosen=await until(async()=>{const row=await response(prefix+'/meta');return scope.tasks.find(t=>t.id===row?.id&&t.themeSlug==='tyres')},'pupil chooses tyre theme');
    assert.equal(chosen.examPosition,1);
    await a.locator('#ogeSource').filter({hasText:'· '+chosen.sourceId}).waitFor();
    await b.locator('#ogeSource').filter({hasText:'· '+chosen.sourceId}).waitFor();
+   for(const p of [a,b])await learned(p,0);
   }else await a.locator('#ogeSource').filter({hasText:'· '+next.sourceId}).waitFor();
   await click(b,'#ogeTheory');
   for(const p of [a,b])await p.locator('dialog.oge-activity[open][data-kind=theory]').waitFor();
