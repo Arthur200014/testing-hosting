@@ -490,10 +490,10 @@ index 4dd0fc41847190614957bd260e845c05e5c286ce..8240cde8b032f3dd96ae47be340d04b5
      private static VideoProviderUnavailableException Unavailable() => new("Video preview unavailable.");
 diff --git a/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ObservedLiveKitClose.cs b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ObservedLiveKitClose.cs
 new file mode 100644
-index 0000000000000000000000000000000000000000..558244e379959636d3dc332c01dac5b6bea5bee9
+index 0000000000000000000000000000000000000000..d6a1283ab68ce8cf532de350db20419e02255bcc
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.ObservedLiveKitClose.cs
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,303 @@
 +using System.Diagnostics;
 +using System.Net;
 +using System.Net.Sockets;
@@ -593,6 +593,16 @@ index 0000000000000000000000000000000000000000..558244e379959636d3dc332c01dac5b6
 +            process.StandardInput.NewLine = "\n";
 +            await process.StandardInput.WriteLineAsync(payload.AsMemory(), ct);
 +            await process.StandardInput.FlushAsync(ct);
++            // Consume only these fixed protocol literals in order. Never relay
++            // any child stdout or stderr text to diagnostic output.
++            foreach (var stage in new[] { CloseDiagnosticPhase.BROWSER_BOOT, CloseDiagnosticPhase.BROWSER_PAGE,
++                CloseDiagnosticPhase.BROWSER_TEACHER_JOIN, CloseDiagnosticPhase.BROWSER_PUPIL_JOIN,
++                CloseDiagnosticPhase.BROWSER_PAIR })
++            {
++                if (await process.StandardOutput.ReadLineAsync(ct) != stage.ToString())
++                    throw new InvalidOperationException("The browser fixture did not reach its next expected pre-close phase.");
++                MarkObservedClose(stage);
++            }
 +            if (await process.StandardOutput.ReadLineAsync(ct) != "READY")
 +                throw new InvalidOperationException("Both authorized browsers did not confirm their shared room.");
 +            await close(ct);
@@ -619,7 +629,8 @@ index 0000000000000000000000000000000000000000..558244e379959636d3dc332c01dac5b6
 +
 +    private enum CloseDiagnosticPhase
 +    {
-+        FIXTURE_ENTRY, TAS_AUTH, LIVEKIT_PROVISION, TAS_JOIN, BROWSER_BEFORE_CLOSE, TAS_END,
++        FIXTURE_ENTRY, TAS_AUTH, LIVEKIT_PROVISION, TAS_JOIN, BROWSER_BEFORE_CLOSE, BROWSER_BOOT,
++        BROWSER_PAGE, BROWSER_TEACHER_JOIN, BROWSER_PUPIL_JOIN, BROWSER_PAIR, TAS_END,
 +        PROVIDER_AND_DB_RECEIPT, BROWSER_ROOM_DELETED, BOARD_AFTER_CLOSE, WRITE_PRIVATE_PASS
 +    }
 +
@@ -1475,10 +1486,10 @@ index 0000000000000000000000000000000000000000..ff7805d6a630157a0ef8a5c7c6228de2
 +}
 diff --git a/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/sa08-observed-livekit-close.cjs b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/sa08-observed-livekit-close.cjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..4bbf5ea10ca1effde0632f6b24f44d2d2a8e5624
+index 0000000000000000000000000000000000000000..03490aaccf324f16e5c9effab8716a2cc512282c
 --- /dev/null
 +++ b/platform/tests/Platform.Api.IntegrationTests/VideoConferencing/sa08-observed-livekit-close.cjs
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,148 @@
 +"use strict";
 +const fs = require("node:fs");
 +const path = require("node:path");
@@ -1523,7 +1534,8 @@ index 0000000000000000000000000000000000000000..4bbf5ea10ca1effde0632f6b24f44d2d
 +  let stage = "INPUT";
 +  try {
 +    const tokens = browserInput((await lines.next()).value);
-+    stage = "BROWSER_START";
++    stage = "BROWSER_BOOT";
++    process.stdout.write("BROWSER_BOOT\n");
 +    server = http.createServer((req, res) => {
 +      res.setHeader("Cache-Control", "no-store");
 +      res.setHeader("Referrer-Policy", "no-referrer");
@@ -1549,8 +1561,9 @@ index 0000000000000000000000000000000000000000..4bbf5ea10ca1effde0632f6b24f44d2d
 +    ] });
 +    if (browser.version() !== chromiumVersion) throw Error("VERSION");
 +    let foreignRequests = 0;
-+    stage = "BOTH_JOINED";
-+    async function open(token) {
++    stage = "BROWSER_PAGE";
++    process.stdout.write("BROWSER_PAGE\n");
++    async function open() {
 +      const context = await browser.newContext({ serviceWorkers: "block" });
 +      await context.route("**/*", route => {
 +        const url = new URL(route.request().url());
@@ -1564,10 +1577,16 @@ index 0000000000000000000000000000000000000000..4bbf5ea10ca1effde0632f6b24f44d2d
 +      page.on("websocket", socket => { if (!exactOrigin(socket.url(), "wss:", "media.tas.test")) foreignRequests++; });
 +      const response = await page.goto(local.href, { waitUntil: "load", timeout: 15000 });
 +      if (!response?.ok()) throw Error("BOOT");
++      if (!(await page.evaluate(() => globalThis.LivekitClient?.DisconnectReason?.ROOM_DELETED === 5)))
++        throw Error("SDK");
++      return page;
++    }
++    async function join(page, token) {
 +      await page.evaluate(async ({ endpoint, token }) => {
 +        const sdk = globalThis.LivekitClient;
 +        if (sdk?.DisconnectReason?.ROOM_DELETED !== 5) throw Error("SDK");
-+        const room = new sdk.Room({ adaptiveStream: false, dynacast: false, reconnectPolicy: { nextRetryDelayInMs: () => null } });
++        // Same room and connect defaults as the verified standard TAS cabinet.
++        const room = new sdk.Room({ adaptiveStream: false, dynacast: false });
 +        let disconnectCode;
 +        room.once(sdk.RoomEvent.Disconnected, reason => { disconnectCode = reason ?? -1; });
 +        Object.defineProperty(globalThis, "__sa08OrdinaryClose", {
@@ -1578,11 +1597,19 @@ index 0000000000000000000000000000000000000000..4bbf5ea10ca1effde0632f6b24f44d2d
 +            remoteIdentity: () => [...room.remoteParticipants.keys()][0]
 +          }
 +        });
-+        await room.connect(endpoint, token, { autoSubscribe: false, maxRetries: 0, peerConnectionTimeout: 10000 });
++        await room.connect(endpoint, token, { autoSubscribe: true });
 +      }, { endpoint: media, token });
-+      return page;
 +    }
-+    const [teacher, pupil] = await Promise.all([open(tokens.teacherToken), open(tokens.pupilToken)]);
++    const teacher = await open();
++    const pupil = await open();
++    stage = "BROWSER_TEACHER_JOIN";
++    process.stdout.write("BROWSER_TEACHER_JOIN\n");
++    await join(teacher, tokens.teacherToken);
++    stage = "BROWSER_PUPIL_JOIN";
++    process.stdout.write("BROWSER_PUPIL_JOIN\n");
++    await join(pupil, tokens.pupilToken);
++    stage = "BROWSER_PAIR";
++    process.stdout.write("BROWSER_PAIR\n");
 +    const pages = [teacher, pupil];
 +    await Promise.all(pages.map(p => p.waitForFunction(() => globalThis.__sa08OrdinaryClose?.joined(), undefined, { timeout: 15000 })));
 +    const [left, right] = await Promise.all(pages.map(p => p.evaluate(() => {
