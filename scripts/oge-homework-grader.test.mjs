@@ -34,11 +34,11 @@ test('selection forms accept exactly visible choice IDs, and №19 can reorder c
 test('all eligible source keys in №1–19 can be submitted through the real grader',async()=>{
  let count=0,matches=0;
  for(let n=1;n<=19;n++){
-  const source=await readFile(resolve(root,'OGA',String(n),'gaid.html'),'utf8');
+  const source=await readFile(resolve(root,'OGA',n<=5?'1':String(n),n<=5?'temy.html':'gaid.html'),'utf8');
   const raw=source.match(/<script id="ogeData" type="application\/json">([\s\S]*?)<\/script>/)?.[1];
   assert.ok(raw,'missing original guide bank №'+n);
   const data=JSON.parse(raw);
-  for(const task of data.tasks.filter(t=>!t.ungraded&&!t.sourceIssue&&t.statement&&t.answers?.length)){
+  for(const task of data.tasks.filter(t=>(n>5||t.examPosition===n)&&!t.ungraded&&!t.sourceIssue&&t.statement&&t.answers?.length)){
    for(const answer of task.answers){
     let value=String(answer);
     if(task.matchLabels?.length){

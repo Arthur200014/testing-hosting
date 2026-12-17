@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build the canonical homework index and task pages from versioned OGE guide tasks."""
+from oge_practical_retired import retired_practical_html
 import argparse
 import html
 import json
@@ -36,11 +37,22 @@ def pick(obj, fields):
     return {key: value for key, value in obj.items() if key in fields}
 
 def load(number):
-    data = (ROOT/f'OGA/{number}/gaid.html').read_text(encoding='utf-8')
-    match = re.search(r'<script id="ogeData" type="application/json">(.*?)</script>', data, re.S)
+    thematic=number in range(1,6)
+    path=ROOT/'OGA/1/temy.html' if thematic else ROOT/f'OGA/{number}/gaid.html'
+    data=path.read_text(encoding='utf-8')
+    match=re.search(r'<script id="ogeData" type="application/json">(.*?)</script>',data,re.S)
     if not match:
         raise ValueError(f'No OGE guide data for {number}')
-    return json.loads(match[1])
+    guide=json.loads(match[1])
+    if thematic:
+        # Project the new common guide onto one original number to keep the archived
+        # homework plan order and identifiers as a source of reviewed tasks.
+        bank=json.loads((ROOT/f'EGA/config/oge-bank-v1/bank/task{number:02d}.json').read_text(encoding='utf-8'))
+        tasks={task['id']:task for task in guide['tasks'] if task['examPosition']==number}
+        if set(tasks)!={task['id'] for task in bank}:
+            raise ValueError(f'Thematic guide is incomplete for OGE {number}')
+        guide['tasks']=[tasks[task['id']] for task in bank]
+    return guide
 
 def build_data(number, specs, solutions):
     guide=load(number)
@@ -156,13 +168,13 @@ def thematic_html(data):
 
 def index_html(collection, thematic):
     rows=[]
-    previous=[]
     for d in collection:
         n=d['number']
+        if n in range(1,6):
+            continue
         forms=''.join(f'<li><a href="{n}/homework.html?form={i}">ДЗ {i}. {html.escape(f["title"])}</a>'
                       f'<small>{len(f["taskIds"])} заданий</small></li>' for i,f in enumerate(d['forms'],1))
-        section=previous if n in range(1,6) else rows
-        section.append(f'<section class="homework-index-card"><h2><a href="{n}/homework.html">№{n}. {html.escape(d["title"])}</a></h2><ol>{forms}</ol></section>')
+        rows.append(f'<section class="homework-index-card"><h2><a href="{n}/homework.html">№{n}. {html.escape(d["title"])}</a></h2><ol>{forms}</ol></section>')
     topics=''.join(f'<li><a href="homework-1-5.html?theme={f["slug"]}">{html.escape(f["title"])}</a>'
                    f'<small>{len(f["taskIds"])//5} комплекта · {len(f["taskIds"])} заданий</small></li>'
                    for f in thematic['forms'])
@@ -178,9 +190,8 @@ def index_html(collection, thematic):
     return start('Домашние работы ОГЭ','../')+'''
 <body><header class="homework-header"><p class="homework-eyebrow">ОГЭ · Математика</p><h1>Домашние работы</h1>
 <p>В практических задачах выбирай тему и решай №1–5 на каждом общем условии. Остальные части идут в порядке гайдов.</p></header>
-<main><h2 class="homework-index-heading">Домашние работы №1–5 по темам</h2><div class="homework-catalog">'''+overview+'''</div>
+<main><h2 class="homework-index-heading" id="homework-themed">Домашние работы №1–5 по темам</h2><div class="homework-catalog">'''+overview+'''</div>
 <h2 class="homework-index-heading">Новые формы по отдельным номерам</h2><div class="homework-catalog">'''+''.join(rows)+'''</div>
-<details class="homework-previous-parts"><summary>Прежние формы №1–5 по отдельным номерам (для уже назначенных работ)</summary><div class="homework-catalog">'''+''.join(previous)+'''</div></details>
 <h2 class="homework-index-heading">Старые формы</h2><div class="homework-legacy-catalog">'''+''.join(legacy)+'''</div></main>
 </body></html>
 '''
@@ -201,7 +212,9 @@ def main():
     thematic=build_thematic(collection,json.loads(PRACTICAL.read_text(encoding='utf-8')))
     outputs={ROOT/'OGA/homework.html':index_html(collection,thematic),
              ROOT/'OGA/homework-1-5.html':thematic_html(thematic)}
-    outputs.update({ROOT/f'OGA/{d["number"]}/homework.html':number_html(d) for d in collection})
+    outputs.update({ROOT/f'OGA/{d["number"]}/homework.html':
+                    retired_practical_html(d["number"],"homework") if d["number"] in range(1,6) else number_html(d)
+                    for d in collection})
     for path,body in outputs.items():
         raw=body.encode('utf-8')
         if args.check:
@@ -209,6 +222,7 @@ def main():
                 raise SystemExit(f'Stale generated file: {path}')
         else:
             path.write_bytes(raw)
-    print(f'7 thematic assignments; {len(collection)} numbers, {sum(len(d["forms"]) for d in collection)} forms, {sum(len(d["tasks"]) for d in collection)} tasks')
+    active=[d for d in collection if d['number'] not in range(1,6)]
+    print(f'{len(thematic["forms"])} thematic assignments; {sum(len(d["forms"]) for d in active)} active numbered forms; 5 retired entry points')
 if __name__=='__main__':
     main()

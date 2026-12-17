@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const engine=process.env.ENGINE==='webkit'?webkit:chromium;
 const dir=resolve(process.env.OGE_FOUNDATION_DIR||'OGA');
-const exams=(process.argv.length>2?process.argv.slice(2).map(Number):[1,10,14]);
+const exams=(process.argv.length>2?process.argv.slice(2).map(Number):[6,10,14]);
 const browser=await engine.launch();
 try{
  for(const n of exams){

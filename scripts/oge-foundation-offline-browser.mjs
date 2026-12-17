@@ -11,7 +11,7 @@ const root=resolve(process.env.OGE_FOUNDATION_DIR||'OGA');
 const temp=await mkdtemp(join(tmpdir(),'oge-foundation-'));
 const browser=await engine.launch();
 try{
- for(const n of nums.length?nums:Array.from({length:14},(_,i)=>i+1)){
+ for(const n of nums.length?nums:Array.from({length:9},(_,i)=>i+6)){
   const file=join(temp,'только №'+n+'.html');
   await copyFile(join(root,String(n),'gaid.html'),file);
   const scope=await browser.newContext({offline:engine===chromium,viewport:{width:1440,height:900},acceptDownloads:true});
