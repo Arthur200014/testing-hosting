@@ -1,5 +1,6 @@
 using Npgsql;
 using System.Text;
+using TestingHosting.Platform.Configuration;
 
 namespace TestingHosting.Platform.VideoConferencing;
 
@@ -30,18 +31,19 @@ internal sealed class LessonVideoPreviewLane : ILessonVideoPreviewLane, IAsyncDi
     private readonly PreviewLiveKitProvider _provider;
     private readonly PostgresCallSessionStore _store;
 
-    internal static void Register(WebApplicationBuilder builder)
+    internal static void Register(WebApplicationBuilder builder, StagingDatabaseTls? stagingTls = null)
     {
         var settings = VideoPreviewOptions.TryRead(builder.Environment, builder.Configuration);
         if (settings is not null)
             builder.Services.AddSingleton<ILessonVideoPreviewLane>(services => new LessonVideoPreviewLane(
-                settings, services.GetRequiredService<TimeProvider>()));
+                settings, services.GetRequiredService<TimeProvider>(), stagingTls));
     }
 
-    private LessonVideoPreviewLane(VideoPreviewOptions options, TimeProvider clock)
+    private LessonVideoPreviewLane(VideoPreviewOptions options, TimeProvider clock, StagingDatabaseTls? stagingTls)
     {
         _options = options;
-        _source = NpgsqlDataSource.Create(options.StoreConnectionString);
+        _source = stagingTls?.CreateDataSource(options.StoreConnectionString) ??
+            NpgsqlDataSource.Create(options.StoreConnectionString);
         _store = new PostgresCallSessionStore(_source);
         _provider = new PreviewLiveKitProvider(options, clock, providerDeploymentId: options.ObservedProviderDeploymentId);
     }

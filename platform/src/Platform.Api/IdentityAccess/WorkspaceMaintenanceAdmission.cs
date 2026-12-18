@@ -1,4 +1,5 @@
 using Npgsql;
+using System.Net.Security;
 
 namespace TestingHosting.Platform.IdentityAccess;
 
@@ -10,10 +11,12 @@ public static class WorkspaceMaintenanceAdmission
 {
     internal const long Key = 8175201964313;
 
-    public static async Task<NpgsqlConnection> AcquireAsync(string connectionString,CancellationToken ct=default)
+    public static async Task<NpgsqlConnection> AcquireAsync(string connectionString,CancellationToken ct=default,
+        Action<SslClientAuthenticationOptions>? tlsOptions=null)
     {
         var connection=new NpgsqlConnection(new NpgsqlConnectionStringBuilder(connectionString)
             {Pooling=false,KeepAlive=5}.ConnectionString);
+        connection.SslClientAuthenticationOptionsCallback = tlsOptions;
         try
         {
             await connection.OpenAsync(ct);
