@@ -1607,6 +1607,34 @@
         && /^HW-OGE01-PRACTICE-[A-Z0-9-]+-MONTHLY$/.test(item.homeworkId || '');
     }
 
+    function ogeHomeworkMessage(item, deadlineHours) {
+      // Only a concrete catalog target can be sent to a pupil. The GAS response
+      // also serves older pages and its human-readable links are not canonical.
+      const id = String(item?.homeworkId || '');
+      const url = new URL(String(item?.homeworkUrl || '').trim());
+      const base = '/testing-hosting/OGA/';
+      const path = url.pathname.startsWith(base) ? url.pathname.slice(base.length) : '';
+      const query = [...url.searchParams.entries()];
+      const task = String(item?.taskNumber || '');
+      const valid = isOgePracticalHomework(item)
+        ? path === 'homework-1-5.html' && query.length === 1 && query[0][0] === 'theme'
+          && /^(routes|tyres|plots|paper|stoves|apartments|tariffs)$/.test(query[0][1])
+          && id === 'HW-OGE01-PRACTICE-' + query[0][1].toUpperCase() + '-MONTHLY'
+        : (/^(?:[6-9]|1\d)$/.test(task) && (
+          (path === task + '/homework.html' && query.length === 1 && query[0][0] === 'form'
+            && /^[1-5]$/.test(query[0][1])
+            && id === 'HW-OGE' + task + '-GUIDE-PART' + query[0][1] + '-MONTHLY')
+          || (new RegExp('^' + task + '/dz[1-5]?\\.html$').test(path) && query.length === 0
+            && id.startsWith('HW-OGE' + task.padStart(2, '0') + '-')
+            && (!/dz[1-5]\.html$/.test(path) || new RegExp('(?:^|-)PART' + path.match(/dz([1-5])\.html$/)[1] + '-').test(id)))
+        ));
+      if (url.origin !== 'https://arthur200014.github.io' || url.username || url.password || url.hash
+          || !valid || ![24, 48, 72].includes(deadlineHours)) {
+        throw new Error('В каталоге нет прямой ссылки на эту работу. Проверьте карточку задания.');
+      }
+      return ['Домашняя работа: ' + item.homeworkName, url.href, 'Срок сдачи: ' + deadlineHours + ' ч.'].join('\n');
+    }
+
     function renderCatalog() {
       const programId = selectedProgramId();
       const programCatalog = programHomeworkCatalog(programId);
@@ -2915,6 +2943,8 @@
       $('lessonHomeworkMessageWrap').classList.add('hidden');
       setStatus('lessonStatus', assignHomework ? 'Сохраняем занятие и назначаем ДЗ…' : 'Сохраняем занятие…');
       let assignmentPostStarted = false;
+      let ogeMessage = '';
+      const deadlineHours = assignHomework ? Number(document.querySelector('[name="deadline"]:checked').value) : 24;
       try {
         if (assignHomework) {
           setStatus('lessonStatus', 'Проверяем свежие назначения перед записью…');
@@ -2929,18 +2959,23 @@
           if ($('homeworkId').value !== selectedHomeworkId) {
             throw new Error('Выбранная работа больше недоступна в каталоге. Выберите другую домашнюю работу.');
           }
+          if (programId === 'OGE_MATH') {
+            const item = programHomeworkCatalog(programId).find(row => row.homeworkId === selectedHomeworkId);
+            try { ogeMessage = ogeHomeworkMessage(item, deadlineHours); }
+            catch (_) { throw new Error('В каталоге нет прямой ссылки на эту работу. Проверьте карточку задания.'); }
+          }
           const conflicts = pendingHomeworkConflicts(selectedHomeworkId);
           if (conflicts.length) throw new Error(pendingHomeworkConflictText(conflicts));
         }
         const taskNumbers = [...document.querySelectorAll('#taskChips input:checked')].map(input => Number(input.value));
         const studentStatuses = [...state.selected].map(studentId => ({studentId, status: state.attendance[studentId] || 'Присутствовал'}));
         assignmentPostStarted = assignHomework;
-        const data = await post({action: 'saveLessonAndHomework', programId, lessonAt: $('lessonAt').value, lessonDate: $('lessonDate').value, durationMinutes: Number($('duration').value), taskNumbers, topicComment: $('topicComment').value.trim(), studentStatuses, assignHomework, homeworkId: selectedHomeworkId, deadlineHours: assignHomework ? Number(document.querySelector('[name="deadline"]:checked').value) : 24});
+        const data = await post({action: 'saveLessonAndHomework', programId, lessonAt: $('lessonAt').value, lessonDate: $('lessonDate').value, durationMinutes: Number($('duration').value), taskNumbers, topicComment: $('topicComment').value.trim(), studentStatuses, assignHomework, homeworkId: selectedHomeworkId, deadlineHours});
         if (!data || !data.ok) throw new Error((data && data.error) || 'Не удалось сохранить занятие.');
         state.lessonId = data.lessonId;
-        state.message = data.homeworkMessage || '';
+        state.message = data.homeworkAssigned ? (ogeMessage || data.homeworkMessage || '') : '';
         $('lessonSuccessText').textContent = data.homeworkAssigned ? `Занятие сохранено. Записей: ${data.lessonCount}. ДЗ назначено: ${data.homeworkCount}.` : `Занятие сохранено. Записей: ${data.lessonCount}. ДЗ не назначалось.`;
-        if (data.homeworkAssigned && data.homeworkMessage) { $('assignmentMessage').textContent = data.homeworkMessage; $('lessonHomeworkMessageWrap').classList.remove('hidden'); }
+        if (state.message) { $('assignmentMessage').textContent = state.message; $('lessonHomeworkMessageWrap').classList.remove('hidden'); }
         $('lessonSuccess').classList.add('show'); setStatus('lessonStatus', ''); refreshTeacherDataSoon();
       } catch (error) {
         if (assignmentPostStarted) {
