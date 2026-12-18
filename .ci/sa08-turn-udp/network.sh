@@ -9,6 +9,8 @@ private_setup(){
   for ns in "$service" "$teacher" "$pupil"; do
     [[ ! -e "/etc/netns/$ns" ]]
     sudo -n ip netns add "$ns"; namespaces+=("$ns")
+    # IPv4 configuration can be inherited from the runner; these owned namespaces are not routers.
+    sudo -n ip netns exec "$ns" sysctl -q -w net.ipv4.ip_forward=0
     sudo -n mkdir -m 0755 -- "/etc/netns/$ns"; hosts+=("$ns")
     printf '127.0.0.1 localhost\n10.77.0.2 video-preview.tas.test\n10.77.0.3 media.tas.test\n::1 localhost ip6-localhost\n' |
       sudo -n tee "/etc/netns/$ns/hosts" >/dev/null
