@@ -1,0 +1,23 @@
+{
+  "port": 27880,
+  "bind_addresses": ["127.0.0.1"],
+  "rtc": {
+    "node_ip": "10.77.0.3",
+    "use_external_ip": false,
+    "tcp_port": 0,
+    "udp_port": 27882,
+    "enable_loopback_candidate": false,
+    "interfaces": { "includes": ["sa08st"] },
+    "ips": { "includes": ["10.77.0.3/32"] }
+  },
+  "turn": {
+    "enabled": true,
+    "udp_port": 3478,
+    "tls_port": 0,
+    "bind_addresses": ["10.77.0.3"],
+    "relay_range_start": 30100,
+    "relay_range_end": 30131,
+    "allow_restricted_peer_cidrs": ["10.77.0.3/32"]
+  },
+  "room": { "auto_create": false }
+}

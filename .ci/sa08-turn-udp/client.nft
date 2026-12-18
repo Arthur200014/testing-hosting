@@ -1,0 +1,13 @@
+table inet sa08_turn_client {
+  chain output {
+    type filter hook output priority filter; policy drop;
+    oifname "lo" accept
+    ip daddr { 10.77.0.2, 10.77.0.3 } tcp dport 443 accept
+    ip daddr 10.77.0.3 udp dport 3478 accept
+  }
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+  }
+}
