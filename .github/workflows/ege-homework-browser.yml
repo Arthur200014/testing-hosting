@@ -7,6 +7,7 @@ on:
       - 'EGA/[1-9]/**'
       - 'EGA/10/**'
       - 'EGA/11/**'
+      - 'EGA/config/manage.html'
       - 'shared/interactive/v1/homework-transport.js'
       - 'shared/interactive/v1/homework-transport.test.mjs'
       - 'shared/interactive/v1/homework-gas-pages.test.mjs'

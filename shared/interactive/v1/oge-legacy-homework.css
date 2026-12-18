@@ -1,0 +1,109 @@
+/* Layout-only overrides for the historical OGE homework. Preserve each skin. */
+[data-oge-legacy-homework] :is(#work,#workScreen) {
+  min-inline-size:0;
+}
+[data-oge-legacy-homework] :is(#work,#workScreen) :is(.tasks,.task-list,.task-grid,.task,.task-head,.task-prompt,.task-text,.question,.prompt) {
+  min-inline-size:0;
+}
+[data-oge-legacy-homework] :is(#work,#workScreen) :is(.task-prompt,.task-text,.question,.prompt) {
+  line-height:1.35;
+  overflow-wrap:break-word;
+}
+[data-oge-legacy-homework] :is(#work,#workScreen) .task :is(svg,img,canvas,mjx-container) {
+  max-inline-size:100%;
+}
+[data-oge-legacy-homework] :is(#work,#workScreen) .task :is(svg,img,canvas) {
+  block-size:auto;
+}
+[data-oge-legacy-homework] .legacy-materials {
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:8px;
+  padding-block:4px;
+  margin-block:0 6px;
+}
+[data-oge-legacy-homework] .legacy-materials :is(button,a) {
+  min-block-size:44px;
+  min-inline-size:44px;
+  border:1px solid currentColor;
+  border-radius:12px;
+  background:var(--paper,#fffdf5);
+  color:var(--ink,#18324b);
+  padding:6px 12px;
+  font:700 15px/1.2 system-ui,sans-serif;
+}
+[data-oge-legacy-homework] .legacy-materials a {display:inline-flex;align-items:center;}
+[data-oge-legacy-homework] .legacy-materials button[aria-busy=true]{cursor:progress;}
+[data-oge-legacy-homework] :is(.legacy-materials,.legacy-reference-surface) :is(button,a,select,[tabindex]):focus-visible{
+  outline:3px solid #0074ba;
+  outline-offset:2px;
+}
+[data-oge-legacy-homework] :is(.legacy-materials,.legacy-reference-surface) button:active {
+  transform:scale(.98);
+}
+[data-oge-legacy-homework] .legacy-reference-surface {
+  --h:100dvh;
+  --safe-l:env(safe-area-inset-left,0px);
+  --safe-r:env(safe-area-inset-right,0px);
+  --safe-t:env(safe-area-inset-top,0px);
+  --safe-b:env(safe-area-inset-bottom,0px);
+  --horizon:#17334b;
+  --paper:#fffdf5;
+  --pad:#eff5f8;
+  --ink:#153148;
+  --muted:#495e6e;
+  --line:1px solid #b7c8d0;
+  --font-display:system-ui,sans-serif;
+  color-scheme:light;
+}
+[data-oge-legacy-homework] .legacy-reference-surface :is(button,select){
+  min-width:44px;
+  min-height:44px;
+  border:1px solid #839cab;
+  border-radius:9px;
+  background:#fffdf5;
+  color:#153148;
+  font:650 15px/1.1 system-ui,sans-serif;
+}
+[data-oge-legacy-homework] .legacy-reference-surface .or-ref-head button {
+  color:#fffdf5;
+  border-color:#c3d6e0;
+  background:transparent;
+}
+[data-oge-legacy-homework] .legacy-reference-surface .or-ref-source {
+  line-height:1.45;
+}
+[data-oge-legacy-homework] .legacy-materials-error {
+  max-inline-size:40em;
+  margin-inline:auto;
+  padding:1rem;
+}
+[data-oge-legacy-homework] body:is(.screenshot,.shot-mode,.screenshot-mode,.shooting) .legacy-materials {
+  display:none;
+}
+@media (max-width:680px){
+  [data-oge-legacy-homework] :is(#work,#workScreen) :is(.tasks,.task-list,.task-grid){
+    grid-template-columns:minmax(0,1fr);
+    gap:10px;
+  }
+  [data-oge-legacy-homework] :is(#work,#workScreen) .task{
+    margin:0;
+    padding:clamp(9px,2.4vw,14px);
+  }
+  [data-oge-legacy-homework] :is(#work,#workScreen) .task :is(.task-prompt,.task-text,.question,.prompt){
+    font-size:clamp(15px,4.2vw,18px);
+    line-height:1.33;
+  }
+  [data-oge-legacy-homework] :is(#work,#workScreen) .task :is(input.answer-input,input.answer){
+    min-height:44px;
+    max-inline-size:100%;
+    font-size:16px;
+  }
+  [data-oge-legacy-homework] .legacy-reference-surface .or-ref-toolbar {
+    gap:4px;
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  [data-oge-legacy-homework] :is(.legacy-materials,.legacy-reference-surface) button:active{transform:none;}
+}

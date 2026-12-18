@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html data-oge-legacy-homework lang="ru">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -253,6 +253,10 @@
   </style>
 <script>window.MathJax={tex:{inlineMath:[["\\(","\\)"]],displayMath:[["\\[","\\]"]]},options:{skipHtmlTags:["script","noscript","style","textarea","pre","code"]}};</script>
 <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+
+<link rel="stylesheet" href="../../shared/interactive/v1/oge-reference.css">
+<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css">
+<script src="../../shared/interactive/v1/oge-legacy-homework.js" data-exam="12"></script>
 </head>
 <body>
   <button class="sound-button pixel" id="soundButton" type="button" aria-pressed="true" title="Включить или выключить звук">🔊</button>
@@ -334,7 +338,7 @@
             <strong class="pixel">Правила мира</strong>
             <div>• 6 числовых ответов</div>
             <div>• запятая и точка допустимы</div>
-            <div>• можно завершить даже с пустыми полями</div>
+            <div>• можно пропускать отдельные задания</div>
             <div>• разбор — после завершения</div>
           </div>
         </div>
@@ -349,8 +353,8 @@
       </div>
       <form id="homeworkForm">
         <div class="task-list" id="taskList"></div>
-        <div class="submit-row"><button class="block-button pixel" id="submitButton" type="submit">Завершить работу</button></div>
-        <p class="submit-note" id="submitStatus" aria-live="polite">Можно завершить в любой момент. Пустые ответы считаются неверными.</p>
+        <div class="submit-row"><button class="block-button pixel" id="submitButton" type="submit" disabled>Завершить работу</button></div>
+        <p class="submit-note" id="submitStatus" aria-live="polite">Введи хотя бы один ответ. Пустые ответы считаются неверными.</p>
       </form>
     </section>
 
@@ -400,7 +404,7 @@
     const normalizeCode = value => String(value||"").trim().toUpperCase();
     const showNum = value => String(value).replace(".",",").replace("-","−");
     const minutes = seconds => {const m=Math.floor(seconds/60),s=Math.floor(seconds%60);return m+":"+String(s).padStart(2,"0")};
-    function normalizeAnswer(value){const clean=String(value||"").trim().replace(/\s+/g,"").replace("−","-").replace(",",".");if(clean==="")return null;const n=Number(clean);return Number.isFinite(n)?n:null}
+    function normalizeAnswer(value){return window.ogeLegacyHomework.decimal(value)}
     function isCorrect(value,answer){const n=normalizeAnswer(value);return n!==null&&Math.abs(n-Number(answer))<1e-7}
     function monthKey(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`}
     function uuid(){return globalThis.crypto&&crypto.randomUUID?crypto.randomUUID():`evt-${Date.now()}-${Math.random().toString(36).slice(2)}`}
@@ -438,7 +442,7 @@
     }
     function renderSolution(index){const q=state.questions[index],box=$(`#solution-${index}`);if(box.dataset.ready)return;box.innerHTML=`<h3 class="pixel">Разбор задания ${index+1}</h3><div class="recall"><b>Что используем.</b> ${q.solution.recall}</div><div class="formula">${q.solution.formula}</div><div>${q.solution.steps.map(step=>`<div class="math-step">${step}</div>`).join('')}</div><div class="lifehack"><b>Ответ:</b> ${q.answerDisplay}</div>`;box.dataset.ready='1';typeset(box)}
     function toggleSolution(index,button){renderSolution(index);const box=$(`#solution-${index}`),open=!box.classList.contains('on');box.classList.toggle('on',open);button.textContent=open?'Скрыть решение':'Показать решение'}
-    function updateProgress(){const inputs=$$('.answer-input'),filled=inputs.filter(input=>input.value.trim()!=='').length;inputs.forEach(input=>input.closest('.task').classList.toggle('answered',input.value.trim()!==''));$("#progressText").textContent=`${filled} / ${inputs.length}`;$("#progressFill").style.width=(filled/inputs.length*100)+'%';$("#submitButton").disabled=state.submitted;$("#submitStatus").textContent=`Заполнено ${filled} из ${inputs.length}. Можно завершить в любой момент. Пустые ответы считаются неверными.`}
+    function updateProgress(){window.ogeLegacyHomework.progress({submitted:state.submitted,total:state.questions.length})}
     function saveDraft(){if(!state.student||state.submitted||!$("#workScreen").classList.contains('on'))return;const answers=$$('.answer-input').map(input=>input.value);storeSet(draftKey(),JSON.stringify({assignmentId:HOMEWORK_META.assignmentId,studentCode:state.student.code,answers,startedAt:state.startedAt||Date.now(),updatedAt:Date.now()}))}
     function restoreDraft(){if(!state.student)return false;const draft=jsonGet(draftKey());if(!draft||draft.assignmentId!==HOMEWORK_META.assignmentId||normalizeCode(draft.studentCode)!==state.student.code)return false;renderTasks();(draft.answers||[]).forEach((value,index)=>{const input=$(`#answer-${index}`);if(input)input.value=value||''});state.startedAt=Number(draft.startedAt)||Date.now();showScreen('workScreen');startTimer();updateProgress();return true}
     function startTimer(){clearInterval(state.timerId);const tick=()=>{state.durationSeconds=Math.max(1,Math.round((Date.now()-state.startedAt)/1000))};tick();state.timerId=setInterval(tick,1000)}
@@ -446,7 +450,7 @@
     function grade(){const answers=$$('.answer-input').map(input=>input.value.trim());const correct=answers.reduce((sum,value,index)=>sum+(isCorrect(value,state.questions[index].answer)?1:0),0);return {answers,correct,scorePercent:Math.round(correct/state.questions.length*100)}}
     function markSubmitted(answers){if(!$("#taskList").children.length)renderTasks();state.questions.forEach((q,index)=>{const card=$(`.task[data-index="${index}"]`),input=$(`#answer-${index}`),value=(answers||[])[index]||'';input.value=value;input.disabled=true;card.classList.add('submitted');const ok=isCorrect(value,q.answer);card.classList.toggle('correct',ok);card.classList.toggle('wrong',!ok);card.querySelector('.verdict').textContent=ok?'✓ Верно':'✗ Неверно'});updateProgress()}
     function showResult(result,restored=false){state.submitted=true;clearInterval(state.timerId);markSubmitted(result.answers||[]);$("#scoreValue").textContent=result.scorePercent+'%';$("#correctValue").textContent=`${result.correct} / ${state.questions.length}`;$("#timeValue").textContent=minutes(result.durationSeconds);$("#resultTitle").textContent=restored?'📚 Результат восстановлен':'🏆 Работа завершена';$("#repeatWarning").hidden=true;$("#resultSummary").hidden=false;$("#resultNote").textContent=state.monthlySubmitted?'Эта работа уже была отправлена в этом месяце. Доступен просмотр результата и разбор заданий.':'Результат рассчитан сразу на устройстве. Можно перейти к разбору заданий.';showScreen('resultScreen')}
-    function finishHomework(){if(state.submitted)return;const graded=grade();state.durationSeconds=Math.max(1,Math.round((Date.now()-(state.startedAt||Date.now()-1000))/1000));const result={eventId:uuid(),correct:graded.correct,scorePercent:graded.scorePercent,durationSeconds:state.durationSeconds,answers:graded.answers,submittedAt:new Date().toISOString()};storeSet(resultKey(),JSON.stringify(result));storeRemove(draftKey());showResult(result);graded.scorePercent===100?audio.good():audio.bad();if(!state.monthlySubmitted&&!storeGet(markerKey())){const payload={action:'submitHomework',eventId:result.eventId,studentId:state.verifiedStudentId||state.student.code,assignmentId:HOMEWORK_META.assignmentId,taskNumber:HOMEWORK_META.taskNumber,topicId:HOMEWORK_META.topicId,topicName:HOMEWORK_META.topicName,scorePercent:result.scorePercent,durationSeconds:result.durationSeconds,schemaVersion:1,programId:PROGRAM_ID};enqueuePayload(payload);flushQueue()}}
+    function finishHomework(){if(state.submitted||!window.ogeLegacyHomework.allow())return;const graded=grade();state.durationSeconds=Math.max(1,Math.round((Date.now()-(state.startedAt||Date.now()-1000))/1000));const result={eventId:uuid(),correct:graded.correct,scorePercent:graded.scorePercent,durationSeconds:state.durationSeconds,answers:graded.answers,submittedAt:new Date().toISOString()};storeSet(resultKey(),JSON.stringify(result));storeRemove(draftKey());showResult(result);graded.scorePercent===100?audio.good():audio.bad();if(!state.monthlySubmitted&&!storeGet(markerKey())){const payload={action:'submitHomework',eventId:result.eventId,studentId:state.verifiedStudentId||state.student.code,assignmentId:HOMEWORK_META.assignmentId,taskNumber:HOMEWORK_META.taskNumber,topicId:HOMEWORK_META.topicId,topicName:HOMEWORK_META.topicName,scorePercent:result.scorePercent,durationSeconds:result.durationSeconds,schemaVersion:1,programId:PROGRAM_ID};enqueuePayload(payload);flushQueue()}}
     function reviewTasks(){if(!$("#taskList").children.length)renderTasks();const saved=jsonGet(resultKey());if(saved)markSubmitted(saved.answers||[]);showScreen('workScreen');typeset($("#taskList"))}
 
     function normalizeQueueItem(item){return item&&item.payload?item:{studentCode:null,payload:item}}

@@ -5,7 +5,7 @@ import test from 'node:test';
 import {pathToFileURL} from 'node:url';
 
 const root=resolve(process.env.OGE_HW_REPO||'.');
-const {gradeHomeworkAnswer}=await import(pathToFileURL(resolve(root,'shared/interactive/v1/oge-homework.js')));
+const {gradeHomeworkAnswer,assessHomeworkAnswers,restoreHomeworkDraft}=await import(pathToFileURL(resolve(root,'shared/interactive/v1/oge-homework.js')));
 const decode=(options,key,left)=>{
  if(left===0)return key===''?[]:null;
  for(const option of options){
@@ -54,4 +54,34 @@ test('all eligible source keys in №1–19 can be submitted through the real gr
  }
  assert.ok(count>=2700,'unexpected loss of original gradeable keys');
  assert.ok(matches>=145,'matching forms missing from original coverage');
+});
+
+test('skipped and incomplete matching answers cost zero without reducing the denominator',()=>{
+ const tasks=[
+  {answers:['31242'],matchLabels:['март','декабрь','апрель','февраль'],
+   matchOptions:Array.from({length:12},(_,i)=>String(i+1))},
+  {answers:['35']},{answers:['12']},
+ ];
+ const a=assessHomeworkAnswers(tasks,[['3','12','',''],'35',''],1);
+ assert.equal(a.hasAnswer,true);
+ assert.equal(a.malformed,-1);
+ assert.equal(a.correctCount,1);
+ assert.equal(a.totalCount,3);
+ assert.equal(a.scorePercent,33);
+ assert.equal(assessHomeworkAnswers(tasks,[['','','',''],'',''],1).hasAnswer,false);
+ assert.equal(assessHomeworkAnswers(tasks,[['','','',''],'текст',''],1).malformed,1);
+ const b=assessHomeworkAnswers(tasks,[['3','12','',''],'',''],1);
+ assert.equal(b.hasAnswer,true);
+ assert.equal(b.correctCount,0);
+ assert.equal(b.malformed,-1);
+});
+
+test('obsolete route drafts recover only answers bound to retained source task IDs',()=>{
+ const previous=Array.from({length:20},(_,i)=>'id-'+i);
+ const current=[...previous.slice(0,5),...previous.slice(15)];
+ assert.deepEqual(restoreHomeworkDraft({version:1,answers:previous},current,previous),current);
+ assert.deepEqual(restoreHomeworkDraft({version:1,answers:['old-only']},current,previous),[]);
+ const values=Object.fromEntries(current.map(id=>[id,'answer:'+id]));
+ const different=[...current].reverse().concat('new');
+ assert.deepEqual(restoreHomeworkDraft({version:2,values},different),different.map(id=>values[id]));
 });

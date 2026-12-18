@@ -1593,12 +1593,33 @@
       if (state.groups.includes(selectedNewStudent)) $('existingGroup').value = selectedNewStudent;
     }
 
+    function programHomeworkCatalog(programId) {
+      return programId ? state.catalog.filter(item =>
+        (item.programId || 'EGE_MATH') === programId
+        && (programId !== 'OGE_MATH' || item.active !== false)
+      ) : [];
+    }
+
+    function isOgePracticalHomework(item) {
+      // The GAS catalog and submissions use task 1 for the common №1–5 block.
+      // Other numbers are only selectors for these same already registered IDs.
+      return item.programId === 'OGE_MATH' && String(item.taskNumber) === '1'
+        && /^HW-OGE01-PRACTICE-[A-Z0-9-]+-MONTHLY$/.test(item.homeworkId || '');
+    }
+
     function renderCatalog() {
       const programId = selectedProgramId();
-      const programCatalog = programId ? state.catalog.filter(item => (item.programId || 'EGE_MATH') === programId) : [];
-      const tasks = [...new Set(programCatalog.map(item => String(item.taskNumber)).filter(Boolean))].sort((a, b) => Number(a) - Number(b));
+      const programCatalog = programHomeworkCatalog(programId);
+      const hasOgePractical = programCatalog.some(isOgePracticalHomework);
+      const tasks = new Set(programCatalog.map(item => String(item.taskNumber)).filter(Boolean));
+      if (hasOgePractical) {
+        for (const task of ['1', '2', '3', '4', '5']) tasks.add(task);
+      }
       $('homeworkTaskLabel').textContent = programId ? `Номер ${programId === 'OGE_MATH' ? 'ОГЭ' : 'ЕГЭ'}` : 'Номер задания';
-      $('homeworkTask').innerHTML = '<option value="">' + (programId ? 'Выберите номер' : 'Сначала выберите учеников одной программы') + '</option>' + tasks.map(task => `<option value="${task}">Задание №${task}</option>`).join('');
+      $('homeworkTask').innerHTML = '<option value="">' + (programId ? 'Выберите номер' : 'Сначала выберите учеников одной программы') + '</option>'
+        + [...tasks].sort((a, b) => Number(a) - Number(b)).map(task =>
+          `<option value="${task}">Задание №${task}${hasOgePractical && /^[1-5]$/.test(task) ? ' · блок №1–5' : ''}</option>`
+        ).join('');
       $('catalogEmpty').classList.toggle('hidden', !(programId && programCatalog.length === 0));
       renderHomeworkOptions();
     }
@@ -1606,7 +1627,10 @@
     function renderHomeworkOptions() {
       const programId = selectedProgramId();
       const task = $('homeworkTask').value;
-      const items = state.catalog.filter(item => programId && (item.programId || 'EGE_MATH') === programId && (!task || String(item.taskNumber) === task));
+      const isOgePracticalAlias = programId === 'OGE_MATH' && /^[2-5]$/.test(task);
+      const items = programHomeworkCatalog(programId).filter(item =>
+        !task || String(item.taskNumber) === task || (isOgePracticalAlias && isOgePracticalHomework(item))
+      );
       $('homeworkId').innerHTML = '<option value="">' + (!programId ? 'Сначала выберите учеников одной программы' : task ? 'Выберите ДЗ' : 'Сначала выберите номер') + '</option>' + items.map(item => `<option value="${escapeHtml(item.homeworkId)}">${escapeHtml(item.homeworkName)}</option>`).join('');
     }
 
@@ -2884,6 +2908,7 @@
       if (assignHomework && !$('homeworkId').value) return setStatus('lessonStatus', 'Выберите домашнюю работу или отключите назначение ДЗ.', true);
       const selectedHomeworkId = assignHomework ? $('homeworkId').value : '';
       const selectedHomeworkTask = $('homeworkTask').value;
+      const selectedStudentIds = [...state.selected];
       const button = $('saveLesson');
       button.disabled = true;
       $('lessonSuccess').classList.remove('show');
@@ -2894,9 +2919,16 @@
         if (assignHomework) {
           setStatus('lessonStatus', 'Проверяем свежие назначения перед записью…');
           await loadTeacherData(true, true);
+          if (selectedProgramId() !== programId || state.selected.size !== selectedStudentIds.length
+              || selectedStudentIds.some(id => !state.selected.has(id))) {
+            throw new Error('Список учеников изменился при обновлении. Проверьте выбор и сохраните снова.');
+          }
           $('homeworkTask').value = selectedHomeworkTask;
           renderHomeworkOptions();
           $('homeworkId').value = selectedHomeworkId;
+          if ($('homeworkId').value !== selectedHomeworkId) {
+            throw new Error('Выбранная работа больше недоступна в каталоге. Выберите другую домашнюю работу.');
+          }
           const conflicts = pendingHomeworkConflicts(selectedHomeworkId);
           if (conflicts.length) throw new Error(pendingHomeworkConflictText(conflicts));
         }
