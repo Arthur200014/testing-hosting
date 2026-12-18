@@ -340,12 +340,14 @@ async function teacherManageSmoke() {
 // The deployed GAS entries remain numbered 1 for the common practical block.
 async function teacherOgeCatalogSmoke() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  const homeworkRow = (homeworkId, taskNumber, programId = 'OGE_MATH', active = true) => ({
-    homeworkId, taskNumber, homeworkName: homeworkId, homeworkUrl: 'https://example.test/homework', programId, active
+  const publicOge = 'https://arthur200014.github.io/testing-hosting/OGA/';
+  const homeworkRow = (homeworkId, taskNumber, programId = 'OGE_MATH', active = true, homeworkUrl = 'https://example.test/homework') => ({
+    homeworkId, taskNumber, homeworkName: homeworkId, homeworkUrl, programId, active
   });
   const practical = ['ROUTES', 'TYRES', 'PLOTS', 'PAPER', 'STOVES', 'APARTMENTS', 'TARIFFS']
-    .map(theme => homeworkRow(`HW-OGE01-PRACTICE-${theme}-MONTHLY`, 1));
+    .map(theme => homeworkRow(`HW-OGE01-PRACTICE-${theme}-MONTHLY`, 1, 'OGE_MATH', true, publicOge + 'homework-1-5.html?theme=' + theme.toLowerCase()));
   const otherOge = Array.from({ length: 14 }, (_, i) => homeworkRow(`HW-OGE-${i + 6}-CI`, i + 6));
+  otherOge[17-6] = homeworkRow('HW-OGE17-GUIDE-PART2-MONTHLY', 17, 'OGE_MATH', true, publicOge + '17/homework.html?form=2');
   const ege = homeworkRow('HW-EGE07-ALIAS-CI', 7, 'EGE_MATH');
   const inactive = [
     homeworkRow('HW-OGE03-GUIDE-PART1-MONTHLY', 3, 'OGE_MATH', false),
@@ -371,7 +373,7 @@ async function teacherOgeCatalogSmoke() {
       storedCatalogTaskNumber = homework?.taskNumber;
       const data = homework ? {
         ok: true, lessonId: 'LESSON-OGE-CI', lessonCount: 1, homeworkAssigned: true,
-        homeworkCount: 1, homeworkMessage: homework.homeworkUrl
+        homeworkCount: 1, homeworkMessage: publicOge + 'homework.html'
       } : { ok: false, error: 'ДЗ не найдено в каталоге' };
       await route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
       return;
@@ -387,6 +389,9 @@ async function teacherOgeCatalogSmoke() {
     await route.fulfill({ contentType: 'application/javascript', body: `${params.get('callback')}(${JSON.stringify(data)});` });
   });
   const page = await context.newPage();
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.__testClipboard=text}}});
+  });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const options = id => page.locator(`#${id} option`).evaluateAll(rows => rows.map(row => row.value).filter(Boolean));
@@ -405,7 +410,7 @@ async function teacherOgeCatalogSmoke() {
     for (let task = 1; task <= 19; task++) {
       await page.locator('#homeworkTask').selectOption(String(task));
       assert.deepEqual(await options('homeworkId'), task <= 5
-        ? practical.map(item => item.homeworkId) : [`HW-OGE-${task}-CI`], `Номер ${task}`);
+        ? practical.map(item => item.homeworkId) : [otherOge[task-6].homeworkId], `Номер ${task}`);
     }
     await page.locator('#lessonDate').fill('2026-10-19');
     await page.locator('#taskChips input[value="3"]').check({ force: true });
@@ -417,6 +422,15 @@ async function teacherOgeCatalogSmoke() {
     assert.equal(posts.length, 0, 'Inactive work must not be sent after refresh');
     await page.locator('#homeworkTask').selectOption('3');
     await page.locator('#homeworkId').selectOption('HW-OGE01-PRACTICE-PAPER-MONTHLY');
+    const paper=practical.find(item=>item.homeworkId==='HW-OGE01-PRACTICE-PAPER-MONTHLY');
+    const savedPaperUrl=paper.homeworkUrl;
+    for(const bad of [publicOge+'homework-1-5.html',publicOge+'homework-1-5.html?theme=tyres']){
+      paper.homeworkUrl=bad;
+      await page.locator('#saveLesson').click();
+      await page.getByText('В каталоге нет прямой ссылки на эту работу.',{exact:false}).waitFor({timeout:10000});
+      assert.equal(posts.length,0,'Generic or wrong-theme link must not create an assignment');
+    }
+    paper.homeworkUrl=savedPaperUrl;
     await page.locator('#saveLesson').click();
     await page.locator('#lessonSuccess.show').waitFor({ timeout: 10000 });
     assert.equal(posts.length, 1);
@@ -426,7 +440,34 @@ async function teacherOgeCatalogSmoke() {
     assert.deepEqual(posts[0].taskNumbers, [3]);
     assert.deepEqual(posts[0].studentStatuses.map(item => item.studentId), ['STU-OGE-CI']);
     assert.equal(storedCatalogTaskNumber, 1);
-    assert.ok(freshCatalogReads >= 2, 'The alias must survive the refresh before assigning');
+    assert.ok(freshCatalogReads >= 4, 'Teacher catalog must be refreshed before assigning');
+    const assignment=page.locator('#assignmentMessage');
+    async function confirmCopy(url){
+      const message=await assignment.innerText();
+      assert.deepEqual(message.match(/https:\/\/[^\s]+/g),[url], 'Only the exact selected homework URL may be shared');
+      assert.match(message,/Срок сдачи: (24|48|72) ч\./);
+      await page.locator('#copyMessage').click();
+      assert.equal(await page.evaluate(()=>window.__testClipboard),message);
+    }
+    await confirmCopy(savedPaperUrl);
+    await page.locator('#homeworkTask').selectOption('17');
+    await page.locator('#homeworkId').selectOption('HW-OGE17-GUIDE-PART2-MONTHLY');
+    // Make a catalog re-render explicit: don't depend on the 80 ms refresh delay.
+    await page.evaluate(()=>{
+      window.__homeworkCatalogRedrawn=false;
+      const observer=new MutationObserver(()=>{observer.disconnect();window.__homeworkCatalogRedrawn=true;});
+      observer.observe(document.querySelector('#homeworkId'),{childList:true});
+    });
+    await page.locator('#refreshData').click();
+    await page.waitForFunction(()=>window.__homeworkCatalogRedrawn===true);
+    assert.equal(await page.locator('#homeworkTask').inputValue(),'17');
+    assert.equal(await page.locator('#homeworkId').inputValue(),'HW-OGE17-GUIDE-PART2-MONTHLY');
+    await page.locator('#saveLesson').click();
+    // The first save's success node can still be visible while the next request is in flight.
+    await assignment.filter({hasText:otherOge[17-6].homeworkUrl}).waitFor({timeout:10000});
+    assert.equal(posts.length,2);
+    assert.equal(posts.at(-1).homeworkId,'HW-OGE17-GUIDE-PART2-MONTHLY');
+    await confirmCopy(otherOge[17-6].homeworkUrl);
     assert.deepEqual(errors, []);
     return { pass: true, coveredNumbers: 19, postCount: posts.length, storedCatalogTaskNumber, errors };
   } catch (error) {

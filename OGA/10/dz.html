@@ -79,8 +79,8 @@
     @media(max-width:820px){.task-grid{grid-template-columns:1fr}.graph{max-width:440px;width:100%;margin:auto}.briefing{grid-template-columns:1fr}.hero{min-height:320px;padding-top:72px}.ship{right:-20px;opacity:.65}.droid{left:2%}}
     @media(max-width:560px){.code-row,.answer-row{display:grid;grid-template-columns:1fr}.stats{grid-template-columns:1fr}.shell{width:calc(100% - 16px)}.panel,.task,.solution{padding:15px}.tag{font-size:.72rem}.student-bar small{display:none}.progress{top:65px}.task-grid{gap:12px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-  
-    
+
+
     #screenshotExit{display:none;position:fixed;right:10px;top:10px;z-index:9999;border:1px solid #1d315f;border-radius:9px;background:#fff;color:#17264c;padding:7px 10px;font-weight:800;cursor:pointer;box-shadow:0 2px 10px #0003}
     body.screenshot #screenshotExit{display:block!important}
     body.screenshot .hero,body.screenshot .student-bar,body.screenshot .progress,body.screenshot .answer-row,body.screenshot .submit-row,body.screenshot .submit-note,body.screenshot .graph,body.screenshot .task-head .tag,body.screenshot #soundButton{display:none!important}
@@ -127,8 +127,8 @@
 
 
 <link rel="stylesheet" href="../../shared/interactive/v1/oge-reference.css">
-<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css">
-<script src="../../shared/interactive/v1/oge-legacy-homework.js" data-exam="10"></script>
+<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css?rev=assigned-1">
+<script src="../../shared/interactive/v1/oge-legacy-homework.js?rev=assigned-1" data-exam="10"></script>
 </head>
 <body>
   <button class="sound" id="soundButton" type="button" aria-pressed="true" title="Звук">🔊</button>
@@ -137,7 +137,7 @@
     <div class="orbit" aria-hidden="true"></div>
     <svg class="ship" viewBox="0 0 120 70" aria-hidden="true"><path d="M6 36 47 24 68 3l7 24 39 9-39 9-7 22-21-21z" fill="#b9d6ec" stroke="#65d8ff" stroke-width="2"/><path d="m6 36 28-5v10z" fill="#ffd66b"/><circle cx="67" cy="36" r="7" fill="#15285e" stroke="#fff"/></svg>
     <svg class="droid" viewBox="0 0 70 100" aria-hidden="true"><path d="M13 37a22 22 0 0 1 44 0z" fill="#e7edf5" stroke="#65d8ff" stroke-width="2"/><rect x="11" y="36" width="48" height="43" rx="8" fill="#dce5ef" stroke="#65d8ff" stroke-width="2"/><path d="M20 47h30M20 58h30M25 37v42M45 37v42" stroke="#375aa1" stroke-width="4"/><circle cx="35" cy="24" r="5" fill="#ff6d78"/><path d="M17 79 10 98M53 79l7 19" stroke="#dce5ef" stroke-width="6"/></svg>
-    
+
     <svg class="race-car-hw" viewBox="0 0 240 112" aria-hidden="true">
       <path d="M18 66c8-21 25-28 51-30l30-25h61l34 29c19 3 31 10 36 29v18H12V73z" fill="#e63825" stroke="#7e1c18" stroke-width="5"/>
       <path d="m85 36 22-18h43l22 19z" fill="#9ee4f6" stroke="#671b1a" stroke-width="4"/><path d="M118 19v18" stroke="#671b1a" stroke-width="4"/>
@@ -220,7 +220,8 @@
     const PART_CONFIG={"assignmentId":"HW-OGE10-PROBABILITY-CUP-01-MONTHLY","items":[[1,"helicopter"],[2,"lotteryGroup"],[3,"countryPosition"],[4,"notPerson"],[5,"remainderCars"],[6,"scheduleDays"],[7,"sameGroup"],[8,"sameCountry"],[9,"coinAtLeast"],[10,"statisticalPump"],[11,"statisticalBags"],[12,"statisticalQuality"]]};
     const HOMEWORK_META=Object.freeze({assignmentId:PART_CONFIG.assignmentId,taskNumber:10,topicId:"oge-task-10",topicName:"Вероятности",schemaVersion:1,programId:"OGE_MATH"});
     const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-    const rand=(a,b)=>Math.floor(Math.random()*(b-a+1))+a, pick=a=>a[rand(0,a.length-1)];
+    let assignmentRandom=Math.random;
+const rand=(a,b)=>Math.floor(assignmentRandom()*(b-a+1))+a, pick=a=>a[rand(0,a.length-1)];
     const num=x=>Number(Number(x).toFixed(8)), show=x=>String(num(x)).replace(".",",");
     const fmtTime=s=>Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
     const poly=(a,b,c)=>x=>a*x*x+b*x+c;
@@ -463,22 +464,6 @@
     $("#changeStudent").addEventListener("click",()=>{if($("#workScreen").classList.contains("on"))return;["egeStudentId","egeStudentName","egeStudentCode"].forEach(k=>localStorage.removeItem(k));const u=new URL(location.href);u.searchParams.delete("code");location.href=u.pathname+u.search});
     $("#startButton").addEventListener("click",()=>{audio.click();audio.start();renderTasks();state.startedAt=Date.now();state.eventId=null;state.submitted=false;$("#changeStudent").disabled=true;showScreen("workScreen");updateProgress()});
     $("#taskList").addEventListener("input",updateProgress);
-    $("#homeworkForm").addEventListener("submit",async e=>{
-      e.preventDefault();if($("#submitButton").disabled||state.submitted||!window.ogeLegacyHomework.allow())return;
-      state.submitted=true;$("#submitButton").disabled=true;$("#submitStatus").textContent="Сохраняем результат…";
-      try{
-        state.durationSeconds=Math.max(1,Math.round((Date.now()-state.startedAt)/1000));
-        const result=grade();state.correct=result.correct;state.scorePercent=result.scorePercent;
-        const currentPayload=payload(state.durationSeconds,state.scorePercent),submitStartedAt=Date.now();
-        const delivery=await postApi(currentPayload);
-        $("#submitStatus").textContent="Проверяем, была ли работа уже отправлена в этом месяце…";
-        const monthly=await checkHomeworkAfterSubmit();
-        const repeat=delivery.confirmed&&typeof delivery.data?.alreadySubmitted!=="undefined"?Boolean(delivery.data.alreadySubmitted):isEarlierMonthlySubmission(monthly,currentPayload,submitStartedAt);
-        lockInputs();renderSolutions();$("#scoreValue").textContent=state.scorePercent+"%";$("#correctValue").textContent=state.correct+" / "+state.questions.length;$("#timeValue").textContent=fmtTime(state.durationSeconds);
-        if(repeat){$("#repeatWarning").hidden=false;showScreen("lockedScreen");audio.bad();return}
-        $("#repeatWarning").hidden=true;showScreen("resultScreen");state.correct===state.questions.length?audio.good():audio.bad();
-      }catch(err){state.submitted=false;$("#submitButton").disabled=false;$("#submitStatus").textContent="Не удалось отправить или подтвердить результат: "+err.message+". Ответы остались на странице — попробуйте ещё раз.";toast("Результат не подтверждён",true);audio.bad()}
-    });
     $("#solutionsButton").addEventListener("click",()=>{audio.click();const b=$("#solutions"),open=b.classList.toggle("on");$("#solutionsButton").textContent=open?"Скрыть разбор":"Разобрать решения";if(open)b.scrollIntoView({behavior:"smooth",block:"start"})});
     function setScreenshotMode(on){
       if(on){state.screenshotReturn=$("#workScreen").classList.contains("on")?"workScreen":"welcomeScreen";if(!$("#taskList").children.length)renderTasks();document.body.classList.add("screenshot");showScreen("workScreen");$("#screenshotButton").textContent="↩ Обычный режим"}
@@ -489,40 +474,12 @@
     document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("screenshot"))setScreenshotMode(false)});
     $("#soundButton").addEventListener("click",()=>{const on=audio.toggle();$("#soundButton").textContent=on?"🔊":"🔇";$("#soundButton").setAttribute("aria-pressed",String(on))});
     async function boot(){renderSummary();const urlCode=new URLSearchParams(location.search).get("code");if(urlCode){$("#studentCode").value=urlCode;$("#loginStatus").textContent="Проверяем код из ссылки…";try{await activateStudent(await validateCode(urlCode))}catch(e){$("#loginStatus").className="status error";$("#loginStatus").textContent=e.message}return}const c=cachedStudent();if(c)await activateStudent(c)}
-    const selftestMode=new URLSearchParams(location.search).get("selftest");
-    if(selftestMode){
-      const previousStudent=state.student;
-      state.student={id:"SELFTEST"};
-      const samplePayload=payload(125,83);
-      state.student=previousStudent;
-      const sampleStudent=extractStudent({success:true,student:{studentId:"SELFTEST",studentName:"Тест"}},"CODE");
-      document.documentElement.dataset.selftest=JSON.stringify({
-        meta:HOMEWORK_META,
-        questionCount:state.questions.length,
-        sourceNumbers:state.questions.map(q=>q.source),
-        answers:state.questions.map(q=>q.answer),
-        answersValid:state.questions.every(q=>Number.isFinite(q.answer)),
-        solutionsValid:state.questions.every(q=>q.steps.length>=2&&q.recall&&q.tip&&q.formula),
-        loginParsingValid:sampleStudent.id==="SELFTEST"&&sampleStudent.code==="CODE",
-        monthlyCheckTiming:"after-submit-only",
-        samplePayload,
-        submissionKeys:Object.keys(samplePayload).sort()
-      });
-    }
-    if(selftestMode==="result"){
-      renderTasks();
-      $$(".answer").forEach((input,index)=>input.value=show(state.questions[index].answer));
-      const selftestResult=grade();
-      renderSolutions();
-      $("#scoreValue").textContent=selftestResult.scorePercent+"%";
-      $("#correctValue").textContent=selftestResult.correct+" / "+state.questions.length;
-      $("#timeValue").textContent=fmtTime(125);
-      showScreen("resultScreen");
-    }else if(selftestMode){
-      renderTasks();
-      showScreen("workScreen");
-      updateProgress();
-    }else boot();
-  </script>
+    boot();
+
+window.ogeLegacyHomework.assignmentForm({meta:HOMEWORK_META,student:()=>state.student,prepare:random=>{assignmentRandom=random;try{state.questions=buildQuestions()}finally{assignmentRandom=Math.random}},start:()=>$('#startButton').click(),
+  measure:()=>{const g=grade();return {correctCount:g.correct,totalCount:state.questions.length,durationSeconds:Math.max(1,Math.round((Date.now()-state.startedAt)/1000))};},
+  complete:result=>{if('userAnswers' in state)grade();state.correct=result.correctCount;state.scorePercent=result.scorePercent;state.durationSeconds=result.durationSeconds;state.submitted=true;lockInputs();renderSolutions();$('#scoreValue').textContent=result.scorePercent+'%';$('#correctValue').textContent=result.correctCount+' / '+result.totalCount;$('#timeValue').textContent=fmtTime(result.durationSeconds);if($('#serverMessage'))$('#serverMessage').textContent='Работа сохранена. Можно перейти к разбору.';showScreen('resultScreen');return $('#resultScreen');}
+});
+</script>
 </body>
 </html>

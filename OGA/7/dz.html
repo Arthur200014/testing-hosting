@@ -29,8 +29,8 @@ body.screenshot{background:#fff!important}body.screenshot:before,body.screenshot
 <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 
 <link rel="stylesheet" href="../../shared/interactive/v1/oge-reference.css">
-<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css">
-<script src="../../shared/interactive/v1/oge-legacy-homework.js" data-exam="7"></script>
+<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css?rev=assigned-1">
+<script src="../../shared/interactive/v1/oge-legacy-homework.js?rev=assigned-1" data-exam="7"></script>
 </head>
 <body>
 <div class="page">
@@ -73,7 +73,7 @@ function resultKey(){return `homeworkResult:${HOMEWORK_META.assignmentId}:${stat
 function markerKey(){return `homeworkSubmitted:${HOMEWORK_META.assignmentId}:${state.student?.code||""}:${monthKey()}`}
 const QUEUE_KEY=`pendingHomeworkResults:${HOMEWORK_META.assignmentId}`;
 function readJSON(key,fallback){try{return JSON.parse(storeGet(key)||"")}catch{return fallback}}
-function typeset(container){if(window.MathJax?.typesetPromise)return window.MathJax.typesetPromise(container?[container]:undefined).catch(()=>{});return Promise.resolve()}
+function typeset(container){if(window.MathJax?.typesetPromise)return window.MathJax.typesetPromise(container?[container]:undefined).catch(()=>{});return }
 function formatTime(s){s=Math.max(0,Number(s)||0);const m=Math.floor(s/60),r=Math.floor(s%60);return `${String(m).padStart(2,"0")}:${String(r).padStart(2,"0")}`}
 function eventId(){return crypto.randomUUID?.()||`hw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}
 function toast(m){const el=$("#toast");el.textContent=m;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),3200)}
@@ -103,14 +103,14 @@ function startHomework(){
   state.previewOnly=false;state.submitted=false;state.result=null;
   renderTasks();
   $("#startCard").classList.add("hidden");$("#results").classList.remove("active");$("#work").classList.add("active");
-  if(savedResult){restoreCompletedResult(savedResult);return}
+  if(savedResult?.confirmed===true){restoreCompletedResult(savedResult);return}
   const d=loadDraft();state.startedAt=Number(d?.startedAt)||Date.now();state.durationSeconds=Math.max(1,Math.floor((Date.now()-state.startedAt)/1000));
   tick();clearInterval(state.timerId);state.timerId=setInterval(tick,1000);AudioEngine.start();setTimeout(()=>$("#work").scrollIntoView({behavior:"smooth"}),50);
 }
 function tick(){if(!state.startedAt||state.submitted)return;state.durationSeconds=Math.max(1,Math.floor((Date.now()-state.startedAt)/1000));$("#timerText").textContent=formatTime(state.durationSeconds)}
 function parseAnswer(value){return window.ogeLegacyHomework.choice(value)}
 function buildSolution(i){const t=state.tasks[i],s=t.solution;return `<h3>Разбор задания ${i+1}</h3><div class="solution-grid"><div class="solution-box"><b>Что используем</b>${s.recall}</div><div class="solution-box"><b>Формула / правило</b>${s.formula}</div><div class="solution-box steps"><b>Решение</b><ol>${s.steps.map(x=>`<li>${x}</li>`).join("")}</ol><strong>Ответ: ${t.answer}</strong></div></div>`}
-function toggleSolution(i,btn){if(!state.submitted&&!state.alreadySubmitted)return;const box=$(`#solution-${i}`);if(!box.dataset.ready){box.innerHTML=buildSolution(i);box.dataset.ready="1";typeset(box)}const opening=!box.classList.contains("visible");box.classList.toggle("visible",opening);btn.textContent=opening?'Скрыть решение':'Показать решение'}
+function toggleSolution(i,btn){if(!state.submitted)return;const box=$(`#solution-${i}`);if(!box.dataset.ready){box.innerHTML=buildSolution(i);box.dataset.ready="1";typeset(box)}const opening=!box.classList.contains("visible");box.classList.toggle("visible",opening);btn.textContent=opening?'Скрыть решение':'Показать решение'}
 function markReview(answers){
   $$(".task").forEach((card,i)=>{const val=answers?.[i]||"",ok=parseAnswer(val)===state.tasks[i].answer;card.classList.add("review",ok?"correct":"wrong");const inp=card.querySelector(".answer-input");inp.value=val;inp.disabled=true;card.querySelector(".verdict").textContent=ok?'Верно':`Правильный номер: ${state.tasks[i].answer}`});
   updateProgress();
@@ -124,33 +124,18 @@ function showResult(result,repeat=false){
   $("#work").classList.remove("active");$("#results").classList.add("active");$("#results").scrollIntoView({behavior:"smooth"});AudioEngine.result(result.scorePercent);
 }
 function restoreCompletedResult(r){state.startedAt=Number(r.startedAt)||Date.now();state.durationSeconds=Math.max(1,Number(r.durationSeconds)||1);showResult(r,true)}
-function finishHomework(){
-  if(state.submitted||!state.student||!window.ogeLegacyHomework.allow())return;tick();
-  const answers=currentAnswers(),correct=answers.reduce((n,v,i)=>n+(parseAnswer(v)===state.tasks[i].answer?1:0),0),scorePercent=Math.round(correct/state.tasks.length*100),durationSeconds=Math.max(1,state.durationSeconds||1);
-  const result={eventId:eventId(),correct,scorePercent,durationSeconds,answers,startedAt:state.startedAt||Date.now(),submittedAt:Date.now(),month:monthKey()};
-  storeSet(resultKey(),JSON.stringify(result));storeSet(markerKey(),"1");storeRemove(draftKey());showResult(result,state.alreadySubmitted);
-  if(!state.alreadySubmitted){const payload={action:"submitHomework",programId:PROGRAM_ID,eventId:result.eventId,studentId:state.verifiedStudentId||state.student.id||state.student.code,assignmentId:HOMEWORK_META.assignmentId,taskNumber:HOMEWORK_META.taskNumber,topicId:HOMEWORK_META.topicId,topicName:HOMEWORK_META.topicName,scorePercent,durationSeconds,schemaVersion:1};enqueue(payload);flushQueue()}
-}
 
 function readQueue(){const q=readJSON(QUEUE_KEY,[]);return Array.isArray(q)?q:[]}
-function writeQueue(q){storeSet(QUEUE_KEY,JSON.stringify(q))}
-function enqueue(payload){const q=readQueue();if(!q.some(x=>x.eventId===payload.eventId))q.push(payload);writeQueue(q)}
-function updateQueuedStudentId(code,id){const q=readQueue();let changed=false;q.forEach(x=>{if(x.studentId===code){x.studentId=id;changed=true}});if(changed)writeQueue(q)}
-function dequeue(id){writeQueue(readQueue().filter(x=>x.eventId!==id))}
-async function postApi(payload,keepalive=false){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);try{const r=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow",keepalive,signal:controller.signal});const txt=await r.text();let data={};try{data=JSON.parse(txt)}catch{}if(!r.ok||data?.success===false||data?.ok===false)throw Error("save failed");return data}finally{clearTimeout(timer)}}
-let queueBusy=false;async function flushQueue(){if(queueBusy||!navigator.onLine)return;queueBusy=true;try{for(const p of readQueue()){try{await postApi(p);dequeue(p.eventId)}catch{}}}finally{queueBusy=false}}
-function sendKeepalive(){const p=readQueue()[0];if(!p)return;try{fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p),keepalive:true}).catch(()=>{})}catch{}}
 
 function jsonp(params,timeout=12000){return new Promise((resolve,reject)=>{const cb=`hwcb_${Date.now()}_${Math.random().toString(36).slice(2)}`,script=document.createElement("script");let done=false;const timer=setTimeout(()=>finish(Error("timeout")),timeout);function cleanup(){clearTimeout(timer);try{delete window[cb]}catch{window[cb]=undefined}script.remove()}function finish(err,data){if(done)return;done=true;cleanup();err?reject(err):resolve(data)}window[cb]=data=>finish(null,data);script.onerror=()=>finish(Error("network"));script.src=`${API_URL}?${new URLSearchParams({...params,callback:cb,ts:String(Date.now())})}`;document.head.appendChild(script)})}
 function parseStudent(data,code){if(!data||data.ok===false||data.success===false||data.valid===false)return null;const s=data.student||data.data||data.result||data,id=s.studentId??s.id??data.studentId??data.id,name=s.studentName??s.name??data.studentName??data.name;if(id===undefined||id===null||id==="")return null;return{id:String(id),name:String(name||"Ученик"),code}}
-async function validateStudentBackground(code){try{const data=await jsonp({action:"validateStudent",code}),student=parseStudent(data,code);if(!student)return;state.student=student;state.verifiedStudentId=student.id;storeSet("egeStudentId",student.id);storeSet("egeStudentName",student.name);storeSet("egeStudentCode",student.code);$("#identityName").textContent=student.name;updateQueuedStudentId(code,student.id);await checkSubmissionBackground();flushQueue()}catch{}}
-async function checkSubmissionBackground(){if(!state.student)return;try{const data=await jsonp({action:"checkHomeworkSubmission",studentId:state.verifiedStudentId||state.student.id||state.student.code,assignmentId:HOMEWORK_META.assignmentId});if(data?.submitted===true||data?.alreadySubmitted===true){state.alreadySubmitted=true;storeSet(markerKey(),"1");$$(".task").forEach(card=>card.classList.add("review"));updateProgress()}}catch{}}
+async function validateStudentBackground(code){try{const data=await jsonp({action:"validateStudent",code}),student=parseStudent(data,code);if(!student)return;state.student=student;state.verifiedStudentId=student.id;storeSet("egeStudentId",student.id);storeSet("egeStudentName",student.name);storeSet("egeStudentCode",student.code);$("#identityName").textContent=student.name;}catch{}}
 function enterStudentByCode(code){
   const savedCode=normalizeCode(storeGet("egeStudentCode")),same=savedCode===code,id=same?(storeGet("egeStudentId")||code):code,name=same?(storeGet("egeStudentName")||"Ученик"):"Ученик";
   state.student={id:String(id),name:String(name),code};state.verifiedStudentId=same&&id!==code?String(id):"";state.alreadySubmitted=storeGet(markerKey())==="1";
   storeSet("egeStudentCode",code);if(!same){storeRemove("egeStudentId");storeRemove("egeStudentName")}
   $("#identityName").textContent=name;$("#identityCode").textContent="Код сохранён";$("#login").classList.add("hidden");$("#startBtn").disabled=false;
-  validateStudentBackground(code);checkSubmissionBackground();flushQueue();
+  validateStudentBackground(code);
 }
 function restoreSavedLogin(){const code=normalizeCode(storeGet("egeStudentCode"));if(code)enterStudentByCode(code);else $("#login").classList.remove("hidden")}
 function resetForStudentChange(){clearInterval(state.timerId);state.student=null;state.verifiedStudentId="";state.startedAt=0;state.durationSeconds=0;state.submitted=false;state.result=null;state.alreadySubmitted=false;["egeStudentId","egeStudentName","egeStudentCode"].forEach(storeRemove);$("#identityName").textContent="Не выбран";$("#identityCode").textContent="";$("#studentCode").value="";$("#login").classList.remove("hidden");$("#startBtn").disabled=true;$("#work").classList.remove("active");$("#results").classList.remove("active");$("#startCard").classList.remove("hidden");$("#taskArea").innerHTML=""}
@@ -160,12 +145,18 @@ const AudioEngine={ctx:null,on:true,loop:null,start(){if(!this.on)return;if(!thi
 $("#loginForm").addEventListener("submit",e=>{e.preventDefault();const code=normalizeCode($("#studentCode").value);if(code.length<2){$("#loginError").textContent="Введите код ученика.";return}$("#loginError").textContent="";enterStudentByCode(code);AudioEngine.click()});
 $("#changeStudentBtn").onclick=()=>{AudioEngine.click();resetForStudentChange()};
 $("#startBtn").onclick=()=>{AudioEngine.click();startHomework()};
-$("#submitBtn").onclick=()=>{AudioEngine.click();finishHomework()};
+
 function openReview(){$("#results").classList.remove("active");$("#work").classList.add("active");setTimeout(()=>$("#work").scrollIntoView({behavior:"smooth"}),30)}
 $("#solutionsBtn").onclick=openReview;$("#backBtn").onclick=openReview;$("#soundBtn").onclick=()=>AudioEngine.toggle();
 $("#screenshotBtn").onclick=()=>{const entering=!document.body.classList.contains("screenshot");if(entering&&!$("#taskArea").children.length){state.previewOnly=true;renderTasks();$("#work").classList.add("active")}document.body.classList.toggle("screenshot",entering);$("#screenshotBtn").textContent=entering?"×":"📸 Режим скриншота";if(!entering&&state.previewOnly&&!state.startedAt){$("#work").classList.remove("active");state.previewOnly=false}};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("screenshot"))$("#screenshotBtn").click()});
-window.addEventListener("online",flushQueue);window.addEventListener("pagehide",()=>{saveDraft();sendKeepalive()});window.addEventListener("beforeunload",()=>{saveDraft();sendKeepalive()});setInterval(flushQueue,60000);
-restoreSavedLogin();setTimeout(flushQueue,1200);
+window.addEventListener("pagehide",saveDraft);
+restoreSavedLogin();
+
+window.ogeLegacyHomework.assignmentForm({meta:HOMEWORK_META,student:()=>state.student,start:startHomework,
+  legacyDraft:()=>{const old=readJSON(resultKey(),null);const queued=old?.eventId&&Array.isArray(readQueue())&&readQueue().some(entry=>{const row=entry.payload??entry;return row.eventId===old.eventId&&row.assignmentId===HOMEWORK_META.assignmentId;});return queued&&!old.confirmed&&Array.isArray(old.answers)&&Number.isInteger(old.correct)?{answers:old.answers,locked:true,eventId:old.eventId,completedAt:Number.isFinite(new Date(old.submittedAt).valueOf())?new Date(old.submittedAt).toISOString():null,scoreData:{correctCount:old.correct,totalCount:state.tasks.length,durationSeconds:old.durationSeconds}}:null;},
+  measure:()=>{const correctCount=currentAnswers().reduce((sum,value,i)=>sum+Number(parseAnswer(value)===state.tasks[i].answer),0);tick();return {correctCount,totalCount:state.tasks.length,durationSeconds:Math.max(1,state.durationSeconds||1)};},
+  complete:result=>{const out={...result,correct:result.correctCount,startedAt:state.startedAt,confirmed:true};storeSet(resultKey(),JSON.stringify(out));storeRemove(draftKey());showResult(out);return $('#results');}
+});
 </script>
 </body></html>

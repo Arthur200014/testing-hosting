@@ -140,39 +140,38 @@ def build_thematic(numbered, specs):
             'contexts':contexts,'theme':'остров','thematic':True}
 
 def start(title, relative, *, reference=False):
+    form_css_revision='?rev=assigned-1' if reference else ''
     reference_css=f'<link rel="stylesheet" href="{relative}shared/interactive/v1/oge-reference.css">' if reference else ''
     return f'''<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
-<link rel="stylesheet" href="{relative}shared/interactive/v1/oge-homework.css">{reference_css}</head>'''
+<link rel="stylesheet" href="{relative}shared/interactive/v1/oge-homework.css{form_css_revision}">{reference_css}</head>'''
 
 def number_html(data):
     n=data['number']
     theme,theme_name,icon=THEMES[n]
     payload=json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
-    forms=''.join(f'<a href="?form={idx}">ДЗ {idx}. {html.escape(f["title"])}</a>' for idx,f in enumerate(data['forms'],1))
     return start(f'Домашняя работа ОГЭ №{n}: {data["title"]}','../../',reference=True)+f'''
 <body data-homework-theme="{theme}">
-<header class="homework-header"><nav class="homework-top-nav" aria-label="Навигация"><a href="../homework.html">Все домашние работы</a><a href="gaid.html">Открыть гайд №{n}</a><button type="button" class="homework-reference-trigger" id="homeworkReference" aria-haspopup="dialog">Справочные</button></nav>
-<div class="homework-theme-line"><span class="homework-theme-badge" aria-hidden="true">{icon}</span><div><p class="homework-eyebrow">{html.escape(theme_name)} · Практика по гайду</p><h1>ОГЭ №{n}. {html.escape(data['title'])}</h1></div></div>
-<nav class="homework-parts" id="homeworkParts" aria-label="Части домашней работы">{forms}</nav></header>
+<header class="homework-header"><div class="homework-top-nav"><button type="button" class="homework-reference-trigger" id="homeworkReference" aria-haspopup="dialog">Справочные</button></div>
+<div class="homework-theme-line"><span class="homework-theme-badge" aria-hidden="true">{icon}</span><div><p class="homework-eyebrow">{html.escape(theme_name)} · Практика по гайду</p><h1 id="homeworkTitle">ОГЭ №{n}. {html.escape(data['title'])}</h1></div></div>
+</header>
 <main id="homeworkHost"><noscript>Для выполнения и отправки домашней работы нужен JavaScript.</noscript></main>
 <script id="homeworkData" type="application/json">{payload}</script>
-<script type="module" src="../../shared/interactive/v1/oge-homework.js"></script>
+<script type="module" src="../../shared/interactive/v1/oge-homework.js?rev=assigned-1"></script>
 </body></html>
 '''
 
 def thematic_html(data):
     payload=json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
-    forms=''.join(f'<a href="?theme={f["slug"]}">{html.escape(f["title"])}</a>' for f in data['forms'])
     return start('Домашние работы ОГЭ №1–5 по темам','../',reference=True)+f'''
 <body data-homework-theme="остров">
-<header class="homework-header"><nav class="homework-top-nav" aria-label="Навигация"><a href="homework.html">Все домашние работы</a><a id="homeworkGuide" href="1/temy.html">Тематический гайд №1–5</a><button type="button" class="homework-reference-trigger" id="homeworkReference" aria-haspopup="dialog">Справочные</button></nav>
-<div class="homework-theme-line"><span class="homework-theme-badge" aria-hidden="true">⌖</span><div><p class="homework-eyebrow">Практика по сюжетам</p><h1>ОГЭ №1–5. Домашние работы по темам</h1></div></div>
-<nav class="homework-parts" id="homeworkParts" aria-label="Темы домашней работы">{forms}</nav></header>
+<header class="homework-header"><div class="homework-top-nav"><button type="button" class="homework-reference-trigger" id="homeworkReference" aria-haspopup="dialog">Справочные</button></div>
+<div class="homework-theme-line"><span class="homework-theme-badge" aria-hidden="true">⌖</span><div><p class="homework-eyebrow">Практика по сюжетам</p><h1 id="homeworkTitle">ОГЭ №1–5. Домашняя работа</h1></div></div>
+</header>
 <main id="homeworkHost"><noscript>Для выполнения и отправки домашней работы нужен JavaScript.</noscript></main>
 <script id="homeworkData" type="application/json">{payload}</script>
-<script type="module" src="../shared/interactive/v1/oge-homework.js"></script>
+<script type="module" src="../shared/interactive/v1/oge-homework.js?rev=assigned-1"></script>
 </body></html>
 '''
 

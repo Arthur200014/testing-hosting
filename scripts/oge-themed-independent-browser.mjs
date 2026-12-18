@@ -327,7 +327,8 @@ try{
   const items=p.locator('.homework-question');
   const testTask=hwTasks.get(theme.taskIds[1]);
   await items.nth(1).locator('input[data-answer]').fill(String(testTask.answers[0]));
-  await p.locator('#checkButton').click();
+  assert.equal(await p.locator('#checkButton:visible, #homeworkParts a:visible, #returnToAnswers:visible').count(),0);
+  assert.equal(await p.locator('#submitButton:visible').count(),1);
   const solutions=p.locator('details[data-homework-solution]');
   assert.equal(await solutions.count(),0);
   await p.locator('#submitButton').click();

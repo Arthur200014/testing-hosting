@@ -62,11 +62,12 @@ const launch=process.env.OGE_CHROMIUM_PATH?{executablePath:process.env.OGE_CHROM
 
 function stubGas(){
  const auth=[],authPackets=[],checks=[],posts=[],unexpected=[],confirmations=new Map();
- let mode='accept';
+ let mode='accept', responseGate;
  const cors={'access-control-allow-origin':'*'};
  return {
   auth,authPackets,checks,posts,unexpected,confirmations,
   set mode(value){mode=value;},
+  delayReceipt(){let release; responseGate=new Promise(ok=>{release=ok}); return ()=>{responseGate=undefined;release();};},
   async route(r){
    const req=r.request(),url=new URL(req.url());
    if(isTestOrigin(url))return r.continue();
@@ -97,6 +98,7 @@ function stubGas(){
       programId:packet.programId==='OGE_MATH'?'OGE_MATH':'EGE_MATH',...saved};
    }else if(method==='POST'&&action==='submitHomework'){
     posts.push(packet);
+    if(responseGate)await responseGate;
     if(mode==='drop')return r.abort('failed');
     if(mode==='html')return r.fulfill({status:200,contentType:'text/html',headers:cors,body:'<!doctype html><title>Login</title>'});
     if(mode==='deny')reply={ok:false,error:'Тестовая ошибка записи'};
@@ -146,6 +148,12 @@ const visibleStatus=async (page,id,pattern)=>{
 };
 const statusPositive=/результат записан в журнал|эта работа уже сдана/i;
 const solutions=page=>page.locator('details[data-homework-solution]');
+async function assertOneHomework(page){
+ for(const selector of ['#homeworkParts a', '#homeworkGuide', 'a[href$="/homework.html"]', 'a[href$="../homework.html"]', '#checkButton', '#returnToAnswers']){
+  assert.equal(await page.locator(selector+':visible').count(),0,'unexpected student control '+selector);
+ }
+ assert.equal(await page.getByText('Предварительный итог',{exact:false}).count(),0);
+}
 async function expectNoSolutions(page,phase){
  assert.equal(await solutions(page).count(),0,'worked solution rendered before write confirmation: '+phase);
  assert.equal(await page.locator('.homework-mark:visible').count(),0,'per-item solutions leaked before write confirmation: '+phase);
@@ -349,8 +357,7 @@ async function thematicHomework(browser){
    const picked=data.forms[index];
    const expected='HW-OGE01-PRACTICE-'+slug.toUpperCase()+'-MONTHLY';
    assert.equal(picked.id,expected);
-   assert.equal(await page.locator('#homeworkParts a[aria-current=page]').getAttribute('href'),'?theme='+slug);
-   assert.equal(await page.locator('#homeworkGuide').getAttribute('href'),'1/temy.html?theme='+slug);
+   await assertOneHomework(page);
    if(index===0){
     const studentId=codes.get(codeA).id;
     const previous=Array(20).fill('');
@@ -411,17 +418,15 @@ async function thematicHomework(browser){
    if(slug!=='tariffs')continue;
    // A completely blank assignment is not submitted. An incomplete
    // matching item may be left unfinished and earns zero for that task.
-   await f(page,'checkButton').click();
-   await visibleStatus(page,'resultStatus',/хотя бы один/);
+   const submit=f(page,'submitButton');
+   await assertOneHomework(page);
+   assert.ok(await submit.isVisible());
+   if(await submit.isEnabled())await submit.click();
+   assert.equal(gas.posts.length,0,'blank thematic form submitted');
    await card(page).nth(0).locator('select').first().selectOption('3');
-   await f(page,'checkButton').click();
-   await visibleStatus(page,'resultStatus',/0 из 10/);
-   await f(page,'returnToAnswers').click();
    const correct=tasks.get(picked.taskIds[1]);
    await inputFor(card(page).nth(1),filterAnswers(correct)[0],true,correct);
-   await f(page,'checkButton').click();
-   await visibleStatus(page,'resultStatus',/1 из 10/);
-   assert.equal(gas.posts.length,0,'thematic preview must not write');
+   await expectNoSolutions(page,'filled thematic form');
    gas.mode='unassigned';
    await f(page,'submitButton').click();
    await visibleStatus(page,'resultStatus',/не назначен|назначение .*не найдено|не найдено назначение/i);
@@ -476,9 +481,7 @@ async function browserNumber(browser,n,part=1){
   const {data,tasks}=await targetData(page,n,part);
   await checkAllFormUrls(data,n);
   const form=data.forms[part-1];assert.ok(form,'number '+n+' has no canonical form='+part);
-  const actualParts=await page.locator('#homeworkParts a[href]').evaluateAll(els=>els.map(el=>new URL(el.href).searchParams.get('form')));
-  assert.deepEqual(actualParts,data.forms.map((_,i)=>String(i+1)));
-  assert.equal(await page.locator('#homeworkParts a[aria-current=page]').getAttribute('href'),'?form='+part);
+  await assertOneHomework(page);
   await f(page,'loginForm').waitFor();
   await expectNoSolutions(page,'not verified');
   assert.equal(await card(page).count(),0,'work visible before code verification');
@@ -493,6 +496,13 @@ async function browserNumber(browser,n,part=1){
   const ids=await card(page).evaluateAll(els=>els.map(el=>el.dataset.taskId));
   assert.deepEqual(ids,form.taskIds,'browser opened wrong form identity');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'homework page overflows its viewport');
+  const styles=await card(page).first().evaluate(el=>{
+    const statement=el.querySelector('.homework-statement');
+    const control=el.querySelector('input:not([type=radio]),select,label.homework-choice');
+    return [parseFloat(getComputedStyle(statement).fontSize), control?.getBoundingClientRect().height];
+  });
+  assert.ok(styles[0]>=15,'question text shrank below 15px');
+  assert.ok(styles[1]>=44,'answer control shrank below a 44px tap target');
   if(n===1&&part===4){
    assert.ok(ids.includes('OGE-1.8.2'),'fixture no longer exercises multi-digit matching options');
    const month=tasks.get('OGE-1.8.2');
@@ -517,11 +527,15 @@ async function browserNumber(browser,n,part=1){
    assert.deepEqual(gas.unexpected,[]);
    return;
   }
-  const check=f(page,'checkButton'),submit=f(page,'submitButton');
-  await check.waitFor();
-  assert.equal(await submit.isVisible(),false,'submit exposed before review');
-  if(await check.isEnabled()){
-   await check.click();
+  const submit=f(page,'submitButton');
+  await submit.waitFor();
+  await assertOneHomework(page);
+  assert.equal(await submit.count(),1,'expected one final submission button');
+  const last=f(page,'submitButton');
+  assert.ok(await last.evaluate((btn,task)=>[...document.querySelectorAll(task)].every(e=>Boolean(e.compareDocumentPosition(btn)&Node.DOCUMENT_POSITION_FOLLOWING)),
+    '.homework-question'),'submit did not follow all tasks');
+  if(await submit.isEnabled()){
+   await submit.click();
    assert.equal(readPosts(),0,'empty homework issued a write');
   }
   const pads=card(page);
@@ -542,20 +556,9 @@ async function browserNumber(browser,n,part=1){
    const right=wantRight(i);correctCount+=Number(right);
    await inputFor(pads.nth(i),right?filterAnswers(task)[0]:veryWrong(task,n),right,task);
   }
-  await check.click();
-  await submit.waitFor();
-  await visibleStatus(page,'resultStatus',new RegExp('Предварительный итог: '+correctCount+' из '+ids.length+'\\b'));
-  assert.equal(readPosts(),0,'review issued a write before explicit submission');
-  await expectNoSolutions(page,'local score preview');
-  if(n===14){
-   await f(page,'returnToAnswers').click();
-   await check.waitFor();
-   assert.ok(await pads.first().locator('[data-answer]').isEditable(),'preview cannot be corrected before official submission');
-   assert.equal(await submit.isVisible(),false,'submit remains exposed after returning to answers');
-   assert.equal(readPosts(),0);
-   await check.click();
-   await submit.waitFor();
-  }
+  await expectNoSolutions(page,'filled, not submitted');
+  assert.doesNotMatch(await f(page,'resultStatus').textContent(),/Предварительный итог|из \d+|%/);
+  assert.equal(readPosts(),0,'typing an answer automatically submitted');
   const before=readPosts();
   async function send(mode){
    gas.mode=mode;
@@ -563,8 +566,13 @@ async function browserNumber(browser,n,part=1){
     try{return req.method()==='POST'&&req.postDataJSON()?.action==='submitHomework';}
     catch{return false;}
    });
-   await submit.click();
-   await pending;
+   const release=gas.delayReceipt();
+   try{
+    await submit.click();
+    await pending;
+    await expectNoSolutions(page,'awaiting server receipt');
+    assert.equal(await page.locator('.homework-result-score:visible').count(),0,'score leaked while awaiting a receipt');
+   }finally{release();}
    if(mode==='accept'||mode==='saved-without-event'||mode==='drop-after-save')await visibleStatus(page,'resultStatus',statusPositive);
    else await page.locator('#resultStatus[data-tone=bad]').waitFor();
   }
@@ -582,7 +590,8 @@ async function browserNumber(browser,n,part=1){
      assert.equal(readPosts(),1,'reload automatically retried before verified pupil chose to send');
      await f(page,'changeStudent').click();
      await authenticate(page,codeB);
-     assert.equal(await submit.isVisible(),false,'another pupil inherited the pending result');
+     assert.doesNotMatch(await submit.textContent(),/повторить/i,'another pupil inherited the pending result');
+     await expectNoSolutions(page,'another pupil before submission');
      await f(page,'changeStudent').click();
      await authenticate(page,codeA);
      await submit.waitFor();
@@ -599,6 +608,7 @@ async function browserNumber(browser,n,part=1){
    await visibleStatus(page,'resultStatus',/не назначен|назначение .*не найдено|не найдено назначение/i);
    assert.equal(await page.locator('#resultStatus[data-tone=success]').count(),0);
    await expectNoSolutions(page,'unassigned response');
+   assert.equal(await page.locator('.homework-result-score:visible').count(),0,'score leaked after denied POST');
   }
   if(n===17){
    await send('drop-after-save');
@@ -644,8 +654,8 @@ async function browserNumber(browser,n,part=1){
     await awaitAuthenticated(page);
     assert.deepEqual(await card(page).evaluateAll(els=>els.map(el=>el.dataset.taskId)),data.forms[1].taskIds,
       'deep link opened the wrong numbered form');
-    assert.equal(await page.locator('#homeworkParts a[aria-current=page]').getAttribute('href'),'?form=2');
-    assert.ok(await f(page,'checkButton').isVisible(),'submission on part 1 incorrectly locked part 2');
+    await assertOneHomework(page);
+    assert.ok(await submit.isVisible(),'submission on part 1 incorrectly locked part 2');
     assert.equal(readPosts(),count,'changing form triggered an automatic write');
    }
   }
@@ -656,8 +666,10 @@ async function browserNumber(browser,n,part=1){
    await authenticate(page,codeB);
    await expectNoSolutions(page,'switched to a different pupil');
    assert.equal(readPosts(),count,'changing pupil initiated a write');
-   assert.ok(!await submit.isVisible()||!await submit.isEnabled(),'changing pupil retained previous student submit state');
-   assert.ok(await f(page,'checkButton').isVisible(),'new pupil is incorrectly locked by the old pupil’s submission');
+   assert.match(await submit.textContent(),/^Отправить ответы$/,'changing pupil retained previous student submit state');
+   if(await submit.isEnabled())await submit.click();
+   assert.equal(readPosts(),count,'blank work after switching pupil caused a write');
+   assert.ok(await submit.isVisible(),'new pupil is incorrectly locked by the old pupil’s submission');
    assert.ok(await card(page).locator('[data-answer]').evaluateAll(fields=>fields.every(field=>
      field.matches('[type=radio]')?!field.checked:!field.value)), 'changing pupil leaked previous answers');
   }
@@ -666,7 +678,7 @@ async function browserNumber(browser,n,part=1){
   assert.ok(gas.authPackets.every(x=>x.programId==='OGE_MATH'),'retry auth switched program');
   assert.ok(gas.checks.every(x=>x.programId==='OGE_MATH'),'monthly check switched program');
   assert.equal(gas.confirmations.size,1,'unexpected extra accept');
-  reports.push([n,'browser login, preview, permission, form '+part+': '+correctCount+'/'+ids.length+' confirmed; '+data.forms.length+' structural links']);
+  reports.push([n,'browser login, direct submission, permission, form '+part+': '+correctCount+'/'+ids.length+' confirmed; '+data.forms.length+' structural links']);
  }finally{await context.close();}
 }
 async function checkRememberedLogin(browser){
@@ -674,11 +686,11 @@ async function checkRememberedLogin(browser){
  const href='/OGA/homework-1-5.html?theme=tyres';
  const open=()=>page.goto(origin+href,{waitUntil:'domcontentloaded'});
  try{
-  // Exercise an actual unchanged legacy form, rather than only seeding the browser.
+  // Exercise an actual legacy form, rather than only seeding the browser.
   await page.goto(origin+'/OGA/10/dz.html',{waitUntil:'domcontentloaded'});
   await f(page,'studentCode').fill(codeA);
   await f(page,'loginButton').click();
-  await page.locator('#welcomeScreen.on').waitFor();
+  await page.locator('#workScreen.on').waitFor();
   assert.equal(await readRemembered(page,legacyRememberKey),codeA,'the legacy form did not save its login');
   const before=gas.auth.length;
   await open();
@@ -754,11 +766,11 @@ async function checkRememberedLogin(browser){
   assert.equal(gas.auth.length,beforeExitReload,'reload attempted a deliberately dismissed legacy profile');
 
   await page.goto(origin+'/OGA/10/dz.html',{waitUntil:'domcontentloaded'});
-  await page.locator('#welcomeScreen.on').waitFor();
+  await page.locator('#workScreen.on').waitFor();
   await f(page,'changeStudent').click();
   await f(page,'studentCode').fill(codeA);
   await f(page,'loginButton').click();
-  await page.locator('#welcomeScreen.on').waitFor();
+  await page.locator('#workScreen.on').waitFor();
   const afterLegacySwitch=gas.auth.length;
   await open();
   await awaitAuthenticated(page);
