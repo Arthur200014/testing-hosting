@@ -15,6 +15,9 @@ internal interface ILessonVideoPreviewLane
     IPreviewCallStore Store { get; }
     IVideoProvider Provider { get; }
     IScopedVideoJoinProvider JoinProvider { get; }
+    IObservedVideoRoomProvider? ObservedProvider => null;
+    bool OrdinaryCloseEnabled => false;
+    Uri? ObservedCabinetOrigin => null;
     Task<bool> IsStoreReadyAsync(CancellationToken ct);
     Task<bool> IsProviderReadyAsync(CancellationToken ct);
     Task<bool> HasRoomAsync(string room, CancellationToken ct);
@@ -40,7 +43,7 @@ internal sealed class LessonVideoPreviewLane : ILessonVideoPreviewLane, IAsyncDi
         _options = options;
         _source = NpgsqlDataSource.Create(options.StoreConnectionString);
         _store = new PostgresCallSessionStore(_source);
-        _provider = new PreviewLiveKitProvider(options, clock);
+        _provider = new PreviewLiveKitProvider(options, clock, providerDeploymentId: options.ObservedProviderDeploymentId);
     }
 
     public bool Allows(Guid workspaceId) => _options.Workspaces.Contains(workspaceId);
@@ -48,6 +51,9 @@ internal sealed class LessonVideoPreviewLane : ILessonVideoPreviewLane, IAsyncDi
     public IPreviewCallStore Store => _store;
     public IVideoProvider Provider => _provider;
     public IScopedVideoJoinProvider JoinProvider => _provider;
+    public IObservedVideoRoomProvider? ObservedProvider => _provider.HasDurableBinding ? _provider : null;
+    public bool OrdinaryCloseEnabled => _options.OrdinaryCloseEnabled;
+    public Uri? ObservedCabinetOrigin => _options.ObservedCabinetOrigin;
 
     public Task<bool> IsProviderReadyAsync(CancellationToken ct) => _provider.IsReadyAsync(ct);
     public Task<bool> HasRoomAsync(string room, CancellationToken ct) => _provider.HasRoomAsync(room, ct);
@@ -68,6 +74,9 @@ internal sealed class VideoPreviewOptions
     public required string ApiKey { get; init; }
     public required string ApiSecret { get; init; }
     public required string StoreConnectionString { get; init; }
+    internal Guid? ObservedProviderDeploymentId { get; init; }
+    internal bool OrdinaryCloseEnabled { get; init; }
+    internal Uri? ObservedCabinetOrigin { get; init; }
 
     internal static VideoPreviewOptions? TryRead(IHostEnvironment env, IConfiguration config)
     {
@@ -81,6 +90,18 @@ internal sealed class VideoPreviewOptions
         var secret = config["VideoCallPreview:LiveKitApiSecret"];
         var configuredWorkspaces = config["VideoCallPreview:WorkspaceAllowlist"];
         var connection = config["VideoCallPreview:StoreConnectionString"];
+        var deploymentValue = config["VideoCallPreview:ObservedProviderDeploymentId"];
+        var ordinaryClose = string.Equals(config["VideoCallPreview:OrdinaryCloseEnabled"], "true", StringComparison.OrdinalIgnoreCase);
+        Guid? deployment = null;
+        Uri? observedOrigin = null;
+        if (!string.IsNullOrWhiteSpace(deploymentValue))
+        {
+            observedOrigin = LessonVideoPreviewCabinet.ReadOrigin(env, config);
+            if (!Guid.TryParseExact(deploymentValue, "D", out var id) || id == Guid.Empty || observedOrigin is null)
+                return null;
+            deployment = id;
+        }
+        if (ordinaryClose && deployment is null) return null;
         if (!IsCanonicalHost(host) || !Opaque(key, 1, 128) || !Opaque(secret, 32, 512) ||
             configuredWorkspaces is null || configuredWorkspaces.Length is 0 or > 320 || string.IsNullOrWhiteSpace(connection))
             return null;
@@ -107,7 +128,10 @@ internal sealed class VideoPreviewOptions
             return new VideoPreviewOptions
             {
                 Host = host!, ApiKey = key!, ApiSecret = secret!, Workspaces = workspaces,
-                StoreConnectionString = builder.ConnectionString
+                StoreConnectionString = builder.ConnectionString,
+                ObservedProviderDeploymentId = deployment,
+                OrdinaryCloseEnabled = ordinaryClose,
+                ObservedCabinetOrigin = observedOrigin
             };
         }
         catch (ArgumentException)

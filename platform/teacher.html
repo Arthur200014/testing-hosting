@@ -730,7 +730,7 @@
         setTasBusy($('teacherMain'),false);
         $('notice').hidden=true; delete $('notice').dataset.tasQuiet;
         lessonBoard.close();interactiveLibrary.reset();lessonInteractives.reset();lessonInteractiveKey='';lessonInteractiveTarget=null;
-        lessonVideoCall?.clear();
+        lessonVideoCall?.reset();
         if (directFormula17) {
           $('formula17Screen').hidden = true;
           $('formula17Library').replaceChildren();

@@ -11,3 +11,4 @@
 .tas-lesson-video-remote button{margin-top:8px}
 .tas-lesson-video input{width:100%;min-height:var(--tas-target,44px);font-size:14px}
 @media(max-width:430px){.tas-lesson-video-actions button{flex:1 1 125px}}
+.tas-lesson-video-actions .tas-lesson-video-end{border-color:#b15c66;color:#782b36;margin-inline-start:auto}

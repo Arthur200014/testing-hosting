@@ -24,30 +24,48 @@ for(const hash of ['', '#board='+lesson,'#lesson-call='+lesson+'&anything=1','#l
 assert.equal(videoAvailability({available:true,canStart:true},'teacher'),null);
 assert.deepEqual(videoAvailability({available:true,canStart:true,session:{id:room,generation:1}},'student'),
   {canStart:false,session:{id:room,generation:1}});
+const observed=state=>({available:true,canStart:false,session:{id:room,generation:1},state,canEnd:true,canJoin:true});
+assert.equal(videoAvailability({...observed('active'),canEnd:'true'},'teacher'),null);
+assert.equal(videoAvailability(observed('active'),'student').canEnd,false);
+assert.equal(videoAvailability(observed('ended'),'teacher').canJoin,false);
+assert.equal(videoAvailability(observed('ending'),'teacher').canEnd,false);
 
 const pageSource=marker=>`<!doctype html><html><head><meta charset="utf-8">${marker?'<meta name="tas-video-call-preview" content="1">':''}</head><body><h1>Занятие</h1><div id="board"><textarea>Неизменная доска</textarea></div><div id="slot" hidden></div><script type="module">
 import {createLessonVideoMount} from './lesson-video-call.mjs';
 window.initTestUi=(auth,mediaToken)=>{
 delete window.initTestUi;
 const role=location.pathname.endsWith('/student.html')?'student':'teacher';
-let authReads=0, loads=0, connects=0, leaves=0, transitions=[],currentRoom,failNextDisconnect=false;
+let authReads=0, loads=0, connects=0, leaves=0, stopped=0, transitions=[],currentRoom,failNextDisconnect=false;
+let holdDisconnect=false,rejectDisconnect=null;
 class FakeRoom {
   constructor(){currentRoom=this;this.state='new';this.listeners=new Map();this.localParticipant={
     setMicrophoneEnabled:async value=>transitions.push(['mic',value]),
-    setCameraEnabled:async value=>transitions.push(['camera',value])
+    setCameraEnabled:async value=>transitions.push(['camera',value]),
+    trackPublications:new Map([['fake-local',{track:{stop(){stopped++;}}}]])
   };}
   on(type,fn){this.listeners.set(type,fn);}
   async connect(url,token){if(url!=='wss://synthetic.invalid/'||token!==mediaToken)throw Error();connects++;this.state='connected';}
-  async disconnect(){if(failNextDisconnect){failNextDisconnect=false;throw Error();}leaves++;this.state='disconnected';this.listeners.get('dc')?.();}
+  async disconnect(){
+    if(failNextDisconnect){failNextDisconnect=false;throw Error();}
+    if(holdDisconnect){holdDisconnect=false;await new Promise((_,reject)=>{rejectDisconnect=reject;});}
+    leaves++;this.state='disconnected';this.listeners.get('dc')?.();
+  }
 }
-const sdkLoader=async()=>{loads++;return {Room:FakeRoom,RoomEvent:{TrackSubscribed:'sub',TrackUnsubscribed:'unsub',Disconnected:'dc',Reconnecting:'reconnecting',Reconnected:'reconnected'}};};
+const sdkLoader=async()=>{loads++;return {Room:FakeRoom,DisconnectReason:{ROOM_DELETED:52},RoomEvent:{TrackSubscribed:'sub',TrackUnsubscribed:'unsub',Disconnected:'dc',Reconnecting:'reconnecting',Reconnected:'reconnected'}};};
 const usePinnedSdk=new URL(location.href).searchParams.get('sdk')==='native';
 const mount=createLessonVideoMount({role,getToken:()=>{authReads++;return auth;},sdkLoader:usePinnedSdk?undefined:sdkLoader});
 window.testUi={
   sync:(lesson,key=1)=>mount.sync(document.getElementById('slot'),lesson,key), clear:()=>mount.clear(),
-  failLeave:()=>{failNextDisconnect=true;}, network:event=>currentRoom.listeners.get(event)?.(),
+  reset:()=>mount.reset(),
+  failLeave:()=>{failNextDisconnect=true;},
+  holdLeave:()=>{holdDisconnect=true;},
+  rejectLeave:()=>{const reject=rejectDisconnect;rejectDisconnect=null;reject(new Error());},
+  network:(event,reason)=>currentRoom.listeners.get(event)?.(reason),
+  fakeRemote:()=>currentRoom.listeners.get('sub')?.({kind:'video',attach(){
+    const node=document.createElement('video');node.play=()=>Promise.resolve();return node;
+  },detach(){}},{trackSid:'remote-fixture'}),
   remount:(lesson)=>{const old=document.getElementById('slot');const fresh=old.cloneNode(false);old.replaceWith(fresh);mount.sync(fresh,lesson,1);},
-  audit:()=>({authReads,loads,connects,leaves,transitions,local:localStorage.length,session:sessionStorage.length,
+  audit:()=>({authReads,loads,connects,leaves,stopped,disconnectPending:!!rejectDisconnect,transitions,local:localStorage.length,session:sessionStorage.length,
     hidden:document.getElementById('slot').hidden,board:document.querySelector('#board textarea').value,
     exposed:document.documentElement.outerHTML.includes(auth)||location.href.includes(auth)||
      document.documentElement.outerHTML.includes(mediaToken)||location.href.includes(mediaToken)})
@@ -64,6 +82,7 @@ try {
 } finally {await rm(pem,{recursive:true,force:true});}
 const pending=[];
 let mode='off', activeSession=false, joinFailure=false, api=[];
+let observedState='active',observedGeneration=1,endResult='accepted',finishWait=null,permissionEnd=true;
 const server=https.createServer(tls,async(req,res)=>{
   const url=new URL(req.url,'https://127.0.0.1');
   const path=url.pathname;
@@ -77,7 +96,7 @@ const server=https.createServer(tls,async(req,res)=>{
     const type=cabinetAsset.endsWith('.mjs')?'text/javascript':cabinetAsset.endsWith('.css')?'text/css':'text/html; charset=utf-8';
     return res.writeHead(200,{'Content-Type':type}).end(data);
   }
-  if(!/^\/api\/v1\/(teacher|student)\/lessons\/[0-9a-f-]+\/video-call(\/join)?$/.test(path))
+  if(!/^\/api\/v1\/(teacher|student)\/lessons\/[0-9a-f-]+\/video-call(\/(?:join|end))?$/.test(path))
     return res.writeHead(404).end();
   const authorized=req.headers.authorization==='Bearer synthetic-cabinet-test-bearer';
   const role=path.split('/')[3];
@@ -89,6 +108,9 @@ const server=https.createServer(tls,async(req,res)=>{
     if(mode==='legacy')return send(404,{});
     if(mode==='failure')return send(503,{});
     if(mode==='off')return send(200,{available:false,canStart:false,session:null});
+    if(mode==='observed')return send(200,{available:true,canStart:role==='teacher'&&observedState==='idle',
+      state:observedState,canEnd:role==='teacher'&&permissionEnd&&observedState==='active',canJoin:observedState==='active',
+      session:observedState==='idle'?null:{id:room,generation:observedGeneration}});
     return send(200,{available:true,canStart:role==='teacher',session:activeSession?{id:room,generation:1}:null});
   }
   if(req.method==='POST'&&path.endsWith('/join')){
@@ -97,7 +119,22 @@ const server=https.createServer(tls,async(req,res)=>{
     if(joinFailure)return send(503,{});
     return send(200,{url:'wss://synthetic.invalid/',token:'aaa.bbb.ccc',expiresAt:new Date(Date.now()+20000).toISOString()});
   }
-  if(req.method==='POST'&&role==='teacher'){activeSession=true;return send(200,{id:room,generation:1});}
+  if(req.method==='POST'&&path.endsWith('/end')){
+    if(role!=='teacher'||mode!=='observed')return send(404,{});
+    let body='';for await(const chunk of req)body+=chunk;
+    record.data=JSON.parse(body);
+    const session={id:room,generation:observedGeneration};
+    if(endResult==='unknown')return send(503,{state:'unknown'});
+    if(endResult==='stale')return send(409,{});
+    if(endResult==='wait'){finishWait=()=>{if(!res.destroyed)send(200,{state:'ended',session});};return;}
+    if(endResult==='ended'){observedState='ended';return send(200,{state:'ended',session});}
+    observedState='ending';
+    return send(202,{state:'ending',session});
+  }
+  if(req.method==='POST'&&role==='teacher'){
+    activeSession=true;if(mode==='observed')observedState='active';
+    return send(200,{id:room,generation:observedGeneration});
+  }
   return send(404,{});
 });
 server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -166,6 +203,7 @@ try{
   assert.equal((await audit(teacher)).loads,0);
   await teacher.getByRole('button',{name:'Начать звонок',exact:true}).click();
   await teacher.locator('[data-call-state=connected]').waitFor();
+  assert.equal(await teacher.getByRole('button',{name:'Завершить для всех',exact:true}).count(),0);
   assert.deepEqual((await audit(teacher)).transitions,[]);
   await teacher.getByRole('button',{name:'Микрофон',exact:true}).click();
   await teacher.waitForFunction(()=>window.testUi.audit().transitions.length===1);
@@ -226,11 +264,155 @@ try{
   const sdkResponse=pinned.waitForResponse(r=>new URL(r.url()).pathname===sdkPath);
   await pinned.getByRole('button',{name:'Подключиться',exact:true}).click();
   assert.equal((await sdkResponse).status(),200);
-  await pinned.waitForFunction(()=>typeof window.LivekitClient?.Room==='function');
+  await pinned.waitForFunction(()=>typeof window.LivekitClient?.Room==='function'&&
+    typeof window.LivekitClient?.DisconnectReason?.ROOM_DELETED==='number');
   await pinned.waitForFunction(()=>window.testUi.audit().hidden); // test API returns 503, hence no provider connection
   assert.deepEqual(sdkRequests,[origin+sdkPath]);
-  assert.deepEqual(errors,[]);
   report.push('pinned real LiveKit SDK loads same origin with browser-enforced SRI only after explicit join; no provider calls');
+
+  await Promise.all([teacher.close(),pupil.close(),pinned.close()]);
+  mode='on';joinFailure=false;observedState='idle';
+  const legacyDrop=await open(ctx2,'student');
+  await sync(legacyDrop,lesson);
+  await legacyDrop.getByRole('button',{name:'Подключиться',exact:true}).click();
+  await legacyDrop.locator('[data-call-state=connected]').waitFor();
+  const beforeLegacyDrop=api.length;
+  await legacyDrop.evaluate(()=>window.testUi.network('dc',52));
+  await legacyDrop.locator('[data-call-state=ready]').waitFor();
+  assert.match(await panel(legacyDrop).getByRole('status').textContent(),/Связь прервалась/);
+  assert.equal(api.length,beforeLegacyDrop);
+  await legacyDrop.getByRole('button',{name:'Подключиться',exact:true}).click();
+  await legacyDrop.locator('[data-call-state=connected]').waitFor();
+  assert.equal((await audit(legacyDrop)).connects,2);
+  await legacyDrop.close();
+  report.push('legacy availability treats even ROOM_DELETED as a regular disconnect: no new read, existing reconnect available');
+
+  mode='observed';
+  const teacherEnd=await open(ctx,'teacher'),pupilEnd=await open(ctx2,'student');
+  const endButton=page=>page.getByRole('button',{name:'Завершить для всех',exact:true});
+  const readButton=page=>page.getByRole('button',{name:'Проверить состояние',exact:true});
+  const countWrites=()=>api.filter(x=>x.method==='POST'&&x.path.endsWith('/end')).length;
+  const freshRead=page=>page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/video-call'));
+  const checkNoJoin=async page=>{
+    assert.equal(await page.getByRole('button',{name:'Подключиться',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Ссылка ученику',exact:true}).count(),0);
+  };
+  await sync(teacherEnd,lesson);await panel(teacherEnd).waitFor();
+  assert.equal(await endButton(teacherEnd).count(),0);
+  await teacherEnd.getByRole('button',{name:'Начать звонок',exact:true}).click();
+  await endButton(teacherEnd).waitFor();
+  await sync(pupilEnd,lesson);await panel(pupilEnd).waitFor();
+  await pupilEnd.getByRole('button',{name:'Подключиться',exact:true}).click();
+  await pupilEnd.locator('[data-call-state=connected]').waitFor();
+  assert.equal(await pupilEnd.locator('button').filter({hasText:'Завершить для всех'}).count(),0);
+  await pupilEnd.locator('#board textarea').fill('Работа ученика не исчезла');
+  await teacherEnd.locator('#board textarea').fill('Работа учителя не исчезла');
+  for(const page of [teacherEnd,pupilEnd]){
+    await page.evaluate(()=>window.testUi.fakeRemote());assert.equal(await page.locator('[data-lesson-call-track]').count(),1);
+  }
+  const teacherRead=freshRead(teacherEnd);
+  await endButton(teacherEnd).click();
+  await teacherEnd.locator('[data-call-state=ending]').waitFor();await teacherRead;
+  await readButton(teacherEnd).waitFor();
+  assert.equal(countWrites(),1);await checkNoJoin(teacherEnd);
+  assert.equal(await teacherEnd.getByRole('button',{name:'Выйти из звонка',exact:true}).count(),1);
+  const write=api.find(x=>x.path.endsWith('/end'));
+  assert.equal(write.path,'/api/v1/teacher/lessons/'+lesson+'/video-call/end');assert.equal(write.authorized,true);
+  assert.deepEqual(write.data,{sessionId:room,expectedGeneration:1});
+  const pupilRead=freshRead(pupilEnd);
+  await pupilEnd.evaluate(()=>window.testUi.network('dc',52));await pupilRead;
+  await pupilEnd.locator('[data-call-state=ending]').waitFor();
+  assert.equal(await pupilEnd.locator('[data-lesson-call-track]').count(),0);await checkNoJoin(pupilEnd);
+  observedState='ended';
+  for(const [page,notes] of [[teacherEnd,'Работа учителя не исчезла'],[pupilEnd,'Работа ученика не исчезла']]){
+    await readButton(page).click();await page.locator('[data-call-state=ended]').waitFor();
+    assert.equal(await page.locator('[data-lesson-call-track]').count(),0);
+    assert.equal(await endButton(page).count(),0);await checkNoJoin(page);
+    assert.equal((await audit(page)).board,notes);
+  }
+  assert.equal((await audit(teacherEnd)).stopped,1);
+  assert.equal(countWrites(),1);
+  report.push('observed private role-gated POST 202, typed ROOM_DELETED removes media, read-only 200 end for matching session, both boards kept');
+
+  observedState='active';endResult='unknown';permissionEnd=false;
+  await sync(teacherEnd,lesson,2);await panel(teacherEnd).waitFor();
+  assert.equal(await endButton(teacherEnd).count(),0);
+  assert.equal(await teacherEnd.getByRole('button',{name:'Подключиться',exact:true}).count(),1);
+  permissionEnd=true;
+  await sync(teacherEnd,lesson,3);await endButton(teacherEnd).waitFor();
+  const unknownRead=freshRead(teacherEnd);
+  await endButton(teacherEnd).click();await unknownRead;
+  await teacherEnd.locator('[data-call-state=endUnknown]').waitFor();
+  await checkNoJoin(teacherEnd);assert.equal(countWrites(),2);
+  assert.match(await panel(teacherEnd).getByRole('status').textContent(),/Не удалось подтвердить/);
+  // Same authenticated cabinet, different lesson, then reopen the same UUID in upper case.
+  await sync(teacherEnd,lessonOther,3);await endButton(teacherEnd).waitFor();
+  await teacherEnd.evaluate(()=>window.testUi.clear());
+  await sync(teacherEnd,lesson.toUpperCase(),3);
+  await teacherEnd.locator('[data-call-state=endUnknown]').waitFor();
+  await checkNoJoin(teacherEnd);assert.equal(await endButton(teacherEnd).count(),0);
+  assert.equal(countWrites(),2);
+  observedGeneration=2;observedState='ended';
+  const differentGeneration=freshRead(teacherEnd);
+  await readButton(teacherEnd).click();await differentGeneration;await readButton(teacherEnd).waitFor();
+  assert.equal(await teacherEnd.locator('[data-call-state=endUnknown]').count(),1);assert.equal(countWrites(),2);
+  observedGeneration=1;
+  await readButton(teacherEnd).click();await teacherEnd.locator('[data-call-state=ended]').waitFor();
+  assert.equal(countWrites(),2);
+  observedState='active';observedGeneration=2;
+  await sync(teacherEnd,lessonOther,3);await endButton(teacherEnd).waitFor();
+  await sync(teacherEnd,lesson,3);await endButton(teacherEnd).waitFor(); // different session generation
+  assert.equal(countWrites(),2);
+  await teacherEnd.evaluate(()=>window.testUi.reset());
+  observedGeneration=1;
+  await sync(teacherEnd,lesson,4);await endButton(teacherEnd).waitFor(); // a new auth epoch
+  report.push('one 503 write across same-auth navigation, case-normalized lesson and matching generation; another generation/new auth are independent');
+
+  endResult='stale';
+  await sync(teacherEnd,lesson,4);await endButton(teacherEnd).waitFor();
+  const staleRead=freshRead(teacherEnd);
+  await endButton(teacherEnd).click();await staleRead;
+  await teacherEnd.locator('[data-call-state=endUnknown]').waitFor();
+  await checkNoJoin(teacherEnd);assert.equal(countWrites(),3);
+  endResult='wait';
+  await sync(teacherEnd,lesson,5);await endButton(teacherEnd).waitFor();
+  await endButton(teacherEnd).click();
+  await teacherEnd.locator('[data-call-state=ending]').waitFor();
+  assert.equal(await endButton(teacherEnd).count(),0);
+  await sync(teacherEnd,lessonOther,6);
+  await endButton(teacherEnd).waitFor();
+  finishWait?.();
+  assert.equal(await teacherEnd.locator('[data-call-state=ended]').count(),0);
+  assert.equal(countWrites(),4);
+  assert.ok(api.filter(x=>x.path.endsWith('/end')).every(x=>x.path.includes('/'+lesson+'/')));
+  report.push('409 reconciles read-only; a pending end for the old lesson cannot affect the newly selected lesson');
+
+  endResult='ended';
+  const readsBefore=api.filter(x=>x.method==='GET').length;
+  await endButton(teacherEnd).click();await teacherEnd.locator('[data-call-state=ended]').waitFor();
+  assert.equal(countWrites(),5);assert.equal(readsBefore,api.filter(x=>x.method==='GET').length);
+  assert.equal(await readButton(teacherEnd).count(),0);
+  assert.equal((await audit(teacherEnd)).board,'Работа учителя не исчезла');
+  report.push('direct authoritative matching HTTP 200 ends without an extra write or read; board remains editable');
+
+  observedState='active';
+  const pupilRace=await open(ctx2,'student');
+  await sync(pupilRace,lesson);await pupilRace.getByRole('button',{name:'Подключиться',exact:true}).click();
+  await pupilRace.locator('[data-call-state=connected]').waitFor();
+  await pupilRace.locator('#board textarea').fill('Работа сохранена при гонке');
+  await pupilRace.evaluate(()=>window.testUi.holdLeave());
+  await pupilRace.getByRole('button',{name:'Выйти из звонка',exact:true}).click();
+  await pupilRace.waitForFunction(()=>window.testUi.audit().disconnectPending);
+  observedState='ended';
+  await pupilRace.evaluate(()=>window.testUi.network('dc',52));
+  await pupilRace.locator('[data-call-state=ended]').waitFor();
+  await pupilRace.evaluate(async()=>{window.testUi.rejectLeave();await new Promise(r=>setTimeout(r,0));});
+  assert.equal(await pupilRace.locator('[data-call-state=ended]').count(),1);
+  assert.equal(await pupilRace.getByRole('button',{name:'Повторить выход',exact:true}).count(),0);
+  assert.equal((await audit(pupilRace)).board,'Работа сохранена при гонке');
+  assert.equal(countWrites(),5);
+  report.push('confirmed matching end survives a racing rejected local leave without a false retry or lost board');
+  assert.deepEqual(errors,[]);
   console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,pinnedSdkLoading:true,scenarios:report},null,2));
 }finally{
   if(browser)await browser.close();
