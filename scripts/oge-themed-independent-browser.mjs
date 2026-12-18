@@ -60,7 +60,7 @@ for(const form of hw.forms){
  assert.ok(themes.includes(form.slug),form.slug+' unknown theme');
  assert.ok(/^HW-OGE\d{2}-/.test(form.id));
  assert.ok(!/^HW-OGE0[1-5]-GUIDE-PART\d-MONTHLY$/.test(form.id));
- assert.equal(form.taskIds.length,form.slug==='routes'?20:10,form.slug+' wrong volume');
+ assert.equal(form.taskIds.length,10,form.slug+' wrong volume');
  const seen=new Set();
  for(let i=0;i<form.taskIds.length;i+=5){
   const cards=form.taskIds.slice(i,i+5).map(id=>hwTasks.get(id));

@@ -114,3 +114,59 @@ body[data-homework-theme="неон"]{--theme-hero:#233447;--accent:#214e60;--the
 .homework-previous-parts{margin:1.5rem 0}
 .homework-previous-parts>summary{cursor:pointer;min-height:44px;padding:.65rem .75rem;font-weight:650}
 .homework-previous-parts>.homework-catalog{margin-top:.75rem}
+
+/* Home practice: compact form cards, keeping every condition and 44px controls. */
+body[data-homework-theme] .homework-header{
+ max-width:67rem;gap:.45rem;padding:clamp(.65rem,2vw,1.3rem) clamp(.75rem,2.4vw,1.55rem)
+}
+body[data-homework-theme] #homeworkHost{max-width:67rem}
+.homework-header .homework-top-nav{gap:.15rem .8rem}
+.homework-header .homework-top-nav>a{font-size:.92rem}
+button.homework-reference-trigger{
+ margin-inline-start:auto;border-color:#fff8;background:transparent;color:inherit;
+ padding:.35rem .7rem;white-space:nowrap;font-size:.92rem
+}
+button.homework-reference-trigger:hover:enabled{color:inherit;background:#ffffff24}
+.homework-reference-view{
+ display:contents;--h:100dvh;--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);
+ --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
+ --horizon:var(--accent);--pad:var(--card);--muted:var(--dim);--line:1px solid #d5dad3;
+ --font-display:Georgia,serif
+}
+.homework-reference-view .or-ref-head button{min-width:44px}
+.homework-panel{gap:.55rem}
+.homework-dashboard{gap:.3rem;padding:.65rem 0}
+.homework-tasks{gap:.65rem}
+.homework-question{gap:.6rem;padding:clamp(.7rem,2vw,1.2rem)}
+.homework-question h3{font-size:clamp(1rem,2.3vw,1.2rem)}
+.homework-context>div{gap:.45rem}
+.homework-case{gap:.65rem}
+.homework-case+.homework-case{margin-top:1rem;padding-top:1rem}
+.homework-case>.homework-context{align-self:start}
+.homework-case>h2{font-size:clamp(1.12rem,2.4vw,1.4rem)}
+.homework-figure>[type=button]{font-size:.86rem}
+@media(min-width:64rem){
+ .homework-case{grid-template-columns:minmax(0,1fr) minmax(0,1.08fr)}
+ .homework-case>h2{grid-column:1/-1}
+ .homework-case>.homework-context{grid-column:1;grid-row:2/span 5}
+ .homework-case>.homework-question{grid-column:2}
+}
+@media(max-width:620px){
+ body[data-homework-theme] .homework-header{margin-top:.35rem;border-radius:.72rem}
+ body[data-homework-theme] .homework-header h1{font-size:clamp(1.35rem,5vw,1.8rem)}
+ body[data-homework-theme] .homework-header .homework-theme-badge{width:2.25rem}
+ body[data-homework-theme] .homework-header .homework-eyebrow{font-size:.66rem;letter-spacing:.08em}
+ body[data-homework-theme] .homework-header .homework-parts{
+  flex-wrap:nowrap;overflow-x:auto;max-width:100%;min-width:0;
+  scrollbar-width:thin;padding:.2rem .2rem .3rem;gap:.25rem
+ }
+ body[data-homework-theme] .homework-header .homework-parts>a{
+  flex:0 0 auto;white-space:nowrap;font-size:.86rem;padding-inline:.58rem
+ }
+ .homework-header .homework-top-nav>a,.homework-header .homework-reference-trigger{font-size:.84rem}
+ .homework-question svg,.homework-context svg{max-height:16rem}
+ .homework-match{column-gap:.45rem}
+ .homework-match select{min-width:7rem}
+ .homework-context p,.homework-statement{line-height:1.43}
+ .homework-table :is(td,th){padding:.26rem .44rem}
+}

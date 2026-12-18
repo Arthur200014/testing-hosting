@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html data-oge-legacy-homework lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -125,6 +125,10 @@
       @media(max-width:760px){.race-car-hw{width:130px;right:-15px;opacity:.9}.hero{min-height:300px}}
     </style>
 
+
+<link rel="stylesheet" href="../../shared/interactive/v1/oge-reference.css">
+<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css">
+<script src="../../shared/interactive/v1/oge-legacy-homework.js" data-exam="10"></script>
 </head>
 <body>
   <button class="sound" id="soundButton" type="button" aria-pressed="true" title="Звук">🔊</button>
@@ -190,7 +194,7 @@
       <form id="homeworkForm">
         <div class="task-list" id="taskList"></div>
         <div class="submit-row"><button class="btn gold" id="submitButton" type="submit" disabled>Отправить работу</button></div>
-        <p class="submit-note" id="submitStatus">Заполните все поля. Проверка появится только после отправки.</p>
+        <p class="submit-note" id="submitStatus">Введи хотя бы один ответ. Пустые ответы считаются неверными.</p>
       </form>
     </section>
 
@@ -446,8 +450,8 @@
         async function validateCode(code){return extractStudent(await jsonp({action:"validateStudent",code}),code)}
     function renderSummary(){const counts=new Map();state.questions.forEach(q=>counts.set(q.type,(counts.get(q.type)||0)+1));$("#prototypeSummary").innerHTML="<li><b>ОГЭ №10 · 12 заданий</b></li>"+[...counts].map(([n,c])=>"<li>"+n+" — "+c+"</li>").join("")}
     function renderTasks(){$("#taskList").innerHTML=state.questions.map((q,i)=>'<article class="task" data-index="'+i+'"><div class="task-head"><span class="task-num">Задание '+(i+1)+'</span><span class="tag">ОГЭ №10 · '+q.type+'</span></div><div class="task-grid"><div><div class="task-text">'+q.text+'</div><div class="answer-row"><label for="answer-'+i+'">Ответ:</label><input class="answer" id="answer-'+i+'" inputmode="decimal" autocomplete="off" aria-label="Ответ на задание '+(i+1)+'"></div></div><div class="graph">'+renderGraph(q.plot)+'</div></div></article>').join("")}
-    function normalize(v){const s=String(v).trim().replace(/\s+/g,"").replace(",",".");return s===""?NaN:Number(s)}
-    function updateProgress(){const a=$$(".answer"),filled=a.filter(x=>x.value.trim()!=="").length;a.forEach(x=>x.closest(".task").classList.toggle("answered",x.value.trim()!==""));$("#progressText").textContent=filled+" / "+a.length;$("#progressFill").style.width=(filled/a.length*100)+"%";$("#submitButton").disabled=filled!==a.length||state.submitted;$("#submitStatus").textContent=filled===a.length?"Все ответы заполнены. Проверка появится после отправки.":"Заполнено "+filled+" из "+a.length+"."}
+    function normalize(value){return window.ogeLegacyHomework.decimal(value)??NaN}
+    function updateProgress(){window.ogeLegacyHomework.progress({submitted:state.submitted,total:state.questions.length})}
     function uuid(){return crypto?.randomUUID?crypto.randomUUID():"hw-"+Date.now()+"-"+Math.random().toString(16).slice(2)}
     function payload(durationSeconds,scorePercent){if(!state.eventId)state.eventId=uuid();return{action:"submitHomework",programId:"OGE_MATH",eventId:state.eventId,studentId:state.student.id,assignmentId:HOMEWORK_META.assignmentId,taskNumber:HOMEWORK_META.taskNumber,topicId:HOMEWORK_META.topicId,topicName:HOMEWORK_META.topicName,scorePercent,durationSeconds,schemaVersion:1}}
     function grade(){const vals=$$(".answer").map(x=>normalize(x.value)),correct=vals.reduce((s,v,i)=>s+(Number.isFinite(v)&&Math.abs(v-state.questions[i].answer)<1e-7?1:0),0);return{correct,scorePercent:Math.round(correct/state.questions.length*100)}}
@@ -460,7 +464,7 @@
     $("#startButton").addEventListener("click",()=>{audio.click();audio.start();renderTasks();state.startedAt=Date.now();state.eventId=null;state.submitted=false;$("#changeStudent").disabled=true;showScreen("workScreen");updateProgress()});
     $("#taskList").addEventListener("input",updateProgress);
     $("#homeworkForm").addEventListener("submit",async e=>{
-      e.preventDefault();if($("#submitButton").disabled||state.submitted)return;
+      e.preventDefault();if($("#submitButton").disabled||state.submitted||!window.ogeLegacyHomework.allow())return;
       state.submitted=true;$("#submitButton").disabled=true;$("#submitStatus").textContent="Сохраняем результат…";
       try{
         state.durationSeconds=Math.max(1,Math.round((Date.now()-state.startedAt)/1000));

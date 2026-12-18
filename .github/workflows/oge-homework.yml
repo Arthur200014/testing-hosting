@@ -5,16 +5,22 @@ on:
       - 'OGA/homework.html'
       - 'OGA/homework-1-5.html'
       - 'OGA/homework/**'
+      - 'OGA/*/dz*.html'
       - 'OGA/[1-9]/homework.html'
       - 'OGA/1[0-9]/homework.html'
       - 'EGA/config/oge-bank-v1/**'
+      - 'EGA/config/manage.html'
+      - 'shared/interactive/v1/oge-reference*'
       - 'shared/interactive/v1/oge-homework*'
+      - 'shared/interactive/v1/oge-legacy-homework*'
+      - 'scripts/oge-legacy-homework-browser.mjs'
       - 'shared/interactive/v1/homework-transport.js'
       - 'shared/interactive/v1/homework-transport.test.mjs'
       - 'shared/interactive/v1/homework-gas-boundary.test.mjs'
       - 'scripts/build-oge-homework.py'
       - 'scripts/oge_practical_retired.py'
       - 'scripts/oge-homework*.mjs'
+      - 'scripts/ege-homework-browser-matrix.mjs'
       - 'scripts/oge-themed-independent-browser.mjs'
       - 'scripts/oge_practical_curriculum.py'
       - 'OGA/1/temy.html'
@@ -37,13 +43,23 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1
           npx playwright install --with-deps chromium
-      - name: Check generated forms, worked solutions, and exact old files
-        run: |
-          python3 scripts/build-oge-homework.py --check
-          git diff --exit-code ${{ github.event.pull_request.base.sha || 'HEAD' }} HEAD -- 'OGA/*/dz*.html'
+      - name: Check generated forms and worked solutions
+        run: python3 scripts/build-oge-homework.py --check
       - name: Check source grading, shared GAS receipts and homework queue
         run: node --test scripts/oge-homework-grader.test.mjs shared/interactive/v1/oge-homework-session.test.mjs shared/interactive/v1/homework-gas-boundary.test.mjs shared/interactive/v1/homework-transport.test.mjs
+      - name: Verify the teacher’s OGE catalog and assignment with synthetic data
+        run: |
+          python3 -m http.server 8766 --bind 127.0.0.1 >/tmp/oge-teacher-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            curl -fsS http://127.0.0.1:8766/EGA/config/manage.html >/dev/null 2>&1 && break
+            sleep 1
+          done
+          EGE_CHROMIUM_PATH=$(node -p 'require("playwright").chromium.executablePath()') node scripts/ege-homework-browser-matrix.mjs --only=manage.html --concurrency=1
       - name: Open all canonical homework numbers and run synthetic submissions
         run: node scripts/oge-homework-browser.mjs
+      - name: Verify mobile reference and partial submission on every existing OGE route
+        run: node scripts/oge-legacy-homework-browser.mjs
       - name: Verify the exact theme-first classroom and homework entry points
         run: node scripts/oge-themed-independent-browser.mjs

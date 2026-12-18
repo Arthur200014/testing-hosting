@@ -1,4 +1,5 @@
 import {rich,diagram} from './oge-homework-math.js';
+import {createGeometryReference} from './oge-reference.js';
 import {createOgeHomeworkSession,createOgeHomeworkLoginMemory,isRejectedOgeHomeworkLogin} from './oge-homework-session.js';
 
 const el=(tag,label,cls)=>{const node=document.createElement(tag);if(label!=null)node.textContent=label;if(cls)node.className=cls;return node;};
@@ -42,6 +43,48 @@ export function gradeHomeworkAnswer(task,value,number){
  const x=ratio(value);
  return {valid:!!x,correct:!!x&&task.answers.some(a=>{const y=ratio(a);return !!y&&x[0]*y[1]===y[0]*x[1];})};
 }
+const answered=value=>Array.isArray(value)?value.some(Boolean):Boolean(value);
+
+export function assessHomeworkAnswers(tasks,values,number){
+ const checks=tasks.map((task,i)=>gradeHomeworkAnswer(task,values[i],task.examNumber??number));
+ const correctCount=checks.filter(check=>check.correct).length,totalCount=checks.length;
+ // An incomplete matching item is a skipped task, not invalid input. A
+ // malformed nonempty number still lets the learner correct its format.
+ const malformed=checks.findIndex((check,i)=>!Array.isArray(values[i])&&answered(values[i])&&!check.valid);
+ return {checks,correctCount,totalCount,malformed,hasAnswer:values.some(answered),
+  scorePercent:totalCount?Math.round(100*correctCount/totalCount):0};
+}
+
+export function restoreHomeworkDraft(draft,taskIds,previousTaskIds=[]){
+ if(draft?.version===2&&draft.values&&typeof draft.values==='object'&&!Array.isArray(draft.values)){
+  return taskIds.map(id=>Object.hasOwn(draft.values,id)?draft.values[id]:undefined);
+ }
+ if(draft?.version!==1||!Array.isArray(draft.answers))return [];
+ const source=draft.answers.length===previousTaskIds.length?previousTaskIds:taskIds;
+ if(source.length!==draft.answers.length)return [];
+ const values=new Map(source.map((id,i)=>[id,draft.answers[i]]));
+ return taskIds.map(id=>values.get(id));
+}
+
+function referenceButton(){
+ const trigger=document.getElementById('homeworkReference');
+ if(!trigger)return;
+ const dialog=el('dialog',null,'oge-reference');
+ dialog.setAttribute('aria-label','Справочные материалы ОГЭ');
+ const view=el('div',null,'oge-guide homework-reference-view');view.append(dialog);document.body.append(view);
+ let controller;
+ trigger.addEventListener('click',()=>{
+  if(dialog.open)return;
+  dialog.showModal();
+  controller=createGeometryReference({host:dialog,onClose:()=>dialog.close()});
+ });
+ dialog.addEventListener('close',()=>{
+  controller?.destroy();
+  controller=null;
+  trigger.focus({preventScroll:true});
+ });
+}
+
 function renderTable(rows){
  if(!rows?.length)return null;
  const wrap=el('div',null,'homework-table'),table=el('table');wrap.tabIndex=0;
@@ -150,7 +193,14 @@ function boot(){
  const slot=thematic?(raw==null?1:data.forms.findIndex(form=>form.slug===raw)+1):(raw==null?1:readPositive(raw));
  const selected=data.forms[slot-1], host=document.getElementById('homeworkHost');
  if(!selected){host.append(el('p','Эта часть не найдена. Выбери домашнюю работу в меню сверху.'));return;}
- document.querySelectorAll('#homeworkParts a')[slot-1]?.setAttribute('aria-current','page');
+ const activeLink=document.querySelectorAll('#homeworkParts a')[slot-1];
+ activeLink?.setAttribute('aria-current','page');
+ if(activeLink){
+  const strip=activeLink.parentElement;
+  if(strip.scrollWidth>strip.clientWidth)strip.scrollLeft=Math.max(0,
+   activeLink.getBoundingClientRect().left-strip.getBoundingClientRect().left-8);
+ }
+ referenceButton();
  const map=new Map(data.tasks.map(t=>[t.id,t])),tasks=selected.taskIds.map(id=>map.get(id));
  if(tasks.some(x=>!x))throw Error('Карточки формы не загрузились.');
  if(thematic)document.getElementById('homeworkGuide').href='1/temy.html?theme='+selected.slug;
@@ -161,8 +211,9 @@ function boot(){
   topicName:thematic?'№1–5 · '+heading:data.title,homeworkName,homeworkUrl});
  const loginMemory=createOgeHomeworkLoginMemory();
  const intro=el('section',null,'homework-panel');intro.append(el('h2',heading),
-  el('p','Заданий: '+tasks.length+'. Войди по личному коду. На этом устройстве вход запомнится до выхода. Для записи в журнал преподаватель должен назначить тебе эту часть. После сдачи откроются разборы.'));
- if(thematic)intro.append(el('p','В каждом из '+(tasks.length/5)+' вариантов своё общее условие и задания №1–5. Решай варианты по порядку.','homework-small'));
+  el('p',tasks.length+' заданий. Войди по личному коду. Разборы откроются после сдачи.'),
+  el('p','Для записи в журнал преподаватель должен назначить эту работу.','homework-small'));
+ if(thematic)intro.append(el('p','Два комплекта: в каждом одно общее условие и задания №1–5.','homework-small'));
  const login=named('form','loginForm',null,'homework-login-line'),code=named('input','studentCode');
  code.type='password';code.autocomplete='off';code.maxLength=96;code.placeholder='Личный код';code.required=true;
  code.setAttribute('aria-label','Личный код ученика');const go=btn('loginButton','Войти',true);go.type='submit';login.append(code,go);
@@ -171,25 +222,24 @@ function boot(){
  const flow=el('section');flow.hidden=true;
  const top=el('div',null,'homework-student'),studentName=named('h2','studentName'),change=btn('changeStudent','Выйти');change.type='button';top.append(studentName,change);
  const dashboard=el('div',null,'homework-dashboard');
- const meter=named('progress','homeworkProgress',null,'homework-progress');meter.max=tasks.length;meter.value=0;meter.setAttribute('aria-label','Заполнено ответов');
+ const meter=named('progress','homeworkProgress',null,'homework-progress');meter.max=tasks.length;meter.value=0;meter.setAttribute('aria-label','Заданий с ответом');
  const count=named('p','homeworkProgressText');dashboard.append(count,meter);
  const form=named('form','homeworkForm'),taskHost=el('div',null,'homework-tasks');form.noValidate=true;
  const bottom=el('section',null,'homework-bottom'),actions=el('div',null,'homework-actions');
  const check=btn('checkButton','Проверить ответы',true),send=btn('submitButton','Отправить результат',true),edit=btn('returnToAnswers','Вернуться к ответам');
  check.type='submit';send.type='button';edit.type='button';send.hidden=true;edit.hidden=true;actions.append(check,edit,send);
  const result=named('p','resultStatus',null,'homework-status');result.setAttribute('role','status');
- bottom.append(el('p','Пустые ответы считаются ошибками. Без кнопки «Отправить результат» запись в журнал не появится.','homework-small'),actions,result);form.append(taskHost,bottom);flow.append(top,dashboard,form);host.append(flow);
+ bottom.append(el('p','Пропуски и незавершённые соответствия дают 0 баллов. Проверка не записывает результат в журнал.','homework-small'),actions,result);form.append(taskHost,bottom);flow.append(top,dashboard,form);host.append(flow);
  let widgets=[],verified=null,activeCode='',phase='idle',busy=false,started=0,grade=null,attemptIssue='';
  const moscowMonth=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit'}).format(new Date());
  const draftKey=()=>JSON.stringify(['oge.homework.draft',selected.id,verified?.id,moscowMonth()]);
  const answers=()=>widgets.map(v=>v.read());
- const filled=value=>Array.isArray(value)?value.every(Boolean):Boolean(value);
- function progress(){const n=answers().filter(filled).length;meter.value=n;count.textContent='Ответы: '+n+' из '+tasks.length;}
- function remember(){if(verified)safeSet(draftKey(),{version:1,started,answers:answers()});}
+ function progress(){const n=answers().filter(answered).length;meter.value=n;count.textContent='Ответы: '+n+' из '+tasks.length;}
+ function remember(){
+  if(verified)safeSet(draftKey(),{version:2,started,values:Object.fromEntries(widgets.map((w,i)=>[tasks[i].id,w.read()]))});
+ }
  function evaluate(values){
-  const checks=tasks.map((t,i)=>gradeHomeworkAnswer(t,values[i],t.examNumber??data.number));
-  const correctCount=checks.filter(q=>q.correct).length,totalCount=checks.length;
-  return {checks,correctCount,totalCount,durationSeconds:Math.max(1,Math.round((Date.now()-started)/1000)),scorePercent:Math.round(100*correctCount/totalCount)};
+  return {...assessHomeworkAnswers(tasks,values,data.number),durationSeconds:Math.max(1,Math.round((Date.now()-started)/1000))};
  }
  function readyButtons(){
   widgets.forEach(w=>w.lock(phase!=='answering'));
@@ -221,8 +271,9 @@ function boot(){
    caseHost.append(control.card);return control;
   });
   const draft=safeGet(draftKey());
-  started=draft?.version===1&&draft.started>0&&draft.started<=Date.now()?draft.started:Date.now();
-  if(draft?.answers?.length===tasks.length)widgets.forEach((w,i)=>w.write(draft.answers[i]));
+  const cached=restoreHomeworkDraft(draft,selected.taskIds,selected.previousTaskIds);
+  started=cached.length&&Number.isFinite(draft.started)&&draft.started>0&&draft.started<=Date.now()?draft.started:Date.now();
+  cached.forEach((value,i)=>widgets[i].write(value));
   progress();
  }
  function official(receipt,showReview){
@@ -250,7 +301,10 @@ function boot(){
    readyButtons();
    if(pending){
     grade={...evaluate(answers()),...pending};phase='pending';
-    status(result,'Предыдущая отправка ещё не подтверждена. Повтори отправку: черновик не изменится.');
+    if(pending.totalCount!==tasks.length){
+     grade.checks=null;
+     status(result,'В браузере сохранена прежняя попытка на '+pending.totalCount+' заданий. Повтор отправит тот же итог без пересчёта.');
+    }else status(result,'Предыдущая отправка ещё не подтверждена. Повтори отправку: черновик не изменится.');
    }else{
     status(result,attemptIssue,attemptIssue?'bad':'');
     try{const receipt=await session.check();if(receipt.submitted)official({...receipt,outcome:'previous'},false);}catch{
@@ -275,9 +329,9 @@ function boot(){
  form.addEventListener('submit',e=>{
   e.preventDefault();if(phase!=='answering'||busy)return;
   const v=answers();
-  if(!v.some(filled)){status(result,'Введи хотя бы один ответ. Пустые ответы считаются ошибками.','bad');widgets[0].focus();return;}
   const checked=evaluate(v);
-  const malformed=checked.checks.findIndex((q,i)=>!q.valid&&(Array.isArray(v[i])?v[i].some(Boolean):Boolean(v[i])));
+  if(!checked.hasAnswer){status(result,'Введи хотя бы один ответ. Остальное можно пропустить.','bad');widgets[0].focus();return;}
+  const {malformed}=checked;
   if(malformed>=0){
    status(result,'Проверь формат ответа в задании '+(malformed+1)+'.','bad');widgets[malformed].focus();return;
   }
@@ -287,7 +341,7 @@ function boot(){
  });
  edit.addEventListener('click',()=>{
   if(busy||phase!=='review'||(!attemptIssue&&session.pending()))return;
-  phase='answering';grade=null;status(result,'');readyButtons();widgets.find(w=>!filled(w.read()))?.focus();
+  phase='answering';grade=null;status(result,'');readyButtons();(widgets.find(w=>!answered(w.read()))??widgets[0]).focus();
  });
  send.addEventListener('click',async ()=>{
   if((phase!=='review'&&phase!=='pending')||busy||!grade||attemptIssue)return;

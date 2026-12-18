@@ -273,7 +273,17 @@ async function checkLinks(page){
  const links=await page.locator('a[href]').evaluateAll(nodes=>nodes.map(el=>el.href));
  catalogHrefs=new Set(links.map(url=>new URL(url)).filter(u=>isTestOrigin(u)).map(u=>u.pathname+u.search));
  const targets=new Set(links.map(url=>new URL(url)).filter(u=>isTestOrigin(u)).map(u=>u.pathname));
- const legacyHrefs=new Set(await page.locator('.homework-legacy-catalog a[href]').evaluateAll(els=>els.map(el=>new URL(el.href).pathname)));
+ const cards=page.locator('.homework-catalog > section');
+ assert.deepEqual(await cards.evaluateAll(els=>els.map(el=>el.id)),
+  ['homework-themed',...Array.from({length:14},(_,i)=>'homework-'+(i+6))],'catalog must be a single ordered index');
+ assert.equal(await page.getByRole('heading',{name:/^(Старые формы|Новые формы)/}).count(),0);
+ const legacyHrefs=new Set(await page.locator('.homework-catalog a[href]').evaluateAll(els=>els.map(el=>new URL(el.href).pathname).filter(path=>/dz\d*\.html$/.test(path))));
+ const originalViewport=page.viewportSize();
+ await page.setViewportSize({width:360,height:720});
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'homework catalog overflows on narrow phone');
+ await page.getByRole('navigation',{name:'Перейти к номеру'}).getByRole('link',{name:'19',exact:true}).click();
+ await page.waitForURL(/#homework-19$/);
+ if(originalViewport)await page.setViewportSize(originalViewport);
  const newRoutes=[...targets].filter(x=>/^\/OGA\/\d+\/homework\.html$/.test(x)).map(x=>Number(x.split('/')[2])).sort((a,b)=>a-b);
  assert.deepEqual(newRoutes,missing,'catalog must add only the previously missing numbers');
  const authorForms=[...catalogHrefs].filter(x=>/^\/OGA\/\d+\/homework\.html\?form=\d+$/.test(x));
@@ -304,7 +314,7 @@ async function checkLinks(page){
  }
 }
 async function thematicHomework(browser){
- const {context,gas,page,errors}=await newFixture(browser,{width:390,height:700});
+ const {context,gas,page,errors}=await newFixture(browser,{width:320,height:680});
  const slugs=['routes','tyres','plots','paper','stoves','apartments','tariffs'];
  try{
   const catalog=await page.goto(origin+'/OGA/homework.html',{waitUntil:'domcontentloaded'});
@@ -334,16 +344,47 @@ async function thematicHomework(browser){
    assert.equal((await open()).status(),200);
    const data=await f(page,'homeworkData').evaluate(el=>JSON.parse(el.textContent));
    assert.deepEqual(data.forms.map(f=>f.slug),slugs);
-   assert.equal(data.tasks.length,80);
+   assert.equal(data.tasks.length,70);
    assert.equal(data.thematic,true);
    const picked=data.forms[index];
    const expected='HW-OGE01-PRACTICE-'+slug.toUpperCase()+'-MONTHLY';
    assert.equal(picked.id,expected);
    assert.equal(await page.locator('#homeworkParts a[aria-current=page]').getAttribute('href'),'?theme='+slug);
    assert.equal(await page.locator('#homeworkGuide').getAttribute('href'),'1/temy.html?theme='+slug);
-   if(index===0)await authenticate(page,codeA);
-   else await awaitAuthenticated(page);
-   assert.equal(await card(page).count(),slug==='routes'?20:10);
+   if(index===0){
+    const studentId=codes.get(codeA).id;
+    const previous=Array(20).fill('');
+    // Former route order was 1.2 / 1.5 / 2.1 / 2.3. Give skipped
+    // contexts different answers to catch a positional-only restore.
+    previous[0]=['4','3','2'];previous[1]='35';
+    previous[5]=['2','3','4'];previous[15]=['7','4','2','5'];previous[16]='21';
+    assert.equal(picked.previousTaskIds.length,20);
+    await page.evaluate(({expected,studentId,previous})=>{
+     const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit'}).format(new Date());
+     const key=JSON.stringify(['oge.homework.draft',expected,studentId,month]);
+     sessionStorage.setItem(key,JSON.stringify({version:1,started:Date.now(),answers:previous}));
+    },{expected,studentId,previous});
+    await authenticate(page,codeA);
+    assert.deepEqual(await card(page).nth(0).locator('select').evaluateAll(slots=>slots.map(x=>x.value)),['4','3','2']);
+    assert.equal(await card(page).nth(1).locator('input').inputValue(),'35');
+    assert.deepEqual(await card(page).nth(5).locator('select').evaluateAll(slots=>slots.map(x=>x.value)),['7','4','2','5']);
+    assert.equal(await card(page).nth(6).locator('input').inputValue(),'21');
+    const ref=f(page,'homeworkReference');
+    const dialog=page.locator('dialog.oge-reference');
+    await ref.click();
+    await dialog.waitFor();
+    await page.waitForFunction(()=>document.querySelector('.or-ref-page')?.naturalWidth>0);
+    assert.ok(await dialog.evaluate(el=>el.getBoundingClientRect().right<=innerWidth),'reference exceeds mobile viewport');
+    await dialog.locator('[data-reference=page]').selectOption('2');
+    await page.waitForFunction(()=>document.querySelector('.or-ref-page')?.currentSrc.includes('geometry.svg'));
+    await dialog.locator('[data-reference=zoom-in]').click();
+    assert.equal(await dialog.locator('[data-reference=zoom-reset]').textContent(),'125%');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await ref.evaluate(el=>el===document.activeElement),true);
+    assert.equal(await card(page).nth(6).locator('input').inputValue(),'21','reference lost draft');
+   }else await awaitAuthenticated(page);
+   assert.equal(await card(page).count(),10);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'theme overflows mobile viewport '+slug);
    const cases=page.locator('.homework-case');
    assert.equal(await cases.count(),picked.taskIds.length/5);
@@ -368,13 +409,18 @@ async function thematicHomework(browser){
    assert.equal(gas.posts.length,0,'theme navigation/authentication must not write');
    await expectNoSolutions(page,'thematic work before submission');
    if(slug!=='tariffs')continue;
-   for(const [i,id] of picked.taskIds.entries()){
-    const t=tasks.get(id);
-    // Source matching cases include month options >= 10, not just digit-by-digit input.
-    await inputFor(card(page).nth(i),filterAnswers(t)[0],true,t);
-   }
+   // A completely blank assignment is not submitted. An incomplete
+   // matching item may be left unfinished and earns zero for that task.
    await f(page,'checkButton').click();
-   await visibleStatus(page,'resultStatus',/10 из 10/);
+   await visibleStatus(page,'resultStatus',/хотя бы один/);
+   await card(page).nth(0).locator('select').first().selectOption('3');
+   await f(page,'checkButton').click();
+   await visibleStatus(page,'resultStatus',/0 из 10/);
+   await f(page,'returnToAnswers').click();
+   const correct=tasks.get(picked.taskIds[1]);
+   await inputFor(card(page).nth(1),filterAnswers(correct)[0],true,correct);
+   await f(page,'checkButton').click();
+   await visibleStatus(page,'resultStatus',/1 из 10/);
    assert.equal(gas.posts.length,0,'thematic preview must not write');
    gas.mode='unassigned';
    await f(page,'submitButton').click();
@@ -394,7 +440,7 @@ async function thematicHomework(browser){
    assert.equal(posted.programId,'OGE_MATH');
    assert.equal(posted.assignmentId,expected);
    assert.equal(posted.taskNumber,1);
-   assert.equal(posted.correctCount,10);
+   assert.equal(posted.correctCount,1);
    assert.equal(posted.totalCount,10);
    assert.equal(posted.homeworkUrl,origin+path);
    assert.equal(await solutions(page).count(),10);
@@ -403,7 +449,7 @@ async function thematicHomework(browser){
   assert.equal(await f(page,'loginForm').count(),0,'invalid slug must not open another assignment');
   assert.deepEqual(errors,[]);
   assert.deepEqual(gas.unexpected,[]);
-  console.log('PASS OGE thematic homework · seven themes, 80 source tasks, 16 intact №1–5 cases, authenticated and exactly scoped preview/official submission');
+  console.log('PASS OGE thematic homework · seven themes, 70 source tasks, 14 complete cases, migrated draft, mobile reference, exactly scoped partial submission');
  }finally{await context.close();}
 }
 async function checkAllFormUrls(data,n){

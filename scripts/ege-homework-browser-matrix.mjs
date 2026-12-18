@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -336,6 +337,103 @@ async function teacherManageSmoke() {
   } finally { await context.close(); }
 }
 
+// The deployed GAS entries remain numbered 1 for the common practical block.
+async function teacherOgeCatalogSmoke() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const homeworkRow = (homeworkId, taskNumber, programId = 'OGE_MATH', active = true) => ({
+    homeworkId, taskNumber, homeworkName: homeworkId, homeworkUrl: 'https://example.test/homework', programId, active
+  });
+  const practical = ['ROUTES', 'TYRES', 'PLOTS', 'PAPER', 'STOVES', 'APARTMENTS', 'TARIFFS']
+    .map(theme => homeworkRow(`HW-OGE01-PRACTICE-${theme}-MONTHLY`, 1));
+  const otherOge = Array.from({ length: 14 }, (_, i) => homeworkRow(`HW-OGE-${i + 6}-CI`, i + 6));
+  const ege = homeworkRow('HW-EGE07-ALIAS-CI', 7, 'EGE_MATH');
+  const inactive = [
+    homeworkRow('HW-OGE03-GUIDE-PART1-MONTHLY', 3, 'OGE_MATH', false),
+    homeworkRow('HW-OGE01-PRACTICE-RETIRED-MONTHLY', 1, 'OGE_MATH', false)
+  ];
+  const catalog = [...otherOge, ...practical, ege, ...inactive];
+  const students = [
+    { studentId: 'STU-OGE-CI', studentName: 'ОГЭ проверка', programId: 'OGE_MATH', grade: '9' },
+    { studentId: 'STU-EGE-CI', studentName: 'ЕГЭ проверка', programId: 'EGE_MATH', grade: '11' }
+  ];
+  const posts = [];
+  let freshCatalogReads = 0;
+  let storedCatalogTaskNumber;
+  let deactivateOnRefresh = '';
+  await context.route('https://script.google.com/**', async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const payload = JSON.parse(request.postData() || '{}');
+      posts.push(payload);
+      const homework = catalog.find(item =>
+        item.active && item.programId === payload.programId && item.homeworkId === payload.homeworkId
+      );
+      storedCatalogTaskNumber = homework?.taskNumber;
+      const data = homework ? {
+        ok: true, lessonId: 'LESSON-OGE-CI', lessonCount: 1, homeworkAssigned: true,
+        homeworkCount: 1, homeworkMessage: homework.homeworkUrl
+      } : { ok: false, error: 'ДЗ не найдено в каталоге' };
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
+      return;
+    }
+    const params = new URL(request.url()).searchParams;
+    if (params.get('action') === 'getTeacherFormData' && params.get('forceRefresh') === '1') {
+      freshCatalogReads++;
+      if (deactivateOnRefresh) practical.find(item => item.homeworkId === deactivateOnRefresh).active = false;
+    }
+    const data = params.get('action') === 'getTeacherDataVersion'
+      ? { ok: true, version: 'oge-ci' }
+      : { ok: true, version: 'oge-ci', students, groups: [], catalog, statistics: { currentMonth: '2026-10', students: {} } };
+    await route.fulfill({ contentType: 'application/javascript', body: `${params.get('callback')}(${JSON.stringify(data)});` });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const options = id => page.locator(`#${id} option`).evaluateAll(rows => rows.map(row => row.value).filter(Boolean));
+  const student = name => page.locator('#studentList .student').filter({ hasText: name }).locator('input');
+  try {
+    await page.goto(`${base}/EGA/config/manage.html?oge-ci=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await page.locator('[data-view="lesson"]').click();
+    await student('ЕГЭ проверка').check();
+    await page.locator('#assignHomeworkWithLesson').check({ force: true });
+    assert.deepEqual(await options('homeworkTask'), ['7']);
+    await page.locator('#homeworkTask').selectOption('7');
+    assert.deepEqual(await options('homeworkId'), [ege.homeworkId]);
+    await student('ЕГЭ проверка').uncheck();
+    await student('ОГЭ проверка').check();
+    assert.deepEqual(await options('homeworkTask'), Array.from({ length: 19 }, (_, i) => String(i + 1)));
+    for (let task = 1; task <= 19; task++) {
+      await page.locator('#homeworkTask').selectOption(String(task));
+      assert.deepEqual(await options('homeworkId'), task <= 5
+        ? practical.map(item => item.homeworkId) : [`HW-OGE-${task}-CI`], `Номер ${task}`);
+    }
+    await page.locator('#lessonDate').fill('2026-10-19');
+    await page.locator('#taskChips input[value="3"]').check({ force: true });
+    await page.locator('#homeworkTask').selectOption('3');
+    await page.locator('#homeworkId').selectOption('HW-OGE01-PRACTICE-ROUTES-MONTHLY');
+    deactivateOnRefresh = 'HW-OGE01-PRACTICE-ROUTES-MONTHLY';
+    await page.locator('#saveLesson').click();
+    await page.getByText('Выбранная работа больше недоступна в каталоге.',{exact:false}).waitFor({ timeout: 10000 });
+    assert.equal(posts.length, 0, 'Inactive work must not be sent after refresh');
+    await page.locator('#homeworkTask').selectOption('3');
+    await page.locator('#homeworkId').selectOption('HW-OGE01-PRACTICE-PAPER-MONTHLY');
+    await page.locator('#saveLesson').click();
+    await page.locator('#lessonSuccess.show').waitFor({ timeout: 10000 });
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].action, 'saveLessonAndHomework');
+    assert.equal(posts[0].programId, 'OGE_MATH');
+    assert.equal(posts[0].homeworkId, 'HW-OGE01-PRACTICE-PAPER-MONTHLY');
+    assert.deepEqual(posts[0].taskNumbers, [3]);
+    assert.deepEqual(posts[0].studentStatuses.map(item => item.studentId), ['STU-OGE-CI']);
+    assert.equal(storedCatalogTaskNumber, 1);
+    assert.ok(freshCatalogReads >= 2, 'The alias must survive the refresh before assigning');
+    assert.deepEqual(errors, []);
+    return { pass: true, coveredNumbers: 19, postCount: posts.length, storedCatalogTaskNumber, errors };
+  } catch (error) {
+    return { pass: false, reason: error.stack || error.message, errors };
+  } finally { await context.close(); }
+}
+
 const results = [];
 let cursor = 0;
 async function worker() {
@@ -358,9 +456,11 @@ async function worker() {
 
 await Promise.all(Array.from({ length: Math.min(Math.max(1, concurrency), paths.length) }, worker));
 const teacherManage = await teacherManageSmoke();
+const teacherOgeCatalog = await teacherOgeCatalogSmoke();
+console.log(`${teacherOgeCatalog.pass ? 'PASS' : 'FAIL'} /EGA/config/manage.html · ОГЭ №1–19`);
 console.log(`${teacherManage.pass ? 'PASS' : 'FAIL'} /EGA/config/manage.html`);
 await browser.close();
 const failed = results.filter(result => !result.pass);
 console.log(JSON.stringify({ base, total: results.length, passed: results.length - failed.length,
-  teacherManage, failed }, null, failed.length || !teacherManage.pass ? 2 : 0));
-process.exitCode = failed.length || !teacherManage.pass ? 1 : 0;
+  teacherManage, teacherOgeCatalog, failed }, null, failed.length || !teacherManage.pass || !teacherOgeCatalog.pass ? 2 : 0));
+process.exitCode = failed.length || !teacherManage.pass || !teacherOgeCatalog.pass ? 1 : 0;
