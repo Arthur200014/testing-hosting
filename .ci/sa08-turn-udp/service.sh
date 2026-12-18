@@ -201,9 +201,14 @@ stop_pid "$app_pid"; app_pid=
 stage MEDIA_LOCAL
 key="sa08_$(openssl rand -hex 12)"; secret=$(openssl rand -hex 32)
 # Add synthetic server key only inside the private service process; no argv or public output.
-{ jq -c --arg cert "$WORK/private-certs/turn.crt" --arg keyfile "$WORK/private-certs/turn.key" \
-    '.turn.cert_file=$cert | .turn.key_file=$keyfile' "$CONTROL/livekit-turn-overlay.json" | sed '$s/}/,/'
-  printf '"keys":{"%s":"%s"}}\n' "$key" "$secret"; } > "$WORK/livekit.yaml"
+printf '{"id":"%s","secret":"%s"}\n' "$key" "$secret" |
+  jq -ce --arg cert "$WORK/private-certs/turn.crt" --arg keyfile "$WORK/private-certs/turn.key" \
+    --slurpfile overlay "$CONTROL/livekit-turn-overlay.json" '
+    . as $synthetic |
+    if ($overlay | length) != 1 or ($overlay[0] | type) != "object" then error("SA08_TLS_CONFIG_SHAPE")
+    else $overlay[0] | .turn.cert_file=$cert | .turn.key_file=$keyfile |
+      .keys={($synthetic.id):$synthetic.secret}
+    end' >"$WORK/livekit.yaml" 2>/dev/null
 env -i HOME="$HOME" PATH="$clean_path" "$WORK/livekit-server" --config "$WORK/livekit.yaml" >"$WORK/livekit.private.log" 2>&1 & lk_pid=$!
 clean_node tls-reverse >"$WORK/tls-reverse.private.log" 2>&1 & tls_pid=$!
 ready_uri 'https://media.tas.test/' "$tls_pid" media.tas.test
