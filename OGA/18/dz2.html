@@ -7,8 +7,8 @@
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
 </style>
 <link rel="stylesheet" href="../../shared/interactive/v1/oge-reference.css">
-<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css">
-<script src="../../shared/interactive/v1/oge-legacy-homework.js" data-exam="18"></script>
+<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css?rev=assigned-1">
+<script src="../../shared/interactive/v1/oge-legacy-homework.js?rev=assigned-1" data-exam="18"></script>
 </head><body>
 <div class="city"><div class="banana-field"><i>🍌</i><i>🍌</i><i>🍌</i><i>🍌</i></div></div>
 <button class="sound" id="soundButton" type="button">🔊</button><button class="shot" id="screenshotButton" type="button">📸 Режим скриншота</button>
@@ -32,7 +32,8 @@
 </main><div class="toast" id="toast"></div>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const ri=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;const pick=a=>a[Math.floor(Math.random()*a.length)];
+let assignmentRandom=Math.random;
+const ri=(a,b)=>Math.floor(assignmentRandom()*(b-a+1))+a;const pick=a=>a[Math.floor(assignmentRandom()*a.length)];
 const fmt=x=>Number.isInteger(Number(x))?String(Number(x)):String(Math.round(Number(x)*100)/100).replace('.',',');
 function q(kind,title,prompt,spec,answer,recall,formula,steps,tip){return{kind,title,prompt,spec,answer:Number(answer),recall,formula,steps,tip}}
 function gen181(){let dx=ri(3,5),dy=ri(2,4);if(dx===dy)dy=dy===4?2:dy+1;const spec={kind:'rhombus_diag',cols:12,rows:10,cx:6,cy:5,dx,dy};const d1=2*dx,d2=2*dy,ans=Math.max(d1,d2);return q('18.1','Большая диагональ ромба','На клетчатой бумаге с размером клетки 1×1 изображён ромб. Найдите длину его большей диагонали.',spec,ans,'У ромба на рисунке обе диагонали идут по линиям сетки, поэтому их длины можно определить подсчётом клеток.','Сравни d₁ и d₂. В ответ запиши большую диагональ.',[`Первая диагональ занимает ${d1} клеток, значит d₁ = ${d1}.`,`Вторая диагональ занимает ${d2} клеток, значит d₂ = ${d2}.`,`Сравниваем: большая из длин ${d1} и ${d2} равна ${ans}.`],'Сначала посмотри, лежат ли диагонали на линиях сетки. Если да — Пифагор здесь не нужен.')}
@@ -106,7 +107,6 @@ $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();audio.cli
 $('#changeStudent').addEventListener('click',()=>{if($('#workScreen').classList.contains('on'))return;['egeStudentId','egeStudentName','egeStudentCode'].forEach(k=>localStorage.removeItem(k));location.reload()})
 $('#startButton').addEventListener('click',()=>{audio.click();audio.start();renderTasks();state.startedAt=Date.now();state.pendingPayload=null;state.submitted=false;state.solutionsRendered=false;state.userAnswers=[];$('#changeStudent').disabled=true;showScreen('workScreen');updateProgress()})
 $('#taskList').addEventListener('input',updateProgress)
-$('#homeworkForm').addEventListener('submit',async e=>{e.preventDefault();if($('#submitButton').disabled||state.submitted||!window.ogeLegacyHomework.allow())return;state.submitted=true;$('#submitButton').disabled=true;$('#submitStatus').textContent='Сохраняем результат…';try{state.durationSeconds=Math.max(1,Math.round((Date.now()-state.startedAt)/1000));const g=grade();state.correct=g.correct;state.scorePercent=g.scorePercent;const payload=buildPayload(state.durationSeconds,state.scorePercent),submitStartedAt=Date.now();lockInputs();const delivery=await postApi(payload);$('#submitStatus').textContent='Проверяем, была ли работа уже отправлена в этом месяце…';const monthly=await checkHomeworkAfterSubmit();const repeat=isEarlierMonthlySubmission(monthly,payload,submitStartedAt,delivery);$('#scoreValue').textContent=state.scorePercent+'%';$('#correctValue').textContent=state.correct+' / '+state.questions.length;$('#timeValue').textContent=fmtTime(state.durationSeconds);if(repeat){$('#repeatWarning').hidden=false;$('#resultSummary').hidden=true;showScreen('resultScreen');audio.bad();return}$('#repeatWarning').hidden=true;$('#resultSummary').hidden=false;showScreen('resultScreen');state.correct===state.questions.length?audio.good():audio.bad()}catch(err){state.submitted=false;$('#submitButton').disabled=false;$('#submitStatus').textContent='Не удалось подтвердить результат: '+err.message+'. Попробуй отправить ещё раз.';toast('Результат пока не подтверждён',true);audio.bad()}})
 $('#solutionsButton').addEventListener('click',()=>{audio.click();if($('#solutions').classList.contains('on')){$('#solutions').classList.remove('on');$('#solutionsButton').textContent='Разобрать решения'}else renderSolutions()})
 function setShot(on){if(on){$('#shotGrid').innerHTML=state.questions.map((q,i)=>`<article class="shot-card"><div class="shot-title"><span>№${i+1}</span><span>тип ${q.kind.replace(/[LS]$/,'')}</span></div><div class="task-prompt">${q.prompt}</div><canvas class="shot-canvas" data-q="${i}"></canvas></article>`).join('');$('#shotOverlay').classList.add('on');requestAnimationFrame(()=>drawQuestionCanvases('.shot-canvas',0))}else $('#shotOverlay').classList.remove('on')}
 $('#screenshotButton').addEventListener('click',()=>setShot(true));$('#shotExit').addEventListener('click',()=>setShot(false));document.addEventListener('keydown',e=>{if(e.key==='Escape')setShot(false)})
@@ -114,4 +114,9 @@ $('#soundButton').addEventListener('click',()=>{$('#soundButton').textContent=au
 async function boot(){renderSummary();const code=new URLSearchParams(location.search).get('code');if(code){$('#studentCode').value=code;try{await activateStudent(await validateCode(code))}catch(e){$('#loginStatus').textContent=e.message;$('#loginStatus').className='status error'}return}const c=cachedStudent();if(c)await activateStudent(c)}
 window.__HOMEWORK_DIAGNOSTICS__={meta:HOMEWORK_META,questionCount:state.questions.length,types:state.questions.map(q=>q.kind),answers:state.questions.map(q=>q.answer),valid:state.questions.every(q=>Number.isFinite(q.answer)),preSubmitMonthlyCheck:false,programId:PROGRAM_ID};
 boot();
+
+window.ogeLegacyHomework.assignmentForm({meta:HOMEWORK_META,student:()=>state.student,prepare:random=>{assignmentRandom=random;try{state.questions=buildQuestions()}finally{assignmentRandom=Math.random}},start:()=>$('#startButton').click(),
+  measure:()=>{const g=grade();return {correctCount:g.correct,totalCount:state.questions.length,durationSeconds:Math.max(1,Math.round((Date.now()-state.startedAt)/1000))};},
+  complete:result=>{if('userAnswers' in state)grade();state.correct=result.correctCount;state.scorePercent=result.scorePercent;state.durationSeconds=result.durationSeconds;state.submitted=true;lockInputs();$('#scoreValue').textContent=result.scorePercent+'%';$('#correctValue').textContent=result.correctCount+' / '+result.totalCount;$('#timeValue').textContent=fmtTime(result.durationSeconds);if($('#serverMessage'))$('#serverMessage').textContent='Работа сохранена. Можно перейти к разбору.';showScreen('resultScreen');return $('#resultScreen');}
+});
 </script></body></html>

@@ -165,7 +165,7 @@ export function createOgeHomeworkSession({
     // and no background retry is scheduled by this form.
     head: globalThis.document.head, createElement: globalThis.document.createElement.bind(globalThis.document),
   } : undefined}),
-  storage, now = Date.now, uuid = () => globalThis.crypto.randomUUID(), locks = globalThis.navigator?.locks,
+  storage, migratedCompletedAt, now = Date.now, uuid = () => globalThis.crypto.randomUUID(), locks = globalThis.navigator?.locks,
 } = {}) {
   if (!/^[A-Za-z0-9_-]{1,120}$/.test(homeworkId || '') || !Number.isInteger(number) || number < 1 || number > 19) {
     throw new TypeError('Invalid OGE homework configuration');
@@ -262,13 +262,25 @@ export function createOgeHomeworkSession({
       return value;
     });
   }
+  function reconcile(value,record,key) {
+    // Match the exact persisted event before attributing the pupil's answers
+    // and worked solutions to a recovered receipt.
+    const same=record.state==='pending' && value.eventId===record.eventId;
+    if (record.state==='pending') write(key,{...record,state:same?'saved':'previous'});
+    const percent=value.scorePercent??(same?Math.round(100*record.correctCount/record.totalCount):undefined);
+    return {outcome:same?'saved':'previous',...(percent===undefined?{}:{scorePercent:percent}),
+      ...(value.eventId===undefined?{}:{eventId:value.eventId})};
+  }
   async function perform(values,auth,key) {
     current(auth);
     let record=read(key);
     if (!record) {
       const freshId=uuid();
       if (!isEventId(freshId)) throw fail('Не удалось создать номер попытки.');
-      record={...counts(values),eventId:freshId,completedAt:new Date(now()).toISOString(),state:'pending'};
+      const currentTime=now(), migratedTime=Date.parse(migratedCompletedAt);
+      const completedAt=Number.isFinite(migratedTime) && migratedTime<=currentTime && monthAt(migratedTime)===auth.month
+        ? migratedTime : currentTime;
+      record={...counts(values),eventId:freshId,completedAt:new Date(completedAt).toISOString(),state:'pending'};
       // Storage first: no POST when the event identity cannot survive a reload.
       write(key,record);
     }
@@ -277,11 +289,7 @@ export function createOgeHomeworkSession({
     current(auth);
     if (refreshed.id!==auth.id) throw fail('Код больше не принадлежит этому ученику. Войдите заново.');
     const before=await status(auth);
-    if (before.submitted) {
-      if (record.state==='pending') write(key,{...record,state:'previous'});
-      return {outcome:'previous', ...(before.scorePercent===undefined?{}:{scorePercent:before.scorePercent}),
-        ...(before.eventId===undefined?{}:{eventId:before.eventId})};
-    }
+    if (before.submitted) return reconcile(before,record,key);
     if (record.state!=='pending') throw fail('Сервер пока не подтверждает ранее сохранённую сдачу. Повторить отправку нельзя.');
     current(auth);
     const scorePercent=Math.round(100*record.correctCount/record.totalCount);
@@ -295,7 +303,10 @@ export function createOgeHomeworkSession({
       // This explicit provider rejection is not an ambiguous network result.
       // Keep the original attempt available after the teacher assigns it.
       if (/^Не найдено назначение этого ДЗ/i.test(error?.message||'')) {
-        throw fail('Эта работа ещё не назначена вам. Попросите преподавателя назначить её. Попытка сохранена в браузере.');
+        throw Object.assign(
+          fail('Эта работа ещё не назначена. Попроси преподавателя назначить именно её. Попытка сохранена.'),
+          {code:'HOMEWORK_NOT_ASSIGNED'}
+        );
       }
       // A server-side duplicate may not carry saved:true. Only a separate,
       // strongly scoped status can confirm a previous submission.
@@ -303,9 +314,7 @@ export function createOgeHomeworkSession({
       try { observed=await status(auth); } catch {}
       if (observed?.submitted) {
         current(auth);
-        write(key,{...record,state:'previous'});
-        return {outcome:'previous', ...(observed.scorePercent===undefined?{}:{scorePercent:observed.scorePercent}),
-          ...(observed.eventId===undefined?{}:{eventId:observed.eventId})};
+        return reconcile(observed,record,key);
       }
       throw fail('Сервер не подтвердил запись. Попытка сохранена в браузере; проверьте статус или повторите отправку.');
     }

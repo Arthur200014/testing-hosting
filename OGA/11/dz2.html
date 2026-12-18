@@ -52,8 +52,8 @@ body.screenshot::before{content:"ОГЭ №11 · ДЗ 2 · квадратные 
 </style>
 
 <link rel="stylesheet" href="../../shared/interactive/v1/oge-reference.css">
-<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css">
-<script src="../../shared/interactive/v1/oge-legacy-homework.js" data-exam="11"></script>
+<link rel="stylesheet" href="../../shared/interactive/v1/oge-legacy-homework.css?rev=assigned-1">
+<script src="../../shared/interactive/v1/oge-legacy-homework.js?rev=assigned-1" data-exam="11"></script>
 </head>
 <body>
 <div class="stars" id="stars"></div><button id="screenshotExit" type="button">↩ Обычный режим</button>
@@ -78,7 +78,8 @@ const API_URL="https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLy
 const PROGRAM_ID="OGE_MATH";
 const HOMEWORK_META=Object.freeze({"assignmentId": "HW-OGE11-GRAPHS-PART2-MONTHLY", "taskNumber": 11, "topicId": "oge-task-11", "topicName": "Графики функций", "title": "Галактическая ДЗ №2 · Квадратичные и смешанные графики", "taskKinds": ["11.5", "11.6", "11.7", "11.7", "11.8", "11.8", "11.9", "11.9", "11.10", "11.10"]});
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const ri=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+let assignmentRandom=Math.random;
+const ri=(a,b)=>Math.floor(assignmentRandom()*(b-a+1))+a;
 const pick=a=>a[ri(0,a.length-1)];
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=ri(0,i);[a[i],a[j]]=[a[j],a[i]]}return a};
 const sign=x=>x>0?"> 0":"< 0";
@@ -225,7 +226,6 @@ $("#loginForm").addEventListener("submit",async e=>{e.preventDefault();audio.cli
 $("#changeStudent").addEventListener("click",()=>{if($("#workScreen").classList.contains("on"))return;["egeStudentId","egeStudentName","egeStudentCode"].forEach(k=>localStorage.removeItem(k));location.href=location.pathname+location.search.replace(/([?&])code=[^&]*/,'$1').replace(/[?&]$/,'')})
 $("#startButton").addEventListener("click",()=>{audio.click();audio.start();renderTasks();state.startedAt=Date.now();state.pendingPayload=null;state.submitted=false;state.solutionsRendered=false;$("#changeStudent").disabled=true;showScreen("workScreen");updateProgress()})
 $("#taskList").addEventListener("input",updateProgress)
-$("#homeworkForm").addEventListener("submit",async e=>{e.preventDefault();if($("#submitButton").disabled||state.submitted||!window.ogeLegacyHomework.allow())return;state.submitted=true;$("#submitButton").disabled=true;$("#submitStatus").textContent="Сохраняем результат…";try{state.durationSeconds=Math.max(1,Math.round((Date.now()-state.startedAt)/1000));const result=grade();state.correct=result.correct;state.scorePercent=result.scorePercent;const payload=buildPayload(state.durationSeconds,state.scorePercent),submitStartedAt=Date.now();lockInputs();const delivery=await postApi(payload);$("#submitStatus").textContent="Проверяем, была ли работа уже отправлена в этом месяце…";const monthly=await checkHomeworkAfterSubmit();const repeat=isEarlierMonthlySubmission(monthly,payload,submitStartedAt,delivery);lockInputs();$("#scoreValue").textContent=state.scorePercent+"%";$("#correctValue").textContent=state.correct+" / "+state.questions.length;$("#timeValue").textContent=fmtTime(state.durationSeconds);if(repeat){showScreen("lockedScreen");audio.bad();return}$("#serverMessage").textContent=delivery.confirmed?"Результат отправлен и подтверждён. Можно разобрать решения.":"Результат отправлен резервным способом и подтверждён последующей проверкой.";showScreen("resultScreen");state.correct===state.questions.length?audio.good():audio.bad()}catch(err){state.submitted=false;$("#submitButton").disabled=false;$("#submitStatus").textContent="Не удалось подтвердить результат: "+err.message+". Ответы сохранены на странице — попробуйте ещё раз.";toast("Результат пока не подтверждён",true);audio.bad()}})
 $("#solutionsButton").addEventListener("click",()=>{audio.click();if($("#solutions").classList.contains("on")){$("#solutions").classList.remove("on");$("#solutionsButton").textContent="Разобрать решения"}else renderSolutions()})
 $("#reviewLocked").addEventListener("click",()=>{showScreen("resultScreen");$("#serverMessage").textContent="Повторная попытка не учитывается. Ниже доступен разбор.";renderSolutions()})
 function setScreenshotMode(on){if(on){state.screenshotReturn=$("#workScreen").classList.contains("on")?"workScreen":"welcomeScreen";if(!$("#taskList").children.length)renderTasks();document.body.classList.add("screenshot");showScreen("workScreen")}else{document.body.classList.remove("screenshot");showScreen(state.screenshotReturn||"welcomeScreen")}}
@@ -234,6 +234,11 @@ $("#soundButton").addEventListener("click",()=>{$("#soundButton").textContent=au
 async function boot(){renderSummary();const code=new URLSearchParams(location.search).get("code");if(code){$("#studentCode").value=code;$("#loginStatus").textContent="Проверяем код из ссылки…";try{await activateStudent(await validateCode(code))}catch(e){$("#loginStatus").className="status error";$("#loginStatus").textContent=e.message}return}const c=cachedStudent();if(c)await activateStudent(c)}
 window.__HOMEWORK_DIAGNOSTICS__={meta:HOMEWORK_META,questionCount:state.questions.length,prototypes:state.questions.map(x=>x.kind),answers:state.questions.map(x=>x.answer),answersValid:state.questions.every(x=>/^[1-3]{3}$/.test(x.answer)),solutionsValid:state.questions.every(x=>x.recall&&x.algorithm&&x.lifehack&&x.steps.length>=3),monthlyCheckTiming:"after-submit-only",programId:PROGRAM_ID};
 boot();
+
+window.ogeLegacyHomework.assignmentForm({meta:HOMEWORK_META,student:()=>state.student,prepare:random=>{assignmentRandom=random;try{state.questions=buildQuestions()}finally{assignmentRandom=Math.random}},start:()=>$('#startButton').click(),
+  measure:()=>{const g=grade();return {correctCount:g.correct,totalCount:state.questions.length,durationSeconds:Math.max(1,Math.round((Date.now()-state.startedAt)/1000))};},
+  complete:result=>{if('userAnswers' in state)grade();state.correct=result.correctCount;state.scorePercent=result.scorePercent;state.durationSeconds=result.durationSeconds;state.submitted=true;lockInputs();$('#scoreValue').textContent=result.scorePercent+'%';$('#correctValue').textContent=result.correctCount+' / '+result.totalCount;$('#timeValue').textContent=fmtTime(result.durationSeconds);if($('#serverMessage'))$('#serverMessage').textContent='Работа сохранена. Можно перейти к разбору.';showScreen('resultScreen');return $('#resultScreen');}
+});
 </script>
 </body>
 </html>

@@ -107,3 +107,41 @@
 @media (prefers-reduced-motion:reduce){
   [data-oge-legacy-homework] :is(.legacy-materials,.legacy-reference-surface) button:active{transform:none;}
 }
+
+/* Student route: worksheet first, without a second preview mode. */
+[data-oge-student-form] :is(#screenshotBtn,#screenshotButton,#screenshotButtonWork,#screenshotExit,#shotExit,#shotOverlay) {display:none!important;}
+[data-oge-student-form] :is(#intro,#startScreen,#welcomeScreen) {display:none!important;}
+[data-oge-student-form] #startCard :is(.route,.rules,.start-actions) {display:none!important;}
+[data-homework-verified] #startCard {display:none!important;}
+[data-oge-student-form] :is(#work,#workScreen) .task :is(.task-prompt,.task-text,.question,.prompt,.condition) {
+  font-size:clamp(16px,1.02rem + .25vw,19px);
+  line-height:1.45;
+}
+[data-oge-student-form] :is(#submitBtn,#submitButton) {
+  min-block-size:48px;
+  max-inline-size:100%;
+  white-space:normal;
+}
+[data-oge-student-form] :is(#submitBtn,#submitButton):focus-visible {
+  outline:3px solid currentColor;
+  outline-offset:3px;
+}
+[data-oge-student-form] .legacy-delivery-notice {
+  line-height:1.45;
+  max-inline-size:62ch;
+  margin:.6rem auto 0;
+  white-space:normal;
+}
+[data-oge-student-form] .legacy-delivery-notice[data-state=error] {font-weight:700;}
+[data-oge-student-form] :is(#work,#workScreen) [aria-hidden=true] {pointer-events:none;}
+@media (max-width:680px){
+  [data-oge-student-form] :is(#submitBtn,#submitButton) {inline-size:100%;}
+  [data-oge-student-form] :is(#work,#workScreen) .task :is(.task-prompt,.task-text,.question,.prompt,.condition) {font-size:16px;}
+  [data-oge-student-form] .legacy-delivery-notice {font-size:15px;}
+}
+
+[data-oge-student-form]:not([data-homework-verified]) :is(#work,#workScreen,#results,#resultScreen,#lockedScreen) {display:none!important;}
+
+[data-oge-student-form] .legacy-submit-area {flex-wrap:wrap;}
+[data-oge-student-form] .legacy-delivery-notice {flex-basis:100%;}
+[data-oge-student-form] .legacy-materials:has(#changeStudentBtn) {justify-content:space-between;}

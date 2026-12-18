@@ -170,3 +170,19 @@ button.homework-reference-trigger:hover:enabled{color:inherit;background:#ffffff
  .homework-context p,.homework-statement{line-height:1.43}
  .homework-table :is(td,th){padding:.26rem .44rem}
 }
+
+/* Pupil view: one work, with the answer and submission controls distinct. */
+#homeworkParts{display:none!important}
+#homeworkHost .homework-statement,#homeworkHost .homework-context p{line-height:1.45}
+#homeworkHost .homework-question>h3{margin-bottom:.06rem}
+#homeworkHost .homework-bottom{padding:1rem 0;border-top:1px solid var(--line);margin-top:1.3rem}
+#submitButton{min-height:48px;padding:.62rem 1rem}
+.homework-result{display:grid;gap:.45rem;background:var(--card);border:1px solid var(--line);border-radius:.85rem;padding:clamp(.8rem,2.4vw,1.35rem)}
+.homework-result-score{color:var(--accent);font-weight:750;font-size:clamp(1.05rem,3vw,1.38rem)}
+.homework-result button{justify-self:start}
+@media(max-width:480px){
+ #homeworkHost{font-size:.98rem}
+ #homeworkHost .homework-login-line input{min-width:0}
+ #homeworkHost .homework-answer{max-width:none}
+ #submitButton{width:100%}
+}

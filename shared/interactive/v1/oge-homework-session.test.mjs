@@ -102,9 +102,23 @@ test('lost response reconciles by bound status before POST and accepts a verifie
   await assert.rejects(s.submit({correctCount:0,totalCount:5,durationSeconds:32}));
   let s2=make(); await s2.authenticate(CODE);
   state.statusOverride=q=>({ok:true,studentId:q.studentId,programId:PROGRAM,assignmentId:FORM,submitted:true,scorePercent:0,eventId:'evt-1'});
-  assert.deepEqual(await s2.submit(score),{outcome:'previous',scorePercent:0,eventId:'evt-1'});
+  assert.deepEqual(await s2.submit(score),{outcome:'saved',scorePercent:0,eventId:'evt-1'});
   assert.equal(s2.pending(),null);
   assert.equal(posts().length,1);
+});
+
+test('an explicit queued legacy event preserves its original completion time within its month',async()=>{
+  for (const [migratedCompletedAt,expected] of [
+    ['2026-12-03T11:00:00.000Z','2026-12-03T11:00:00.000Z'],
+    ['2026-11-30T12:00:00.000Z','2026-12-17T11:00:00.000Z'],
+    ['2026-12-18T11:00:00.000Z','2026-12-17T11:00:00.000Z'],
+  ]) {
+    const {make,posts}=setup(),s=make({migratedCompletedAt,uuid:()=>'legacy-event-1'});
+    await s.authenticate(CODE);
+    await s.submit(score);
+    assert.equal(posts()[0].completedAt,expected);
+    assert.equal(posts()[0].eventId,'legacy-event-1');
+  }
 });
 
 test('saved receipt without event only acknowledges a successful bound status, never invents score',async()=>{
