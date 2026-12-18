@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.Homework;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.StudentSessions;
@@ -264,6 +265,139 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(3, transport.Deletes);
     }
 
+    [Sa08CallHttpFact]
+    public async Task VideoRejoinAfterProviderOutagePreservesExistingLessonHomeworkSubmission()
+    {
+        var cfg = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
+        Assert.Equal("127.0.0.1", cfg.Host);
+        Assert.StartsWith("tas_sa08_disposable", cfg.Database, StringComparison.Ordinal);
+        Assert.Equal(cfg.ConnectionString, new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("TAS_SA08_ISOLATED_POSTGRES")).ConnectionString);
+        await ResetAsync(factory);
+
+        using var primary = factory.CreateClient();
+        using var learner = factory.CreateClient();
+        var (workspace, _) = await QuickTeacher(primary, "rejoin-homework-owner");
+        using var groupReply = await primary.PostAsJsonAsync("/api/v1/teacher/groups",
+            new TeacherCreateGroupRequest(Guid.NewGuid(), "Synthetic lesson with homework", Capacity: 2, AutoApproveInvites: true));
+        Assert.Equal(HttpStatusCode.Created, groupReply.StatusCode);
+        var group = Assert.IsType<TeacherGroupClassView>(await groupReply.Content.ReadFromJsonAsync<TeacherGroupClassView>());
+        var invite = await QuickIssue(primary, $"/api/v1/teacher/groups/{group.Id}/invitation");
+        using var signup = await learner.PostAsJsonAsync(Quick + "register",
+            new StudentSignupRequest(invite, "Synthetic SA08 learner", "rejoin-homework-pupil", Password, true));
+        Assert.Equal(HttpStatusCode.OK, signup.StatusCode);
+        using var login = await learner.PostAsJsonAsync(LoginPath, new StudentLoginRequest("rejoin-homework-pupil", Password, true));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var pupil = Assert.IsType<StudentSessionResponse>(await login.Content.ReadFromJsonAsync<StudentSessionResponse>());
+        learner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pupil.AccessToken);
+        var member = Guid.Parse(new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(pupil.AccessToken)
+            .Claims.Single(c => c.Type == "membership_id").Value);
+        await SeedHistoryAsync(factory, workspace, [member]);
+
+        Guid lessonId, programId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var lesson = await db.Lessons.SingleAsync(row => row.WorkspaceId == workspace);
+            lesson.GroupClassId = group.Id;
+            lessonId = lesson.Id;
+            programId = await db.WorkspaceStudentMemberships.Where(row => row.WorkspaceId == workspace && row.Id == member)
+                .Select(row => row.ProgramId).SingleAsync();
+            await db.SaveChangesAsync();
+        }
+
+        // Use the existing product assignment, submission and grade APIs.
+        // NativeHomeworkAssignment is the established durable Lesson + Submission link;
+        // the independent TestAttempt records have no LessonId.
+        const string homework = "/api/v1/teacher/homework/native/";
+        using var taskReply = await primary.PostAsJsonAsync(homework + "tasks",
+            new CreateNativeTaskRequest(Guid.NewGuid(), programId, "Synthetic lesson homework", "Explain the answer."));
+        Assert.Equal(HttpStatusCode.Created, taskReply.StatusCode);
+        var task = Assert.IsType<NativeTaskView>(await taskReply.Content.ReadFromJsonAsync<NativeTaskView>());
+        using var assigned = await primary.PostAsJsonAsync(homework + "context-assignments",
+            new AssignNativeTaskRequest(Guid.NewGuid(), task.Id, [member], 24, GroupClassId: group.Id, LessonId: lessonId));
+        Assert.Equal(HttpStatusCode.Created, assigned.StatusCode);
+        var homeworkByLesson = $"/api/v1/teacher/lessons/{lessonId:D}/homework";
+        var assignment = Assert.Single((await primary.GetFromJsonAsync<NativeAssignmentView[]>(homeworkByLesson))!);
+        var submission = new SubmitNativeAnswerRequest(Guid.NewGuid(), assignment.Id, "Synthetic explanation");
+        using var submitted = await learner.PostAsJsonAsync("/api/v1/homework/native/submissions", submission);
+        Assert.Equal(HttpStatusCode.Created, submitted.StatusCode);
+        var grade = new GradeNativeAnswerRequest(Guid.NewGuid(), assignment.Id, 85, "Synthetic feedback");
+        using var graded = await primary.PostAsJsonAsync(homework + "grades", grade);
+        Assert.Equal(HttpStatusCode.Created, graded.StatusCode);
+
+        async Task<NativeHomeworkAssignment> ReadHomework()
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().NativeHomeworkAssignments.AsNoTracking()
+                .SingleAsync(row => row.WorkspaceId == workspace && row.LessonId == lessonId && row.MembershipId == member);
+        }
+        var before = await ReadHomework();
+        Assert.Equal(assignment.Id, before.Id);
+        Assert.Equal(submission.SubmissionId, before.SubmissionId);
+        Assert.Equal(grade.RequestId, before.GradeRequestId);
+        Assert.Equal(85, before.ScorePercent);
+        Assert.NotNull(before.SubmittedAt);
+        Assert.NotNull(before.GradedAt);
+
+        await using var source = NpgsqlDataSource.Create(cfg.ConnectionString);
+        var transport = new OrdinaryCloseWire();
+        using var provider = new PreviewLiveKitProvider(new VideoPreviewOptions
+        {
+            Workspaces = new HashSet<Guid> { workspace }, Host = "media.tests.invalid", ApiKey = "synthetic-homework-rejoin",
+            ApiSecret = new string('s', 32), StoreConnectionString = cfg.ConnectionString
+        }, TimeProvider.System, transport, OrdinaryDeployment);
+        var lane = new OrdinaryHttpLane(workspace, source, provider);
+        using var staged = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Staging")
+            .ConfigureAppConfiguration((_, cfgBuilder) => cfgBuilder.AddInMemoryCollection(OrdinaryPilotSettings(workspace)))
+            .ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ILessonVideoPreviewLane>();
+                services.AddSingleton<ILessonVideoPreviewLane>(lane);
+            }));
+        using var teacher = staged.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = OrdinaryPilotOrigin });
+        using var student = staged.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = OrdinaryPilotOrigin });
+        teacher.DefaultRequestHeaders.Authorization = primary.DefaultRequestHeaders.Authorization;
+        student.DefaultRequestHeaders.Authorization = learner.DefaultRequestHeaders.Authorization;
+        using var started = await teacher.PostAsync($"/api/v1/teacher/lessons/{lessonId:D}/video-call", null);
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        var room = await started.Content.ReadFromJsonAsync<JsonElement>();
+        var target = new { sessionId = room.GetProperty("id").GetGuid(), expectedGeneration = room.GetProperty("generation").GetInt32() };
+        Assert.Equal(1, target.expectedGeneration);
+        var studentCall = $"/api/v1/student/lessons/{lessonId:D}/video-call";
+        async Task<CallSession> SavedCall() =>
+            Assert.IsType<CallSession>(await lane.Store.FindAsync(workspace, target.sessionId, CancellationToken.None));
+        var originalCall = await SavedCall();
+
+        using var joined = await student.PostAsJsonAsync(studentCall + "/join", target);
+        Assert.Equal(HttpStatusCode.OK, joined.StatusCode);
+        transport.UnavailableList = true;
+        using var unavailable = await student.PostAsJsonAsync(studentCall + "/join", target);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+        transport.UnavailableList = false;
+        var recovered = await student.GetFromJsonAsync<JsonElement>(studentCall);
+        Assert.True(recovered.GetProperty("canJoin").GetBoolean());
+        var recoveredSession = recovered.GetProperty("session");
+        Assert.Equal(target.sessionId, recoveredSession.GetProperty("id").GetGuid());
+        Assert.Equal(target.expectedGeneration, recoveredSession.GetProperty("generation").GetInt32());
+        using var rejoined = await student.PostAsJsonAsync(studentCall + "/join", target);
+        Assert.Equal(HttpStatusCode.OK, rejoined.StatusCode);
+
+        var sameCall = await SavedCall();
+        Assert.Equal(originalCall.Scope, sameCall.Scope);
+        Assert.Equal(CallSessionState.Active, sameCall.State);
+        Assert.Equal(originalCall.ProviderRoomId, sameCall.ProviderRoomId);
+        Assert.Equal(1, transport.Creates);
+        Assert.Equal(0, transport.Deletes);
+        // Fresh durable row read; no reset, shadow record or second homework attempt.
+        Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(await ReadHomework()));
+        var actual = Assert.Single((await primary.GetFromJsonAsync<NativeAssignmentView[]>(homeworkByLesson))!);
+        Assert.Equal(assignment.Id, actual.Id);
+        Assert.Equal(lessonId, actual.LessonId);
+        Assert.Equal(submission.Answer, actual.Answer);
+        Assert.Equal(85, actual.ScorePercent);
+    }
+
     private sealed class OrdinaryHttpLane(Guid workspace, NpgsqlDataSource source, PreviewLiveKitProvider provider) : ILessonVideoPreviewLane
     {
         public bool Allows(Guid id) => id == workspace;
@@ -283,7 +417,7 @@ public sealed partial class TeacherSessionTests
     {
         private readonly Dictionary<string, string> _rooms = new();
         public int Creates, Deletes, Commands;
-        public bool UnknownDelete;
+        public bool UnknownDelete, UnavailableList;
         public Func<CancellationToken, Task>? BeforeDeleteReceipt;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -301,6 +435,7 @@ public sealed partial class TeacherSessionTests
                     Creates++;
                     return Json(Room(name, marker));
                 case "ListRooms":
+                    if (UnavailableList) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                     var exact = Assert.Single(body.GetProperty("names").EnumerateArray()).GetString()!;
                     return _rooms.TryGetValue(exact, out var found) ? Json(new { rooms = new[] { Room(exact, found) } }) : Json(new { });
                 case "DeleteRoom":
