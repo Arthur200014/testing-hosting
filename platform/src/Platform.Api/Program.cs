@@ -76,6 +76,7 @@ if (args.Contains("--db-role-readonly", StringComparer.Ordinal))
     return;
 }
 
+var stagingGate = StagingPilotGate.Read(builder.Environment, builder.Configuration);
 using var stagingTls = await StagingDatabaseTls.ReadAsync(builder.Environment, builder.Configuration);
 
 TestingHosting.Platform.Boards.HostedBoardPilot.Register(builder);
@@ -313,6 +314,7 @@ if (args.Contains("--bootstrap-teacher", StringComparer.Ordinal))
     return;
 }
 
+stagingGate?.Use(app);
 app.UseMiddleware<TestingHosting.Platform.Observability.RequestTelemetry>();
 var releaseIdentity = TestingHosting.Platform.Observability.ReleaseIdentity.Load(
     Path.Combine(AppContext.BaseDirectory, "tas-release.json"));
