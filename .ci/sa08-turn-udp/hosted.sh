@@ -9,7 +9,8 @@ on_exit() {
   if [[ -n "$service_pid" ]]; then kill -TERM "$service_pid" >/dev/null 2>&1 || :; fi
   if declare -F clean_owned >/dev/null; then clean_owned || code=1; fi
   if [[ -n "$service_pid" ]]; then wait "$service_pid" || :; fi
-  if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
+  # A cleanup error must not suppress the original bounded failure phase.
+  if [[ -n "$work" ]]; then rm -rf -- "$work" >/dev/null 2>&1 || code=1; fi
   if ! $finished; then printf '{"status":"NOT_CONFIRMED","stage":"%s"}\n' "$stage"; fi
   exit "$code"
 }
@@ -38,6 +39,7 @@ stage=EXACT_SOURCE
 stage=PRIVATE_NETWORK_SETUP
 source "$control/network.sh"
 private_setup >"$private" 2>&1
+printf '{"status":"MILESTONE","stage":"PRIVATE_NETWORK_READY"}\n'
 download() {
   curl -fsSL --proto '=https' --retry 1 --max-time 100 "$1" -o "$2"
 }
@@ -112,6 +114,9 @@ sudo -n ip netns list >"$work/netns-list"
 ! awk -v a="$teacher" -v b="$pupil" -v c="$service" '$1==a||$1==b||$1==c{ seen=1 } END{exit !seen}' "$work/netns-list"
 stage=SAFE_EVIDENCE
 safe=$(python3 "$control/summarize.py" "$work/turn-udp.private.json")
+stage=SCRATCH_CLEANUP
+rm -rf -- "$work" >/dev/null 2>&1
+work=
 finished=true
 printf '%s\n' "$safe"
 

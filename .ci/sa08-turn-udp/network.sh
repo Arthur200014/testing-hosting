@@ -1,5 +1,6 @@
 # Sourced only by the gated hosted control wrapper. Own all namespace state.
 private_setup(){
+  stage=OWNED_NAMESPACES
   uid=$(id -u); gid=$(id -g)
   parent_namespace=$(readlink /proc/self/ns/net)
   local prefix="sat-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" ns address entry dev network via
@@ -13,6 +14,7 @@ private_setup(){
       sudo -n tee "/etc/netns/$ns/hosts" >/dev/null
     sudo -n ip -n "$ns" link set lo up
   done
+  stage=LINK_ROUTES
   sudo -n ip -n "$service" link add sa08st type veth peer name sa08ct netns "$teacher"
   sudo -n ip -n "$service" link add sa08sp type veth peer name sa08cp netns "$pupil"
   for entry in '10.77.1.1/30:sa08st' '10.77.2.1/30:sa08sp' '10.77.0.2/32:sa08st' '10.77.0.3/32:sa08st'; do
@@ -27,6 +29,7 @@ private_setup(){
     sudo -n ip -n "$teacher" -4 route add "$address" via 10.77.1.1 dev sa08ct
     sudo -n ip -n "$pupil" -4 route add "$address" via 10.77.2.1 dev sa08cp
   done
+  stage=ACL_AND_ISOLATION
   sudo -n ip netns exec "$service" nft -f - <<'SA08_NAT'
 table ip sa08_local_tls {
   chain inbound {
