@@ -11,6 +11,13 @@ public sealed record CallActor(
 
 public sealed record CreateCallSessionRequest(Guid LessonId, string IdempotencyKey);
 
+// The store enforces uniqueness on (WorkspaceId, key). All lesson-preview
+// paths share the same reservation, independent of browser, request or teacher.
+internal static class LessonCallReservationKey
+{
+    internal static string For(Guid lessonId) => $"lesson-preview-v1:{lessonId:N}";
+}
+
 public sealed record JoinCallSessionRequest(Guid CallSessionId, int ExpectedGeneration);
 
 public sealed record RevokeCallParticipantRequest(

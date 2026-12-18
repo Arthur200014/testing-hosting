@@ -243,7 +243,7 @@
       const data = await response.json().catch(() => null);
       if(response.status===401 && authorized && requestingToken && requestingToken===token) {
         sessionVersion++;
-        lessonVideoCall?.clear();
+        lessonVideoCall?.reset();
         clearWorksPilot();
         setTasBusy($('assignments'),false);
         $('assignments').replaceChildren();
@@ -408,7 +408,7 @@
       token = session.accessToken;
     }
     function resetSession() {
-      lessonVideoCall?.clear();
+      lessonVideoCall?.reset();
       clearWorksPilot();
       browserSession.stop();
       sessionVersion++;

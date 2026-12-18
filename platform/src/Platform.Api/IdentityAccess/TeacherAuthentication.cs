@@ -199,23 +199,30 @@ public sealed class ActiveTeacherSessionHandler(PlatformDbContext db, TimeProvid
     protected override async Task HandleRequirementAsync(
         AuthorizationHandlerContext context, ActiveTeacherSessionRequirement requirement)
     {
-        if (!Guid.TryParse(context.User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var teacherId) ||
-            !Guid.TryParse(context.User.FindFirstValue(JwtRegisteredClaimNames.Jti), out var sessionId) ||
-            !Guid.TryParse(context.User.FindFirstValue("workspace_id"), out var workspaceId) ||
-            !Guid.TryParse(context.User.FindFirstValue("membership_id"), out var membershipId))
-            return;
+        if (await IsActiveAsync(db, context.User, clock.GetUtcNow(), CancellationToken.None))
+            context.Succeed(requirement);
+    }
 
-        var scopedRole = context.User.FindFirstValue("workspace_role");
-        var active = await db.TeacherSessions.AsNoTracking().AnyAsync(s =>
+    // The ordinary-close operation shares these exact auth predicates, but must
+    // re-check them with its own bounded server token after HTTP admission.
+    internal static Task<bool> IsActiveAsync(PlatformDbContext db, ClaimsPrincipal principal,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (!Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out var teacherId) ||
+            !Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Jti), out var sessionId) ||
+            !Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspaceId) ||
+            !Guid.TryParse(principal.FindFirstValue("membership_id"), out var membershipId))
+            return Task.FromResult(false);
+
+        var scopedRole = principal.FindFirstValue("workspace_role");
+        return db.TeacherSessions.AsNoTracking().AnyAsync(s =>
             s.Id == sessionId && s.MembershipId == membershipId &&
-            s.RevokedAt == null && s.ExpiresAt > clock.GetUtcNow() &&
+            s.RevokedAt == null && s.ExpiresAt > now &&
             s.Membership.TeacherUserId == teacherId &&
             s.Membership.WorkspaceId == workspaceId &&
             s.Membership.IsActive && s.Membership.TeacherUser.IsActive &&
             s.Membership.Workspace.IsActive &&
             s.Membership.Role == scopedRole &&
-            (s.Membership.Role == "owner" || s.Membership.Role == "teacher"));
-
-        if (active) context.Succeed(requirement);
+            (s.Membership.Role == "owner" || s.Membership.Role == "teacher"), ct);
     }
 }

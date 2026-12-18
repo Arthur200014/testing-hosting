@@ -12,61 +12,136 @@ namespace TestingHosting.Platform.VideoConferencing;
 internal static class LessonVideoPreviewEndpoints
 {
     private sealed record CallSummary(Guid Id, int Generation);
-    private sealed record Discovery(bool Available, bool CanStart, CallSummary? Session);
+    private sealed record Discovery(bool Available, bool CanStart, CallSummary? Session,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? State = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanEnd = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanJoin = null);
+    private sealed record CloseReceipt(string State, CallSummary Session);
     private static readonly Discovery Unavailable = new(false, false, null);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    private sealed record JoinBody(Guid SessionId, int ExpectedGeneration);
+    private sealed record SessionBody(Guid SessionId, int ExpectedGeneration);
 
     internal static void Map(WebApplication app)
     {
+        // This is a distinct private pilot, not a public capability. An off,
+        // misconfigured, or Production host does not map the new action at all.
+        var closeOrigin = VideoPreviewOptions.TryRead(app.Environment, app.Configuration) is { OrdinaryCloseEnabled: true }
+            ? LessonVideoPreviewCabinet.ReadOrigin(app.Environment, app.Configuration) : null;
         foreach (var role in new[] { "teacher", "student" })
         {
+            var teacher = role == "teacher";
             var route = app.MapGroup($"/api/v1/{role}/lessons/{{lessonId:guid}}/video-call")
                 .RequireAuthorization(role).RequireRateLimiting("sa08-video-preview")
                 .WithMetadata(RestrictedAccessPilot.Covered);
             route.MapGet("", (Guid lessonId, HttpContext http, PlatformDbContext db, IAuthorizationService auth, CancellationToken ct) =>
-                RunAsync(http, db, auth, role, lessonId, true, async (lane, policy, scope, _) =>
+            {
+                var privateClose = IsPrivateAuthority(http, closeOrigin);
+                return RunAsync(http, db, auth, role, lessonId, true, async (lane, policy, scope, lessonOpen, _, clock) =>
                 {
-                    var active = await FindAsync(lane, scope, ct);
-                    if (active is null)
+                    var closingPilot = privateClose && lane.OrdinaryCloseEnabled && lane.ObservedProvider is not null;
+                    var row = await FindAsync(lane, scope, ct);
+                    if (row is null)
                     {
-                        var ready = await lane.IsProviderReadyAsync(ct);
-                        return Results.Ok(new Discovery(ready, role == "teacher" && ready, null));
+                        var ready = lessonOpen && await lane.IsProviderReadyAsync(ct);
+                        return Results.Ok(closingPilot
+                            ? new Discovery(ready, teacher && ready, null, ready ? "idle" : "unavailable", false, false)
+                            : new Discovery(ready, teacher && ready, null));
                     }
 
-                    if (active.State == CallSessionState.Provisioning)
-                        return Results.Ok(new Discovery(true, false, null));
-                    if (active.State != CallSessionState.Active ||
-                        await lane.Store.IsParticipantRevokedAsync(active.WorkspaceId, active.Id, policy.Actor.MemberId, ct) ||
-                        !await lane.HasRoomAsync(active.ProviderRoomId, ct))
+                    if (row.State == CallSessionState.Provisioning)
+                        return Results.Ok(closingPilot ? new Discovery(true, false, null, "starting", false, false)
+                            : new Discovery(true, false, null));
+                    if (closingPilot && row.State is (CallSessionState.Ending or CallSessionState.Ended))
+                        return Results.Ok(new Discovery(true, false, Summary(row),
+                            row.State == CallSessionState.Ended ? "ended" : "ending", false, false));
+                    if (row.State != CallSessionState.Active ||
+                        await lane.Store.IsParticipantRevokedAsync(row.WorkspaceId, row.Id, policy.Actor.MemberId, ct))
                         return Results.Ok(Unavailable);
-                    return Results.Ok(new Discovery(true, false, new(active.Id, active.Generation)));
-                }, ct));
 
-            if (role == "teacher")
+                    if (!closingPilot)
+                        return Results.Ok(await lane.HasRoomAsync(row.ProviderRoomId, ct)
+                            ? new Discovery(true, false, Summary(row)) : Unavailable);
+                    // Durable status stays useful without a media read on completed
+                    // lessons. An authorized teacher can close an already-absent room.
+                    var canJoin = lessonOpen && await CanReadProviderRoomAsync(lane, row, ct);
+                    var canEnd = teacher;
+                    return Results.Ok(new Discovery(canJoin || canEnd, false, Summary(row),
+                        canJoin || canEnd ? "active" : "unavailable", canEnd, canJoin));
+                }, ct, allowCompletedScope: privateClose);
+            });
+
+            if (teacher)
             {
                 route.MapPost("", (Guid lessonId, HttpContext http, PlatformDbContext db, IAuthorizationService auth, CancellationToken ct) =>
-                    RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, calls) =>
+                    RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, _, calls, clock) =>
                     {
                         var existing = await FindAsync(lane, scope, ct);
-                        if (existing is not null)
+                        var observed = lane.ObservedProvider;
+                        if (existing is not null && (existing.State != CallSessionState.Provisioning || observed is null))
                         {
                             if (existing.State == CallSessionState.Provisioning) return Results.Conflict();
                             if (existing.State != CallSessionState.Active || !await lane.HasRoomAsync(existing.ProviderRoomId, ct))
                                 return Unready();
-                            return Results.Ok(new CallSummary(existing.Id, existing.Generation));
+                            return Results.Ok(Summary(existing));
                         }
-                        if (!await lane.IsProviderReadyAsync(ct)) return Unready();
-                        var created = await calls.CreateAsync(policy.Actor, new(lessonId, Key(lessonId)), ct);
+                        if (existing is null && !await lane.IsProviderReadyAsync(ct)) return Unready();
+                        var created = observed is null
+                            ? await calls.CreateAsync(policy.Actor, new(lessonId, LessonCallReservationKey.For(lessonId)), ct)
+                            : await new ObservedCallLifecycle(observed, lane.Store, policy, clock)
+                                .ProvisionOrObserveAsync(policy.Actor, lessonId, ct);
+                        if (created.State != CallSessionState.Active) return Unready();
                         if (!await policy.CanJoinAsync(policy.Actor, created, ct)) return Results.NotFound();
-                        return Results.Ok(new CallSummary(created.Id, created.Generation));
+                        return Results.Ok(Summary(created));
                     }, ct));
+                if (closeOrigin is not null)
+                {
+                    route.MapPost("/end", (Guid lessonId, SessionBody request, HttpContext http, PlatformDbContext db,
+                            IAuthorizationService auth, IHostApplicationLifetime host, CancellationToken ct) =>
+                    {
+                        if (!IsPrivateAuthority(http, closeOrigin)) return Task.FromResult<IResult>(Results.NotFound());
+                        return RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, _, _, clock) =>
+                        {
+                            if (!lane.OrdinaryCloseEnabled || lane.ObservedProvider is not { } provider) return Results.NotFound();
+                            if (request.SessionId == Guid.Empty || request.ExpectedGeneration < 1) return Results.BadRequest();
+                            var row = await FindAsync(lane, scope, ct);
+                            if (row is null || request.SessionId != row.Id) return Results.NotFound();
+                            if (request.ExpectedGeneration != 1 || request.ExpectedGeneration != row.Generation) return Results.Conflict();
+
+                            ct.ThrowIfCancellationRequested();
+                            using var total = CancellationTokenSource.CreateLinkedTokenSource(host.ApplicationStopping);
+                            total.CancelAfter(TimeSpan.FromSeconds(20));
+                            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(total.Token);
+                            attempt.CancelAfter(TimeSpan.FromSeconds(17));
+                            // Await in the same request scope. Once admitted, a browser
+                            // disconnect is not a second command or a cancellation of the
+                            // one server-owned bounded attempt. No background work.
+                            var lifecycle = new ObservedCallLifecycle(provider, lane.Store,
+                                new OrdinaryCloseAccess(policy, clock), clock);
+                            try
+                            {
+                                var observed = await lifecycle.CloseAndConfirmAsync(policy.Actor,
+                                    new(row.Id, request.ExpectedGeneration), attempt.Token, total.Token);
+                                return observed.State switch
+                                {
+                                    CallSessionState.Ended => Results.Ok(new CloseReceipt("ended", Summary(observed))),
+                                    CallSessionState.Ending => Results.Json(new CloseReceipt("ending", Summary(observed)),
+                                        statusCode: StatusCodes.Status202Accepted),
+                                    _ => UnknownClose()
+                                };
+                            }
+                            catch (OperationCanceledException) when (attempt.IsCancellationRequested || total.IsCancellationRequested)
+                            {
+                                return UnknownClose();
+                            }
+                        }, ct, allowCompletedScope: true, closeResponse: true);
+                    }).RequireHost(closeOrigin.Authority);
+                }
             }
 
-            route.MapPost("/join", (Guid lessonId, JoinBody request, HttpContext http, PlatformDbContext db,
+            route.MapPost("/join", (Guid lessonId, SessionBody request, HttpContext http, PlatformDbContext db,
                     IAuthorizationService auth, CancellationToken ct) =>
-                RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, calls) =>
+                RunAsync(http, db, auth, role, lessonId, false, async (lane, policy, scope, _, calls, _) =>
                 {
                     if (request.SessionId == Guid.Empty || request.ExpectedGeneration < 1) return Results.BadRequest();
                     var selected = await FindAsync(lane, scope, ct);
@@ -75,45 +150,63 @@ internal static class LessonVideoPreviewEndpoints
                     if (selected.State != CallSessionState.Active || selected.Generation != request.ExpectedGeneration)
                         return Results.Conflict();
                     var credential = await calls.JoinAsync(policy.Actor, new(selected.Id, request.ExpectedGeneration), ct);
-                    // A missing/expired provider room cannot be resurrected by the browser.
                     return Results.Ok(new { url = lane.ClientOrigin.AbsoluteUri, credential.Token, credential.ExpiresAt });
                 }, ct));
         }
     }
 
-    private static string Key(Guid lessonId) => $"lesson-preview-v1:{lessonId:N}";
+    private static bool IsPrivateAuthority(HttpContext http, Uri? origin) =>
+        origin is not null && http.Request.IsHttps &&
+        string.Equals(http.Request.Host.Value, origin.Authority, StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<bool> CanReadProviderRoomAsync(ILessonVideoPreviewLane lane, CallSession row, CancellationToken ct)
+    {
+        try { return await lane.HasRoomAsync(row.ProviderRoomId, ct); }
+        catch (VideoProviderUnavailableException) { return false; }
+    }
+
+    private static CallSummary Summary(CallSession row) => new(row.Id, row.Generation);
 
     private static async Task<CallSession?> FindAsync(ILessonVideoPreviewLane lane, CallLessonScope scope, CancellationToken ct)
     {
-        var row = await lane.Store.FindByIdempotencyKeyAsync(scope.WorkspaceId, Key(scope.LessonId), ct);
+        var row = await lane.Store.FindByIdempotencyKeyAsync(scope.WorkspaceId, LessonCallReservationKey.For(scope.LessonId), ct);
         if (row is not null && (row.Scope != scope || row.ProviderKey != lane.Provider.Key))
             throw new CallAccessDeniedException();
         return row;
     }
 
     private static IResult Unready() => Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    private static IResult UnknownClose() => Results.Json(new { state = "unknown" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+
     private static async Task<IResult> RunAsync(
         HttpContext http, PlatformDbContext db, IAuthorizationService auth, string role, Guid lessonId, bool discovery,
-        Func<ILessonVideoPreviewLane, LessonCallAccessPolicy, CallLessonScope, CallSessionCoordinator, Task<IResult>> action,
-        CancellationToken ct)
+        Func<ILessonVideoPreviewLane, LessonCallAccessPolicy, CallLessonScope, bool, CallSessionCoordinator, TimeProvider, Task<IResult>> action,
+        CancellationToken ct, bool allowCompletedScope = false, bool closeResponse = false)
     {
         http.Response.Headers.CacheControl = "private, no-store";
         http.Response.Headers["Referrer-Policy"] = "no-referrer";
-        IResult UnavailableResult() => discovery ? Results.Ok(Unavailable) : Unready();
+        IResult UnavailableResult() => discovery ? Results.Ok(Unavailable) : closeResponse ? UnknownClose() : Unready();
         var lane = http.RequestServices.GetService<ILessonVideoPreviewLane>();
-        if (lane is null) return UnavailableResult(); // No media client or call-store pool in a disabled host.
+        if (lane is null) return UnavailableResult();
+        if (lane.ObservedProvider is not null && !IsPrivateAuthority(http, lane.ObservedCabinetOrigin))
+            return closeResponse ? Results.NotFound() : UnavailableResult();
+        if (closeResponse && (!lane.OrdinaryCloseEnabled || lane.ObservedProvider is null)) return Results.NotFound();
         var policy = LessonCallAccessPolicy.TryCreate(db, auth, http.User, role);
         if (policy is null) return Results.NotFound();
-        if (!lane.Allows(policy.Actor.WorkspaceId)) return UnavailableResult();
-        var scope = await policy.ResolveAsync(policy.Actor, lessonId, ct);
-        if (scope is null) return Results.NotFound();
+        if (!lane.Allows(policy.Actor.WorkspaceId)) return closeResponse ? Results.NotFound() : UnavailableResult();
 
         try
         {
+            var clock = http.RequestServices.GetRequiredService<TimeProvider>();
+            var scope = await policy.ResolveAsync(policy.Actor, lessonId, ct);
+            var lessonOpen = scope is not null;
+            if (scope is null && allowCompletedScope && lane.OrdinaryCloseEnabled && lane.ObservedProvider is not null)
+                scope = closeResponse ? await policy.ResolveForOrdinaryCloseAsync(policy.Actor, lessonId, clock, ct)
+                    : await policy.ResolveForObservedStatusAsync(policy.Actor, lessonId, ct);
+            if (scope is null) return Results.NotFound();
             if (!await lane.IsStoreReadyAsync(ct)) return UnavailableResult();
-            var calls = new CallSessionCoordinator(lane.Provider, lane.JoinProvider, lane.Store, policy,
-                http.RequestServices.GetRequiredService<TimeProvider>(), TimeSpan.FromSeconds(90));
-            return await action(lane, policy, scope, calls);
+            var calls = new CallSessionCoordinator(lane.Provider, lane.JoinProvider, lane.Store, policy, clock, TimeSpan.FromSeconds(90));
+            return await action(lane, policy, scope, lessonOpen, calls, clock);
         }
         catch (Exception e) when (e is CallAccessDeniedException or CallSessionNotFoundException)
         {
@@ -126,8 +219,21 @@ internal static class LessonVideoPreviewEndpoints
         catch (Exception e) when (e is VideoProviderUnavailableException or VideoProviderCapabilityException or
             InvalidJoinCredentialException or NpgsqlException or TimeoutException)
         {
-            return UnavailableResult(); // No provider response, endpoint, or DB details.
+            return UnavailableResult();
         }
+    }
+
+    // Do not enable strong termination, rollover or revocation on the general
+    // call policy. This path can only manage an existing ordinary call row.
+    private sealed class OrdinaryCloseAccess(LessonCallAccessPolicy policy, TimeProvider clock) : ICallAccessPolicy
+    {
+        public Task<CallLessonScope?> ResolveAuthorizedCreateScopeAsync(CallActor actor, Guid lesson, CancellationToken ct) =>
+            Task.FromResult<CallLessonScope?>(null);
+        public Task<bool> CanJoinAsync(CallActor actor, CallSession session, CancellationToken ct) => Task.FromResult(false);
+        public Task<bool> CanRevokeParticipantAsync(CallActor actor, CallSession session, Guid member, CancellationToken ct) =>
+            Task.FromResult(false);
+        public async Task<bool> CanManageAsync(CallActor actor, CallSession session, CancellationToken ct) =>
+            session.Scope == await policy.ResolveForOrdinaryCloseAsync(actor, session.LessonId, clock, ct);
     }
 }
 
@@ -164,14 +270,30 @@ internal sealed class LessonCallAccessPolicy(
     public Task<bool> CanRevokeParticipantAsync(CallActor subject, CallSession session, Guid member, CancellationToken ct) =>
         Task.FromResult(false);
 
-    internal async Task<CallLessonScope?> ResolveAsync(CallActor subject, Guid lessonId, CancellationToken ct)
+    internal Task<CallLessonScope?> ResolveAsync(CallActor subject, Guid lessonId, CancellationToken ct) =>
+        ResolveExactAsync(subject, lessonId, allowCompleted: false, null, ct);
+
+    internal Task<CallLessonScope?> ResolveForObservedStatusAsync(CallActor subject, Guid lessonId, CancellationToken ct) =>
+        ResolveExactAsync(subject, lessonId, allowCompleted: true, null, ct);
+
+    internal Task<CallLessonScope?> ResolveForOrdinaryCloseAsync(CallActor subject, Guid lessonId, TimeProvider clock, CancellationToken ct) =>
+        ResolveExactAsync(subject, lessonId, allowCompleted: true, clock, ct);
+
+    // A teacher with the same exact current class/lesson rights may close a
+    // call already in progress after attendance completion. This does not
+    // grant historical start or join, nor does closing modify the lesson.
+    private async Task<CallLessonScope?> ResolveExactAsync(CallActor subject, Guid lessonId, bool allowCompleted,
+        TimeProvider? closeClock, CancellationToken ct)
     {
-        if (subject != Actor || lessonId == Guid.Empty || !(await authorization.AuthorizeAsync(principal, null, role)).Succeeded)
-            return null;
+        if (subject != Actor || lessonId == Guid.Empty) return null;
+        var authenticated = closeClock is null ? (await authorization.AuthorizeAsync(principal, null, role)).Succeeded
+            : role == "teacher" && await ActiveTeacherSessionHandler.IsActiveAsync(db, principal, closeClock.GetUtcNow(), ct);
+        if (!authenticated) return null;
         var restricted = role == "teacher" && await db.IsRestrictedTeacherAsync(principal, ct);
         var lessons = restricted ? new TeacherEducationalScope(principal, db).Lessons()
             : db.Lessons.AsNoTracking().Where(l => l.WorkspaceId == Actor.WorkspaceId);
-        var lesson = await lessons.SingleOrDefaultAsync(l => l.Id == lessonId && l.CompletedAt == null && l.Participants.Any() && (role == "teacher" ||
+        var lesson = await lessons.SingleOrDefaultAsync(l => l.Id == lessonId && (allowCompleted || l.CompletedAt == null) &&
+            l.Participants.Any() && (role == "teacher" ||
             l.Participants.Any(p => p.WorkspaceId == Actor.WorkspaceId && p.MembershipId == Actor.MemberId &&
                 p.StudentId == user && p.Membership.ProgramId == p.ProgramId)), ct);
         var scope = lesson is null ? null : CallLessonScope.FromLesson(lesson, Actor.WorkspaceId);

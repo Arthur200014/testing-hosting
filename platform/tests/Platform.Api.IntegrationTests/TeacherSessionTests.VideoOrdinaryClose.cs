@@ -1,0 +1,320 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.StudentSessions;
+using TestingHosting.Platform.VideoConferencing;
+
+namespace TestingHosting.Platform.IntegrationTests;
+
+public sealed partial class TeacherSessionTests
+{
+    private static readonly Uri OrdinaryPilotOrigin = new("https://video-preview.tests.invalid");
+    private static readonly Guid OrdinaryDeployment = Guid.Parse("65000000-0000-4000-8000-000000000011");
+
+    private static Dictionary<string, string?> OrdinaryPilotSettings(Guid workspace) => new()
+    {
+        ["Cors:AllowedOrigins:0"] = OrdinaryPilotOrigin.GetLeftPart(UriPartial.Authority),
+        ["VideoCallPreview:Enabled"] = "true",
+        ["VideoCallPreview:StagingMediaVerified"] = "true",
+        ["VideoCallPreview:PrivateCabinetVerified"] = "true",
+        ["VideoCallPreview:CabinetOrigin"] = OrdinaryPilotOrigin.GetLeftPart(UriPartial.Authority),
+        ["VideoCallPreview:WorkspaceAllowlist"] = workspace.ToString("D"),
+        ["VideoCallPreview:LiveKitHost"] = "media.tests.invalid",
+        ["VideoCallPreview:LiveKitApiKey"] = "synthetic-close-staging",
+        ["VideoCallPreview:LiveKitApiSecret"] = new string('s', 32),
+        ["VideoCallPreview:StoreConnectionString"] =
+            "Host=db.tests.invalid;Database=synthetic;Username=synthetic;Password=synthetic;Ssl Mode=VerifyFull",
+        ["VideoCallPreview:ObservedProviderDeploymentId"] = OrdinaryDeployment.ToString("D"),
+        ["VideoCallPreview:OrdinaryCloseEnabled"] = "true"
+    };
+
+    [Fact]
+    public void OrdinaryCloseRequiresAnExplicitPrivateStagingBindingAndDefaultsOff()
+    {
+        var settings = OrdinaryPilotSettings(Guid.NewGuid());
+        VideoPreviewOptions? Read(Dictionary<string, string?> cfg, string environment = "Staging") =>
+            VideoPreviewOptions.TryRead(new PreviewTestEnvironment { EnvironmentName = environment },
+                new ConfigurationBuilder().AddInMemoryCollection(cfg).Build());
+        Assert.Null(Read(settings, "Production"));
+        Assert.Null(Read(new(settings) { ["VideoCallPreview:ObservedProviderDeploymentId"] = null }));
+        Assert.Null(Read(new(settings) { ["VideoCallPreview:ObservedProviderDeploymentId"] = Guid.Empty.ToString("D") }));
+        Assert.Null(Read(new(settings) { ["VideoCallPreview:PrivateCabinetVerified"] = "false" }));
+        var toggledOff = Assert.IsType<VideoPreviewOptions>(Read(new(settings) { ["VideoCallPreview:OrdinaryCloseEnabled"] = null }));
+        Assert.False(toggledOff.OrdinaryCloseEnabled);
+        Assert.Equal(OrdinaryDeployment, toggledOff.ObservedProviderDeploymentId);
+        Assert.Equal(OrdinaryPilotOrigin, toggledOff.ObservedCabinetOrigin);
+        Assert.True(Assert.IsType<VideoPreviewOptions>(Read(settings)).OrdinaryCloseEnabled);
+    }
+
+    [Sa08CallHttpFact]
+    public async Task OrdinaryCloseUsesExactPrivateTeacherScopeAndDoesNotRetryAnUnconfirmedDelete()
+    {
+        var cfg = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
+        Assert.Equal("127.0.0.1", cfg.Host);
+        Assert.StartsWith("tas_sa08_disposable", cfg.Database, StringComparison.Ordinal);
+        Assert.Equal(cfg.ConnectionString, new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("TAS_SA08_ISOLATED_POSTGRES")).ConnectionString);
+        await ResetAsync(factory);
+
+        using var seedOwner = factory.CreateClient();
+        using var seedPupil = factory.CreateClient();
+        using var seedForeign = factory.CreateClient();
+        var (workspace, _) = await QuickTeacher(seedOwner, "ordinary-close-owner");
+        await QuickTeacher(seedForeign, "ordinary-close-foreign");
+        using var groupResponse = await seedOwner.PostAsJsonAsync("/api/v1/teacher/groups",
+            new TeacherCreateGroupRequest(Guid.NewGuid(), "Ordinary close synthetic", Capacity: 3, AutoApproveInvites: true));
+        Assert.Equal(HttpStatusCode.Created, groupResponse.StatusCode);
+        var group = (await groupResponse.Content.ReadFromJsonAsync<TeacherGroupClassView>())!;
+        var invite = await QuickIssue(seedOwner, $"/api/v1/teacher/groups/{group.Id}/invitation");
+        using var signup = await seedPupil.PostAsJsonAsync(Quick + "register",
+            new StudentSignupRequest(invite, "Ordinary pupil", "ordinary-pupil", Password, true));
+        Assert.Equal(HttpStatusCode.OK, signup.StatusCode);
+        using var login = await seedPupil.PostAsJsonAsync(LoginPath, new StudentLoginRequest("ordinary-pupil", Password, true));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var pupil = (await login.Content.ReadFromJsonAsync<StudentSessionResponse>())!;
+        var member = Guid.Parse(new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(pupil.AccessToken)
+            .Claims.Single(c => c.Type == "membership_id").Value);
+        await SeedHistoryAsync(factory, workspace, [member]);
+        Guid lessonId;
+        var anotherLesson = Guid.NewGuid();
+        var disconnectLesson = Guid.NewGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var lesson = await db.Lessons.SingleAsync(row => row.WorkspaceId == workspace);
+            var sent = await db.LessonParticipants.SingleAsync(row => row.LessonId == lesson.Id);
+            lessonId = lesson.Id;
+            lesson.GroupClassId = group.Id;
+            foreach (var (id, key) in new[] { (anotherLesson, "ordinary-close-second"), (disconnectLesson, "ordinary-close-third") })
+            {
+                var another = new TestingHosting.Platform.Lessons.Lesson
+                {
+                    Id = id, WorkspaceId = workspace, GroupClassId = group.Id, LegacyLessonId = key,
+                    LessonAt = lesson.LessonAt.AddDays(1), CreatedAt = lesson.CreatedAt
+                };
+                another.Participants.Add(new TestingHosting.Platform.Lessons.LessonParticipant
+                {
+                    Id = Guid.NewGuid(), LessonId = id, WorkspaceId = workspace, MembershipId = member,
+                    StudentId = sent.StudentId, ProgramId = sent.ProgramId, DurationMinutes = 60, AttendanceStatus = "Present",
+                    CreatedAt = lesson.CreatedAt
+                });
+                db.Lessons.Add(another);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await using var source = NpgsqlDataSource.Create(cfg.ConnectionString);
+        var transport = new OrdinaryCloseWire();
+        using var provider = new PreviewLiveKitProvider(new VideoPreviewOptions
+        {
+            Workspaces = new HashSet<Guid> { workspace }, Host = "media.tests.invalid", ApiKey = "synthetic-close-staging",
+            ApiSecret = new string('s', 32), StoreConnectionString = cfg.ConnectionString
+        }, TimeProvider.System, transport, OrdinaryDeployment);
+        var lane = new OrdinaryHttpLane(workspace, source, provider);
+        using var staged = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Staging")
+            .ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(OrdinaryPilotSettings(workspace)))
+            .ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ILessonVideoPreviewLane>();
+                services.AddSingleton<ILessonVideoPreviewLane>(lane);
+            }));
+        HttpClient StageClient() => staged.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = OrdinaryPilotOrigin });
+        using var teacherClient = StageClient();
+        using var pupilClient = StageClient();
+        using var foreign = StageClient();
+        teacherClient.DefaultRequestHeaders.Authorization = seedOwner.DefaultRequestHeaders.Authorization;
+        pupilClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pupil.AccessToken);
+        foreign.DefaultRequestHeaders.Authorization = seedForeign.DefaultRequestHeaders.Authorization;
+        string Call(Guid lesson, string role = "teacher") => $"/api/v1/{role}/lessons/{lesson:D}/video-call";
+        async Task<JsonElement> ReadOnly(HttpClient client, string where)
+        {
+            using var result = await client.GetAsync(where);
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            Assert.True(result.Headers.CacheControl?.NoStore);
+            return await result.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await seedOwner.PostAsJsonAsync(Call(lessonId) + "/end",
+            new { sessionId = Guid.NewGuid(), expectedGeneration = 1 })).StatusCode);
+        Assert.Equal(0, transport.Commands);
+        var discovered = await ReadOnly(teacherClient, Call(lessonId));
+        Assert.Equal("idle", discovered.GetProperty("state").GetString());
+        Assert.False(discovered.GetProperty("canEnd").GetBoolean());
+        using var start = await teacherClient.PostAsync(Call(lessonId), null);
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        var sessionId = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var target = new { sessionId, expectedGeneration = 1 };
+        Assert.Equal(1, transport.Creates);
+        Assert.True((await ReadOnly(teacherClient, Call(lessonId))).GetProperty("canEnd").GetBoolean());
+        var pupilPanel = await ReadOnly(pupilClient, Call(lessonId, "student"));
+        Assert.True(pupilPanel.GetProperty("canJoin").GetBoolean());
+        Assert.False(pupilPanel.GetProperty("canEnd").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await pupilClient.PostAsJsonAsync(Call(lessonId) + "/end", target)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await foreign.PostAsJsonAsync(Call(lessonId) + "/end", target)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await teacherClient.PostAsJsonAsync(Call(anotherLesson) + "/end", target)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await teacherClient.PostAsJsonAsync(Call(lessonId) + "/end",
+            new { sessionId, expectedGeneration = 2 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await teacherClient.PostAsJsonAsync(Call(lessonId) + "/end",
+            new { sessionId, expectedGeneration = 1, provider = "not-trusted" })).StatusCode);
+        using var wrongAuthority = staged.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://other.tests.invalid")
+        });
+        wrongAuthority.DefaultRequestHeaders.Authorization = seedOwner.DefaultRequestHeaders.Authorization;
+        Assert.Equal(HttpStatusCode.NotFound, (await wrongAuthority.PostAsJsonAsync(Call(lessonId) + "/end", target)).StatusCode);
+        Assert.Equal(0, transport.Deletes);
+
+        var completedAt = DateTimeOffset.UtcNow;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            (await db.Lessons.SingleAsync(row => row.Id == lessonId)).CompletedAt = completedAt;
+            await db.SaveChangesAsync();
+        }
+        var historical = await ReadOnly(teacherClient, Call(lessonId));
+        Assert.True(historical.GetProperty("canEnd").GetBoolean());
+        Assert.False(historical.GetProperty("canJoin").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await teacherClient.PostAsJsonAsync(Call(lessonId) + "/join", target)).StatusCode);
+        using var ended = await teacherClient.PostAsJsonAsync(Call(lessonId) + "/end", target);
+        Assert.Equal(HttpStatusCode.OK, ended.StatusCode);
+        Assert.True(ended.Headers.CacheControl?.NoStore);
+        Assert.Equal("ended", (await ended.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+        Assert.Equal("ended", (await ReadOnly(teacherClient, Call(lessonId))).GetProperty("state").GetString());
+        var pupilHistory = await ReadOnly(pupilClient, Call(lessonId, "student"));
+        Assert.Equal("ended", pupilHistory.GetProperty("state").GetString());
+        Assert.False(pupilHistory.GetProperty("canJoin").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await pupilClient.PostAsJsonAsync(Call(lessonId, "student") + "/join", target)).StatusCode);
+        Assert.Equal(1, transport.Deletes);
+        Assert.Equal(CallSessionState.Ended, (await lane.Store.FindAsync(workspace, sessionId, CancellationToken.None))!.State);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(completedAt.ToUnixTimeSeconds(),
+                (await db.Lessons.SingleAsync(row => row.Id == lessonId)).CompletedAt!.Value.ToUnixTimeSeconds());
+        }
+
+        using var next = await teacherClient.PostAsync(Call(anotherLesson), null);
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+        var nextId = (await next.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var nextTarget = new { sessionId = nextId, expectedGeneration = 1 };
+        transport.UnknownDelete = true;
+        using var pending = await teacherClient.PostAsJsonAsync(Call(anotherLesson) + "/end", nextTarget);
+        Assert.Equal(HttpStatusCode.Accepted, pending.StatusCode);
+        Assert.Equal("ending", (await pending.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+        var calls = transport.Commands;
+        var stillEnding = await ReadOnly(pupilClient, Call(anotherLesson, "student"));
+        Assert.Equal("ending", stillEnding.GetProperty("state").GetString());
+        Assert.False(stillEnding.GetProperty("canJoin").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await pupilClient.PostAsJsonAsync(Call(anotherLesson, "student") + "/join", nextTarget)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await teacherClient.PostAsJsonAsync(Call(anotherLesson) + "/end", nextTarget)).StatusCode);
+        Assert.Equal(calls, transport.Commands);
+        Assert.Equal(2, transport.Deletes);
+        Assert.Equal(CallSessionState.Ending, (await lane.Store.FindAsync(workspace, nextId, CancellationToken.None))!.State);
+
+        transport.UnknownDelete = false;
+        using var separate = await teacherClient.PostAsync(Call(disconnectLesson), null);
+        Assert.Equal(HttpStatusCode.OK, separate.StatusCode);
+        var separateId = (await separate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var separateTarget = new { sessionId = separateId, expectedGeneration = 1 };
+        var enteredDelete = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var returnReceipt = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.BeforeDeleteReceipt = async token =>
+        {
+            enteredDelete.SetResult(true);
+            await returnReceipt.Task.WaitAsync(token);
+            Assert.False(token.IsCancellationRequested);
+        };
+        using var callerGone = new CancellationTokenSource();
+        var aborted = teacherClient.PostAsJsonAsync(Call(disconnectLesson) + "/end", separateTarget, callerGone.Token);
+        try
+        {
+            await enteredDelete.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            callerGone.Cancel();
+            // TestServer delivers cancellation to RequestAborted immediately
+            // but its client task can wait for the in-process server pipeline.
+            returnReceipt.TrySetResult(true);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => { using var _ = await aborted; });
+        }
+        finally
+        {
+            returnReceipt.TrySetResult(true);
+        }
+
+        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        CallSession? afterDisconnect = null;
+        while (!wait.IsCancellationRequested)
+        {
+            afterDisconnect = await lane.Store.FindAsync(workspace, separateId, wait.Token);
+            if (afterDisconnect?.State == CallSessionState.Ended) break;
+            await Task.Delay(60, wait.Token);
+        }
+        Assert.Equal(CallSessionState.Ended, afterDisconnect?.State);
+        Assert.Equal(3, transport.Deletes);
+    }
+
+    private sealed class OrdinaryHttpLane(Guid workspace, NpgsqlDataSource source, PreviewLiveKitProvider provider) : ILessonVideoPreviewLane
+    {
+        public bool Allows(Guid id) => id == workspace;
+        public Uri ClientOrigin => provider.ClientOrigin;
+        public Uri? ObservedCabinetOrigin => OrdinaryPilotOrigin;
+        public bool OrdinaryCloseEnabled => true;
+        public IObservedVideoRoomProvider? ObservedProvider => provider;
+        public IPreviewCallStore Store { get; } = new PostgresCallSessionStore(source);
+        public IVideoProvider Provider => provider;
+        public IScopedVideoJoinProvider JoinProvider => provider;
+        public Task<bool> IsStoreReadyAsync(CancellationToken ct) => PostgresCallSessionStore.IsPreviewReadyAsync(source, ct);
+        public Task<bool> IsProviderReadyAsync(CancellationToken ct) => provider.IsReadyAsync(ct);
+        public Task<bool> HasRoomAsync(string room, CancellationToken ct) => provider.HasRoomAsync(room, ct);
+    }
+
+    private sealed class OrdinaryCloseWire : HttpMessageHandler
+    {
+        private readonly Dictionary<string, string> _rooms = new();
+        public int Creates, Deletes, Commands;
+        public bool UnknownDelete;
+        public Func<CancellationToken, Task>? BeforeDeleteReceipt;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("https://media.tests.invalid", request.RequestUri!.GetLeftPart(UriPartial.Authority));
+            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            Commands++;
+            object Room(string name, string metadata) => new { name, metadata, sid = "RM_synthetic" };
+            switch (request.RequestUri.Segments[^1])
+            {
+                case "CreateRoom":
+                    var name = body.GetProperty("name").GetString()!;
+                    var marker = body.GetProperty("metadata").GetString()!;
+                    Assert.StartsWith("tas-observed:", marker);
+                    _rooms.Add(name, marker);
+                    Creates++;
+                    return Json(Room(name, marker));
+                case "ListRooms":
+                    var exact = Assert.Single(body.GetProperty("names").EnumerateArray()).GetString()!;
+                    return _rooms.TryGetValue(exact, out var found) ? Json(new { rooms = new[] { Room(exact, found) } }) : Json(new { });
+                case "DeleteRoom":
+                    Deletes++;
+                    var deleting = body.GetProperty("room").GetString()!;
+                    Assert.True(_rooms.Remove(deleting));
+                    if (BeforeDeleteReceipt is not null) await BeforeDeleteReceipt(ct);
+                    // The room actually disappears, but the response is ambiguous.
+                    // A duplicate application request must not close on observation alone.
+                    return UnknownDelete ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Json(new { });
+                default:
+                    throw new InvalidOperationException("Unexpected synthetic media request.");
+            }
+        }
+        private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
+    }
+}
