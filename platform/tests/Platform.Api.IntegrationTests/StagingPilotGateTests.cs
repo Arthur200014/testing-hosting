@@ -39,8 +39,12 @@ public sealed class StagingPilotGateTests
         await app.StartAsync();
         using var client = app.GetTestClient();
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Origin + "/health/ready")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(Origin + "/api/secret")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Origin + StagingPilotGate.AccessPath)).StatusCode);
+        using var protectedResponse = await client.GetAsync(Origin + "/api/secret");
+        Assert.Equal(HttpStatusCode.Forbidden, protectedResponse.StatusCode);
+        Assert.Equal("no-referrer", Assert.Single(protectedResponse.Headers.GetValues("Referrer-Policy")));
+        using var loginPage = await client.GetAsync(Origin + StagingPilotGate.AccessPath);
+        Assert.Equal(HttpStatusCode.OK, loginPage.StatusCode);
+        Assert.Equal("same-origin", Assert.Single(loginPage.Headers.GetValues("Referrer-Policy")));
 
         using var fake = new HttpRequestMessage(HttpMethod.Get, Origin.Replace("https:", "http:") + StagingPilotGate.AccessPath);
         fake.Headers.Add("X-Forwarded-Proto", "https");
@@ -56,6 +60,7 @@ public sealed class StagingPilotGateTests
         }
 
         Assert.Equal(HttpStatusCode.BadRequest, (await Login(Secret, "https://other.test")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Login(Secret, "null")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Login(new string('B', 64), Origin)).StatusCode);
         using var good = await Login(Secret, Origin);
         Assert.Equal(HttpStatusCode.Redirect, good.StatusCode);
@@ -69,6 +74,7 @@ public sealed class StagingPilotGateTests
         request.Headers.Add("Authorization", "Bearer synthetic");
         using var passed = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, passed.StatusCode);
+        Assert.Equal("no-referrer", Assert.Single(passed.Headers.GetValues("Referrer-Policy")));
         Assert.Equal("Bearer synthetic", await passed.Content.ReadAsStringAsync());
     }
 
