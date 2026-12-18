@@ -16,6 +16,7 @@ internal sealed class StagingPilotGate
     private readonly string _session = RandomNumberGenerator.GetHexString(64);
     internal Uri Origin { get; }
     private readonly IPAddress? _proxy;
+    private int _schemeDiagnostic;
 
     private StagingPilotGate(Uri origin, string password, IPAddress? proxy)
     { Origin = origin; _password = password; _proxy = proxy; }
@@ -75,6 +76,12 @@ internal sealed class StagingPilotGate
             http.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (!http.Request.IsHttps || !string.Equals(http.Request.Host.Value, Origin.Authority, StringComparison.OrdinalIgnoreCase))
             {
+                // Only report the direct private peer once; never trust/log incoming forwarding values.
+                if (!http.Request.IsHttps && http.Request.Host.Value == Origin.Authority &&
+                    http.Connection.RemoteIpAddress is { } peer &&
+                    StagingDatabaseTls.IsPrivateIpv4(peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4().ToString() : peer.ToString()) &&
+                    Interlocked.Exchange(ref _schemeDiagnostic, 1) == 0)
+                    app.Logger.LogWarning("Pilot HTTPS normalization required for direct private peer {ProxyAddress}", peer);
                 http.Response.StatusCode = 404;
                 return;
             }
