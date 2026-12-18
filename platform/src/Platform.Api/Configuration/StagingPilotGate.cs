@@ -11,6 +11,7 @@ internal sealed class StagingPilotGate
 {
     internal const string AccessPath = "/pilot-access";
     internal const string CookieName = "__Host-tas-pilot";
+    internal static readonly object Admitted = new();
     private readonly string _password;
     private readonly string _session = RandomNumberGenerator.GetHexString(64);
     internal Uri Origin { get; }
@@ -125,6 +126,7 @@ internal sealed class StagingPilotGate
                 http.Response.StatusCode = 403;
                 return;
             }
+            http.Items[Admitted] = true;
             await next(http);
         });
     }
@@ -133,7 +135,7 @@ internal sealed class StagingPilotGate
         http.Request.Cookies.TryGetValue(CookieName, out var token) && Matches(token, _session);
 
     private static bool Matches(string? value, string expected) =>
-        value?.Length == expected.Length && CryptographicOperations.FixedTimeEquals(
+        value is not null && value.Length == expected.Length && CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(value), Encoding.UTF8.GetBytes(expected));
 
     private static Task WriteLinks(HttpContext http)
