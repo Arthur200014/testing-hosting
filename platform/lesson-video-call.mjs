@@ -25,6 +25,9 @@ export function videoAvailability(x,role) {
 }
 const sameSession=(a,b)=>a&&b&&a.id.toLowerCase()===b.id.toLowerCase()&&a.generation===b.generation;
 const joinable=a=>!!a&&(a.state===undefined?!!a.session:a.canJoin===true);
+const observedUnavailable=x=>x?.available===false&&x?.state==='unavailable'&&x.canStart===false&&
+  x.canEnd===false&&x.canJoin===false&&(x.session===null||!!sessionOf(x.session));
+const recoveryCopy='Не получилось подключиться к звонку. Урок и доска остаются открыты. Проверьте связь, чтобы попробовать снова.';
 const endCopy={
   ending:'Завершаем звонок для всех. Урок и доска остаются открыты.',
   endUnknown:'Не удалось подтвердить завершение звонка для всех. Проверьте состояние. Если связь ещё открыта, можете выйти только за себя.',
@@ -98,7 +101,8 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     const connected=phase==='connected', busy=['requesting','granted','reconnecting','leaving'].includes(phase);
     primary.hidden=fenced||busy||connected||phase==='leaveFailed'||!(canJoin||canStart);
     primary.textContent=canJoin?'Подключиться':'Начать звонок';
-    refresh.textContent=fenced?'Проверить состояние':'Проверить звонок';
+    refresh.textContent=fenced?'Проверить состояние':t.recovery?'Проверить связь':'Проверить звонок';
+    refresh.disabled=phase==='checkingRecovery';
     refresh.hidden=fenced
       ? t.closeFence.phase==='ended'||t.endWrite||t.closeReading||busy
       : busy||connected||canJoin||canStart;
@@ -113,7 +117,17 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
   }
   function hide(t) {
     if(!active(t))return;
-    t.ui?.wrap.remove();t.slot.hidden=true;t.availability=null;
+    t.ui?.wrap.remove();t.slot.hidden=true;t.availability=null;t.recovery=false;
+  }
+  function offerRecovery(t,error) {
+    // Only keep a previously verified observed-pilot panel. No old credentials,
+    // start, join, share or admin actions may be used until a fresh authorized read.
+    if(!active(t)||!t.ui||t.closeFence||t.availability?.state===undefined||
+       (error?.status!==undefined&&![409,429,502,503,504].includes(error.status)))return false;
+    t.recovery=true;
+    t.availability={...t.availability,canStart:false,canJoin:false,canEnd:false};
+    show(t,'recovery',recoveryCopy);
+    return true;
   }
   function place(t) {
     if(!active(t)||!t.ui||!t.availability)return;
@@ -209,7 +223,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     if(active(t)&&t.closeFence.phase!=='ended')await reconcileClosure(t);
   }
   function showAvailability(t,state) {
-    t.availability=state;
+    t.recovery=false;t.availability=state;
     if(!t.ui){installStyle(doc);t.ui=build(t);}
     place(t);
     const saved=state.state!==undefined&&state.session&&closureHistory.get(closureKey(t,state.session));
@@ -232,16 +246,22 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     if(!active(t)||t.discovering)return;
     if(t.closeFence){await reconcileClosure(t);return;}
     t.discovering=true;
+    const recovering=t.recovery;
+    if(recovering)show(t,'checkingRecovery','Проверяем связь со звонком.');
     try{
-      const state=videoAvailability(await request(t,'GET'),role);
+      const wire=await request(t,'GET');
       if(t.closeFence)return;
-      if(!state){hide(t);return;}
+      const state=videoAvailability(wire,role);
+      if(!state){
+        if(!recovering||!observedUnavailable(wire)||!offerRecovery(t))hide(t);
+        return;
+      }
       showAvailability(t,state);
-    }catch{if(!t.closeFence)hide(t);}
+    }catch(error){if(!t.closeFence&&(!recovering||!offerRecovery(t,error)))hide(t);}
     finally{t.discovering=false;}
   }
   async function join(t) {
-    if(!active(t)||t.busy||t.closeFence||t.handle||(!joinable(t.availability)&&!t.availability?.canStart))return;
+    if(!active(t)||t.busy||t.recovery||t.closeFence||t.handle||(!joinable(t.availability)&&!t.availability?.canStart))return;
     t.busy=true;show(t,'requesting','Проверяем доступ к звонку.');
     let access,handle,needsObservedRefresh=false;
     try {
@@ -258,9 +278,9 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
         }
         if(!session)throw new Error();
         access=credentialOf(await request(t,'POST','/join',{sessionId:session.id,expectedGeneration:session.generation}));
-      }catch{
-        // An older/disabled/unhealthy backend must not expose a partially working panel.
-        hide(t);return;
+      }catch(error){
+        if(!offerRecovery(t,error))hide(t);
+        return;
       }
       show(t,'granted','Доступ получен. Устанавливаем связь.');
       const room=new sdk.Room({adaptiveStream:false,dynacast:false});
@@ -324,9 +344,9 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
           }
         }catch{/* Still allow leaving an established local connection. */}
       }
-    }catch{
+    }catch(error){
       await disconnect(t,handle).catch(()=>{});
-      if(active(t)&&!t.closeFence)hide(t);
+      if(active(t)&&!t.closeFence&&!offerRecovery(t,error))hide(t);
     }finally{if(t.connectingHandle===handle)t.connectingHandle=null;access=null;t.busy=false;}
   }
   async function leave(t) {
@@ -419,7 +439,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     const controller=new AbortController();
     target={id:lessonId,slot,instance,controller,signal:controller.signal,availability:null,ui:null,
       handle:null,connectingHandle:null,busy:false,discovering:false,devicePending:false,camera:false,mic:false,
-      closeFence:null,endWrite:false,closeReading:false};
+      closeFence:null,endWrite:false,closeReading:false,recovery:false};
     void discovery(target);
   }
   return {sync,clear,reset};

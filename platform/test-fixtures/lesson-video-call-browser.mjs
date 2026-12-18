@@ -81,7 +81,7 @@ try {
   tls={key:await readFile(join(pem,'key.pem')),cert:await readFile(join(pem,'cert.pem'))};
 } finally {await rm(pem,{recursive:true,force:true});}
 const pending=[];
-let mode='off', activeSession=false, joinFailure=false, api=[];
+let mode='off', activeSession=false, joinFailure=false, joinDenied=false, api=[];
 let observedState='active',observedGeneration=1,endResult='accepted',finishWait=null,permissionEnd=true;
 const server=https.createServer(tls,async(req,res)=>{
   const url=new URL(req.url,'https://127.0.0.1');
@@ -108,6 +108,8 @@ const server=https.createServer(tls,async(req,res)=>{
     if(mode==='legacy')return send(404,{});
     if(mode==='failure')return send(503,{});
     if(mode==='off')return send(200,{available:false,canStart:false,session:null});
+    if(mode==='observed-unavailable')return send(200,{available:false,canStart:false,session:{id:room,generation:observedGeneration},
+      state:'unavailable',canEnd:false,canJoin:false});
     if(mode==='observed')return send(200,{available:true,canStart:role==='teacher'&&observedState==='idle',
       state:observedState,canEnd:role==='teacher'&&permissionEnd&&observedState==='active',canJoin:observedState==='active',
       session:observedState==='idle'?null:{id:room,generation:observedGeneration}});
@@ -116,6 +118,7 @@ const server=https.createServer(tls,async(req,res)=>{
   if(req.method==='POST'&&path.endsWith('/join')){
     let body='';for await(const chunk of req)body+=chunk;
     record.data=JSON.parse(body);
+    if(joinDenied)return send(403,{});
     if(joinFailure)return send(503,{});
     return send(200,{url:'wss://synthetic.invalid/',token:'aaa.bbb.ccc',expiresAt:new Date(Date.now()+20000).toISOString()});
   }
@@ -160,6 +163,8 @@ try{
     await page.evaluate(([auth,media])=>window.initTestUi(auth,media),['synthetic-cabinet-test-bearer','aaa.bbb.ccc']);
     return page;
   }
+  const recoveryOnly=process.argv.includes('--recovery-only');
+  if(!recoveryOnly){
   for(const [role,context] of [['teacher',ctx],['student',ctx2]]){
     const ordinary=await context.newPage();
     const videoRequests=[];
@@ -412,8 +417,66 @@ try{
   assert.equal((await audit(pupilRace)).board,'Работа сохранена при гонке');
   assert.equal(countWrites(),5);
   report.push('confirmed matching end survives a racing rejected local leave without a false retry or lost board');
+  }
+
+  // One scoped scenario; run with --recovery-only to avoid repeating unrelated tests.
+  const callsBefore=api.length;
+  mode='observed-unavailable';observedState='active';observedGeneration=1;joinFailure=false;
+  const recovering=await open(ctx2,'student');
+  const joinCall=()=>recovering.getByRole('button',{name:'Подключиться',exact:true});
+  const checkLink=()=>recovering.getByRole('button',{name:'Проверить связь',exact:true});
+  const expectRead=()=>recovering.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/video-call'));
+  const initialRead=expectRead();
+  await sync(recovering,lesson);await initialRead;await noPanel(recovering);
+  assert.equal((await audit(recovering)).loads,0);
+
+  mode='observed';
+  await sync(recovering,lesson,2);await joinCall().click();
+  await recovering.locator('[data-call-state=connected]').waitFor();
+  await recovering.locator('#board textarea').fill('Работа на той же доске');
+  await recovering.evaluate(()=>window.testUi.network('dc',57)); // test SDK: ordinary connection loss, not ROOM_DELETED
+  await recovering.locator('[data-call-state=ready]').waitFor();
+  joinFailure=true;
+  await joinCall().click();
+  await recovering.locator('[data-call-state=recovery]').waitFor();
+  assert.equal(await joinCall().count(),0);
+  assert.equal((await audit(recovering)).connects,1);
+
+  for(const unavailable of ['failure','observed-unavailable']){
+    mode=unavailable;
+    const reread=expectRead();await checkLink().click();await reread;
+    await recovering.locator('[data-call-state=recovery]').waitFor();
+    assert.equal(await joinCall().count(),0);
+  }
+  mode='observed';joinFailure=false;
+  const freshRead=expectRead();await checkLink().click();await freshRead;
+  await joinCall().waitFor();
+  assert.equal((await audit(recovering)).connects,1);
+  assert.deepEqual(api.slice(callsBefore).map(x=>x.method),['GET','GET','POST','POST','GET','GET','GET']);
+  await joinCall().click();
+  await recovering.locator('[data-call-state=connected]').waitFor();
+  assert.equal((await audit(recovering)).connects,2);
+  assert.equal((await audit(recovering)).board,'Работа на той же доске');
+  assert.equal((await audit(recovering)).exposed,false);
+
+  await recovering.evaluate(()=>window.testUi.network('dc',57));
+  await recovering.locator('[data-call-state=ready]').waitFor();
+  joinDenied=true;
+  await joinCall().click();
+  await recovering.waitForFunction(()=>window.testUi.audit().hidden);
+  assert.equal(await checkLink().count(),0); // revoked access never produces a recovery button
+  const recoveryCalls=api.slice(callsBefore);
+  assert.deepEqual(recoveryCalls.map(x=>x.method),['GET','GET','POST','POST','GET','GET','GET','POST','POST']);
+  for(const x of recoveryCalls){
+    assert.equal(x.path,'/api/v1/student/lessons/'+lesson+'/video-call'+(x.method==='POST'?'/join':''));
+    assert.equal(x.authorized,true);
+    if(x.method==='POST')assert.deepEqual(x.data,{sessionId:room,expectedGeneration:1});
+  }
+  assert.equal((await audit(recovering)).board,'Работа на той же доске');
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,pinnedSdkLoading:true,scenarios:report},null,2));
+  report.push('same lesson and board: interrupted call → failed join → explicit read-only checks → explicit fresh-credential rejoin; initial unavailable and revoked access remain hidden');
+  console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,
+    pinnedSdkLoading:!recoveryOnly,scenarios:report},null,2));
 }finally{
   if(browser)await browser.close();
   await new Promise(resolve=>server.close(resolve));
