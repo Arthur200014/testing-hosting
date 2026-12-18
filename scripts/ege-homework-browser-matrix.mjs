@@ -453,7 +453,8 @@ async function teacherOgeCatalogSmoke() {
     await page.locator('#homeworkTask').selectOption('17');
     await page.locator('#homeworkId').selectOption('HW-OGE17-GUIDE-PART2-MONTHLY');
     await page.locator('#saveLesson').click();
-    await page.locator('#lessonSuccess.show').waitFor({timeout:10000});
+    // The first save's success node can still be visible while the next request is in flight.
+    await assignment.filter({hasText:otherOge[17-6].homeworkUrl}).waitFor({timeout:10000});
     assert.equal(posts.length,2);
     assert.equal(posts.at(-1).homeworkId,'HW-OGE17-GUIDE-PART2-MONTHLY');
     await confirmCopy(otherOge[17-6].homeworkUrl);
