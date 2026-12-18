@@ -76,6 +76,8 @@ if (args.Contains("--db-role-readonly", StringComparer.Ordinal))
     return;
 }
 
+using var stagingTls = await StagingDatabaseTls.ReadAsync(builder.Environment, builder.Configuration);
+
 TestingHosting.Platform.Boards.HostedBoardPilot.Register(builder);
 TestingHosting.Platform.Boards.SignalRBoardPilot.Register(builder);
 TestingHosting.Platform.InteractiveLessons.InteractiveEndpoints.Register(builder);
@@ -106,7 +108,7 @@ builder.Services.AddSingleton<IStudentCodeHasher>(serviceProvider =>
 SessionEndpoints.Register(builder.Services);
 StudentEndpoints.Register(builder.Services);
 LessonEndpoints.Register(builder.Services);
-TestingHosting.Platform.VideoConferencing.LessonVideoPreviewLane.Register(builder);
+TestingHosting.Platform.VideoConferencing.LessonVideoPreviewLane.Register(builder, stagingTls);
 SubscriptionEndpoints.Register(builder.Services);
 HomeworkEndpoints.Register(builder.Services);
 builder.Services.AddSingleton(serviceProvider => new TeacherInviteCodeIssuer(
@@ -126,10 +128,18 @@ builder.Services.AddSingleton<TeacherTokenIssuer>();
 builder.Services.AddScoped<IAuthorizationHandler, ActiveTeacherSessionHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, ActiveStudentBrowserSessionHandler>();
 builder.Services.AddSingleton<StudentTokenIssuer>();
-builder.Services.AddDbContext<PlatformDbContext>(options =>
-    options.UseNpgsql(
-        StartupConfiguration.GetConnectionString(builder.Configuration),
-        postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "public")));
+if (stagingTls is not null)
+    builder.Services.AddSingleton<Npgsql.NpgsqlDataSource>(_ =>
+        stagingTls.CreateDataSource(StartupConfiguration.GetConnectionString(builder.Configuration)));
+builder.Services.AddDbContext<PlatformDbContext>((services, options) =>
+{
+    if (stagingTls is null)
+        options.UseNpgsql(StartupConfiguration.GetConnectionString(builder.Configuration),
+            postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "public"));
+    else
+        options.UseNpgsql(services.GetRequiredService<Npgsql.NpgsqlDataSource>(),
+            postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "public"));
+});
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"])
     .AddCheck<DatabaseMigrationsHealthCheck>("migrations", tags: ["migrations"],
@@ -277,7 +287,8 @@ if (serveMigrated && !await MigrationStartupGate.IsReadyAsync(app.Services))
 // test explicitly opts into the real process guard.
 await using var admission = !app.Environment.IsEnvironment("IntegrationTests") ||
     app.Configuration.GetValue<bool>("WorkspaceActivation:TestAdmission")
-    ? await WorkspaceMaintenanceAdmission.AcquireAsync(StartupConfiguration.GetConnectionString(app.Configuration))
+    ? await WorkspaceMaintenanceAdmission.AcquireAsync(StartupConfiguration.GetConnectionString(app.Configuration),
+        tlsOptions: stagingTls?.For(StartupConfiguration.GetConnectionString(app.Configuration)))
     : null;
 if(admission is not null)
 {
