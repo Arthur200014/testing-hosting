@@ -1112,7 +1112,7 @@ function parseAnswerValue(raw){
 }
 function answerIsCorrect(raw,expected){const v=parseAnswerValue(raw);return Number.isFinite(v)&&Math.abs(v-Number(expected))<=1e-6*Math.max(1,Math.abs(Number(expected)))}
 function showAnswerFx(ok,answerTex=""){
- const fx=$("#answerFx");if(!fx)return;fx.className=`answer-fx ${ok?"good":"bad"} show`;$("#answerFxIcon").textContent=ok?"✓":"×";$("#answerFxTitle").textContent=ok?"Верно!":"Пока неверно";$("#answerFxText").textContent=ok?"Ответ принят":"Проверь преобразования и знак";
+ const fx=$("#answerFx");if(!fx)return;playPairTone(ok);fx.className=`answer-fx ${ok?"good":"bad"} show`;$("#answerFxIcon").textContent=ok?"✓":"×";$("#answerFxTitle").textContent=ok?"Верно!":"Пока неверно";$("#answerFxText").textContent=ok?"Ответ принят":"Проверь преобразования и знак";
  if(!ok){document.body.classList.remove("answer-wrong");void document.body.offsetWidth;document.body.classList.add("answer-wrong");setTimeout(()=>document.body.classList.remove("answer-wrong"),450)}
  clearTimeout(showAnswerFx.t);showAnswerFx.t=setTimeout(()=>fx.className="answer-fx",850);
 }
@@ -1171,6 +1171,12 @@ function applyGeneratorState(topic,value,remote=false){
  if(!value?.task)return;const prev=generatorState[topic];generatorState[topic]=JSON.parse(JSON.stringify(value));if(generatorState[topic].solutionStep==null)generatorState[topic].solutionStep=0;renderGenerator(topic,remote);
  if(value.checked!==null&&value.checked!==undefined&&value.checkRev&&value.checkRev!==prev?.checkRev)showAnswerFx(!!value.checked,value.task.answerTex);
 }
+function sendAnswerDraft(key,send){
+ const at=performance.now(),entry=generatorInputTimers[key]||{at:-Infinity};generatorInputTimers[key]=entry;
+ clearTimeout(entry.timer);
+ if(at-entry.at>=65){entry.at=at;send();return;}
+ entry.timer=setTimeout(()=>{entry.at=performance.now();send();},65);
+}
 function emitGeneratorState(topic){emit("guide:interaction",{id:`gen-${topic}`,value:generatorState[topic]})}
 function newGeneratorTask(topic){
  const gen=GENERATORS[topic];if(!gen)return;generatorState[topic]={task:gen(),answerText:"",checked:null,checkRev:0,solutionStep:0};renderGenerator(topic);emitGeneratorState(topic);emit("guide:clearboard",{reason:"new-task",topic});
@@ -1184,7 +1190,7 @@ $$("[data-gen-check]").forEach(btn=>btn.addEventListener("click",()=>{
 }));
 $$("[data-gen-answer]").forEach(input=>input.addEventListener("input",()=>{
  const topic=input.dataset.genAnswer,st=generatorState[topic];if(!st)return;st.answerText=input.value;st.checked=null;renderGenerator(topic);
- clearTimeout(generatorInputTimers[topic]);generatorInputTimers[topic]=setTimeout(()=>emitGeneratorState(topic),120);
+ sendAnswerDraft("gen-"+topic,()=>{if(generatorState[topic]?.task===st.task)emitGeneratorState(topic);});
 }));
 /* Парная отработка: обе карточки сохраняют прототип; номера и ответы независимы. */
 const PAIR_PROTOTYPES={
@@ -1306,12 +1312,21 @@ function renderPairGenerator(topic,forceInput=false){
    const disclosure=$(`[data-pair-details="${slot}"]`,card);if(shown>0&&disclosure&&!disclosure.open)disclosure.open=true;
  }
 }
-function showPairFeedback(ok){showAnswerFx(!!ok);playPairTone(!!ok)}
+function showPairFeedback(ok){showAnswerFx(!!ok)}
 let pairAudio=null;
+const answerSoundKey='ege6-guide-answer-sounds';
+const answerSoundButton=document.createElement('button');answerSoundButton.type='button';
+let answerSound=true;try{answerSound=localStorage.getItem(answerSoundKey)!=='off'}catch{}
+function paintAnswerSound(){answerSoundButton.textContent=answerSound?'🔊 Эффекты':'🔇 Эффекты';answerSoundButton.setAttribute('aria-pressed',String(answerSound));}
+function wakePairAudio(){if(!answerSound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;
+ pairAudio??=new Ctx();if(pairAudio.state==='suspended')pairAudio.resume().catch(()=>{});
+}catch{}}
+answerSoundButton.onclick=()=>{answerSound=!answerSound;try{localStorage.setItem(answerSoundKey,answerSound?'on':'off')}catch{}paintAnswerSound();if(answerSound)wakePairAudio();};
+$('#musicDock').append(answerSoundButton);paintAnswerSound();
+document.addEventListener('pointerdown',wakePairAudio,{passive:true});document.addEventListener('keydown',wakePairAudio);
 function playPairTone(ok){
  try{
-   const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;
-   if(!pairAudio)pairAudio=new Ctx();if(pairAudio.state==='suspended')pairAudio.resume().catch(()=>{});
+   if(!answerSound)return;wakePairAudio();if(!pairAudio||pairAudio.state!=='running')return;
    const start=pairAudio.currentTime;
    (ok?[659.25,880]:[220,174.61]).forEach((freq,i)=>{
      const osc=pairAudio.createOscillator(),gain=pairAudio.createGain(),t=start+i*.105;
@@ -1391,7 +1406,8 @@ document.addEventListener('input',e=>{
  const [topic,s]=input.dataset.pairAnswer.split(':'),slot=Number(s),lane=pairLane(generatorState[topic]||{},slot);if(!lane?.task)return;
  lane.answerText=input.value;lane.checked=null;lane.error='';renderPairGenerator(topic);
  if(e.isTrusted)window.GuideApp?.onPairInput?.(topic,slot,lane.task,input.value);
- const key=`pair-${topic}-${slot}`;clearTimeout(generatorInputTimers[key]);generatorInputTimers[key]=setTimeout(()=>emitPairLane(topic,slot),110);
+ const key='gen-slot-'+topic+'-'+slot,taskId=lane.task.id;
+ sendAnswerDraft(key,()=>{if(pairLane(generatorState[topic]||{},slot)?.task?.id===taskId)emitPairLane(topic,slot);});
 });
 
 const openChapters=new Set(sectionIds.filter(id=>id!=="intro"));
@@ -1575,6 +1591,7 @@ realtime.createTeacherCursor({getRole:()=>role==='teacher'&&joined&&boardTool===
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)],clone=o=>o?JSON.parse(JSON.stringify(o)):o,uuid=()=>crypto.randomUUID?.()||('id-'+Date.now()+'-'+Math.random().toString(36).slice(2));
 let role="",me=null,student=null,studentKey="",joined=false,joining=false,localState=null,lastStateVersion=-1,liveMembers={},stateUnsub=null,strokesUnsub=null,membersUnsub=null,messagesUnsub=null,interactionsUnsub=null,waitingUnsub=null,memberPath=null,browserClientId=sessionStorage.getItem(CLIENT_ID_KEY),verificationRun=0,verificationStatus="",studentJoinReady=false;
 if(!browserClientId){browserClientId='client-'+uuid();sessionStorage.setItem(CLIENT_ID_KEY,browserClientId)}
+const interactionClientId=uuid();
 // The score belongs to the verified pupil on this device. Shared exercise
 // snapshots contain both lanes, including teacher edits, and are not attempts.
 const resultTopics = {
@@ -2010,7 +2027,12 @@ function prepareConnected(){
   });
 }
 function saveHostBackup(){if(role!=='teacher'||!localState)return;try{localStorage.setItem(HOST_SAVE_KEY,JSON.stringify({schemaVersion:SCHEMA_VERSION,updatedAt:Date.now(),state:localState}))}catch{}}
-async function connectRealtime(){stateUnsub?.();strokesUnsub?.();membersUnsub?.();messagesUnsub?.();interactionsUnsub?.();const opened=Date.now();stateUnsub=realtime.subscribeValue('state',snap=>{const s=normalizeState(snap.val());if(!s)return;if(s.schemaVersion!==SCHEMA_VERSION){GuideApp.toast('Сессия создана другой версией гайда. Учителю нужно начать новое занятие.','bad');return}localState=s;syncResultSeat();if(role==='student'&&joined&&studentKey&&!s.students?.[studentKey]&&!joining){joined=false;joinStudent(student).catch(()=>{});return}if(Number(s.version)!==lastStateVersion){lastStateVersion=Number(s.version);GuideApp.applySharedUi(s.ui);if(role==='teacher')saveHostBackup()}if(Number(s.boardEpoch)!==boardEpoch){boardEpoch=Number(s.boardEpoch);renderBoard()}},()=>lessonUI.setStatus('offline','нет доступа к общей сессии'));strokeCache={};renderBoard();const strokeUnsubs=[realtime.subscribeChildAdded('strokes',snap=>{const id=snap.key,v=snap.val();if(!id||!v)return;strokeCache[id]=v;upsertRemoteStroke(id,v)}),realtime.subscribeChildChanged('strokes',snap=>{const id=snap.key,v=snap.val();if(!id||!v)return;strokeCache[id]=v;upsertRemoteStroke(id,v)}),realtime.subscribeChildRemoved('strokes',snap=>{const id=snap.key;if(!id)return;delete strokeCache[id];removeRemoteStroke(id)})];strokesUnsub=()=>strokeUnsubs.forEach(fn=>{try{fn?.()}catch{}});membersUnsub=realtime.subscribeValue('members',snap=>{liveMembers=snap.val()||{};renderMembers()});messagesUnsub=realtime.subscribeChildAdded('messages',snap=>{const env=snap.val();if(!env||env.senderId===browserClientId||Number(env.clientAt||0)<opened-5000)return;const p=env.payload||{};if(p.type==='teacherCursor'&&role==='student')renderTeacherCursor(p);if(p.type==='pullScroll'&&role==='student')applyTeacherPull(p)});interactionsUnsub=realtime.subscribeValue('interactions',snap=>{const all=snap.val()||{};for(const [id,p] of Object.entries(all))if(p&&'value'in p)GuideApp.applyInteraction(id,p.value,true)});memberPath=`members/${browserClientId}`;registerPresence().catch(()=>lessonUI.setStatus('offline','нет связи с общей сессией'))}
+async function connectRealtime(){stateUnsub?.();strokesUnsub?.();membersUnsub?.();messagesUnsub?.();interactionsUnsub?.();const opened=Date.now();stateUnsub=realtime.subscribeValue('state',snap=>{const s=normalizeState(snap.val());if(!s)return;if(s.schemaVersion!==SCHEMA_VERSION){GuideApp.toast('Сессия создана другой версией гайда. Учителю нужно начать новое занятие.','bad');return}localState=s;syncResultSeat();if(role==='student'&&joined&&studentKey&&!s.students?.[studentKey]&&!joining){joined=false;joinStudent(student).catch(()=>{});return}if(Number(s.version)!==lastStateVersion){lastStateVersion=Number(s.version);GuideApp.applySharedUi(s.ui);if(role==='teacher')saveHostBackup()}if(Number(s.boardEpoch)!==boardEpoch){boardEpoch=Number(s.boardEpoch);renderBoard()}},()=>lessonUI.setStatus('offline','нет доступа к общей сессии'));strokeCache={};renderBoard();const strokeUnsubs=[realtime.subscribeChildAdded('strokes',snap=>{const id=snap.key,v=snap.val();if(!id||!v)return;strokeCache[id]=v;upsertRemoteStroke(id,v)}),realtime.subscribeChildChanged('strokes',snap=>{const id=snap.key,v=snap.val();if(!id||!v)return;strokeCache[id]=v;upsertRemoteStroke(id,v)}),realtime.subscribeChildRemoved('strokes',snap=>{const id=snap.key;if(!id)return;delete strokeCache[id];removeRemoteStroke(id)})];strokesUnsub=()=>strokeUnsubs.forEach(fn=>{try{fn?.()}catch{}});membersUnsub=realtime.subscribeValue('members',snap=>{liveMembers=snap.val()||{};renderMembers()});messagesUnsub=realtime.subscribeChildAdded('messages',snap=>{const env=snap.val();if(!env||env.senderId===browserClientId||Number(env.clientAt||0)<opened-5000)return;const p=env.payload||{};if(p.type==='teacherCursor'&&role==='student')renderTeacherCursor(p);if(p.type==='pullScroll'&&role==='student')applyTeacherPull(p)});const lastInteraction=new Map();interactionsUnsub=realtime.subscribeValue('interactions',snap=>{const all=snap.val()||{};
+ for(const [id,p] of Object.entries(all)){if(!p||!('value'in p))continue;
+  const revision=JSON.stringify(p);if(lastInteraction.get(id)===revision)continue;lastInteraction.set(id,revision);
+  if(p.client!==interactionClientId)GuideApp.applyInteraction(id,p.value,true);
+ }
+});memberPath=`members/${browserClientId}`;registerPresence().catch(()=>lessonUI.setStatus('offline','нет связи с общей сессией'))}
 let memberPresence=null;
 async function registerPresence(){
  if(!joined||!role||!me||!memberPath)return;
@@ -2025,7 +2047,7 @@ async function registerPresence(){
 function renderMembers(){lessonUI.setMembers(lessonConnected()?liveMembers:{})}
 async function transactUi(mut){if(!joined)return;try{await sharedTransport.transaction('state',current=>{const s=normalizeState(current||localState);if(!s)return;mut(s.ui);s.version++;return s})}catch{lessonUI.setStatus('offline','изменение отправится после восстановления сети')}}
 window.addEventListener('guide:section',e=>transactUi(ui=>ui.currentSection=e.detail.id));window.addEventListener('guide:practice',e=>transactUi(ui=>{ui.practice[e.detail.topic]=Number(e.detail.index)||0}));window.addEventListener('guide:reveal',e=>transactUi(ui=>{ui.revealedAnswers[e.detail.key]=!!e.detail.value}));
-window.addEventListener('guide:interaction',e=>{if(!joined)return;const id=String(e.detail.id||'').replace(/[.#$\[\]\/]/g,'-');sharedTransport.set(`interactions/${id}`,{value:e.detail.value,updatedBy:me.id,updatedAt:Date.now()}).catch(()=>lessonUI.setStatus('offline','интерактив отправится после восстановления сети'))});
+window.addEventListener('guide:interaction',e=>{if(!joined)return;const id=String(e.detail.id||'').replace(/[.#$\[\]\/]/g,'-');sharedTransport.set(`interactions/${id}`,{value:e.detail.value,updatedBy:me.id,updatedAt:Date.now(),client:interactionClientId}).catch(()=>lessonUI.setStatus('offline','интерактив отправится после восстановления сети'))});
 // Board — единая документная доска, плавная локальная линия, полная синхронизация без скролла.
 let boardTool='cursor',strokeCache={},activeStroke=null,lastPush=0,pushTimer=0,boardEpoch=0,eraseLast=null,eraseBusy=new Set(),activePathEl=null,activeRenderRaf=0,boardResizeRaf=0,currentPointerId=null;
 const boardSvg=$('#globalBoard'),teacherCursor=$('#globalTeacherCursor');

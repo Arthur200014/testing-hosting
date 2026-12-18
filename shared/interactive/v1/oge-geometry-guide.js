@@ -362,8 +362,8 @@ export async function bootGeometryGuide(config){
   const el=$('#ogeFeedback');el.hidden=true;void el.offsetWidth;el.dataset.result=good?'good':'bad';el.hidden=false;
   el.textContent=good?'✓':'↻';feedbackTimer=setTimeout(()=>{el.hidden=true;},720);
   result.textContent=message;result.dataset.result=good?'good':'bad';
-  if(good)sheetSurprise?.cancel();
-  cueSheet(good?'good':sheetSurprise?.wrong(input.value)?'surprise':'bad');
+  if(good)sheetSurprise?.cancel();else sheetSurprise?.wrong(input.value);
+  cueSheet(good?'good':'bad');
  }
  function progress(){
   const done=new Set([...solved].map(id=>byId.get(id)?.prototypeId).filter(Boolean));
@@ -379,56 +379,72 @@ export async function bootGeometryGuide(config){
   $('#ogeNext').disabled=blocked||ix>=pages.length-1;
   $('#ogeVariant').disabled=blocked||(groups.get(current.prototypeId)?.length||0)<2;
  }
- const sharedAnswers=create('div');
- sharedAnswers.id='ogeSharedAnswers';sharedAnswers.hidden=true;
- sharedAnswers.setAttribute('role','group');sharedAnswers.setAttribute('aria-label','Ответы участников');
- $('#ogeAnswer').after(sharedAnswers);
- let roomDrafts={},draftTimer,stopDrafts,lastDraft='';
- function draftLabel(id){
-  const m=roomMembers[id];
-  if(m?.role==='teacher'&&m.online)return 'Учитель';
-  for(const slot of memberSlots)if(seatOwners[slot]===id&&m?.role==='student')return 'Ученик '+slot;
-  return '';
+ // A collaborative lesson has one worksheet field. Entries stay under the
+ // author's existing path and are ordered across authors for this exact turn.
+ let roomDrafts={},draftTimer,stopDrafts,draftView='',visibleDraft=null,applyingRoomDraft=false;
+ const validMathDraft=value=>typeof value==='string'&&value.length<=40&&
+  /^[0-9eExX.,+/−\- *^|_()\[\]{}<>=≤≥∞∪∩∅±×÷⋅·;:]*$/u.test(value);
+ const newerDraft=(a,b)=>!b||a.at>b.at||a.at===b.at&&a.id>b.id;
+ function applyWorksheetValue(value){
+  if(input.value===value)return;
+  // The foundation display listens to input to update native choices and
+  // matching controls. A remote update must not persist/echo or grade it.
+  applyingRoomDraft=true;
+  try{
+   input.value=value;
+   for(const option of document.querySelectorAll('[data-oge-choice]'))
+    option.setAttribute('aria-pressed',String(value.includes(option.dataset.ogeChoice)));
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+  }finally{applyingRoomDraft=false;}
  }
- function mathDraft(value){
-  const raw=typeof value==='string'?value.trim():'';
-  return raw.length<=32&&/^[+−-]?[0-9.,]+(?:[ /][0-9.,+-]*)?$/.test(raw)?raw:'';
- }
- function showSharedAnswers(){
-  sharedAnswers.replaceChildren();
-  if(collaborative()&&canDriveWork()){
-   for(const [id,draft] of Object.entries(roomDrafts)){
-    if(id===member||draft?.task!==current.id||draft.pageRev!==worksheetRevision(roomMeta))continue;
-    const label=draftLabel(id),value=mathDraft(draft.value);
-    if(label&&value)sharedAnswers.append(create('span',label+': '+value));
-   }
+ function showWorksheetDraft(){
+  if(!collaborative())return;
+  const task=current.id,pageRev=worksheetRevision(roomMeta),view=epoch+':'+task+':'+pageRev;
+  if(draftView!==view){
+   draftView=view;visibleDraft=null;clearTimeout(draftTimer);draftTimer=null;
+   applyWorksheetValue('');
   }
-  sharedAnswers.hidden=!sharedAnswers.childElementCount;
+  if(!canDriveWork()||draftTimer)return;
+  let candidate=visibleDraft;
+  for(const [id,draft] of Object.entries(roomDrafts)){
+   const sender=roomMembers[id];
+   if(!sender?.online||!(sender.role==='teacher'||sender.role==='student'&&seatOwners.epoch===epoch&&seatOwners[sender.seat]===id)||
+    draft?.task!==task||draft.pageRev!==pageRev||!okId(draft.id)||draft.id.length>64||
+    !Number.isSafeInteger(draft.at)||draft.at<0||draft.at>Date.now()+serverClockOffset+10_000||
+    !validMathDraft(draft.value)||!newerDraft(draft,candidate))continue;
+   candidate=draft;
+  }
+  if(candidate!==visibleDraft){visibleDraft=candidate;applyWorksheetValue(candidate.value);}
  }
  function syncDraftsSubscription(){
-  if(!collaborative()||!canDriveWork())return;
-  if(stopDrafts)return;
-  const key=epoch;
+  if(!collaborative()||!canDriveWork()||stopDrafts)return;
+  const key=epoch,actor=member;
   stopDrafts=transport.subscribe('epochs/'+key+'/worksheetAnswers',snap=>{
-   if(epoch!==key||!canDriveWork())return;
+   if(epoch!==key||member!==actor||!collaborative()||!canDriveWork())return;
    const data=snap.val();roomDrafts=data&&typeof data==='object'?data:{};
-   showSharedAnswers();
-  },()=>notify('Не удалось показать ответы участников.'));
+   // Ignore the old snapshot while an unsent local network edit is being
+   // coalesced; local typing wins over older echoes without moving the caret.
+   if(!draftTimer)showWorksheetDraft();
+  },()=>notify('Не удалось синхронизировать поле ответа.'));
  }
  function sendMathDraft(){
+  const key=epoch,actor=member,task=current.id,pageRev=worksheetRevision(roomMeta),value=input.value;
+  if(!collaborative()||!canDriveWork()||!net||!validMathDraft(value))return;
+  const next={task,pageRev,value,id:uuid(),at:Math.max(Math.round(Date.now()+serverClockOffset),(visibleDraft?.at??0)+1)};
+  const rt=transport,path='epochs/'+key+'/worksheetAnswers/'+actor;
+  const sameWorksheet=()=>epoch===key&&member===actor&&current.id===task&&worksheetRevision(roomMeta)===pageRev&&
+   net&&collaborative()&&canDriveWork()&&transport===rt;
   clearTimeout(draftTimer);
-  const key=epoch,actor=member,task=current.id,pageRev=worksheetRevision(roomMeta),value=mathDraft(input.value);
-  if(!collaborative()||!canDriveWork()||!net)return;
   draftTimer=setTimeout(()=>{
-   if(epoch!==key||member!==actor||current.id!==task||worksheetRevision(roomMeta)!==pageRev||!net||!collaborative()||!canDriveWork())return;
-   const sent=[task,pageRev,value].join(':');
-   if(lastDraft===sent)return;
-   lastDraft=sent;
-   const path='epochs/'+key+'/worksheetAnswers/'+actor;
-   void transport.set(path,{task,pageRev,value}).catch(()=>{
-    if(epoch===key&&member===actor&&lastDraft===sent)lastDraft='';
+   draftTimer=null;
+   if(!sameWorksheet()||input.value!==value)return;
+   if(visibleDraft?.value===value){showWorksheetDraft();return;}
+   visibleDraft={...next,at:Math.max(next.at,(visibleDraft?.at??0)+1)};
+   const published=visibleDraft;
+   void rt.set(path,published).catch(()=>{
+    if(sameWorksheet()&&visibleDraft===published){visibleDraft=null;notify('Не удалось синхронизировать поле ответа.');}
    });
-  },90);
+  },55);
  }
  function roomUI(){
   document.body.dataset.role=role||'solo';
@@ -442,7 +458,7 @@ export async function bootGeometryGuide(config){
   $('#ogeView').hidden=!teacher();
   if(collaborative()&&canDriveWork())$('#ogeRoom').title='Листы, рукописные пометки и учебные ответы видны участникам этого урока';
   else $('#ogeRoom').removeAttribute('title');
-  syncPagingControls();showSharedAnswers();
+  syncPagingControls();showWorksheetDraft();
   const roster=$('#ogeRoster');if(roster){const people=Object.values(roomMembers).filter(x=>x?.online);roster.hidden=!joined();roster.textContent=joined()?(net?people.length+' онлайн':'Нет сети'):'';}
   for(const b of document.querySelectorAll('[data-oge-seat]'))b.setAttribute('aria-pressed',String(b.dataset.ogeSeat===seat));
  }
@@ -451,7 +467,7 @@ export async function bootGeometryGuide(config){
   pointer?.flush();
   current=task;
   if(!joined()){localCurrent=task;save(prefix+':page',task.id);}
-  if(rendered===task.id&&!force){progress();showSharedAnswers();return;}
+  if(rendered===task.id&&!force){progress();showWorksheetDraft();return;}
   const changed=!!rendered&&rendered!==task.id;
   rendered=task.id;
   resizePane('work');
@@ -466,7 +482,7 @@ export async function bootGeometryGuide(config){
   document.body.style.setProperty('--diagram-ratio',box?.height?String(box.width/box.height):'1.6667');
   f.replaceChildren(...(d?[d]:[]));
   if(!d)f.setAttribute('aria-hidden','true');else f.removeAttribute('aria-hidden');
-  input.value=typeof drafts[task.id]==='string'?drafts[task.id]:'';
+  if(!collaborative())input.value=typeof drafts[task.id]==='string'?drafts[task.id]:'';
   $('#ogeChoices').hidden=config.exam!==19;
   $('#ogeHelp').disabled=!task.hint&&!task.explain;
   for(const c of document.querySelectorAll('[data-oge-choice]'))c.setAttribute('aria-pressed',String(input.value.includes(c.dataset.ogeChoice)));
@@ -474,7 +490,7 @@ export async function bootGeometryGuide(config){
   syncPagingControls();
   input.disabled=$('#ogeCheck').disabled=!canWriteSheet();
   for(const c of document.querySelectorAll('[data-oge-choice]'))c.disabled=!canWriteSheet();
-  showSharedAnswers();
+  showWorksheetDraft();
   syncInk();progress();
   if(changed){
    celebration.cancel();
@@ -543,6 +559,7 @@ export async function bootGeometryGuide(config){
   if(cards.length>1)void choose(cards[(i+1)%cards.length]);
  }
  function remember(){
+  if(applyingRoomDraft)return;
   drafts[current.id]=input.value.slice(0,40);
   if(config.exam===19)for(const choice of document.querySelectorAll('[data-oge-choice]'))choice.setAttribute('aria-pressed',String(input.value.includes(choice.dataset.ogeChoice)));
   if(!joined())save(prefix+':drafts',drafts);else if(profileKey)save(profileKey+':drafts',drafts);
@@ -556,7 +573,7 @@ export async function bootGeometryGuide(config){
   const good=geometryAnswerMatches(input.value,current.answers,config.exam===19);
   if(good){solved.add(current.id);if(!joined())save(prefix+':solved',[...own]);else if(profileKey)save(profileKey+':solved',[...solved]);progress();}
   showFeedback(good,good?'Верно!':'Пока неверно. Попробуйте ещё или откройте подсказку.');
-  if(good)signalCelebration();
+  if(good)signalCelebration();else signalWorksheetCue(false);
  }
  function openDialog(heading,build){
   dialogFocus=document.activeElement;$('#ogeDialogTitle').textContent=heading;dlgBody.replaceChildren();build(dlgBody);
@@ -615,22 +632,24 @@ export async function bootGeometryGuide(config){
  const liveSceneAllowed=()=>joined()&&role!=='observer'&&canDriveWork()&&roomMeta?.collab===1;
  const scenePath=()=>`epochs/${epoch}/scene`;
  const celebration=createLessonCelebration();
- let stopCelebrations,serverClockOffset=0;
+ let stopCelebrations,stopWrongAnswers,serverClockOffset=0;
  const effectScope=()=>({epoch,page:current.id,turn:worksheetRevision(roomMeta),
   scene:activity.open&&sceneView?.kind===activity.dataset.kind?sceneView.id:''});
  const effectHost=()=>reference.open?reference:activity.open?
   activity.querySelector('dialog[data-kind="lab"][open]')||activity:dialog.open?dialog:document.body;
- function signalCelebration(){
-  celebration.play(effectHost());
+ function signalCelebration(){celebration.play(effectHost());signalWorksheetCue(true);}
+ function signalWorksheetCue(good){
   if(!liveSceneAllowed()||!net||!transport)return;
-  void transport.set('epochs/'+epoch+'/celebration',{...effectScope(),id:uuid(),client:sceneClient,member,
+  // Retain the successful-salute wire format and path for an already open
+  // guide. Wrong feedback must never look like a success to an older client.
+  const path=good?'celebration':'worksheetWrong';
+  void transport.set('epochs/'+epoch+'/'+path,{...effectScope(),id:uuid(),client:sceneClient,member,
    at:Date.now()+serverClockOffset}).catch(()=>{});
  }
- function listenCelebrations(){
-  if(stopCelebrations||!liveSceneAllowed()||!net)return;
+ function listenWorksheetCue(path,good){
   const roomEpoch=epoch,roomMember=member,seen=new Set();
   let first=true;
-  stopCelebrations=transport.subscribe('epochs/'+roomEpoch+'/celebration',snap=>{
+  return transport.subscribe('epochs/'+roomEpoch+'/'+path,snap=>{
    const initial=first;first=false;
    const event=snap.val();
    if(initial||epoch!==roomEpoch||member!==roomMember||!liveSceneAllowed()||!net||document.hidden)return;
@@ -640,10 +659,20 @@ export async function bootGeometryGuide(config){
      !(sender.role==='teacher'||sender.role==='student'&&seatOwners.epoch===epoch&&seatOwners[sender.seat]===update.member))return;
    seen.add(update.id);
    if(seen.size>32)seen.delete(seen.values().next().value);
-   celebration.play(effectHost());
+   if(!event.scene)cueSheet(good?'good':'bad');
+   if(good)celebration.play(effectHost());
   });
  }
- function stopCelebrationFeed(){stopCelebrations?.();stopCelebrations=null;celebration.cancel();}
+ function listenCelebrations(){
+  if(!liveSceneAllowed()||!net)return;
+  if(!stopCelebrations)stopCelebrations=listenWorksheetCue('celebration',true);
+  if(!stopWrongAnswers)stopWrongAnswers=listenWorksheetCue('worksheetWrong',false);
+ }
+ function stopCelebrationFeed(){
+  stopCelebrations?.();stopCelebrations=null;
+  stopWrongAnswers?.();stopWrongAnswers=null;
+  celebration.cancel();
+ }
 
  const getSceneScope=()=>({epoch,page:current.id,turn:roomMeta?.pageRev??0,client:sceneClient,member});
  let sceneWriting=false,sceneInFlight;
@@ -1438,7 +1467,7 @@ export async function bootGeometryGuide(config){
   if(sceneView){closeSynced(reference);closeSynced(activity);if(sceneView.kind==='help')closeSynced(dialog);}
   stopCelebrationFeed();
   sceneRaw=null;sceneView=null;sceneRev=0;localSceneTask=null;sceneWrites.length=0;
-  clearTimeout(draftTimer);stopDrafts?.();stopDrafts=null;roomDrafts={};lastDraft='';
+  clearTimeout(draftTimer);draftTimer=null;stopDrafts?.();stopDrafts=null;roomDrafts={};draftView='';visibleDraft=null;
   const old=remote;remote=null;old?.dispose();
   const p=presence;presence=null;void p?.stop();
  }
@@ -1519,7 +1548,7 @@ export async function bootGeometryGuide(config){
    },()=>notify('Нет связи с листом урока.')));
    function refreshRoomMembers(){
     remote?.members(roomMembers);syncDraftsSubscription();
-    if(collaborative()){syncInk();showSharedAnswers();listenCelebrations();void followScene();}
+    if(collaborative()){syncInk();showWorksheetDraft();listenCelebrations();void followScene();}
    }
    unsubs.push(transport.subscribe('epochs/'+epoch+'/members',snap=>{
     roomMembers=snap.val()||{};refreshRoomMembers();lesson.ui.setMembers(roomMembers);

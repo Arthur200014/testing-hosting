@@ -462,8 +462,8 @@ def choice_and_feedback(source, patch):
  function answer(e,preparedChoice=false){
   e.preventDefault();if(!canWriteSheet()||!graded(current.id))return false;
   if(!preparedChoice)remember();"""),
-        ("  if(good)signalCelebration();\n }",
-         "  if(good)signalCelebration();\n  return good;\n }"),
+        ("  if(good)signalCelebration();else signalWorksheetCue(false);\n }",
+         "  if(good)signalCelebration();else signalWorksheetCue(false);\n  return good;\n }"),
         ("  foundation.renderWorksheetInline($('#ogeStatement'),common,task,openDialog);",
          """  foundation.renderWorksheetInline($('#ogeStatement'),common,task,openDialog);
   const choiceOnly=usesSingleChoice(task);
@@ -484,9 +484,6 @@ def choice_and_feedback(source, patch):
   for(const previous of group.querySelectorAll('[data-oge-choice-result]'))delete previous.dataset.ogeChoiceResult;
   option.dataset.ogeChoiceResult=good?'good':'bad';
  });"""),
-        ("  cueSheet(good?'good':sheetSurprise?.wrong(input.value)?'surprise':'bad');",
-         """  if(!good)sheetSurprise?.wrong(input.value);
-  cueSheet(good?'good':'bad');"""),
         ("good:[520,660,784],bad:[370,294]", "good:[520,660,784],bad:[385,272,192]"),
         ("control.matches('#ogePrev,#ogeNext,#ogeVariant')||control.closest",
          """(usesSingleChoice(current)&&control.matches('#ogeStatement button[data-of-choice]:not([data-of-row])'))||

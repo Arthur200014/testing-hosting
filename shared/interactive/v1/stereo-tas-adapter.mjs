@@ -12,13 +12,17 @@ const safeText=x=>typeof x==='string'&&x.length<=256&&!/[<>&]/.test(x);
 export function createStereoTasAdapter({channel,initialPage,initialSection='all',onError=()=>{}}){
  if(channel.session.materialId!=='ege-task14-stereo-mini-v1'||!validPage(initialPage))throw new Error('Wrong lesson');
  const {teacher,personal,limit,slot,member,ownStream,navigationStream,inkStream,streams}=twoSeatLessonRouting(channel);
+ // Live answer text is shared only in a one-pupil shared lesson.
+ // Scored work stays on its established private route.
+ const sharedDrafts=channel.session.mode==='shared'&&limit===1;
  const scope=channel.session.id;
- let state={page:initialPage,section:initialSection,limit,reveals:{},cameras:{},work:{},method:null},disposed=false,online=false;
+ let state={page:initialPage,section:initialSection,limit,reveals:{},cameras:{},work:{},drafts:{},method:null},disposed=false,online=false;
  const stateListeners=new Set(),connectionListeners=new Set();
  const emit=()=>{for(const cb of stateListeners)cb(snap(state));};
  const validWork=value=>value&&typeof value==='object'&&validPage(value.task)&&typeof value.revision==='string'&&value.revision.length<=80&&
   (value.selected==null||boundedNumber(value.selected)||safeText(value.selected))&&Array.isArray(value.chain)&&value.chain.length<=12&&value.chain.every(k=>/^[A-Za-z]\w{0,8}$/.test(k))&&
   value.points&&typeof value.points==='object'&&Object.keys(value.points).length<=30&&Object.entries(value.points).every(([k,p])=>/^p\d{1,4}$/.test(k)&&p&&/^[A-Za-z]\w{0,8}$/.test(p.a)&&/^[A-Za-z]\w{0,8}$/.test(p.b)&&boundedNumber(p.value,100));
+ const validDraft=v=>v&&validPage(v.task)&&Number.isInteger(v.step)&&v.step>=-1&&v.step<=20&&safeText(v.text)&&v.text.length<=128&&safeText(v.revision)&&v.revision.length<=80;
  const ink=createTasInkAdapter({channel,scope,writeStream:inkStream,readStreams:[],surfacePattern:/^task-[1-9]\d{0,3}-[AB](?:-sheet)?$/,onError});
  const un=streams.map(stream=>channel.subscribe(stream,event=>{
   const participant=teacher&&/^participant:[12]$/.test(stream)?Number(stream.slice(-1)):0;
@@ -35,6 +39,8 @@ export function createStereoTasAdapter({channel,initialPage,initialSection='all'
    state={...state,reveals:{...state.reveals,[k.slice(14)]:v}};
   }else if(event.kind==='camera'&&k.startsWith('stereo:camera:')&&keyPattern.test(k.slice(14))&&boundedNumber(v?.angle,360)&&boundedNumber(v?.tilt,55)){
    state={...state,cameras:{...state.cameras,[k.slice(14)]:{angle:v.angle,tilt:v.tilt,actor:stream==='shared'?'shared':member}}};
+  }else if(sharedDrafts&&stream==='shared'&&event.kind==='object'&&k.startsWith('stereo:draft:')&&/^[1-9]\d{0,3}A$/.test(k.slice(13))&&validDraft(v)){
+   state={...state,drafts:{...state.drafts,[k.slice(13)]:v}};
   }else if((stream===ownStream||participant)&&event.kind==='object'&&k.startsWith('stereo:work:')&&keyPattern.test(k.slice(12))&&validWork(v)&&
     (!participant||k.endsWith(participant===2?'B':'A'))){
    state={...state,work:{...state.work,[k.slice(12)]:{...v,actor:participant?participantMember:member}}};
@@ -67,6 +73,7 @@ export function createStereoTasAdapter({channel,initialPage,initialSection='all'
    const parts=path.split('/');
    if(parts.length===3&&parts[0]==='state'&&keyPattern.test(parts[2])){
     if(parts[1]==='cameras'&&boundedNumber(value?.angle,360)&&boundedNumber(value?.tilt,55))return send(teacher||channel.session.mode==='shared'?'shared':'personal','camera','stereo:camera:'+parts[2],{angle:value.angle,tilt:value.tilt});
+    if(sharedDrafts&&parts[1]==='drafts'&&parts[2].endsWith('A')&&validDraft(value))return send('shared','object','stereo:draft:'+parts[2],value);
     if(parts[1]==='work'&&validWork(value))return send(ownStream,'object','stereo:work:'+parts[2],value);
    }
    if(path==='state/method'&&(teacher||personal))return send(navigationStream,'object','stereo:method',value);
@@ -75,5 +82,5 @@ export function createStereoTasAdapter({channel,initialPage,initialSection='all'
   subscribe(path,cb){if(path!=='state')throw new Error('Unsupported subscription');stateListeners.add(cb);cb(snap(state));return ()=>stateListeners.delete(cb);},
   subscribeConnection(cb){connectionListeners.add(cb);cb(snap(online));return ()=>connectionListeners.delete(cb);}
  };
- return {transport,member,scope,slot,personal,initialState:()=>snap(state).val(),dispose(){disposed=true;for(const release of un)release();off();ink.dispose();stateListeners.clear();connectionListeners.clear();}};
+ return {transport,member,scope,slot,personal,sharedDrafts,initialState:()=>snap(state).val(),dispose(){disposed=true;for(const release of un)release();off();ink.dispose();stateListeners.clear();connectionListeners.clear();}};
 }
