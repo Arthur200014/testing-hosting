@@ -178,7 +178,7 @@ async function joinedDevices(page) {
 function installTurnGate(context){
   return context.addInitScript({content:
     'Object.defineProperty(window,"__sa08RelayGate",{value:('+
-      makeSelectedRelayGate.toString()+')({turnUrl:"turn:10.77.0.3:3478?transport=udp"})});'});
+      makeSelectedRelayGate.toString()+')({turnUrl:"turns:turn.tas.test:443?transport=tcp"})});'});
 }
 async function tick(page) {
   return page.evaluate(async () => {

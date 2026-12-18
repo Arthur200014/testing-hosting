@@ -1,4 +1,4 @@
-"""Publish only the isolated TURN/UDP counters after the launcher certifies cleanup."""
+"""Publish only the isolated TURN/TLS counters after the launcher certifies cleanup."""
 import json, os, stat, sys
 from pathlib import Path
 
@@ -27,11 +27,11 @@ def validate(source):
     require(stat.S_ISREG(info.st_mode) and info.st_uid==os.getuid() and stat.S_IMODE(info.st_mode)==0o600 and 0<info.st_size<=8192)
     result=json.loads(source.read_text(),object_pairs_hook=unique)
     require(keys(result,("status","namespaces","commonWindow",*ROLES)))
-    require(result["status"]=="BOTH_RELAY_UDP" and type(result["namespaces"]) is int and result["namespaces"]==2 and result["commonWindow"] is True)
+    require(result["status"]=="BOTH_RELAY_TLS" and type(result["namespaces"]) is int and result["namespaces"]==2 and result["commonWindow"] is True)
     for role in ROLES:
         credit=result[role]
         require(keys(credit,("candidateType","protocol","relayProtocol","pairProgress","pairEpochsChanged","counters")))
-        require(credit["candidateType"]=="relay" and credit["protocol"]=="udp" and credit["relayProtocol"]=="udp")
+        require(credit["candidateType"]=="relay" and credit["protocol"]=="udp" and credit["relayProtocol"]=="tls")
         require(credit["pairProgress"] in KINDS and integer(credit["pairEpochsChanged"]))
         require((credit["pairEpochsChanged"]>0)==(credit["pairProgress"]=="changed_then_stable"))
         require(keys(credit["counters"],STREAMS))
@@ -45,7 +45,7 @@ def validate(source):
                 require(row["mediaUnits"]>=1)
             if key=="inboundVideo":
                 require(row["renderedFrames"]>=4)
-    return {"status":"PASS_ISOLATED_TURN_UDP","transport":"turn_udp","contexts":2,"namespaceCleanup":True,
+    return {"status":"PASS_ISOLATED_TURN_TLS","transport":"turn_tls_tcp_443","contexts":2,"namespaceCleanup":True,
             "commonWindow":True,**{role:result[role] for role in ROLES}}
 if __name__=="__main__":
     try:

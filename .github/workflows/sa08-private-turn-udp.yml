@@ -1,4 +1,4 @@
-name: SA-08 private TURN UDP media
+name: SA-08 private TURN TLS media
 on:
   push:
     branches: [probe/sa08-turn-udp-20261218]
@@ -27,6 +27,6 @@ jobs:
           path: application
           ref: 8fe1bf6dbfc3fb79e9aff818386ab3cc70852c4b
           persist-credentials: false
-      - name: Run one private two-client TURN UDP profile
+      - name: Run one private two-client TURN TLS TCP 443 profile
         shell: bash
         run: bash control/.ci/sa08-turn-udp/hosted.sh "$GITHUB_WORKSPACE/application"

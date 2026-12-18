@@ -40,6 +40,7 @@ stage SERVICE_NAMESPACE
 [[ -z $(ip -4 route show default) && -z $(ip -6 route show default) && $(cat /proc/sys/net/ipv4/ip_forward) == 0 ]]
 [[ $(getent --no-addrconfig -s files ahostsv4 video-preview.tas.test | awk 'NR==1{print $1}') == 10.77.0.2 ]]
 [[ $(getent --no-addrconfig -s files ahostsv4 media.tas.test | awk 'NR==1{print $1}') == 10.77.0.3 ]]
+[[ $(getent --no-addrconfig -s files ahostsv4 turn.tas.test | awk 'NR==1{print $1}') == 10.77.0.4 ]]
 for forbidden in GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN HTTPS_PROXY HTTP_PROXY ALL_PROXY https_proxy http_proxy all_proxy NODE_USE_ENV_PROXY NODE_OPTIONS; do
   [[ -z "${!forbidden:-}" ]]
 done
@@ -76,7 +77,7 @@ issue() {
   openssl x509 -req -in "$label.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 1 -sha256 -extfile "$label.ext" -out "$label.crt"
 }
 { issue app video-preview.tas.test DNS:video-preview.tas.test; issue media media.tas.test DNS:media.tas.test;
-  issue pg 127.0.0.1 IP:127.0.0.1; } >>"$WORK/certs.private.log" 2>&1
+  issue turn turn.tas.test DNS:turn.tas.test; issue pg 127.0.0.1 IP:127.0.0.1; } >>"$WORK/certs.private.log" 2>&1
 export SSL_CERT_FILE="$WORK/private-certs/ca.crt" SSL_CERT_DIR="$WORK/empty-trust-dir"
 export NODE_EXTRA_CA_CERTS="$SSL_CERT_FILE"
 certutil -N -d "sql:$HOME/.pki/nssdb" --empty-password
@@ -200,12 +201,20 @@ stop_pid "$app_pid"; app_pid=
 stage MEDIA_LOCAL
 key="sa08_$(openssl rand -hex 12)"; secret=$(openssl rand -hex 32)
 # Add synthetic server key only inside the private service process; no argv or public output.
-{ sed '$s/}/,/' "$CONTROL/livekit-turn-overlay.json"; printf '"keys":{"%s":"%s"}}\n' "$key" "$secret"; } > "$WORK/livekit.yaml"
+{ jq -c --arg cert "$WORK/private-certs/turn.crt" --arg keyfile "$WORK/private-certs/turn.key" \
+    '.turn.cert_file=$cert | .turn.key_file=$keyfile' "$CONTROL/livekit-turn-overlay.json" | sed '$s/}/,/'
+  printf '"keys":{"%s":"%s"}}\n' "$key" "$secret"; } > "$WORK/livekit.yaml"
 env -i HOME="$HOME" PATH="$clean_path" "$WORK/livekit-server" --config "$WORK/livekit.yaml" >"$WORK/livekit.private.log" 2>&1 & lk_pid=$!
 clean_node tls-reverse >"$WORK/tls-reverse.private.log" 2>&1 & tls_pid=$!
 ready_uri 'https://media.tas.test/' "$tls_pid" media.tas.test
 kill -0 "$lk_pid"
-ss -H -lun 'sport = :3478' | awk '$4=="10.77.0.3:3478"{ok=1} END{exit !ok}'
+# The embedded server really terminates TLS; strict certificate/hostname verification is mandatory.
+ss -H -ltn 'sport = :24445' | awk '$4=="10.77.0.3:24445"{ok=1} END{exit !ok}'
+plain_turn=$(ss -H -lun 'sport = :3478')
+[[ -z "$plain_turn" ]]
+timeout --signal=TERM --kill-after=2s 10s openssl s_client -brief \
+  -connect turn.tas.test:443 -servername turn.tas.test -verify_hostname turn.tas.test \
+  -CAfile "$SSL_CERT_FILE" -no-CApath -no-CAstore -verify_return_error </dev/null >"$WORK/turn-handshake.private.log" 2>&1
 
 stage APP_ON_BOOT
 export VideoCallPreview__Enabled=true VideoCallPreview__StagingMediaVerified=true VideoCallPreview__PrivateCabinetVerified=true

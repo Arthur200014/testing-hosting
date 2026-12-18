@@ -12,8 +12,10 @@
   },
   "turn": {
     "enabled": true,
-    "udp_port": 3478,
-    "tls_port": 0,
+    "domain": "turn.tas.test",
+    "udp_port": 0,
+    "tls_port": 24445,
+    "external_tls": false,
     "bind_addresses": ["10.77.0.3"],
     "relay_range_start": 30100,
     "relay_range_end": 30131,

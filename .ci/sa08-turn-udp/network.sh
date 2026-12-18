@@ -12,14 +12,14 @@ private_setup(){
     # IPv4 configuration can be inherited from the runner; these owned namespaces are not routers.
     sudo -n ip netns exec "$ns" sysctl -q -w net.ipv4.ip_forward=0
     sudo -n mkdir -m 0755 -- "/etc/netns/$ns"; hosts+=("$ns")
-    printf '127.0.0.1 localhost\n10.77.0.2 video-preview.tas.test\n10.77.0.3 media.tas.test\n::1 localhost ip6-localhost\n' |
+    printf '127.0.0.1 localhost\n10.77.0.2 video-preview.tas.test\n10.77.0.3 media.tas.test\n10.77.0.4 turn.tas.test\n::1 localhost ip6-localhost\n' |
       sudo -n tee "/etc/netns/$ns/hosts" >/dev/null
     sudo -n ip -n "$ns" link set lo up
   done
   stage=LINK_ROUTES
   sudo -n ip -n "$service" link add sa08st type veth peer name sa08ct netns "$teacher"
   sudo -n ip -n "$service" link add sa08sp type veth peer name sa08cp netns "$pupil"
-  for entry in '10.77.1.1/30:sa08st' '10.77.2.1/30:sa08sp' '10.77.0.2/32:sa08st' '10.77.0.3/32:sa08st'; do
+  for entry in '10.77.1.1/30:sa08st' '10.77.2.1/30:sa08sp' '10.77.0.2/32:sa08st' '10.77.0.3/32:sa08st' '10.77.0.4/32:sa08st'; do
     sudo -n ip -n "$service" -4 address add "${entry%:*}" dev "${entry#*:}"
   done
   sudo -n ip -n "$teacher" -4 address add 10.77.1.2/30 dev sa08ct
@@ -27,7 +27,7 @@ private_setup(){
   for entry in "$service:sa08st" "$service:sa08sp" "$teacher:sa08ct" "$pupil:sa08cp"; do
     sudo -n ip -n "${entry%:*}" link set "${entry#*:}" up
   done
-  for address in 10.77.0.2/32 10.77.0.3/32; do
+  for address in 10.77.0.2/32 10.77.0.3/32 10.77.0.4/32; do
     sudo -n ip -n "$teacher" -4 route add "$address" via 10.77.1.1 dev sa08ct
     sudo -n ip -n "$pupil" -4 route add "$address" via 10.77.2.1 dev sa08cp
   done
@@ -38,11 +38,13 @@ table ip sa08_local_tls {
     type nat hook prerouting priority dstnat; policy accept;
     ip daddr 10.77.0.2 tcp dport 443 dnat to 10.77.0.2:24443
     ip daddr 10.77.0.3 tcp dport 443 dnat to 10.77.0.3:24444
+    ip daddr 10.77.0.4 tcp dport 443 dnat to 10.77.0.3:24445
   }
   chain local {
     type nat hook output priority dstnat; policy accept;
     ip daddr 10.77.0.2 tcp dport 443 dnat to 10.77.0.2:24443
     ip daddr 10.77.0.3 tcp dport 443 dnat to 10.77.0.3:24444
+    ip daddr 10.77.0.4 tcp dport 443 dnat to 10.77.0.3:24445
   }
 }
 SA08_NAT
@@ -59,8 +61,8 @@ SA08_NAT
   for entry in "$teacher:sa08ct:10.77.1.0/30:10.77.1.1" "$pupil:sa08cp:10.77.2.0/30:10.77.2.1"; do
     IFS=: read -r ns dev network via <<<"$entry"
     sudo -n ip -n "$ns" -j -4 route show table main | jq -e --arg dev "$dev" --arg via "$via" --arg direct "$network" '
-      length==3 and all(.[]; .dev==$dev) and
-      ([ .[] | select(.gateway==$via) | (.dst | sub("/32$";"")) ] | sort) == ["10.77.0.2","10.77.0.3"] and
+      length==4 and all(.[]; .dev==$dev) and
+      ([ .[] | select(.gateway==$via) | (.dst | sub("/32$";"")) ] | sort) == ["10.77.0.2","10.77.0.3","10.77.0.4"] and
       ([ .[] | select(.gateway==null) | .dst ]) == [$direct]' >/dev/null
   done
   sn=$(ns_id "$service"); tn=$(ns_id "$teacher"); pn=$(ns_id "$pupil")

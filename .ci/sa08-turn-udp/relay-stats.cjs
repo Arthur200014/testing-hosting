@@ -3,7 +3,7 @@
 // The return value contains only types, protocol and integers. Stats IDs, URLs,
 // candidate addresses, transport secrets and peer names are never returned.
 function makeSelectedRelayGate({turnUrl}) {
-  if (typeof turnUrl !== 'string' || !/^turn:[0-9.]+:3478\?transport=udp$/.test(turnUrl))
+  if (typeof turnUrl !== 'string' || turnUrl !== 'turns:turn.tas.test:443?transport=tcp' )
     throw new Error('TURN_TEST_CONFIGURATION');
   const keys=['inboundAudio','inboundVideo','outboundAudio','outboundVideo'];
   const samples=new Map();
@@ -32,7 +32,7 @@ function makeSelectedRelayGate({turnUrl}) {
     const local=report.get(pair.localCandidateId);
     const remote=report.get(pair.remoteCandidateId);
     if (local?.type!=='local-candidate'||local.candidateType!=='relay'||local.protocol!=='udp'||
-        local.relayProtocol!=='udp'||(local.url!==undefined&&local.url!==turnUrl)||
+        local.relayProtocol!=='tls'||(local.url!==undefined&&local.url!==turnUrl)||
         remote?.type!=='remote-candidate')return null;
     const rtpPackets=inbound?track.packetsReceived:track.packetsSent;
     const rtpBytes=inbound?track.bytesReceived:track.bytesSent;
@@ -83,7 +83,7 @@ function makeSelectedRelayGate({turnUrl}) {
           (key==='inboundVideo'&&safe.renderedFrames<4))return null;
       counters[key]=safe;
     }
-    return {candidateType:'relay',protocol:'udp',relayProtocol:'udp',
+    return {candidateType:'relay',protocol:'udp',relayProtocol:'tls',
       pairProgress:pairEpochsChanged>0?'changed_then_stable':discontinuity?'revalidated_stable':'stable',
       pairEpochsChanged,counters};
   }

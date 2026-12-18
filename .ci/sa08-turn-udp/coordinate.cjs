@@ -20,7 +20,7 @@ function redact(result) {
   if(result===null)return null;
   assert.ok(exact(result,['candidateType','protocol','relayProtocol','pairProgress','pairEpochsChanged','counters']));
   assert.equal(result.candidateType,'relay');assert.equal(result.protocol,'udp');
-  assert.equal(result.relayProtocol,'udp');
+  assert.equal(result.relayProtocol,'tls');
   assert.ok(['stable','changed_then_stable','revalidated_stable'].includes(result.pairProgress));
   assert.ok(count(result.pairEpochsChanged));assert.ok(exact(result.counters,roleKeys));
   for (const key of roleKeys) {
@@ -106,8 +106,8 @@ async function report() {
     assert.equal(code,0);assert.equal(signal,null);
     assert.ok((await w.lines.next()).done);w.reader.close();own.delete(w.cmd);
   }
-  await fs.writeFile(path.join(work,'turn-udp.private.json'),JSON.stringify({
-    status:'BOTH_RELAY_UDP',namespaces:2,commonWindow:true,teacher:teacherMedia,pupil:pupilMedia
+  await fs.writeFile(path.join(work,'turn-tls.private.json'),JSON.stringify({
+    status:'BOTH_RELAY_TLS',namespaces:2,commonWindow:true,teacher:teacherMedia,pupil:pupilMedia
   }),{mode:0o600,flag:'wx'});
 }
 report().catch(()=>{console.error('SA08_TURN_FAILED '+phase);process.exitCode=1;})

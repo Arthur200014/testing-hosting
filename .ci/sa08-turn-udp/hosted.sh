@@ -117,7 +117,7 @@ clean_owned
 sudo -n ip netns list >"$work/netns-list"
 ! awk -v a="$teacher" -v b="$pupil" -v c="$service" '$1==a||$1==b||$1==c{ seen=1 } END{exit !seen}' "$work/netns-list"
 stage=SAFE_EVIDENCE
-safe=$(python3 "$control/summarize.py" "$work/turn-udp.private.json")
+safe=$(python3 "$control/summarize.py" "$work/turn-tls.private.json")
 stage=SCRATCH_CLEANUP
 rm -rf -- "$work" >/dev/null 2>&1
 work=
