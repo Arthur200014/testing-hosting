@@ -47,6 +47,8 @@ internal static class LessonVideoPreviewCabinet
         {
             // Require endpoint TLS (or trusted proxy TLS normalization by the
             // hosting operator), and never trust raw X-Forwarded-* headers here.
+            if (origin.Host.EndsWith(".twc1.net", StringComparison.Ordinal) &&
+                !http.Items.ContainsKey(StagingPilotGate.Admitted)) return Results.NotFound();
             if (!http.Request.IsHttps || !string.Equals(http.Request.Host.Value, origin.Authority,
                     StringComparison.OrdinalIgnoreCase) || !Files.Contains(asset))
                 return Results.NotFound();
@@ -88,10 +90,14 @@ internal static class LessonVideoPreviewCabinet
         var raw = config["VideoCallPreview:CabinetOrigin"];
         if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             raw != uri.GetLeftPart(UriPartial.Authority) || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
-            !VideoPreviewOptions.IsCanonicalHost(uri.Host) ||
-            !uri.Host.StartsWith("video-preview.", StringComparison.Ordinal) ||
-            uri.Host.EndsWith(".twc1.net", StringComparison.Ordinal) || uri.Host.EndsWith(".github.io", StringComparison.Ordinal))
+            !VideoPreviewOptions.IsCanonicalHost(uri.Host) || uri.Host.EndsWith(".github.io", StringComparison.Ordinal))
             return null;
+        if (uri.Host.EndsWith(".twc1.net", StringComparison.Ordinal))
+        {
+            var gate = StagingPilotGate.Read(env, config);
+            if (gate is null || gate.Origin != uri) return null;
+        }
+        else if (!uri.Host.StartsWith("video-preview.", StringComparison.Ordinal)) return null;
         var allowed = StartupConfiguration.GetAllowedOrigins(config);
         return allowed.Length == 1 && string.Equals(allowed[0], raw, StringComparison.Ordinal) ? uri : null;
     }
