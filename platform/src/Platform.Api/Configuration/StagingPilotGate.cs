@@ -95,6 +95,8 @@ internal sealed class StagingPilotGate
                     if (Authorized(http)) await WriteLinks(http);
                     else
                     {
+                        // A normal form POST needs its same-origin Origin header; no referrer is sent cross-origin.
+                        http.Response.Headers["Referrer-Policy"] = "same-origin";
                         http.Response.ContentType = "text/html; charset=utf-8";
                         await http.Response.WriteAsync("""
                             <!doctype html><html lang="ru"><meta charset="utf-8"><title>Тестовый стенд TAS</title>
