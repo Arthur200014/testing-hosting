@@ -1,0 +1,21 @@
+name: SA08 private database TLS
+on:
+  push:
+    branches: ['tas/sa08-private-db-tls']
+    paths:
+      - 'platform/src/Platform.Api/**'
+      - 'platform/tests/Platform.Api.IntegrationTests/StagingDatabaseTlsTests.cs'
+      - '.github/workflows/sa08-private-db-tls.yml'
+permissions:
+  contents: read
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile and run TLS tests only
+        run: dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release --filter FullyQualifiedName~StagingDatabaseTlsTests --logger "console;verbosity=normal"
