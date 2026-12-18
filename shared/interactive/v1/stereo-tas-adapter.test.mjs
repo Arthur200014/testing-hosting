@@ -73,6 +73,34 @@ test('teacher live paired projection attributes private work to the correct seat
  listeners.get('participant:2')(event);assert.equal(a.initialState().work['1B'].actor,'student-B');a.dispose();
 });
 
+test('one-to-one shared stereo draft projects without resending or exposing graded work',async()=>{
+ const clients=[],sent=[];
+ function make(role,mode){
+  const listeners=new Map();
+  const channel={role,session:{id:scope,materialId:'ege-task14-stereo-mini-v1',mode,participantCount:1,participantSlot:1},
+   subscribe(stream,fn){listeners.set(stream,fn);return()=>listeners.delete(stream);},onStatus(){return()=>{};},
+   async send(stream,kind,target,value){sent.push({stream,kind,target,value});
+    if(stream==='shared')for(const client of clients)client.get(stream)?.({kind,target,value});
+    return {revision:sent.length};
+   }};
+  clients.push(listeners);return createStereoTasAdapter({channel,initialPage:1});
+ }
+ const teacher=make('teacher','shared'),student=make('student','shared'),solo=make('student','personal');
+ const draft={task:1,step:0,text:'3√2/',revision:'draft-first'};
+ await student.transport.set('state/drafts/1A',draft);
+ assert.deepEqual(teacher.initialState().drafts['1A'],draft);
+ assert.deepEqual(solo.initialState().drafts,{});
+ await teacher.transport.set('state/drafts/1A',{...draft,text:'',revision:'clear'});
+ assert.equal(student.initialState().drafts['1A'].text,'');
+ await assert.rejects(solo.transport.set('state/drafts/1A',draft));
+ await assert.rejects(student.transport.set('state/drafts/1A',{...draft,text:'0'.repeat(129)}));
+ await student.transport.set('state/work/1A',{task:1,revision:'graded',selected:0,chain:[],points:{},feedback:{ok:false}});
+ assert.equal(sent.at(-1).stream,'personal');
+ assert.deepEqual(teacher.initialState().work,{});
+ assert.equal(sent.length,3);
+ for(const a of [teacher,student,solo])a.dispose();
+});
+
 // Opt in only in the isolated guide job, which provides the pinned SDK, JAR and
 // Chromium. The adapter unit suite above must still work without those tools.
 if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesson controls, paired work and overlays', {timeout: 260000}, async t => {
@@ -272,6 +300,25 @@ if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesso
   }
   assert.notEqual(work['1A'].task, work['1B'].task);
 
+  // Number input must share partial text and a clear, before an answer can
+  // be graded. Keep both editors in their actual native input controls.
+  const goToTask=async n=>{
+    const jump=teacher.locator('#jumper'),option=jump.locator('option').filter({hasText:new RegExp('^Задача '+n+'(?:$|\\s)')});
+    await jump.selectOption(await option.getAttribute('value'));
+    await a.locator('#tasknum').filter({hasText:new RegExp('задача '+n+'$')}).waitFor();
+  };
+  await goToTask(123);
+  await a.locator('[data-step-choice="0"]').click();
+  await teacher.locator('#step-next').click();
+  await a.locator('#step-number').waitFor();
+  await teacher.locator('#step-number').focus();
+  await a.locator('#step-number').fill('3√2/');
+  await teacher.waitForFunction(()=>document.querySelector('#step-number')?.value==='3√2/');
+  await teacher.locator('#step-number').fill('');
+  await a.waitForFunction(()=>document.querySelector('#step-number')?.value==='');
+  await goToTask(1);
+  const workAfterDraft=(await state()).work;
+
   // On pupil B's single sheet, ink must go to the teacher's second panel only.
   // A clean export is teacher-only. The ordinary notes export must
   // keep the two pupils' written work separate, even in a paired lesson.
@@ -303,7 +350,7 @@ if (process.env.STEREO_EMULATOR_DIR) test('standalone #14: shared solo and lesso
   await pdf(teacher,'#pdfNotes',1);
   await pdf(teacher,'#pdfAll',338);
   assert.equal((await state()).page,1);
-  assert.deepEqual((await state()).work,work);
+  assert.deepEqual((await state()).work,workAfterDraft);
   assert.equal(await teacher.locator('#inkB path').count(),1);
   assert.equal(await teacher.locator('#inkA path').count(),0);
   await b.locator('#boardUndo').click();

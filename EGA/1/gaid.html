@@ -2890,14 +2890,20 @@
     let planSfxEnabled=true;
     try{planSfxEnabled=localStorage.getItem('planimetryAnswerSfxEnabled')!=='false';}catch(_){}
     let planAudioContext=null,planFxTimer=null,planFxBox=null;
-    function planFeedbackAudio(isCorrect){
-      if(!planSfxEnabled)return;
+    function unlockPlanAnswerAudio(event){
+      if(!event.isTrusted||!planSfxEnabled||document.hidden)return;
       try{
         const Context=window.AudioContext||window.webkitAudioContext;
         if(!Context)return;
         if(!planAudioContext)planAudioContext=new Context();
+        if(planAudioContext.state==='suspended')planAudioContext.resume().catch(()=>{});
+      }catch(_){}
+    }
+    for(const name of ['pointerdown','keydown','click'])window.addEventListener(name,unlockPlanAnswerAudio,{capture:true,passive:true});
+    function planFeedbackAudio(isCorrect){
+      if(!planSfxEnabled||!planAudioContext||planAudioContext.state!=='running')return;
+      try{
         const ctx=planAudioContext;
-        if(ctx.state==='suspended')ctx.resume().catch(()=>{});
         const start=ctx.currentTime+.01;
         const notes=isCorrect
           ? [[523.25,0,.15,.085],[659.25,.105,.17,.077],[783.99,.205,.19,.075],[1046.5,.305,.28,.065]]
@@ -2974,12 +2980,14 @@
       if(index!==currentTask)return;
       const input=document.getElementById('planAnswerInput'),msg=document.getElementById('planAnswerFeedback');
       if(!input||!msg)return;
-      input.value=String(data?.value||'');
+      const value=typeof data?.value==='string'?data.value.slice(0,40):'';
+      if(input.value!==value)input.value=value;
       msg.textContent=data?.correct===true?'✓ Верно!':data?.correct===false?'✕ Неверно. Решение открыто.':'';
       msg.className='plan-answer-feedback '+(data?.correct===true?'ok':data?.correct===false?'bad':'');
       if(data?.correct===false){const details=document.getElementById(`task-solution-${currentTask}`);if(details)details.open=true;}
     }
     window.applyPlanAnswerState=applyAnswerState;
+    window.playPlanAnswerCue=planFeedbackAudio;
     window.applyPlanVariant=(index,serial)=>{
       index=Number(index);serial=Math.max(0,Number(serial)||0);
       if((planVariantSerials.get(index)||0)===serial)return;
@@ -3054,11 +3062,19 @@
       applyAnswerState(currentTask,planAnswerStates.get(currentTask));
       const answerInput=document.getElementById('planAnswerInput');
       planInitSoundToggle();
+      answerInput.maxLength=40;
+      answerInput.addEventListener('input',()=>{
+        const result={value:answerInput.value.slice(0,40),serial};
+        planAnswerStates.set(currentTask,result);
+        const msg=document.getElementById('planAnswerFeedback');
+        msg.textContent='';msg.className='plan-answer-feedback';
+        window.dispatchEvent(new CustomEvent('planimetry:answer-draft',{detail:{index:currentTask,result}}));
+      });
       const check=()=>{
         const raw=answerInput.value,got=answerNumber(raw),expected=answerNumber(active.answer),msg=document.getElementById('planAnswerFeedback');
         if(got===null){msg.textContent='Введите одно число, как в бланке ЕГЭ.';msg.className='plan-answer-feedback bad';return;}
         const correct=expected!==null && Math.abs(got-expected)<1e-8;
-        const result={value:raw,correct,serial,checkedAt:Date.now()};planAnswerStates.set(currentTask,result);
+        const result={value:raw.slice(0,40),correct,serial,checkedAt:Date.now()};planAnswerStates.set(currentTask,result);
         msg.textContent=correct?'✓ Верно!':`✕ Неверно. Решение открыто ниже.`;
         msg.className='plan-answer-feedback '+(correct?'ok':'bad');
         if(correct)markCurrentDone();else document.getElementById(`task-solution-${currentTask}`).open=true;
@@ -3243,6 +3259,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   const messagesRef = () => ref(database, `${lessonRoot()}/messages`);
   const strokesRef = (epoch=localState?.boardEpoch||0) => ref(database, `${lessonRoot()}/boards/${epoch}/strokes`);
   const answersRef = (index) => ref(database,`${lessonRoot()}/answers/${index}/${me?.id||'unknown'}`);
+  const answerFieldRef = (index) => ref(database,`${lessonRoot()}/answerFields/${index}`);
 
   const API_URL = "https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec";
   const TEACHER_CODE = "A7K4P9";
@@ -3688,10 +3705,20 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
         transactState((state)=>{state.boardEpoch+=1;state.strokes={};state.ui.details[`task-solution-${index}`]=false;})
       ]).catch(()=>setStatus('connecting','Вариант не удалось синхронизировать'));
     });
-    window.addEventListener('planimetry:answer-checked',(event)=>{
-      if(!joined||!me)return;
+    for(const name of ['planimetry:answer-draft','planimetry:answer-checked'])window.addEventListener(name,(event)=>{
+      if(!canInteract())return;
       const i=Number(event.detail?.index),result=event.detail?.result;
-      if(Number.isInteger(i)&&i>=0&&i<=60&&result){set(answersRef(i),{...result,updatedBy:me.id,at:serverTimestamp()}).catch(()=>{});}
+      if(!Number.isInteger(i)||i<0||i>60||i!==window.getPlanPrototypeIndex?.()||!result||result.serial!==window.getPlanVariantSerial?.(i))return;
+      const checked=name==='planimetry:answer-checked'&&typeof result.correct==='boolean';
+      const value=String(result.value??'').slice(0,40);
+      const packet={value,serial:result.serial,sender:browserClientId,at:serverTimestamp()};
+      if(checked){
+        packet.correct=result.correct;
+        packet.eventId=crypto.randomUUID?.()||`check-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        // Keep individual outcomes where earlier versions wrote them. Drafts never count as outcomes.
+        set(answersRef(i),{...result,value,updatedBy:me.id,at:serverTimestamp()}).catch(()=>{});
+      }
+      set(answerFieldRef(i),packet).catch(()=>setStatus('connecting','Ответ не синхронизирован'));
     });
     document.addEventListener('click',(event)=>{
       const toggle=event.target.closest?.('.practice-toggle');if(!toggle||!joined||suppressUi)return;
@@ -3744,9 +3771,15 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   function bindCurrentAnswer(){
     answerUnsub?.();answerUnsub=null;if(!joined||!me)return;
     const index=Number(window.getPlanPrototypeIndex?.()||0),generation=roomGeneration;
-    answerUnsub=onValue(answersRef(index),(snapshot)=>{
+    let initial=true,lastCue='';
+    answerUnsub=onValue(answerFieldRef(index),(snapshot)=>{
       if(generation!==roomGeneration||index!==Number(window.getPlanPrototypeIndex?.()))return;
-      const data=snapshot.val();if(data&&data.serial===window.getPlanVariantSerial?.(index))window.applyPlanAnswerState?.(index,data);
+      const data=snapshot.val(),wasInitial=initial;initial=false;
+      if(!data||data.serial!==window.getPlanVariantSerial?.(index))return;
+      if(wasInitial||data.sender!==browserClientId)window.applyPlanAnswerState?.(index,data);
+      if(typeof data.eventId!=='string'||data.eventId===lastCue||typeof data.correct!=='boolean')return;
+      lastCue=data.eventId;
+      if(!wasInitial&&data.sender!==browserClientId&&Math.abs(Date.now()-Number(data.at))<4000)window.playPlanAnswerCue?.(data.correct);
     });
   }
   async function disconnect() {
@@ -3834,7 +3867,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   }
 
   async function exitLesson() {
-    verificationRun++;if(mode==="teacher")saveTeacherBackup();await disconnect();document.body.classList.remove("cb-connected");delete document.body.dataset.guideRole;$("cbToolbar").classList.add("cb-hidden");mode="";me=null;localState=null;selectTool("pointer");showStartup();
+    verificationRun++;if(mode==="teacher")saveTeacherBackup();await disconnect();window.resetPlanSession?.();document.body.classList.remove("cb-connected");delete document.body.dataset.guideRole;$("cbToolbar").classList.add("cb-hidden");mode="";me=null;localState=null;selectTool("pointer");showStartup();
   }
   function showStartup() { closeGate();$("cbStart").classList.remove("cb-hidden");$("cbStart").textContent="👥 Совместный урок"; }
 

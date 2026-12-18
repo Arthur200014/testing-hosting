@@ -1502,7 +1502,7 @@ function renderPractice(id,slot='a'){
  const st=pairState(id,slot),suffix=pairSuffix(slot);if(!st?.task)return;
  const t=st.task,question=$('question-'+id+suffix),canvas=$('practice-canvas-'+id+suffix);if(!question||!canvas)return;
  question.textContent=t.q;
- const input=$('answer-'+id+suffix);if(input&&document.activeElement!==input)input.value=st.answerText||'';
+ const input=$('answer-'+id+suffix);if(input&&input.value!==(st.answerText||'')&&!input._draftPending)input.value=st.answerText||'';
  drawGraph(canvas,t.kind,t.p,true,t);
  const f=$('feedback-'+id+suffix);f.className='feedback'+(st.checked===true?' good':st.checked===false?' bad':'');
  f.textContent=st.checked===true?'✓ Верно!':st.checked===false?'✕ Неверно. Попробуй ещё.':'Введи ответ и нажми «Проверить».';
@@ -1543,9 +1543,11 @@ function practiceFx(ok){
 }
 function checkTask(id,slot='a'){
  const st=pairState(id,slot);if(!st?.task)return;
- const raw=String(st.answerText||'').trim(),value=raw?parseAns(raw):NaN;
+ const input=$('answer-'+id+pairSuffix(slot)),root=pairRoot(slot)+'/'+id;
+ const text=String(input?.value??st.answerText??''),raw=text.trim(),value=raw?parseAns(raw):NaN;
  const ok=Number.isFinite(value)&&Math.abs(value-st.task.answer)<1e-7;
- localPatch(pairRoot(slot)+'/'+id+'/checked',ok);practiceFx(ok);
+ if(input?._draftPending){clearTimeout(input._t);input._draftPending=false;localPatch(root+'/answerText',text);}
+ localPatch(root+'/checked',ok);practiceFx(ok);
 }
 function revealNext(id,slot='a'){
  if(connected&&role!=='teacher')return;
@@ -1559,7 +1561,8 @@ function setupPractice(){
   if(!input)throw Error('Нет поля ответа '+id+slot);
   input.addEventListener('input',e=>{
    const val=e.target.value;setDeep(ui,root+'/'+id+'/answerText',val);
-   clearTimeout(input._t);input._t=setTimeout(()=>localPatch(root+'/'+id+'/answerText',val),60);
+   const current=pairState(id,slot);if(!current?.task)return;const task=taskSignature(current.task),actor=participantId,live=connected;input._draftPending=true;
+   clearTimeout(input._t);input._t=setTimeout(()=>{input._draftPending=false;if(actor===participantId&&live===connected&&pairState(id,slot)?.task&&taskSignature(pairState(id,slot).task)===task)localPatch(root+'/'+id+'/answerText',val);else renderPractice(id,slot);},60);
   });
   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();checkTask(id,slot)}});
  }
@@ -1668,11 +1671,12 @@ async function validateStudentInBackground(code,key){
   }
  }
 }
-function connectAs(r,id,name){connected=true;role=r;participantId=id;participantName=name;clearSubs();memberRef=ref(db,rootPath()+'/members/'+clientId);set(memberRef,{id:clientId,userId:id,name,role:r,online:true,lastSeen:serverTimestamp()}).catch(()=>{});try{onDisconnect(memberRef).update({online:false,lastSeen:serverTimestamp()}).catch(()=>{})}catch{}unsubs.push(onValue(uiRef(),s=>{if(!s.exists())return;applyingShared=true;ui=clone(s.val());renderAll();applyingShared=false}));unsubs.push(onValue(membersRef(),s=>{activeMembers=s.val()||{};renderPresence()}));unsubs.push(onValue(padsRef(),s=>applyPads(s.val()||{})));unsubs.push(onValue(cursorRef(),s=>renderTeacherCursor(s.val())));unsubs.push(onValue(fastRef(),snap=>{
+function connectAs(r,id,name){connected=true;role=r;participantId=id;participantName=name;clearSubs();memberRef=ref(db,rootPath()+'/members/'+clientId);set(memberRef,{id:clientId,userId:id,name,role:r,online:true,lastSeen:serverTimestamp()}).catch(()=>{});try{onDisconnect(memberRef).update({online:false,lastSeen:serverTimestamp()}).catch(()=>{})}catch{}unsubs.push(onValue(uiRef(),s=>{if(!s.exists())return;applyingShared=true;ui=clone(s.val());renderAll();applyingShared=false}));unsubs.push(onValue(membersRef(),s=>{activeMembers=s.val()||{};renderPresence()}));unsubs.push(onValue(padsRef(),s=>applyPads(s.val()||{})));unsubs.push(onValue(cursorRef(),s=>renderTeacherCursor(s.val())));let firstFast=true;unsubs.push(onValue(fastRef(),snap=>{
+ const initial=firstFast;firstFast=false;
  const a=snap.val();if(!a||a.id===fastSeen||!a.path)return;fastSeen=a.id;
  if(a.path.startsWith('practicePair/')&&!ui.practicePair)return;
  setDeep(ui,a.path,a.value);renderPath(a.path);
- if(/^(practice|practicePair)\/[^/]+\/checked$/.test(a.path)&&a.origin!==participantId&&Date.now()-Number(a.at||0)<4000)practiceFx(!!a.value);
+ if(!initial&&/^(practice|practicePair)\/[^/]+\/checked$/.test(a.path)&&a.origin!==participantId&&Date.now()-Number(a.at||0)<4000)practiceFx(!!a.value);
 }));$('lessonFab').classList.add('hidden');$('lessonMini').classList.remove('hidden');renderPresence();updateBoardPermissions();return Promise.resolve()}
 function clearSubs(){while(unsubs.length){try{unsubs.pop()()}catch{}}}function renderPresence(){const vals=Object.values(activeMembers||{}).filter(m=>m?.online),u=new Map();for(const m of vals)u.set(m.userId||m.id,m);$('lessonOnline').textContent=u.size+' онлайн';if(!modal.classList.contains('hidden')&&$('participantsList'))fillParticipants()}function fillParticipants(){const list=$('participantsList');if(!list)return;const vals=Object.values(activeMembers||{}).filter(Boolean);list.innerHTML=vals.map(m=>`<div class="participant ${m.online?'':'offline'}"><span class="dot"></span><b>${String(m.name||'Участник').replace(/[<>]/g,'')}</b><small>${m.role==='teacher'?'учитель':m.online?'онлайн':'не в сети'}</small></div>`).join('')||'<p>Пока никого.</p>'}function participantsView(){modalView('Участники','<div class="participants" id="participantsList"></div>');fillParticipants();actionBtn('Закрыть',closeModal)}
 async function disconnect(){studentValidationRun++;clearSubs();connected=false;if(memberRef)try{await update(memberRef,{online:false,lastSeen:serverTimestamp()})}catch{}memberRef=null;role='';participantId='';participantName='';$('lessonMini').classList.add('hidden');$('lessonFab').classList.remove('hidden');hideAllCursors();updateBoardPermissions()}function updateBoardPermissions(){$('toolClear').textContent=connected&&role!=='teacher'?'Очистить всё (учитель)':'Очистить всё';document.querySelectorAll('[data-reveal-next]').forEach(btn=>{btn.disabled=connected&&role!=='teacher';btn.title=btn.disabled?'Решение раскрывает учитель для всех':'Показать следующий шаг'})}
@@ -1706,7 +1710,7 @@ $('lessonFab').onclick=()=>{roleHome();openModal()};$('lessonPeople').onclick=pa
    }
    setTimeout(()=>{screen.className='screen-fx';screen.querySelectorAll('.fx-particle').forEach(n=>n.remove())},1080);
  }
- window.__battleFx=pulse;
+ window.__battleFx=type=>{pulse(type);if(document.hidden)return;try{const ok=type==='good',hz=ok?[523,659,784]:[330,247];hz.forEach((f,i)=>tone({f1:f,d:.10,v:.065,delay:i*.075,type:ok?'sine':'triangle'}));}catch{}};
  const cvs=document.getElementById('hyperspaceCanvas'),cx=cvs&&cvs.getContext('2d');
  let W=0,H=0,CX=0,CY=0,stars=[];
  function resize(){if(!cvs||!cx)return;const dpr=Math.max(1,Math.min(2,window.devicePixelRatio||1));W=window.innerWidth;H=window.innerHeight;CX=W/2;CY=H/2;cvs.width=Math.round(W*dpr);cvs.height=Math.round(H*dpr);cvs.style.width=W+'px';cvs.style.height=H+'px';cx.setTransform(dpr,0,0,dpr,0,0);stars=Array.from({length:170},()=>spawnStar(true));}

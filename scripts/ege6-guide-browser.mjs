@@ -243,6 +243,14 @@ try {
   const field = '[data-pair-answer="rational:0"]';
   await score(a,'progress',0,0);
   await score(b,'progress',0,0);
+  // A focused editor must render the peer draft before either checks it.
+  await t.locator(field).focus();
+  await a.locator(field).fill('1/');
+  await t.waitForFunction(selector=>document.querySelector(selector).value==='1/',field);
+  await t.locator(field).fill('');
+  await a.waitForFunction(selector=>document.querySelector(selector).value==='',field);
+  assert.equal(await t.getByRole('button',{name:'🔊 Эффекты',exact:true}).getAttribute('aria-pressed'),'true');
+  await score(a,'progress',0,0);
   // All three clients must receive the same second trigonometry exercise,
   // not three independently randomized tasks for the same seat.
   const trigPeer='[data-generator-topic="trig"] [data-pair-condition="1"]';

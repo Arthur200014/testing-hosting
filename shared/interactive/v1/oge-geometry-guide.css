@@ -813,15 +813,3 @@ body.oge-guide {
     white-space: normal; overflow-wrap: anywhere;
   }
 }
-
-/* Live math drafts never replace a participant's own answer field. */
-.oge-guide #ogeSharedAnswers:not([hidden]) {
-  position: absolute; z-index: 4; inset-inline-end: calc(var(--gutter) + var(--safe-r));
-  bottom: calc(100% + 45px); max-inline-size: min(390px,calc(100vw - 130px));
-  display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; pointer-events: none;
-}
-.oge-guide #ogeSharedAnswers span {
-  padding: 2px 6px; border: 1px solid var(--dots); border-radius: 6px;
-  color: var(--horizon); background: var(--paper); font-size: 13px;
-  overflow-wrap: anywhere;
-}

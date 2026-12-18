@@ -148,7 +148,7 @@ function solutionMatches(t,route,points){
 }
 function wakeAudio(){
  if(!$('sound-toggle').checked)return;
- try{soundContext??=new AudioContext();if(soundContext.state==='suspended')soundContext.resume().catch(()=>{});}catch{}
+ try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;soundContext??=new Audio();if(soundContext.state==='suspended')soundContext.resume().catch(()=>{});}catch{}
 }
 document.addEventListener('pointerdown',wakeAudio,{passive:true});
 document.addEventListener('keydown',wakeAudio);
@@ -159,7 +159,7 @@ function showEffect(ok,play){
  el.className=ok?'answer-effect good':'answer-effect miss';
  feedbackTimer=setTimeout(()=>el.className='answer-effect',850);
  if(!play||!$('sound-toggle').checked)return;
- wakeAudio();if(!soundContext)return;
+ wakeAudio();if(!soundContext||soundContext.state!=='running')return;
  const start=soundContext.currentTime;
  for(const [index,f] of (ok?[523.25,659.25,783.99]:[311.13,233.08]).entries()){
   const tone=soundContext.createOscillator(),volume=soundContext.createGain(),at=start+index*.095;
@@ -255,7 +255,41 @@ function connectConstruction(svg){
  }
 }
 
-let trainingRun=null;
+let trainingRun=null,typedDraft='',draftRevision='',draftTimer=0;
+const answerDraft=value=>String(value??'').slice(0,128);
+function syncDraftField(input,value){
+ if(!input||input.value===value)return;
+ const focused=document.activeElement===input;
+ const start=focused?input.selectionStart:null,end=focused?input.selectionEnd:null;
+ input.value=value;
+ if(focused&&start!=null&&end!=null)input.setSelectionRange(Math.min(start,value.length),Math.min(end,value.length));
+}
+function keepNumericDraft(input){
+ // Preserve the original solo/graded auto-check and publish only lesson work.
+ if(input.id==='step-number')trainingRun.draft=answerDraft(input.value);
+ else typedDraft=answerDraft(input.value);
+ if(!role||!rt)return;
+ if(!tasActive){publishProgress();return;}
+ if(!rt.sharedDrafts)return;
+ const key=workKey(),task=current().id,scope=room,step=input.id==='step-number'?trainingRun.index:-1;
+ const text=answerDraft(input.value);
+ const revision=draftRevision=uuid();
+ const dispatch=()=>{
+  if(room!==scope||current().id!==task||!rt?.sharedDrafts||draftRevision!==revision)return;
+  rt.transport.set('state/drafts/'+key,{task,step,text,revision}).catch(()=>status('Не удалось передать ответ'));
+ };
+ clearTimeout(draftTimer);draftTimer=setTimeout(dispatch,55);
+}
+function pullNumericDraft(){
+ if(!rt?.sharedDrafts)return;
+ const value=roomState?.drafts?.[workKey()];
+ if(!value||value.task!==current().id||value.revision===draftRevision)return;
+ const input=$('step-number')||$('typed');
+ if(!input||input.disabled||value.step!==(input.id==='step-number'?trainingRun?.index:-1))return;
+ draftRevision=value.revision;clearTimeout(draftTimer);clearTimeout(numericTimer);
+ if(value.step===-1)typedDraft=answerDraft(value.text);else trainingRun.draft=answerDraft(value.text);
+ syncDraftField(input,answerDraft(value.text));
+}
 
 function currentStep(){
  return current().steps?.[trainingRun?.index??0];
@@ -333,13 +367,13 @@ function renderTraining(){
   input.className='textinput';input.id='step-number';
   input.setAttribute('aria-label','Точный ответ');input.autocomplete='off';
   input.placeholder='Точный ответ, например 3√2/2';
-  input.disabled=Boolean(attempt?.ok);input.value=attempt?.answer??'';
+  input.disabled=Boolean(attempt?.ok);input.value=trainingRun.draft??attempt?.answer??'';
   const submit=()=>{
    if(!exactValue(input.value))return;
    const answer=input.value.trim();
    if(answer!==trainingRun.attempt?.answer)submitTraining(exactMatch(answer,step.answer),answer);
   };
-  input.oninput=()=>{clearTimeout(numericTimer);numericTimer=setTimeout(submit,550);};
+  input.maxLength=128;input.oninput=()=>{keepNumericDraft(input);clearTimeout(numericTimer);numericTimer=setTimeout(submit,550);};
   input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(numericTimer);submit();}};
   $('answers').append(input);
  }
@@ -352,7 +386,7 @@ function renderTraining(){
    next.className='primary step-next';next.id='step-next';next.textContent='Следующий шаг';
    next.onclick=()=>{
     trainingRun.index++;
-    trainingRun.attempt=null;
+    trainingRun.attempt=null;trainingRun.draft='';
     shownProgress={};
     if(!$('theory').classList.contains('hidden'))setHint(false);
     renderTraining();draw();publishProgress();
@@ -364,7 +398,7 @@ function renderTraining(){
 function submitTraining(ok,answer=null){
  const task=current(),last=trainingRun.index===task.steps.length-1;
  if(trainingRun.complete||trainingRun.attempt?.ok)return;
- trainingRun.attempt={ok,answer};
+ trainingRun.attempt={ok,answer};if(typeof answer==='string')trainingRun.draft=answer;
  shownProgress={ok,answer,event:uuid()};
  if(ok&&last){
   trainingRun.complete=true;saved[task.id]='ok';store();stats();
@@ -376,12 +410,19 @@ function submitTraining(ok,answer=null){
  if(focused&&!ok){const field=$('step-number');field?.focus();field?.select();}
 }
 function trainingSnapshot(){
- return trainingRun?{index:trainingRun.index,attempt:trainingRun.attempt,complete:trainingRun.complete}:null;
+ return trainingRun?{index:trainingRun.index,attempt:trainingRun.attempt??null,complete:trainingRun.complete,draft:trainingRun.draft??''}:null;
 }
 function restoreTraining(task,state){
  if(!state||!Number.isInteger(state.index))return;
- trainingRun={index:clamp(state.index,0,task.steps.length-1),attempt:state.attempt,complete:state.complete===true};
- renderTraining();
+ const next={index:clamp(state.index,0,task.steps.length-1),attempt:state.attempt??null,complete:state.complete===true,
+  draft:answerDraft(state.draft??state.attempt?.answer??'')};
+ const draftOnly=trainingRun?.index===next.index&&trainingRun.complete===next.complete&&
+  JSON.stringify(trainingRun.attempt??null)===JSON.stringify(next.attempt??null);
+ if(next.draft!==trainingRun?.draft || !draftOnly)clearTimeout(numericTimer);
+ trainingRun=next;
+ if(draftOnly){syncDraftField($('step-number'),next.draft);return;}
+ const focused=document.activeElement?.id==='step-number';
+ renderTraining();if(focused)$('step-number')?.focus();
 }
 
 function renderTask(){let t=current();
@@ -396,9 +437,9 @@ function renderTask(){let t=current();
    $('section-bank').append(link,' ');
   }
  }
-clearTimeout(numericTimer);localRevision=null;lastWork=null;lastFeedback=null;shownProgress={};trainingRun=t.steps?{index:0,attempt:null,complete:false}:null;$('hint').hidden=false;$('solution').hidden=false;selected=null;chain=[];addedPoints={};addedCounter=0;locked=false;reveal=false;opts=[...t.options];$('method-open').hidden=t.group!==6;$('chapter').textContent=groups[t.group];$('tasknum').textContent=`Мини-задача ${t.id}`;$('mode').textContent=t.order?'Построение сечения':opts.length?'Один правильный ответ':'Ввод ответа';$('shape').textContent=names[t.shape];$('question').innerHTML=mathText(t.q);$('feedback').className='feedback hidden';$('theory').className='theory hidden';$('hint').textContent='Теория / подсказка';$('solution').disabled=false;if(t.steps){renderTraining()}else if(t.order){renderVertices()}else if(opts.length){$('answers').innerHTML='<div class="options">'+opts.map((o,i)=>`<button data-o="${i}">${mathText(o)}</button>`).join('')+'</div>';$('answers').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{if(locked)return;selected=opts[Number(b.dataset.o)];result(selected===t.answer);updateChoice()})}else{$('answers').innerHTML='<input class="textinput" id="typed" inputmode="decimal" placeholder="Введи число" aria-label="Ответ">';const input=$('typed');
+clearTimeout(numericTimer);clearTimeout(draftTimer);draftRevision='';localRevision=null;lastWork=null;lastFeedback=null;shownProgress={};typedDraft='';trainingRun=t.steps?{index:0,attempt:null,complete:false,draft:''}:null;$('hint').hidden=false;$('solution').hidden=false;selected=null;chain=[];addedPoints={};addedCounter=0;locked=false;reveal=false;opts=[...t.options];$('method-open').hidden=t.group!==6;$('chapter').textContent=groups[t.group];$('tasknum').textContent=`Мини-задача ${t.id}`;$('mode').textContent=t.order?'Построение сечения':opts.length?'Один правильный ответ':'Ввод ответа';$('shape').textContent=names[t.shape];$('question').innerHTML=mathText(t.q);$('feedback').className='feedback hidden';$('theory').className='theory hidden';$('hint').textContent='Теория / подсказка';$('solution').disabled=false;if(t.steps){renderTraining()}else if(t.order){renderVertices()}else if(opts.length){$('answers').innerHTML='<div class="options">'+opts.map((o,i)=>`<button data-o="${i}">${mathText(o)}</button>`).join('')+'</div>';$('answers').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{if(locked)return;selected=opts[Number(b.dataset.o)];result(selected===t.answer);updateChoice()})}else{$('answers').innerHTML='<input class="textinput" id="typed" inputmode="decimal" placeholder="Введи число" aria-label="Ответ">';const input=$('typed');
  const submit=()=>{const raw=input.value.trim().replace(',','.');if(raw&&Number.isFinite(Number(raw))&&raw!==selected){selected=raw;result(Number(raw)===Number(t.answer));}};
- input.oninput=()=>{clearTimeout(numericTimer);numericTimer=setTimeout(submit,550);};
+ input.maxLength=128;input.oninput=()=>{keepNumericDraft(input);clearTimeout(numericTimer);numericTimer=setTimeout(submit,550);};
  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(numericTimer);submit();}}}$('position').textContent=`${idx+1} из ${pool.length}`;$('prev').disabled=idx===0;$('next').textContent=idx===pool.length-1?'Завершить':'Следующая →';stats();draw()}
 function setHint(on){const t=current(),box=$('theory');box.classList.toggle('hidden',!on);$('hint').textContent=box.classList.contains('hidden')?'Теория / подсказка':'Скрыть подсказку';if(t.steps){box.textContent=t.control?'':trainingHint(currentStep());return;}box.innerHTML=`<strong>Нужный факт</strong><br>${mathText(DATA.facts[t.key])}${t.sectionHint?'<br>'+mathText(t.sectionHint):t.order?'<br>Ищи соседнюю вершину в той же грани. Следы на параллельных гранях параллельны.':''}${t.refs.length?`<small>Связанные номера банка: ${t.refs.map(n=>'1014-'+n).join(', ')}</small>`:''}`};$('hint').onclick=()=>{setHint($('theory').classList.contains('hidden'));publishProgress();};$('prev').onclick=()=>{if(idx>0)navigate(idx-1)};$('next').onclick=()=>{if(idx<pool.length-1){navigate(idx+1)}else{let ok=pool.filter(id=>saved[id]==='ok').length;alert(`Раздел завершён. Освоено ${ok} из ${pool.length}. Можно повторить ошибки или перейти в другой раздел.`)}};
 $('modules').onchange=e=>setPool(/^\d+$/.test(e.target.value)?Number(e.target.value):e.target.value);$('jumper').onchange=e=>navigate(Number(e.target.value));$('construct').onclick=()=>setPool('construct');$('errors').onclick=()=>setPool('errors');$('shuffle').onclick=()=>{pool=shuffle(pool);idx=0;render()};$('reset').onclick=()=>{if(confirm('Удалить весь сохранённый прогресс?')){saved={};store();setPool('all')}};$('theoryall').innerHTML=Object.entries(DATA.facts).map(([k,v],i)=>`<div><b>Факт ${i+1}</b><br>${mathText(v)}</div>`).join('');
@@ -454,7 +495,7 @@ if(old?.page!==s.page||Boolean(s.reveals?.[s.page+'B'])!==Boolean(old?.reveals?.
   if(tasPersonal&&!reveal)rotation=camera.angle;else Object.assign(previewA,{angle:camera.angle,tilt:camera.tilt});draw();
  }
  if(tasPersonal){for(const work of Object.values(s.work||{})){if(work.training?.complete||!work.training&&work.feedback?.ok===true)saved[work.task]='ok';else if(work.feedback?.ok===false&&saved[work.task]!=='ok')saved[work.task]='no';}stats();$('modules').disabled=false;$('jumper').disabled=false;}
- receiveMethod(s.method,old?.method);pullProgress();connectionStatus()}
+ receiveMethod(s.method,old?.method);pullProgress();pullNumericDraft();connectionStatus()}
 // Shared actions drive this trainer's two ink surfaces in solo, direct lessons and TAS.
 const boardOptions={
  standaloneTools:true,storageKey:APP+':toolbar',widthMin:1,widthMax:30,color:inkColor,width:inkWidth,
@@ -868,7 +909,7 @@ function publishProgress(){
  if(!role||!rt)return;
  const key=workKey(),variant=current().id;
  localRevision=uuid();
- const state={task:variant,actor:member,revision:localRevision,selected,chain:[...chain],points:{...addedPoints},feedback:shownProgress,
+ const state={task:variant,actor:member,revision:localRevision,selected,draft:typedDraft,chain:[...chain],points:{...addedPoints},feedback:shownProgress,
   hint:!$('theory').classList.contains('hidden'),reveal,view:pointCamera(previewA.angle,previewA.tilt),training:trainingSnapshot(),
  };
  newestWork={key,state};
@@ -883,7 +924,7 @@ function pullProgress(){
  const data=viewProgress(workKey());
  if(!data||data.task!==current().id||data===lastWork)return;
  lastWork=data;
- if(data.actor===member&&localRevision)return;
+ if(data.revision===localRevision)return;
  selected=data.selected??null;
  chain=Array.isArray(data.chain)?data.chain.filter(k=>typeof k==='string'&&/^[A-Za-z]\w{0,8}$/.test(k)).slice(0,12):[];
  addedPoints=data.points||{};addedCounter=Math.max(0,...Object.keys(addedPoints).map(k=>Number(k.slice(1))).filter(Number.isFinite));
@@ -898,7 +939,11 @@ function pullProgress(){
  }
  if(current().order)renderVertices();
  else if(opts.length)updateChoice();
- else if($('typed')&&document.activeElement!==$('typed'))$('typed').value=selected??'';
+ else if($('typed')){
+  const next=answerDraft(data.draft??selected??'');
+  if(next!==typedDraft)clearTimeout(numericTimer);
+  typedDraft=next;syncDraftField($('typed'),typedDraft);
+ }
  if(typeof shownProgress.ok==='boolean'){
   setFeedback(shownProgress.ok);
   if(shownProgress.event!==lastFeedback){lastFeedback=shownProgress.event;showEffect(shownProgress.ok,Boolean(soundContext));}

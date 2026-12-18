@@ -291,22 +291,48 @@ async function test(browser,exam,fileTeacher){
    assert.equal(await ink(a),2);assert.equal(await ink(b),2);
    for(const p of [a,b])assert.equal(await ink(p,'#ogeMaterialInk'),2);
   }
-  const answer=exam===19?scope.tasks[0].answers[0]:'37';
-  await b.locator('#ogeInput').fill(answer);
-  await a.locator('#ogeSharedAnswers').getByText('Ученик A: '+answer,{exact:true}).waitFor();
-  assert.equal(await a.locator('#ogeInput').inputValue(),'');
+  const field=p=>p.locator('#ogeInput');
+  const expectValue=(p,value)=>p.waitForFunction(value=>document.getElementById('ogeInput')?.value===value,value);
+  assert.equal(await a.locator('#ogeSharedAnswers').count(),0,'an old, separate draft list remains');
+  if(thematic){
+   const match=p=>p.locator('#ogeStatement select[data-of-match]').first();
+   const option=await match(b).locator('option[value]:not([value=""])').first().getAttribute('value');
+   await match(b).selectOption(option);
+   await expectValue(a,await field(b).inputValue());
+   assert.equal(await match(a).inputValue(),option,'native matching did not mirror the selected slot');
+   await match(a).selectOption('');await expectValue(b,'');
+   assert.equal(await match(b).inputValue(),'','native matching did not mirror an emptied slot');
+  }
+  const answer=exam===19?scope.tasks[0].answers[0]:'-37,';
+  await field(b).fill(answer);
+  await field(b).evaluate(input=>input.setSelectionRange(1,1));
+  await expectValue(a,answer);
+  assert.equal(await field(b).evaluate(input=>input.selectionStart),1,'writer caret jumped on its own echo');
+  if(exam!==19){
+   const interval='(-∞;2^3]';
+   await field(a).fill(interval);
+   await expectValue(b,interval);
+   // Arbitrary unrelated text isn't shared; the last valid answer stays.
+   await field(b).fill('<b>текст</b>');
+   await sleep(180);
+   assert.equal(await field(a).inputValue(),interval);
+  }
+  await field(b).fill('');
+  await expectValue(a,'');
   if(!uiLegacy&&exam===13){
    const opt=i=>'#ogeStatement [data-of-choice="'+i+'"]';
    await click(b,opt(2));
-   await a.locator('#ogeSharedAnswers').getByText('Ученик A: 2',{exact:true}).waitFor();
+   await expectValue(a,'2');
    assert.equal(await b.locator(opt(2)).getAttribute('aria-pressed'),'true');
-   assert.equal(await a.locator('#ogeInput').inputValue(),'');
-   assert.equal(await a.locator(opt(2)).getAttribute('aria-pressed'),'false');
+   assert.equal(await a.locator(opt(2)).getAttribute('aria-pressed'),'true');
    await click(a,opt(1));
-   await b.locator('#ogeSharedAnswers').filter({hasText:/Учитель: 1/}).waitFor();
-   assert.equal(await b.locator('#ogeInput').inputValue(),'2');
-   assert.equal(await b.locator(opt(2)).getAttribute('aria-pressed'),'true');
+   await expectValue(b,'1');
+   assert.equal(await b.locator(opt(1)).getAttribute('aria-pressed'),'true');
+   assert.equal(await b.locator(opt(2)).getAttribute('aria-pressed'),'false');
+   for(const p of [a,b])assert.equal(await p.locator('#ogeResult[data-result]').count(),0,'passive selection was graded');
   }
+  await field(a).fill(exam===19?'2':'15,5');
+  await expectValue(b,exam===19?'2':'15,5');
   if(!uiLegacy&&!skipArcade&&exam>=1&&exam<=14)await missionBoth(a,b,exam,scope);
   await b.locator('#ogeNext').click();
   const current=await until(async()=>{
@@ -314,6 +340,7 @@ async function test(browser,exam,fileTeacher){
     return now?.pageRev===1&&now.id!==m.id?now:null;
   },'peer moves shared sheet');
   const next=scope.tasks.find(t=>t.id===current.id);assert.ok(next);
+  for(const p of [a,b])await expectValue(p,'');
   if(thematic){
    assert.equal(next.contextId,scope.tasks[0].contextId);assert.equal(next.examPosition,2);
    for(const p of [a,b]){
@@ -322,6 +349,7 @@ async function test(browser,exam,fileTeacher){
     await learned(p,1);
    }
    await b.locator('#ogePrev').click();
+   for(const p of [a,b])await expectValue(p,'');
    await until(async()=>(await ink(a,'#ogeMaterialInk'))===2&&(await ink(b,'#ogeMaterialInk'))===2,'inline annotations restored on original question');
    for(const p of [a,b])await learned(p,2);
    await b.getByRole('button',{name:'Темы №1–5'}).click();
@@ -331,6 +359,14 @@ async function test(browser,exam,fileTeacher){
    await a.locator('#ogeSource').filter({hasText:'· '+chosen.sourceId}).waitFor();
    await b.locator('#ogeSource').filter({hasText:'· '+chosen.sourceId}).waitFor();
    for(const p of [a,b])await learned(p,0);
+   const anythingWrong=chosen.choiceValues?.map(String)??chosen.choices.map((_,i)=>String(i+1));
+   const wrong=anythingWrong.find(value=>!chosen.answers.includes(value));
+   const option=p=>p.locator('#ogeStatement button[data-of-choice='+JSON.stringify(wrong)+']');
+   await option(b).click();
+   await expectValue(a,wrong);
+   assert.equal(await option(a).getAttribute('aria-pressed'),'true');
+   assert.equal(await b.locator('#ogeResult').getAttribute('data-result'),'bad','own choice was not checked immediately');
+   assert.equal(await a.locator('#ogeResult').getAttribute('data-result'),null,'receiving a choice rechecked another participant’s answer');
   }else await a.locator('#ogeSource').filter({hasText:'· '+next.sourceId}).waitFor();
   await click(b,'#ogeTheory');
   for(const p of [a,b])await p.locator('dialog.oge-activity[open][data-kind=theory]').waitFor();

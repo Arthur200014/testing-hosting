@@ -47,12 +47,21 @@ async function visit(n,hasTouch=false,query='',opts={}) {
     if(!localStorage.getItem('prepared')){Object.entries(data).forEach(([k,v])=>localStorage.setItem(k,v));localStorage.setItem('prepared','1');}
   },opts.history);
   await context.addInitScript(()=>{
-    const counts=window.soundCounts={contexts:0,closed:0,tones:0};
+    const counts=window.soundCounts={contexts:0,closed:0,tones:0,frequencies:[]};
     const contexts=window.audioContexts=[];
     const Audio=window.AudioContext;
     window.AudioContext=class extends Audio {
       constructor(...args){super(...args);counts.contexts++;contexts.push(this);}
-      createOscillator(){const node=super.createOscillator(),start=node.start.bind(node);node.start=(...args)=>{counts.tones++;return start(...args);};return node;}
+      createOscillator(){
+        const node=super.createOscillator(),start=node.start.bind(node);
+        const snapshot=[];
+        for(const method of ['setValueAtTime','linearRampToValueAtTime','exponentialRampToValueAtTime']){
+          const original=node.frequency[method].bind(node.frequency);
+          node.frequency[method]=(value,time)=>{snapshot.push(value);return original(value,time);};
+        }
+        node.start=(...args)=>{counts.tones++;counts.frequencies.push(snapshot[0]??node.frequency.value);return start(...args);};
+        return node;
+      }
       close(){counts.closed++;return super.close();}
     }
   });
@@ -360,20 +369,90 @@ async function sheet(exam,{t,a,b,all}){
  await checks(all,p=>p.locator('#ogeDialog[open]').waitFor({state:'hidden',timeout:8500}));
  assert.equal(await old.evaluate(el=>el.value),start);
  await a.setViewportSize({width:1440,height:900});await b.setViewportSize({width:1440,height:900});
- if(exam!==19){
-  const ans=p=>p.locator('#ogeInput'),shared=p=>p.locator('#ogeSharedAnswers');
-  const own=await ans(t).inputValue();
-  await ans(a).fill('37,5');await checks([t,b],p=>shared(p).getByText(/37,5/).waitFor());
-  assert.equal(await ans(t).inputValue(),own,'shared answer overwrote local input');
-  await ans(t).fill('1234');await checks([a,b],p=>shared(p).getByText(/1234/).waitFor());
-  await ans(a).fill('не отправляй эту строку');
-  await checks([t,b],p=>shared(p).getByText(/37,5/).waitFor({state:'hidden',timeout:8500}));
-  for(const p of [t,b])assert.ok(!(await shared(p).textContent()).includes('строку'));
-  await turnAwayBack(all,b,a,t);
-  await checks(all,p=>shared(p).waitFor({state:'hidden',timeout:8500}));
-  assert.equal(await ans(t).inputValue(),'1234');
- }
+ await worksheetInput(exam,{t,a,b,all},{testAdjacent:true});
  console.log('SHEET',exam,'pane and help two directions without progress change');
+}
+const answerField=p=>p.locator('#ogeInput');
+const waitInput=(p,value)=>p.waitForFunction(value=>document.querySelector('#ogeInput')?.value===value,value,{timeout:8500});
+async function worksheetInput(exam,{t,a,b,all},{testAdjacent=false}={}){
+ const before=await checks(all,p=>p.evaluate(()=>window.soundCounts.frequencies.length));
+ const progressBefore=await checks(all,p=>p.locator('#ogeProgressBar').evaluate(el=>el.value));
+ const field=answerField(a);
+ await field.fill('');
+ await field.pressSequentially('37,5');
+ await checks([t,b],p=>waitInput(p,'37,5')); // live native fields, no Check and no blur
+ assert.equal(await field.evaluate(e=>document.activeElement===e),true,'focus lost while publishing draft');
+ await answerField(t).fill('18,');
+ await checks([a,b],p=>waitInput(p,'18,')); // unfinished numeric entry must not be normalized
+ await answerField(b).fill('6');
+ await checks([t,a],p=>waitInput(p,'6')); // B can publish too, not just teacher + seat A
+ await field.fill('');
+ await checks([t,b],p=>waitInput(p,''));
+ assert.deepEqual(await checks(all,p=>p.evaluate(()=>window.soundCounts.frequencies.length)),before,'typing or clearing alone played a grading cue');
+ assert.deepEqual(await checks(all,p=>p.locator('#ogeProgressBar').evaluate(el=>el.value)),progressBefore,'typing changed grading progress');
+ if(testAdjacent){
+   const {tasks}=await qtd(t), on=await shownTask(t,tasks), next=tasks.find(x=>x.prototypeId!==on.prototypeId);
+   if(!next)return;
+   await field.fill('57');
+   await checks([t,b],p=>waitInput(p,'57'));
+   await advance(t);
+   await checks(all,p=>source(p,next));
+   for(const p of all)assert.notEqual(await answerField(p).inputValue(),'57','draft leaked onto an adjacent task');
+ }
+ console.log('WORKSHEET FIELD',exam,'teacher/A/B input before grading, partial decimal/clear and no audio on edits');
+}
+async function worksheetFeedback(exam){
+ const {t,a,p,all}=await setup(exam,false);
+ const sound=page=>page.locator('#ogeSheetSound');
+ const count=async page=>page.evaluate(()=>window.soundCounts.frequencies.length);
+ const clipped=async(page,from)=>page.evaluate(from=>window.soundCounts.frequencies.slice(from),from);
+ const waitPattern=async(page,from,pattern)=>page.waitForFunction(({from,pattern})=>{
+   const f=window.soundCounts.frequencies.slice(from);
+   return f.length>=pattern.length&&pattern.every((hz,i)=>Math.abs(f[f.length-pattern.length+i]-hz)<2);
+ },{from,pattern},{timeout:8500});
+ try{
+  await sleep(500);
+  const task=await shownTask(t,(await qtd(t)).tasks);
+  const oldWrong=exam===19?(task.answers.includes('1')?'2':'1'):'-998';
+  await answerField(t).fill(oldWrong);
+  const beforeOld=await count(t);
+  await click(t,'#ogeCheck');
+  await waitPattern(t,beforeOld,[370,294]);
+  const b=await p();all.push(b);
+  await joinPupil(b,2);
+  await sleep(350);
+  assert.deepEqual((await clipped(b,0)).filter(hz=>hz===370||hz===294),[],'freshly joined pupil heard an earlier wrong cue');
+  await worksheetInput(exam,{t,a,b,all});
+  await checks(all,async page=>assert.equal(await sound(page).getAttribute('aria-pressed'),'true','worksheet audio must be on by default'));
+  const wrong=exam===19?(task.answers.includes('1')?'2':'1'):'-999';
+  await answerField(a).fill(wrong);
+  await checks([t,b],p=>waitInput(p,wrong));
+  const beforeWrong=await checks(all,count);
+  await click(a,'#ogeCheck');
+  await checks(all,p=>waitPattern(p,beforeWrong[all.indexOf(p)],[370,294]));
+  await sleep(250);
+  assert.deepEqual(await checks(all,p=>clipped(p,beforeWrong[all.indexOf(p)])),all.map(()=>[370,294]),'exactly one distinct wrong cue per client');
+  const beforeMute=await count(b);
+  await sound(b).click();
+  assert.equal(await sound(b).getAttribute('aria-pressed'),'false');
+  assert.equal(await sound(t).getAttribute('aria-pressed'),'true','one pupil muted teacher audio');
+  await answerField(t).fill(task.answers[0]);
+  await checks([a,b],p=>waitInput(p,task.answers[0]));
+  const beforeCorrect=await checks(all,count);
+  await click(t,'#ogeCheck');
+  await checks([t,a],p=>waitPattern(p,beforeCorrect[all.indexOf(p)],[520,660,784]));
+  await sleep(400);
+  assert.deepEqual(await clipped(t,beforeCorrect[0]),[520,660,784],'teacher hears exactly one good cue');
+  assert.deepEqual(await clipped(a,beforeCorrect[1]),[520,660,784],'pupil hears exactly one good cue');
+  assert.equal(await count(b),beforeMute,'muted pupil heard peer answer');
+  const mutedBrowser=await b.context().newPage();
+  try{
+   await mutedBrowser.goto(b.url(),{waitUntil:'domcontentloaded'});
+   await mutedBrowser.locator('#ogeSheetSound').waitFor();
+   assert.equal(await mutedBrowser.locator('#ogeSheetSound').getAttribute('aria-pressed'),'false','mute did not survive a fresh document');
+  }finally{await mutedBrowser.close();}
+  console.log('WORKSHEET FEEDBACK',exam,'distinct wrong/correct cues on live peers, default on, mute persisted locally, no echo');
+ }finally{await checks(all,p=>p.context().close());}
 }
 async function notes(exam,{t,a,b,all}){
  const distinguish=['#a97028','#0000ff','#00fa00'];
@@ -594,8 +673,9 @@ async function celebrationOnly(exam){
  }finally{await checks(all,p=>p.context().close());}
 }
 try{
- emulator=await liveEmulator();browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
- if(firstSet==='celebrationOnly')await celebrationOnly(n);
+ emulator=await liveEmulator();browser=await chromium.launch({...(process.env.OGE_CHROMIUM_PATH?{executablePath:process.env.OGE_CHROMIUM_PATH}:{}),args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+ if(firstSet==='worksheetFeedback')await worksheetFeedback(n);
+ else if(firstSet==='celebrationOnly')await celebrationOnly(n);
  else if(firstSet==='theoryInk'){await soloTheoryInk(n);await syncedTheoryInk(n,n===18);}
  else if(firstSet==='baseline')await baseline(n);
  else if(firstSet==='legacy')await legacyRoom(n);
