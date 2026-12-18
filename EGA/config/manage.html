@@ -1637,6 +1637,14 @@
 
     function renderCatalog() {
       const programId = selectedProgramId();
+      const taskSelect = $('homeworkTask');
+      const workSelect = $('homeworkId');
+      // Statistics refreshes must not clear a still-active selection while
+      // the teacher prepares the next assignment.
+      const sameProgram = Boolean(programId && taskSelect.dataset.program === programId);
+      const previousTask = sameProgram ? taskSelect.value : '';
+      const previousWork = sameProgram ? workSelect.value : '';
+      taskSelect.dataset.program = programId || '';
       const programCatalog = programHomeworkCatalog(programId);
       const hasOgePractical = programCatalog.some(isOgePracticalHomework);
       const tasks = new Set(programCatalog.map(item => String(item.taskNumber)).filter(Boolean));
@@ -1644,12 +1652,16 @@
         for (const task of ['1', '2', '3', '4', '5']) tasks.add(task);
       }
       $('homeworkTaskLabel').textContent = programId ? `Номер ${programId === 'OGE_MATH' ? 'ОГЭ' : 'ЕГЭ'}` : 'Номер задания';
-      $('homeworkTask').innerHTML = '<option value="">' + (programId ? 'Выберите номер' : 'Сначала выберите учеников одной программы') + '</option>'
+      taskSelect.innerHTML = '<option value="">' + (programId ? 'Выберите номер' : 'Сначала выберите учеников одной программы') + '</option>'
         + [...tasks].sort((a, b) => Number(a) - Number(b)).map(task =>
           `<option value="${task}">Задание №${task}${hasOgePractical && /^[1-5]$/.test(task) ? ' · блок №1–5' : ''}</option>`
         ).join('');
+      taskSelect.value = tasks.has(previousTask) ? previousTask : '';
       $('catalogEmpty').classList.toggle('hidden', !(programId && programCatalog.length === 0));
       renderHomeworkOptions();
+      if (taskSelect.value && previousWork && [...workSelect.options].some(option => option.value === previousWork)) {
+        workSelect.value = previousWork;
+      }
     }
 
     function renderHomeworkOptions() {

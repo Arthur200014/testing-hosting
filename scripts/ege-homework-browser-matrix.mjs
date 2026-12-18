@@ -452,6 +452,16 @@ async function teacherOgeCatalogSmoke() {
     await confirmCopy(savedPaperUrl);
     await page.locator('#homeworkTask').selectOption('17');
     await page.locator('#homeworkId').selectOption('HW-OGE17-GUIDE-PART2-MONTHLY');
+    // Make a catalog re-render explicit: don't depend on the 80 ms refresh delay.
+    await page.evaluate(()=>{
+      window.__homeworkCatalogRedrawn=false;
+      const observer=new MutationObserver(()=>{observer.disconnect();window.__homeworkCatalogRedrawn=true;});
+      observer.observe(document.querySelector('#homeworkId'),{childList:true});
+    });
+    await page.locator('#refreshData').click();
+    await page.waitForFunction(()=>window.__homeworkCatalogRedrawn===true);
+    assert.equal(await page.locator('#homeworkTask').inputValue(),'17');
+    assert.equal(await page.locator('#homeworkId').inputValue(),'HW-OGE17-GUIDE-PART2-MONTHLY');
     await page.locator('#saveLesson').click();
     // The first save's success node can still be visible while the next request is in flight.
     await assignment.filter({hasText:otherOge[17-6].homeworkUrl}).waitFor({timeout:10000});
