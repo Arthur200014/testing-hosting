@@ -340,10 +340,11 @@ const shownTask=async(p,items)=>{
  const src=await p.locator('#ogeSource').textContent();
  const task=items.find(t=>src.endsWith('· '+t.sourceId));assert.ok(task,src);return task;
 };
-async function turnAwayBack(all,b,a,t){
+async function turnAwayBack(all,b,a,t,afterAdvance){
  const {tasks}=await qtd(t), on=await shownTask(t,tasks), group=tasks.filter(x=>x.prototypeId===on.prototypeId);
  const next=tasks.find(x=>x.prototypeId!==on.prototypeId);
  await advance(b);await checks(all,p=>source(p,next));
+ if(afterAdvance)await afterAdvance();
  await click(a,'#ogePrev');await checks(all,p=>source(p,group[0]));
  for(const v of group.slice(1,group.findIndex(x=>x.id===on.id)+1)){
   await click(a,'#ogeVariant');await checks(all,p=>source(p,v));
@@ -391,13 +392,12 @@ async function worksheetInput(exam,{t,a,b,all},{testAdjacent=false}={}){
  assert.deepEqual(await checks(all,p=>p.evaluate(()=>window.soundCounts.frequencies.length)),before,'typing or clearing alone played a grading cue');
  assert.deepEqual(await checks(all,p=>p.locator('#ogeProgressBar').evaluate(el=>el.value)),progressBefore,'typing changed grading progress');
  if(testAdjacent){
-   const {tasks}=await qtd(t), on=await shownTask(t,tasks), next=tasks.find(x=>x.prototypeId!==on.prototypeId);
-   if(!next)return;
    await field.fill('57');
    await checks([t,b],p=>waitInput(p,'57'));
-   await advance(t);
-   await checks(all,p=>source(p,next));
-   for(const p of all)assert.notEqual(await answerField(p).inputValue(),'57','draft leaked onto an adjacent task');
+   await turnAwayBack(all,b,a,t,async()=>{
+     await sleep(250);
+     for(const p of all)assert.notEqual(await answerField(p).inputValue(),'57','draft leaked onto an adjacent task');
+   });
  }
  console.log('WORKSHEET FIELD',exam,'teacher/A/B input before grading, partial decimal/clear and no audio on edits');
 }
