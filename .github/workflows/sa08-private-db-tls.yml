@@ -4,7 +4,7 @@ on:
     branches: ['tas/sa08-private-db-tls']
     paths:
       - 'platform/src/Platform.Api/**'
-      - 'platform/tests/Platform.Api.IntegrationTests/StagingDatabaseTlsTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Staging*Tests.cs'
       - '.github/workflows/sa08-private-db-tls.yml'
 permissions:
   contents: read
@@ -17,5 +17,5 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Compile and run TLS tests only
-        run: dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release --filter FullyQualifiedName~StagingDatabaseTlsTests --logger "console;verbosity=normal"
+      - name: Compile and run private staging and cabinet tests
+        run: dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release --filter 'FullyQualifiedName~StagingDatabaseTlsTests|FullyQualifiedName~StagingPilotGateTests|FullyQualifiedName~VideoPreviewCabinetTests' --logger "console;verbosity=normal"
