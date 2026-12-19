@@ -12,6 +12,8 @@ internal static class StagingCallStoreOperator
     internal const string PilotOrigin = "https://arthur200014-testing-hosting-stand-adfd.twc1.net";
     internal const string DatabaseName = "tas_video_pilot";
     internal const string RuntimeRole = "tas_video_runtime";
+    internal const string CheckSetupCommand = "--sa08-check-call-store-setup";
+    private const string ManagedSetupRole = "gen_user";
 
     internal static async Task RunAsync(WebApplicationBuilder builder, string command)
     {
@@ -27,25 +29,38 @@ internal static class StagingCallStoreOperator
         using var tls = await StagingDatabaseTls.ReadAsync(builder.Environment, builder.Configuration)
             ?? throw new Rejected("SA08_STORE_PIN_REQUIRED");
 
-        if (command == ProvisionCommand)
+        if (command is ProvisionCommand or CheckSetupCommand)
         {
             if (Console.IsInputRedirected) throw new Rejected("SA08_STORE_TERMINAL_REQUIRED");
-            Console.Write("Имя владельца базы звонков: ");
-            var owner = Console.ReadLine();
-            if (string.IsNullOrWhiteSpace(owner) || owner.Length > 63 || owner == RuntimeRole)
-                throw new Rejected("SA08_STORE_OWNER_REQUIRED");
+            var login = ManagedSetupRole;
+            if (command == ProvisionCommand)
+            {
+                Console.Write("Логин gen_user или владельца базы звонков: ");
+                var entered = Console.ReadLine();
+                if (string.IsNullOrWhiteSpace(entered) || entered.Length > 63 || entered == RuntimeRole)
+                    throw new Rejected("SA08_STORE_SETUP_LOGIN_REQUIRED");
+                login = entered;
+            }
 
-            Console.Write("Пароль владельца (скрыт): ");
+            Console.Write(command == CheckSetupCommand ? "Пароль gen_user (скрыт): " : "Пароль (скрыт): ");
             var password = ReadHiddenPassword();
             var connection = new NpgsqlConnectionStringBuilder
             {
-                Host = app.Host, Port = app.Port, Database = DatabaseName, Username = owner, Password = password,
+                Host = app.Host, Port = app.Port, Database = DatabaseName, Username = login, Password = password,
                 SslMode = SslMode.VerifyFull, Pooling = false, Timeout = 5, CommandTimeout = 8
             };
             await using var source = tls.CreateDataSource(connection.ConnectionString);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-            await ProvisionAsync(source, timeout.Token);
-            Console.WriteLine("SA08_STORE_PROVISIONED");
+            if (command == CheckSetupCommand)
+            {
+                await CheckManagedSetupAsync(source, timeout.Token);
+                Console.WriteLine("SA08_STORE_SETUP_CREATE_AVAILABLE");
+            }
+            else
+            {
+                await ProvisionAsync(source, timeout.Token);
+                Console.WriteLine("SA08_STORE_PROVISIONED");
+            }
             return;
         }
 
@@ -66,24 +81,61 @@ internal static class StagingCallStoreOperator
         Console.WriteLine("SA08_STORE_READY");
     }
 
-    internal static async Task ProvisionAsync(NpgsqlDataSource source, CancellationToken ct)
+    internal static async Task CheckManagedSetupAsync(NpgsqlDataSource source, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct);
+        await using var connection = await OpenSetupConnectionAsync(source, ct);
         await using var tx = await connection.BeginTransactionAsync(ct);
-        await ExecuteAsync(connection, tx, "SET LOCAL search_path = pg_catalog; SET LOCAL lock_timeout = '2s';", ct);
-        if (!await CheckAsync(connection, tx, """
+        await ExecuteAsync(connection, tx, "SET TRANSACTION READ ONLY; SET LOCAL search_path = pg_catalog;", ct);
+        await AssertSetupAccessAsync(connection, tx, allowOwner: false, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private static async Task<NpgsqlConnection> OpenSetupConnectionAsync(NpgsqlDataSource source, CancellationToken ct)
+    {
+        try { return await source.OpenConnectionAsync(ct); }
+        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.InvalidPassword or PostgresErrorCodes.InvalidAuthorizationSpecification)
+        { throw new Rejected("SA08_STORE_SETUP_LOGIN_REJECTED"); }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+        { throw new Rejected("SA08_STORE_SETUP_CONNECT_DENIED"); }
+    }
+
+    private static async Task AssertSetupAccessAsync(NpgsqlConnection connection, NpgsqlTransaction tx, bool allowOwner,
+        CancellationToken ct)
+    {
+        // Timeweb's managed gen_user may have CREATE without owning the database.
+        // The scoped fixture owns only the schema/tables it creates, regardless of database ownership.
+        await using var identity = new NpgsqlCommand("""
             SELECT current_database() = 'tas_video_pilot'
                 AND current_user = session_user AND current_user <> 'tas_video_runtime'
                 AND EXISTS (SELECT 1 FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)
-                AND EXISTS (SELECT 1 FROM pg_database WHERE datname = current_database()
-                            AND pg_get_userbyid(datdba) = current_user)
-                AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname IN ('platform','tas_video_sa08'))
+                AND (current_user = @managed_user OR (@allow_owner AND EXISTS (
+                    SELECT 1 FROM pg_database WHERE datname = current_database()
+                    AND pg_get_userbyid(datdba) = current_user)))
+            """, connection, tx);
+        identity.Parameters.AddWithValue("managed_user", ManagedSetupRole);
+        identity.Parameters.AddWithValue("allow_owner", allowOwner);
+        if (await identity.ExecuteScalarAsync(ct) is not true)
+            throw new Rejected("SA08_STORE_SETUP_IDENTITY_REJECTED");
+
+        if (!await CheckAsync(connection, tx,
+            "SELECT has_database_privilege(current_user, current_database(), 'CREATE')", ct))
+            throw new Rejected("SA08_STORE_SETUP_CREATE_MISSING");
+    }
+
+    internal static async Task ProvisionAsync(NpgsqlDataSource source, CancellationToken ct)
+    {
+        await using var connection = await OpenSetupConnectionAsync(source, ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        await ExecuteAsync(connection, tx, "SET LOCAL search_path = pg_catalog; SET LOCAL lock_timeout = '2s';", ct);
+        await AssertSetupAccessAsync(connection, tx, allowOwner: true, ct);
+        if (!await CheckAsync(connection, tx, """
+            SELECT NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname IN ('platform','tas_video_sa08'))
                 AND NOT EXISTS (
                     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                     WHERE c.relkind IN ('r','p','f','m') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
                 )
             """, ct))
-            throw new Rejected("SA08_STORE_OWNER_EMPTY_DATABASE_REQUIRED");
+            throw new Rejected("SA08_STORE_DATABASE_NOT_EMPTY");
 
         if (!await CheckAsync(connection, tx, RuntimeRoleIsRestricted, ct))
             throw new Rejected("SA08_STORE_RUNTIME_ROLE_INVALID");
