@@ -200,7 +200,7 @@
     let token = '', sessionVersion = 0;
     const browserSession = createBrowserSession(new URL(API).origin, 'student');
     const lessonVideoEnabled=location.protocol==='https:'&&location.pathname==='/video-pilot/cabinet/student.html'&&document.head.querySelector('meta[name="tas-video-call-preview"]')?.content==='1';
-    let lessonVideoCall=null,lessonVideoIdFromHash=null,lessonVideoSlot=null,lessonVideoPageLeaving=false,studentLiveLessons=null;
+    let lessonVideoCall=null,lessonVideoIdFromHash=null,lessonVideoSlot=null,lessonVideoPageLeaving=false,studentLiveLessons=null,studentWorkspaceContent=null;
     function syncStudentLiveLessons(){
       if(lessonVideoPageLeaving||!token){studentLiveLessons?.clear();return;}
       studentLiveLessons?.sync(sessionVersion);
@@ -208,11 +208,13 @@
     function syncLessonVideo(){
       if(!lessonVideoCall)return;
       const id=token&&lessonVideoIdFromHash(location.hash);
+      if(lessonVideoSlot?.dataset.workspaceLesson&&lessonVideoSlot.dataset.workspaceLesson!==id)sharedBoards.closeCallWorkspace();
       if(!id){lessonVideoCall.clear();lessonVideoSlot?.remove();lessonVideoSlot=null;return;}
       if(!lessonVideoSlot){
         lessonVideoSlot=document.createElement('div');lessonVideoSlot.hidden=true;
         $('joinedClass').after(lessonVideoSlot);
       }
+      lessonVideoSlot.dataset.workspaceLesson=id;
       lessonVideoCall.sync(lessonVideoSlot,id,sessionVersion);
     }
     if(lessonVideoEnabled){
@@ -235,12 +237,25 @@
         }});
         syncStudentLiveLessons();
       }).catch(()=>{});
+      if(document.head.querySelector('meta[name="tas-video-private-access"]')?.content==='1')
+        import('./lesson-workspace-content.mjs').then(({createLessonWorkspaceContent})=>{
+          studentWorkspaceContent=createLessonWorkspaceContent({
+            load:loadWorkspaceContent,
+            download:async(id,file)=>{
+              const expected=sessionVersion;await browserSession.fresh();assertWorkspace(id,expected);
+              await saveProtectedFile(location.origin,token,file.fileId,file.fileName,true);
+            },
+            submit:submitWorkspaceAssignment
+          });
+        }).catch(()=>{});
       window.addEventListener('pagehide',()=>{lessonVideoPageLeaving=true;lessonVideoCall?.clear();studentLiveLessons?.clear();});
       window.addEventListener('pageshow',event=>{if(event.persisted){lessonVideoPageLeaving=false;syncLessonVideo();syncStudentLiveLessons();}});
     }
 
     const classBoards = new Map();
-    const sharedBoards = createLessonBoard(new URL(API).origin, () => token, 'student', ({id,classKind})=>classBoards.get(classKind+'/'+id)||null);
+    const sharedBoards = createLessonBoard(new URL(API).origin, () => token, 'student',
+      ({id,classKind})=>classBoards.get(classKind+'/'+id)||null,
+      (...args)=>studentWorkspaceContent?.(...args));
     const interactiveLibrary=createInteractiveLibrary({origin:new URL(API).origin,role:'student',getToken:()=>token,fresh:()=>browserSession.fresh(),getClasses:()=>[...classBoards.values()]});
     let pendingBoardId = sharedBoards.enabled ? boardIdFromLink(location.hash) : null;
     let boardLoadVersion = 0;
@@ -251,6 +266,46 @@
       $('boardLinkStatus').hidden = !text;
     }
     const pending = new Map();
+    function assertWorkspace(lesson,expected){
+      if(lessonVideoPageLeaving||!token||expected!==sessionVersion||lessonVideoIdFromHash?.(location.hash)!==lesson)throw new Error();
+    }
+    async function loadWorkspaceContent(lesson,signal){
+      const expected=sessionVersion;await browserSession.fresh();assertWorkspace(lesson,expected);
+      const response=await fetch(location.origin+'/api/v1/student/lessons/'+encodeURIComponent(lesson)+'/workspace-content',{
+        headers:{Authorization:'Bearer '+token,Accept:'application/json'},cache:'no-store',credentials:'same-origin',
+        referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])
+      });
+      if(!response.ok)throw new Error();
+      const model=await response.json();assertWorkspace(lesson,expected);return model;
+    }
+    function submissionMessage(copy){return Object.assign(new Error(),{publicMessage:copy});}
+    async function sendNativeSubmission(id,submission,expected){
+      if(!submission.accepted){
+        await api('homework/native/submissions',{assignmentId:id,submissionId:submission.submissionId,answer:submission.answer});
+        if(sessionVersion!==expected)throw new Error();
+        submission.accepted=true;
+      }
+    }
+    async function submitWorkspaceAssignment(lesson,id,answer){
+      const expected=sessionVersion;assertWorkspace(lesson,expected);
+      const previous=pending.get(id);
+      if(previous?.sending)throw submissionMessage('Ответ уже отправляется. Подождите.');
+      if(previous&&!previous.accepted&&previous.answer!==answer)
+        throw submissionMessage('Предыдущая отправка не подтверждена. Верните прежний ответ или обновите данные.');
+      const submission=previous||{answer,submissionId:crypto.randomUUID()};
+      submission.sending=true;pending.set(id,submission);
+      try{
+        await sendNativeSubmission(id,submission,expected);
+        if(sessionVersion!==expected)throw new Error();
+        void refresh().then(ok=>{
+          if(ok&&pending.get(id)===submission&&sessionVersion===expected)pending.delete(id);
+        }).catch(()=>{});
+      }catch(error){
+        if(!submission.accepted&&sessionVersion===expected&&error.status&&error.status<500)pending.delete(id);
+        if(error.status===409)throw submissionMessage('Работа уже сдана. Нажмите «Обновить», чтобы увидеть статус.');
+        throw error;
+      }finally{submission.sending=false;}
+    }
     const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const date = value => new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
     function message(value, error = false) {
@@ -271,7 +326,7 @@
       const data = await response.json().catch(() => null);
       if(response.status===401 && authorized && requestingToken && requestingToken===token) {
         sessionVersion++;
-        lessonVideoCall?.reset();studentLiveLessons?.clear();
+        sharedBoards.closeCallWorkspace();lessonVideoCall?.reset();studentLiveLessons?.clear();
         clearWorksPilot();
         setTasBusy($('assignments'),false);
         $('assignments').replaceChildren();
@@ -503,11 +558,8 @@
       button.setAttribute('aria-disabled', 'true');
       message(submission.accepted ? 'Обновляем результат…' : 'Отправляем ответ…');
       try {
-        if (!submission.accepted) {
-          await api('homework/native/submissions', { assignmentId:id, submissionId:submission.submissionId, answer });
-          if (sessionVersion !== expected) return;
-          submission.accepted = true;
-        }
+        await sendNativeSubmission(id,submission,expected);
+        if (sessionVersion !== expected) return;
         const wasFocused = form.contains(document.activeElement);
         studentPages['student-submitted']=1;
         if (!await refresh() || sessionVersion !== expected) return;

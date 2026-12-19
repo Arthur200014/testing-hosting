@@ -36,7 +36,8 @@ export function boardDisplayContext(value,role){
 }
 
 // Hosted pages are marked by the private pilot relay. Ordinary cabinets stay disabled.
-export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDisplayContext = () => null) {
+export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDisplayContext = () => null,
+  mountWorkspaceContent = null) {
   const pilot = hostedBoardPrefix();
   const staging = location.protocol === 'https:' && location.hostname === '127.0.0.1' &&
     ['/cabinet/teacher.html', '/cabinet/student.html'].includes(location.pathname);
@@ -52,12 +53,14 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
   // A combined cabinet can open only the lesson board. Do not mount the
   // ordinary cabinet's class, independent board, or interactive navigation.
   const callEnabled = !!pilot && videoCabinet(role) && apiBase === location.origin;
-  let dialog, releaseCompanion;
+  let dialog, releaseCompanion, releaseContent;
 
   function close() {
     if (!dialog) return;
     releaseCompanion?.();
     releaseCompanion = undefined;
+    releaseContent?.();
+    releaseContent = undefined;
     dialog.close();
     dialog.remove();
     dialog = undefined;
@@ -109,7 +112,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       const status = frame.contentDocument?.getElementById('status')?.textContent;
       const pendingCheck=frame.contentWindow?.__TAS_BOARD_HAS_PENDING;
       const pending=typeof pendingCheck==='function'?pendingCheck():status&&!['Сохранено','Загрузка доски','Нет доступа к занятию'].includes(status);
-      if (pending && !window.confirm('На доске могут быть несохранённые правки. Закрыть доску?')) return;
+      if (pending && !window.confirm('На доске могут быть несохранённые правки. Закрыть доску?')) return false;
       close();
       if (classTarget) history.replaceState(null, '', location.pathname + location.search);
       const focusTargets = [opener?.matches(openerSelector) ? opener : null,
@@ -117,6 +120,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
         document.getElementById(role === 'student' ? 'dashboard' : 'teacherMain')];
       focusTargets.find(node => node instanceof HTMLElement && node !== document.body &&
         !node.matches(':disabled') && node.getClientRects().length)?.focus();
+      return true;
     };
     function exitByShortcut(event) {
       if (event.key !== 'ArrowUp' || !event.shiftKey || !event.altKey || event.ctrlKey || event.metaKey) return;
@@ -167,18 +171,33 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       boardView.textContent = 'Доска';
       roomView.setAttribute('aria-controls',companionSlot.id);
       boardView.setAttribute('aria-controls',frame.id);
+      const content = document.createElement('div');
+      content.className = 'tas-board-workspace-content';
+      content.id = 'tas-lesson-workspace-content';
+      content.hidden = true;
+      const mounted = typeof mountWorkspaceContent==='function'
+        ? mountWorkspaceContent(lessonId,content,requestClose) : null;
+      const viewButtons = new Map([['room',roomView],['board',boardView]]);
+      if(mounted){
+        releaseContent=()=>mounted.dispose();
+        for(const [kind,label] of [['materials','Материалы'],['tasks','Задания']]){
+          const button=document.createElement('button');button.type='button';button.className='secondary';
+          button.textContent=label;button.setAttribute('aria-controls',content.id);viewButtons.set(kind,button);
+        }
+      }
       function setView(view) {
         if(area.dataset.workspaceView===view)return;
-        const isBoard = view === 'board';
-        area.dataset.workspaceView = view;
-        // Keep both mounts: no new iframe, permit, SDK room or media elements.
-        frame.hidden = !isBoard;
-        roomView.setAttribute('aria-pressed',String(!isBoard));
-        boardView.setAttribute('aria-pressed',String(isBoard));
+        area.dataset.workspaceView=view;
+        // Hide panes only. The existing background audio, control dock and
+        // board iframe retain their identities, subscriptions and edits.
+        frame.hidden=view!=='board';
+        content.hidden=view!=='materials'&&view!=='tasks';
+        for(const [name,button] of viewButtons)button.setAttribute('aria-pressed',String(name===view));
+        mounted?.select(view);
       }
-      roomView.addEventListener('click',()=>setView('room'));
-      boardView.addEventListener('click',()=>setView('board'));
-      views.append(roomView,boardView);
+      for(const [kind,button] of viewButtons){
+        button.addEventListener('click',()=>setView(kind));views.append(button);
+      }
       setView('board');
       toolbar.replaceChildren(back,views,context);
       responsive.textContent += `
@@ -194,11 +213,30 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
         .tas-board-work-area iframe,.tas-board-companion{grid-area:1/1;min-width:0;min-height:0}
         .tas-board-work-area iframe[hidden],.tas-board-companion[hidden],.tas-board-workspace-footer[hidden]{display:none!important}
         /* Keep the same media nodes and room while the board takes the whole canvas. */
-        .tas-board-work-area[data-workspace-view=board] .tas-board-companion{display:none!important}
+        .tas-board-work-area:not([data-workspace-view=room]) .tas-board-companion{display:none!important}
+        .tas-board-workspace-content{grid-area:1/1;min-width:0;min-height:0;overflow:auto;background:var(--tas-surface-soft,#f8f7fc);color:var(--tas-ink,#222);padding:clamp(16px,4vw,36px)}
+        .tas-board-workspace-content[hidden],.tas-board-workspace-content [hidden]{display:none!important}
+        .tas-board-workspace-content>section{width:min(100%,760px);margin:0 auto}
+        .tas-board-workspace-content h2{margin:0 0 16px}
+        .tas-workspace-content-row{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px 14px;padding:14px 0;border-bottom:1px solid var(--tas-line,#dcd8e6);overflow-wrap:anywhere}
+        .tas-workspace-content-row strong{flex:1 1 50%;min-width:0}
+        .tas-workspace-content-row>details,.tas-workspace-content-row>p{flex-basis:100%;margin:0}
+        .tas-workspace-content-row p:empty{display:none}
+        .tas-workspace-content-row form{display:grid;gap:6px;margin-top:8px}
+        .tas-workspace-content-row summary{cursor:pointer;min-height:44px;display:list-item;padding-block:10px}
+        .tas-workspace-content-row textarea{display:block;min-height:100px;width:100%;box-sizing:border-box}
+        .tas-workspace-task-prompt{white-space:pre-wrap;overflow-wrap:anywhere}
+        .tas-board-workspace-views{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+        .tas-board-workspace-views button.secondary{white-space:nowrap;flex:none}
+        @media(max-width:600px){
+          .tas-board-workspace-views button.secondary{padding-inline:7px;font-size:12px}
+          .tas-board-with-companion .tas-board-header-context{display:none}
+        }
         .tas-board-work-area[data-workspace-view=room]{background:#252337}
         .tas-board-companion:not([hidden]){overflow:auto}
         .tas-board-workspace-footer{flex:none;min-width:0;background:var(--tas-surface,#fff);border-top:1px solid var(--tas-line,#e4dff1)}`;
       area.append(frame, companionSlot);
+      if(mounted)area.append(content);
       dialog.append(responsive, toolbar, area, companionFooter);
     } else {
       dialog.append(responsive, toolbar, frame);
@@ -227,5 +265,8 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     if (!boardIdPattern.test(lessonId) || typeof mountCompanion !== 'function') return false;
     return open(lessonId, 'Назад к занятию', false, null, null, null, mountCompanion);
   }
-  return { enabled, callEnabled, open, openCallBoard, openClass, restoreClass, close, updateToken };
+  function closeCallWorkspace() {
+    if(dialog?.classList.contains('tas-board-with-companion'))close();
+  }
+  return { enabled, callEnabled, open, openCallBoard, closeCallWorkspace, openClass, restoreClass, close, updateToken };
 }
