@@ -12,9 +12,13 @@ export function boardIdFromLink(hash) {
   return id && boardIdPattern.test(id) ? id.toLowerCase() : null;
 }
 
+const videoCabinet = role => location.protocol === 'https:' &&
+  location.pathname === '/video-pilot/cabinet/' + role + '.html' &&
+  document.querySelector('meta[name="tas-video-call-preview"]')?.content === '1';
+
 export function hostedBoardPrefix() {
   const contractTest=location.origin==='http://127.0.0.1:18081' && document.querySelector('meta[name="tas-board-transport"]')?.content==='signalr-test';
-  return (location.protocol === 'https:' || contractTest) && location.pathname.startsWith('/board-pilot/') &&
+  return (location.protocol === 'https:' || contractTest) && (location.pathname.startsWith('/board-pilot/') || videoCabinet('teacher') || videoCabinet('student')) &&
     document.querySelector('meta[name="tas-board-hosted"]')?.content === location.origin ? '/board-pilot' : '';
 }
 
@@ -45,17 +49,22 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       return url.protocol === (staging ? 'https:' : 'http:') && url.hostname === '127.0.0.1' && url.origin === value;
     } catch { return false; }
   });
-  let dialog;
+  // A combined cabinet can open only the lesson board. Do not mount the
+  // ordinary cabinet's class, independent board, or interactive navigation.
+  const callEnabled = !!pilot && videoCabinet(role) && apiBase === location.origin;
+  let dialog, releaseCompanion;
 
   function close() {
     if (!dialog) return;
+    releaseCompanion?.();
+    releaseCompanion = undefined;
     dialog.close();
     dialog.remove();
     dialog = undefined;
   }
 
-  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null, displayOverride = null) {
-    if (!enabled || dialog || !accessToken() || !lessonId) return false;
+  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null, displayOverride = null, mountCompanion = null) {
+    if (!(mountCompanion ? callEnabled : enabled) || dialog || !accessToken() || !lessonId) return false;
     const display=boardDisplayContext(displayOverride??getDisplayContext({id:lessonId,classKind:classTarget,independent}),role);
     const opener = document.activeElement;
     const openerSelector = sourceSelector ?? (classTarget ? `[data-open-class-board="${role === 'student' ? classTarget + '/' : ''}${CSS.escape(lessonId)}"]` : `[data-open-${independent ? 'independent' : 'lesson'}-board="${CSS.escape(lessonId)}"]`);
@@ -125,13 +134,37 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     collapse.addEventListener('click',()=>{
       const expanded=collapse.getAttribute('aria-expanded')==='true';
       collapse.setAttribute('aria-expanded',String(!expanded));const label=expanded?'Развернуть верхнюю полосу':'Свернуть верхнюю полосу';collapse.setAttribute('aria-label',label);collapse.title=label;
-      context.hidden=expanded;tab.hidden=expanded;shortcut.hidden=expanded;toolbar.style.height=expanded?'40px':'52px';frame.style.height=expanded?'calc(100% - 40px)':'calc(100% - 52px)';path.setAttribute('d',expanded?'m6 9 6 6 6-6':'m6 15 6-6 6 6');
+      context.hidden=expanded;tab.hidden=expanded;shortcut.hidden=expanded;toolbar.style.height=expanded?'40px':'52px';if(!mountCompanion)frame.style.height=expanded?'calc(100% - 40px)':'calc(100% - 52px)';path.setAttribute('d',expanded?'m6 9 6 6 6-6':'m6 15 6-6 6 6');
     });
     toolbar.append(back, tab, context, shortcut, collapse);
     const responsive=document.createElement('style');responsive.textContent='.tas-board-header .tas-board-back-short{display:none}@media(max-width:600px){.tas-board-header{gap:8px!important}.tas-board-header .tas-board-back-full,.tas-board-header .tas-board-header-shortcut{display:none}.tas-board-header .tas-board-back-short{display:inline}.tas-board-header [data-board-back]{max-width:none!important;flex:none!important;padding-inline:10px!important}.tas-board-header .tas-board-header-context{min-width:0!important;font-size:12px!important}.tas-board-header .tas-board-header-tab{padding-inline:9px!important}}@media(max-width:360px){.tas-board-header .tas-board-header-tab{display:none}}';
-    dialog.append(responsive, toolbar, frame);
+    let companionSlot;
+    if (mountCompanion) {
+      const area = document.createElement('div');
+      area.className = 'tas-board-work-area';
+      companionSlot = document.createElement('div');
+      companionSlot.className = 'tas-board-companion';
+      companionSlot.hidden = true;
+      frame.style.height = '100%';
+      dialog.classList.add('tas-board-with-companion');
+      responsive.textContent += `
+        .tas-board-with-companion[open]{display:flex;flex-direction:column;overflow:hidden}
+        .tas-board-with-companion .tas-board-header{flex:none}
+        .tas-board-work-area{flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto}
+        .tas-board-work-area iframe{grid-column:1;min-height:0}
+        .tas-board-companion:not([hidden]){width:clamp(210px,25vw,320px);min-height:0;overflow:auto;background:var(--tas-surface-soft,#f8f7fc);border-inline-start:1px solid var(--tas-line,#dcd8e6)}
+        @media(max-width:700px){
+          .tas-board-work-area{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+          .tas-board-companion:not([hidden]){width:auto;max-height:34dvh;border-inline-start:0;border-top:1px solid var(--tas-line,#dcd8e6)}
+        }`;
+      area.append(frame, companionSlot);
+      dialog.append(responsive, toolbar, area);
+    } else {
+      dialog.append(responsive, toolbar, frame);
+    }
     document.body.append(dialog);
     dialog.showModal();
+    if (companionSlot) releaseCompanion = mountCompanion(companionSlot);
     back.focus();
     return true;
   }
@@ -149,5 +182,9 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     const match = /^#class-board=(individual|group)\/([0-9a-f-]{36})$/i.exec(location.hash);
     if (match) openClass(match[2], match[1]);
   }
-  return { enabled, open, openClass, restoreClass, close, updateToken };
+  function openCallBoard(lessonId, mountCompanion) {
+    if (!boardIdPattern.test(lessonId) || typeof mountCompanion !== 'function') return false;
+    return open(lessonId, 'Назад к занятию', false, null, null, null, mountCompanion);
+  }
+  return { enabled, callEnabled, open, openCallBoard, openClass, restoreClass, close, updateToken };
 }

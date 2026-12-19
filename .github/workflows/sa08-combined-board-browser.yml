@@ -1,0 +1,26 @@
+name: SA08 combined lesson call and board
+on:
+  pull_request:
+    paths:
+      - 'platform/lesson-board-ui.mjs'
+      - 'platform/lesson-video-call.mjs'
+      - 'platform/lesson-video-call.css'
+      - 'platform/test-fixtures/lesson-video-call-browser.mjs'
+      - '.github/workflows/sa08-combined-board-browser.yml'
+permissions:
+  contents: read
+jobs:
+  combined-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - run: node platform/test-fixtures/lesson-video-call-browser.mjs --combined-board-only
