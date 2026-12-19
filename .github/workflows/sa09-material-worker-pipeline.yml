@@ -58,7 +58,7 @@ jobs:
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
           export POSTGRES_DB=tas_sa09_material_fixture POSTGRES_USER=tas_sa09_material_fixture
           if [[ "$FIXTURE_SCENARIO" == "api-realtime" ]]; then
-            export POSTGRES_USER=tas_sa09_material_setup
+            export POSTGRES_USER=platform_tests POSTGRES_DB=platform_tests
             export SA09_WORKER_RUNTIME_POSTGRES_PASSWORD="$(openssl rand -hex 18)"
           fi
           export POSTGRES_PASSWORD="local-only-fixture-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

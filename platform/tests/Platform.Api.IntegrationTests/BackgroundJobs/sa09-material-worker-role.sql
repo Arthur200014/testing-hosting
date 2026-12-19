@@ -4,9 +4,9 @@
 BEGIN;
 DO $$
 BEGIN
-    IF current_database() <> 'tas_sa09_material_fixture'
-        OR current_user <> 'tas_sa09_material_setup'
-        OR session_user <> 'tas_sa09_material_setup'
+    IF current_database() <> 'platform_tests'
+        OR current_user <> 'platform_tests'
+        OR session_user <> 'platform_tests'
         OR EXISTS (SELECT FROM pg_roles WHERE rolname = 'tas_sa09_material_fixture') THEN
         RAISE EXCEPTION 'expected fresh isolated material worker database and setup role';
     END IF;
@@ -15,8 +15,8 @@ END $$;
 CREATE ROLE tas_sa09_material_fixture LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
     PASSWORD :'worker_password';
 \unset worker_password
-REVOKE TEMPORARY ON DATABASE tas_sa09_material_fixture FROM PUBLIC;
-GRANT CONNECT ON DATABASE tas_sa09_material_fixture TO tas_sa09_material_fixture;
+REVOKE TEMPORARY ON DATABASE platform_tests FROM PUBLIC;
+GRANT CONNECT ON DATABASE platform_tests TO tas_sa09_material_fixture;
 GRANT USAGE ON SCHEMA platform, tas_background_sa09 TO tas_sa09_material_fixture;
 
 GRANT SELECT (workspace_id, job_id, kind, payload, state, attempts, max_attempts, available_at, lease_expires_at)

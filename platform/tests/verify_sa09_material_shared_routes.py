@@ -13,8 +13,9 @@ import uuid
 from sa09_fixture_s3_response_gate import FixtureS3ResponseGate
 from verify_sa09_worker_process import Worker, require
 
-DB = "tas_sa09_material_fixture"
-SETUP_USER = "tas_sa09_material_setup"
+DB = "platform_tests"
+SETUP_USER = "platform_tests"
+WORKER_USER = "tas_sa09_material_fixture"
 SCHEMA = "tas_background_sa09"
 DEPLOYMENT = "01100000-0000-4000-8000-000000000003"
 JOB = "03300000-0000-4000-8000-000000000001"
@@ -56,7 +57,7 @@ def main():
     connection_string = (f"Host=127.0.0.1;Port={args.pg_port};Database={DB};"
                          f"Username={SETUP_USER};Password={password}")
     worker_connection_string = (f"Host=127.0.0.1;Port={args.pg_port};Database={DB};"
-                                f"Username={DB};Password={worker_password}")
+                                f"Username={WORKER_USER};Password={worker_password}")
 
     def sql(statement):
         result = subprocess.run(
@@ -125,7 +126,8 @@ def main():
                     ('{DEPLOYMENT}','{workspace}','{origin}','{bucket}','{REGION}',true);
                     INSERT INTO {SCHEMA}.jobs (workspace_id,job_id,kind,idempotency_key,payload,max_attempts)
                     VALUES ('{workspace}','{JOB}','sa09.material.copy.v1','{JOB}','{payload}',3);""")
-                worker = Worker(["dotnet", str(args.worker.resolve()), "--isolated-material-copy"], {
+                worker_command = ["dotnet", str(args.worker.resolve()), "--isolated-material-copy"]
+                material_env = {
                     **worker_env,
                     "Sa09MaterialFixture__ConnectionString": worker_connection_string,
                     "Sa09MaterialFixture__WorkspaceId": workspace,
@@ -136,7 +138,12 @@ def main():
                     "Sa09MaterialFixture__AccessKey": access_key,
                     "Sa09MaterialFixture__SecretKey": secret_key,
                     "Sa09MaterialFixture__LeaseMilliseconds": "3000",
-                })
+                }
+                not_opted_in = subprocess.run(worker_command, env=material_env, capture_output=True,
+                                                text=True, timeout=8)
+                require(not_opted_in.returncode == 64 and '{"event":"config_rejected"}' in not_opted_in.stdout
+                        and job_state() == "queued:0", "ordinary DB accepted without exact fixture opt-in")
+                worker = Worker(worker_command, {**material_env, "Sa09MaterialFixture__SharedApi": "true"})
                 try:
                     worker.event("worker_started")
                     worker.event("job_started", generation=1)

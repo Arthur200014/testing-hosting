@@ -26,8 +26,8 @@ public sealed partial class TeacherSessionTests
             Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING") ??
             throw new InvalidOperationException("The disposable SA-09 database is required."));
         if (!Directory.Exists(path) || !Path.GetFileName(path).StartsWith("sa09-api-", StringComparison.Ordinal) ||
-            connection.Host != "127.0.0.1" || connection.Database != "tas_sa09_material_fixture" ||
-            connection.Username != "tas_sa09_material_setup" || connection.Port < 1024)
+            connection.Host != "127.0.0.1" || connection.Database != "platform_tests" ||
+            connection.Username != "platform_tests" || connection.Port < 1024)
             throw new InvalidOperationException("Refusing to run outside the isolated SA-09 fixture.");
 
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(70));
