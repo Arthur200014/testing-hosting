@@ -199,7 +199,7 @@ internal static class StagingCallStoreOperator
         return await command.ExecuteScalarAsync(ct) is true;
     }
 
-    private static string ReadHiddenPassword()
+    internal static string ReadHiddenPassword(string statusPrefix = "SA08_STORE")
     {
         var chars = new StringBuilder();
         try
@@ -209,14 +209,14 @@ internal static class StagingCallStoreOperator
                 var key = Console.ReadKey(intercept: true);
                 if (key.Key == ConsoleKey.Enter) break;
                 if (key.Key == ConsoleKey.Backspace && chars.Length > 0) chars.Length--;
-                else if (key.Key == ConsoleKey.Escape) throw new Rejected("SA08_STORE_CANCELLED");
+                else if (key.Key == ConsoleKey.Escape) throw new Rejected(statusPrefix + "_CANCELLED");
                 else if (!char.IsControl(key.KeyChar))
                 {
-                    if (chars.Length >= 256) throw new Rejected("SA08_STORE_PASSWORD_INVALID");
+                    if (chars.Length >= 256) throw new Rejected(statusPrefix + "_PASSWORD_INVALID");
                     chars.Append(key.KeyChar);
                 }
             }
-            return chars.Length > 0 ? chars.ToString() : throw new Rejected("SA08_STORE_PASSWORD_INVALID");
+            return chars.Length > 0 ? chars.ToString() : throw new Rejected(statusPrefix + "_PASSWORD_INVALID");
         }
         finally { Console.WriteLine(); }
     }

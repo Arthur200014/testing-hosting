@@ -5,6 +5,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Platform.Api.IntegrationTests" />
     <EmbeddedResource Include="../../test-fixtures/sa08-call-store.sql" LogicalName="SA08.CallStore.sql" />
+    <EmbeddedResource Include="../../test-fixtures/sa08-stage-board-schema.sql" LogicalName="SA08.BoardStore.sql" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />

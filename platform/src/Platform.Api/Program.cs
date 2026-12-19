@@ -10,6 +10,7 @@ using TestingHosting.Platform.IdentityAccess;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.Boards;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.Homework;
 using TestingHosting.Platform.Lessons;
@@ -40,6 +41,21 @@ if (sa08Command is not null)
         Console.Error.WriteLine("SA08_STORE_OPERATION_FAILED");
         Environment.ExitCode = 1;
     }
+    return;
+}
+
+// Fresh private lesson-board journal is a separate owner-only console operation.
+var boardStoreCommand = args.FirstOrDefault(arg => arg is StagingBoardStoreOperator.ProvisionCommand or StagingBoardStoreOperator.VerifyCommand);
+if (boardStoreCommand is not null)
+{
+    try
+    {
+        if (args.Length != 1) throw new StagingBoardStoreOperator.Rejected("SA08_BOARD_COMMAND_INVALID");
+        await StagingBoardStoreOperator.RunAsync(WebApplication.CreateBuilder([]), boardStoreCommand);
+    }
+    catch (StagingBoardStoreOperator.Rejected e) { Console.Error.WriteLine(e.Message); Environment.ExitCode = 1; }
+    catch (StagingCallStoreOperator.Rejected e) { Console.Error.WriteLine(e.Message); Environment.ExitCode = 1; }
+    catch (Exception) { Console.Error.WriteLine("SA08_BOARD_OPERATION_FAILED"); Environment.ExitCode = 1; }
     return;
 }
 
