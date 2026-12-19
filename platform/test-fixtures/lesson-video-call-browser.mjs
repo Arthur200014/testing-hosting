@@ -115,7 +115,8 @@ async function serve(req,res){
         'Set-Cookie':admissionCookie+'; Secure; HttpOnly; SameSite=Strict; Path=/'}).end();
     }
     const admitted=req.headers.cookie?.split('; ').includes(admissionCookie)===true;
-    if(path.startsWith('/api/v1/'))gateProbes.push({method:req.method,admitted,bearer:!!req.headers.authorization});
+    if(path.startsWith('/api/v1/'))gateProbes.push({method:req.method,admitted,bearer:!!req.headers.authorization,
+      ...(req.method==='POST'?{origin:req.headers.origin}:{})});
     if(!admitted)return res.writeHead(403).end();
   }
   const cabinetAsset=path.startsWith(pilot)?path.slice(pilot.length):'';
@@ -294,12 +295,13 @@ try{
       assert.equal((await discovery).status(),200);
       await t.getByRole('button',{name:'Начать звонок',exact:true}).click();
       await t.locator('[data-call-state=connected]').waitFor();
+      // Send no referrer while preserving the native same-origin POST wire.
       assert.deepEqual(gateProbes,[
         {method:'GET',admitted:false,bearer:true},
         {method:'GET',admitted:true,bearer:false},
         {method:'GET',admitted:true,bearer:true},
-        {method:'POST',admitted:true,bearer:true},
-        {method:'POST',admitted:true,bearer:true}
+        {method:'POST',admitted:true,bearer:true,origin:protectedOrigin},
+        {method:'POST',admitted:true,bearer:true,origin:protectedOrigin}
       ]);
       await t.evaluate(()=>window.testUi.clear());
 
@@ -621,6 +623,12 @@ try{
   assert.equal((await audit(recovering)).connects,1);
   assert.deepEqual(api.slice(callsBefore).map(x=>x.method),['GET','GET','POST','POST','GET','GET','GET']);
   await joinCall().click();
+  await recovering.locator('[data-call-state=connected]').waitFor();
+  assert.equal((await audit(recovering)).connects,2);
+  assert.equal((await audit(recovering)).board,'Работа на той же доске');
+  assert.equal((await audit(recovering)).exposed,false);
+
+  await recovering.evaluate(()=>window.testUi.network('dc',57));
   await recovering.locator('[data-call-state=ready]').waitFor();
   joinDenied=true;
   await joinCall().click();
