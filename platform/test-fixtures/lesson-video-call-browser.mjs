@@ -303,6 +303,8 @@ try{
     await quality('unknown');
     await keys(mic);await keys(camera);
     assert.equal(await camera.getAttribute('aria-pressed'),'true');
+    await camera.focus(); // the existing async device toggle briefly disables the button
+    assert.equal(await camera.evaluate(n=>document.activeElement===n),true);
     await quality('poor',false);
     await t.clock.runFor(4500);await noHint(); // do not advise when only the other side is graded poor
     await quality('poor');await t.clock.runFor(3900);await noHint();
