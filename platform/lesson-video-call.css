@@ -1,4 +1,4 @@
-[data-lesson-video-call-slot][hidden],.tas-lesson-video [hidden]{display:none!important}
+[data-lesson-video-call-slot][hidden],.tas-lesson-video [hidden],.tas-lesson-video-dock [hidden]{display:none!important}
 .tas-lesson-video{display:grid;gap:12px;padding:16px;margin:0;min-width:0}
 .tas-lesson-video h2{font-size:var(--tas-section,17px);margin:0}
 .tas-lesson-video-status{padding:11px 12px;border:1px solid var(--tas-line,#dcd8e6);background:var(--tas-surface-soft,#f8f7fc);border-radius:12px;margin:0;line-height:1.45}
@@ -16,17 +16,33 @@
 .tas-lesson-video input{width:100%;min-height:var(--tas-target,44px);font-size:14px}
 @media(max-width:430px){.tas-lesson-video-actions button{flex:1 1 125px}}
 .tas-lesson-video-actions .tas-lesson-video-end{border-color:#b15c66;color:#782b36;margin-inline-start:auto}
-.tas-board-companion .tas-lesson-video{min-width:0;border:0;border-radius:0;box-shadow:none;background:transparent;padding:16px}
-.tas-board-companion .tas-lesson-video-remote video{aspect-ratio:16/9}
-.tas-board-work-area[data-workspace-view=room] .tas-lesson-video{max-width:1000px;margin:0 auto;padding:24px clamp(12px,4vw,36px);gap:16px}
-.tas-board-work-area[data-workspace-view=room] .tas-lesson-video h2{font-size:var(--tas-title,20px)}
-.tas-board-work-area[data-workspace-view=room] .tas-lesson-video-remote video{max-height:min(52dvh,420px)}
-.tas-board-work-area[data-workspace-view=room] .tas-lesson-video-actions{padding:10px;border:1px solid var(--tas-line,#dcd8e6);border-radius:16px;background:var(--tas-surface,#fff)}
-@media(max-width:700px){
-  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video{gap:6px;padding:8px 10px}
-  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video h2{font-size:14px}
-  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video-status{padding:5px 8px;line-height:1.3}
-  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video-remote video{max-height:66px}
-  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video-actions{gap:6px;position:sticky;bottom:0;background:var(--tas-surface-soft,#f8f7fc)}
-  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video-actions button{flex:1 1 88px;padding-inline:8px;font-size:12px}
+.tas-call-control-icon,.tas-lesson-video-room-empty{display:none}
+.tas-call-control-icon{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.tas-board-companion .tas-lesson-video{min-height:100%;box-sizing:border-box;align-content:center;justify-items:center;gap:14px;min-width:0;margin:0 auto;border:0;border-radius:0;box-shadow:none;background:transparent;color:#fff;padding:clamp(12px,4vw,36px);max-width:1260px}
+.tas-board-companion .tas-lesson-video h2{color:#f3eef9}
+.tas-board-companion .tas-lesson-video-remote{width:100%;min-width:0}
+.tas-board-companion .tas-lesson-video-remote>div{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.tas-board-companion .tas-lesson-video-remote video{display:block;aspect-ratio:16/9;max-height:min(62dvh,560px);background:#191724;object-fit:contain}
+.tas-board-companion .tas-lesson-video:not(:has(.tas-lesson-video-remote video)) .tas-lesson-video-room-empty{width:min(100%,460px);min-height:min(250px,46dvh);display:grid;align-content:center;justify-items:center;gap:14px;padding:24px;text-align:center;border-radius:18px;background:#302d43;color:#f3eef9;box-sizing:border-box}
+.tas-board-companion .tas-lesson-video-room-empty .tas-call-control-icon{display:block;width:40px;height:40px;color:#d4c3f5}
+.tas-board-companion .tas-lesson-video-room-empty p{margin:0}
+.tas-lesson-video-dock{display:grid;justify-items:center;gap:6px;max-width:100%;padding:6px 12px max(8px,env(safe-area-inset-bottom))}
+.tas-lesson-video-dock .tas-lesson-video-status{padding:0 6px;border:0;background:transparent;text-align:center;font-size:12px;line-height:1.35;color:#656174}
+.tas-lesson-video-dock[data-call-state=connected] .tas-lesson-video-status{color:#245838}
+.tas-lesson-video-dock .tas-lesson-video-network-hint:not(:empty){color:#6b414d}
+.tas-lesson-video-dock .tas-lesson-video-actions{justify-content:center;gap:8px;max-width:100%}
+.tas-lesson-video-dock .tas-lesson-video-actions button{flex:none}
+.tas-lesson-video-dock .tas-lesson-video-actions button[data-call-control]{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border:1px solid #ded6f1;border-radius:50%;background:#faf8ff;color:#4f397d}
+.tas-lesson-video-dock .tas-lesson-video-actions button[aria-pressed=true]{background:#efe8ff;border-color:#cdbde9;color:#51368a}
+.tas-lesson-video-dock .tas-lesson-video-actions button[aria-pressed=false] .tas-call-control-off{display:block}
+.tas-lesson-video-dock .tas-call-control-icon{display:block}
+.tas-lesson-video-dock .tas-call-control-off{display:none}
+.tas-lesson-video-dock button[data-call-control] .tas-call-button-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.tas-lesson-video-dock .tas-lesson-video-actions button[data-call-control=end]{margin-inline-start:4px;background:#9c3244;border-color:#9c3244;color:#fff}
+.tas-lesson-video-dock .tas-lesson-video-actions button[data-call-control]:focus-visible{outline:2px solid var(--tas-accent,#7957d5);outline-offset:2px}
+.tas-lesson-video-dock input{width:min(100%,34rem);min-width:0;box-sizing:border-box}
+@media(min-width:650px){
+  .tas-lesson-video-dock .tas-lesson-video-actions button[data-call-control=end]{width:auto;padding-inline:14px;border-radius:999px}
+  .tas-lesson-video-dock button[data-call-control=end] .tas-call-button-text{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
 }
+@media(max-width:430px){.tas-lesson-video-dock .tas-lesson-video-actions{gap:6px}}
