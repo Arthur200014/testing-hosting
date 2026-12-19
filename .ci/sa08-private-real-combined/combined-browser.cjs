@@ -178,6 +178,27 @@ function validateRoots(browserContext) {
       totals.renderedFrames=watched.frames;
       return {serial:watched.serial,totals};
     }});
+    Object.defineProperty(window,'__sa08ReadBoardAudio',{configurable:false,value:async()=>{
+      const area=document.querySelector('dialog[open] .tas-board-work-area[data-workspace-view=board]');
+      const audio=area?.querySelector('.tas-lesson-video audio');
+      const video=area?.querySelector('.tas-lesson-video video');
+      const track=audio?.srcObject?.getAudioTracks?.()[0];
+      if(!(audio instanceof HTMLAudioElement)||audio.paused||audio.muted||audio.volume===0||
+          track?.readyState!=='live'||video?.getClientRects().length!==0)return null;
+      const counters={packets:0,samples:0,clock:audio.currentTime};
+      for(const pc of peers){
+        if(pc.connectionState==='closed')continue;
+        for(const receiver of pc.getReceivers()){
+          if(receiver.track!==track)continue;
+          for(const row of (await receiver.getStats()).values()){
+            if(row.type!=='inbound-rtp'||!(row.bytesReceived>0))continue;
+            counters.packets=Math.max(counters.packets,row.packetsReceived||0);
+            counters.samples=Math.max(counters.samples,row.totalSamplesReceived||0);
+          }
+        }
+      }
+      return counters;
+    }});
   });
 }
 const button = (page,name) => page.getByRole('button',{name,exact:true});
@@ -209,6 +230,21 @@ async function observe(page) {
     await delay(400);
   }
   throw Error('REAL_MEDIA_COUNTERS_STALLED');
+}
+async function observeBoardAudio(page){
+  const until=Date.now()+15000;let first=null;
+  for(;Date.now()<until;){
+    if(await button(page,'Включить звук собеседника').isVisible())await button(page,'Включить звук собеседника').click();
+    const snapshot=await page.evaluate(()=>window.__sa08ReadBoardAudio());
+    if(snapshot){
+      first??=snapshot;
+      const audioPackets=snapshot.packets-first.packets,audioSamples=snapshot.samples-first.samples;
+      const advancing=snapshot.clock>first.clock+.1;
+      if(audioPackets>=5&&audioSamples>0&&advancing)return {audioPackets,audioSamples,audioClockAdvanced:true,videoHidden:true};
+    }
+    await delay(400);
+  }
+  throw Error('REAL_BOARD_AUDIO_COUNTERS_STALLED');
 }
 const boardPath='/board-pilot/board/';
 const hubPath='/board-pilot/hubs/board';
@@ -245,16 +281,18 @@ async function checkWorkspaceViews(board,expected,role,width,height){
     window.__sa08WorkspaceFrame=[frame,frame.contentWindow];
   });
   const canvas=await iframe.boundingBox();
-  const panel=await modal.locator('.tas-board-companion').boundingBox();
-  assert.ok(canvas&&panel&&canvas.height>height*.55);
-  assert.ok(canvas.x+canvas.width<=panel.x+1||canvas.y+canvas.height<=panel.y+1,'call must not overlay the canvas');
+  const footer=await modal.locator('.tas-board-workspace-footer').boundingBox();
+  assert.ok(canvas&&footer&&canvas.height>height*.66&&canvas.width>=width-2);
+  assert.ok(canvas.y+canvas.height<=footer.y+1,'controls must not overlay the canvas');
+  assert.equal(await modal.locator('video:visible').count(),0);
+  const aboard=await observeBoardAudio(page);
   const max=await modal.evaluate(d=>d.scrollWidth);
   assert.equal(max,width);
   const proof=path.join(work,'safe-room-views');
   await fs.mkdir(proof,{mode:0o700,recursive:true});
   // Crop only the isolated lesson dialog and hide its synthetic shared URL.
   const capture=name=>modal.screenshot({path:path.join(proof,role+'-'+name+'.png'),
-    animations:'disabled',mask:[modal.locator('input[type=url]')],timeout:8000});
+    animations:'disabled',style:'.tas-lesson-video-dock input[type=url]{visibility:hidden!important}',timeout:8000});
   await capture('board');
   if(role==='teacher')await room.click(); else await room.press('Enter');
   assert.equal(await group.getAttribute('data-workspace-view'),'room');
@@ -274,11 +312,11 @@ async function checkWorkspaceViews(board,expected,role,width,height){
     const original=window.__sa08WorkspaceFrame;
     const media=[...dialog.querySelectorAll('.tas-lesson-video video,.tas-lesson-video audio')];
     return original[0]===f&&original[1]===f.contentWindow&&media.length===2&&
-      window.__sa08OriginalMedia.every((n,i)=>n===media[i]&&n.isConnected&&!n.paused);
+      window.__sa08OriginalMedia.every((n,i)=>n===media[i]&&n.isConnected)&&!media.find(n=>n.tagName==='AUDIO').paused;
   }));
   assert.deepEqual(await frame.evaluate(snapshot),expected);
   await page.setViewportSize({width:1440,height:870});
-  return duringRoom;
+  return {duringRoom,aboard};
 }
 async function boardStroke(writer,peer,sequence){
   const tool=sequence===2?'Синее перо':'Чёрное перо';
@@ -461,7 +499,7 @@ async function runBrowser() {
     await progress('TEACHER_STROKE_WHILE_CONNECTED');
     const first=await boardStroke(teacherBoard,pupilBoard,1);
     await progress('DESKTOP_AND_MOBILE_WORKSPACE_SWITCH');
-    const [teacherInRoom,pupilInRoom]=await Promise.all([
+    const [teacherViews,pupilViews]=await Promise.all([
       checkWorkspaceViews(teacherBoard,first,'teacher',1440,870),
       checkWorkspaceViews(pupilBoard,first,'student',390,760),
     ]);
@@ -472,7 +510,7 @@ async function runBrowser() {
     await progress('PUPIL_STROKE_WHILE_CONNECTED');
     const second=await boardStroke(pupilBoard,teacherBoard,2);
     assert.deepEqual(first,second.filter(x=>x.id===first[0].id));
-    const [teacherDuring,pupilDuring]=await Promise.all([observe(teacher),observe(pupil)]);
+    const [teacherDuring,pupilDuring]=await Promise.all([observeBoardAudio(teacher),observeBoardAudio(pupil)]);
     await progress('SHIPPED_BROWSER_READY');
     const action='Завершить для всех';
     const cabinetUrls=[teacher.url(),pupil.url()];
@@ -493,9 +531,9 @@ async function runBrowser() {
     await progress('SHIPPED_SDK_EVENTS');
     const disconnects=await witness.waitForShippedDisconnects(teacher,pupil);
     await Promise.all([teacher,pupil].map(async p=>{
-      await waitState(p,'ended');
+      await p.locator('.tas-lesson-video-dock[data-call-state=ended]').waitFor();
       await pane(p).locator('video,audio').first().waitFor({state:'detached',timeout:12000});
-      assert.equal(await pane(p).locator('.tas-lesson-video-end').count(),p===teacher?1:0);
+      assert.equal(await p.locator('.tas-lesson-video-dock .tas-lesson-video-end').count(),p===teacher?1:0);
       assert.equal(await button(p,action).isVisible(),false);
     }));
     await progress('BOARD_SURVIVES_CALL_CLOSE');
@@ -519,7 +557,8 @@ async function runBrowser() {
     for(const context of contexts)await context.close();
     await browser.close(); browser=undefined;
     await fs.writeFile(resultFile,JSON.stringify({
-      schema:1,teacherInitial,pupilInitial,teacherInRoom,pupilInRoom,teacherDuring,pupilDuring,
+      schema:1,teacherInitial,pupilInitial,teacherInRoom:teacherViews.duringRoom,pupilInRoom:pupilViews.duringRoom,
+      teacherBoardAudio:teacherViews.aboard,pupilBoardAudio:pupilViews.aboard,teacherDuring,pupilDuring,
       desktopAndMobileWorkspaceSwitch:true,sameMediaAndBoardFrameAfterSwitch:true,
       joins:2,teacherStarts:1,pupilStarts:0,teacherEndPosts:1,
       ...disconnects,remoteMediaDetached:2,bothShowEnded:true,cabinetsStayedOpen:true,
