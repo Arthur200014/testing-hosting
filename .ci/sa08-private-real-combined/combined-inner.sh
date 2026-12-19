@@ -282,8 +282,13 @@ stage COMBINED_STOCK_BROWSER
 (clean_node browser) >"$WORK/combined-browser.private.log" 2>&1
 stage PROVE_DURABLE_METHODS
 [[ -s "$WORK/combined-browser-evidence.private.json" ]]
-ended=$("$pg/psql" -XAtq -v ON_ERROR_STOP=1 -d tas_video_pilot -c "SELECT count(*) FROM tas_video_sa08.call_sessions WHERE workspace_id='$workspace' AND lesson_id='$lesson' AND state=4 AND ended_at IS NOT NULL")
-[[ "$ended" == 1 ]]
+mapfile -t test_lessons < <(jq -er '.lessonIds[]' "$WORK/synthetic-fixture.json")
+[[ "${#test_lessons[@]}" == 5 ]]
+for tested_lesson in "${test_lessons[@]}"; do
+  [[ "$tested_lesson" =~ ^[a-f0-9-]{36}$ ]]
+  ended=$("$pg/psql" -XAtq -v ON_ERROR_STOP=1 -d tas_video_pilot -c "SELECT count(*) FROM tas_video_sa08.call_sessions WHERE workspace_id='$workspace' AND lesson_id='$tested_lesson' AND state=4 AND ended_at IS NOT NULL")
+  [[ "$ended" == 1 ]]
+done
 
 stage SHUTDOWN
 cleanup

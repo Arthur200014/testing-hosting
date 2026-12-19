@@ -1,12 +1,12 @@
-name: SA08 isolated Chromium uplink quality
+name: SA08 isolated compact video A-B
 on:
   push:
-    branches: ['probe/sa08-quality-20261220']
+    branches: ['probe/sa08-quality-ab-20261220']
     paths: ['.github/workflows/sa08-private-real-combined.yml', '.ci/sa08-private-real-combined/**']
 permissions:
   contents: read
 concurrency:
-  group: sa08-isolated-uplink-quality
+  group: sa08-isolated-compact-ab
   cancel-in-progress: false
 jobs:
   combined:
@@ -26,5 +26,5 @@ jobs:
           ref: ${{ env.APP_COMMIT }}
           path: application
           persist-credentials: false
-      - name: Measure stock call with a private one-direction UDP link impairment
+      - name: Compare camera profiles on the same isolated UDP link
         run: bash control/.ci/sa08-private-real-combined/combined-hosted.sh "$GITHUB_WORKSPACE/application"

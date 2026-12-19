@@ -101,15 +101,20 @@ async function seed() {
   assert.match(claims.jti,idPattern);
   assert.match(claims.credential_stamp,/^[a-f0-9]{64}$/i);
   await progress('SYNTHETIC_LESSON');
-  const lesson = await post('/api/v1/teacher/lessons',{
-    requestId:randomUUID(),lessonAt:new Date(Date.now()+3600000).toISOString(), groupClassId:group.id,
-    title:'SA08 synthetic lesson', participants:[{membershipId:claims.membership_id,durationMinutes:60,attendanceStatus:'Unknown'}]
+  const lessonIds=[];
+  for(let i=0;i<5;i++){
+    const lesson = await post('/api/v1/teacher/lessons',{
+    requestId:randomUUID(),lessonAt:new Date(Date.now()+3600000+i*7200000).toISOString(), groupClassId:group.id,
+    title:'SA08 quality comparison fixture '+(i+1), participants:[{membershipId:claims.membership_id,durationMinutes:60,attendanceStatus:'Unknown'}]
   }, 201, teacher.accessToken);
   assert.match(lesson.lessonId,idPattern);
-  assert.equal(lesson.participantCount,1);
+    assert.equal(lesson.participantCount,1);
+    lessonIds.push(lesson.lessonId);
+  }
+  assert.equal(new Set(lessonIds).size,5);
   await fs.writeFile(seedFile, JSON.stringify({
     teacherEmail,teacherPassword,pupilLogin,pupilPassword,
-    lessonId:lesson.lessonId,groupId:group.id,workspaceId:teacher.workspaceId
+    lessonId:lessonIds[0],lessonIds,groupId:group.id,workspaceId:teacher.workspaceId
   }),{mode:0o600,flag:'wx'});
 }
 async function reverse() {
@@ -146,9 +151,9 @@ function validateRoots(browserContext) {
     const metricKind=m=>m.kind??m.mediaType;
     Object.defineProperty(window,'__sa08QualitySnapshot',{configurable:false,value:async()=>{
       const video=document.querySelector('.tas-lesson-video video'),audio=document.querySelector('.tas-lesson-video audio');
-      if(!video||!audio)return null;
-      const videoTrack=video.srcObject?.getVideoTracks?.()[0],audioTrack=audio.srcObject?.getAudioTracks?.()[0];
-      if(!videoTrack||!audioTrack)return null;
+      if(!audio)return null;
+      const videoTrack=video?.srcObject?.getVideoTracks?.()[0],audioTrack=audio.srcObject?.getAudioTracks?.()[0];
+      if(!audioTrack)return null;
       const outVideo=[],outAudio=[],inVideo=[],inAudio=[],sources=[],paths=[],publisherPairs=[];
       for(const pc of peers){
         if(pc.connectionState==='closed')continue;
@@ -186,11 +191,11 @@ function validateRoots(browserContext) {
             rttMs:Number.isFinite(pair.currentRoundTripTime)?Math.round(1000*pair.currentRoundTripTime):null});
         }
       }
-      const playback=video.getVideoPlaybackQuality();
+      const playback=video?.getVideoPlaybackQuality();
       return {outVideo,outAudio,inVideo,inAudio,sources,paths,publisherPairs,
-        rendered:callbacks.get(video)?.frames??null,playbackTotal:playback.totalVideoFrames,
-        playbackDropped:playback.droppedVideoFrames,display:[video.videoWidth,video.videoHeight],
-        videoSerial:callbacks.get(video)?.serial??null,displayValid:video.isConnected&&!video.paused};
+        rendered:callbacks.get(video)?.frames??null,playbackTotal:playback?.totalVideoFrames??null,
+        playbackDropped:playback?.droppedVideoFrames??null,display:video?[video.videoWidth,video.videoHeight]:[],
+        videoSerial:callbacks.get(video)?.serial??null,displayValid:!!video?.isConnected&&!video.paused};
     }});
     Object.defineProperty(window,'__sa08ReadMediaCounters', {configurable:false,value:async()=>{
       const video=document.querySelector('.tas-lesson-video video');
@@ -241,9 +246,9 @@ const pane = page => page.locator('.tas-lesson-video');
 async function waitState(page, state) {
   await pane(page).locator(`[data-call-state="${state}"]`).or(page.locator(`.tas-lesson-video[data-call-state="${state}"]`)).first().waitFor({timeout:15000});
 }
-async function joinedDevices(page) {
+async function joinedDevices(page,enableCamera=true) {
   await waitState(page,'connected');
-  for(const name of ['Микрофон','Камера']){
+  for(const name of enableCamera?['Микрофон','Камера']:['Микрофон']){
     await button(page,name).click();
     await page.waitForFunction(n=>[...document.querySelectorAll('.tas-lesson-video button')]
       .some(b=>b.textContent===n&&b.getAttribute('aria-pressed')==='true'),name,{timeout:10000});
@@ -394,7 +399,7 @@ function totals(records,name,field){
 }
 function statsAt(records){
   const widthLabel=row=>row?.frameWidth&&row?.frameHeight ? [row.frameWidth,row.frameHeight].join('x') : null;
-  const resolutions=[...new Set(records.map(x=>x.display.every(y=>y>0)?x.display.join('x'):null).filter(Boolean))].sort();
+  const resolutions=[...new Set(records.map(x=>x.display.length===2&&x.display.every(y=>y>0)?x.display.join('x'):null).filter(Boolean))].sort();
   const encodeRids=[...new Set(records.flatMap(x=>x.outVideo.filter(r=>r.active!==false&&r.frameWidth>0).map(r=>r.rid??'single')))];
   const layers=Object.fromEntries(encodeRids.filter(x=>['q','h','f','single'].includes(x)).map(rid=>{
     const v=records.map(x=>({...x,outVideo:x.outVideo.filter(r=>(r.rid??'single')===rid)}));
@@ -408,6 +413,7 @@ function statsAt(records){
   const comparable=records.map(x=>x.inVideo[0]).filter(Boolean);
   return {
     captureFpsP50:qtile(series(records,'sources','frames','max'),.5),
+    captureSizes:[...new Set(records.flatMap(x=>x.sources.map(r=>r.width>0&&r.height>0?[r.width,r.height].join('x'):null)).filter(Boolean))].sort(),
     sendBestLayerFpsP50:qtile(series(records,'outVideo','framesSent','max'),.5),
     sendTotalKbpsP50:qtile(series(records,'outVideo','bytesSent').map(n=>n===null?null:8*n/1000),.5),layers,
     sendLimits:[...new Set(records.flatMap(x=>x.outVideo.map(r=>r.qualityLimitationReason)).filter(x=>['none','cpu','bandwidth','other'].includes(x)))].sort(),
@@ -427,9 +433,10 @@ function statsAt(records){
     resolutions,decodedResolutions:[...new Set(comparable.map(widthLabel).filter(Boolean))].sort()
   };
 }
-async function signalLink(action,port,remotePort){
-  const request=path.join(work,'quality-request'),reply=path.join(work,action+'.quality-ack');
-  await fs.writeFile(request+'.tmp',action==='shape'?String(port)+','+String(remotePort)+'\n':'clear\n',{mode:0o600});
+async function signalLink(action,index,port,remotePort){
+  const request=path.join(work,'quality-request'),reply=path.join(work,action+'.'+index+'.quality-ack');
+  const message=action==='shape'?[action,index,port,remotePort]:[action,index];
+  await fs.writeFile(request+'.tmp',message.join(',')+'\n',{mode:0o600});
   await fs.rename(request+'.tmp',request);
   const end=Date.now()+7000;
   while(Date.now()<end){
@@ -445,9 +452,9 @@ const tuple=r=>[r.port,r.remotePort,r.protocol].join('|');
 class QualityStepError extends Error {
   constructor(stage){super(stage);this.stage=stage;}
 }
-function publisherPath(sample,label){
-  const media=sample.publisherPairs.filter(r=>r.kind==='video');
-  if(media.length===0)throw new QualityStepError(label+'_NO_VIDEO_OUTBOUND_ROUTE');
+function publisherPath(sample,label,kind='video'){
+  const media=sample.publisherPairs.filter(r=>r.kind===kind);
+  if(media.length===0)throw new QualityStepError(label+'_NO_OUTBOUND_ROUTE');
   const target=media.filter(r=>r.protocol==='udp');
   if(target.length===0)throw new QualityStepError(label+'_NO_UDP_PROTOCOL');
   const candidates=target.filter(r=>[r.port,r.remotePort].every(v=>Number.isInteger(v)&&v>=1024&&v<=65535)&&r.port!==r.remotePort);
@@ -456,7 +463,7 @@ function publisherPath(sample,label){
   if(tuples.length!==1)throw new QualityStepError(label+'_AMBIGUOUS_SOURCE_PORT');
   return candidates[0];
 }
-async function qualityWindow(pages,periods,expectedPupil=null){
+async function qualityWindow(pages,periods,expectedPupil=null,pupilKind='video'){
   const originTime=performance.now(), collected=[[],[]];
   for(let i=0;i<=periods;i++){
     const t=originTime+1000*i;
@@ -471,7 +478,7 @@ async function qualityWindow(pages,periods,expectedPupil=null){
     const elapsed=performance.now()-originTime;
     if(!rows.every(Boolean))throw new QualityStepError('QUALITY_TRACKS_ABSENT_AT_SAMPLE');
     if(expectedPupil!==null){
-      const pupil=publisherPath(rows[1],'QUALITY_PUPIL'),teacher=publisherPath(rows[0],'QUALITY_TEACHER');
+      const pupil=publisherPath(rows[1],'QUALITY_PUPIL',pupilKind),teacher=publisherPath(rows[0],'QUALITY_TEACHER');
       if(pupil.port===teacher.port)throw new QualityStepError('QUALITY_DUPLICATE_SOURCE_PORT');
       if(expectedPupil!==null&&tuple(pupil)!==tuple(expectedPupil))throw new QualityStepError('QUALITY_PUPIL_ROUTE_CHANGED');
     }
@@ -481,48 +488,55 @@ async function qualityWindow(pages,periods,expectedPupil=null){
     elapsedMs:Math.round(collected[0].at(-1).elapsed-collected[0][0].elapsed)};
 }
 
-async function runBrowser() {
-  if(process.env.TAS_SA08_REAL_COMBINED!=='1')throw Error('REAL_COMBINED_OPT_IN_REQUIRED');
-  const witness=require('./ordinary-close-observer.cjs');
-  await progress('BROWSER_WORKER_INPUT');
-  const {chromium} = require(path.join(work,'driver/node_modules/playwright'));
-  const fixture = JSON.parse(await fs.readFile(seedFile,'utf8'));
-  for(const name of ['groupId','lessonId','workspaceId'])assert.match(fixture[name],idPattern);
-  await progress('CHROMIUM_LAUNCH');
-  browser = await chromium.launch({executablePath:process.env.SA08_CHROMIUM,args:[
-    '--no-sandbox','--disable-background-networking','--no-proxy-server',
-    '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--allow-loopback-in-peer-connection'
-  ]});
-  const routes=[], external=[], badPage=[];
-  const contexts=[],boardSockets=new Map();
+
+const compactSdk = [
+  'const base=window.LivekitClient;',
+  'if(!base?.Room)throw Error("fixture SDK missing");',
+  'class CompactTrialRoom extends base.Room { constructor(options){',
+  'super({...options,videoCaptureDefaults:{...options.videoCaptureDefaults,resolution:{width:640,height:360,frameRate:20}},',
+  'publishDefaults:{...options.publishDefaults,videoCodec:"vp8",simulcast:false,videoEncoding:{maxBitrate:65000,maxFramerate:20}}});',
+  'window.__tasCompactTrialApplied=true;',
+  '}}',
+  'window.LivekitClient={...base,Room:CompactTrialRoom};'
+].join('\n');
+
+async function observeAudioOnly(page){
+  const audio=pane(page).locator('audio').first();
+  await audio.waitFor({state:'attached',timeout:18000});
+  if(await button(page,'Включить звук собеседника').isVisible())await button(page,'Включить звук собеседника').click();
+  let first=null;
+  const end=Date.now()+10000;
+  while(Date.now()<end){
+    const snapshot=await page.evaluate(()=>window.__sa08QualitySnapshot());
+    if(snapshot){
+      let current=snapshot.inAudio.reduce((sum,row)=>sum+(row.packetsReceived??0),0);
+      if(first===null)first=current;
+      if(current-first>=10)return;
+    }
+    await delay(350);
+  }
+  throw new QualityStepError('QUALITY_MIC_ONLY_AUDIO_STALLED');
+}
+
+async function measureTrial(browser,fixture,profile,index){
+  const external=[], contexts=[];
   async function page(role) {
     const c=await browser.newContext({permissions:['microphone','camera'],viewport:{width:1440,height:870}});
     contexts.push(c);
     await validateRoots(c);
-    if(witness)await witness.installStockCloseObservation(c);
-    await c.route('**/*',r=>{
+    await c.route('**/*',async r=>{
       const u=new URL(r.request().url());
+      if(u.origin===origin&&u.pathname===sdkPath&&role==='student'&&profile==='compact'){
+        const original=await r.fetch();
+        assert.equal(original.status(),200);
+        const data=await original.text();
+        await r.fulfill({response:original,body:data+'\n;(()=>{\n'+compactSdk+'\n})();\n'});
+        return;
+      }
       if(u.origin===origin||u.origin===media)return r.continue();
       external.push(true); return r.abort();
     });
     const p=await c.newPage();p.setDefaultTimeout(12000);
-    const sockets=[];boardSockets.set(p,sockets);
-    p.on('websocket',ws=>{
-      const u=new URL(ws.url());
-      if(u.protocol!=='wss:'||u.host!==new URL(origin).host||u.pathname!==hubPath)return;
-      const targets=new Set();sockets.push({ws,targets});
-      ws.on('framesent',({payload})=>{
-        if(typeof payload!=='string')return;
-        for(const raw of payload.split('\u001e').filter(Boolean))
-          try{const x=JSON.parse(raw);if(x.type===1&&['Join','JoinPreview','SubmitLegacy'].includes(x.target))targets.add(x.target);}catch{}
-      });
-    });
-    p.on('pageerror',()=>badPage.push(true));
-    p.on('response',r=>{
-      const u=new URL(r.url()), parent=r.request().method();
-      if(u.origin===origin&&u.pathname.startsWith('/api/v1/')&&u.pathname.includes('video-call'))
-        routes.push({role,method:parent,join:u.pathname.endsWith('/join'),status:r.status()});
-    });
     return p;
   }
   await progress('BROWSER_CONTEXTS');
@@ -567,35 +581,51 @@ async function runBrowser() {
   assert.equal((await pupilLogin).status(),200);
   await progress('PUPIL_JOIN_CONTROL');
   await button(pupil,'Подключиться').click();
-  await joinedDevices(pupil);
-  await progress('BOTH_ROLE_MEDIA');
-  const [teacherInitial,pupilInitial]=await Promise.all([observe(teacher),observe(pupil)]);
+  await joinedDevices(pupil,profile!=='pupil-mic-only');
 
-  await progress('QUALITY_BASELINE');
-  const pages=[teacher,pupil];
-  const baseline=await qualityWindow(pages,8);
-  await fs.writeFile(path.join(work,'quality-baseline.partial.json'),JSON.stringify({
-    teacher:{renderedP50:baseline.teacher.renderedFpsP50,decodedP50:baseline.teacher.inboundFpsP50,audioPackets:baseline.teacher.audioPacketsReceived},
-    pupil:{renderedP50:baseline.pupil.renderedFpsP50,decodedP50:baseline.pupil.inboundFpsP50,audioPackets:baseline.pupil.audioPacketsReceived}
-  }),{mode:0o600,flag:'wx'});
-  if(![baseline.teacher,baseline.pupil].every(x=>x.renderedFpsP50>=8&&x.inboundFpsP50>=8&&x.audioPacketsReceived>0))
-    throw new QualityStepError('QUALITY_BASELINE_BELOW_PRECONDITION');
-  await progress('QUALITY_APPLY_UPLINK');
-  const pupilPath=publisherPath(baseline.last[1],'QUALITY_PUPIL'),teacherPath=publisherPath(baseline.last[0],'QUALITY_TEACHER');
+  await progress('AB_BOTH_ROLE_MEDIA_'+index);
+  if(profile==='pupil-mic-only'){
+    await Promise.all([observeAudioOnly(teacher),observe(pupil)]);
+    assert.equal(await pane(teacher).locator('video').count(),0);
+  }else{
+    await Promise.all([observe(teacher),observe(pupil)]);
+  }
+  const compactApplied=await pupil.evaluate(()=>window.__tasCompactTrialApplied===true);
+  assert.equal(compactApplied,profile==='compact');
+
+  const pages=[teacher,pupil], pupilKind=profile==='pupil-mic-only'?'audio':'video';
+  await progress('AB_QUALITY_BASELINE_'+index);
+  const baseline=await qualityWindow(pages,8,null,pupilKind);
+  if(profile==='stock'&&![baseline.teacher,baseline.pupil].every(x=>x.renderedFpsP50>=8&&x.inboundFpsP50>=8&&x.audioPacketsReceived>0))
+    throw new QualityStepError('AB_STOCK_BASELINE_BELOW_PRECONDITION');
+  if(profile==='compact'){
+    const v=baseline.pupil;
+    if(v.captureSizes.join()!=='640x360'||!v.sendBestLayerFpsP50||Object.keys(v.layers).length!==1)
+      throw new QualityStepError('AB_COMPACT_NOT_APPLIED_ON_WIRE');
+  }
+  if(profile==='pupil-mic-only'&&(baseline.pupil.sendBestLayerFpsP50!==null||baseline.teacher.audioPacketsReceived<=0))
+    throw new QualityStepError('AB_MIC_ONLY_NOT_APPLIED_ON_WIRE');
+
+  await progress('AB_QUALITY_APPLY_UPLINK_'+index);
+  const pupilPath=publisherPath(baseline.last[1],'QUALITY_PUPIL',pupilKind);
+  const teacherPath=publisherPath(baseline.last[0],'QUALITY_TEACHER');
   if(pupilPath.port===teacherPath.port)throw new QualityStepError('QUALITY_DUPLICATE_SOURCE_PORT');
-  const applied=await signalLink('shape',pupilPath.port,pupilPath.remotePort);
+  const applied=await signalLink('shape',index,pupilPath.port,pupilPath.remotePort);
   if(applied.applied!==true)throw new QualityStepError(applied.stage==='LIVEKIT_SOCKET_UNVERIFIED'?'QUALITY_LIVEKIT_SOCKET_UNVERIFIED':'QUALITY_LINK_INSTALL_FAILED');
+
   await delay(8000);
-  await progress('QUALITY_SHAPED');
-  const shaped=await qualityWindow(pages,12,pupilPath);
-  const shapedPathSame=tuple(publisherPath(shaped.last[1],'QUALITY_PUPIL'))===tuple(pupilPath);
-  await progress('QUALITY_CLEAR_UPLINK');
-  const shaping=await signalLink('clear');
-  assert.ok(shaping.packets>0&&shaping.bytes>0&&shaping.drops>0);
+  await progress('AB_QUALITY_SHAPED_'+index);
+  const shaped=await qualityWindow(pages,12,pupilPath,pupilKind);
+  const shapedPathSame=tuple(publisherPath(shaped.last[1],'QUALITY_PUPIL',pupilKind))===tuple(pupilPath);
+
+  await progress('AB_QUALITY_CLEAR_UPLINK_'+index);
+  const shaping=await signalLink('clear',index);
+  assert.ok(shaping.packets>0&&shaping.bytes>0);
   await delay(8000);
-  await progress('QUALITY_RECOVERY');
-  const recovery=await qualityWindow(pages,10);
-  await progress('QUALITY_END');
+  await progress('AB_QUALITY_RECOVERY_'+index);
+  const recovery=await qualityWindow(pages,10,null,pupilKind);
+
+  await progress('AB_QUALITY_END_'+index);
   const pending=teacher.waitForResponse(r=>r.url()===origin+'/api/v1/teacher/lessons/'+fixture.lessonId+'/video-call/end'&&r.request().method()==='POST',{timeout:24000});
   await button(teacher,'Завершить для всех').click();
   assert.equal((await pending).status(),200);
@@ -603,11 +633,32 @@ async function runBrowser() {
   assert.equal(external.length,0);
   const windowView=({teacher,pupil,elapsedMs})=>({teacher,pupil,elapsedMs});
   for(const context of contexts)await context.close();
+  return {profile,compactApplied,baseline:windowView(baseline),shaped:windowView(shaped),recovery:windowView(recovery),shaping,shapedPathSame,endedBoth:true};
+}
+
+async function runBrowser() {
+  if(process.env.TAS_SA08_REAL_COMBINED!=='1')throw Error('REAL_COMBINED_OPT_IN_REQUIRED');
+  await progress('AB_BROWSER_WORKER_INPUT');
+  const {chromium}=require(path.join(work,'driver/node_modules/playwright'));
+  const fixture=JSON.parse(await fs.readFile(seedFile,'utf8'));
+  for(const name of ['groupId','workspaceId'])assert.match(fixture[name],idPattern);
+  assert.equal(fixture.lessonIds.length,5);
+  for(const id of fixture.lessonIds)assert.match(id,idPattern);
+  assert.equal(new Set(fixture.lessonIds).size,5);
+  browser=await chromium.launch({executablePath:process.env.SA08_CHROMIUM,args:[
+    '--no-sandbox','--disable-background-networking','--no-proxy-server',
+    '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--allow-loopback-in-peer-connection'
+  ]});
+  const trials=[], order=['stock','compact','compact','stock','pupil-mic-only'];
+  for(const [i,profile] of order.entries()){
+    const measurement=await measureTrial(browser,{...fixture,lessonId:fixture.lessonIds[i]},profile,i+1);
+    trials.push(measurement);
+    await fs.writeFile(path.join(work,'quality-ab-partial.json'),JSON.stringify(trials),{mode:0o600});
+  }
   await browser.close(); browser=undefined;
   await fs.writeFile(resultFile,JSON.stringify({
-    schema:2, simulator:'private-loopback-netem-pupil-send-only',rateKbit:112,delayMs:35,jitterMs:8,limitPackets:16,
-    baseline:windowView(baseline),shaped:windowView(shaped),recovery:windowView(recovery),
-    shaping,shapedPathSame,endedBoth:true,testDevices:'synthetic-chromium-fake-camera-audio'
+    schema:3, simulator:'private-loopback-netem-pupil-send-only',rateKbit:112,delayMs:35,jitterMs:8,limitPackets:16,
+    trials, testDevices:'synthetic-chromium-fake-camera-audio'
   }),{mode:0o600,flag:'wx'});
 
 }

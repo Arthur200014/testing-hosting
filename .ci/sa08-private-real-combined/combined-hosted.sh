@@ -23,7 +23,7 @@ cleanup_outer() {
 }
 trap cleanup_outer EXIT
 
-[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-quality-20261220 ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-quality-ab-20261220 ]]
 [[ ${GITHUB_REPOSITORY,,} == arthur200014/testing-hosting && $(uname -m) == x86_64 && $(id -u) -ne 0 ]]
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]]
 [[ -d /usr/lib/postgresql/16/bin && -x /usr/bin/certutil ]]
@@ -125,20 +125,22 @@ NAT
 # socket may be shaped. No VETH/default routes and no runner host changes.
 command -v tc >/dev/null
 shape_controller(){
-  local raw port remote_port stats bytes packets drops i=0
+  local raw port remote_port slot stats bytes packets drops i=0 next=1
   local stage=waiting
-  while (( i < 3900 )); do
+  while (( i < 5200 )); do
     ((i+=1))
     if [[ -f "$work/quality-request" ]]; then
       raw=$(<"$work/quality-request")
       rm -- "$work/quality-request"
-      if [[ $stage == waiting && "$raw" =~ ^([0-9]{4,5}),([0-9]{4,5})$ ]]; then
-        port=$((10#${BASH_REMATCH[1]}))
-        remote_port=$((10#${BASH_REMATCH[2]}))
+      if [[ $stage == waiting && "$raw" =~ ^shape,([1-5]),([0-9]{4,5}),([0-9]{4,5})$ ]]; then
+        slot=${BASH_REMATCH[1]}
+        [[ "$slot" == "$next" ]] || return 1
+        port=$((10#${BASH_REMATCH[2]}))
+        remote_port=$((10#${BASH_REMATCH[3]}))
         if ! (( port >= 1024 && port <= 65535 && remote_port >= 1024 && remote_port <= 65535 && port != remote_port )); then return 1; fi
         if ! sudo -n ip netns exec "$ns" ss -H -uanp "sport = :$remote_port" | grep -q '"livekit-server",pid='; then
-          printf '{"applied":false,"stage":"LIVEKIT_SOCKET_UNVERIFIED"}\n' >"$work/shape.quality-ack.tmp"
-          mv -- "$work/shape.quality-ack.tmp" "$work/shape.quality-ack"
+          printf '{"applied":false,"stage":"LIVEKIT_SOCKET_UNVERIFIED"}\n' >"$work/shape.$slot.quality-ack.tmp"
+          mv -- "$work/shape.$slot.quality-ack.tmp" "$work/shape.$slot.quality-ack"
           return 1
         fi
         sudo -n ip netns exec "$ns" tc qdisc add dev lo root handle 1: prio bands 3 \
@@ -148,19 +150,21 @@ shape_controller(){
         sudo -n ip netns exec "$ns" tc filter add dev lo parent 1: protocol ip pref 1 u32 \
           match ip protocol 17 0xff \
           match ip sport "$port" 0xffff match ip dport "$remote_port" 0xffff flowid 1:1 || return 1
-        printf '{"applied":true}\n' >"$work/shape.quality-ack.tmp"
-        mv -- "$work/shape.quality-ack.tmp" "$work/shape.quality-ack"
+        printf '{"applied":true}\n' >"$work/shape.$slot.quality-ack.tmp"
+        mv -- "$work/shape.$slot.quality-ack.tmp" "$work/shape.$slot.quality-ack"
         stage=shaping
-      elif [[ $stage == shaping && "$raw" == clear ]]; then
+      elif [[ $stage == shaping && "$raw" == "clear,$slot" ]]; then
         stats=$(sudo -n ip netns exec "$ns" tc -s -j qdisc show dev lo) || return 1
         bytes=$(jq -er '.[]|select(.handle=="10:" and .kind=="netem")|.bytes' <<<"$stats") || return 1
         packets=$(jq -er '.[]|select(.handle=="10:" and .kind=="netem")|.packets' <<<"$stats") || return 1
         drops=$(jq -er '.[]|select(.handle=="10:" and .kind=="netem")|.drops' <<<"$stats") || return 1
         [[ "$bytes" =~ ^[0-9]+$ && "$packets" =~ ^[0-9]+$ && "$drops" =~ ^[0-9]+$ ]] || return 1
         sudo -n ip netns exec "$ns" tc qdisc del dev lo root handle 1: || return 1
-        printf '{"bytes":%s,"packets":%s,"drops":%s}\n' "$bytes" "$packets" "$drops" >"$work/clear.quality-ack.tmp"
-        mv -- "$work/clear.quality-ack.tmp" "$work/clear.quality-ack"
-        return 0
+        printf '{"bytes":%s,"packets":%s,"drops":%s}\n' "$bytes" "$packets" "$drops" >"$work/clear.$slot.quality-ack.tmp"
+        mv -- "$work/clear.$slot.quality-ack.tmp" "$work/clear.$slot.quality-ack"
+        if [[ "$next" == 5 ]]; then return 0; fi
+        ((next+=1))
+        stage=waiting
       else
         return 1
       fi
@@ -175,7 +179,7 @@ result=0
 sudo -n ip netns exec "$ns" setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs \
   env -i HOME="$work/home" PATH="$work/node/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" WORK="$work" \
   SOURCE="$source_root" CONTROL="$control" PARENT_NETNS="$parent_namespace" APP_COMMIT="$APP_COMMIT" \
-  timeout --signal=TERM --kill-after=15s 390s bash "$control/combined-inner.sh" > "$work/isolated-private.log" 2>&1 || result=$?
+  timeout --signal=TERM --kill-after=15s 510s bash "$control/combined-inner.sh" > "$work/isolated-private.log" 2>&1 || result=$?
 
 if (( result == 0 )); then
   wait "$shape_pid" || result=1
@@ -198,8 +202,8 @@ if [[ $result != 0 ]]; then
   phase=$(cat "$work/phase" 2>/dev/null || true)
   [[ $phase =~ ^[A-Z0-9_]{3,48}$ ]] || phase=UNKNOWN
   printf '{"status":"BLOCKED","stage":"%s"}\n' "$phase"
-  if [[ -s "$work/quality-baseline.partial.json" ]]; then
-    jq -ec '{baselineCounters:{teacher:(.teacher|{renderedP50,decodedP50,audioPackets}),pupil:(.pupil|{renderedP50,decodedP50,audioPackets})}}' "$work/quality-baseline.partial.json"
+  if [[ -s "$work/quality-ab-partial.json" ]]; then
+    jq -ec '.[]|{partialTrial: .}' "$work/quality-ab-partial.json"
   fi
   finished=true
   exit 1
@@ -208,9 +212,10 @@ fi
 evidence="$work/combined-browser-evidence.private.json"
 jq -ec --arg app "$APP_COMMIT" '
 
-  select(.schema==2 and .endedBoth and .shapedPathSame and .shaping.bytes>0 and .shaping.packets>0 and
-    .shaping.drops>0 and .baseline.teacher.renderedFpsP50>=8 and .baseline.pupil.renderedFpsP50>=8)
-  | {status:"MEASURED", mode:"isolated_stock_tas_one_way_udp", source:$app,namespaceRemoved:true,
+
+  select(.schema==3 and ([.trials[].profile]==["stock","compact","compact","stock","pupil-mic-only"]) and
+    (all(.trials[];.endedBoth and .shapedPathSame and .shaping.bytes>0 and .shaping.packets>0)))
+  | {status:"MEASURED_AB", mode:"isolated_stock_tas_camera_comparison_one_way_udp", source:$app,namespaceRemoved:true,
      wanNotTested:true, measurements:.}
 ' "$evidence"
 finished=true
