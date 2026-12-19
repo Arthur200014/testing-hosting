@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using TestingHosting.Platform.Boards;
@@ -13,6 +15,7 @@ internal static class LessonVideoPreviewCabinet
     internal const string Prefix = "/video-pilot/cabinet";
     internal const string Marker = "<meta name=\"tas-video-call-preview\" content=\"1\">";
     internal const string PrivateAccessMarker = "<meta name=\"tas-video-private-access\" content=\"1\">";
+    internal const string ProductionAccessMarker = "<meta name=\"tas-video-production-access\" content=\"1\">";
     private const string Charset = "<meta charset=\"utf-8\">";
     private const string ProductionApi = "https://arthur200014-testing-hosting-8c4e.twc1.net";
     private const string Module = "lesson-video-call.mjs";
@@ -38,11 +41,37 @@ internal static class LessonVideoPreviewCabinet
         "teacher-result-journal.mjs", "teacher-students.css", "teacher-students.mjs", "ui-motion.mjs"
     };
 
+    // Normalize only the scheme from an explicitly trusted private hosting peer.
+    // No blanket trust, no IP forwarding and no raw header-based authorization.
+    internal static void UseProductionTransport(WebApplication app)
+    {
+        if (!app.Environment.IsProduction() ||
+            VideoPreviewOptions.TryRead(app.Environment, app.Configuration) is not { ObservedCabinetOrigin: { } origin })
+            return;
+        var configured = app.Configuration["VideoCallPreview:ProductionTrustedProxyIpv4"];
+        if (!string.IsNullOrEmpty(configured) && StagingDatabaseTls.IsPrivateIpv4(configured) &&
+            IPAddress.TryParse(configured, out var peer))
+        {
+            var options = new ForwardedHeadersOptions
+            {
+                ForwardedHeaders = ForwardedHeaders.XForwardedProto,
+                ForwardLimit = 1
+            };
+            options.KnownIPNetworks.Clear();
+            options.KnownProxies.Clear();
+            options.KnownProxies.Add(peer);
+            app.UseWhen(context => string.Equals(context.Request.Host.Value, origin.Authority,
+                    StringComparison.OrdinalIgnoreCase),
+                branch => branch.UseForwardedHeaders(options));
+        }
+    }
+
     internal static void Map(WebApplication app, string? localTestAssets = null)
     {
         var lane = VideoPreviewOptions.TryRead(app.Environment, app.Configuration);
         var origin = ReadOrigin(app.Environment, app.Configuration);
-        if (origin is null || lane is null) return;
+        // The existing ordinary board cabinet serves the production UI.
+        if (!app.Environment.IsStaging() || origin is null || lane is null) return;
         var root = localTestAssets ?? Path.Combine(AppContext.BaseDirectory, "board-cabinet");
         var authority = origin.GetLeftPart(UriPartial.Authority);
         var stage = app.Services.GetService<HostedBoardPilot>()?.Staging;
@@ -90,6 +119,23 @@ internal static class LessonVideoPreviewCabinet
 
     internal static Uri? ReadOrigin(IHostEnvironment env, IConfiguration config)
     {
+        if (env.IsProduction())
+        {
+            if (!string.Equals(config["VideoCallPreview:Enabled"], "true", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(config["VideoCallPreview:ProductionEnabled"], "true", StringComparison.OrdinalIgnoreCase) ||
+                !config.GetValue<bool>("BoardPrototype:Enabled") ||
+                !config.GetValue<bool>("BoardPrototype:HostedPilot")) return null;
+            // Bind to the exact already configured ordinary HTTPS cabinet,
+            // not a staging origin and never a request-supplied host.
+            try
+            {
+                return config["BoardPrototype:HostedOrigin"] == ProductionApi &&
+                    config["VideoCallPreview:CabinetOrigin"] == ProductionApi &&
+                    StartupConfiguration.GetAllowedOrigins(config).Contains(ProductionApi, StringComparer.OrdinalIgnoreCase)
+                    ? new Uri(ProductionApi) : null;
+            }
+            catch (InvalidOperationException) { return null; }
+        }
         if (!env.IsStaging() ||
             !string.Equals(config["VideoCallPreview:PrivateCabinetVerified"], "true", StringComparison.OrdinalIgnoreCase))
             return null;

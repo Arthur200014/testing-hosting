@@ -199,7 +199,9 @@
     const $ = id => document.getElementById(id);
     let token = '', sessionVersion = 0;
     const browserSession = createBrowserSession(new URL(API).origin, 'student');
-    const lessonVideoEnabled=location.protocol==='https:'&&location.pathname==='/video-pilot/cabinet/student.html'&&document.head.querySelector('meta[name="tas-video-call-preview"]')?.content==='1';
+    const lessonVideoProduction=location.origin==='https://arthur200014-testing-hosting-8c4e.twc1.net'&&location.pathname==='/board-pilot/cabinet/student.html'&&document.head.querySelector('meta[name="tas-video-production-access"]')?.content==='1';
+      const lessonVideoPrivate=document.head.querySelector('meta[name="tas-video-private-access"]')?.content==='1';
+      const lessonVideoEnabled=location.protocol==='https:'&&(location.pathname==='/video-pilot/cabinet/student.html'||lessonVideoProduction)&&document.head.querySelector('meta[name="tas-video-call-preview"]')?.content==='1';
     let lessonVideoCall=null,lessonVideoIdFromHash=null,lessonVideoSlot=null,lessonVideoPageLeaving=false,studentLiveLessons=null,studentWorkspaceContent=null;
     function syncStudentLiveLessons(){
       if(lessonVideoPageLeaving||!token){studentLiveLessons?.clear();return;}
@@ -224,7 +226,7 @@
           openBoard:sharedBoards.callEnabled?sharedBoards.openCallBoard:undefined});
         lessonVideoIdFromHash=studentVideoLessonId;syncLessonVideo();
       }).catch(()=>{});
-      if(document.head.querySelector('meta[name="tas-video-private-access"]')?.content==='1') import('./student-live-lessons.mjs').then(({createStudentLiveLessons})=>{
+      if(lessonVideoPrivate||lessonVideoProduction) import('./student-live-lessons.mjs').then(({createStudentLiveLessons})=>{
         studentLiveLessons=createStudentLiveLessons({root:$('studentLiveLessons'),load:async(expected,signal)=>{
           await browserSession.fresh();
           if(signal.aborted||expected!==sessionVersion||!token)throw new Error();
@@ -237,7 +239,7 @@
         }});
         syncStudentLiveLessons();
       }).catch(()=>{});
-      if(document.head.querySelector('meta[name="tas-video-private-access"]')?.content==='1')
+      if(lessonVideoPrivate||lessonVideoProduction)
         import('./lesson-workspace-content.mjs').then(({createLessonWorkspaceContent})=>{
           studentWorkspaceContent=createLessonWorkspaceContent({
             load:loadWorkspaceContent,

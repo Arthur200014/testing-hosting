@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Npgsql;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.VideoConferencing;
 
 namespace TestingHosting.Platform.Boards;
 
@@ -148,6 +149,13 @@ internal static class HostedSignalRBoard
             html = Regex.Replace(html, Regex.Escape(charset), _ =>
                 charset + "<meta name=\"tas-board-hosted\" content=\"" + HtmlEncoder.Default.Encode(authority) +
                 "\"><meta name=\"tas-board-transport\" content=\"" + marker + "\">", RegexOptions.IgnoreCase);
+            if (cabinet && app.Environment.IsProduction() &&
+                VideoPreviewOptions.TryRead(app.Environment, app.Configuration) is { } calls &&
+                calls.ObservedCabinetOrigin == origin &&
+                new[] { "lesson-video-call.mjs", "lesson-video-call.css", "lesson-video-livekit-2-18-6.mjs", "lesson-video-livekit-license.mjs" }
+                    .All(file => File.Exists(System.IO.Path.Combine(root, file))))
+                html = html.Replace(charset, charset + LessonVideoPreviewCabinet.Marker +
+                    LessonVideoPreviewCabinet.ProductionAccessMarker, StringComparison.OrdinalIgnoreCase);
             if (cabinet && app.Configuration.GetValue<bool>("InteractiveLessons:Enabled"))
                 html = html.Replace(charset, charset + "<meta name=\"tas-interactives\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
             return Results.Content(html, contentType);

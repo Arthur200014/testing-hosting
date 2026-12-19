@@ -75,5 +75,5 @@ jobs:
           export TEST_DATABASE_CONNECTION_STRING="Host=127.0.0.1;Port=$port;Database=$POSTGRES_DB;Username=$POSTGRES_USER;Password=$POSTGRES_PASSWORD;SSL Mode=Disable"
           export TAS_SA08_ISOLATED_POSTGRES="$TEST_DATABASE_CONNECTION_STRING"
           dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release \
-            --filter 'FullyQualifiedName~OrdinaryCloseUsesExactPrivateTeacherScopeAndDoesNotRetryAnUnconfirmedDelete|FullyQualifiedName~PrivateLessonWorkspaceReadsOnlyThePupilsOwnExactMaterialsAndTasks' \
+            --filter 'FullyQualifiedName~ProductionCallsRequireSeparateOptInExactExistingCabinetAndDurableStore|FullyQualifiedName~OrdinaryCloseUsesExactPrivateTeacherScopeAndDoesNotRetryAnUnconfirmedDelete|FullyQualifiedName~PrivateLessonWorkspaceReadsOnlyThePupilsOwnExactMaterialsAndTasks' \
             --logger 'console;verbosity=normal'

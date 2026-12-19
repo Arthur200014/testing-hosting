@@ -211,6 +211,16 @@ staging deployment.
 - Только после диагностики и отдельного согласования выполните там же с тем же точным именем базы `dotnet /app/Platform.Api.dll --sa08-provision-board-store`. Та же проверка запускается повторно перед созданием схемы. Не передавайте пароль в аргументах, чат, постоянные переменные или журнал. Успех: SA08_BOARD_STORE_PROVISIONED. Команда не обновляет уже созданную схему, не трогает существующие таблицы и их права, не переключает ни один старый писатель и не создаёт комнату.
 - Повторная `--sa08-verify-board-store` под текущей ролью приложения должна дать SA08_BOARD_STORE_READY. Она проверяет TLS, фиксированную схему, отдельную роль и её права, включая отсутствие права менять режим писателя. SA08_BOARD_RUNTIME_PRIVILEGES_REJECTED нельзя обходить более широкой ролью. Никаких прав на всю базу, старые схемы, публичного IP или новых услуг эти команды не требуют. Готовность схемы не означает включение или реальную проверку видеозвонка.
 
+### SA-08 ordinary cabinet (production rollout)
+
+The ordinary Timeweb cabinet is `https://arthur200014-testing-hosting-8c4e.twc1.net/board-pilot/cabinet/`. The staging-only configuration remains isolated. The production lane is off until all of these are provisioned and explicitly configured:
+
+- `VideoCallPreview__Enabled=true`, `VideoCallPreview__ProductionEnabled=true`, `VideoCallPreview__CabinetOrigin` equal to the existing hosted board origin. No staging access password or pilot cookie is required in the ordinary cabinet.
+- Exact approved `VideoCallPreview__WorkspaceAllowlist`, LiveKit host/API credentials, a dedicated runtime call-store connection with full TLS verification, a unique durable `VideoCallPreview__ObservedProviderDeploymentId` for the production room namespace, and `VideoCallPreview__OrdinaryCloseEnabled=true`.
+- For hosting that terminates HTTPS at a proxy, `VideoCallPreview__ProductionTrustedProxyIpv4` must be the independently verified exact private ingress peer, not an arbitrary network or the proxy of another stand. Direct HTTPS needs no proxy setting.
+
+Do not copy the staging gate, staging TLS pin, synthetic workspace, or an active staging deployment's credentials into production. Verify the approved database schema and least-privilege runtime grants, provider namespace availability, live teacher and student authorization, and successful start/join/close from the ordinary cabinets. Verify unauthorized users cannot access the call. Disabling the production-specific flag leaves the ordinary board and other classroom functions intact. A source change or successful build alone is not production acceptance.
+
 ### SA-09 private material copy candidates (not a storage switch)
 
 `Platform.MaterialCopy` wraps the official AWS .NET S3 SDK. The API does not reference the S3

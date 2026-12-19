@@ -97,9 +97,13 @@ function caption(node,copy){
 }
 export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch,sdkLoader=loadLiveKit,openBoard}) {
   if(!['teacher','student'].includes(role))throw new TypeError('Unknown cabinet role');
-  // Only the dedicated HTTPS pilot host may opt in; never fall back to the cabinet's public API.
+  // The explicitly marked ordinary production cabinet and staging cabinet
+  // both use same-origin assets and authenticated same-origin API requests.
   const page=doc.location;
-  if(page.protocol!=='https:'||page.pathname!=='/video-pilot/cabinet/'+role+'.html'||
+  const production=page.origin==='https://arthur200014-testing-hosting-8c4e.twc1.net'&&
+    page.pathname==='/board-pilot/cabinet/'+role+'.html'&&
+    doc.head.querySelector('meta[name="tas-video-production-access"]')?.content==='1';
+  if(page.protocol!=='https:'||(!production&&page.pathname!=='/video-pilot/cabinet/'+role+'.html')||
      new URL(import.meta.url).origin!==page.origin||
      doc.head.querySelector('meta[name="tas-video-call-preview"]')?.content!=='1')
     return {sync(){},clear(){},reset(){}};
@@ -391,7 +395,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       const room=new sdk.Room({adaptiveStream:false,dynacast:false});
       handle={room,session,tracks:new Map(),closed:false,closing:null,weakLink:false};
       const qualityEvent=sdk.RoomEvent.ConnectionQualityChanged,qualityLevels=sdk.ConnectionQuality;
-      const watchQuality=privatePilot&&qualityEvent&&qualityLevels&&
+      const watchQuality=(privatePilot||production)&&qualityEvent&&qualityLevels&&
         [qualityLevels.Poor,qualityLevels.Lost,qualityLevels.Good,qualityLevels.Excellent].every(x=>typeof x==='string');
       if(watchQuality)room.on(qualityEvent,(quality,participant)=>{
         if(participant===room.localParticipant)observeLinkQuality(t,handle,quality,qualityLevels);
@@ -501,7 +505,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     const heading=element(doc,'h2','Видеозвонок');
     const statusBox=element(doc,'div');statusBox.className='tas-lesson-video-status';
     const label=element(doc,'p');label.setAttribute('role','status');label.setAttribute('aria-live','polite');
-    const networkHint=privatePilot?element(doc,'p'):null;
+    const networkHint=(privatePilot||production)?element(doc,'p'):null;
     statusBox.append(label);
     if(networkHint){
       networkHint.id='tas-lesson-video-weak-link';
