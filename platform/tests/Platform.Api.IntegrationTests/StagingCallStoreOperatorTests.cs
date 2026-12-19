@@ -24,6 +24,7 @@ public sealed class StagingCallStoreOperatorTests
     [Theory]
     [InlineData(StagingCallStoreOperator.ProvisionCommand)]
     [InlineData(StagingCallStoreOperator.VerifyCommand)]
+    [InlineData(StagingCallStoreOperator.CheckSetupCommand)]
     public async Task RefusesMissingPinnedTlsBeforeCredentialsOrNetworking(string command)
     {
         var builder = Fixture("Staging", StagingCallStoreOperator.PilotOrigin, StagingCallStoreOperator.PilotOrigin);
@@ -32,13 +33,15 @@ public sealed class StagingCallStoreOperatorTests
         Assert.Equal("SA08_STORE_PIN_REQUIRED", rejected.Message);
     }
 
-    [Fact]
-    public async Task RefusesUsingTheOrdinaryApplicationDatabaseAsCallStore()
+    [Theory]
+    [InlineData(StagingCallStoreOperator.ProvisionCommand)]
+    [InlineData(StagingCallStoreOperator.CheckSetupCommand)]
+    public async Task RefusesUsingTheOrdinaryApplicationDatabaseAsCallStore(string command)
     {
         var builder = Fixture("Staging", StagingCallStoreOperator.PilotOrigin, StagingCallStoreOperator.PilotOrigin);
         builder.Configuration["Database:ConnectionString"] = "Host=192.168.50.1;Database=tas_video_pilot;Username=fixture;Password=71f08c998c004b70";
         var rejected = await Assert.ThrowsAsync<StagingCallStoreOperator.Rejected>(
-            () => StagingCallStoreOperator.RunAsync(builder, StagingCallStoreOperator.ProvisionCommand));
+            () => StagingCallStoreOperator.RunAsync(builder, command));
         Assert.Equal("SA08_STORE_SAME_DATABASE", rejected.Message);
     }
 
