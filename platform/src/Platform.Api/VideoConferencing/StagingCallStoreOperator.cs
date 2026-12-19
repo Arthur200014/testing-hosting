@@ -157,7 +157,7 @@ internal static class StagingCallStoreOperator
             JOIN schema_acl n ON n.oid = c.relnamespace WHERE c.relkind = 'r'
         ), runtime AS (SELECT oid FROM pg_roles WHERE rolname = 'tas_video_runtime')
         SELECT COALESCE((
-            SELECT has_schema_privilege(r.oid, n.oid, 'USAGE')
+            SELECT n.nspowner <> r.oid AND has_schema_privilege(r.oid, n.oid, 'USAGE')
                 AND NOT has_schema_privilege(r.oid, n.oid, 'CREATE')
                 AND NOT EXISTS (
                     SELECT 1 FROM aclexplode(n.nspacl) a
