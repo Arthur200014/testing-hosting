@@ -204,7 +204,8 @@
     if(lessonVideoEnabled){
       import('./lesson-video-call.mjs').then(({createLessonVideoMount,studentVideoLessonId})=>{
         if(lessonVideoPageLeaving)return;
-        lessonVideoCall=createLessonVideoMount({role:'student',getToken:()=>token});
+        lessonVideoCall=createLessonVideoMount({role:'student',getToken:()=>token,
+          openBoard:sharedBoards.callEnabled?sharedBoards.openCallBoard:undefined});
         lessonVideoIdFromHash=studentVideoLessonId;syncLessonVideo();
       }).catch(()=>{});
       window.addEventListener('pagehide',()=>{lessonVideoPageLeaving=true;lessonVideoCall?.clear();});

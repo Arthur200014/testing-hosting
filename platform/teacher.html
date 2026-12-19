@@ -628,7 +628,8 @@
       if(lessonVideoEnabled){
         import('./lesson-video-call.mjs').then(({createLessonVideoMount})=>{
           if(lessonVideoPageLeaving)return;
-          lessonVideoCall=createLessonVideoMount({role:'teacher',getToken:()=>state.token});
+          lessonVideoCall=createLessonVideoMount({role:'teacher',getToken:()=>state.token,
+            openBoard:lessonBoard.callEnabled?lessonBoard.openCallBoard:undefined});
           syncLessonVideo();
         }).catch(()=>{});
         window.addEventListener('pagehide',()=>{lessonVideoPageLeaving=true;lessonVideoCall?.clear();});

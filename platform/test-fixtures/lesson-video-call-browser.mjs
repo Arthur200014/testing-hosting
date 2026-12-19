@@ -30,8 +30,9 @@ assert.equal(videoAvailability(observed('active'),'student').canEnd,false);
 assert.equal(videoAvailability(observed('ended'),'teacher').canJoin,false);
 assert.equal(videoAvailability(observed('ending'),'teacher').canEnd,false);
 
-const pageSource=marker=>`<!doctype html><html><head><meta charset="utf-8">${marker?'<meta name="tas-video-call-preview" content="1">':''}</head><body><h1>Занятие</h1><div id="board"><textarea>Неизменная доска</textarea></div><div id="slot" hidden></div><script type="module">
+const pageSource=(marker,board)=>`<!doctype html><html><head><meta charset="utf-8">${marker?'<meta name="tas-video-call-preview" content="1">':''}${board?'<meta name="tas-board-hosted" content="'+origin+'">':''}</head><body><h1>Занятие</h1><div id="board"><textarea>Неизменная доска</textarea></div><div id="slot" hidden></div><script type="module">
 import {createLessonVideoMount} from './lesson-video-call.mjs';
+import {createLessonBoard} from './lesson-board-ui.mjs';
 window.initTestUi=(auth,mediaToken)=>{
 delete window.initTestUi;
 const role=location.pathname.endsWith('/student.html')?'student':'teacher';
@@ -53,7 +54,9 @@ class FakeRoom {
 }
 const sdkLoader=async()=>{loads++;return {Room:FakeRoom,DisconnectReason:{ROOM_DELETED:52},RoomEvent:{TrackSubscribed:'sub',TrackUnsubscribed:'unsub',Disconnected:'dc',Reconnecting:'reconnecting',Reconnected:'reconnected'}};};
 const usePinnedSdk=new URL(location.href).searchParams.get('sdk')==='native';
-const mount=createLessonVideoMount({role,getToken:()=>{authReads++;return auth;},sdkLoader:usePinnedSdk?undefined:sdkLoader});
+const board=createLessonBoard(location.origin,()=>auth,role);
+const mount=createLessonVideoMount({role,getToken:()=>{authReads++;return auth;},sdkLoader:usePinnedSdk?undefined:sdkLoader,
+  openBoard:board.callEnabled?board.openCallBoard:undefined});
 window.testUi={
   sync:(lesson,key=1)=>mount.sync(document.getElementById('slot'),lesson,key), clear:()=>mount.clear(),
   reset:()=>mount.reset(),
@@ -61,6 +64,16 @@ window.testUi={
   holdLeave:()=>{holdDisconnect=true;},
   rejectLeave:()=>{const reject=rejectDisconnect;rejectDisconnect=null;reject(new Error());},
   network:(event,reason)=>currentRoom.listeners.get(event)?.(reason),
+  auditBoardFlags:()=>({ordinary:board.enabled,combined:board.callEnabled}),
+  liveRemote:()=>currentRoom.listeners.get('sub')?.({kind:'video',attach(){
+    const node=document.createElement('video');node.muted=true;
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+    ctx.fillRect(0,0,50,50);
+    node.srcObject=canvas.captureStream(10);
+    node.stopFixture=()=>{clearInterval(timer);node.srcObject.getTracks().forEach(track=>track.stop());};
+    let frame=0;const timer=setInterval(()=>{ctx.fillStyle=frame++%2?'magenta':'lime';ctx.fillRect(0,0,50,50);},90);
+    return node;
+  },detach(node){node.stopFixture();}},{trackSid:'combined-media-fixture'}),
   fakeRemote:()=>currentRoom.listeners.get('sub')?.({kind:'video',attach(){
     const node=document.createElement('video');node.play=()=>Promise.resolve();return node;
   },detach(){}},{trackSid:'remote-fixture'}),
@@ -88,7 +101,15 @@ const server=https.createServer(tls,async(req,res)=>{
   const path=url.pathname;
   const cabinetAsset=path.startsWith(pilot)?path.slice(pilot.length):'';
   if(['teacher.html','student.html'].includes(cabinetAsset)&&!url.searchParams.has('actual'))
-    return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pageSource(url.searchParams.get('pilot')==='1'));
+    return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pageSource(url.searchParams.get('pilot')==='1',url.searchParams.get('board')==='1'));
+  if(path==='/board-pilot/board/')
+    return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(`<!doctype html><meta charset="utf-8"><textarea aria-label="Лист доски">Сцена сохранена</textarea><script>
+      window.__TAS_BOARD_HAS_PENDING=()=>!!window.pendingDraw;
+      window.addEventListener('message',e=>{
+        if(e.origin===location.origin&&e.source===parent&&e.data.type==='tas:open-lesson-board')
+          document.body.dataset.lesson=e.data.session.lessonId;
+      });
+    </script>`);
   if(/^[a-z0-9-]+\.(?:mjs|css|html)$/.test(cabinetAsset)){
     let data;
     try{data=await readFile(new URL('../'+cabinetAsset,import.meta.url));}
@@ -156,15 +177,89 @@ try{
   browser=await chromium.launch({executablePath:chromiumPath,args:['--no-sandbox','--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   const ctx=await browser.newContext({ignoreHTTPSErrors:true}),ctx2=await browser.newContext({ignoreHTTPSErrors:true});
   for(const c of [ctx,ctx2])await c.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-  async function open(context,role,pilotEnabled=true,pinnedSdk=false) {
+  async function open(context,role,pilotEnabled=true,pinnedSdk=false,board=false) {
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(origin+pilot+role+'.html'+(pilotEnabled?'?pilot=1'+(pinnedSdk?'&sdk=native':''):''));
+    await page.goto(origin+pilot+role+'.html'+(pilotEnabled?'?pilot=1'+(pinnedSdk?'&sdk=native':'')+(board?'&board=1':''):''));
     await page.waitForFunction(()=>typeof window.initTestUi==='function');
     await page.evaluate(([auth,media])=>window.initTestUi(auth,media),['synthetic-cabinet-test-bearer','aaa.bbb.ccc']);
     return page;
   }
+  async function checkCombinedBoard(){
+    mode='on';activeSession=true;
+    for(const [role,context,width] of [['teacher',ctx,1280],['student',ctx2,390]]){
+      const combined=await open(context,role,true,false,true);
+      await combined.setViewportSize({width,height:760});
+      await combined.emulateMedia({reducedMotion:'reduce'});
+      if(role==='student')await combined.evaluate(()=>{Element.prototype.moveBefore=undefined;});
+      assert.deepEqual(await combined.evaluate(()=>window.testUi.auditBoardFlags()),{ordinary:false,combined:true});
+      await sync(combined,lesson);
+      await combined.getByRole('button',{name:'Подключиться',exact:true}).click();
+      await combined.locator('[data-call-state=connected]').waitFor();
+      await combined.getByRole('button',{name:'Микрофон',exact:true}).click();
+      await combined.evaluate(()=>window.testUi.liveRemote());
+      await combined.waitForFunction(()=>document.querySelector('[data-lesson-call-track=video]')?.currentTime>0);
+      await combined.evaluate(()=>{window.originalRoomVideo=document.querySelector('[data-lesson-call-track=video]');window.beforeBoardTime=window.originalRoomVideo.currentTime;});
+      for(let repeat=0;repeat<2;repeat++){
+        await combined.getByRole('button',{name:'Открыть доску',exact:true}).click();
+        const modal=combined.locator('dialog[open]');
+        await modal.waitFor();
+        const editor=modal.frameLocator('iframe');
+        await editor.locator('body[data-lesson="'+lesson+'"]').waitFor();
+        const panelInBoard=modal.locator('.tas-lesson-video');
+        await panelInBoard.waitFor();
+        assert.equal(await combined.locator('.tas-lesson-video').count(),1);
+        assert.equal(await panelInBoard.locator('[data-lesson-call-track=video]').evaluate(node=>node===window.originalRoomVideo),true);
+        assert.equal(await panelInBoard.getByRole('button',{name:'Микрофон',exact:true}).getAttribute('aria-pressed'),'true');
+        await combined.waitForFunction(()=>window.originalRoomVideo.currentTime>window.beforeBoardTime&&!window.originalRoomVideo.paused);
+        assert.equal(await modal.evaluate(node=>node.scrollWidth),width);
+        const area=await modal.locator('iframe').boundingBox();
+        assert.ok(area.width>=width*0.67&&area.height>400);
+        if(width<700){
+          const mic=await panelInBoard.getByRole('button',{name:'Микрофон',exact:true}).boundingBox();
+          const camera=await panelInBoard.getByRole('button',{name:'Камера',exact:true}).boundingBox();
+          assert.ok(Math.max(mic.y+mic.height,camera.y+camera.height)<=760);
+        }
+        if(repeat===0&&process.env.TAS_COMBINED_ARTIFACTS)
+          await modal.screenshot({path:join(process.env.TAS_COMBINED_ARTIFACTS,role+'-call-board.png')});
+        await combined.evaluate(id=>window.testUi.remount(id),lesson);
+        assert.equal(await panelInBoard.locator('video').count(),1);
+        if(repeat===0){
+          await editor.locator('textarea').evaluate(node=>{node.value='Незаконченная правка';node.ownerDocument.defaultView.pendingDraw=true;});
+          combined.once('dialog',prompt=>void prompt.dismiss());
+          await combined.keyboard.press('Escape');
+          assert.equal(await editor.getByRole('textbox').inputValue(),'Незаконченная правка');
+          assert.equal(await panelInBoard.count(),1);
+          await editor.locator('body').evaluate(node=>{node.ownerDocument.defaultView.pendingDraw=false;});
+          await combined.keyboard.press('Escape');
+        }else await modal.getByRole('button',{name:'Назад к занятию',exact:true}).click();
+        await modal.waitFor({state:'detached'});
+        assert.deepEqual(await combined.evaluate(()=>({focus:document.activeElement?.textContent,
+          same:document.querySelector('#slot [data-lesson-call-track=video]')===window.originalRoomVideo,
+          running:!window.originalRoomVideo.paused})),{focus:'Открыть доску',same:true,running:true});
+        const state=await audit(combined);
+        assert.equal(state.connects,1);assert.equal(state.leaves,0);
+      }
+      assert.equal(api.filter(hit=>hit.path.includes('/'+role+'/')&&hit.method==='POST'&&hit.path.endsWith('/join')).length,1);
+      await combined.evaluate(()=>window.testUi.clear());
+      await combined.close();
+    }
+    const withoutMarker=await open(ctx,'teacher');
+    await sync(withoutMarker,lesson);
+    await panel(withoutMarker).waitFor();
+    assert.equal(await withoutMarker.getByRole('button',{name:'Открыть доску',exact:true}).count(),0);
+    await withoutMarker.close();
+    report.push('teacher and student: open/close actual board modal twice; same playing video node, microphone, single SDK connect/join, no disconnect, retained scene while close is cancelled, focus returned, 1280/390 px; missing server board marker stays disabled');
+    api=[];activeSession=false;mode='off';
+  }
+  const combinedOnly=process.argv.includes('--combined-board-only');
+  if(combinedOnly) {
+    await checkCombinedBoard();
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,scenarios:report},null,2));
+  } else {
   const recoveryOnly=process.argv.includes('--recovery-only');
-  if(!recoveryOnly){
+  if(!recoveryOnly&&!combinedOnly){
+  await checkCombinedBoard();
   for(const [role,context] of [['teacher',ctx],['student',ctx2]]){
     const ordinary=await context.newPage();
     const videoRequests=[];
@@ -477,6 +572,7 @@ try{
   report.push('same lesson and board: interrupted call → failed join → explicit read-only checks → explicit fresh-credential rejoin; initial unavailable and revoked access remain hidden');
   console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,
     pinnedSdkLoading:!recoveryOnly,scenarios:report},null,2));
+  }
 }finally{
   if(browser)await browser.close();
   await new Promise(resolve=>server.close(resolve));
