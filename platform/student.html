@@ -35,6 +35,13 @@
     #notice.error { min-height: 1.5em; }
     [hidden] { display: none !important; }
     #studentFiles { overflow-wrap:anywhere; }
+    #studentLiveLessons .student-live-lesson { display:flex;align-items:center;justify-content:space-between;gap:14px;min-width:0;border-color:var(--tas-brand-soft,#dcd4f6);background:var(--tas-surface-soft,#f8f6ff);color:var(--tas-ink,#281e49); }
+    #studentLiveLessons .student-live-lesson > div { min-width:0;overflow-wrap:anywhere; }
+    #studentLiveLessons h2, #studentLiveLessons p { margin:0 0 4px; }
+    #studentLiveLessons .student-live-lesson-badge { font-size:.8rem;font-weight:700;color:var(--tas-brand,#6345ad); }
+    #studentLiveLessons time { font-size:.9rem; }
+    #studentLiveLessons a { flex:none;text-decoration:none;min-height:44px;display:inline-flex;align-items:center;justify-content:center; }
+    @media (max-width:480px) { #studentLiveLessons .student-live-lesson { align-items:stretch;flex-direction:column; } }
     #assignments [data-work-card] > p.muted, #assignments .student-deadline { text-wrap: pretty; }
     #submittedWorks.student-work-history { margin: 24px 0; }
     #submittedWorks.student-work-history > summary { min-height: 44px; display: list-item; padding-block: 10px; font-weight: 700; cursor: pointer; }
@@ -146,6 +153,7 @@
         <div><p id="joinedClassStatus" role="status"></p><h2 id="joinedClassTitle"></h2></div>
         <button id="joinedBoard" type="button" class="invite-primary" hidden>Открыть доску класса</button>
       </section>
+      <div id="studentLiveLessons" aria-live="polite" hidden></div>
       <nav class="student-mobile-links" aria-label="Быстрые переходы"><a href="#assignments">Задания</a><a href="#studentMaterials">Материалы</a><a href="#studentAccount">Аккаунт</a></nav>
       <div id="assignments" tabindex="-1"></div>
       <details class="card" id="studentAnnouncements"><summary>Объявления классов</summary>
@@ -190,7 +198,11 @@
     let token = '', sessionVersion = 0;
     const browserSession = createBrowserSession(new URL(API).origin, 'student');
     const lessonVideoEnabled=location.protocol==='https:'&&location.pathname==='/video-pilot/cabinet/student.html'&&document.head.querySelector('meta[name="tas-video-call-preview"]')?.content==='1';
-    let lessonVideoCall=null,lessonVideoIdFromHash=null,lessonVideoSlot=null,lessonVideoPageLeaving=false;
+    let lessonVideoCall=null,lessonVideoIdFromHash=null,lessonVideoSlot=null,lessonVideoPageLeaving=false,studentLiveLessons=null;
+    function syncStudentLiveLessons(){
+      if(lessonVideoPageLeaving||!token){studentLiveLessons?.clear();return;}
+      studentLiveLessons?.sync(sessionVersion);
+    }
     function syncLessonVideo(){
       if(!lessonVideoCall)return;
       const id=token&&lessonVideoIdFromHash(location.hash);
@@ -208,8 +220,21 @@
           openBoard:sharedBoards.callEnabled?sharedBoards.openCallBoard:undefined});
         lessonVideoIdFromHash=studentVideoLessonId;syncLessonVideo();
       }).catch(()=>{});
-      window.addEventListener('pagehide',()=>{lessonVideoPageLeaving=true;lessonVideoCall?.clear();});
-      window.addEventListener('pageshow',event=>{if(event.persisted){lessonVideoPageLeaving=false;syncLessonVideo();}});
+      import('./student-live-lessons.mjs').then(({createStudentLiveLessons})=>{
+        studentLiveLessons=createStudentLiveLessons({root:$('studentLiveLessons'),load:async(expected,signal)=>{
+          await browserSession.fresh();
+          if(signal.aborted||expected!==sessionVersion||!token)throw new Error();
+          const response=await fetch(location.origin+'/api/v1/student/live-lesson-calls',{
+            headers:{Authorization:'Bearer '+token,Accept:'application/json'},cache:'no-store',credentials:'same-origin',
+            redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])
+          });
+          if(!response.ok)throw new Error();
+          return response.json();
+        }});
+        syncStudentLiveLessons();
+      }).catch(()=>{});
+      window.addEventListener('pagehide',()=>{lessonVideoPageLeaving=true;lessonVideoCall?.clear();studentLiveLessons?.clear();});
+      window.addEventListener('pageshow',event=>{if(event.persisted){lessonVideoPageLeaving=false;syncLessonVideo();syncStudentLiveLessons();}});
     }
 
     const classBoards = new Map();
@@ -244,7 +269,7 @@
       const data = await response.json().catch(() => null);
       if(response.status===401 && authorized && requestingToken && requestingToken===token) {
         sessionVersion++;
-        lessonVideoCall?.reset();
+        lessonVideoCall?.reset();studentLiveLessons?.clear();
         clearWorksPilot();
         setTasBusy($('assignments'),false);
         $('assignments').replaceChildren();
@@ -409,7 +434,7 @@
       token = session.accessToken;
     }
     function resetSession() {
-      lessonVideoCall?.reset();
+      lessonVideoCall?.reset();studentLiveLessons?.clear();
       clearWorksPilot();
       browserSession.stop();
       sessionVersion++;
@@ -438,7 +463,7 @@
       $('sessionStartup').hidden = true;
       $('dashboard').hidden = false;
       $('studentHeading').textContent = 'Кабинет ученика';
-      syncLessonVideo();
+      syncLessonVideo();syncStudentLiveLessons();
       message('');
       if (focus) $('dashboard').focus();
       try { await Promise.all([refresh(),loadSharedBoards()]); }

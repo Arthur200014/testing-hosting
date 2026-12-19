@@ -71,6 +71,7 @@ public sealed partial class TeacherSessionTests
 
         using var seedOwner = factory.CreateClient();
         using var seedPupil = factory.CreateClient();
+        using var seedOtherPupil = factory.CreateClient();
         using var seedForeign = factory.CreateClient();
         var (workspace, _) = await QuickTeacher(seedOwner, "ordinary-close-owner");
         await QuickTeacher(seedForeign, "ordinary-close-foreign");
@@ -85,6 +86,13 @@ public sealed partial class TeacherSessionTests
         using var login = await seedPupil.PostAsJsonAsync(LoginPath, new StudentLoginRequest("ordinary-pupil", Password, true));
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var pupil = (await login.Content.ReadFromJsonAsync<StudentSessionResponse>())!;
+        using var otherSignup = await seedOtherPupil.PostAsJsonAsync(Quick + "register",
+            new StudentSignupRequest(invite, "Other pupil", "ordinary-other-pupil", Password, true));
+        Assert.Equal(HttpStatusCode.OK, otherSignup.StatusCode);
+        using var otherLogin = await seedOtherPupil.PostAsJsonAsync(LoginPath,
+            new StudentLoginRequest("ordinary-other-pupil", Password, true));
+        Assert.Equal(HttpStatusCode.OK, otherLogin.StatusCode);
+        var otherPupil = (await otherLogin.Content.ReadFromJsonAsync<StudentSessionResponse>())!;
         var member = Guid.Parse(new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(pupil.AccessToken)
             .Claims.Single(c => c.Type == "membership_id").Value);
         await SeedHistoryAsync(factory, workspace, [member]);
@@ -98,6 +106,7 @@ public sealed partial class TeacherSessionTests
             var sent = await db.LessonParticipants.SingleAsync(row => row.LessonId == lesson.Id);
             lessonId = lesson.Id;
             lesson.GroupClassId = group.Id;
+            lesson.Title = "Synthetic live lesson";
             foreach (var (id, key) in new[] { (anotherLesson, "ordinary-close-second"), (disconnectLesson, "ordinary-close-third") })
             {
                 var another = new TestingHosting.Platform.Lessons.Lesson
@@ -134,9 +143,12 @@ public sealed partial class TeacherSessionTests
         HttpClient StageClient() => staged.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = OrdinaryPilotOrigin });
         using var teacherClient = StageClient();
         using var pupilClient = StageClient();
+        using var otherPupilClient = StageClient();
+        using var anonymous = StageClient();
         using var foreign = StageClient();
         teacherClient.DefaultRequestHeaders.Authorization = seedOwner.DefaultRequestHeaders.Authorization;
         pupilClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pupil.AccessToken);
+        otherPupilClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherPupil.AccessToken);
         foreign.DefaultRequestHeaders.Authorization = seedForeign.DefaultRequestHeaders.Authorization;
         string Call(Guid lesson, string role = "teacher") => $"/api/v1/{role}/lessons/{lesson:D}/video-call";
         async Task<JsonElement> ReadOnly(HttpClient client, string where)
@@ -149,6 +161,12 @@ public sealed partial class TeacherSessionTests
 
         Assert.Equal(HttpStatusCode.NotFound, (await seedOwner.PostAsJsonAsync(Call(lessonId) + "/end",
             new { sessionId = Guid.NewGuid(), expectedGeneration = 1 })).StatusCode);
+        const string liveLessons = "/api/v1/student/live-lesson-calls";
+        seedPupil.DefaultRequestHeaders.Authorization = pupilClient.DefaultRequestHeaders.Authorization;
+        Assert.Equal(HttpStatusCode.NotFound, (await seedPupil.GetAsync(liveLessons)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(liveLessons)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacherClient.GetAsync(liveLessons)).StatusCode);
+        Assert.Empty((await ReadOnly(pupilClient, liveLessons)).EnumerateArray());
         Assert.Equal(0, transport.Commands);
         var discovered = await ReadOnly(teacherClient, Call(lessonId));
         Assert.Equal("idle", discovered.GetProperty("state").GetString());
@@ -162,6 +180,17 @@ public sealed partial class TeacherSessionTests
         var pupilPanel = await ReadOnly(pupilClient, Call(lessonId, "student"));
         Assert.True(pupilPanel.GetProperty("canJoin").GetBoolean());
         Assert.False(pupilPanel.GetProperty("canEnd").GetBoolean());
+        var live = Assert.Single((await ReadOnly(pupilClient, liveLessons)).EnumerateArray());
+        Assert.Equal(lessonId, live.GetProperty("lessonId").GetGuid());
+        Assert.Equal("Synthetic live lesson", live.GetProperty("title").GetString());
+        Assert.NotEqual(default, live.GetProperty("lessonAt").GetDateTimeOffset());
+        Assert.Equal(3, live.EnumerateObject().Count()); // No call/session/room credential in the list.
+        var providerChecks = transport.Commands;
+        Assert.Empty((await ReadOnly(otherPupilClient, liveLessons)).EnumerateArray());
+        Assert.Equal(providerChecks, transport.Commands);
+        transport.UnavailableList = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await pupilClient.GetAsync(liveLessons)).StatusCode);
+        transport.UnavailableList = false;
         Assert.Equal(HttpStatusCode.Forbidden, (await pupilClient.PostAsJsonAsync(Call(lessonId) + "/end", target)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await foreign.PostAsJsonAsync(Call(lessonId) + "/end", target)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await teacherClient.PostAsJsonAsync(Call(anotherLesson) + "/end", target)).StatusCode);
@@ -175,6 +204,8 @@ public sealed partial class TeacherSessionTests
         });
         wrongAuthority.DefaultRequestHeaders.Authorization = seedOwner.DefaultRequestHeaders.Authorization;
         Assert.Equal(HttpStatusCode.NotFound, (await wrongAuthority.PostAsJsonAsync(Call(lessonId) + "/end", target)).StatusCode);
+        wrongAuthority.DefaultRequestHeaders.Authorization = pupilClient.DefaultRequestHeaders.Authorization;
+        Assert.Equal(HttpStatusCode.NotFound, (await wrongAuthority.GetAsync(liveLessons)).StatusCode);
         Assert.Equal(0, transport.Deletes);
 
         var completedAt = DateTimeOffset.UtcNow;
@@ -184,6 +215,7 @@ public sealed partial class TeacherSessionTests
             (await db.Lessons.SingleAsync(row => row.Id == lessonId)).CompletedAt = completedAt;
             await db.SaveChangesAsync();
         }
+        Assert.Empty((await ReadOnly(pupilClient, liveLessons)).EnumerateArray());
         var historical = await ReadOnly(teacherClient, Call(lessonId));
         Assert.True(historical.GetProperty("canEnd").GetBoolean());
         Assert.False(historical.GetProperty("canJoin").GetBoolean());
@@ -210,6 +242,7 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK, next.StatusCode);
         var nextId = (await next.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var nextTarget = new { sessionId = nextId, expectedGeneration = 1 };
+        Assert.Equal(anotherLesson, Assert.Single((await ReadOnly(pupilClient, liveLessons)).EnumerateArray()).GetProperty("lessonId").GetGuid());
         transport.UnknownDelete = true;
         using var pending = await teacherClient.PostAsJsonAsync(Call(anotherLesson) + "/end", nextTarget);
         Assert.Equal(HttpStatusCode.Accepted, pending.StatusCode);
@@ -221,6 +254,8 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.Conflict, (await pupilClient.PostAsJsonAsync(Call(anotherLesson, "student") + "/join", nextTarget)).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await teacherClient.PostAsJsonAsync(Call(anotherLesson) + "/end", nextTarget)).StatusCode);
         Assert.Equal(calls, transport.Commands);
+        Assert.Empty((await ReadOnly(pupilClient, liveLessons)).EnumerateArray());
+        Assert.Equal(calls, transport.Commands);
         Assert.Equal(2, transport.Deletes);
         Assert.Equal(CallSessionState.Ending, (await lane.Store.FindAsync(workspace, nextId, CancellationToken.None))!.State);
 
@@ -229,6 +264,10 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK, separate.StatusCode);
         var separateId = (await separate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var separateTarget = new { sessionId = separateId, expectedGeneration = 1 };
+        Assert.Equal(disconnectLesson, Assert.Single((await ReadOnly(pupilClient, liveLessons)).EnumerateArray()).GetProperty("lessonId").GetGuid());
+        var separateRow = Assert.IsType<CallSession>(await lane.Store.FindAsync(workspace, separateId, CancellationToken.None));
+        Assert.True(await lane.Store.TryRevokeParticipantAsync(separateRow, member, DateTimeOffset.UtcNow, CancellationToken.None));
+        Assert.Empty((await ReadOnly(pupilClient, liveLessons)).EnumerateArray());
         var enteredDelete = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var returnReceipt = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         transport.BeforeDeleteReceipt = async token =>
