@@ -166,7 +166,7 @@ function validateRoots(browserContext) {
             if(localSender&&local&&remote){
               const value={local:local.address??local.ip,port:local.port,
                 remote:remote.address??remote.ip,remotePort:remote.port,protocol:remote.protocol,
-                localType:local.candidateType,remoteType:remote.candidateType,
+                kind,localType:local.candidateType,remoteType:remote.candidateType,
                 rttMs:Number.isFinite(pair.currentRoundTripTime)?Math.round(1000*pair.currentRoundTripTime):null};
               publisherPairs.push(value);
             }
@@ -440,12 +440,20 @@ async function signalLink(action,port){
   }
   throw Error('QUALITY_LINK_CONTROL_TIMEOUT');
 }
-const tuple=r=>[r.local,r.port,r.remote,r.remotePort,r.protocol].join('|');
-function publisherPath(sample){
-  const candidates=sample.publisherPairs.filter(r=>r.protocol==='udp'&&r.local==='127.0.0.1'&&r.remote==='127.0.0.1'&&r.remotePort===27882
-    && Number.isInteger(r.port)&&r.port>=1024&&r.port<=65535&&r.port!==27882);
+
+const tuple=r=>[r.port,r.remote,r.remotePort,r.protocol].join('|');
+class QualityStepError extends Error {
+  constructor(stage){super(stage);this.stage=stage;}
+}
+function publisherPath(sample,label){
+  const media=sample.publisherPairs.filter(r=>r.kind==='video');
+  if(media.length===0)throw new QualityStepError(label+'_NO_VIDEO_OUTBOUND_ROUTE');
+  const target=media.filter(r=>r.protocol==='udp'&&r.remote==='127.0.0.1'&&r.remotePort===27882);
+  if(target.length===0)throw new QualityStepError(label+'_NOT_EXPECTED_PRIVATE_UDP');
+  const candidates=target.filter(r=>Number.isInteger(r.port)&&r.port>=1024&&r.port<=65535&&r.port!==27882);
+  if(candidates.length===0)throw new QualityStepError(label+'_NO_VISIBLE_SOURCE_PORT');
   const tuples=[...new Set(candidates.map(tuple))];
-  assert.equal(tuples.length,1,'expected one UDP send socket to the private media worker');
+  if(tuples.length!==1)throw new QualityStepError(label+'_AMBIGUOUS_SOURCE_PORT');
   return candidates[0];
 }
 async function qualityWindow(pages,periods,expectedPupil=null){
@@ -453,18 +461,23 @@ async function qualityWindow(pages,periods,expectedPupil=null){
   for(let i=0;i<=periods;i++){
     const t=originTime+1000*i;
     if(t>performance.now())await delay(t-performance.now());
-    const rows=await Promise.all(pages.map(async p=>{
-      await p.evaluate(()=>window.__sa08ReadMediaCounters());
-      return await p.evaluate(()=>window.__sa08QualitySnapshot());
-    }));
+    let rows;
+    try{
+      rows=await Promise.all(pages.map(async p=>{
+        await p.evaluate(()=>window.__sa08ReadMediaCounters());
+        return await p.evaluate(()=>window.__sa08QualitySnapshot());
+      }));
+    }catch{throw new QualityStepError('QUALITY_BROWSER_STATS_EXCEPTION');}
     const elapsed=performance.now()-originTime;
-    assert.ok(rows.every(Boolean));
-    const pupil=publisherPath(rows[1]),teacher=publisherPath(rows[0]);
-    assert.notEqual(pupil.port,teacher.port);
-    if(expectedPupil!==null)assert.equal(tuple(pupil),tuple(expectedPupil));
+    if(!rows.every(Boolean))throw new QualityStepError('QUALITY_TRACKS_ABSENT_AT_SAMPLE');
+    if(i===0||i===periods||expectedPupil!==null){
+      const pupil=publisherPath(rows[1],'QUALITY_PUPIL'),teacher=publisherPath(rows[0],'QUALITY_TEACHER');
+      if(pupil.port===teacher.port)throw new QualityStepError('QUALITY_DUPLICATE_SOURCE_PORT');
+      if(expectedPupil!==null&&tuple(pupil)!==tuple(expectedPupil))throw new QualityStepError('QUALITY_PUPIL_ROUTE_CHANGED');
+    }
     rows.forEach((v,j)=>collected[j].push({elapsed,...v}));
   }
-  return {teacher:statsAt(collected[0]),pupil:statsAt(collected[1]),pupilPath:publisherPath(collected[1][0]),
+  return {teacher:statsAt(collected[0]),pupil:statsAt(collected[1]),pupilPath:publisherPath(collected[1][0],'QUALITY_PUPIL'),
     elapsedMs:Math.round(collected[0].at(-1).elapsed-collected[0][0].elapsed)};
 }
 
@@ -561,7 +574,12 @@ async function runBrowser() {
   await progress('QUALITY_BASELINE');
   const pages=[teacher,pupil];
   const baseline=await qualityWindow(pages,8);
-  assert.ok([baseline.teacher,baseline.pupil].every(x=>x.renderedFpsP50>=8&&x.inboundFpsP50>=8&&x.audioPacketsReceived>0));
+  await fs.writeFile(path.join(work,'quality-baseline.partial.json'),JSON.stringify({
+    teacher:{renderedP50:baseline.teacher.renderedFpsP50,decodedP50:baseline.teacher.inboundFpsP50,audioPackets:baseline.teacher.audioPacketsReceived},
+    pupil:{renderedP50:baseline.pupil.renderedFpsP50,decodedP50:baseline.pupil.inboundFpsP50,audioPackets:baseline.pupil.audioPacketsReceived}
+  }),{mode:0o600,flag:'wx'});
+  if(![baseline.teacher,baseline.pupil].every(x=>x.renderedFpsP50>=8&&x.inboundFpsP50>=8&&x.audioPacketsReceived>0))
+    throw new QualityStepError('QUALITY_BASELINE_BELOW_PRECONDITION');
   await progress('QUALITY_APPLY_UPLINK');
   const applied=await signalLink('shape',baseline.pupilPath.port);
   assert.equal(applied.applied,true);
@@ -599,7 +617,8 @@ async function runBrowser() {
     else if(process.argv[2]==='tls-reverse') await reverse();
     else if(process.argv[2]==='browser') await runBrowser();
     else throw Error('unsupported');
-  }catch{
+  }catch(error){
+    if(error instanceof QualityStepError)await progress(error.stage);
     // Do not render exceptions, test selectors, identifiers, credentials or raw logs in hosted CI.
     console.error('SA08_PRODUCT_BLOCKED ' + phase);
     process.exitCode=1;

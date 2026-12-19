@@ -191,6 +191,9 @@ if [[ $result != 0 ]]; then
   phase=$(cat "$work/phase" 2>/dev/null || true)
   [[ $phase =~ ^[A-Z0-9_]{3,48}$ ]] || phase=UNKNOWN
   printf '{"status":"BLOCKED","stage":"%s"}\n' "$phase"
+  if [[ -s "$work/quality-baseline.partial.json" ]]; then
+    jq -ec '{baselineCounters:{teacher:(.teacher|{renderedP50,decodedP50,audioPackets}),pupil:(.pupil|{renderedP50,decodedP50,audioPackets})}}' "$work/quality-baseline.partial.json"
+  fi
   finished=true
   exit 1
 fi
