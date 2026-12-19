@@ -78,6 +78,9 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
      doc.head.querySelector('meta[name="tas-video-call-preview"]')?.content!=='1')
     return {sync(){},clear(){},reset(){}};
   const apiOrigin=page.origin;
+  // Only an admitted private cabinet needs its HttpOnly perimeter cookie.
+  // This mount and all its API URLs are already constrained to this origin.
+  const credentials=doc.head.querySelector('meta[name="tas-video-private-access"]')?.content==='1'?'same-origin':'omit';
   let target=null,authInstance;
   // No bearer in this memory. Bound it without discarding a previous local write fence.
   const closureHistory=new Map(),historyLimit=64;
@@ -159,7 +162,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     if(body!==undefined)headers['Content-Type']='application/json';
     const res=await fetcher(apiOrigin+'/api/v1/'+role+'/lessons/'+t.id+'/video-call'+suffix,{
       method,headers:headers,body:body===undefined?undefined:JSON.stringify(body),redirect:'error',
-      cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.any([t.signal,AbortSignal.timeout(10000)])
+      cache:'no-store',credentials,referrerPolicy:'no-referrer',signal:AbortSignal.any([t.signal,AbortSignal.timeout(10000)])
     });
     if(!res.ok){const error=new Error();error.status=res.status;throw error;}
     const x=await res.json();if(!active(t))throw new Error();

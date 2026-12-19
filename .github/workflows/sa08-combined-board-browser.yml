@@ -23,4 +23,5 @@ jobs:
       - run: |
           npm install --no-save --no-package-lock playwright@1.55.0
           npx playwright install --with-deps chromium
+      - run: node platform/test-fixtures/lesson-video-call-browser.mjs --protected-gate-only
       - run: node platform/test-fixtures/lesson-video-call-browser.mjs --combined-board-only

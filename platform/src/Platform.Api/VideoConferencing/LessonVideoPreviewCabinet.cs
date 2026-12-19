@@ -12,6 +12,7 @@ internal static class LessonVideoPreviewCabinet
 {
     internal const string Prefix = "/video-pilot/cabinet";
     internal const string Marker = "<meta name=\"tas-video-call-preview\" content=\"1\">";
+    internal const string PrivateAccessMarker = "<meta name=\"tas-video-private-access\" content=\"1\">";
     private const string Charset = "<meta charset=\"utf-8\">";
     private const string ProductionApi = "https://arthur200014-testing-hosting-8c4e.twc1.net";
     private const string Module = "lesson-video-call.mjs";
@@ -50,8 +51,8 @@ internal static class LessonVideoPreviewCabinet
         {
             // Require endpoint TLS (or trusted proxy TLS normalization by the
             // hosting operator), and never trust raw X-Forwarded-* headers here.
-            if (origin.Host.EndsWith(".twc1.net", StringComparison.Ordinal) &&
-                !http.Items.ContainsKey(StagingPilotGate.Admitted)) return Results.NotFound();
+            var privateAccess = origin.Host.EndsWith(".twc1.net", StringComparison.Ordinal);
+            if (privateAccess && !http.Items.ContainsKey(StagingPilotGate.Admitted)) return Results.NotFound();
             if (!http.Request.IsHttps || !string.Equals(http.Request.Host.Value, origin.Authority,
                     StringComparison.OrdinalIgnoreCase) || !Files.Contains(asset))
                 return Results.NotFound();
@@ -75,7 +76,7 @@ internal static class LessonVideoPreviewCabinet
             var html = await File.ReadAllTextAsync(path, ct);
             var boardReady = stage is not null && stage.Origin == origin &&
                 StagingHostedLessonBoard.HasEditorBuild(root) && await stage.IsReadyAsync(http);
-            if (!TryBuildHtml(html, authority, boardReady, out var rendered, out var nonce))
+            if (!TryBuildHtml(html, authority, privateAccess, boardReady, out var rendered, out var nonce))
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
             http.Response.Headers["Content-Security-Policy"] =
@@ -114,12 +115,12 @@ internal static class LessonVideoPreviewCabinet
         return file.Exists && file.LinkTarget is null && file.Length is > 0 and < 4_194_304;
     }
 
-    private static bool TryBuildHtml(string html, string authority, bool boardReady, out string rendered, out string nonce)
+    private static bool TryBuildHtml(string html, string authority, bool privateAccess, bool boardReady, out string rendered, out string nonce)
     {
         rendered = nonce = string.Empty;
         var charset = html.IndexOf(Charset, StringComparison.Ordinal);
         if (charset < 0 || html.IndexOf(Charset, charset + Charset.Length, StringComparison.Ordinal) >= 0 ||
-            Regex.IsMatch(html, """<meta\s+[^>]*\bname\s*=\s*['"](?:tas-video-call-preview|tas-board-hosted|tas-board-transport)['"]""", RegexOptions.IgnoreCase) ||
+            Regex.IsMatch(html, """<meta\s+[^>]*\bname\s*=\s*['"](?:tas-video-call-preview|tas-video-private-access|tas-board-hosted|tas-board-transport)['"]""", RegexOptions.IgnoreCase) ||
             !html.Contains(ProductionApi, StringComparison.Ordinal) ||
             !html.Contains(Module, StringComparison.Ordinal))
             return false;
@@ -129,7 +130,7 @@ internal static class LessonVideoPreviewCabinet
         var boardMarker = boardReady ? "<meta name=\"tas-board-hosted\" content=\"" +
             HtmlEncoder.Default.Encode(authority) + "\"><meta name=\"tas-board-transport\" content=\"signalr\">" : "";
         rendered = Regex.Replace(html.Replace(ProductionApi, authority, StringComparison.Ordinal)
-                .Replace(Charset, Charset + Marker + boardMarker, StringComparison.Ordinal),
+                .Replace(Charset, Charset + Marker + (privateAccess ? PrivateAccessMarker : "") + boardMarker, StringComparison.Ordinal),
             "<script(?=[\\s>])", m => m.Value + " nonce=\"" + scriptNonce + "\"", RegexOptions.IgnoreCase);
         // Fonts can fall back to the packaged CSS font stack; do not preconnect
         // sending preview navigation metadata to external font services.
