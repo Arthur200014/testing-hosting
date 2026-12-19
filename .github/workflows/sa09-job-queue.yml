@@ -5,6 +5,7 @@ on:
       - 'platform/src/Platform.Api/BackgroundJobs/**'
       - 'platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-job-queue.sql'
       - 'platform/tests/Platform.Api.IntegrationTests/PostgresBackgroundJobQueueTests*.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/BackgroundJobRunner*.cs'
       - '.github/workflows/sa09-job-queue.yml'
 
 permissions:
@@ -45,4 +46,4 @@ jobs:
           [[ "$port" =~ ^[0-9]+$ ]]
           export TAS_SA09_ISOLATED_POSTGRES="Host=127.0.0.1;Port=$port;Database=$POSTGRES_DB;Username=$POSTGRES_USER;Password=$POSTGRES_PASSWORD"
           dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release \
-            --filter 'FullyQualifiedName~PostgresBackgroundJobQueueTests' --logger 'console;verbosity=normal'
+            --filter 'FullyQualifiedName~PostgresBackgroundJobQueueTests|FullyQualifiedName~BackgroundJobRunner' --logger 'console;verbosity=normal'
