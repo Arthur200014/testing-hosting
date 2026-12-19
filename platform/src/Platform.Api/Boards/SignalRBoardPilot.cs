@@ -13,11 +13,19 @@ internal static class SignalRBoardPilot
     internal const string Flag = "BoardSignalR:Enabled";
     internal const string PreviewDiagnosticsFlag = "BoardSignalR:PreviewDiagnostics";
 
-    internal static void Register(WebApplicationBuilder builder)
+    internal static void Register(WebApplicationBuilder builder, bool hasPinnedAppDataSource = false)
     {
         // Register inert DI services before WebApplicationFactory applies its final configuration.
         // The only network entry point and database guard remain in Map.
         builder.Services.AddSingleton(sp=>StaticBoardRoomRouting.FromHost(sp.GetRequiredService<IConfiguration>(),sp.GetRequiredService<IWebHostEnvironment>()));
+        // Staging borrows the exact same pinned application pool as EF. The ScopedBoardWriteFence
+        // reads lesson permissions in the board write transaction, so the call-store pool is not valid here.
+        builder.Services.AddSingleton(sp =>
+        {
+            var environment = sp.GetRequiredService<IWebHostEnvironment>();
+            return new SignalRBoardStorage(sp.GetRequiredService<IConfiguration>(), environment,
+                environment.IsStaging() && hasPinnedAppDataSource ? sp.GetRequiredService<NpgsqlDataSource>() : null);
+        });
         builder.Services.AddSingleton<SignalRBoardJournal>();
         builder.Services.AddSingleton<SignalRLegacyBoardReader>();
         builder.Services.AddSingleton<SignalRLegacyBoardWriter>();

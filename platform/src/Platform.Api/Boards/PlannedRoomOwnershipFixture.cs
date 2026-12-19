@@ -40,7 +40,8 @@ internal static class PlannedRoomOwnershipFixture
             Need(permit is not null&&permit.workspace==w&&permit.board==a&&permit.routeOwner=="a"&&permit.routeGeneration==1&&permit.role=="editor"&&permit.authRole=="teacher");
             // No pool and no parallel commands in this one-command probe.
             builder.Configuration["Database:ConnectionString"]=settings.ConnectionString;
-            var writer=new SignalRLegacyBoardWriter(builder.Configuration,builder.Environment,TimeProvider.System,routing);
+            var writer=new SignalRLegacyBoardWriter(builder.Configuration,builder.Environment,TimeProvider.System,routing,
+                new SignalRBoardStorage(builder.Configuration,builder.Environment));
             static async Task Denied(Func<Task> action)
             {
                 try{await action();}

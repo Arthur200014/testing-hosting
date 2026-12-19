@@ -5,14 +5,13 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.SignalR;
 using Npgsql;
-using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.IdentityAccess;
 
 namespace TestingHosting.Platform.Boards;
 
 // RT-02 compatibility writer. Only the dedicated test fixture schema is used.
 // This is NOT a production writer or a bridge to the current Node relay.
-internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEnvironment environment, TimeProvider clock, StaticBoardRoomRouting routing)
+internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEnvironment environment, TimeProvider clock, StaticBoardRoomRouting routing, SignalRBoardStorage storage)
 {
     public sealed record Submission(string MessageId, byte[] Ciphertext, byte[] Iv, string[]? FileIds);
     public sealed record Ack(bool Ok, int Seq, string MessageId, long? CommittedAtUnixMs = null, double? ServerAckMs = null);
@@ -74,7 +73,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
         var refs = References(request.FileIds);
         var refsJson = JsonSerializer.Serialize(refs);
         var digest = Digest(request.Ciphertext, request.Iv, refs);
-        await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
+        await using var c = storage.CreateConnection();
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await RequireWriter(c, tx, ct);
@@ -184,7 +183,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
             throw new HubException("INVALID_CHECKPOINT");
         var refs = References(request.FileIds);
         var digest = Digest(request.Ciphertext, request.Iv, refs);
-        await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
+        await using var c = storage.CreateConnection();
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await RequireWriter(c, tx, ct);
@@ -296,7 +295,7 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
     {
         if (request is null) throw new HubException("INVALID_FILE");
         var f = SignalRLegacyFileValidation.Validate(request.Id, request.Name, request.MimeType, request.Data);
-        await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
+        await using var c = storage.CreateConnection();
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await RequireWriter(c, tx, ct);

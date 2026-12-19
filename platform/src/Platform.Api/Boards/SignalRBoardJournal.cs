@@ -1,14 +1,13 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.SignalR;
 using Npgsql;
-using TestingHosting.Platform.Configuration;
 
 namespace TestingHosting.Platform.Boards;
 
 // Disposable RT-01 journal: intentionally separate from tas_board_pilot.
 // RT-02 must implement legacy byte/receipt/checkpoint/file compatibility
 // before using any existing scene or switching writers.
-internal sealed class SignalRBoardJournal(IConfiguration config, IWebHostEnvironment environment, TimeProvider clock)
+internal sealed class SignalRBoardJournal(IConfiguration config, IWebHostEnvironment environment, TimeProvider clock, SignalRBoardStorage storage)
 {
     public sealed record Ack(Guid OperationId, int Revision);
     public sealed record Frame(Guid OperationId, int Revision, string Actor, byte[] Ciphertext, byte[] Iv);
@@ -18,7 +17,7 @@ internal sealed class SignalRBoardJournal(IConfiguration config, IWebHostEnviron
 
     private async Task<NpgsqlConnection> Open(CancellationToken ct)
     {
-        var connection = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
+        var connection = storage.CreateConnection();
         try
         {
             await connection.OpenAsync(ct);
