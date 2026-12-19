@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Platform.Api.IntegrationTests" />
+    <InternalsVisibleTo Include="Platform.MaterialCopy" />
+    <InternalsVisibleTo Include="Platform.MaterialCopy.Tests" />
     <InternalsVisibleTo Include="Platform.BackgroundWorker" />
     <EmbeddedResource Include="../../test-fixtures/sa08-call-store.sql" LogicalName="SA08.CallStore.sql" />
     <EmbeddedResource Include="../../test-fixtures/sa08-stage-board-schema.sql" LogicalName="SA08.BoardStore.sql" />

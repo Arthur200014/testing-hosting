@@ -1,0 +1,38 @@
+name: SA-09 private S3 candidate copy
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/Classes/PrivateMaterialCopy.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherFileCopyVerifier.cs'
+      - 'platform/src/Platform.MaterialCopy/**'
+      - 'platform/tests/Platform.MaterialCopy.Tests/**'
+      - 'platform/test-fixtures/sa09-private-s3-fixture.sh'
+      - '.github/workflows/sa09-private-s3-copy.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sa09-private-s3-copy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  copy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify conditional copy and private readback against real disposable S3 fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          project=platform/tests/Platform.MaterialCopy.Tests/Platform.MaterialCopy.Tests.csproj
+          dotnet build "$project" -c Release
+          bash platform/test-fixtures/sa09-private-s3-fixture.sh \
+            dotnet test "$project" -c Release --no-build --no-restore --logger 'console;verbosity=normal'
