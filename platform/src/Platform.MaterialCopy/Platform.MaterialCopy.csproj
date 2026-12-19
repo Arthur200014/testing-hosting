@@ -6,5 +6,6 @@
     <ProjectReference Include="../Platform.Api/Platform.Api.csproj" />
     <PackageReference Include="AWSSDK.S3" Version="4.1.100.2" />
     <InternalsVisibleTo Include="Platform.MaterialCopy.Tests" />
+    <InternalsVisibleTo Include="Platform.BackgroundWorker" />
   </ItemGroup>
 </Project>

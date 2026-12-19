@@ -13,13 +13,15 @@ Console.CancelKeyPress += Stop;
 try
 {
     // There is intentionally no implicit startup mode, network listener, or API host here.
-    if (args is not ["--isolated-fixture"] || !FixtureWorker.TryReadSettings(out var settings))
-    {
-        WorkerEvents.Emit("config_rejected");
-        return 64;
-    }
+    if (args is ["--isolated-fixture"] && FixtureWorker.TryReadSettings(out var fixture))
+        return await FixtureWorker.RunAsync(fixture!, stopping.Token);
+    if (args is ["--isolated-material-copy"] && MaterialWorker.TryReadSettings(true, out var isolated))
+        return await MaterialWorker.RunAsync(isolated!, stopping.Token);
+    if (args is ["--copy-materials"] && MaterialWorker.TryReadSettings(false, out var material))
+        return await MaterialWorker.RunAsync(material!, stopping.Token);
 
-    return await FixtureWorker.RunAsync(settings!, stopping.Token);
+    WorkerEvents.Emit("config_rejected");
+    return 64;
 }
 finally
 {
