@@ -83,11 +83,16 @@ internal sealed class VideoPreviewOptions
 
     internal static VideoPreviewOptions? TryRead(IHostEnvironment env, IConfiguration config)
     {
-        // The ordinary/production host cannot be switched on by an incomplete flag or
-        // a runtime request. Read private configuration only in the dedicated staging environment.
-        if (!env.IsStaging() || !string.Equals(config["VideoCallPreview:Enabled"], "true", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(config["VideoCallPreview:StagingMediaVerified"], "true", StringComparison.OrdinalIgnoreCase))
+        // Production is a separate, explicitly enabled lane within the ordinary cabinet.
+        // Old staging settings alone can never activate it.
+        var production = env.IsProduction();
+        if (!string.Equals(config["VideoCallPreview:Enabled"], "true", StringComparison.OrdinalIgnoreCase) ||
+            !(production
+                ? string.Equals(config["VideoCallPreview:ProductionEnabled"], "true", StringComparison.OrdinalIgnoreCase)
+                : env.IsStaging() && string.Equals(config["VideoCallPreview:StagingMediaVerified"], "true", StringComparison.OrdinalIgnoreCase)))
             return null;
+        if (production && config["VideoCallPreview:ProductionTrustedProxyIpv4"] is { Length: > 0 } peer &&
+            !StagingDatabaseTls.IsPrivateIpv4(peer)) return null;
         var host = config["VideoCallPreview:LiveKitHost"];
         var key = config["VideoCallPreview:LiveKitApiKey"];
         var secret = config["VideoCallPreview:LiveKitApiSecret"];
@@ -104,7 +109,7 @@ internal sealed class VideoPreviewOptions
                 return null;
             deployment = id;
         }
-        if (ordinaryClose && deployment is null) return null;
+        if (ordinaryClose && deployment is null || production && (!ordinaryClose || deployment is null)) return null;
         if (!IsCanonicalHost(host) || !Opaque(key, 1, 128) || !Opaque(secret, 32, 512) ||
             configuredWorkspaces is null || configuredWorkspaces.Length is 0 or > 320 || string.IsNullOrWhiteSpace(connection))
             return null;
