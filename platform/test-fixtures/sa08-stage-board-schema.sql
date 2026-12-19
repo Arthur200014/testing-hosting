@@ -3,6 +3,7 @@
 -- of tas.sa08_board_database, tas.sa08_board_runtime, tas.sa08_board_workspace.
 -- Use only through StagingBoardStoreOperator; do not execute manually.
 SET LOCAL search_path = pg_catalog;
+SET LOCAL row_security = off;
 SET LOCAL lock_timeout = '2s';
 
 DO $guard$
@@ -18,10 +19,38 @@ BEGIN
         OR runtime_name = 'tas_video_runtime' OR workspace_setting IS NULL OR length(workspace_setting) = 0
         OR current_user <> session_user
         OR NOT EXISTS (SELECT 1 FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)
-        OR NOT EXISTS (SELECT 1 FROM pg_database WHERE datname=current_database() AND pg_get_userbyid(datdba)=current_user)
         OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname IN ('tas_board_video_sa08','tas_board_pilot','tas_board_rt02_test','tas_video_sa08'))
     THEN
         RAISE EXCEPTION 'SA08_BOARD_WRONG_DATABASE_OR_OWNER' USING ERRCODE = '42501';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_roles r
+        JOIN pg_database d ON d.datname=current_database()
+        WHERE r.rolname=runtime_name AND r.oid<>d.datdba AND NOT pg_has_role(r.oid,d.datdba,'MEMBER') AND r.rolcanlogin AND NOT (
+            r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls
+        ) AND NOT pg_has_role(r.oid,(SELECT oid FROM pg_roles WHERE rolname=current_user),'MEMBER')
+        AND NOT EXISTS (SELECT 1 FROM pg_roles es WHERE es.rolname='pg_write_all_data' AND pg_has_role(r.oid,es.oid,'MEMBER'))
+        AND NOT EXISTS (SELECT 1 FROM pg_roles es WHERE es.rolname='pg_read_all_data' AND pg_has_role(r.oid,es.oid,'MEMBER'))
+    ) THEN
+        RAISE EXCEPTION 'SA08_BOARD_SEPARATE_RUNTIME_REQUIRED' USING ERRCODE = '42501';
+    END IF;
+    IF NOT has_database_privilege(current_user,current_database(),'CREATE') THEN
+        RAISE EXCEPTION 'SA08_BOARD_CREATOR_CANNOT_CREATE_SCHEMA' USING ERRCODE = '42501';
+    END IF;
+    -- The workspace check needs all these columns and cannot silently omit rows through RLS.
+    IF NOT coalesce(has_schema_privilege(current_user,to_regnamespace('platform'),'USAGE'),false) OR EXISTS (
+        SELECT 1 FROM (VALUES
+            ('platform."Workspaces"','Id'), ('platform."Workspaces"','IsActive'),
+            ('platform."WorkspaceMemberships"','WorkspaceId'), ('platform."WorkspaceMemberships"','TeacherUserId'),
+            ('platform."WorkspaceMemberships"','Role'), ('platform."WorkspaceMemberships"','IsActive'),
+            ('platform."TeacherUsers"','Id'), ('platform."TeacherUsers"','Email'), ('platform."TeacherUsers"','IsActive')
+        ) AS needed(rel,col)
+        CROSS JOIN LATERAL (SELECT to_regclass(needed.rel)::oid AS oid) obj
+        WHERE obj.oid IS NULL
+          OR NOT coalesce(has_column_privilege(current_user,obj.oid,needed.col,'SELECT'),false)
+          OR coalesce(row_security_active(obj.oid),true)
+    ) THEN
+        RAISE EXCEPTION 'SA08_BOARD_CREATOR_CANNOT_VERIFY_WORKSPACE' USING ERRCODE = '42501';
     END IF;
     workspace_id := workspace_setting::uuid;
     IF workspace_id='00000000-0000-0000-0000-000000000000' OR
@@ -35,25 +64,17 @@ BEGIN
         )
         OR EXISTS (
             SELECT 1 FROM platform."WorkspaceMemberships" m
-            JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId"
-            WHERE m."WorkspaceId"=workspace_id AND t."Email" !~ '^sa08-pilot-[0-9a-f]{32}@qa[.]invalid$'
+            LEFT JOIN platform."TeacherUsers" t ON t."Id"=m."TeacherUserId"
+            WHERE m."WorkspaceId"=workspace_id
+                AND NOT coalesce(t."Email" ~ '^sa08-pilot-[0-9a-f]{32}@qa[.]invalid$',false)
         )
     THEN
         RAISE EXCEPTION 'SA08_BOARD_FRESH_SYNTHETIC_WORKSPACE_REQUIRED' USING ERRCODE = '42501';
     END IF;
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_roles r
-        WHERE r.rolname=runtime_name AND r.rolcanlogin AND NOT (
-            r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls
-        ) AND NOT pg_has_role(r.oid,(SELECT oid FROM pg_roles WHERE rolname=current_user),'MEMBER')
-        AND NOT EXISTS (SELECT 1 FROM pg_roles es WHERE es.rolname='pg_write_all_data' AND pg_has_role(r.oid,es.oid,'MEMBER'))
-        AND NOT EXISTS (SELECT 1 FROM pg_roles es WHERE es.rolname='pg_read_all_data' AND pg_has_role(r.oid,es.oid,'MEMBER'))
-    ) THEN
-        RAISE EXCEPTION 'SA08_BOARD_SEPARATE_RUNTIME_REQUIRED' USING ERRCODE = '42501';
-    END IF;
 END
 $guard$;
 
+-- BEGIN BOARD SCHEMA DDL
 CREATE SCHEMA tas_board_video_sa08;
 CREATE TABLE tas_board_video_sa08.writer_fence (
     singleton boolean PRIMARY KEY CHECK(singleton),
