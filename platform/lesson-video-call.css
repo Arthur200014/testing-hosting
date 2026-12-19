@@ -2,6 +2,8 @@
 .tas-lesson-video{display:grid;gap:12px;padding:16px;margin:0;min-width:0}
 .tas-lesson-video h2{font-size:var(--tas-section,17px);margin:0}
 .tas-lesson-video-status{padding:11px 12px;border:1px solid var(--tas-line,#dcd8e6);background:var(--tas-surface-soft,#f8f7fc);border-radius:12px;margin:0;line-height:1.45}
+.tas-lesson-video-status>p{margin:0}
+.tas-lesson-video-network-hint:not(:empty){margin-top:5px;font-weight:600}
 .tas-lesson-video[data-call-state=connected] .tas-lesson-video-status{background:#e8f4ec;border-color:#c3dfca;color:#245838}
 .tas-lesson-video-actions{display:flex;flex-wrap:wrap;gap:8px}
 .tas-lesson-video-actions button,.tas-lesson-video-remote button{min-height:var(--tas-target,44px);border-radius:var(--tas-radius-action,999px);padding:8px 14px;white-space:normal}

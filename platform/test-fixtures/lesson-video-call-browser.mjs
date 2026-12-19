@@ -42,6 +42,7 @@ class FakeRoom {
   constructor(){currentRoom=this;this.state='new';this.listeners=new Map();this.localParticipant={
     setMicrophoneEnabled:async value=>transitions.push(['mic',value]),
     setCameraEnabled:async value=>transitions.push(['camera',value]),
+    connectionQuality:'unknown',
     trackPublications:new Map([['fake-local',{track:{stop(){stopped++;}}}]])
   };}
   on(type,fn){this.listeners.set(type,fn);}
@@ -52,7 +53,9 @@ class FakeRoom {
     leaves++;this.state='disconnected';this.listeners.get('dc')?.();
   }
 }
-const sdkLoader=async()=>{loads++;return {Room:FakeRoom,DisconnectReason:{ROOM_DELETED:52},RoomEvent:{TrackSubscribed:'sub',TrackUnsubscribed:'unsub',Disconnected:'dc',Reconnecting:'reconnecting',Reconnected:'reconnected'}};};
+const sdkLoader=async()=>{loads++;return {Room:FakeRoom,DisconnectReason:{ROOM_DELETED:52},
+  ConnectionQuality:{Poor:'poor',Lost:'lost',Good:'good',Excellent:'excellent',Unknown:'unknown'},
+  RoomEvent:{TrackSubscribed:'sub',TrackUnsubscribed:'unsub',Disconnected:'dc',Reconnecting:'reconnecting',Reconnected:'reconnected',ConnectionQualityChanged:'quality'}};};
 const usePinnedSdk=new URL(location.href).searchParams.get('sdk')==='native';
 const board=createLessonBoard(location.origin,()=>auth,role);
 const mount=createLessonVideoMount({role,getToken:()=>{authReads++;return auth;},sdkLoader:usePinnedSdk?undefined:sdkLoader,
@@ -64,6 +67,11 @@ window.testUi={
   holdLeave:()=>{holdDisconnect=true;},
   rejectLeave:()=>{const reject=rejectDisconnect;rejectDisconnect=null;reject(new Error());},
   network:(event,reason)=>currentRoom.listeners.get(event)?.(reason),
+  quality:(value,local=true)=>{
+    const participant=local?currentRoom.localParticipant:{};
+    if(local)participant.connectionQuality=value;
+    currentRoom.listeners.get('quality')?.(value,participant);
+  },
   auditBoardFlags:()=>({ordinary:board.enabled,combined:board.callEnabled}),
   liveRemote:()=>currentRoom.listeners.get('sub')?.({kind:'video',attach(){
     const node=document.createElement('video');node.muted=true;
@@ -273,6 +281,64 @@ try{
     report.push('teacher and student: open/close actual board modal twice; same playing video node, microphone, single SDK connect/join, no disconnect, retained scene while close is cancelled, focus returned, 1280/390 px; missing server board marker stays disabled');
     api=[];activeSession=false;mode='off';
   }
+  async function checkWeakLinkHint(t){
+    await t.setViewportSize({width:390,height:760});
+    await t.emulateMedia({reducedMotion:'reduce'});
+    const mic=t.getByRole('button',{name:'Микрофон',exact:true});
+    const camera=t.getByRole('button',{name:'Камера',exact:true});
+    const hint=t.locator('.tas-lesson-video-network-hint');
+    const quality=(value,local=true)=>t.evaluate(([v,l])=>window.testUi.quality(v,l),[value,local]);
+    const noHint=async()=>assert.equal(await hint.textContent(),'');
+    const keys=async key=>{
+      await key.focus();await t.keyboard.press('Space');
+    };
+    const hintContains=async()=>{
+      assert.match(await hint.textContent(),/Связь нестабильна.*выключить камеру/);
+    };
+    assert.equal(await hint.getAttribute('aria-live'),'polite');
+    await t.clock.install();
+    await t.clock.pauseAt(new Date(Date.now()+500));
+    await quality('poor');
+    await t.clock.runFor(4500);await noHint(); // no advice without an enabled local camera
+    await quality('unknown');
+    await keys(mic);await keys(camera);
+    assert.equal(await camera.getAttribute('aria-pressed'),'true');
+    await quality('poor',false);
+    await t.clock.runFor(4500);await noHint(); // do not advise when only the other side is graded poor
+    await quality('poor');await t.clock.runFor(3900);await noHint();
+    await quality('good');await t.clock.runFor(4500);await noHint(); // transient jitter
+    await quality('poor');await t.clock.runFor(4100);await hintContains();
+    assert.equal(await camera.getAttribute('aria-describedby'),await hint.getAttribute('id'));
+    assert.equal(await t.locator('.tas-lesson-video').evaluate(n=>n.scrollWidth<=n.clientWidth),true);
+    assert.equal(await camera.evaluate(n=>document.activeElement===n),true);
+    await t.evaluate(()=>{
+      window.testHintMutations=0;
+      const node=document.querySelector('.tas-lesson-video-network-hint');
+      new MutationObserver(()=>{window.testHintMutations++;}).observe(node,{childList:true});
+    });
+    await quality('lost');await quality('poor');await t.clock.runFor(4500);
+    await quality('good');await t.clock.runFor(2000);await hintContains();
+    await quality('poor');await t.clock.runFor(8100);await hintContains();
+    assert.equal(await t.evaluate(()=>window.testHintMutations),0); // no repeated live-region announcement
+    assert.deepEqual((await audit(t)).transitions,[['mic',true],['camera',true]]); // nothing automatic
+    await keys(camera);await noHint();
+    assert.equal(await camera.getAttribute('aria-describedby'),null);
+    assert.equal(await mic.getAttribute('aria-pressed'),'true');
+    await keys(camera);await hintContains(); // explicitly reversible, no rejoin
+    await quality('excellent');
+    await t.clock.runFor(7900);await hintContains();
+    await t.clock.runFor(200);await noHint();
+    await quality('poor');await t.clock.runFor(2500);
+    await t.evaluate(()=>window.testUi.network('reconnecting'));
+    await t.evaluate(()=>window.testUi.network('reconnected'));
+    await t.clock.runFor(4500);await noHint(); // old room-state evidence is stale
+    const a=await audit(t);
+    assert.equal(a.connects,1);assert.equal(a.leaves,0);
+    assert.equal(a.board,'Неизменная доска');
+    assert.deepEqual(a.transitions,[['mic',true],['camera',true],['camera',false],['camera',true]]);
+    report.push('protected weak-link hint: local-only + 4 s entry/8 s recovery, respects camera intent, no new join/mic/board changes, stable live-region text at 390 px');
+    await t.clock.resume();
+  }
   async function checkProtectedCabinet(){
     mode='on';activeSession=false;api=[];gateProbes.length=0;
     const c=await browser.newContext({ignoreHTTPSErrors:true});
@@ -303,6 +369,7 @@ try{
         {method:'POST',admitted:true,bearer:true,origin:protectedOrigin},
         {method:'POST',admitted:true,bearer:true,origin:protectedOrigin}
       ]);
+      await checkWeakLinkHint(t);
       await t.evaluate(()=>window.testUi.clear());
 
       // A non-protected preview may have an existing same-origin cookie
@@ -313,6 +380,7 @@ try{
       await sync(unprotected,lesson);
       await panel(unprotected).waitFor();
       assert.equal(api[first].cookiePresent,false);
+      assert.equal(await unprotected.locator('.tas-lesson-video-network-hint').count(),0);
       await unprotected.close();
       await ctx.clearCookies();
       report.push('protected cabinet: admission cookie and explicit bearer are both required; native Chromium GET, start and join keep the gate cookie; other preview sends no cookies');

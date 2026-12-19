@@ -27,6 +27,8 @@ const sameSession=(a,b)=>a&&b&&a.id.toLowerCase()===b.id.toLowerCase()&&a.genera
 const joinable=a=>!!a&&(a.state===undefined?!!a.session:a.canJoin===true);
 const observedUnavailable=x=>x?.available===false&&x?.state==='unavailable'&&x.canStart===false&&
   x.canEnd===false&&x.canJoin===false&&(x.session===null||!!sessionOf(x.session));
+const weakLinkCopy='Связь нестабильна. Попробуйте выключить камеру, чтобы лучше слышать друг друга.';
+const weakLinkDelay=4000,recoveredLinkDelay=8000;
 const recoveryCopy='Не получилось подключиться к звонку. Урок и доска остаются открыты. Проверьте связь, чтобы попробовать снова.';
 const endCopy={
   ending:'Завершаем звонок для всех. Урок и доска остаются открыты.',
@@ -80,7 +82,8 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
   const apiOrigin=page.origin;
   // Only an admitted private cabinet needs its HttpOnly perimeter cookie.
   // This mount and all its API URLs are already constrained to this origin.
-  const credentials=doc.head.querySelector('meta[name="tas-video-private-access"]')?.content==='1'?'same-origin':'omit';
+  const privatePilot=doc.head.querySelector('meta[name="tas-video-private-access"]')?.content==='1';
+  const credentials=privatePilot?'same-origin':'omit';
   let target=null,authInstance;
   // No bearer in this memory. Bound it without discarding a previous local write fence.
   const closureHistory=new Map(),historyLimit=64;
@@ -118,6 +121,43 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     if(share.hidden){shareLink.hidden=true;shareLink.value='';}
     if(end)end.hidden=fenced||busy||phase==='leaveFailed'||!t.availability?.canEnd||!canRemember(t,t.availability.session);
     if(board)board.hidden=!connected||fenced||!!t.boardSlot;
+    renderWeakLink(t);
+  }
+  function renderWeakLink(t) {
+    const hint=t.ui?.networkHint;
+    if(!hint)return;
+    const visible=t.uiPhase==='connected'&&!t.closeFence&&t.camera&&t.handle?.weakLink===true;
+    const copy=visible?weakLinkCopy:'';
+    if(hint.textContent===copy)return;
+    hint.textContent=copy;
+    if(visible)t.ui.camera.setAttribute('aria-describedby',hint.id);
+    else t.ui.camera.removeAttribute('aria-describedby');
+  }
+  function cancelLinkTimer(handle) {
+    clearTimeout(handle.linkTimer);
+    handle.linkTimer=undefined;handle.pendingWeak=undefined;
+  }
+  function resetLinkQuality(handle) {
+    cancelLinkTimer(handle);
+    handle.weakLink=false;
+  }
+  function observeLinkQuality(t,handle,quality,levels) {
+    const current=()=>active(t)&&t.handle===handle&&!handle.closed&&!handle.closing&&
+      !t.closeFence&&t.uiPhase==='connected'&&handle.room.state==='connected';
+    if(!current())return;
+    if(![levels.Poor,levels.Lost,levels.Good,levels.Excellent].includes(quality)){
+      resetLinkQuality(handle);renderWeakLink(t);return;
+    }
+    const weak=quality===levels.Poor||quality===levels.Lost;
+    if(handle.pendingWeak===weak)return;
+    cancelLinkTimer(handle);
+    if(handle.weakLink===weak)return;
+    handle.pendingWeak=weak;
+    handle.linkTimer=setTimeout(()=>{
+      cancelLinkTimer(handle);
+      if(!current())return;
+      handle.weakLink=weak;renderWeakLink(t);
+    },weak?weakLinkDelay:recoveredLinkDelay);
   }
   function hide(t) {
     if(!active(t))return;
@@ -177,7 +217,9 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     if(!t.ui.media.querySelector('audio'))t.ui.play.hidden=true;
   }
   async function disconnect(t,h) {
-    if(!h||h.closed)return;
+    if(!h)return;
+    resetLinkQuality(h);
+    if(h.closed)return;
     if(h.closing)return h.closing;
     const job=(async()=>{await h.room.disconnect();h.closed=true;detachTracks(t,h);})();
     h.closing=job;
@@ -305,7 +347,13 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       }
       show(t,'granted','Доступ получен. Устанавливаем связь.');
       const room=new sdk.Room({adaptiveStream:false,dynacast:false});
-      handle={room,session,tracks:new Map(),closed:false,closing:null};
+      handle={room,session,tracks:new Map(),closed:false,closing:null,weakLink:false};
+      const qualityEvent=sdk.RoomEvent.ConnectionQualityChanged,qualityLevels=sdk.ConnectionQuality;
+      const watchQuality=privatePilot&&qualityEvent&&qualityLevels&&
+        [qualityLevels.Poor,qualityLevels.Lost,qualityLevels.Good,qualityLevels.Excellent].every(x=>typeof x==='string');
+      if(watchQuality)room.on(qualityEvent,(quality,participant)=>{
+        if(participant===room.localParticipant)observeLinkQuality(t,handle,quality,qualityLevels);
+      });
       t.connectingHandle=handle;
       const abort=()=>void disconnect(t,handle).catch(()=>{});
       t.signal.addEventListener('abort',abort,{once:true});
@@ -328,7 +376,10 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       });
       if(sdk.RoomEvent.Reconnecting&&sdk.RoomEvent.Reconnected){
         room.on(sdk.RoomEvent.Reconnecting,()=>{
-          if(active(t)&&t.handle===handle&&!t.closeFence&&!handle.closing)show(t,'reconnecting','Восстанавливаем связь. Урок остаётся открыт.');
+          if(active(t)&&t.handle===handle&&!t.closeFence&&!handle.closing){
+            resetLinkQuality(handle);
+            show(t,'reconnecting','Восстанавливаем связь. Урок остаётся открыт.');
+          }
         });
         room.on(sdk.RoomEvent.Reconnected,()=>{
           if(active(t)&&t.handle===handle&&!t.closeFence&&!handle.closing)show(t,'connected','Связь восстановлена.');
@@ -339,7 +390,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
         const wasDeleted=t.availability?.state!==undefined&&typeof roomDeleted==='number'&&reason===roomDeleted;
         if(!active(t)||handle.retired||(!wasDeleted&&handle.closing)||
            !(t.handle===handle||t.connectingHandle===handle))return;
-        handle.closed=true;detachTracks(t,handle);t.handle=t.connectingHandle=null;t.camera=t.mic=false;
+        handle.closed=true;resetLinkQuality(handle);detachTracks(t,handle);t.handle=t.connectingHandle=null;t.camera=t.mic=false;
         if(wasDeleted){
           closure(t,handle.session,'endUnknown');
           void reconcileClosure(t);
@@ -353,6 +404,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       if(room.state!=='connected')throw new Error();
       t.handle=handle;t.connectingHandle=null;
       show(t,'connected','Связь установлена. Включите микрофон или камеру, когда будете готовы.');
+      if(watchQuality)observeLinkQuality(t,handle,room.localParticipant.connectionQuality,qualityLevels);
       if(needsObservedRefresh){
         try {
           const state=videoAvailability(await request(t,'GET'),role);
@@ -404,7 +456,15 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     const wrap=element(doc,'section');wrap.className='card tas-lesson-video';
     wrap.setAttribute('aria-label','Видеозвонок на занятии');
     const heading=element(doc,'h2','Видеозвонок');
-    const label=element(doc,'p');label.className='tas-lesson-video-status';label.setAttribute('role','status');label.setAttribute('aria-live','polite');
+    const statusBox=element(doc,'div');statusBox.className='tas-lesson-video-status';
+    const label=element(doc,'p');label.setAttribute('role','status');label.setAttribute('aria-live','polite');
+    const networkHint=privatePilot?element(doc,'p'):null;
+    statusBox.append(label);
+    if(networkHint){
+      networkHint.id='tas-lesson-video-weak-link';
+      networkHint.className='tas-lesson-video-network-hint';networkHint.setAttribute('role','status');
+      networkHint.setAttribute('aria-live','polite');statusBox.append(networkHint);
+    }
     const remote=element(doc,'div'),media=element(doc,'div');remote.className='tas-lesson-video-remote';remote.hidden=true;
     const controls=element(doc,'div');controls.className='tas-lesson-video-actions';
     function button(text,kind,handler){
@@ -433,8 +493,8 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     if(board){board.hidden=true;controls.append(board);}
     const end=role==='teacher'?button('Завершить для всех','secondary tas-lesson-video-end',()=>void endForEveryone(t)):null;
     if(end){end.hidden=true;controls.append(end);}
-    wrap.append(heading,label,remote,controls,shareLink);
-    return {wrap,label,primary,refresh,mic,camera,leave:leaveButton,share,shareLink,end,board,remote,media,play};
+    wrap.append(heading,statusBox,remote,controls,shareLink);
+    return {wrap,label,networkHint,primary,refresh,mic,camera,leave:leaveButton,share,shareLink,end,board,remote,media,play};
   }
   function clear(){
     const old=target;target=null;
