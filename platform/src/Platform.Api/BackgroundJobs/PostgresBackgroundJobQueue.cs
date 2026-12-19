@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace TestingHosting.Platform.BackgroundJobs;
 
@@ -13,10 +14,11 @@ internal sealed record BackgroundJobLease(
 // Unregistered foundation: no startup DDL, service registration, HTTP endpoints, or background processing.
 // An attempt number is a fencing generation for queue state, not an exactly-once handler guarantee.
 // Future handlers must make their side effects idempotent and transactional where appropriate.
-internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSource)
+internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSource) : IBackgroundJobQueue
 {
     internal const int MaxPayloadBytes = 16 * 1024;
-    private static readonly TimeSpan MaxLease = TimeSpan.FromMinutes(15);
+    internal const int MaxClaimKinds = 32;
+    internal static readonly TimeSpan MaxLease = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan MaxRetry = TimeSpan.FromHours(24);
 
     public async Task<BackgroundJobEnqueueResult> EnqueueAsync(
@@ -31,7 +33,7 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(idempotencyKey);
         ArgumentNullException.ThrowIfNull(payloadJson);
-        if (!KindPattern().IsMatch(kind)) throw new ArgumentException("Invalid job kind.", nameof(kind));
+        if (!IsValidKind(kind)) throw new ArgumentException("Invalid job kind.", nameof(kind));
         if (!IdempotencyPattern().IsMatch(idempotencyKey))
             throw new ArgumentException("Invalid idempotency key.", nameof(idempotencyKey));
         if (maxAttempts is < 1 or > 10) throw new ArgumentOutOfRangeException(nameof(maxAttempts));
@@ -70,8 +72,21 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
             : new(Guid.Empty, BackgroundJobEnqueueDisposition.Conflict);
     }
 
-    public async Task<BackgroundJobLease?> ClaimAsync(
-        Guid workspaceId, TimeSpan leaseDuration, CancellationToken ct = default)
+    public Task<BackgroundJobLease?> ClaimAsync(Guid workspaceId, TimeSpan leaseDuration, CancellationToken ct = default) =>
+        ClaimCoreAsync(workspaceId, null, leaseDuration, ct);
+
+    public Task<BackgroundJobLease?> ClaimAsync(Guid workspaceId, IReadOnlyCollection<string> supportedKinds,
+        TimeSpan leaseDuration, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(supportedKinds);
+        var kinds = supportedKinds.Take(MaxClaimKinds + 1).ToArray();
+        if (kinds.Length is < 1 or > MaxClaimKinds || kinds.Any(kind => !IsValidKind(kind)))
+            throw new ArgumentException("Expected a bounded, nonempty set of valid job kinds.", nameof(supportedKinds));
+        return ClaimCoreAsync(workspaceId, kinds, leaseDuration, ct);
+    }
+
+    private async Task<BackgroundJobLease?> ClaimCoreAsync(
+        Guid workspaceId, string[]? kinds, TimeSpan leaseDuration, CancellationToken ct)
     {
         RequireId(workspaceId, nameof(workspaceId));
         RequireDelay(leaseDuration, MaxLease, allowZero: false, nameof(leaseDuration));
@@ -79,6 +94,7 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
             WITH expired AS MATERIALIZED (
                 SELECT job_id FROM tas_background_sa09.jobs
                 WHERE workspace_id = @workspace AND state = 'running'
+                  AND (@kinds IS NULL OR kind = ANY(@kinds))
                   AND attempts = max_attempts AND lease_expires_at <= statement_timestamp()
                 ORDER BY lease_expires_at, job_id
                 LIMIT 32
@@ -89,7 +105,7 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
                 FROM expired WHERE j.workspace_id = @workspace AND j.job_id = expired.job_id
             ), next_job AS MATERIALIZED (
                 SELECT job_id FROM tas_background_sa09.jobs
-                WHERE workspace_id = @workspace
+                WHERE workspace_id = @workspace AND (@kinds IS NULL OR kind = ANY(@kinds))
                   AND ((state = 'queued' AND available_at <= statement_timestamp())
                     OR (state = 'running' AND attempts < max_attempts AND lease_expires_at <= statement_timestamp()))
                 ORDER BY CASE WHEN state = 'running' THEN lease_expires_at ELSE available_at END, job_id
@@ -103,6 +119,7 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
             """);
         command.Parameters.AddWithValue("workspace", workspaceId);
         command.Parameters.AddWithValue("duration", leaseDuration);
+        command.Parameters.AddWithValue("kinds", NpgsqlDbType.Array | NpgsqlDbType.Text, (object?)kinds ?? DBNull.Value);
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
         return new(workspaceId, reader.GetGuid(0), reader.GetString(1), reader.GetString(2),
@@ -123,6 +140,9 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         RequireDelay(delay, MaxRetry, allowZero: true, nameof(delay));
         return TransitionAsync(lease, "retry", delay, ct);
     }
+
+    public Task<bool> FailAsync(BackgroundJobLease lease, CancellationToken ct = default) =>
+        TransitionAsync(lease, "fail", TimeSpan.Zero, ct);
 
     public async Task<bool> CancelAsync(Guid workspaceId, Guid jobId, CancellationToken ct = default)
     {
@@ -157,13 +177,13 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
             SET state = CASE
                     WHEN @action = 'renew' THEN 'running'
                     WHEN @action = 'complete' THEN 'succeeded'
-                    WHEN j.attempts = j.max_attempts THEN 'dead'
+                    WHEN @action = 'fail' OR j.attempts = j.max_attempts THEN 'dead'
                     ELSE 'queued' END,
                 available_at = CASE WHEN @action = 'retry' AND j.attempts < j.max_attempts
                     THEN clock_timestamp() + @duration ELSE j.available_at END,
                 lease_expires_at = CASE WHEN @action = 'renew'
                     THEN GREATEST(j.lease_expires_at, clock_timestamp() + @duration) ELSE NULL END,
-                finished_at = CASE WHEN @action = 'complete' OR (@action = 'retry' AND j.attempts = j.max_attempts)
+                finished_at = CASE WHEN @action IN ('complete', 'fail') OR (@action = 'retry' AND j.attempts = j.max_attempts)
                     THEN clock_timestamp() ELSE NULL END
             FROM active WHERE j.workspace_id = @workspace AND j.job_id = active.job_id
             """);
@@ -195,6 +215,8 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         if (value < (allowZero ? TimeSpan.Zero : TimeSpan.FromMilliseconds(1)) || value > max)
             throw new ArgumentOutOfRangeException(name);
     }
+
+    internal static bool IsValidKind(string? value) => value is not null && KindPattern().IsMatch(value);
 
     [GeneratedRegex(@"\A[a-z][a-z0-9._-]{0,63}\z", RegexOptions.CultureInvariant)]
     private static partial Regex KindPattern();
