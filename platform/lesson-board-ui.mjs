@@ -138,7 +138,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     });
     toolbar.append(back, tab, context, shortcut, collapse);
     const responsive=document.createElement('style');responsive.textContent='.tas-board-header .tas-board-back-short{display:none}@media(max-width:600px){.tas-board-header{gap:8px!important}.tas-board-header .tas-board-back-full,.tas-board-header .tas-board-header-shortcut{display:none}.tas-board-header .tas-board-back-short{display:inline}.tas-board-header [data-board-back]{max-width:none!important;flex:none!important;padding-inline:10px!important}.tas-board-header .tas-board-header-context{min-width:0!important;font-size:12px!important}.tas-board-header .tas-board-header-tab{padding-inline:9px!important}}@media(max-width:360px){.tas-board-header .tas-board-header-tab{display:none}}';
-    let companionSlot;
+    let companionSlot, companionFooter;
     if (mountCompanion) {
       const area = document.createElement('div');
       area.className = 'tas-board-work-area';
@@ -146,6 +146,10 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       companionSlot.className = 'tas-board-companion';
       companionSlot.id = 'tas-lesson-workspace-call';
       companionSlot.hidden = true;
+      companionFooter = document.createElement('footer');
+      companionFooter.className = 'tas-board-workspace-footer';
+      companionFooter.setAttribute('aria-label','Управление звонком');
+      companionFooter.hidden = true;
       frame.id = 'tas-lesson-workspace-board';
       frame.style.height = '100%';
       dialog.classList.add('tas-board-with-companion');
@@ -186,25 +190,22 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
         .tas-board-with-companion .tas-board-workspace-views button.secondary[aria-pressed=false]:hover{background:var(--tas-surface,#fff)}
         .tas-board-with-companion .tas-board-workspace-views button.secondary[aria-pressed=true]{color:#51368a;background:var(--tas-surface,#fff);border-color:#cdbde9}
         .tas-board-with-companion .tas-board-workspace-views button.secondary:focus-visible{outline:2px solid var(--tas-accent,#7957d5);outline-offset:1px}
-        .tas-board-work-area{flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr)}
-        .tas-board-work-area iframe{grid-column:1;grid-row:1;min-height:0}
-        .tas-board-work-area iframe[hidden]{display:none!important}
-        .tas-board-companion[hidden]{display:none!important}
-        .tas-board-companion:not([hidden]){grid-column:2;grid-row:1;width:clamp(232px,25vw,320px);min-width:0;min-height:0;overflow:auto;background:var(--tas-surface-soft,#f8f7fc);border-inline-start:1px solid var(--tas-line,#dcd8e6)}
-        .tas-board-work-area[data-workspace-view=room]{grid-template-columns:minmax(0,1fr);background:var(--tas-surface-soft,#f8f7fc)}
-        .tas-board-work-area[data-workspace-view=room] .tas-board-companion:not([hidden]){grid-column:1;width:auto;max-height:none;border:0}
-        @media(max-width:700px){
-          .tas-board-work-area[data-workspace-view=board]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
-          .tas-board-work-area[data-workspace-view=board] .tas-board-companion:not([hidden]){grid-column:1;grid-row:2;width:auto;max-height:34dvh;border-inline-start:0;border-top:1px solid var(--tas-line,#dcd8e6)}
-        }`;
+        .tas-board-work-area{position:relative;flex:1;min-height:0;min-width:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+        .tas-board-work-area iframe,.tas-board-companion{grid-area:1/1;min-width:0;min-height:0}
+        .tas-board-work-area iframe[hidden],.tas-board-companion[hidden],.tas-board-workspace-footer[hidden]{display:none!important}
+        /* Keep the same media nodes and room while the board takes the whole canvas. */
+        .tas-board-work-area[data-workspace-view=board] .tas-board-companion{display:none!important}
+        .tas-board-work-area[data-workspace-view=room]{background:#252337}
+        .tas-board-companion:not([hidden]){overflow:auto}
+        .tas-board-workspace-footer{flex:none;min-width:0;background:var(--tas-surface,#fff);border-top:1px solid var(--tas-line,#e4dff1)}`;
       area.append(frame, companionSlot);
-      dialog.append(responsive, toolbar, area);
+      dialog.append(responsive, toolbar, area, companionFooter);
     } else {
       dialog.append(responsive, toolbar, frame);
     }
     document.body.append(dialog);
     dialog.showModal();
-    if (companionSlot) releaseCompanion = mountCompanion(companionSlot);
+    if (companionSlot) releaseCompanion = mountCompanion(companionSlot,companionFooter);
     back.focus();
     return true;
   }
