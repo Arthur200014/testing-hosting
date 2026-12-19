@@ -9,6 +9,8 @@ internal static class StagingBoardStoreOperator
 {
     internal const string ProvisionCommand = "--sa08-provision-board-store";
     internal const string VerifyCommand = "--sa08-verify-board-store";
+    internal const string CheckCreatorCommand = "--sa08-check-board-creator";
+    private const string DdlBoundary = "-- BEGIN BOARD SCHEMA DDL";
     internal const string StageFlag = "BoardPrototype:StagingVideoPilot";
 
     internal sealed record Plan(NpgsqlConnectionStringBuilder App, Guid Workspace);
@@ -61,35 +63,60 @@ internal static class StagingBoardStoreOperator
             Console.WriteLine(ready ? "SA08_BOARD_STORE_READY" : "SA08_BOARD_RUNTIME_SEPARATE_SCHEMA_MISSING");
             return;
         }
-        if (command != ProvisionCommand) throw new Rejected("SA08_BOARD_COMMAND_INVALID");
+        if (command is not (ProvisionCommand or CheckCreatorCommand))
+            throw new Rejected("SA08_BOARD_COMMAND_INVALID");
 
-        // No administrator prompt or mutation unless the app role already has a separate identity.
+        // No creator prompt or mutation unless the app role already has a separate identity.
         using (var preflight = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
             if (await VerifyRuntimeAsync(runtime, plan.App.Database!, plan.App.Username!, requireSchema: false, preflight.Token))
                 throw new Rejected("SA08_BOARD_SCHEMA_ALREADY_EXISTS");
         if (Console.IsInputRedirected) throw new Rejected("SA08_BOARD_TERMINAL_REQUIRED");
-        Console.Write("Имя владельца тестовой базы уроков: ");
-        var owner = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(owner) || owner.Length > 63 || owner == plan.App.Username ||
-            owner == StagingCallStoreOperator.RuntimeRole)
-            throw new Rejected("SA08_BOARD_SEPARATE_OWNER_REQUIRED");
-        Console.Write("Пароль владельца (скрыт): ");
+        Console.Write("Имя отдельной роли для создания схемы доски: ");
+        var creator = RequireDistinctCreator(Console.ReadLine(), plan.App.Username!);
+        Console.Write("Пароль роли (скрыт): ");
         var password = StagingCallStoreOperator.ReadHiddenPassword("SA08_BOARD");
-        var admin = new NpgsqlConnectionStringBuilder(plan.App.ConnectionString) { Username = owner, Password = password };
+        var admin = new NpgsqlConnectionStringBuilder(plan.App.ConnectionString) { Username = creator, Password = password };
         await using var adminSource = tls.CreateDataSource(admin.ConnectionString);
+        using var preflightTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await VerifyCreatorAsync(adminSource, plan.App.Database!, plan.App.Username!, plan.Workspace, preflightTimeout.Token);
+        if (command == CheckCreatorCommand)
+        {
+            Console.WriteLine("SA08_BOARD_CREATOR_READY_READ_ONLY");
+            return;
+        }
         using var provisionTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await ProvisionAsync(adminSource, plan.App.Database!, plan.App.Username!, plan.Workspace, provisionTimeout.Token);
         Console.WriteLine("SA08_BOARD_STORE_PROVISIONED");
     }
 
-    internal static async Task ProvisionAsync(NpgsqlDataSource admin, string database, string runtime, Guid workspace, CancellationToken ct)
+    internal static string RequireDistinctCreator(string? creator, string runtime)
+    {
+        if (string.IsNullOrWhiteSpace(creator) || creator.Length > 63 || creator == runtime ||
+            creator == StagingCallStoreOperator.RuntimeRole)
+            throw new Rejected("SA08_BOARD_SEPARATE_CREATOR_REQUIRED");
+        return creator;
+    }
+
+    internal static Task VerifyCreatorAsync(NpgsqlDataSource admin, string database, string runtime, Guid workspace, CancellationToken ct) =>
+        RunCreatorAsync(admin, database, runtime, workspace, provision: false, ct);
+
+    internal static Task ProvisionAsync(NpgsqlDataSource admin, string database, string runtime, Guid workspace, CancellationToken ct) =>
+        RunCreatorAsync(admin, database, runtime, workspace, provision: true, ct);
+
+    private static async Task RunCreatorAsync(NpgsqlDataSource admin, string database, string runtime, Guid workspace,
+        bool provision, CancellationToken ct)
     {
         await using var conn = await admin.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
+        if (!provision)
+        {
+            await using var mode = new NpgsqlCommand("SET TRANSACTION READ ONLY", conn, tx);
+            await mode.ExecuteNonQueryAsync(ct);
+        }
         await using (var bind = new NpgsqlCommand("""
-            SELECT set_config('tas.sa08_board_database', @db, true),
-                set_config('tas.sa08_board_runtime', @runtime, true),
-                set_config('tas.sa08_board_workspace', @workspace, true)
+            SELECT pg_catalog.set_config('tas.sa08_board_database', @db, true),
+                pg_catalog.set_config('tas.sa08_board_runtime', @runtime, true),
+                pg_catalog.set_config('tas.sa08_board_workspace', @workspace, true)
             """, conn, tx))
         {
             bind.Parameters.AddWithValue("db", database);
@@ -101,16 +128,21 @@ internal static class StagingBoardStoreOperator
         using var sql = typeof(StagingBoardStoreOperator).Assembly.GetManifestResourceStream("SA08.BoardStore.sql") ??
             throw new InvalidOperationException();
         using var text = new StreamReader(sql);
+        var script = await text.ReadToEndAsync(ct);
+        var boundary = script.IndexOf(DdlBoundary, StringComparison.Ordinal);
+        if (boundary < 0 || script.IndexOf(DdlBoundary, boundary + DdlBoundary.Length, StringComparison.Ordinal) >= 0)
+            throw new InvalidOperationException();
         try
         {
-            await using var provision = new NpgsqlCommand(await text.ReadToEndAsync(ct), conn, tx);
-            await provision.ExecuteNonQueryAsync(ct);
-            if (!await HasRuntimeAclAsync(conn, tx, runtime, ct))
+            await using var action = new NpgsqlCommand(provision ? script : script[..boundary], conn, tx);
+            await action.ExecuteNonQueryAsync(ct);
+            if (provision && !await HasRuntimeAclAsync(conn, tx, runtime, ct))
                 throw new Rejected("SA08_BOARD_RUNTIME_PRIVILEGES_REJECTED");
             await tx.CommitAsync(ct);
         }
         catch (PostgresException e) when (e.MessageText is "SA08_BOARD_WRONG_DATABASE_OR_OWNER" or
-            "SA08_BOARD_FRESH_SYNTHETIC_WORKSPACE_REQUIRED" or "SA08_BOARD_SEPARATE_RUNTIME_REQUIRED")
+            "SA08_BOARD_FRESH_SYNTHETIC_WORKSPACE_REQUIRED" or "SA08_BOARD_SEPARATE_RUNTIME_REQUIRED" or
+            "SA08_BOARD_CREATOR_CANNOT_CREATE_SCHEMA" or "SA08_BOARD_CREATOR_CANNOT_VERIFY_WORKSPACE")
         {
             throw new Rejected(e.MessageText);
         }

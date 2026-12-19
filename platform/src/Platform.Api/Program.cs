@@ -46,7 +46,7 @@ if (sa08Command is not null)
 }
 
 // Fresh private lesson-board journal is a separate owner-only console operation.
-var boardStoreCommand = args.FirstOrDefault(arg => arg is StagingBoardStoreOperator.ProvisionCommand or StagingBoardStoreOperator.VerifyCommand);
+var boardStoreCommand = args.FirstOrDefault(arg => arg is StagingBoardStoreOperator.ProvisionCommand or StagingBoardStoreOperator.VerifyCommand or StagingBoardStoreOperator.CheckCreatorCommand);
 if (boardStoreCommand is not null)
 {
     try

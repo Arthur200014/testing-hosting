@@ -12,6 +12,7 @@ public sealed class StagingBoardStoreOperatorTests
     private const string DbName = "platform_tests";
     private const string Owner = "platform_tests";
     private const string Runtime = "board_fixture_app";
+    private const string Creator = "gen_user";
     private static readonly Guid Workspace = new("11111111-1234-1234-1234-111111111111");
 
     [Fact]
@@ -39,6 +40,9 @@ public sealed class StagingBoardStoreOperatorTests
         Assert.Equal(Runtime, plan.App.Username);
         Assert.Equal(Workspace, plan.Workspace);
         Assert.False(plan.App.Pooling);
+        Assert.Equal(Creator, StagingBoardStoreOperator.RequireDistinctCreator(Creator, Runtime));
+        Assert.Equal("SA08_BOARD_SEPARATE_CREATOR_REQUIRED", Assert.Throws<StagingBoardStoreOperator.Rejected>(
+            () => StagingBoardStoreOperator.RequireDistinctCreator(Creator, Creator)).Message);
     }
 
     private sealed class LocalTlsBoardStoreFactAttribute : FactAttribute
@@ -51,7 +55,7 @@ public sealed class StagingBoardStoreOperatorTests
     }
 
     [LocalTlsBoardStoreFact]
-    public async Task OwnerProvisionsOnceWhileRuntimeVerificationChecksItsOwnEffectivePermissions()
+    public async Task DistinctDelegatedCreatorCanProvisionOnceAndOnlyAfterReadOnlyProof()
     {
         var raw = Environment.GetEnvironmentVariable("TAS_SA08_BOARD_OPERATOR_FIXTURE") ?? throw new InvalidOperationException();
         var config = new NpgsqlConnectionStringBuilder(raw);
@@ -64,6 +68,7 @@ public sealed class StagingBoardStoreOperatorTests
         await using var owner = await admin.OpenConnectionAsync();
         await using (var seed = new NpgsqlCommand("""
             CREATE ROLE board_fixture_app LOGIN;
+            CREATE ROLE gen_user LOGIN;
             CREATE SCHEMA platform;
             CREATE TABLE platform."TeacherUsers"("Id" uuid PRIMARY KEY, "IsActive" bool, "Email" text);
             CREATE TABLE platform."Workspaces"("Id" uuid PRIMARY KEY, "IsActive" bool);
@@ -78,19 +83,102 @@ public sealed class StagingBoardStoreOperatorTests
         config.Username = Runtime;
         config.Password = "";
         await using var runtime = NpgsqlDataSource.Create(config.ConnectionString);
+        config.Username = Creator;
+        await using var creator = NpgsqlDataSource.Create(config.ConnectionString);
+
+        async Task Configure(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, owner);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        async Task<string> ExistingPlatformAcl()
+        {
+            await using var query = new NpgsqlCommand("""
+                WITH acl AS (
+                    SELECT 'schema' AS name,nspacl::text AS entries FROM pg_namespace WHERE nspname='platform'
+                    UNION ALL
+                    SELECT c.relname, c.relacl::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                        WHERE n.nspname='platform'
+                    UNION ALL
+                    SELECT c.relname || '.' || a.attname,a.attacl::text FROM pg_attribute a
+                        JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+                        WHERE n.nspname='platform' AND a.attnum>0 AND NOT a.attisdropped
+                )
+                SELECT string_agg(name || '=' || coalesce(entries,'<>'), ';' ORDER BY name) FROM acl
+                """, owner);
+            return Assert.IsType<string>(await query.ExecuteScalarAsync());
+        }
+
+        Task Check(Guid? workspace = null, string db = DbName) =>
+            StagingBoardStoreOperator.VerifyCreatorAsync(creator, db, Runtime, workspace ?? Workspace, default);
+
         var ownerAttempt = await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
             () => StagingBoardStoreOperator.VerifyRuntimeAsync(admin, DbName, Owner, false, default));
         Assert.Equal("SA08_BOARD_RUNTIME_NOT_SEPARATE", ownerAttempt.Message);
         Assert.False(await StagingBoardStoreOperator.VerifyRuntimeAsync(runtime, DbName, Runtime, false, default));
-        var wrongWorkspace = await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(() =>
-            StagingBoardStoreOperator.ProvisionAsync(admin, DbName, Runtime, Guid.NewGuid(), default));
-        Assert.Equal("SA08_BOARD_FRESH_SYNTHETIC_WORKSPACE_REQUIRED", wrongWorkspace.Message);
-        Assert.False(await StagingBoardStoreOperator.VerifyRuntimeAsync(runtime, DbName, Runtime, false, default));
 
-        await StagingBoardStoreOperator.ProvisionAsync(admin, DbName, Runtime, Workspace, default);
+        Assert.Equal("SA08_BOARD_WRONG_DATABASE_OR_OWNER", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => Check(db: "wrong_stage_db"))).Message);
+        Assert.Equal("SA08_BOARD_WRONG_DATABASE_OR_OWNER", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => StagingBoardStoreOperator.VerifyCreatorAsync(runtime, DbName, Runtime, Workspace, default))).Message);
+        Assert.Equal("SA08_BOARD_CREATOR_CANNOT_CREATE_SCHEMA", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => Check())).Message);
+        await Configure("GRANT CREATE ON DATABASE platform_tests TO gen_user");
+        Assert.Equal("SA08_BOARD_CREATOR_CANNOT_VERIFY_WORKSPACE", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => Check())).Message);
+        await Configure("""
+            GRANT USAGE ON SCHEMA platform TO gen_user;
+            GRANT SELECT ("Id","IsActive") ON platform."Workspaces" TO gen_user;
+            GRANT SELECT ("WorkspaceId","TeacherUserId","Role","IsActive")
+                ON platform."WorkspaceMemberships" TO gen_user;
+            GRANT SELECT ("Id","Email","IsActive") ON platform."TeacherUsers" TO gen_user;
+            GRANT gen_user TO board_fixture_app;
+            """);
+        Assert.Equal("SA08_BOARD_SEPARATE_RUNTIME_REQUIRED", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => Check())).Message);
+        await Configure("REVOKE gen_user FROM board_fixture_app");
+        Assert.Equal("SA08_BOARD_WRONG_DATABASE_OR_OWNER", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => StagingBoardStoreOperator.VerifyCreatorAsync(creator, DbName, Creator, Workspace, default))).Message);
+        Assert.Equal("SA08_BOARD_WRONG_DATABASE_OR_OWNER", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => StagingBoardStoreOperator.ProvisionAsync(creator, DbName, Creator, Workspace, default))).Message);
+        Assert.False(await StagingBoardStoreOperator.VerifyRuntimeAsync(runtime, DbName, Runtime, false, default));
+        await Configure("""
+            ALTER TABLE platform."TeacherUsers" ENABLE ROW LEVEL SECURITY;
+            CREATE POLICY hidden_members ON platform."TeacherUsers" FOR SELECT TO gen_user
+                USING ("Email" ~ '^sa08-pilot-');
+            """);
+        Assert.Equal("SA08_BOARD_CREATOR_CANNOT_VERIFY_WORKSPACE", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => Check())).Message);
+        await Configure("""
+            ALTER TABLE platform."TeacherUsers" DISABLE ROW LEVEL SECURITY;
+            INSERT INTO platform."TeacherUsers" VALUES('10101010-1010-1010-1010-101010101011',true,'not-a-fixture@example.invalid');
+            INSERT INTO platform."WorkspaceMemberships" VALUES('11111111-1234-1234-1234-111111111111',
+                '10101010-1010-1010-1010-101010101011','teacher',true);
+            """);
+        Assert.Equal("SA08_BOARD_FRESH_SYNTHETIC_WORKSPACE_REQUIRED", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => Check())).Message);
+        await Configure("DELETE FROM platform.\"WorkspaceMemberships\" WHERE \"Role\"='teacher'");
+        Assert.Equal("SA08_BOARD_FRESH_SYNTHETIC_WORKSPACE_REQUIRED", (await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
+            () => Check(Guid.NewGuid()))).Message);
+
+        // Database owner still works. The chosen nonowner can prove readiness without writing any schema.
+        await StagingBoardStoreOperator.VerifyCreatorAsync(admin, DbName, Runtime, Workspace, default);
+        var existingAcl = await ExistingPlatformAcl();
+        await Check();
+        Assert.False(await StagingBoardStoreOperator.VerifyRuntimeAsync(runtime, DbName, Runtime, false, default));
+        await StagingBoardStoreOperator.ProvisionAsync(creator, DbName, Runtime, Workspace, default);
         Assert.True(await StagingBoardStoreOperator.VerifyRuntimeAsync(runtime, DbName, Runtime, true, default));
+        Assert.Equal(existingAcl, await ExistingPlatformAcl());
+        await using (var ownership = new NpgsqlCommand("""
+            SELECT pg_get_userbyid(nspowner)='gen_user'
+                AND NOT has_table_privilege(nspowner,'platform."TeacherUsers"','SELECT')
+                AND NOT has_table_privilege(nspowner,'platform."TeacherUsers"','UPDATE')
+            FROM pg_namespace WHERE nspname='tas_board_video_sa08'
+            """, owner))
+            Assert.True(await ownership.ExecuteScalarAsync() is true);
         var twice = await Assert.ThrowsAsync<StagingBoardStoreOperator.Rejected>(
-            () => StagingBoardStoreOperator.ProvisionAsync(admin, DbName, Runtime, Workspace, default));
+            () => StagingBoardStoreOperator.ProvisionAsync(creator, DbName, Runtime, Workspace, default));
         Assert.Equal("SA08_BOARD_WRONG_DATABASE_OR_OWNER",twice.Message);
 
         await using (var app = await runtime.OpenConnectionAsync())

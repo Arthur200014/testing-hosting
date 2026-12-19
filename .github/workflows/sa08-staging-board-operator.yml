@@ -65,12 +65,12 @@ jobs:
           source=$(bash platform/scripts/release-source-id.sh)
           docker build --target build --tag tas-sa08-owner-build ./platform
           docker run --rm --entrypoint sh -e DOTNET_ENVIRONMENT=Production tas-sa08-owner-build -ec '
-            for mode in --sa08-provision-board-store --sa08-verify-board-store; do
+            for mode in --sa08-check-board-creator --sa08-provision-board-store --sa08-verify-board-store; do
               rc=0
               result=$(dotnet /app/publish/Platform.Api.dll "$mode" </dev/null 2>&1) || rc=$?
               test "$rc" = 1; test "$result" = SA08_BOARD_WRONG_STAND
             done
-            echo "PASS: both shipped command modes refuse a production environment without an operator prompt"
+            echo "PASS: all shipped board command modes refuse a production environment without an operator prompt"
           '
           docker build --target release-identity --build-arg "TAS_BUILD_COMMIT=$head" --tag tas-sa08-owner-id ./platform
           docker run --rm --entrypoint cat tas-sa08-owner-id /tmp/tas-release.json > "$RUNNER_TEMP/tas-sa08-owner-release.json"
