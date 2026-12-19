@@ -102,7 +102,7 @@ async function seed() {
   assert.match(claims.credential_stamp,/^[a-f0-9]{64}$/i);
   await progress('SYNTHETIC_LESSON');
   const lessonIds=[];
-  for(let i=0;i<5;i++){
+  for(let i=0;i<4;i++){
     const lesson = await post('/api/v1/teacher/lessons',{
     requestId:randomUUID(),lessonAt:new Date(Date.now()+3600000+i*7200000).toISOString(), groupClassId:group.id,
     title:'SA08 quality comparison fixture '+(i+1), participants:[{membershipId:claims.membership_id,durationMinutes:60,attendanceStatus:'Unknown'}]
@@ -111,7 +111,7 @@ async function seed() {
     assert.equal(lesson.participantCount,1);
     lessonIds.push(lesson.lessonId);
   }
-  assert.equal(new Set(lessonIds).size,5);
+  assert.equal(new Set(lessonIds).size,4);
   await fs.writeFile(seedFile, JSON.stringify({
     teacherEmail,teacherPassword,pupilLogin,pupilPassword,
     lessonId:lessonIds[0],lessonIds,groupId:group.id,workspaceId:teacher.workspaceId
@@ -490,7 +490,7 @@ async function qualityWindow(pages,periods,expectedPupil=null,pupilKind='video')
 
 
 
-async function installCompactProfile(context){
+async function installRescueProfile(context){
   await context.addInitScript(()=>{
     let shipped=null,cached=null;
     Object.defineProperty(globalThis,'LivekitClient',{
@@ -499,17 +499,17 @@ async function installCompactProfile(context){
       get(){
         if(!shipped?.Room)return shipped;
         if(!cached){
-          class CompactTrialRoom extends shipped.Room {
+          class RescueTrialRoom extends shipped.Room {
             constructor(options){
               super({...options,
-                videoCaptureDefaults:{...options.videoCaptureDefaults,resolution:{width:640,height:360,frameRate:20}},
+                videoCaptureDefaults:{...options.videoCaptureDefaults,resolution:{width:320,height:180,frameRate:12}},
                 publishDefaults:{...options.publishDefaults,videoCodec:'vp8',simulcast:false,
-                  videoEncoding:{maxBitrate:65000,maxFramerate:20}}
+                  videoEncoding:{maxBitrate:100000,maxFramerate:12}}
               });
-              globalThis.__tasCompactTrialApplied=true;
+              globalThis.__tasRescueTrialApplied=true;
             }
           }
-          cached={...shipped,Room:CompactTrialRoom};
+          cached={...shipped,Room:RescueTrialRoom};
         }
         return cached;
       }
@@ -541,7 +541,7 @@ async function measureTrial(browser,fixture,profile,index){
     const c=await browser.newContext({permissions:['microphone','camera'],viewport:{width:1440,height:870}});
     contexts.push(c);
     await validateRoots(c);
-    if(role==='student'&&profile==='compact')await installCompactProfile(c);
+    if(role==='student'&&profile==='rescue-180p')await installRescueProfile(c);
     await c.route('**/*',r=>{
       const u=new URL(r.request().url());
       if(u.origin===origin||u.origin===media)return r.continue();
@@ -601,18 +601,18 @@ async function measureTrial(browser,fixture,profile,index){
   }else{
     await Promise.all([observe(teacher),observe(pupil)]);
   }
-  const compactApplied=await pupil.evaluate(()=>window.__tasCompactTrialApplied===true);
-  assert.equal(compactApplied,profile==='compact');
+  const rescueApplied=await pupil.evaluate(()=>window.__tasRescueTrialApplied===true);
+  assert.equal(rescueApplied,profile==='rescue-180p');
 
   const pages=[teacher,pupil], pupilKind=profile==='pupil-mic-only'?'audio':'video';
   await progress('AB_QUALITY_BASELINE_'+index);
   const baseline=await qualityWindow(pages,8,null,pupilKind);
   if(profile==='stock'&&![baseline.teacher,baseline.pupil].every(x=>x.renderedFpsP50>=8&&x.inboundFpsP50>=8&&x.audioPacketsReceived>0))
     throw new QualityStepError('AB_STOCK_BASELINE_BELOW_PRECONDITION');
-  if(profile==='compact'){
+  if(profile==='rescue-180p'){
     const v=baseline.pupil;
-    if(v.captureSizes.join()!=='640x360'||!v.sendBestLayerFpsP50||Object.keys(v.layers).length!==1)
-      throw new QualityStepError('AB_COMPACT_NOT_APPLIED_ON_WIRE');
+    if(v.captureSizes.join()!=='320x180'||!v.sendBestLayerFpsP50||v.sendBestLayerFpsP50>13||Object.keys(v.layers).length!==1)
+      throw new QualityStepError('AB_RESCUE_NOT_APPLIED_ON_WIRE');
   }
   if(profile==='pupil-mic-only'&&(baseline.pupil.sendBestLayerFpsP50!==null||baseline.teacher.audioPacketsReceived<=0))
     throw new QualityStepError('AB_MIC_ONLY_NOT_APPLIED_ON_WIRE');
@@ -644,7 +644,7 @@ async function measureTrial(browser,fixture,profile,index){
   assert.equal(external.length,0);
   const windowView=({teacher,pupil,elapsedMs})=>({teacher,pupil,elapsedMs});
   for(const context of contexts)await context.close();
-  return {profile,compactApplied,baseline:windowView(baseline),shaped:windowView(shaped),recovery:windowView(recovery),shaping,shapedPathSame,endedBoth:true};
+  return {profile,rescueApplied,baseline:windowView(baseline),shaped:windowView(shaped),recovery:windowView(recovery),shaping,shapedPathSame,endedBoth:true};
 }
 
 async function runBrowser() {
@@ -653,14 +653,14 @@ async function runBrowser() {
   const {chromium}=require(path.join(work,'driver/node_modules/playwright'));
   const fixture=JSON.parse(await fs.readFile(seedFile,'utf8'));
   for(const name of ['groupId','workspaceId'])assert.match(fixture[name],idPattern);
-  assert.equal(fixture.lessonIds.length,5);
+  assert.equal(fixture.lessonIds.length,4);
   for(const id of fixture.lessonIds)assert.match(id,idPattern);
-  assert.equal(new Set(fixture.lessonIds).size,5);
+  assert.equal(new Set(fixture.lessonIds).size,4);
   browser=await chromium.launch({executablePath:process.env.SA08_CHROMIUM,args:[
     '--no-sandbox','--disable-background-networking','--no-proxy-server',
     '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--allow-loopback-in-peer-connection'
   ]});
-  const trials=[], order=['stock','compact','compact','stock','pupil-mic-only'];
+  const trials=[], order=['stock','rescue-180p','rescue-180p','stock'];
   for(const [i,profile] of order.entries()){
     const measurement=await measureTrial(browser,{...fixture,lessonId:fixture.lessonIds[i]},profile,i+1);
     trials.push(measurement);
@@ -668,7 +668,7 @@ async function runBrowser() {
   }
   await browser.close(); browser=undefined;
   await fs.writeFile(resultFile,JSON.stringify({
-    schema:3, simulator:'private-loopback-netem-pupil-send-only',rateKbit:112,delayMs:35,jitterMs:8,limitPackets:16,
+    schema:3, simulator:'private-loopback-netem-pupil-send-only',rateKbit:240,delayMs:35,jitterMs:8,limitPackets:16,
     trials, testDevices:'synthetic-chromium-fake-camera-audio'
   }),{mode:0o600,flag:'wx'});
 

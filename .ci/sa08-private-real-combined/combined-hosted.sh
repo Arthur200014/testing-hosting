@@ -23,7 +23,7 @@ cleanup_outer() {
 }
 trap cleanup_outer EXIT
 
-[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-quality-ab-20261220 ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-quality-rescue-20261220 ]]
 [[ ${GITHUB_REPOSITORY,,} == arthur200014/testing-hosting && $(uname -m) == x86_64 && $(id -u) -ne 0 ]]
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]]
 [[ -d /usr/lib/postgresql/16/bin && -x /usr/bin/certutil ]]
@@ -132,7 +132,7 @@ shape_controller(){
     if [[ -f "$work/quality-request" ]]; then
       raw=$(<"$work/quality-request")
       rm -- "$work/quality-request"
-      if [[ $stage == waiting && "$raw" =~ ^shape,([1-5]),([0-9]{4,5}),([0-9]{4,5})$ ]]; then
+      if [[ $stage == waiting && "$raw" =~ ^shape,([1-4]),([0-9]{4,5}),([0-9]{4,5})$ ]]; then
         slot=${BASH_REMATCH[1]}
         [[ "$slot" == "$next" ]] || return 1
         port=$((10#${BASH_REMATCH[2]}))
@@ -146,7 +146,7 @@ shape_controller(){
         sudo -n ip netns exec "$ns" tc qdisc add dev lo root handle 1: prio bands 3 \
           priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 || return 1
         sudo -n ip netns exec "$ns" tc qdisc add dev lo parent 1:1 handle 10: netem \
-          limit 16 delay 35ms 8ms rate 112kbit || return 1
+          limit 16 delay 35ms 8ms rate 240kbit || return 1
         sudo -n ip netns exec "$ns" tc filter add dev lo parent 1: protocol ip pref 1 u32 \
           match ip protocol 17 0xff \
           match ip sport "$port" 0xffff match ip dport "$remote_port" 0xffff flowid 1:1 || return 1
@@ -162,7 +162,7 @@ shape_controller(){
         sudo -n ip netns exec "$ns" tc qdisc del dev lo root handle 1: || return 1
         printf '{"bytes":%s,"packets":%s,"drops":%s}\n' "$bytes" "$packets" "$drops" >"$work/clear.$slot.quality-ack.tmp"
         mv -- "$work/clear.$slot.quality-ack.tmp" "$work/clear.$slot.quality-ack"
-        if [[ "$next" == 5 ]]; then return 0; fi
+        if [[ "$next" == 4 ]]; then return 0; fi
         ((next+=1))
         stage=waiting
       else
@@ -213,9 +213,9 @@ evidence="$work/combined-browser-evidence.private.json"
 jq -ec --arg app "$APP_COMMIT" '
 
 
-  select(.schema==3 and ([.trials[].profile]==["stock","compact","compact","stock","pupil-mic-only"]) and
+  select(.schema==3 and ([.trials[].profile]==["stock","rescue-180p","rescue-180p","stock"]) and
     (all(.trials[];.endedBoth and .shapedPathSame and .shaping.bytes>0 and .shaping.packets>0)))
-  | {status:"MEASURED_AB", mode:"isolated_stock_tas_camera_comparison_one_way_udp", source:$app,namespaceRemoved:true,
+  | {status:"MEASURED_RESCUE_AB", mode:"isolated_stock_tas_rescue_240kbit_one_way_udp", source:$app,namespaceRemoved:true,
      wanNotTested:true, measurements:.}
 ' "$evidence"
 finished=true
