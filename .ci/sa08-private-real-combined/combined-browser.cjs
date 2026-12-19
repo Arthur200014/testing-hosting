@@ -489,16 +489,33 @@ async function qualityWindow(pages,periods,expectedPupil=null,pupilKind='video')
 }
 
 
-const compactSdk = [
-  'const base=window.LivekitClient;',
-  'if(!base?.Room)throw Error("fixture SDK missing");',
-  'class CompactTrialRoom extends base.Room { constructor(options){',
-  'super({...options,videoCaptureDefaults:{...options.videoCaptureDefaults,resolution:{width:640,height:360,frameRate:20}},',
-  'publishDefaults:{...options.publishDefaults,videoCodec:"vp8",simulcast:false,videoEncoding:{maxBitrate:65000,maxFramerate:20}}});',
-  'window.__tasCompactTrialApplied=true;',
-  '}}',
-  'window.LivekitClient={...base,Room:CompactTrialRoom};'
-].join('\n');
+
+async function installCompactProfile(context){
+  await context.addInitScript(()=>{
+    let shipped=null,cached=null;
+    Object.defineProperty(globalThis,'LivekitClient',{
+      configurable:true,
+      set(value){shipped=value;cached=null;},
+      get(){
+        if(!shipped?.Room)return shipped;
+        if(!cached){
+          class CompactTrialRoom extends shipped.Room {
+            constructor(options){
+              super({...options,
+                videoCaptureDefaults:{...options.videoCaptureDefaults,resolution:{width:640,height:360,frameRate:20}},
+                publishDefaults:{...options.publishDefaults,videoCodec:'vp8',simulcast:false,
+                  videoEncoding:{maxBitrate:65000,maxFramerate:20}}
+              });
+              globalThis.__tasCompactTrialApplied=true;
+            }
+          }
+          cached={...shipped,Room:CompactTrialRoom};
+        }
+        return cached;
+      }
+    });
+  });
+}
 
 async function observeAudioOnly(page){
   const audio=pane(page).locator('audio').first();
@@ -524,15 +541,9 @@ async function measureTrial(browser,fixture,profile,index){
     const c=await browser.newContext({permissions:['microphone','camera'],viewport:{width:1440,height:870}});
     contexts.push(c);
     await validateRoots(c);
-    await c.route('**/*',async r=>{
+    if(role==='student'&&profile==='compact')await installCompactProfile(c);
+    await c.route('**/*',r=>{
       const u=new URL(r.request().url());
-      if(u.origin===origin&&u.pathname===sdkPath&&role==='student'&&profile==='compact'){
-        const original=await r.fetch();
-        assert.equal(original.status(),200);
-        const data=await original.text();
-        await r.fulfill({response:original,body:data+'\n;(()=>{\n'+compactSdk+'\n})();\n'});
-        return;
-      }
       if(u.origin===origin||u.origin===media)return r.continue();
       external.push(true); return r.abort();
     });
