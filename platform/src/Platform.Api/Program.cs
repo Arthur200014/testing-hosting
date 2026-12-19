@@ -402,6 +402,7 @@ if (args.Contains("--bootstrap-teacher", StringComparer.Ordinal))
 }
 
 stagingGate?.Use(app);
+LessonVideoPreviewCabinet.UseProductionTransport(app);
 app.UseMiddleware<TestingHosting.Platform.Observability.RequestTelemetry>();
 var releaseIdentity = TestingHosting.Platform.Observability.ReleaseIdentity.Load(
     Path.Combine(AppContext.BaseDirectory, "tas-release.json"));
