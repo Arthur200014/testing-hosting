@@ -107,6 +107,66 @@ public sealed partial class PostgresBackgroundJobQueueTests
         Assert.Null(await _fixture.Queue.ClaimAsync(workspace, LeaseDuration));
     }
 
+    [IsolatedPostgresFact]
+    public async Task MaterialCopyProducerRequiresOneExactBindingAndCommitsOnlyWithOriginal()
+    {
+        var workspace = Guid.NewGuid();
+        var deployment = Guid.NewGuid();
+        var file = Guid.NewGuid();
+        const string origin = "https://s3.example.invalid", bucket = "test-materials", region = "ru-1";
+        var digest = new string('A', 64);
+        await PrepareOutboxFixtureDomainAsync();
+        await using var writer = await _fixture.Source.OpenConnectionAsync();
+        await using (var setup = new NpgsqlCommand("""
+            CREATE TABLE IF NOT EXISTS tas_background_sa09.material_worker_bindings (
+                deployment_id uuid NOT NULL, workspace_id uuid NOT NULL, object_origin text NOT NULL,
+                object_bucket text NOT NULL, object_region text NOT NULL, enabled boolean NOT NULL,
+                PRIMARY KEY (deployment_id, workspace_id)
+            );
+            INSERT INTO tas_background_sa09.material_worker_bindings VALUES
+                (@deployment, @workspace, @origin, @bucket, @region, true)
+            """, writer))
+        {
+            setup.Parameters.AddWithValue("deployment", deployment);
+            setup.Parameters.AddWithValue("workspace", workspace);
+            setup.Parameters.AddWithValue("origin", origin);
+            setup.Parameters.AddWithValue("bucket", bucket);
+            setup.Parameters.AddWithValue("region", region);
+            await setup.ExecuteNonQueryAsync();
+        }
+
+        await using (var transaction = await writer.BeginTransactionAsync(IsolationLevel.ReadCommitted))
+        {
+            Assert.False(await PostgresBackgroundJobQueue.EnqueueMaterialCopyInTransactionAsync(
+                transaction, workspace, deployment, file, 10, digest, origin, "wrong-bucket", region));
+            Assert.False(await PostgresBackgroundJobQueue.EnqueueMaterialCopyInTransactionAsync(
+                transaction, Guid.NewGuid(), deployment, file, 10, digest, origin, bucket, region));
+            await InsertOutboxFixtureDomainAsync(writer, transaction, workspace);
+            Assert.True(await PostgresBackgroundJobQueue.EnqueueMaterialCopyInTransactionAsync(
+                transaction, workspace, deployment, file, 10, digest, origin, bucket, region));
+            Assert.Null(await _fixture.Queue.ClaimAsync(workspace, LeaseDuration));
+            await transaction.RollbackAsync();
+        }
+        Assert.Null(await _fixture.Queue.ClaimAsync(workspace, LeaseDuration));
+
+        await using (var transaction = await writer.BeginTransactionAsync(IsolationLevel.ReadCommitted))
+        {
+            await InsertOutboxFixtureDomainAsync(writer, transaction, workspace);
+            Assert.True(await PostgresBackgroundJobQueue.EnqueueMaterialCopyInTransactionAsync(
+                transaction, workspace, deployment, file, 10, digest, origin, bucket, region));
+            Assert.True(await PostgresBackgroundJobQueue.EnqueueMaterialCopyInTransactionAsync(
+                transaction, workspace, deployment, file, 10, digest, origin, bucket, region));
+            await transaction.CommitAsync();
+        }
+        var lease = Assert.IsType<BackgroundJobLease>(await _fixture.Queue.ClaimAsync(workspace, LeaseDuration));
+        Assert.Equal("sa09.material.copy.v1", lease.Kind);
+        using var payload = System.Text.Json.JsonDocument.Parse(lease.PayloadJson);
+        Assert.Equal(file, payload.RootElement.GetProperty("fileId").GetGuid());
+        Assert.Equal(10, payload.RootElement.GetProperty("sizeBytes").GetInt64());
+        Assert.Equal(digest.ToLowerInvariant(), payload.RootElement.GetProperty("sha256").GetString());
+        Assert.Null(await _fixture.Queue.ClaimAsync(workspace, LeaseDuration));
+    }
+
     private async Task PrepareOutboxFixtureDomainAsync()
     {
         await using var command = _fixture.Source.CreateCommand("""

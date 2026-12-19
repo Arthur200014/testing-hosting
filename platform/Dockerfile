@@ -26,6 +26,20 @@ FROM api-restore AS build
 COPY src/Platform.Api/ src/Platform.Api/
 RUN dotnet publish src/Platform.Api/Platform.Api.csproj --no-restore -c Release -o /app/publish /p:UseAppHost=false
 
+# Ship the existing material worker as an explicit operator entrypoint, not a second web app.
+FROM api-restore AS material-worker-build
+COPY src/Platform.MaterialCopy/Platform.MaterialCopy.csproj src/Platform.MaterialCopy/
+COPY src/Platform.BackgroundWorker/Platform.BackgroundWorker.csproj src/Platform.BackgroundWorker/
+RUN --mount=type=secret,id=build_ca,required=false \
+    if [ -s /run/secrets/build_ca ]; then \
+      cp /run/secrets/build_ca /usr/local/share/ca-certificates/local-build-proxy.crt && update-ca-certificates; \
+    fi && \
+    dotnet restore src/Platform.BackgroundWorker/Platform.BackgroundWorker.csproj
+COPY src/Platform.Api/ src/Platform.Api/
+COPY src/Platform.MaterialCopy/ src/Platform.MaterialCopy/
+COPY src/Platform.BackgroundWorker/ src/Platform.BackgroundWorker/
+RUN dotnet publish src/Platform.BackgroundWorker/Platform.BackgroundWorker.csproj --no-restore -c Release -o /app/material-worker /p:UseAppHost=false
+
 FROM restore AS importer-build
 COPY src/ src/
 RUN dotnet publish src/Platform.StudentImport/Platform.StudentImport.csproj --no-restore -c Release -o /app/student-importer /p:UseAppHost=false && \
@@ -129,6 +143,8 @@ COPY --chown=$APP_UID:$APP_UID --from=sa06-cabinet-build /cabinet/frontend/dist/
 COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/student-importer /app/importers/students/
 COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/homework-importer /app/importers/homework/
 COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/history-importer /app/importers/history/
+# Explicitly configured worker only; the normal API entrypoint does not launch it.
+COPY --chown=$APP_UID:$APP_UID --from=material-worker-build /app/material-worker /app/workers/material/
 COPY --chown=$APP_UID:$APP_UID scripts/runtime-entrypoint.sh /app/runtime-entrypoint.sh
 RUN chmod 755 /app/runtime-entrypoint.sh
 USER $APP_UID

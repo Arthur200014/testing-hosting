@@ -7,6 +7,7 @@ on:
       - 'platform/src/Platform.Api/BackgroundJobs/**'
       - 'platform/src/Platform.Api/Classes/PrivateMaterialCopy.cs'
       - 'platform/src/Platform.Api/Classes/TeacherFileCopyVerifier.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherFileService.cs'
       - 'platform/src/Platform.Api/Platform.Api.csproj'
       - 'platform/Directory.Build.props'
       - 'platform/test-fixtures/sa09-private-s3-fixture.sh'

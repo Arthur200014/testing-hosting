@@ -59,6 +59,37 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         return await EnqueueCoreAsync(connection, transaction, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts, ct);
     }
 
+    // The product upload path may enqueue only for an explicitly bound workspace.
+    // The producer has no S3 credentials, and never performs provider I/O in this transaction.
+    internal static async Task<bool> EnqueueMaterialCopyInTransactionAsync(
+        NpgsqlTransaction transaction, Guid workspaceId, Guid deploymentId,
+        Guid fileId, long sizeBytes, string sha256, string origin, string bucket, string region,
+        CancellationToken ct = default)
+    {
+        if (deploymentId == Guid.Empty || workspaceId == Guid.Empty || fileId == Guid.Empty ||
+            sizeBytes is < 1 or > 5 * 1024 * 1024 ||
+            sha256.Length != 64 || !sha256.All(char.IsAsciiHexDigit) ||
+            string.IsNullOrWhiteSpace(origin) || string.IsNullOrWhiteSpace(bucket) || string.IsNullOrWhiteSpace(region))
+            return false;
+        // A queue is workspace scoped, not deployment scoped. Reject ambiguous active bindings.
+        await using var check = new NpgsqlCommand("""
+            SELECT count(*) = 1 AND coalesce(bool_and(deployment_id = @deployment
+                AND object_origin = @origin AND object_bucket = @bucket AND object_region = @region), false)
+            FROM tas_background_sa09.material_worker_bindings
+            WHERE workspace_id = @workspace AND enabled
+            """, transaction.Connection, transaction);
+        check.Parameters.AddWithValue("deployment", deploymentId);
+        check.Parameters.AddWithValue("workspace", workspaceId);
+        check.Parameters.AddWithValue("origin", origin);
+        check.Parameters.AddWithValue("bucket", bucket);
+        check.Parameters.AddWithValue("region", region);
+        if (await check.ExecuteScalarAsync(ct) is not true) return false;
+        var digest = sha256.ToLowerInvariant();
+        var result = await EnqueueInTransactionAsync(transaction, workspaceId, "sa09.material.copy.v1",
+            $"file:{fileId:D}:{digest}", JsonSerializer.Serialize(new { fileId, sizeBytes, sha256 = digest }), 5, ct);
+        return result.Disposition != BackgroundJobEnqueueDisposition.Conflict;
+    }
+
     private static void ValidateEnqueue(Guid workspaceId, string kind, string idempotencyKey, string payloadJson, int maxAttempts)
     {
         RequireId(workspaceId, nameof(workspaceId));

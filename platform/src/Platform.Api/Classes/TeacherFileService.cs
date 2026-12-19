@@ -4,6 +4,10 @@ using TestingHosting.Platform.IdentityAccess;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
+using Npgsql;
+using TestingHosting.Platform.BackgroundJobs;
 using TestingHosting.Platform.Persistence;
 
 namespace TestingHosting.Platform.Classes;
@@ -31,7 +35,7 @@ public sealed record FileDownload(byte[] Bytes, string ContentType, string FileN
 internal sealed record StudentLessonFileView(Guid FileId, string Title, string FileName, long SizeBytes, string ContentType);
 
 // Small educational documents use existing durable PostgreSQL storage. Lists never load binary content.
-public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock)
+public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock, IConfiguration? config = null)
 {
     public const int MaxFileBytes = 5 * 1024 * 1024;
     public const long MaxWorkspaceBytes = 100 * 1024 * 1024;
@@ -92,6 +96,25 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock)
         db.TeacherMaterials.Add(item);
         await db.SaveChangesAsync(ct);
         if(principal is not null)await TeacherLibraryOwnership.AddMaterial(principal,db,item.Id,item.CreatedAt,ct);
+        // Opt-in immutable candidate copy. The original, authorization and download remain authoritative.
+        // On any configured binding failure the upload transaction is rolled back, never partially committed.
+        if (bool.TryParse(config?["Sa09MaterialProducer:Enabled"], out var enabled) && enabled)
+        {
+            if (!Guid.TryParse(config?["Sa09MaterialProducer:WorkspaceId"], out var copyWorkspace) ||
+                copyWorkspace == Guid.Empty)
+                return (503, "Хранилище материалов пока недоступно.");
+            if (workspace == copyWorkspace)
+            {
+                if (!Guid.TryParse(config?["Sa09MaterialProducer:DeploymentId"], out var deployment) ||
+                    tx.GetDbTransaction() is not NpgsqlTransaction npgsql ||
+                    !await PostgresBackgroundJobQueue.EnqueueMaterialCopyInTransactionAsync(npgsql, workspace,
+                        deployment, asset.Id, asset.SizeBytes, asset.Sha256,
+                        config?["Sa09MaterialProducer:ObjectEndpoint"] ?? "",
+                        config?["Sa09MaterialProducer:Bucket"] ?? "",
+                        config?["Sa09MaterialProducer:Region"] ?? "", ct))
+                    return (503, "Хранилище материалов пока недоступно.");
+            }
+        }
         await tx.CommitAsync(ct);
         return (201, View(item, asset));
     }
