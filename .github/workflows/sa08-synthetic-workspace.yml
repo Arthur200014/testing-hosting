@@ -1,0 +1,38 @@
+name: SA-08 synthetic workspace
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/IdentityAccess/Sa08SyntheticTeacherSeed.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Sa08SyntheticTeacherSeedTests.cs'
+      - '.github/workflows/sa08-synthetic-workspace.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sa08-synthetic-workspace-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  isolated-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: platform_tests
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: local-only-sa08-fixture-${{ github.run_id }}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U fixture_user -d platform_tests"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify the synthetic owner, invitation, student and lesson
+        env:
+          TEST_DATABASE_CONNECTION_STRING: Host=127.0.0.1;Port=5432;Database=platform_tests;Username=fixture_user;Password=local-only-sa08-fixture-${{ github.run_id }}
+        run: dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release --filter 'FullyQualifiedName~Sa08SyntheticTeacherSeedTests' --logger 'console;verbosity=normal'

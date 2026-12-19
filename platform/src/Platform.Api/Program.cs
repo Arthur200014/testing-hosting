@@ -43,6 +43,22 @@ if (sa08Command is not null)
     return;
 }
 
+// Explicit one-shot staging operator command. It never starts the web host.
+if (args.Contains(Sa08SyntheticTeacherSeed.CommandName, StringComparer.Ordinal))
+{
+    try
+    {
+        var workspaceId = await Sa08SyntheticTeacherSeed.RunAsync(args, Console.In, Console.IsInputRedirected);
+        Console.WriteLine($"workspace_id={workspaceId:D}");
+    }
+    catch (Exception)
+    {
+        Console.Error.WriteLine("SA08_SYNTHETIC_TEACHER_SEED_REJECTED");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 // This private startup mode is passed by the entrypoint. Do not mix it with
 // administration commands or pass it as an ASP.NET configuration switch.
 var serveMigrated = args.Contains("--serve-migrated", StringComparer.Ordinal);
