@@ -185,3 +185,12 @@ runs the integration tests followed by this startup smoke on an isolated
 GitHub-hosted runner. A successful compile/restore alone is not proof that
 startup or migrations work. The script does not verify any production or
 staging deployment.
+
+### SA-08: штатная подготовка отдельной базы на приватном стенде Timeweb
+
+Команды доступны только на стенде LiveKit Pilot с его защищённым входом и проверкой сертификата частной базы. Они не запускаются автоматически, не включают звонки и не меняют базу приложения.
+
+1. В консоли **тестового** контейнера проверьте, что `StagingPilotGate__Origin` совпадает с адресом защищённого стенда. Убедитесь, что пустая база `tas_video_pilot` и её отдельная роль `tas_video_runtime` уже созданы на том же тестовом кластере.
+2. Запустите `dotnet /app/Platform.Api.dll --sa08-provision-call-store`. Введите имя владельца **базы звонков** и его пароль в скрытом запросе консоли. Не указывайте пароль в строке команды, чате или переменных стенда. Успех: `SA08_STORE_PROVISIONED`. Повторный запуск не меняет готовую схему.
+3. Только в переменных тестового стенда добавьте `VideoCallPreview__StoreConnectionString`: тот же частный адрес и порт тестового кластера, отдельные `Database=tas_video_pilot` и `Username=tas_video_runtime`, её пароль и `SSL Mode=VerifyFull`. При необходимости пересоберите стенд, чтобы контейнер получил эту переменную. Не меняйте `Database__ConnectionString` или флаги включения.
+4. Запустите `dotnet /app/Platform.Api.dll --sa08-verify-call-store` в той же консоли. `SA08_STORE_READY` означает, что отдельная роль подключилась по TLS и имеет нужные права на три таблицы. Проверка не утверждает, что у роли нет стандартного права `CONNECT` к другим базам кластера, и не меняет их права. Это не результат проверки LiveKit или реального звонка. Если команда отказалась выполнять действие, для диагностики передайте только строку статуса, без значений переменных и паролей.
