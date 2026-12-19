@@ -107,12 +107,17 @@ public sealed class StagingHostedLessonBoardTests
 
         using var ungated = await Send(client, HttpMethod.Get, Board, null);
         Assert.Equal(HttpStatusCode.Forbidden, ungated.StatusCode);
+        using var ungatedCabinet = await Send(client, HttpMethod.Get, Video + "student.html", null);
+        Assert.Equal(HttpStatusCode.Forbidden, ungatedCabinet.StatusCode);
+        Assert.DoesNotContain(LessonVideoPreviewCabinet.PrivateAccessMarker, await ungatedCabinet.Content.ReadAsStringAsync());
         var cookie = await Gate(client);
         using var unavailable = await Send(client, HttpMethod.Get, Board, cookie);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
         using var honestVideo = await Send(client, HttpMethod.Get, Video + "student.html", cookie);
         Assert.Equal(HttpStatusCode.OK, honestVideo.StatusCode);
-        Assert.DoesNotContain("tas-board-hosted", await honestVideo.Content.ReadAsStringAsync());
+        var admittedHtml = await honestVideo.Content.ReadAsStringAsync();
+        Assert.Contains(LessonVideoPreviewCabinet.PrivateAccessMarker, admittedHtml);
+        Assert.DoesNotContain("tas-board-hosted", admittedHtml);
         using var secondCabinet = await Send(client, HttpMethod.Get, "/board-pilot/cabinet/teacher.html", cookie);
         Assert.Equal(HttpStatusCode.NotFound, secondCabinet.StatusCode);
         using var arbitraryAsset = await Send(client, HttpMethod.Get, Board + "unrelated.js", cookie);

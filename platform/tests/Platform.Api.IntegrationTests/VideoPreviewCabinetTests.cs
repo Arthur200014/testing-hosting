@@ -63,6 +63,7 @@ public sealed class VideoPreviewCabinetTests
             Assert.True(response.Headers.CacheControl?.NoStore);
             var html = await response.Content.ReadAsStringAsync();
             Assert.Contains(LessonVideoPreviewCabinet.Marker, html);
+            Assert.DoesNotContain(LessonVideoPreviewCabinet.PrivateAccessMarker, html);
             Assert.DoesNotContain(Stock, html);
             Assert.DoesNotContain("fonts.gstatic.com", html);
             Assert.Contains(TestedOrigin, html);

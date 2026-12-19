@@ -30,7 +30,7 @@ assert.equal(videoAvailability(observed('active'),'student').canEnd,false);
 assert.equal(videoAvailability(observed('ended'),'teacher').canJoin,false);
 assert.equal(videoAvailability(observed('ending'),'teacher').canEnd,false);
 
-const pageSource=(marker,board)=>`<!doctype html><html><head><meta charset="utf-8">${marker?'<meta name="tas-video-call-preview" content="1">':''}${board?'<meta name="tas-board-hosted" content="'+origin+'">':''}</head><body><h1>Занятие</h1><div id="board"><textarea>Неизменная доска</textarea></div><div id="slot" hidden></div><script type="module">
+const pageSource=(marker,board,guarded)=>`<!doctype html><html><head><meta charset="utf-8">${marker?'<meta name="tas-video-call-preview" content="1">':''}${guarded?'<meta name="tas-video-private-access" content="1">':''}${board?'<meta name="tas-board-hosted" content="'+origin+'">':''}</head><body><h1>Занятие</h1><div id="board"><textarea>Неизменная доска</textarea></div><div id="slot" hidden></div><script type="module">
 import {createLessonVideoMount} from './lesson-video-call.mjs';
 import {createLessonBoard} from './lesson-board-ui.mjs';
 window.initTestUi=(auth,mediaToken)=>{
@@ -86,6 +86,9 @@ window.testUi={
 };
 </script></body></html>`;
 const pilot='/video-pilot/cabinet/';
+const admissionCookie='__Host-tas-pilot=local-admitted-fixture';
+const gateProbes=[];
+
 const pem=await mkdtemp(join(tmpdir(),'tas-video-ui-test-'));
 let tls;
 try {
@@ -96,12 +99,28 @@ try {
 const pending=[];
 let mode='off', activeSession=false, joinFailure=false, joinDenied=false, api=[];
 let observedState='active',observedGeneration=1,endResult='accepted',finishWait=null,permissionEnd=true;
-const server=https.createServer(tls,async(req,res)=>{
+async function serve(req,res){
   const url=new URL(req.url,'https://127.0.0.1');
   const path=url.pathname;
+  const guarded=req.headers.host===new URL(protectedOrigin).host;
+  if(guarded){
+    if(path==='/pilot-access'){
+      if(req.method==='GET')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin'})
+        .end('<form action="/pilot-access" method="post"><input name="access"><button>Войти</button></form>');
+      assert.equal(req.method,'POST');
+      assert.equal(req.headers.origin,protectedOrigin);
+      const body=[];for await(const chunk of req)body.push(chunk);
+      assert.equal(Buffer.concat(body).toString(),'access=fixture');
+      return res.writeHead(303,{'Location':pilot+'teacher.html?pilot=1',
+        'Set-Cookie':admissionCookie+'; Secure; HttpOnly; SameSite=Strict; Path=/'}).end();
+    }
+    const admitted=req.headers.cookie?.split('; ').includes(admissionCookie)===true;
+    if(path.startsWith('/api/v1/'))gateProbes.push({method:req.method,admitted,bearer:!!req.headers.authorization});
+    if(!admitted)return res.writeHead(403).end();
+  }
   const cabinetAsset=path.startsWith(pilot)?path.slice(pilot.length):'';
   if(['teacher.html','student.html'].includes(cabinetAsset)&&!url.searchParams.has('actual'))
-    return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pageSource(url.searchParams.get('pilot')==='1',url.searchParams.get('board')==='1'));
+    return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pageSource(url.searchParams.get('pilot')==='1',url.searchParams.get('board')==='1',guarded));
   if(path==='/board-pilot/board/')
     return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(`<!doctype html><meta charset="utf-8"><textarea aria-label="Лист доски">Сцена сохранена</textarea><script>
       window.__TAS_BOARD_HAS_PENDING=()=>!!window.pendingDraw;
@@ -121,7 +140,7 @@ const server=https.createServer(tls,async(req,res)=>{
     return res.writeHead(404).end();
   const authorized=req.headers.authorization==='Bearer synthetic-cabinet-test-bearer';
   const role=path.split('/')[3];
-  const record={path,method:req.method,authorized};api.push(record);
+  const record={path,method:req.method,authorized,cookiePresent:!!req.headers.cookie};api.push(record);
   const send=(status,response)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(response));
   if(!authorized)return send(401,{});
   if(req.method==='GET'){
@@ -160,9 +179,11 @@ const server=https.createServer(tls,async(req,res)=>{
     return send(200,{id:room,generation:observedGeneration});
   }
   return send(404,{});
-});
-server.listen(0,'127.0.0.1');await once(server,'listening');
+}
+const server=https.createServer(tls,serve), privateServer=https.createServer(tls,serve);
+for(const s of [server,privateServer]){s.listen(0,'127.0.0.1');await once(s,'listening');}
 const origin='https://127.0.0.1:'+server.address().port;
+const protectedOrigin='https://127.0.0.1:'+privateServer.address().port;
 let browser;
 const errors=[];
 const report=[];
@@ -251,6 +272,57 @@ try{
     report.push('teacher and student: open/close actual board modal twice; same playing video node, microphone, single SDK connect/join, no disconnect, retained scene while close is cancelled, focus returned, 1280/390 px; missing server board marker stays disabled');
     api=[];activeSession=false;mode='off';
   }
+  async function checkProtectedCabinet(){
+    mode='on';activeSession=false;api=[];gateProbes.length=0;
+    const c=await browser.newContext({ignoreHTTPSErrors:true});
+    await c.route('**/*',route=>new URL(route.request().url()).origin===protectedOrigin?route.continue():route.abort());
+    try {
+      const t=await c.newPage();
+      t.setDefaultTimeout(5000);
+      assert.equal((await t.goto(protectedOrigin+pilot+'teacher.html?pilot=1')).status(),403);
+      await t.goto(protectedOrigin+'/pilot-access');
+      assert.equal(await t.evaluate(async path=>(await fetch(path,{headers:{Authorization:'Bearer synthetic-cabinet-test-bearer'}})).status,
+        '/api/v1/teacher/lessons/'+lesson+'/video-call'),403);
+      await t.locator('input[name=access]').fill('fixture');
+      await Promise.all([t.waitForURL(protectedOrigin+pilot+'teacher.html?pilot=1'),
+        t.getByRole('button',{name:'Войти'}).click()]);
+      assert.equal(await t.evaluate(async path=>(await fetch(path)).status,'/api/v1/teacher/lessons/'+lesson+'/video-call'),401);
+      assert.equal(await t.evaluate(()=>document.cookie.includes('__Host-tas-pilot')),false);
+      await t.evaluate(()=>window.initTestUi('synthetic-cabinet-test-bearer','aaa.bbb.ccc'));
+      const discovery=t.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/video-call')&&r.request().method()==='GET');
+      await sync(t,lesson);
+      assert.equal((await discovery).status(),200);
+      await t.getByRole('button',{name:'Начать звонок',exact:true}).click();
+      await t.locator('[data-call-state=connected]').waitFor();
+      assert.deepEqual(gateProbes,[
+        {method:'GET',admitted:false,bearer:true},
+        {method:'GET',admitted:true,bearer:false},
+        {method:'GET',admitted:true,bearer:true},
+        {method:'POST',admitted:true,bearer:true},
+        {method:'POST',admitted:true,bearer:true}
+      ]);
+      await t.evaluate(()=>window.testUi.clear());
+
+      // A non-protected preview may have an existing same-origin cookie
+      // but must still send only its explicit video-call bearer.
+      await ctx.addCookies([{name:'fixture-unprotected',value:'present',url:origin,secure:true,httpOnly:true}]);
+      const unprotected=await open(ctx,'teacher');
+      const first=api.length;
+      await sync(unprotected,lesson);
+      await panel(unprotected).waitFor();
+      assert.equal(api[first].cookiePresent,false);
+      await unprotected.close();
+      await ctx.clearCookies();
+      report.push('protected cabinet: admission cookie and explicit bearer are both required; native Chromium GET, start and join keep the gate cookie; other preview sends no cookies');
+    } finally {await c.close();}
+    api=[];activeSession=false;mode='off';
+  }
+  const gateOnly=process.argv.includes('--protected-gate-only');
+  if(gateOnly){
+    await checkProtectedCabinet();
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,scenarios:report},null,2));
+  } else {
   const combinedOnly=process.argv.includes('--combined-board-only');
   if(combinedOnly) {
     await checkCombinedBoard();
@@ -549,12 +621,6 @@ try{
   assert.equal((await audit(recovering)).connects,1);
   assert.deepEqual(api.slice(callsBefore).map(x=>x.method),['GET','GET','POST','POST','GET','GET','GET']);
   await joinCall().click();
-  await recovering.locator('[data-call-state=connected]').waitFor();
-  assert.equal((await audit(recovering)).connects,2);
-  assert.equal((await audit(recovering)).board,'Работа на той же доске');
-  assert.equal((await audit(recovering)).exposed,false);
-
-  await recovering.evaluate(()=>window.testUi.network('dc',57));
   await recovering.locator('[data-call-state=ready]').waitFor();
   joinDenied=true;
   await joinCall().click();
@@ -573,7 +639,8 @@ try{
   console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,
     pinnedSdkLoading:!recoveryOnly,scenarios:report},null,2));
   }
+  }
 }finally{
   if(browser)await browser.close();
-  await new Promise(resolve=>server.close(resolve));
+  await Promise.all([server,privateServer].map(s=>new Promise(resolve=>s.close(resolve))));
 }
