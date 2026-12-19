@@ -120,7 +120,7 @@ var stagingGate = StagingPilotGate.Read(builder.Environment, builder.Configurati
 using var stagingTls = await StagingDatabaseTls.ReadAsync(builder.Environment, builder.Configuration);
 
 TestingHosting.Platform.Boards.HostedBoardPilot.Register(builder);
-TestingHosting.Platform.Boards.SignalRBoardPilot.Register(builder);
+TestingHosting.Platform.Boards.SignalRBoardPilot.Register(builder, hasPinnedAppDataSource: stagingTls is not null);
 TestingHosting.Platform.InteractiveLessons.InteractiveEndpoints.Register(builder);
 
 builder.Services.AddStackExchangeRedisCache(_ => { });

@@ -3,13 +3,12 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.SignalR;
 using Npgsql;
-using TestingHosting.Platform.Configuration;
 
 namespace TestingHosting.Platform.Boards;
 
 // RT-02 read compatibility slice. The fixture schema is provisioned only by
 // tests. No production table, migration, writer or fallback is selected.
-internal sealed class SignalRLegacyBoardReader(IConfiguration config, IWebHostEnvironment environment, StaticBoardRoomRouting routing)
+internal sealed class SignalRLegacyBoardReader(IConfiguration config, IWebHostEnvironment environment, StaticBoardRoomRouting routing, SignalRBoardStorage storage)
 {
     public sealed record Frame(string Workspace, string Board, string User, string MessageId,
         int Seq, byte[] Ciphertext, byte[] Iv, string[] FileIds, string? Kind = null);
@@ -48,7 +47,7 @@ internal sealed class SignalRLegacyBoardReader(IConfiguration config, IWebHostEn
     internal async Task<Page> Replay(BoardPrototypeEndpoints.Permit permit, int after, CancellationToken ct)
     {
         if (after is < 0 or > 10000) throw new HubException("INVALID_CURSOR");
-        await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
+        await using var c = storage.CreateConnection();
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         await routing.RequireWriteAsync(c,tx,permit,ct);
@@ -93,7 +92,7 @@ internal sealed class SignalRLegacyBoardReader(IConfiguration config, IWebHostEn
     internal async Task<FileReply> GetFile(BoardPrototypeEndpoints.Permit permit, string id, CancellationToken ct)
     {
         if (!ValidId(id)) throw new HubException("INVALID_FILE_ID");
-        await using var c = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
+        await using var c = storage.CreateConnection();
         await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await routing.RequireWriteAsync(c,tx,permit,ct);
