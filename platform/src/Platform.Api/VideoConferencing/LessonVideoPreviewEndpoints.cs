@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.Homework;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 
@@ -18,6 +20,11 @@ internal static class LessonVideoPreviewEndpoints
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanEnd = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanJoin = null);
     private sealed record LiveLesson(Guid LessonId, string Title, DateTimeOffset LessonAt);
+    private sealed record StudentWorkspaceAssignment(Guid Id, string Title, string Prompt, DateTimeOffset AssignedAt,
+        DateTimeOffset DeadlineAt, string? Answer, DateTimeOffset? SubmittedAt, int? ScorePercent,
+        string? TeacherFeedback, DateTimeOffset? GradedAt);
+    private sealed record StudentWorkspaceContent(Guid LessonId, IReadOnlyList<StudentLessonFileView> Materials,
+        IReadOnlyList<StudentWorkspaceAssignment> Assignments);
     private sealed record CloseReceipt(string State, CallSummary Session);
     private static readonly Discovery Unavailable = new(false, false, null);
 
@@ -31,10 +38,18 @@ internal static class LessonVideoPreviewEndpoints
         var settings = VideoPreviewOptions.TryRead(app.Environment, app.Configuration);
         var cabinetOrigin = settings is null ? null : LessonVideoPreviewCabinet.ReadOrigin(app.Environment, app.Configuration);
         if (cabinetOrigin is not null)
+        {
             app.MapGet("/api/v1/student/live-lesson-calls", (HttpContext http, PlatformDbContext db,
                     IAuthorizationService auth, CancellationToken ct) => StudentLiveAsync(http, db, auth, cabinetOrigin, ct))
                 .RequireHost(cabinetOrigin.Authority).RequireAuthorization("student")
                 .RequireRateLimiting("sa08-student-live-lessons").WithMetadata(RestrictedAccessPilot.Covered);
+            app.MapGet("/api/v1/student/lessons/{lessonId:guid}/workspace-content", (Guid lessonId, HttpContext http,
+                    PlatformDbContext db, IAuthorizationService auth, TeacherFileService files,
+                    NativeHomeworkService homework, CancellationToken ct) =>
+                    StudentWorkspaceAsync(http, db, auth, cabinetOrigin, lessonId, files, homework, ct))
+                .RequireHost(cabinetOrigin.Authority).RequireAuthorization("student")
+                .RequireRateLimiting("sa08-student-live-lessons").WithMetadata(RestrictedAccessPilot.Covered);
+        }
         var closeOrigin = settings is { OrdinaryCloseEnabled: true } ? cabinetOrigin : null;
         foreach (var role in new[] { "teacher", "student" })
         {
@@ -163,14 +178,56 @@ internal static class LessonVideoPreviewEndpoints
         }
     }
 
+    private static async Task<IResult> StudentWorkspaceAsync(HttpContext http, PlatformDbContext db,
+        IAuthorizationService auth, Uri origin, Guid lessonId, TeacherFileService files,
+        NativeHomeworkService homework, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "private, no-store";
+        http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        if (!IsPrivateStudentCabinet(http, origin)) return Results.NotFound();
+        var lane = http.RequestServices.GetService<ILessonVideoPreviewLane>();
+        var policy = LessonCallAccessPolicy.TryCreate(db, auth, http.User, "student");
+        if (policy is null || lane is null || !lane.Allows(policy.Actor.WorkspaceId) ||
+            lane.ObservedProvider is not null && !IsPrivateAuthority(http, lane.ObservedCabinetOrigin))
+            return Results.NotFound();
+
+        // Contents are independently available during a media-provider outage.
+        // This is the same exact class/lesson/participant access as a join,
+        // followed by the ordinary file and native-assignment ownership filters.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var token = budget.Token;
+            if (await policy.ResolveAsync(policy.Actor, lessonId, token) is null) return Results.NotFound();
+            var materials = await files.StudentLessonFilesAsync(http.User, lessonId, token);
+            var assignments = await homework.StudentLessonAssignmentsAsync(http.User, lessonId, token);
+            if (materials is null || assignments is null) return Results.NotFound();
+            return Results.Ok(new StudentWorkspaceContent(lessonId, materials,
+                assignments.Select(x => new StudentWorkspaceAssignment(x.Id, x.Title, x.Prompt,
+                    x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent,
+                    x.TeacherFeedback, x.GradedAt)).ToArray()));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Unready();
+        }
+        catch (Exception e) when (e is NpgsqlException or TimeoutException)
+        {
+            return Unready();
+        }
+    }
+
+    private static bool IsPrivateStudentCabinet(HttpContext http, Uri origin) =>
+        IsPrivateAuthority(http, origin) &&
+        (!origin.Host.EndsWith(".twc1.net", StringComparison.Ordinal) || http.Items.ContainsKey(StagingPilotGate.Admitted));
+
     private static async Task<IResult> StudentLiveAsync(HttpContext http, PlatformDbContext db,
         IAuthorizationService auth, Uri origin, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "private, no-store";
         http.Response.Headers["Referrer-Policy"] = "no-referrer";
-        if (!IsPrivateAuthority(http, origin) ||
-            origin.Host.EndsWith(".twc1.net", StringComparison.Ordinal) && !http.Items.ContainsKey(StagingPilotGate.Admitted))
-            return Results.NotFound();
+        if (!IsPrivateStudentCabinet(http, origin)) return Results.NotFound();
         var lane = http.RequestServices.GetService<ILessonVideoPreviewLane>();
         var policy = LessonCallAccessPolicy.TryCreate(db, auth, http.User, "student");
         if (policy is null) return Results.NotFound();

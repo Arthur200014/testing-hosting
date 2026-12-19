@@ -183,13 +183,22 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == workspace).Select(t => t.Prompt).First(),
                 x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent, x.TeacherFeedback, x.GradedAt, x.GroupClassId, x.IndividualClassId, x.LessonId, x.GroupClassId != null ? x.RequestId : null)).ToListAsync(ct);
 
-    public async Task<List<NativeAssignmentView>?> StudentAssignmentsAsync(ClaimsPrincipal principal, CancellationToken ct)
+    public Task<List<NativeAssignmentView>?> StudentAssignmentsAsync(ClaimsPrincipal principal, CancellationToken ct) =>
+        StudentAssignmentsCoreAsync(principal, null, ct);
+
+    internal Task<List<NativeAssignmentView>?> StudentLessonAssignmentsAsync(
+        ClaimsPrincipal principal, Guid lessonId, CancellationToken ct) =>
+        StudentAssignmentsCoreAsync(principal, lessonId, ct);
+
+    private async Task<List<NativeAssignmentView>?> StudentAssignmentsCoreAsync(
+        ClaimsPrincipal principal, Guid? lessonId, CancellationToken ct)
     {
         var identity = await StudentAsync(principal, ct);
         if (identity is null) return null;
         var (workspace, membership, student) = identity.Value;
         return await Query(workspace).Where(x => x.MembershipId == membership &&
-            x.StudentId == student).OrderByDescending(x => x.AssignedAt).Take(100)
+            x.StudentId == student && (lessonId == null || x.LessonId == lessonId))
+            .OrderByDescending(x => x.AssignedAt).ThenByDescending(x => x.Id).Take(100)
             .Select(x => new NativeAssignmentView(x.Id, x.TaskId, x.MembershipId, x.ProgramId,
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == x.WorkspaceId).Select(t => t.Title).First(),
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == x.WorkspaceId).Select(t => t.Prompt).First(),
