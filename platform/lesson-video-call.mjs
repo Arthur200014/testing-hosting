@@ -214,7 +214,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       dock.append(statusBox,controls,shareLink);
       controls.insertBefore(play,controls.firstChild);
       t.boardFooter.hidden=false;
-    }else if(!t.boardFooter&&dock.parentNode){
+    }else if(!t.boardFooter&&controls.parentNode===dock){
       wrap.insertBefore(statusBox,remote);wrap.append(controls,shareLink);
       remote.append(play);dock.remove();
     }
