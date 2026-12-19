@@ -18,6 +18,10 @@ const gateCookieName='__Host-tas-pilot';
 let gateCookie;
 const rootPath = '/video-pilot/cabinet/';
 const sdkPath = rootPath + 'lesson-video-livekit-2-18-6.mjs';
+const referencePath='/sa08-isolated-reference.html';
+const refHtml='<!doctype html><meta charset="utf-8"><title>Isolated media reference</title>'+
+  '<section class="tas-lesson-video" data-call-state="new"><button type="button" id="start-ref">Начать reference</button>'+
+  '<div id="remote"></div><button hidden id="play-ref" type="button">Включить звук собеседника</button></section>';
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reqTimeout = () => AbortSignal.timeout(6000);
@@ -102,7 +106,7 @@ async function seed() {
   assert.match(claims.credential_stamp,/^[a-f0-9]{64}$/i);
   await progress('SYNTHETIC_LESSON');
   const lessonIds=[];
-  for(let i=0;i<5;i++){
+  for(let i=0;i<4;i++){
     const lesson = await post('/api/v1/teacher/lessons',{
     requestId:randomUUID(),lessonAt:new Date(Date.now()+3600000+i*7200000).toISOString(), groupClassId:group.id,
     title:'SA08 quality comparison fixture '+(i+1), participants:[{membershipId:claims.membership_id,durationMinutes:60,attendanceStatus:'Unknown'}]
@@ -111,7 +115,7 @@ async function seed() {
     assert.equal(lesson.participantCount,1);
     lessonIds.push(lesson.lessonId);
   }
-  assert.equal(new Set(lessonIds).size,5);
+  assert.equal(new Set(lessonIds).size,4);
   await fs.writeFile(seedFile, JSON.stringify({
     teacherEmail,teacherPassword,pupilLogin,pupilPassword,
     lessonId:lessonIds[0],lessonIds,groupId:group.id,workspaceId:teacher.workspaceId
@@ -490,60 +494,106 @@ async function qualityWindow(pages,periods,expectedPupil=null,pupilKind='video')
 
 
 
-async function installCompactProfile(context){
-  await context.addInitScript(()=>{
-    let shipped=null,cached=null;
-    Object.defineProperty(globalThis,'LivekitClient',{
-      configurable:true,
-      set(value){shipped=value;cached=null;},
-      get(){
-        if(!shipped?.Room)return shipped;
-        if(!cached){
-          class CompactTrialRoom extends shipped.Room {
-            constructor(options){
-              super({...options,
-                videoCaptureDefaults:{...options.videoCaptureDefaults,resolution:{width:640,height:360,frameRate:20}},
-                publishDefaults:{...options.publishDefaults,videoCodec:'vp8',simulcast:false,
-                  videoEncoding:{maxBitrate:65000,maxFramerate:20}}
-              });
-              globalThis.__tasCompactTrialApplied=true;
-            }
-          }
-          cached={...shipped,Room:CompactTrialRoom};
-        }
-        return cached;
-      }
+async function receiverLayout(page){
+  const box=await pane(page).locator('video').first().boundingBox();
+  if(!box||box.width<60||box.height<60||box.width>1440||box.height>870)
+    throw new QualityStepError('REFERENCE_DISPLAY_SIZE_INVALID');
+  return {width:Math.round(box.width),height:Math.round(box.height)};
+}
+async function connectReference(page,wire,box){
+  const url=new URL(wire?.url);
+  if(url.origin!==media.replace('https:','wss:')||url.username||url.password||url.search||url.hash||
+     typeof wire?.token!=='string'||wire.token.length>4096||!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(wire.token)||
+     !(Date.parse(wire.expiresAt)>Date.now()))throw new QualityStepError('REFERENCE_BAD_FIXTURE_CREDENTIAL');
+  if((await page.goto(origin+referencePath)).status()!==200)throw new QualityStepError('REFERENCE_PAGE_NOT_READY');
+  const sdkResponse=page.waitForResponse(r=>new URL(r.url()).pathname===sdkPath);
+  // No TAS cabinet code. Use the same shipped, SRI-checked SDK and equivalent
+  // room, track attachment, playback and publication options as lesson-video-call.
+  await page.evaluate(async ({access,box,sdkPath})=>{
+    const sdk=await new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src=sdkPath;script.integrity='sha256-hKAFsu1a7WypbKez6fdqwagft6Bqs0cY4dhMdx6rEZs=';
+      script.crossOrigin='anonymous';script.referrerPolicy='no-referrer';
+      script.onload=()=>{script.remove();resolve(window.LivekitClient);};
+      script.onerror=()=>{script.remove();reject(new Error());};
+      document.head.append(script);
     });
-  });
+    const pane=document.querySelector('.tas-lesson-video'),remote=document.querySelector('#remote');
+    const play=document.querySelector('#play-ref');
+    const room=new sdk.Room({adaptiveStream:false,dynacast:false});
+    const nodes=new Map();
+    room.on(sdk.RoomEvent.TrackSubscribed,(track,pub)=>{
+      if(!['audio','video'].includes(track.kind))return;
+      const previous=nodes.get(pub.trackSid);
+      if(previous){previous.track.detach(previous.node);previous.node.remove();}
+      const node=track.attach();node.autoplay=true;node.playsInline=true;
+      if(track.kind==='video')Object.assign(node.style,{width:box.width+'px',height:box.height+'px',
+        objectFit:'contain',background:'#252139',borderRadius:'12px'});
+      nodes.set(pub.trackSid,{track,node});
+      remote.append(node);
+      node.play().catch(()=>{if(track.kind==='audio')play.hidden=false;});
+    });
+    room.on(sdk.RoomEvent.TrackUnsubscribed,(track,pub)=>{
+      const item=nodes.get(pub.trackSid);
+      if(item){track.detach(item.node);item.node.remove();nodes.delete(pub.trackSid);}
+      if(!remote.querySelector('audio'))play.hidden=true;
+    });
+    room.on(sdk.RoomEvent.Disconnected,reason=>{
+      pane.dataset.callState=reason===sdk.DisconnectReason.ROOM_DELETED?'ended':'disconnected';
+    });
+    play.addEventListener('click',()=>Promise.all([...remote.querySelectorAll('audio')].map(x=>x.play()))
+      .then(()=>{play.hidden=true;},()=>{}));
+    let granted=access;
+    document.querySelector('#start-ref').addEventListener('click',async ()=>{
+      const oneTime=granted;granted=null;
+      try{
+        await room.connect(oneTime.url,oneTime.token,{autoSubscribe:true});
+        await room.localParticipant.setMicrophoneEnabled(true);
+        await room.localParticipant.setCameraEnabled(true);
+        if(room.state!=='connected')throw new Error();
+        pane.dataset.callState='connected';
+      }catch{pane.dataset.callState='referenceFailed';}
+    },{once:true});
+  },{access:{url:wire.url,token:wire.token},box,sdkPath});
+  if((await sdkResponse).status()!==200)throw new QualityStepError('REFERENCE_PINNED_SDK_NOT_SERVED');
+  await button(page,'Начать reference').click();
+  await waitState(page,'connected');
+}
+async function setupReference(teacher,pupil,fixture,layout){
+  await progress('REFERENCE_SESSIONS');
+  const authT=await post('/api/v1/teacher-sessions',{email:fixture.teacherEmail,password:fixture.teacherPassword,persistent:true},200);
+  const authP=await post('/api/v1/student-sessions/login',{login:fixture.pupilLogin,password:fixture.pupilPassword,persistent:true},200);
+  assert.equal(authT.workspaceId,fixture.workspaceId);
+  assert.equal(decode(authP.accessToken).workspace_id,fixture.workspaceId);
+  const pathT='/api/v1/teacher/lessons/'+fixture.lessonId+'/video-call';
+  const pathP='/api/v1/student/lessons/'+fixture.lessonId+'/video-call';
+  await progress('REFERENCE_START_AND_JOIN');
+  const created=await post(pathT,{},200,authT.accessToken);
+  assert.match(created.id,idPattern);
+  assert.equal(created.generation,1);
+  const session={sessionId:created.id,expectedGeneration:created.generation};
+  const credentialsT=await post(pathT+'/join',session,200,authT.accessToken);
+  await connectReference(teacher,credentialsT,layout.teacher);
+  // The teacher publishes audio and camera before the pupil, as in stock TAS.
+  const credentialsP=await post(pathP+'/join',session,200,authP.accessToken);
+  await connectReference(pupil,credentialsP,layout.pupil);
+  return async()=>{
+    const result=await post(pathT+'/end',session,200,authT.accessToken);
+    assert.equal(result.state,'ended');
+  };
 }
 
-async function observeAudioOnly(page){
-  const audio=pane(page).locator('audio').first();
-  await audio.waitFor({state:'attached',timeout:18000});
-  if(await button(page,'Включить звук собеседника').isVisible())await button(page,'Включить звук собеседника').click();
-  let first=null;
-  const end=Date.now()+10000;
-  while(Date.now()<end){
-    const snapshot=await page.evaluate(()=>window.__sa08QualitySnapshot());
-    if(snapshot){
-      let current=snapshot.inAudio.reduce((sum,row)=>sum+(row.packetsReceived??0),0);
-      if(first===null)first=current;
-      if(current-first>=10)return;
-    }
-    await delay(350);
-  }
-  throw new QualityStepError('QUALITY_MIC_ONLY_AUDIO_STALLED');
-}
-
-async function measureTrial(browser,fixture,profile,index){
+async function measureTrial(browser,fixture,profile,index,pairedLayout){
   const external=[], contexts=[];
   async function page(role) {
     const c=await browser.newContext({permissions:['microphone','camera'],viewport:{width:1440,height:870}});
     contexts.push(c);
     await validateRoots(c);
-    if(role==='student'&&profile==='compact')await installCompactProfile(c);
     await c.route('**/*',r=>{
       const u=new URL(r.request().url());
+      if(profile==='reference'&&u.href===origin+referencePath&&r.request().method()==='GET')
+        return r.fulfill({status:200,contentType:'text/html; charset=utf-8',body:refHtml,
+          headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
       if(u.origin===origin||u.origin===media)return r.continue();
       external.push(true); return r.abort();
     });
@@ -554,7 +604,12 @@ async function measureTrial(browser,fixture,profile,index){
   const teacher=await page('teacher'), pupil=await page('student');
   await gateBrowser(teacher,'TEACHER');
   await gateBrowser(pupil,'PUPIL');
-  await progress('TEACHER_LOGIN');
+  let endReference;
+  if(profile==='reference'){
+    if(!pairedLayout)throw new QualityStepError('REFERENCE_STOCK_LAYOUT_ABSENT');
+    endReference=await setupReference(teacher,pupil,fixture,pairedLayout);
+  }else{
+    await progress('TEACHER_LOGIN');
   const teacherPage = await teacher.goto(origin+rootPath+'teacher.html');
   assert.equal(teacherPage.status(),200);
   assert.equal(await teacher.locator('meta[name=tas-video-call-preview]').count(),1);
@@ -592,33 +647,22 @@ async function measureTrial(browser,fixture,profile,index){
   assert.equal((await pupilLogin).status(),200);
   await progress('PUPIL_JOIN_CONTROL');
   await button(pupil,'Подключиться').click();
-  await joinedDevices(pupil,profile!=='pupil-mic-only');
-
-  await progress('AB_BOTH_ROLE_MEDIA_'+index);
-  if(profile==='pupil-mic-only'){
-    await Promise.all([observeAudioOnly(teacher),observe(pupil)]);
-    assert.equal(await pane(teacher).locator('video').count(),0);
-  }else{
-    await Promise.all([observe(teacher),observe(pupil)]);
+  await joinedDevices(pupil);
   }
-  const compactApplied=await pupil.evaluate(()=>window.__tasCompactTrialApplied===true);
-  assert.equal(compactApplied,profile==='compact');
+  await progress('REFERENCE_BOTH_ROLE_MEDIA_'+index);
+  await Promise.all([observe(teacher),observe(pupil)]);
+  const layout={teacher:await receiverLayout(teacher),pupil:await receiverLayout(pupil)};
+  if(profile==='reference'&&JSON.stringify(layout)!==JSON.stringify(pairedLayout))
+    throw new QualityStepError('REFERENCE_LAYOUT_MISMATCH');
 
-  const pages=[teacher,pupil], pupilKind=profile==='pupil-mic-only'?'audio':'video';
-  await progress('AB_QUALITY_BASELINE_'+index);
-  const baseline=await qualityWindow(pages,8,null,pupilKind);
-  if(profile==='stock'&&![baseline.teacher,baseline.pupil].every(x=>x.renderedFpsP50>=8&&x.inboundFpsP50>=8&&x.audioPacketsReceived>0))
-    throw new QualityStepError('AB_STOCK_BASELINE_BELOW_PRECONDITION');
-  if(profile==='compact'){
-    const v=baseline.pupil;
-    if(v.captureSizes.join()!=='640x360'||!v.sendBestLayerFpsP50||Object.keys(v.layers).length!==1)
-      throw new QualityStepError('AB_COMPACT_NOT_APPLIED_ON_WIRE');
-  }
-  if(profile==='pupil-mic-only'&&(baseline.pupil.sendBestLayerFpsP50!==null||baseline.teacher.audioPacketsReceived<=0))
-    throw new QualityStepError('AB_MIC_ONLY_NOT_APPLIED_ON_WIRE');
+  const pages=[teacher,pupil];
+  await progress('REFERENCE_BASELINE_'+index);
+  const baseline=await qualityWindow(pages,8);
+  if(![baseline.teacher,baseline.pupil].every(x=>x.renderedFpsP50>=8&&x.inboundFpsP50>=8&&x.audioPacketsReceived>0))
+    throw new QualityStepError('REFERENCE_BASELINE_BELOW_PRECONDITION');
 
   await progress('AB_QUALITY_APPLY_UPLINK_'+index);
-  const pupilPath=publisherPath(baseline.last[1],'QUALITY_PUPIL',pupilKind);
+  const pupilPath=publisherPath(baseline.last[1],'QUALITY_PUPIL');
   const teacherPath=publisherPath(baseline.last[0],'QUALITY_TEACHER');
   if(pupilPath.port===teacherPath.port)throw new QualityStepError('QUALITY_DUPLICATE_SOURCE_PORT');
   const applied=await signalLink('shape',index,pupilPath.port,pupilPath.remotePort);
@@ -626,25 +670,28 @@ async function measureTrial(browser,fixture,profile,index){
 
   await delay(8000);
   await progress('AB_QUALITY_SHAPED_'+index);
-  const shaped=await qualityWindow(pages,12,pupilPath,pupilKind);
-  const shapedPathSame=tuple(publisherPath(shaped.last[1],'QUALITY_PUPIL',pupilKind))===tuple(pupilPath);
+  const shaped=await qualityWindow(pages,12,pupilPath);
+  const shapedPathSame=tuple(publisherPath(shaped.last[1],'QUALITY_PUPIL'))===tuple(pupilPath);
 
   await progress('AB_QUALITY_CLEAR_UPLINK_'+index);
   const shaping=await signalLink('clear',index);
-  assert.ok(shaping.packets>0&&shaping.bytes>0);
+  assert.ok(shaping.packets>0&&shaping.bytes>0&&shaping.drops>0);
   await delay(8000);
   await progress('AB_QUALITY_RECOVERY_'+index);
-  const recovery=await qualityWindow(pages,10,null,pupilKind);
+  const recovery=await qualityWindow(pages,10);
 
   await progress('AB_QUALITY_END_'+index);
-  const pending=teacher.waitForResponse(r=>r.url()===origin+'/api/v1/teacher/lessons/'+fixture.lessonId+'/video-call/end'&&r.request().method()==='POST',{timeout:24000});
-  await button(teacher,'Завершить для всех').click();
-  assert.equal((await pending).status(),200);
+  if(endReference)await endReference();
+  else{
+    const pending=teacher.waitForResponse(r=>r.url()===origin+'/api/v1/teacher/lessons/'+fixture.lessonId+'/video-call/end'&&r.request().method()==='POST',{timeout:24000});
+    await button(teacher,'Завершить для всех').click();
+    assert.equal((await pending).status(),200);
+  }
   await Promise.all(pages.map(p=>waitState(p,'ended')));
   assert.equal(external.length,0);
   const windowView=({teacher,pupil,elapsedMs})=>({teacher,pupil,elapsedMs});
   for(const context of contexts)await context.close();
-  return {profile,compactApplied,baseline:windowView(baseline),shaped:windowView(shaped),recovery:windowView(recovery),shaping,shapedPathSame,endedBoth:true};
+  return {profile,layout,baseline:windowView(baseline),shaped:windowView(shaped),recovery:windowView(recovery),shaping,shapedPathSame,endedBoth:true};
 }
 
 async function runBrowser() {
@@ -653,23 +700,33 @@ async function runBrowser() {
   const {chromium}=require(path.join(work,'driver/node_modules/playwright'));
   const fixture=JSON.parse(await fs.readFile(seedFile,'utf8'));
   for(const name of ['groupId','workspaceId'])assert.match(fixture[name],idPattern);
-  assert.equal(fixture.lessonIds.length,5);
+  assert.equal(fixture.lessonIds.length,4);
   for(const id of fixture.lessonIds)assert.match(id,idPattern);
-  assert.equal(new Set(fixture.lessonIds).size,5);
+  assert.equal(new Set(fixture.lessonIds).size,4);
+  await admitApi();
   browser=await chromium.launch({executablePath:process.env.SA08_CHROMIUM,args:[
     '--no-sandbox','--disable-background-networking','--no-proxy-server',
     '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--allow-loopback-in-peer-connection'
   ]});
-  const trials=[], order=['stock','compact','compact','stock','pupil-mic-only'];
+  const trials=[], order=['stock','reference','reference','stock'];
   for(const [i,profile] of order.entries()){
-    const measurement=await measureTrial(browser,{...fixture,lessonId:fixture.lessonIds[i]},profile,i+1);
+    const measurement=await measureTrial(browser,{...fixture,lessonId:fixture.lessonIds[i]},profile,i+1,trials[0]?.layout);
     trials.push(measurement);
     await fs.writeFile(path.join(work,'quality-ab-partial.json'),JSON.stringify(trials),{mode:0o600});
   }
+  // Same fake camera, capture presets, browser and SFU. Confirm base capture
+  // sizes and stock receiver layout did not change across the four rooms.
+  for(const role of ['teacher','pupil']){
+    const capture=trials[0].baseline[role].captureSizes.join();
+    if(!capture||!trials.every(x=>x.baseline[role].captureSizes.join()===capture&&
+       JSON.stringify(x.layout[role])===JSON.stringify(trials[0].layout[role])))
+      throw new QualityStepError('REFERENCE_BASELINE_NOT_COMPARABLE');
+  }
   await browser.close(); browser=undefined;
   await fs.writeFile(resultFile,JSON.stringify({
-    schema:3, simulator:'private-loopback-netem-pupil-send-only',rateKbit:112,delayMs:35,jitterMs:8,limitPackets:16,
-    trials, testDevices:'synthetic-chromium-fake-camera-audio'
+    schema:4, simulator:'private-loopback-netem-pupil-send-only',rateKbit:112,delayMs:35,jitterMs:8,limitPackets:16,
+    sdk:'same-shipped-livekit-js-2.18.6',server:'same-isolated-livekit',optionsIdentical:true,
+    boardOpen:false, trials, testDevices:'synthetic-chromium-fake-camera-audio'
   }),{mode:0o600,flag:'wx'});
 
 }
