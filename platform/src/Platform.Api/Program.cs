@@ -44,6 +44,49 @@ if (args.Contains(OwnTeacherIds.StageCommand, StringComparer.Ordinal))
     return;
 }
 
+// Read-only production call verification: no HTTP host, writes, or migrations.
+if (args.Contains("--sa08-verify-production-call-store", StringComparer.Ordinal))
+{
+    try
+    {
+        if (args.Length != 1) throw new InvalidOperationException();
+        var probe = WebApplication.CreateBuilder([]);
+        if (!probe.Environment.IsProduction() ||
+            VideoPreviewOptions.TryRead(probe.Environment, probe.Configuration) is not { } settings)
+        {
+            Console.Error.WriteLine("SA08_PRODUCTION_CONFIG_REJECTED");
+            Environment.ExitCode = 1;
+            return;
+        }
+        using var tls = await StagingDatabaseTls.ReadProductionCallStoreAsync(
+            probe.Environment, probe.Configuration, settings.StoreConnectionString);
+        await using var source = tls?.CreateDataSource(settings.StoreConnectionString) ??
+            Npgsql.NpgsqlDataSource.Create(settings.StoreConnectionString);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        if (!await PostgresCallSessionStore.IsPreviewReadyAsync(source, timeout.Token))
+        {
+            Console.Error.WriteLine("SA08_PRODUCTION_STORE_NOT_READY");
+            Environment.ExitCode = 1;
+            return;
+        }
+        using var provider = new PreviewLiveKitProvider(settings, TimeProvider.System,
+            providerDeploymentId: settings.ObservedProviderDeploymentId);
+        if (!await provider.IsReadyAsync(timeout.Token))
+        {
+            Console.Error.WriteLine("SA08_PRODUCTION_PROVIDER_NOT_READY");
+            Environment.ExitCode = 1;
+            return;
+        }
+        Console.WriteLine("SA08_PRODUCTION_STORE_AND_PROVIDER_READY");
+    }
+    catch (Exception)
+    {
+        Console.Error.WriteLine("SA08_PRODUCTION_PREFLIGHT_FAILED");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 // Private staging operator modes never start HTTP, run application migrations, or enable video.
 var sa08Command = args.FirstOrDefault(arg => arg is StagingCallStoreOperator.ProvisionCommand
     or StagingCallStoreOperator.VerifyCommand or StagingCallStoreOperator.CheckSetupCommand
@@ -159,6 +202,24 @@ if (args.Contains("--db-role-readonly", StringComparer.Ordinal))
 
 var stagingGate = StagingPilotGate.Read(builder.Environment, builder.Configuration);
 using var stagingTls = await StagingDatabaseTls.ReadAsync(builder.Environment, builder.Configuration);
+var productionCallTlsRejected = false;
+StagingDatabaseTls? productionCallTls = null;
+if (builder.Environment.IsProduction() &&
+    VideoPreviewOptions.TryRead(builder.Environment, builder.Configuration) is { } productionCalls)
+{
+    try
+    {
+        productionCallTls = await StagingDatabaseTls.ReadProductionCallStoreAsync(
+            builder.Environment, builder.Configuration, productionCalls.StoreConnectionString);
+    }
+    catch (Exception)
+    {
+        // An unavailable or untrusted optional call store must not prevent ordinary TAS startup.
+        productionCallTlsRejected = true;
+        Console.Error.WriteLine("SA08_PRODUCTION_CALL_STORE_TLS_REJECTED");
+    }
+}
+using var ownedProductionCallTls = productionCallTls;
 
 TestingHosting.Platform.Boards.HostedBoardPilot.Register(builder);
 TestingHosting.Platform.Boards.SignalRBoardPilot.Register(builder, hasPinnedAppDataSource: stagingTls is not null);
@@ -190,7 +251,7 @@ builder.Services.AddSingleton<IStudentCodeHasher>(serviceProvider =>
 SessionEndpoints.Register(builder.Services);
 StudentEndpoints.Register(builder.Services);
 LessonEndpoints.Register(builder.Services);
-TestingHosting.Platform.VideoConferencing.LessonVideoPreviewLane.Register(builder, stagingTls);
+TestingHosting.Platform.VideoConferencing.LessonVideoPreviewLane.Register(builder, stagingTls ?? productionCallTls, productionCallTlsRejected);
 SubscriptionEndpoints.Register(builder.Services);
 HomeworkEndpoints.Register(builder.Services);
 builder.Services.AddSingleton(serviceProvider => new TeacherInviteCodeIssuer(
