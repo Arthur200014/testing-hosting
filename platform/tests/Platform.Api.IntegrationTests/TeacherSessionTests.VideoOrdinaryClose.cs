@@ -551,10 +551,24 @@ public sealed partial class TeacherSessionTests
         Assert.Contains(ordinaryFiles, x => x.FileId == classFile.FileId);
         Assert.DoesNotContain(ordinaryFiles, x => x.Id == externalId);
 
-        // Configure the guarded app, but do not provision or call any media
-        // provider; worksheet reads must stay independent of LiveKit.
+        // The application registers its lane before WebApplicationFactory overrides
+        // are applied. Bind it explicitly to our isolated source; worksheet reads
+        // must never call the synthetic transport or provision any media room.
+        await using var source = NpgsqlDataSource.Create(cfg.ConnectionString);
+        var transport = new OrdinaryCloseWire();
+        using var provider = new PreviewLiveKitProvider(new VideoPreviewOptions
+        {
+            Workspaces = new HashSet<Guid> { workspace }, Host = "media.tests.invalid", ApiKey = "synthetic-panel-read",
+            ApiSecret = new string('s', 32), StoreConnectionString = cfg.ConnectionString
+        }, TimeProvider.System, transport, OrdinaryDeployment);
+        var lane = new OrdinaryHttpLane(workspace, source, provider);
         using var staged = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Staging")
-            .ConfigureAppConfiguration((_, cb) => cb.AddInMemoryCollection(OrdinaryPilotSettings(workspace))));
+            .ConfigureAppConfiguration((_, cb) => cb.AddInMemoryCollection(OrdinaryPilotSettings(workspace)))
+            .ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ILessonVideoPreviewLane>();
+                services.AddSingleton<ILessonVideoPreviewLane>(lane);
+            }));
         HttpClient Stage(AuthenticationHeaderValue? header)
         {
             var client = staged.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = OrdinaryPilotOrigin });
@@ -602,6 +616,7 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK, withoutDeleted.StatusCode);
         Assert.Empty((await withoutDeleted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("materials").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync($"/api/v1/files/{fileId:D}/content")).StatusCode);
+        Assert.Equal(0, transport.Commands);
     }
 
     private sealed class OrdinaryHttpLane(Guid workspace, NpgsqlDataSource source, PreviewLiveKitProvider provider) : ILessonVideoPreviewLane
