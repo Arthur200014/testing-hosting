@@ -228,8 +228,8 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
         .tas-workspace-task-prompt{white-space:pre-wrap;overflow-wrap:anywhere}
         .tas-board-workspace-views button.secondary{white-space:nowrap;flex:none}
         @media(max-width:600px){
-          .tas-board-with-companion .tas-board-workspace-views{flex:1 1 0;min-width:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);box-sizing:border-box}
-          .tas-board-with-companion .tas-board-workspace-views button.secondary{min-width:0;padding-inline:2px;font-size:12px}
+          .tas-board-with-companion .tas-board-workspace-views{flex:1 1 0;min-width:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(max-content,1fr);box-sizing:border-box}
+          .tas-board-with-companion .tas-board-workspace-views button.secondary{min-width:44px;padding-inline:2px;font-size:12px}
           .tas-board-with-companion .tas-board-header-context{display:none}
         }
         @media(max-width:375px){

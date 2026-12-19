@@ -399,6 +399,8 @@ try{
         await boardCoversAll();
         await assertViewsFit(width);
         if(width===390&&repeat===0){
+          await combined.setViewportSize({width:376,height:760});
+          await assertViewsFit(376);
           await combined.setViewportSize({width:320,height:760});
           await assertViewsFit(320);
           await modal.getByRole('button',{name:'Задания',exact:true}).press('Enter');
@@ -547,7 +549,7 @@ try{
     assert.equal(workspaceEvents.filter(x=>x.path.endsWith('/workspace-content')&&x.admitted).length,1);
     assert.equal(workspaceEvents.filter(x=>x.path.endsWith('/submissions')&&x.admitted).length,1);
     assert.equal(workspaceEvents.filter(x=>x.path.endsWith('/content')&&x.admitted).length,2);
-    report.push('1280/390/320 px: four fully visible, unclipped lesson tabs without horizontal scroll, >=44 px hit targets and intact keyboard selection');
+    report.push('1280/390/376/320 px: four fully visible, unclipped lesson tabs without horizontal scroll, >=44 px hit targets and intact keyboard selection');
     report.push('1280/390 px lesson materials and tasks: exact admitted student read, existing protected download helper and native submit contract with duplicate UI click suppressed, same audio, video/control and board nodes across all four tabs');
     report.push('1280/390 px both roles: full-width board with no visible video or overlay, compact keyboard icon dock, playing audio on Board and same video restored in Room, editable board and single room; teacher-only end, Escape/focus and active view retained');
     api=[];activeSession=false;mode='off';
