@@ -210,3 +210,34 @@ staging deployment.
 - До DDL выполните `dotnet /app/Platform.Api.dll --sa08-check-board-creator`. В защищённой консоли введите **отдельную от приложения** роль, которая уже может создавать схемы в этой тестовой БД и читать необходимые столбцы таблиц проверки рабочего пространства. Пароль скрыт. Владение всей БД не требуется. Проверка только читает и завершается статусом SA08_BOARD_CREATOR_READY_READ_ONLY. Если приложение работает под тем же логином, например gen_user, или может принять его роль, остановитесь: не меняйте текущие роли и права по этой инструкции.
 - Только после диагностики и отдельного согласования выполните там же с тем же точным именем базы `dotnet /app/Platform.Api.dll --sa08-provision-board-store`. Та же проверка запускается повторно перед созданием схемы. Не передавайте пароль в аргументах, чат, постоянные переменные или журнал. Успех: SA08_BOARD_STORE_PROVISIONED. Команда не обновляет уже созданную схему, не трогает существующие таблицы и их права, не переключает ни один старый писатель и не создаёт комнату.
 - Повторная `--sa08-verify-board-store` под текущей ролью приложения должна дать SA08_BOARD_STORE_READY. Она проверяет TLS, фиксированную схему, отдельную роль и её права, включая отсутствие права менять режим писателя. SA08_BOARD_RUNTIME_PRIVILEGES_REJECTED нельзя обходить более широкой ролью. Никаких прав на всю базу, старые схемы, публичного IP или новых услуг эти команды не требуют. Готовность схемы не означает включение или реальную проверку видеозвонка.
+
+### SA-09 private material copy candidates (not a storage switch)
+
+`Platform.MaterialCopy` wraps the official AWS .NET S3 SDK. The API does not reference the S3
+assembly or register the copy path. A trusted caller supplies a matching workspace, an authorized
+legacy file snapshot and its bytes. The copy service rejects deleted, unsupported, oversized or
+corrupt sources before network I/O. It writes one create-only candidate under
+`candidates/v1/{workspace}/{file}/{sha256}` and re-reads the private object to check its size and
+SHA-256. A lost write acknowledgement may be retried: only a conditional 412 means the
+candidate already exists, and it is reverified rather than replaced. Permission failures and
+provider outages never fall back to another source or return a verified receipt.
+
+The test fixture is disposable, loopback-only SeaweedFS 4.58; it uses randomly generated
+fixture credentials and a private bucket. Its digest is pinned to the upstream release.
+Run the same minimal check as CI from the repository root:
+
+```sh
+dotnet build platform/tests/Platform.MaterialCopy.Tests/Platform.MaterialCopy.Tests.csproj -c Release
+bash platform/test-fixtures/sa09-private-s3-fixture.sh dotnet test \
+  platform/tests/Platform.MaterialCopy.Tests/Platform.MaterialCopy.Tests.csproj -c Release --no-build
+```
+
+A verified **candidate** is not a published file or storage migration. No existing files,
+metadata, access rules, signed links or readers change. Before a provider is separately
+approved, verify TLS and a separate, block-public candidate bucket, enforce conditional
+creation and grant its worker role only scoped PUT/GET (no broad list, overwrite, ACL or
+delete). Keep candidates out of all download routes. The approved rollout must reconcile each
+candidate against an exact still-active source/file revision in the owning workspace before
+switching any reference, preserve the PostgreSQL original for rollback, and verify an orphan
+retention/deletion policy in the candidate-only namespace. No default provider or lifecycle
+policy is installed. Real provider behavior and production rollout remain unverified here.

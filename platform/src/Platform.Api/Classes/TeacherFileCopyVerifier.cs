@@ -19,8 +19,18 @@ internal static class TeacherFileCopyVerifier
     private const int DigestHexLength = 64;
 
     // Reads from the current stream position and never takes ownership of that stream.
-    internal static async Task<TeacherFileCopyVerification> VerifyAsync(
-        TeacherFileAsset asset, Stream candidate, CancellationToken ct = default)
+    internal static Task<TeacherFileCopyVerification> VerifyAsync(
+        TeacherFileAsset asset, Stream candidate, CancellationToken ct = default) =>
+        VerifyCoreAsync(asset, candidate, capture: null, ct);
+
+    // Keep at most the allowed, already read bytes, never the extra byte used to test EOF.
+    // The caller must not publish the captured bytes unless this returns Verified.
+    internal static Task<TeacherFileCopyVerification> VerifyAndCaptureAsync(
+        TeacherFileAsset asset, Stream candidate, Stream capture, CancellationToken ct) =>
+        VerifyCoreAsync(asset, candidate, capture, ct);
+
+    private static async Task<TeacherFileCopyVerification> VerifyCoreAsync(
+        TeacherFileAsset asset, Stream candidate, Stream? capture, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(asset);
         ArgumentNullException.ThrowIfNull(candidate);
@@ -51,6 +61,7 @@ internal static class TeacherFileCopyVerifier
                 throw new IOException("The candidate stream returned an invalid read length.");
             if (received > remaining) return TeacherFileCopyVerification.SizeMismatch;
             sha.AppendData(buffer, 0, received);
+            if (capture is not null) await capture.WriteAsync(buffer.AsMemory(0, received), ct);
             remaining -= received;
         }
 
