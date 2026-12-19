@@ -1,0 +1,204 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Npgsql;
+
+namespace TestingHosting.Platform.BackgroundJobs;
+
+internal enum BackgroundJobEnqueueDisposition { Created, Existing, Conflict }
+internal sealed record BackgroundJobEnqueueResult(Guid JobId, BackgroundJobEnqueueDisposition Disposition);
+internal sealed record BackgroundJobLease(
+    Guid WorkspaceId, Guid JobId, string Kind, string PayloadJson, int Generation, DateTime ExpiresAtUtc);
+
+// Unregistered foundation: no startup DDL, service registration, HTTP endpoints, or background processing.
+// An attempt number is a fencing generation for queue state, not an exactly-once handler guarantee.
+// Future handlers must make their side effects idempotent and transactional where appropriate.
+internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSource)
+{
+    internal const int MaxPayloadBytes = 16 * 1024;
+    private static readonly TimeSpan MaxLease = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan MaxRetry = TimeSpan.FromHours(24);
+
+    public async Task<BackgroundJobEnqueueResult> EnqueueAsync(
+        Guid workspaceId,
+        string kind,
+        string idempotencyKey,
+        string payloadJson,
+        int maxAttempts,
+        CancellationToken ct = default)
+    {
+        RequireId(workspaceId, nameof(workspaceId));
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        ArgumentNullException.ThrowIfNull(payloadJson);
+        if (!KindPattern().IsMatch(kind)) throw new ArgumentException("Invalid job kind.", nameof(kind));
+        if (!IdempotencyPattern().IsMatch(idempotencyKey))
+            throw new ArgumentException("Invalid idempotency key.", nameof(idempotencyKey));
+        if (maxAttempts is < 1 or > 10) throw new ArgumentOutOfRangeException(nameof(maxAttempts));
+        if (payloadJson.Length > MaxPayloadBytes || Encoding.UTF8.GetByteCount(payloadJson) > MaxPayloadBytes)
+            throw new ArgumentException("Job payload exceeds its byte limit.", nameof(payloadJson));
+        using (var doc = JsonDocument.Parse(payloadJson, new JsonDocumentOptions { MaxDepth = 32 }))
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException("Job payload must be a JSON object.", nameof(payloadJson));
+
+        var newId = Guid.NewGuid();
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using (var insert = new NpgsqlCommand("""
+            INSERT INTO tas_background_sa09.jobs (workspace_id, job_id, kind, idempotency_key, payload, max_attempts)
+            VALUES (@workspace, @id, @kind, @key, CAST(@payload AS jsonb), @attempts)
+            ON CONFLICT (workspace_id, idempotency_key) DO NOTHING
+            RETURNING job_id
+            """, connection))
+        {
+            SetEnqueueParameters(insert, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts);
+            insert.Parameters.AddWithValue("id", newId);
+            if (await insert.ExecuteScalarAsync(ct) is Guid insertedId)
+                return new(insertedId, BackgroundJobEnqueueDisposition.Created);
+        }
+
+        // A separate READ COMMITTED statement can see the concurrent row that an INSERT waited for.
+        // Payload, kind and max-attempts are immutable; the queue never deletes rows or rewrites their definition.
+        await using var lookup = new NpgsqlCommand("""
+            SELECT job_id, kind = @kind AND payload = CAST(@payload AS jsonb) AND max_attempts = @attempts
+            FROM tas_background_sa09.jobs WHERE workspace_id = @workspace AND idempotency_key = @key
+            """, connection);
+        SetEnqueueParameters(lookup, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts);
+        await using var reader = await lookup.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("The existing job was not found.");
+        return reader.GetBoolean(1)
+            ? new(reader.GetGuid(0), BackgroundJobEnqueueDisposition.Existing)
+            : new(Guid.Empty, BackgroundJobEnqueueDisposition.Conflict);
+    }
+
+    public async Task<BackgroundJobLease?> ClaimAsync(
+        Guid workspaceId, TimeSpan leaseDuration, CancellationToken ct = default)
+    {
+        RequireId(workspaceId, nameof(workspaceId));
+        RequireDelay(leaseDuration, MaxLease, allowZero: false, nameof(leaseDuration));
+        await using var command = dataSource.CreateCommand("""
+            WITH expired AS MATERIALIZED (
+                SELECT job_id FROM tas_background_sa09.jobs
+                WHERE workspace_id = @workspace AND state = 'running'
+                  AND attempts = max_attempts AND lease_expires_at <= statement_timestamp()
+                ORDER BY lease_expires_at, job_id
+                LIMIT 32
+                FOR UPDATE SKIP LOCKED
+            ), sweep AS (
+                UPDATE tas_background_sa09.jobs j
+                SET state = 'dead', lease_expires_at = NULL, finished_at = clock_timestamp()
+                FROM expired WHERE j.workspace_id = @workspace AND j.job_id = expired.job_id
+            ), next_job AS MATERIALIZED (
+                SELECT job_id FROM tas_background_sa09.jobs
+                WHERE workspace_id = @workspace
+                  AND ((state = 'queued' AND available_at <= statement_timestamp())
+                    OR (state = 'running' AND attempts < max_attempts AND lease_expires_at <= statement_timestamp()))
+                ORDER BY CASE WHEN state = 'running' THEN lease_expires_at ELSE available_at END, job_id
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE tas_background_sa09.jobs j
+            SET state = 'running', attempts = j.attempts + 1, lease_expires_at = clock_timestamp() + @duration
+            FROM next_job WHERE j.workspace_id = @workspace AND j.job_id = next_job.job_id
+            RETURNING j.job_id, j.kind, j.payload::text, j.attempts, j.lease_expires_at
+            """);
+        command.Parameters.AddWithValue("workspace", workspaceId);
+        command.Parameters.AddWithValue("duration", leaseDuration);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        return new(workspaceId, reader.GetGuid(0), reader.GetString(1), reader.GetString(2),
+            reader.GetInt32(3), reader.GetDateTime(4));
+    }
+
+    public Task<bool> RenewAsync(BackgroundJobLease lease, TimeSpan leaseDuration, CancellationToken ct = default)
+    {
+        RequireDelay(leaseDuration, MaxLease, allowZero: false, nameof(leaseDuration));
+        return TransitionAsync(lease, "renew", leaseDuration, ct);
+    }
+
+    public Task<bool> CompleteAsync(BackgroundJobLease lease, CancellationToken ct = default) =>
+        TransitionAsync(lease, "complete", TimeSpan.Zero, ct);
+
+    public Task<bool> RetryAsync(BackgroundJobLease lease, TimeSpan delay, CancellationToken ct = default)
+    {
+        RequireDelay(delay, MaxRetry, allowZero: true, nameof(delay));
+        return TransitionAsync(lease, "retry", delay, ct);
+    }
+
+    public async Task<bool> CancelAsync(Guid workspaceId, Guid jobId, CancellationToken ct = default)
+    {
+        RequireId(workspaceId, nameof(workspaceId));
+        RequireId(jobId, nameof(jobId));
+        await using var command = dataSource.CreateCommand("""
+            UPDATE tas_background_sa09.jobs SET state = 'cancelled', lease_expires_at = NULL, finished_at = clock_timestamp()
+            WHERE workspace_id = @workspace AND job_id = @id AND state IN ('queued', 'running')
+            """);
+        command.Parameters.AddWithValue("workspace", workspaceId);
+        command.Parameters.AddWithValue("id", jobId);
+        return await command.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    private async Task<bool> TransitionAsync(
+        BackgroundJobLease lease, string action, TimeSpan duration, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        RequireId(lease.WorkspaceId, nameof(lease.WorkspaceId));
+        RequireId(lease.JobId, nameof(lease.JobId));
+        if (lease.Generation is < 1 or > 10) throw new ArgumentOutOfRangeException(nameof(lease));
+        await using var command = dataSource.CreateCommand("""
+            WITH locked AS MATERIALIZED (
+                SELECT job_id, lease_expires_at FROM tas_background_sa09.jobs
+                WHERE workspace_id = @workspace AND job_id = @id AND state = 'running' AND attempts = @generation
+                FOR UPDATE
+            ), active AS MATERIALIZED (
+                -- Test wall-clock expiry after acquiring the lock, not when a waiting command started.
+                SELECT job_id FROM locked WHERE lease_expires_at > clock_timestamp()
+            )
+            UPDATE tas_background_sa09.jobs j
+            SET state = CASE
+                    WHEN @action = 'renew' THEN 'running'
+                    WHEN @action = 'complete' THEN 'succeeded'
+                    WHEN j.attempts = j.max_attempts THEN 'dead'
+                    ELSE 'queued' END,
+                available_at = CASE WHEN @action = 'retry' AND j.attempts < j.max_attempts
+                    THEN clock_timestamp() + @duration ELSE j.available_at END,
+                lease_expires_at = CASE WHEN @action = 'renew'
+                    THEN GREATEST(j.lease_expires_at, clock_timestamp() + @duration) ELSE NULL END,
+                finished_at = CASE WHEN @action = 'complete' OR (@action = 'retry' AND j.attempts = j.max_attempts)
+                    THEN clock_timestamp() ELSE NULL END
+            FROM active WHERE j.workspace_id = @workspace AND j.job_id = active.job_id
+            """);
+        command.Parameters.AddWithValue("workspace", lease.WorkspaceId);
+        command.Parameters.AddWithValue("id", lease.JobId);
+        command.Parameters.AddWithValue("generation", lease.Generation);
+        command.Parameters.AddWithValue("action", action);
+        command.Parameters.AddWithValue("duration", duration);
+        return await command.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    private static void SetEnqueueParameters(
+        NpgsqlCommand command, Guid workspaceId, string kind, string key, string payload, int maxAttempts)
+    {
+        command.Parameters.AddWithValue("workspace", workspaceId);
+        command.Parameters.AddWithValue("kind", kind);
+        command.Parameters.AddWithValue("key", key);
+        command.Parameters.AddWithValue("payload", payload);
+        command.Parameters.AddWithValue("attempts", maxAttempts);
+    }
+
+    private static void RequireId(Guid value, string name)
+    {
+        if (value == Guid.Empty) throw new ArgumentException("A nonempty ID is required.", name);
+    }
+
+    private static void RequireDelay(TimeSpan value, TimeSpan max, bool allowZero, string name)
+    {
+        if (value < (allowZero ? TimeSpan.Zero : TimeSpan.FromMilliseconds(1)) || value > max)
+            throw new ArgumentOutOfRangeException(name);
+    }
+
+    [GeneratedRegex(@"\A[a-z][a-z0-9._-]{0,63}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex KindPattern();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9._:-]{1,128}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex IdempotencyPattern();
+}
