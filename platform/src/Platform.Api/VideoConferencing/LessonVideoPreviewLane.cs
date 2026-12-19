@@ -32,10 +32,10 @@ internal sealed class LessonVideoPreviewLane : ILessonVideoPreviewLane, IAsyncDi
     private readonly PreviewLiveKitProvider _provider;
     private readonly PostgresCallSessionStore _store;
 
-    internal static void Register(WebApplicationBuilder builder, StagingDatabaseTls? stagingTls = null)
+    internal static void Register(WebApplicationBuilder builder, StagingDatabaseTls? stagingTls = null, bool productionStoreTlsRejected = false)
     {
         var settings = VideoPreviewOptions.TryRead(builder.Environment, builder.Configuration);
-        if (settings is not null)
+        if (settings is not null && !productionStoreTlsRejected)
             builder.Services.AddSingleton<ILessonVideoPreviewLane>(services => new LessonVideoPreviewLane(
                 settings, services.GetRequiredService<TimeProvider>(), stagingTls));
     }
