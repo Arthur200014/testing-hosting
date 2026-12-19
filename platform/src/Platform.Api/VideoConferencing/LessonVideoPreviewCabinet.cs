@@ -27,7 +27,7 @@ internal static class LessonVideoPreviewCabinet
         "board-catalog-ui.mjs", "browser-session.mjs", "cabinet.css", "class-invitation.css",
         "class-materials-ui.mjs", "class-native-homework.mjs", "class-program-ui.mjs", "design-tokens.css",
         "homework-deadline.mjs", "interactive-lesson-broker.mjs", "interactive-library.mjs", "interactive-session-client.mjs",
-        "lesson-board-ui.mjs", "lesson-materials-ui.mjs", "lesson-recordings.mjs", "lesson-topics-ui.mjs",
+        "lesson-board-ui.mjs", "lesson-workspace-content.mjs", "lesson-materials-ui.mjs", "lesson-recordings.mjs", "lesson-topics-ui.mjs",
         "material-file.mjs", "meleto-fidelity.css", "pupil-feedback.mjs", "pupil-history.mjs", "sa06-agenda-bundle.mjs",
         "sa06-session-pilot.mjs", "student-cabinet-view.mjs", "student-card.mjs", "student-entry.mjs", "student-live-lessons.mjs",
         "tas-collection.css", "tas-collection.mjs", "tas-experience.css", "tas-experience.mjs", "tas-select.css",

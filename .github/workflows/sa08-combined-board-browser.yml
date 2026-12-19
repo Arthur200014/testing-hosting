@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'platform/lesson-board-ui.mjs'
+      - 'platform/lesson-workspace-content.mjs'
       - 'platform/lesson-video-call.mjs'
       - 'platform/lesson-video-call.css'
       - 'platform/test-fixtures/lesson-video-call-browser.mjs'
@@ -24,4 +25,28 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.55.0
           npx playwright install --with-deps chromium
       - run: node platform/test-fixtures/lesson-video-call-browser.mjs --protected-gate-only
-      - run: node platform/test-fixtures/lesson-video-call-browser.mjs --combined-board-only
+      - name: Verify the full lesson workspace and capture synthetic examples
+        env:
+          TAS_COMBINED_ARTIFACTS: ${{ runner.temp }}/tas-lesson-workspace
+        run: |
+          mkdir -p "$TAS_COMBINED_ARTIFACTS"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {spawnSync} from 'node:child_process';
+          for (const role of ['student','teacher']) {
+            const shell=readFileSync('platform/'+role+'.html','utf8');
+            assert.match(shell,/lesson-workspace-content\.mjs/);
+            for (const match of shell.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+              if (!match[1].trim()) continue;
+              const parse=spawnSync(process.execPath,['--input-type=module','--check'],{input:match[1],encoding:'utf8'});
+              assert.equal(parse.status,0,parse.stderr);
+            }
+          }
+          JS
+          node platform/test-fixtures/lesson-video-call-browser.mjs --combined-board-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sa08-lesson-workspace-views
+          path: ${{ runner.temp }}/tas-lesson-workspace/*.png
+          retention-days: 7

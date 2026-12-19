@@ -33,6 +33,8 @@ assert.equal(videoAvailability(observed('ending'),'teacher').canEnd,false);
 const pageSource=(marker,board,guarded,role)=>`<!doctype html><html><head><meta charset="utf-8">${marker?'<meta name="tas-video-call-preview" content="1">':''}${guarded?'<meta name="tas-video-private-access" content="1">':''}${board?'<meta name="tas-board-hosted" content="'+origin+'"><link rel="stylesheet" href="./design-tokens.css"><link rel="stylesheet" href="./cabinet.css">':''}</head><body class="${board?role+'-cabinet':''}"><h1>Занятие</h1><div id="board"><textarea>Неизменная доска</textarea></div><div id="slot" hidden></div><script type="module">
 import {createLessonVideoMount} from './lesson-video-call.mjs';
 import {createLessonBoard} from './lesson-board-ui.mjs';
+import {createLessonWorkspaceContent} from './lesson-workspace-content.mjs';
+import {saveProtectedFile} from './material-file.mjs';
 window.initTestUi=(auth,mediaToken)=>{
 delete window.initTestUi;
 const role=location.pathname.endsWith('/student.html')?'student':'teacher';
@@ -63,7 +65,26 @@ const sdkLoader=async()=>{loads++;return {Room:FakeRoom,DisconnectReason:{ROOM_D
   ConnectionQuality:{Poor:'poor',Lost:'lost',Good:'good',Excellent:'excellent',Unknown:'unknown'},
   RoomEvent:{TrackSubscribed:'sub',TrackUnsubscribed:'unsub',Disconnected:'dc',Reconnecting:'reconnecting',Reconnected:'reconnected',ConnectionQualityChanged:'quality'}};};
 const usePinnedSdk=new URL(location.href).searchParams.get('sdk')==='native';
-const board=createLessonBoard(location.origin,()=>auth,role);
+const panelFile='c0c5ab12-0ad9-4cca-9898-249074a4cbee',panelTask='e1d23bcd-9793-4cac-b29d-c61969d9d335';
+const privateHeaders={Authorization:'Bearer '+auth};
+const withContent=createLessonWorkspaceContent({
+  load:async(lessonId,signal)=>{
+    if(role==='teacher')return {lessonId,materials:[{fileId:panelFile,title:'Рабочий лист учителя',fileName:'worksheet.txt'}],
+      assignments:[{id:panelTask,title:'Задание занятия',deadlineAt:'2099-12-24T11:00:00Z',submitted:false,graded:false}]};
+    const reply=await fetch('/api/v1/student/lessons/'+lessonId+'/workspace-content',
+      {headers:privateHeaders,credentials:'same-origin',signal});
+    if(!reply.ok)throw Error();return reply.json();
+  },
+  download:(_lesson,file)=>saveProtectedFile(location.origin,auth,file.fileId,file.fileName,role==='student'),
+  manage:role==='teacher'?(_lesson,_kind,close)=>close():undefined,
+  submit:role==='student'?async(_lesson,assignmentId,answer)=>{
+    const reply=await fetch('/api/v1/homework/native/submissions',{method:'POST',
+      headers:{...privateHeaders,'Content-Type':'application/json'},body:JSON.stringify({assignmentId,answer,submissionId:crypto.randomUUID()})});
+    if(!reply.ok)throw Error();
+  }:undefined
+});
+const board=createLessonBoard(location.origin,()=>auth,role,()=>null,
+  new URL(location.href).searchParams.has('contents')?withContent:null);
 const mount=createLessonVideoMount({role,getToken:()=>{authReads++;return auth;},sdkLoader:usePinnedSdk?undefined:sdkLoader,
   openBoard:board.callEnabled?board.openCallBoard:undefined});
 window.testUi={
@@ -127,6 +148,9 @@ try {
 const pending=[];
 let mode='off', activeSession=false, joinFailure=false, joinDenied=false, api=[];
 let observedState='active',observedGeneration=1,endResult='accepted',finishWait=null,permissionEnd=true;
+const workspaceEvents=[];
+let pendingPanelSubmission=null;
+const panelFile='c0c5ab12-0ad9-4cca-9898-249074a4cbee',panelTask='e1d23bcd-9793-4cac-b29d-c61969d9d335';
 async function serve(req,res){
   const url=new URL(req.url,'https://127.0.0.1');
   const path=url.pathname;
@@ -164,6 +188,29 @@ async function serve(req,res){
     catch{return res.writeHead(404).end();}
     const type=cabinetAsset.endsWith('.mjs')?'text/javascript':cabinetAsset.endsWith('.css')?'text/css':'text/html; charset=utf-8';
     return res.writeHead(200,{'Content-Type':type}).end(data);
+  }
+  if(path==='/api/v1/student/lessons/'+lesson+'/workspace-content'||
+     path==='/api/v1/files/'+panelFile+'/content'||path==='/api/v1/teacher/files/'+panelFile+'/content'||
+     path==='/api/v1/homework/native/submissions'){
+    const admitted=req.headers.authorization==='Bearer synthetic-cabinet-test-bearer';
+    workspaceEvents.push({path,method:req.method,admitted});
+    if(!admitted)return res.writeHead(401).end();
+    if(path.endsWith('/workspace-content')){
+      return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({
+        lessonId:lesson,materials:[{fileId:panelFile,title:'Рабочий лист ученика',fileName:'worksheet.txt'}],
+        assignments:[{id:panelTask,title:'Задание занятия',prompt:'Сформулируйте доказательство.',deadlineAt:'2099-12-24T11:00:00Z',submitted:false,graded:false}]
+      }));
+    }
+    if(path.endsWith('/submissions')){
+      assert.equal(req.method,'POST');
+      let raw='';for await(const chunk of req)raw+=chunk;
+      const body=JSON.parse(raw);
+      assert.equal(body.assignmentId,panelTask);assert.equal(body.answer,'Тестовое решение');
+      assert.match(body.submissionId,/^[0-9a-f-]{36}$/i);
+      if(pendingPanelSubmission)await pendingPanelSubmission;
+      return res.writeHead(201,{'Content-Type':'application/json'}).end('{}');
+    }
+    return res.writeHead(200,{'Content-Type':'text/plain'}).end('Synthetic current lesson worksheet');
   }
   if(!/^\/api\/v1\/(teacher|student)\/lessons\/[0-9a-f-]+\/video-call(\/(?:join|end))?$/.test(path))
     return res.writeHead(404).end();
@@ -227,9 +274,9 @@ try{
   browser=await chromium.launch({executablePath:chromiumPath,args:['--no-sandbox','--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
   const ctx=await browser.newContext({ignoreHTTPSErrors:true}),ctx2=await browser.newContext({ignoreHTTPSErrors:true});
   for(const c of [ctx,ctx2])await c.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-  async function open(context,role,pilotEnabled=true,pinnedSdk=false,board=false) {
+  async function open(context,role,pilotEnabled=true,pinnedSdk=false,board=false,contents=false) {
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(origin+pilot+role+'.html'+(pilotEnabled?'?pilot=1'+(pinnedSdk?'&sdk=native':'')+(board?'&board=1':''):''));
+    await page.goto(origin+pilot+role+'.html'+(pilotEnabled?'?pilot=1'+(pinnedSdk?'&sdk=native':'')+(board?'&board=1':'')+(contents?'&contents=1':''):''));
     await page.waitForFunction(()=>typeof window.initTestUi==='function');
     await page.evaluate(([auth,media])=>window.initTestUi(auth,media),['synthetic-cabinet-test-bearer','aaa.bbb.ccc']);
     return page;
@@ -237,7 +284,7 @@ try{
   async function checkCombinedBoard(){
     mode='observed';observedState='active';permissionEnd=true;activeSession=true;
     for(const [role,context,width] of [['teacher',ctx,1280],['student',ctx2,390]]){
-      const combined=await open(context,role,true,false,true);
+      const combined=await open(context,role,true,false,true,true);
       await combined.setViewportSize({width,height:760});
       await combined.emulateMedia({reducedMotion:'reduce'});
       if(role==='student')await combined.evaluate(()=>{Element.prototype.moveBefore=undefined;});
@@ -334,6 +381,48 @@ try{
           window.__fixtureBeforeViewChange={frame,childWindow:frame.contentWindow,sheet,media:dialog.querySelector('video'),
             audio:dialog.querySelector('audio'),dock:dialog.querySelector('.tas-lesson-video-dock')};
         });
+        if(repeat===0){
+          const materialView=modal.getByRole('button',{name:'Материалы',exact:true});
+          const taskView=modal.getByRole('button',{name:'Задания',exact:true});
+          await materialView.click();
+          await modal.getByText('Рабочий лист '+(role==='student'?'ученика':'учителя'),{exact:true}).waitFor();
+          assert.equal(await modal.locator('iframe').isVisible(),false);
+          assert.equal(await modal.locator('video:visible').count(),0);
+          await waitAudio();
+          const downloading=combined.waitForEvent('download');
+          await modal.getByRole('button',{name:'Скачать',exact:true}).click();
+          const saved=await downloading;
+          assert.equal(saved.suggestedFilename(),'worksheet.txt');
+          assert.equal(await saved.failure(),null);
+          if(process.env.TAS_COMBINED_ARTIFACTS&&role==='teacher')
+            await modal.screenshot({path:join(process.env.TAS_COMBINED_ARTIFACTS,'teacher-lesson-materials.png')});
+          await taskView.click();
+          await modal.getByText('Задание занятия',{exact:true}).waitFor();
+          assert.equal(await modal.locator('video:visible').count(),0);
+          assert.equal(await modal.locator('iframe').isVisible(),false);
+          if(role==='student'){
+            await modal.getByText('Открыть задание',{exact:true}).click();
+            await modal.getByLabel('Ваш ответ',{exact:true}).fill('Тестовое решение');
+            if(process.env.TAS_COMBINED_ARTIFACTS)
+              await modal.screenshot({path:join(process.env.TAS_COMBINED_ARTIFACTS,'student-lesson-tasks.png')});
+            let release;
+            pendingPanelSubmission=new Promise(resolve=>{release=resolve;});
+            const submitButton=modal.getByRole('button',{name:'Отправить ответ',exact:true});
+            try{
+              await submitButton.evaluate(button=>{
+                button.form.requestSubmit();
+                button.form.requestSubmit();
+              });
+              assert.equal(await submitButton.isDisabled(),true);
+              await modal.getByText('Отправляем ответ…',{exact:true}).waitFor();
+            }finally{
+              release();pendingPanelSubmission=null;
+            }
+            await modal.getByText('Сдано',{exact:true}).waitFor();
+          }else assert.equal(await modal.getByRole('button',{name:'Отправить ответ',exact:true}).count(),0);
+          await waitAudio();
+          assert.equal(await modal.evaluate(node=>node.scrollWidth),width);
+        }
         if(repeat===0)await roomView.click();
         else await roomView.press('Enter');
         assert.equal(await workspace.getAttribute('data-workspace-view'),'room');
@@ -409,6 +498,10 @@ try{
     await panel(withoutMarker).waitFor();
     assert.equal(await withoutMarker.getByRole('button',{name:'Открыть доску',exact:true}).count(),0);
     await withoutMarker.close();
+    assert.equal(workspaceEvents.filter(x=>x.path.endsWith('/workspace-content')&&x.admitted).length,1);
+    assert.equal(workspaceEvents.filter(x=>x.path.endsWith('/submissions')&&x.admitted).length,1);
+    assert.equal(workspaceEvents.filter(x=>x.path.endsWith('/content')&&x.admitted).length,2);
+    report.push('1280/390 px lesson materials and tasks: exact admitted student read, existing protected download helper and native submit contract with duplicate UI click suppressed, same audio, video/control and board nodes across all four tabs');
     report.push('1280/390 px both roles: full-width board with no visible video or overlay, compact keyboard icon dock, playing audio on Board and same video restored in Room, editable board and single room; teacher-only end, Escape/focus and active view retained');
     api=[];activeSession=false;mode='off';
   }
