@@ -123,14 +123,16 @@ internal static class LessonVideoPreviewCabinet
         {
             if (!string.Equals(config["VideoCallPreview:Enabled"], "true", StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(config["VideoCallPreview:ProductionEnabled"], "true", StringComparison.OrdinalIgnoreCase) ||
-                !HostedSignalRBoard.Enabled(config, env)) return null;
+                !config.GetValue<bool>("BoardPrototype:Enabled") ||
+                !config.GetValue<bool>("BoardPrototype:HostedPilot")) return null;
             // Bind to the exact already configured ordinary HTTPS cabinet,
             // not a staging origin and never a request-supplied host.
             try
             {
-                var hosted = HostedSignalRBoard.Origin(config, env);
-                return config["VideoCallPreview:CabinetOrigin"] == hosted.GetLeftPart(UriPartial.Authority)
-                    && hosted.Host == "arthur200014-testing-hosting-8c4e.twc1.net" ? hosted : null;
+                return config["BoardPrototype:HostedOrigin"] == ProductionApi &&
+                    config["VideoCallPreview:CabinetOrigin"] == ProductionApi &&
+                    StartupConfiguration.GetAllowedOrigins(config).Contains(ProductionApi, StringComparer.OrdinalIgnoreCase)
+                    ? new Uri(ProductionApi) : null;
             }
             catch (InvalidOperationException) { return null; }
         }
