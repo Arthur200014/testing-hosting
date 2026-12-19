@@ -90,6 +90,18 @@ window.testUi={
     let frame=0;const timer=setInterval(()=>{ctx.fillStyle=frame++%2?'magenta':'lime';ctx.fillRect(0,0,50,50);},90);
     return node;
   },detach(node){node.stopFixture();}},{trackSid:'combined-media-fixture'}),
+  liveAudio:()=>currentRoom.listeners.get('sub')?.({kind:'audio',attach(){
+    // Native Chromium playback clock; muted synthetic PCM only, no live microphone/device.
+    const node=document.createElement('audio');node.muted=true;node.loop=true;
+    const rate=8000,pcm=rate*30*2,bytes=new Uint8Array(44+pcm),view=new DataView(bytes.buffer);
+    for(const [offset,label] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']])
+      for(let i=0;i<4;i++)bytes[offset+i]=label.charCodeAt(i);
+    view.setUint32(4,36+pcm,true);view.setUint32(16,16,true);view.setUint16(20,1,true);
+    view.setUint16(22,1,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);
+    view.setUint16(32,2,true);view.setUint16(34,16,true);view.setUint32(40,pcm,true);
+    node.src=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
+    return node;
+  },detach(node){node.pause();URL.revokeObjectURL(node.src);node.removeAttribute('src');}},{trackSid:'combined-audio-fixture'}),
   fakeRemote:()=>currentRoom.listeners.get('sub')?.({kind:'video',attach(){
     const node=document.createElement('video');node.play=()=>Promise.resolve();return node;
   },detach(){}},{trackSid:'remote-fixture'}),
@@ -236,9 +248,17 @@ try{
       await combined.getByRole('button',{name:'Микрофон',exact:true}).click();
       await combined.getByRole('button',{name:'Камера',exact:true}).click();
       await combined.waitForFunction(()=>window.testUi.audit().transitions.length===2);
-      await combined.evaluate(()=>window.testUi.liveRemote());
-      await combined.waitForFunction(()=>document.querySelector('[data-lesson-call-track=video]')?.currentTime>0);
-      await combined.evaluate(()=>{window.originalRoomVideo=document.querySelector('[data-lesson-call-track=video]');window.beforeBoardTime=window.originalRoomVideo.currentTime;});
+      await combined.evaluate(()=>{window.testUi.liveRemote();window.testUi.liveAudio();});
+      await combined.waitForFunction(()=>['video','audio'].every(kind=>document.querySelector('[data-lesson-call-track='+kind+']')?.currentTime>0));
+      await combined.evaluate(()=>{
+        window.originalRoomVideo=document.querySelector('[data-lesson-call-track=video]');
+        window.originalRoomAudio=document.querySelector('[data-lesson-call-track=audio]');
+        window.originalAudioSrc=window.originalRoomAudio.src;
+      });
+      const waitAudio=async()=>{
+        await combined.evaluate(()=>{window.beforeBoardAudio=window.originalRoomAudio.currentTime;});
+        await combined.waitForFunction(()=>!window.originalRoomAudio.paused&&window.originalRoomAudio.currentTime>window.beforeBoardAudio+0.12);
+      };
       for(let repeat=0;repeat<2;repeat++){
         await combined.getByRole('button',{name:'Открыть доску',exact:true}).click();
         const modal=combined.locator('dialog[open]');
@@ -246,17 +266,49 @@ try{
         const editor=modal.frameLocator('iframe');
         await editor.locator('body[data-lesson="'+lesson+'"]').waitFor();
         const panelInBoard=modal.locator('.tas-lesson-video');
-        await panelInBoard.waitFor();
-        assert.equal(await combined.locator('.tas-lesson-video').count(),1);
-        assert.equal(await panelInBoard.locator('[data-lesson-call-track=video]').evaluate(node=>node===window.originalRoomVideo),true);
-        assert.equal(await panelInBoard.getByRole('button',{name:'Микрофон',exact:true}).getAttribute('aria-pressed'),'true');
-        await combined.waitForFunction(()=>window.originalRoomVideo.currentTime>window.beforeBoardTime&&!window.originalRoomVideo.paused);
-        assert.equal(await modal.evaluate(node=>node.scrollWidth),width);
-        const area=await modal.locator('iframe').boundingBox();
-        assert.ok(area.width>=width*0.67&&area.height>400);
         const workspace=modal.locator('.tas-board-work-area');
-        const companion=await modal.locator('.tas-board-companion').boundingBox();
-        assert.ok(area.x+area.width<=companion.x+1||area.y+area.height<=companion.y+1,'call must not overlay the writable frame');
+        const footer=modal.locator('.tas-board-workspace-footer');
+        const dock=footer.locator('.tas-lesson-video-dock');
+        await footer.waitFor();
+        assert.equal(await combined.locator('.tas-lesson-video').count(),1);
+        assert.equal(await modal.locator('.tas-lesson-video-dock').count(),1);
+        assert.equal(await panelInBoard.locator('[data-lesson-call-track=video]').evaluate(node=>node===window.originalRoomVideo),true);
+        assert.equal(await panelInBoard.locator('[data-lesson-call-track=audio]').evaluate(node=>
+          node===window.originalRoomAudio&&node.src===window.originalAudioSrc),true);
+        const mic=dock.getByRole('button',{name:'Микрофон',exact:true});
+        const camera=dock.getByRole('button',{name:'Камера',exact:true});
+        const end=dock.getByRole('button',{name:'Завершить для всех',exact:true});
+        const leave=dock.getByRole('button',{name:'Выйти из звонка',exact:true});
+        const share=dock.getByRole('button',{name:'Ссылка ученику',exact:true});
+        assert.equal(await mic.getAttribute('aria-pressed'),'true');
+        assert.equal(await camera.getAttribute('aria-pressed'),'true');
+        assert.equal(await end.count(),role==='teacher'?1:0);
+        const iconButtons=role==='teacher'?[mic,camera,leave,end]:[mic,camera,leave];
+        if(role==='teacher'){
+          assert.equal(await share.count(),1);
+          iconButtons.push(share);
+          assert.equal(await end.evaluate(el=>{
+            const style=getComputedStyle(el);
+            return [style.color,style.backgroundColor,style.borderColor].some(value=>{
+              const [r,g,b]=(value.match(/[\d.]+/g)??[]).map(Number);
+              return r>g+28&&r>b+18;
+            });
+          }),true);
+        }else assert.equal(await share.count(),0);
+        for(const button of iconButtons){
+          assert.equal(await button.isVisible(),true);
+          assert.equal(await button.locator('svg').count(),1);
+          const hit=await button.boundingBox();
+          assert.ok(hit.width>=44&&hit.height>=44,'icon hit target must be at least 44×44 CSS px');
+          assert.ok(hit.y>=0&&hit.y+hit.height<=760,'dock buttons stay in viewport');
+          const showEndLabel=width>=650&&await button.getAttribute('data-call-control')==='end';
+          assert.equal(await button.evaluate(el=>[...el.childNodes].every(node=>{
+            if(node.nodeType===Node.TEXT_NODE)return !node.textContent.trim();
+            if(node.matches('svg')||!node.textContent.trim())return true;
+            const style=getComputedStyle(node),{width,height}=node.getBoundingClientRect();
+            return style.display==='none'||style.visibility==='hidden'||(width<=1&&height<=1&&style.overflow==='hidden');
+          })),!showEndLabel,'compact controls hide labels except the wide red end action');
+        }
         const roomView=modal.getByRole('button',{name:'Комната',exact:true});
         const boardView=modal.getByRole('button',{name:'Доска',exact:true});
         assert.equal(await workspace.getAttribute('data-workspace-view'),'board');
@@ -264,11 +316,23 @@ try{
         const chipColors=locator=>locator.evaluate(el=>{const style=getComputedStyle(el);return [style.backgroundColor,style.borderColor,style.color];});
         assert.deepEqual(await chipColors(boardView),['rgb(255, 255, 255)','rgb(205, 189, 233)','rgb(81, 54, 138)']);
         assert.deepEqual(await chipColors(roomView),['rgba(0, 0, 0, 0)','rgba(0, 0, 0, 0)','rgb(73, 66, 85)']);
+        const boardCoversAll=async()=>{
+          assert.equal(await modal.locator('video:visible').count(),0);
+          assert.equal(await modal.evaluate(node=>node.scrollWidth),width);
+          const area=await modal.locator('iframe').boundingBox();
+          const bar=await footer.boundingBox();
+          const viewport=await modal.boundingBox();
+          assert.ok(area.width>=width-2&&Math.abs(area.x-viewport.x)<=1&&area.height>400);
+          assert.ok(area.y+area.height<=bar.y+1,'workspace footer must not overlay the writable frame');
+        };
+        await boardCoversAll();
+        await waitAudio();
         await modal.evaluate(dialog=>{
           const frame=dialog.querySelector('iframe');
           const sheet=frame.contentDocument.querySelector('textarea');
           sheet.value='Решение на доске';
-          window.__fixtureBeforeViewChange={frame,childWindow:frame.contentWindow,sheet,media:dialog.querySelector('video')};
+          window.__fixtureBeforeViewChange={frame,childWindow:frame.contentWindow,sheet,media:dialog.querySelector('video'),
+            audio:dialog.querySelector('audio'),dock:dialog.querySelector('.tas-lesson-video-dock')};
         });
         if(repeat===0)await roomView.click();
         else await roomView.press('Enter');
@@ -279,10 +343,10 @@ try{
         assert.deepEqual(await chipColors(boardView),['rgba(0, 0, 0, 0)','rgba(0, 0, 0, 0)','rgb(73, 66, 85)']);
         assert.equal(await modal.locator('iframe').isVisible(),false);
         assert.equal(await panelInBoard.locator('video').isVisible(),true);
-        assert.equal(await panelInBoard.getByRole('button',{name:'Микрофон',exact:true}).getAttribute('aria-pressed'),'true');
-        assert.equal(await panelInBoard.getByRole('button',{name:'Камера',exact:true}).getAttribute('aria-pressed'),'true');
-        assert.equal(await panelInBoard.getByRole('button',{name:'Завершить для всех',exact:true}).count(),role==='teacher'?1:0);
+        assert.equal(await mic.getAttribute('aria-pressed'),'true');
+        assert.equal(await camera.getAttribute('aria-pressed'),'true');
         assert.equal(await modal.evaluate(node=>node.scrollWidth),width);
+        await combined.waitForFunction(()=>!window.originalRoomVideo.paused);
         if(repeat===0&&process.env.TAS_COMBINED_ARTIFACTS)
           await modal.screenshot({path:join(process.env.TAS_COMBINED_ARTIFACTS,role+'-call-room.png')});
         await boardView.press('Space');
@@ -291,20 +355,31 @@ try{
         assert.equal(await roomView.getAttribute('aria-pressed'),'false');
         assert.equal(await boardView.evaluate(el=>el.matches(':focus-visible')&&getComputedStyle(el).outlineWidth==='2px'),true);
         assert.equal(await editor.getByRole('textbox').inputValue(),'Решение на доске');
+        await boardCoversAll();
         assert.equal(await modal.evaluate(dialog=>{
           const ref=window.__fixtureBeforeViewChange;
           const frame=dialog.querySelector('iframe');
-          return ref.frame===frame&&ref.childWindow===frame.contentWindow&&ref.sheet===frame.contentDocument.querySelector('textarea')&&ref.media===dialog.querySelector('video');
+          return ref.frame===frame&&ref.childWindow===frame.contentWindow&&ref.sheet===frame.contentDocument.querySelector('textarea')&&
+            ref.media===dialog.querySelector('video')&&ref.audio===dialog.querySelector('audio')&&ref.dock===dialog.querySelector('.tas-lesson-video-dock');
         }),true);
-        await combined.waitForFunction(()=>!window.originalRoomVideo.paused);
-        assert.deepEqual((await audit(combined)).transitions,[['mic',true],['camera',true]]);
+        await waitAudio();
+        if(repeat===0){
+          await boardView.focus();
+          await mic.press('Tab');
+          assert.equal(await camera.evaluate(el=>el===document.activeElement&&el.matches(':focus-visible')),true);
+          await mic.press('Space');
+          assert.equal(await mic.getAttribute('aria-pressed'),'false');
+          await mic.press('Space');
+          assert.equal(await mic.getAttribute('aria-pressed'),'true');
+          await camera.press('Enter');
+          assert.equal(await camera.getAttribute('aria-pressed'),'false');
+          await camera.press('Enter');
+          assert.equal(await camera.getAttribute('aria-pressed'),'true');
+        }
+        assert.deepEqual((await audit(combined)).transitions,
+          [['mic',true],['camera',true],['mic',false],['mic',true],['camera',false],['camera',true]]);
         assert.equal((await audit(combined)).connects,1);
         assert.equal((await audit(combined)).leaves,0);
-        if(width<700){
-          const mic=await panelInBoard.getByRole('button',{name:'Микрофон',exact:true}).boundingBox();
-          const camera=await panelInBoard.getByRole('button',{name:'Камера',exact:true}).boundingBox();
-          assert.ok(Math.max(mic.y+mic.height,camera.y+camera.height)<=760);
-        }
         if(repeat===0&&process.env.TAS_COMBINED_ARTIFACTS)
           await modal.screenshot({path:join(process.env.TAS_COMBINED_ARTIFACTS,role+'-call-board.png')});
         await combined.evaluate(id=>window.testUi.remount(id),lesson);
@@ -321,7 +396,7 @@ try{
         await modal.waitFor({state:'detached'});
         assert.deepEqual(await combined.evaluate(()=>({focus:document.activeElement?.textContent,
           same:document.querySelector('#slot [data-lesson-call-track=video]')===window.originalRoomVideo,
-          running:!window.originalRoomVideo.paused})),{focus:'Открыть доску',same:true,running:true});
+          running:!window.originalRoomAudio.paused})),{focus:'Открыть доску',same:true,running:true});
         const state=await audit(combined);
         assert.equal(state.connects,1);assert.equal(state.leaves,0);
       }
@@ -334,7 +409,7 @@ try{
     await panel(withoutMarker).waitFor();
     assert.equal(await withoutMarker.getByRole('button',{name:'Открыть доску',exact:true}).count(),0);
     await withoutMarker.close();
-    report.push('1280/390 px both roles: Room → Board by pointer/keyboard, distinct active chip with real cabinet CSS and visible keyboard focus; same writable frame, edited sheet, playing media node, microphone/camera and one join; non-overlapping call, teacher-only end, Escape/focus preserved; unmarked board remains disabled');
+    report.push('1280/390 px both roles: full-width board with no visible video or overlay, compact keyboard icon dock, playing audio on Board and same video restored in Room, editable board and single room; teacher-only end, Escape/focus and active view retained');
     api=[];activeSession=false;mode='off';
   }
   async function checkWeakLinkHint(t){
