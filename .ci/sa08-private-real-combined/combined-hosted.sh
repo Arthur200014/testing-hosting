@@ -23,7 +23,7 @@ cleanup_outer() {
 }
 trap cleanup_outer EXIT
 
-[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-real-room-views-20261220 ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-room-dock-real-20261220 ]]
 [[ ${GITHUB_REPOSITORY,,} == arthur200014/testing-hosting && $(uname -m) == x86_64 && $(id -u) -ne 0 ]]
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]]
 [[ -d /usr/lib/postgresql/16/bin && -x /usr/bin/certutil ]]
@@ -149,9 +149,11 @@ evidence="$work/combined-browser-evidence.private.json"
 jq -ec --arg app "$APP_COMMIT" '
   def media_ok: (.audioPackets >= 5 and .audioSamples >= 1 and
     .videoPackets >= 5 and .framesDecoded >= 4 and .renderedFrames >= 4);
+  def board_audio_ok: (.audioPackets>=5 and .audioSamples>0 and .audioClockAdvanced and .videoHidden);
   select(.schema==1 and (.teacherInitial|media_ok) and (.pupilInitial|media_ok) and
     (.teacherInRoom|media_ok) and (.pupilInRoom|media_ok) and
-    (.teacherDuring|media_ok) and (.pupilDuring|media_ok) and
+    (.teacherBoardAudio|board_audio_ok) and (.pupilBoardAudio|board_audio_ok) and
+    (.teacherDuring|board_audio_ok) and (.pupilDuring|board_audio_ok) and
     .desktopAndMobileWorkspaceSwitch and .sameMediaAndBoardFrameAfterSwitch and
     .visibleBeforePointerUp==3 and .sameDurableBoardSockets and .postCallStroke and
     .remoteMediaDetached==2 and .bothShowEnded and .pupilDisconnectReason=="ROOM_DELETED" and
