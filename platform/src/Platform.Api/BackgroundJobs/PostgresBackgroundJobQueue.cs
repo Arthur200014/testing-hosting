@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -29,6 +30,37 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         int maxAttempts,
         CancellationToken ct = default)
     {
+        ValidateEnqueue(workspaceId, kind, idempotencyKey, payloadJson, maxAttempts);
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        return await EnqueueCoreAsync(connection, null, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts, ct);
+    }
+
+    // The caller owns authorization, domain idempotency, and commit/rollback. Do not commit domain changes on Conflict.
+    // The job is only durable once this transaction commits; an Existing result only deduplicates the queue row.
+    internal static async Task<BackgroundJobEnqueueResult> EnqueueInTransactionAsync(
+        NpgsqlTransaction transaction,
+        Guid workspaceId,
+        string kind,
+        string idempotencyKey,
+        string payloadJson,
+        int maxAttempts,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ValidateEnqueue(workspaceId, kind, idempotencyKey, payloadJson, maxAttempts);
+
+        // Npgsql's IsolationLevel getter also rejects completed/disposed transactions. Never fall back to autocommit.
+        if (transaction.IsolationLevel != IsolationLevel.ReadCommitted)
+            throw new ArgumentException("Queue enqueue requires a READ COMMITTED transaction.", nameof(transaction));
+        var connection = transaction.Connection ?? throw new InvalidOperationException("The transaction has no connection.");
+        if (connection.State != ConnectionState.Open)
+            throw new InvalidOperationException("The transaction connection is not open.");
+
+        return await EnqueueCoreAsync(connection, transaction, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts, ct);
+    }
+
+    private static void ValidateEnqueue(Guid workspaceId, string kind, string idempotencyKey, string payloadJson, int maxAttempts)
+    {
         RequireId(workspaceId, nameof(workspaceId));
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(idempotencyKey);
@@ -42,15 +74,25 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         using (var doc = JsonDocument.Parse(payloadJson, new JsonDocumentOptions { MaxDepth = 32 }))
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
                 throw new ArgumentException("Job payload must be a JSON object.", nameof(payloadJson));
+    }
 
+    private static async Task<BackgroundJobEnqueueResult> EnqueueCoreAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        Guid workspaceId,
+        string kind,
+        string idempotencyKey,
+        string payloadJson,
+        int maxAttempts,
+        CancellationToken ct)
+    {
         var newId = Guid.NewGuid();
-        await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using (var insert = new NpgsqlCommand("""
             INSERT INTO tas_background_sa09.jobs (workspace_id, job_id, kind, idempotency_key, payload, max_attempts)
             VALUES (@workspace, @id, @kind, @key, CAST(@payload AS jsonb), @attempts)
             ON CONFLICT (workspace_id, idempotency_key) DO NOTHING
             RETURNING job_id
-            """, connection))
+            """, connection, transaction))
         {
             SetEnqueueParameters(insert, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts);
             insert.Parameters.AddWithValue("id", newId);
@@ -63,7 +105,7 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         await using var lookup = new NpgsqlCommand("""
             SELECT job_id, kind = @kind AND payload = CAST(@payload AS jsonb) AND max_attempts = @attempts
             FROM tas_background_sa09.jobs WHERE workspace_id = @workspace AND idempotency_key = @key
-            """, connection);
+            """, connection, transaction);
         SetEnqueueParameters(lookup, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts);
         await using var reader = await lookup.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("The existing job was not found.");
