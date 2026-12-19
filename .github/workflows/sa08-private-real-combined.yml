@@ -1,0 +1,30 @@
+name: SA08 isolated actual LiveKit and SignalR lesson
+on:
+  push:
+    branches: ['probe/sa08-private-real-combined-20261219']
+    paths: ['.github/workflows/sa08-private-real-combined.yml', '.ci/sa08-private-real-combined/**']
+permissions:
+  contents: read
+concurrency:
+  group: sa08-private-real-combined
+  cancel-in-progress: false
+jobs:
+  combined:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      APP_COMMIT: 30ca0779458befd3e8439457aa1779b5fbd1607d
+    steps:
+      - name: Checkout only the disposable controls
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: control
+          persist-credentials: false
+      - name: Checkout exact tested public application source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.APP_COMMIT }}
+          path: application
+          persist-credentials: false
+      - name: Run stock protected cabinet, LiveKit media and SignalR scene
+        run: bash control/.ci/sa08-private-real-combined/combined-hosted.sh "$GITHUB_WORKSPACE/application"
