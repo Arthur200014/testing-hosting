@@ -23,7 +23,7 @@ cleanup_outer() {
 }
 trap cleanup_outer EXIT
 
-[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-quality-20261220 ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-quality-live-layer-20261220 ]]
 [[ ${GITHUB_REPOSITORY,,} == arthur200014/testing-hosting && $(uname -m) == x86_64 && $(id -u) -ne 0 ]]
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]]
 [[ -d /usr/lib/postgresql/16/bin && -x /usr/bin/certutil ]]
@@ -144,7 +144,7 @@ shape_controller(){
         sudo -n ip netns exec "$ns" tc qdisc add dev lo root handle 1: prio bands 3 \
           priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 || return 1
         sudo -n ip netns exec "$ns" tc qdisc add dev lo parent 1:1 handle 10: netem \
-          limit 16 delay 35ms 8ms rate 112kbit || return 1
+          limit 16 delay 35ms 8ms rate 240kbit || return 1
         sudo -n ip netns exec "$ns" tc filter add dev lo parent 1: protocol ip pref 1 u32 \
           match ip protocol 17 0xff \
           match ip sport "$port" 0xffff match ip dport "$remote_port" 0xffff flowid 1:1 || return 1
@@ -201,6 +201,9 @@ if [[ $result != 0 ]]; then
   if [[ -s "$work/quality-baseline.partial.json" ]]; then
     jq -ec '{baselineCounters:{teacher:(.teacher|{renderedP50,decodedP50,audioPackets}),pupil:(.pupil|{renderedP50,decodedP50,audioPackets})}}' "$work/quality-baseline.partial.json"
   fi
+  if [[ -s "$work/quality-live-partial.jsonl" ]]; then
+    jq -ec '{partialLiveLayerObservation:.}' "$work/quality-live-partial.jsonl"
+  fi
   finished=true
   exit 1
 fi
@@ -208,9 +211,12 @@ fi
 evidence="$work/combined-browser-evidence.private.json"
 jq -ec --arg app "$APP_COMMIT" '
 
-  select(.schema==2 and .endedBoth and .shapedPathSame and .shaping.bytes>0 and .shaping.packets>0 and
-    .shaping.drops>0 and .baseline.teacher.renderedFpsP50>=8 and .baseline.pupil.renderedFpsP50>=8)
-  | {status:"MEASURED", mode:"isolated_stock_tas_one_way_udp", source:$app,namespaceRemoved:true,
+
+  select(.schema==4 and .endedBoth and .shapedPathSame and .shaping.bytes>0 and .shaping.packets>0 and
+    .baseline.teacher.renderedFpsP50>=8 and .baseline.pupil.renderedFpsP50>=8 and
+    (.layerStates.lowStable.activeRids==["q"]) and (.shapedLow.pupil.wireRids==["q"]) and
+    (.layerStates.highStable.activeRids==["f","h","q"]) and (.layerStates.stillSame.sameAudio and .layerStates.stillSame.sameVideo))
+  | {status:"MEASURED_LIVE_LAYER", mode:"isolated_stock_tas_same_stream_240kbit_udp",source:$app,namespaceRemoved:true,
      wanNotTested:true, measurements:.}
 ' "$evidence"
 finished=true

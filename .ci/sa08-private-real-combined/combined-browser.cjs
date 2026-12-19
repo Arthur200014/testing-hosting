@@ -136,6 +136,24 @@ function validateRoots(browserContext) {
     }});
     const callbacks=new WeakMap();
     let serial=0;
+    let layerRefs=null;
+    Object.defineProperty(window,'__sa08LayerTrialState',{configurable:false,value:()=>{
+      const refs=window.__sa08DisposablePupilTracks?.();
+      if(!refs||refs.room.state!=='connected'||!refs.camera?.track||!refs.microphone?.track)return null;
+      const video=refs.camera.track, audio=refs.microphone.track;
+      const senders=[...peers].filter(pc=>pc.connectionState!=='closed').flatMap(pc=>pc.getSenders());
+      const vs=senders.filter(s=>s.track===video.mediaStreamTrack);
+      const as=senders.filter(s=>s.track===audio.mediaStreamTrack);
+      if(vs.length!==1||as.length!==1)return null;
+      if(!layerRefs)layerRefs={room:refs.room,camera:refs.camera,microphone:refs.microphone,video,audio,vs:vs[0],as:as[0]};
+      const sameVideo=refs.room===layerRefs.room&&refs.camera===layerRefs.camera&&video===layerRefs.video&&vs[0]===layerRefs.vs;
+      const sameAudio=refs.microphone===layerRefs.microphone&&audio===layerRefs.audio&&as[0]===layerRefs.as;
+      const encodings=vs[0].getParameters().encodings.map(e=>({rid:e.rid,active:e.active!==false}))
+        .filter(e=>['q','h','f'].includes(e.rid));
+      return {sameVideo,sameAudio,micOn:!refs.microphone.isMuted&&audio.mediaStreamTrack.enabled,
+        cameraOn:!refs.camera.isMuted&&video.mediaStreamTrack.enabled,
+        activeRids:encodings.filter(e=>e.active).map(e=>e.rid).sort(),allRids:encodings.map(e=>e.rid).sort()};
+    }});
 
     const mediaFields=['id','timestamp','rid','kind','mediaType','active','bytesSent','bytesReceived',
       'packetsSent','packetsReceived','packetsLost','retransmittedPacketsSent','frames','framesPerSecond',
@@ -395,7 +413,11 @@ function totals(records,name,field){
 function statsAt(records){
   const widthLabel=row=>row?.frameWidth&&row?.frameHeight ? [row.frameWidth,row.frameHeight].join('x') : null;
   const resolutions=[...new Set(records.map(x=>x.display.every(y=>y>0)?x.display.join('x'):null).filter(Boolean))].sort();
-  const encodeRids=[...new Set(records.flatMap(x=>x.outVideo.filter(r=>r.active!==false&&r.frameWidth>0).map(r=>r.rid??'single')))];
+  const encodeRids=[...new Set(records.flatMap(x=>x.outVideo.filter(r=>r.frameWidth>0).map(r=>r.rid??'single')))];
+  const wireRids=encodeRids.filter(rid=>{
+    const v=records.map(x=>({...x,outVideo:x.outVideo.filter(r=>(r.rid??'single')===rid)}));
+    return (totals(v,'outVideo','framesSent')??0)>0;
+  }).filter(x=>['q','h','f','single'].includes(x)).sort();
   const layers=Object.fromEntries(encodeRids.filter(x=>['q','h','f','single'].includes(x)).map(rid=>{
     const v=records.map(x=>({...x,outVideo:x.outVideo.filter(r=>(r.rid??'single')===rid)}));
     return [rid,{fpsP50:qtile(series(v,'outVideo','framesSent'),.5),kbpsP50:qtile(series(v,'outVideo','bytesSent').map(n=>n===null?null:8*n/1000),.5),
@@ -409,7 +431,7 @@ function statsAt(records){
   return {
     captureFpsP50:qtile(series(records,'sources','frames','max'),.5),
     sendBestLayerFpsP50:qtile(series(records,'outVideo','framesSent','max'),.5),
-    sendTotalKbpsP50:qtile(series(records,'outVideo','bytesSent').map(n=>n===null?null:8*n/1000),.5),layers,
+    sendTotalKbpsP50:qtile(series(records,'outVideo','bytesSent').map(n=>n===null?null:8*n/1000),.5),layers,wireRids,
     sendLimits:[...new Set(records.flatMap(x=>x.outVideo.map(r=>r.qualityLimitationReason)).filter(x=>['none','cpu','bandwidth','other'].includes(x)))].sort(),
     inboundFpsP50:qtile(series(records,'inVideo','framesDecoded','max'),.5),
     inboundKbpsP50:qtile(series(records,'inVideo','bytesReceived').map(n=>n===null?null:8*n/1000),.5),
@@ -481,6 +503,63 @@ async function qualityWindow(pages,periods,expectedPupil=null){
     elapsedMs:Math.round(collected[0].at(-1).elapsed-collected[0][0].elapsed)};
 }
 
+
+async function installObservePupilRoom(context){
+  await context.addInitScript(()=>{
+    let shipped=null,cached=null,pupilRoom=null;
+    Object.defineProperty(globalThis,'LivekitClient',{
+      configurable:true,
+      set(value){shipped=value;cached=null;},
+      get(){
+        if(!shipped?.Room)return shipped;
+        if(!cached){
+          class ObservedPupilRoom extends shipped.Room {
+            constructor(options){super(options);pupilRoom=this;}
+          }
+          cached={...shipped,Room:ObservedPupilRoom};
+        }
+        return cached;
+      }
+    });
+    function refs(){
+      if(!pupilRoom||!shipped?.Track?.Source)return null;
+      return {room:pupilRoom,
+        camera:pupilRoom.localParticipant.getTrackPublication(shipped.Track.Source.Camera),
+        microphone:pupilRoom.localParticipant.getTrackPublication(shipped.Track.Source.Microphone)};
+    }
+    Object.defineProperty(window,'__sa08DisposablePupilTracks',{configurable:false,value:refs});
+    Object.defineProperty(window,'__sa08DisposableMaxLayer',{configurable:false,value:mode=>{
+      const view=refs();
+      if(view?.room.state!=='connected'||!['LOW','HIGH'].includes(mode))return false;
+      const quality=shipped?.VideoQuality?.[mode],track=view.camera?.track;
+      if(!Number.isInteger(quality)||typeof track?.setPublishingQuality!=='function'||view.camera.isMuted)return false;
+      track.setPublishingQuality(quality);
+      return true;
+    }});
+  });
+}
+async function waitLayerState(pupil,want){
+  await pupil.waitForFunction(expected=>{
+    const s=window.__sa08LayerTrialState();
+    return !!s&&s.sameVideo&&s.sameAudio&&s.cameraOn&&s.micOn&&s.activeRids.join(',')===expected&&s.allRids.join(',')==='f,h,q';
+  },want,{timeout:5000});
+  return await pupil.evaluate(()=>window.__sa08LayerTrialState());
+}
+async function writeWindow(label, {teacher,pupil,elapsedMs},state=null) {
+  await fs.appendFile(path.join(work,'quality-live-partial.jsonl'),JSON.stringify({
+    label,elapsedMs,teacher,pupil,state
+  })+'\n',{mode:0o600});
+}
+async function setLayer(pupil,mode,want){
+  assert.ok(await pupil.evaluate(change=>window.__sa08DisposableMaxLayer(change),mode));
+  try{return await waitLayerState(pupil,want);}
+  catch{
+    const observed=await pupil.evaluate(()=>window.__sa08LayerTrialState());
+    await fs.appendFile(path.join(work,'quality-live-partial.jsonl'),JSON.stringify({label:'requested-'+mode,state:observed})+'\n',{mode:0o600});
+    throw new QualityStepError('QUALITY_LAYER_COMMAND_NOMINATION_FAILED');
+  }
+}
+
 async function runBrowser() {
   if(process.env.TAS_SA08_REAL_COMBINED!=='1')throw Error('REAL_COMBINED_OPT_IN_REQUIRED');
   const witness=require('./ordinary-close-observer.cjs');
@@ -499,6 +578,7 @@ async function runBrowser() {
     const c=await browser.newContext({permissions:['microphone','camera'],viewport:{width:1440,height:870}});
     contexts.push(c);
     await validateRoots(c);
+    if(role==='student')await installObservePupilRoom(c);
     if(witness)await witness.installStockCloseObservation(c);
     await c.route('**/*',r=>{
       const u=new URL(r.request().url());
@@ -571,6 +651,8 @@ async function runBrowser() {
   await progress('BOTH_ROLE_MEDIA');
   const [teacherInitial,pupilInitial]=await Promise.all([observe(teacher),observe(pupil)]);
 
+  await progress('QUALITY_LAYERS_INITIAL');
+  const initialLayers=await waitLayerState(pupil,'f,h,q');
   await progress('QUALITY_BASELINE');
   const pages=[teacher,pupil];
   const baseline=await qualityWindow(pages,8);
@@ -585,16 +667,39 @@ async function runBrowser() {
   if(pupilPath.port===teacherPath.port)throw new QualityStepError('QUALITY_DUPLICATE_SOURCE_PORT');
   const applied=await signalLink('shape',pupilPath.port,pupilPath.remotePort);
   if(applied.applied!==true)throw new QualityStepError(applied.stage==='LIVEKIT_SOCKET_UNVERIFIED'?'QUALITY_LIVEKIT_SOCKET_UNVERIFIED':'QUALITY_LINK_INSTALL_FAILED');
+
   await delay(8000);
-  await progress('QUALITY_SHAPED');
-  const shaped=await qualityWindow(pages,12,pupilPath);
-  const shapedPathSame=tuple(publisherPath(shaped.last[1],'QUALITY_PUPIL'))===tuple(pupilPath);
+  await progress('QUALITY_SHAPED_DEFAULT');
+  const shapedDefault=await qualityWindow(pages,12,pupilPath);
+  const defaultLayers=await waitLayerState(pupil,'f,h,q');
+  await writeWindow('shaped-default',shapedDefault,defaultLayers);
+
+  await progress('QUALITY_SHAPED_APPLY_LOW');
+  const lowLayers=await setLayer(pupil,'LOW','q');
+  await delay(4000);
+  await progress('QUALITY_SHAPED_LOW');
+  const shapedLow=await qualityWindow(pages,12,pupilPath);
+  const lowStable=await waitLayerState(pupil,'q');
+  await writeWindow('shaped-low',shapedLow,lowStable);
+  if(shapedLow.pupil.wireRids.join()!=='q')throw new QualityStepError('QUALITY_LOW_WIRE_LAYERS_UNVERIFIED');
+
+  await progress('QUALITY_SHAPED_RESTORE_HIGH');
+  const highLayers=await setLayer(pupil,'HIGH','f,h,q');
+  await delay(4000);
+  await progress('QUALITY_SHAPED_HIGH_AFTER_LOW');
+  const shapedHigh=await qualityWindow(pages,12,pupilPath);
+  const highStable=await waitLayerState(pupil,'f,h,q');
+  await writeWindow('shaped-high',shapedHigh,highStable);
+
+  const shapedPathSame=[shapedDefault,shapedLow,shapedHigh]
+    .every(sample=>tuple(publisherPath(sample.last[1],'QUALITY_PUPIL'))===tuple(pupilPath));
   await progress('QUALITY_CLEAR_UPLINK');
   const shaping=await signalLink('clear');
-  assert.ok(shaping.packets>0&&shaping.bytes>0&&shaping.drops>0);
+  assert.ok(shaping.packets>0&&shaping.bytes>0);
   await delay(8000);
   await progress('QUALITY_RECOVERY');
   const recovery=await qualityWindow(pages,10);
+  const stillSame=await waitLayerState(pupil,'f,h,q');
   await progress('QUALITY_END');
   const pending=teacher.waitForResponse(r=>r.url()===origin+'/api/v1/teacher/lessons/'+fixture.lessonId+'/video-call/end'&&r.request().method()==='POST',{timeout:24000});
   await button(teacher,'Завершить для всех').click();
@@ -605,8 +710,10 @@ async function runBrowser() {
   for(const context of contexts)await context.close();
   await browser.close(); browser=undefined;
   await fs.writeFile(resultFile,JSON.stringify({
-    schema:2, simulator:'private-loopback-netem-pupil-send-only',rateKbit:112,delayMs:35,jitterMs:8,limitPackets:16,
-    baseline:windowView(baseline),shaped:windowView(shaped),recovery:windowView(recovery),
+    schema:4, simulator:'private-loopback-netem-pupil-send-only',rateKbit:240,delayMs:35,jitterMs:8,limitPackets:16,
+    baseline:windowView(baseline),shapedDefault:windowView(shapedDefault),shapedLow:windowView(shapedLow),
+    shapedHighAfterLow:windowView(shapedHigh),recovery:windowView(recovery),
+    layerStates:{initialLayers,defaultLayers,lowLayers,lowStable,highLayers,highStable,stillSame},
     shaping,shapedPathSame,endedBoth:true,testDevices:'synthetic-chromium-fake-camera-audio'
   }),{mode:0o600,flag:'wx'});
 

@@ -1,19 +1,19 @@
-name: SA08 isolated Chromium uplink quality
+name: SA08 isolated same-stream layer switch
 on:
   push:
-    branches: ['probe/sa08-quality-20261220']
+    branches: ['probe/sa08-quality-live-layer-20261220']
     paths: ['.github/workflows/sa08-private-real-combined.yml', '.ci/sa08-private-real-combined/**']
 permissions:
   contents: read
 concurrency:
-  group: sa08-isolated-uplink-quality
+  group: sa08-isolated-same-stream-layer
   cancel-in-progress: false
 jobs:
   combined:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
-      APP_COMMIT: 8f435713f047dc4e80b84e169b460042b78d693c
+      APP_COMMIT: 460c4fad477a1136046c145ef7b64d68d7944728
     steps:
       - name: Checkout only the disposable controls
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -26,5 +26,5 @@ jobs:
           ref: ${{ env.APP_COMMIT }}
           path: application
           persist-credentials: false
-      - name: Measure stock call with a private one-direction UDP link impairment
+      - name: Measure camera simulcast layer switch on the same established room
         run: bash control/.ci/sa08-private-real-combined/combined-hosted.sh "$GITHUB_WORKSPACE/application"
