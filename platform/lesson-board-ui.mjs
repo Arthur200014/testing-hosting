@@ -226,11 +226,17 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
         .tas-workspace-content-row summary{cursor:pointer;min-height:44px;display:list-item;padding-block:10px}
         .tas-workspace-content-row textarea{display:block;min-height:100px;width:100%;box-sizing:border-box}
         .tas-workspace-task-prompt{white-space:pre-wrap;overflow-wrap:anywhere}
-        .tas-board-workspace-views{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
         .tas-board-workspace-views button.secondary{white-space:nowrap;flex:none}
         @media(max-width:600px){
-          .tas-board-workspace-views button.secondary{padding-inline:7px;font-size:12px}
+          .tas-board-with-companion .tas-board-workspace-views{flex:1 1 0;min-width:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(max-content,1fr);box-sizing:border-box}
+          .tas-board-with-companion .tas-board-workspace-views button.secondary{min-width:44px;padding-inline:2px;font-size:12px}
           .tas-board-with-companion .tas-board-header-context{display:none}
+        }
+        @media(max-width:375px){
+          .tas-board-with-companion .tas-board-header{display:grid!important;grid-template-columns:auto minmax(0,1fr);height:auto!important;gap:4px!important;padding:4px 8px!important;overflow:visible!important}
+          .tas-board-with-companion .tas-board-header [data-board-back]{grid-area:1/1;justify-self:start}
+          .tas-board-with-companion .tas-board-header-context{display:block;grid-area:1/2}
+          .tas-board-with-companion .tas-board-workspace-views{grid-row:2;grid-column:1/-1;width:100%}
         }
         .tas-board-work-area[data-workspace-view=room]{background:#252337}
         .tas-board-companion:not([hidden]){overflow:auto}
