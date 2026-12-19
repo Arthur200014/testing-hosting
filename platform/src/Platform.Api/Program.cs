@@ -21,6 +21,29 @@ using TestingHosting.Platform.Subscriptions;
 using TestingHosting.Platform.TestAttempts;
 using TestingHosting.Platform.VideoConferencing;
 
+// Exact stand operator only. The existing generic read-only command stays unchanged.
+if (args.Contains(OwnTeacherIds.StageCommand, StringComparer.Ordinal))
+{
+    try
+    {
+        if (args.Length != 1) throw new InvalidOperationException();
+        var workspace = await OwnTeacherIds.FindStagingWorkspaceAsync(WebApplication.CreateBuilder([]),
+            Console.In, Console.IsInputRedirected);
+        Console.WriteLine($"workspace_id={workspace:D}");
+    }
+    catch (OwnTeacherIds.StageRejected error)
+    {
+        Console.Error.WriteLine(error.Code);
+        Environment.ExitCode = 1;
+    }
+    catch (Exception)
+    {
+        Console.Error.WriteLine("SA08_OWN_WORKSPACE_LOOKUP_REJECTED");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 // Private staging operator modes never start HTTP, run application migrations, or enable video.
 var sa08Command = args.FirstOrDefault(arg => arg is StagingCallStoreOperator.ProvisionCommand
     or StagingCallStoreOperator.VerifyCommand or StagingCallStoreOperator.CheckSetupCommand
