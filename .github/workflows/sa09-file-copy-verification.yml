@@ -1,0 +1,49 @@
+name: SA-09 private material copy verification
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/Classes/TeacherFileCopyVerifier.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherFileService.cs'
+      - 'platform/src/Platform.Api/Classes/MaterialEndpoints.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherFileCopyVerifier*.cs'
+      - '.github/workflows/sa09-file-copy-verification.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sa09-file-copy-verification-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Confirm streamed integrity against legacy download and disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="sa09-copy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          export POSTGRES_USER=platform_tests POSTGRES_DB=platform_tests
+          export POSTGRES_PASSWORD="local-only-fixture-$GITHUB_RUN_ID"
+          docker run --detach --name "$container" --publish 127.0.0.1::5432 \
+            -e POSTGRES_USER -e POSTGRES_DB -e POSTGRES_PASSWORD postgres:17-alpine >/dev/null
+          for n in {1..30}; do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null; then break; fi
+            test "$n" -lt 30
+            sleep 1
+          done
+          port=$(docker port "$container" 5432/tcp | cut -d: -f2)
+          [[ "$port" =~ ^[0-9]+$ ]]
+          export TEST_DATABASE_CONNECTION_STRING="Host=127.0.0.1;Port=$port;Database=$POSTGRES_DB;Username=$POSTGRES_USER;Password=$POSTGRES_PASSWORD"
+          dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release \
+            --filter 'FullyQualifiedName~TeacherFileCopyVerifier' --logger 'console;verbosity=normal'
