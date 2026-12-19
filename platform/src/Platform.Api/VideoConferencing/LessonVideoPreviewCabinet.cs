@@ -1,11 +1,13 @@
 using System.Security.Cryptography;
+using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
+using TestingHosting.Platform.Boards;
 using TestingHosting.Platform.Configuration;
 
 namespace TestingHosting.Platform.VideoConferencing;
 
-// Private staging cabinet entry point. Deliberately independent of HostedSignalRBoard;
-// serving static files never instantiates a call data source or a provider.
+// Private staging cabinet entry point. Video-only behavior is independent of the board.
+// Only the explicitly admitted and ready staging board adds a marker to cabinet HTML.
 internal static class LessonVideoPreviewCabinet
 {
     internal const string Prefix = "/video-pilot/cabinet";
@@ -42,6 +44,7 @@ internal static class LessonVideoPreviewCabinet
         if (origin is null || lane is null) return;
         var root = localTestAssets ?? Path.Combine(AppContext.BaseDirectory, "board-cabinet");
         var authority = origin.GetLeftPart(UriPartial.Authority);
+        var stage = app.Services.GetService<HostedBoardPilot>()?.Staging;
 
         app.MapGet(Prefix + "/{asset}", async (string asset, HttpContext http, CancellationToken ct) =>
         {
@@ -70,7 +73,9 @@ internal static class LessonVideoPreviewCabinet
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
             var html = await File.ReadAllTextAsync(path, ct);
-            if (!TryBuildHtml(html, authority, out var rendered, out var nonce))
+            var boardReady = stage is not null && stage.Origin == origin &&
+                StagingHostedLessonBoard.HasEditorBuild(root) && await stage.IsReadyAsync(http);
+            if (!TryBuildHtml(html, authority, boardReady, out var rendered, out var nonce))
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
             http.Response.Headers["Content-Security-Policy"] =
@@ -109,20 +114,22 @@ internal static class LessonVideoPreviewCabinet
         return file.Exists && file.LinkTarget is null && file.Length is > 0 and < 4_194_304;
     }
 
-    private static bool TryBuildHtml(string html, string authority, out string rendered, out string nonce)
+    private static bool TryBuildHtml(string html, string authority, bool boardReady, out string rendered, out string nonce)
     {
         rendered = nonce = string.Empty;
         var charset = html.IndexOf(Charset, StringComparison.Ordinal);
         if (charset < 0 || html.IndexOf(Charset, charset + Charset.Length, StringComparison.Ordinal) >= 0 ||
-            Regex.IsMatch(html, """<meta\s+[^>]*\bname\s*=\s*['"]tas-video-call-preview['"]""", RegexOptions.IgnoreCase) ||
+            Regex.IsMatch(html, """<meta\s+[^>]*\bname\s*=\s*['"](?:tas-video-call-preview|tas-board-hosted|tas-board-transport)['"]""", RegexOptions.IgnoreCase) ||
             !html.Contains(ProductionApi, StringComparison.Ordinal) ||
             !html.Contains(Module, StringComparison.Ordinal))
             return false;
 
         nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
         var scriptNonce = nonce;
+        var boardMarker = boardReady ? "<meta name=\"tas-board-hosted\" content=\"" +
+            HtmlEncoder.Default.Encode(authority) + "\"><meta name=\"tas-board-transport\" content=\"signalr\">" : "";
         rendered = Regex.Replace(html.Replace(ProductionApi, authority, StringComparison.Ordinal)
-                .Replace(Charset, Charset + Marker, StringComparison.Ordinal),
+                .Replace(Charset, Charset + Marker + boardMarker, StringComparison.Ordinal),
             "<script(?=[\\s>])", m => m.Value + " nonce=\"" + scriptNonce + "\"", RegexOptions.IgnoreCase);
         // Fonts can fall back to the packaged CSS font stack; do not preconnect
         // sending preview navigation metadata to external font services.

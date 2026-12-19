@@ -6,6 +6,8 @@ internal sealed class HostedBoardPilot(IConfiguration configuration, IWebHostEnv
 {
     public const string Prefix = "/board-pilot";
 
+    internal StagingHostedLessonBoard? Staging { get; } = StagingHostedLessonBoard.Read(configuration, environment);
+
     public bool Enabled => HostedSignalRBoard.Enabled(configuration, environment);
 
     public static void Register(WebApplicationBuilder builder) =>

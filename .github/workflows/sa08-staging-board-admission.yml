@@ -1,0 +1,55 @@
+name: SA-08 private lesson board admission
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/Boards/StagingHostedLessonBoard.cs'
+      - 'platform/src/Platform.Api/Boards/HostedBoardPilot.cs'
+      - 'platform/src/Platform.Api/Boards/HostedSignalRBoard.cs'
+      - 'platform/src/Platform.Api/Boards/BoardPrototypeEndpoints.cs'
+      - 'platform/src/Platform.Api/Boards/SignalRBoardHub.cs'
+      - 'platform/src/Platform.Api/VideoConferencing/LessonVideoPreviewCabinet.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StagingHostedLessonBoardTests.cs'
+      - '.github/workflows/sa08-staging-board-admission.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sa08-staging-board-admission-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check the gated routes, cabinet and writer readiness on disposable TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d "$RUNNER_TEMP/sa08-admission.XXXXXX")
+          container="sa08-admission-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj '/CN=127.0.0.1' \
+            -addext 'subjectAltName=IP:127.0.0.1' -keyout "$fixture/server.key" -out "$fixture/server.crt" >/dev/null 2>&1
+          export POSTGRES_DB=platform_tests POSTGRES_USER=platform_tests POSTGRES_PASSWORD="local-only-fixture-$GITHUB_RUN_ID"
+          docker run -d --name "$container" -p 127.0.0.1::5432 \
+            -e POSTGRES_DB -e POSTGRES_USER -e POSTGRES_PASSWORD -v "$fixture:/seed-tls:ro" postgres:17-alpine \
+            sh -ec 'cp /seed-tls/server.key /tmp/server.key; cp /seed-tls/server.crt /tmp/server.crt;
+              chown postgres:postgres /tmp/server.key /tmp/server.crt; chmod 600 /tmp/server.key;
+              exec docker-entrypoint.sh postgres -c ssl=on -c ssl_key_file=/tmp/server.key -c ssl_cert_file=/tmp/server.crt' >/dev/null
+          for n in {1..20}; do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U platform_tests -d platform_tests >/dev/null 2>&1; then break; fi
+            test "$n" -lt 20
+            sleep 1
+          done
+          port=$(docker port "$container" 5432/tcp | cut -d: -f2)
+          [[ "$port" =~ ^[0-9]+$ ]]
+          export TAS_SA08_BOARD_ADMISSION_FIXTURE="Host=127.0.0.1;Port=$port;Database=platform_tests;Username=platform_tests;Password=$POSTGRES_PASSWORD;SSL Mode=VerifyFull;Root Certificate=$fixture/server.crt"
+          dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release \
+            --filter 'FullyQualifiedName~StagingHostedLessonBoardTests|FullyQualifiedName~VideoPreviewCabinetTests' \
+            --logger 'console;verbosity=normal'

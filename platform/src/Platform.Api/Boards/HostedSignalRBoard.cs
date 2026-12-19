@@ -21,7 +21,7 @@ internal static class HostedSignalRBoard
         env.IsEnvironment("IntegrationTests") && config.GetValue<bool>(TestFlag);
 
     internal static bool Enabled(IConfiguration config, IWebHostEnvironment env) =>
-        IsContractTest(config, env) || (env.IsProduction() &&
+        IsContractTest(config, env) || StagingHostedLessonBoard.Read(config, env) is not null || (env.IsProduction() &&
             config.GetValue<bool>("BoardPrototype:Enabled") && config.GetValue<bool>("BoardPrototype:HostedPilot"));
 
     internal static string Schema(IConfiguration config, IWebHostEnvironment env)
@@ -31,6 +31,7 @@ internal static class HostedSignalRBoard
             SignalRBoardPilot.ValidateTestDatabase(config, env);
             return "tas_board_pilot";
         }
+        if (StagingHostedLessonBoard.IsRequested(config, env)) return StagingHostedLessonBoard.Schema;
         return env.IsProduction() && Enabled(config, env) ? "tas_board_pilot" : "tas_board_rt02_test";
     }
 
@@ -43,6 +44,7 @@ internal static class HostedSignalRBoard
                 throw new InvalidOperationException("Hosted contract requires the isolated loopback origin.");
             return new Uri("http://127.0.0.1:18081");
         }
+        if (StagingHostedLessonBoard.Read(config, env) is { } stage) return stage.Origin;
         if (!env.IsProduction() ||
             !config.GetValue<bool>("BoardPrototype:Enabled") || !config.GetValue<bool>("BoardPrototype:HostedPilot"))
             throw new InvalidOperationException("Hosted SignalR requires explicit production board configuration.");
@@ -59,14 +61,27 @@ internal static class HostedSignalRBoard
     {
         var origin = Origin(app.Configuration, app.Environment);
         var authority = origin.GetLeftPart(UriPartial.Authority);
+        var stage = app.Services.GetRequiredService<HostedBoardPilot>().Staging;
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path.StartsWithSegments(Path) &&
-                (!context.Request.Headers.TryGetValue("Origin", out var value) || value.Count != 1 ||
-                 !string.Equals(value.ToString(), authority, StringComparison.Ordinal)))
+            if (context.Request.Path.StartsWithSegments(Path))
             {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return;
+                if (stage is not null && !stage.Admitted(context))
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+                if (!context.Request.Headers.TryGetValue("Origin", out var value) || value.Count != 1 ||
+                    !string.Equals(value.ToString(), authority, StringComparison.Ordinal))
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
+                if (stage is not null && !await stage.IsReadyAsync(context))
+                {
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
+                }
             }
             await next(context);
         });
@@ -76,16 +91,23 @@ internal static class HostedSignalRBoard
 
     // Same whitelisted assets and headers as the current Node hosted cabinet.
     // No directory listing, arbitrary path, node_modules or credential files.
-    internal static void MapAssets(WebApplication app)
+    internal static void MapAssets(WebApplication app, string? testAssets = null)
     {
         var origin = Origin(app.Configuration, app.Environment);
         var authority = origin.GetLeftPart(UriPartial.Authority);
         var marker = IsContractTest(app.Configuration, app.Environment) ? "signalr-test" : "signalr";
-        var root = System.IO.Path.Combine(AppContext.BaseDirectory, "board-cabinet");
-        var editor = System.IO.Path.Combine(root, "board-prototype", "editor", "dist");
-        IResult Serve(HttpContext http, string? asset, bool cabinet)
+        var root = testAssets ?? System.IO.Path.Combine(AppContext.BaseDirectory, "board-cabinet");
+        var editor = StagingHostedLessonBoard.EditorRoot(root);
+        var stage = app.Services.GetRequiredService<HostedBoardPilot>().Staging;
+        async Task<IResult> Serve(HttpContext http, string? asset, bool cabinet)
         {
+            if (stage is not null && !stage.Admitted(http)) return Results.NotFound();
             var name = cabinet ? asset : string.IsNullOrEmpty(asset) ? "index.html" : asset;
+            if (stage is not null && name != "index.html" &&
+                name is not ("FONT_NOTICES.txt" or "THIRD_PARTY_NOTICES.txt") &&
+                !(name?.StartsWith("assets/", StringComparison.Ordinal) == true && !name.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) &&
+                !(name?.StartsWith("excalidraw-assets/fonts/", StringComparison.Ordinal) == true && name.EndsWith(".woff2", StringComparison.Ordinal)))
+                return Results.NotFound();
             if (name is null || (cabinet
                 ? !Regex.IsMatch(name, @"\A(?:teacher\.html|student\.html|[a-z0-9-]+\.(?:mjs|css))\z")
                 : !Regex.IsMatch(name, @"\A(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\z")) ||
@@ -106,8 +128,14 @@ internal static class HostedSignalRBoard
             http.Response.Headers["X-Content-Type-Options"] = "nosniff";
             http.Response.Headers["Referrer-Policy"] = "no-referrer";
             http.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+            if (stage is not null && (new FileInfo(full).LinkTarget is not null ||
+                (extension == ".html" && !await stage.IsReadyAsync(http)))) return Results.StatusCode(503);
             if (extension != ".html") return Results.File(full, contentType);
-            var html = File.ReadAllText(full);
+            if (stage is not null)
+                http.Response.Headers["Content-Security-Policy"] =
+                    $"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://{authority[8..]}; " +
+                    "img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+            var html = await File.ReadAllTextAsync(full, http.RequestAborted);
             if (cabinet)
             {
                 const string published = "https://arthur200014-testing-hosting-8c4e.twc1.net";
@@ -124,8 +152,9 @@ internal static class HostedSignalRBoard
                 html = html.Replace(charset, charset + "<meta name=\"tas-interactives\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
             return Results.Content(html, contentType);
         }
-        app.MapGet("/board-pilot/cabinet/{**asset}", (HttpContext http, string? asset) => Serve(http, asset, true))
-            .RequireHost(origin.Authority);
+        if (stage is null)
+            app.MapGet("/board-pilot/cabinet/{**asset}", (HttpContext http, string? asset) => Serve(http, asset, true))
+                .RequireHost(origin.Authority);
         app.MapGet("/board-pilot/board/{**asset}", (HttpContext http, string? asset) => Serve(http, asset, false))
             .RequireHost(origin.Authority);
     }
