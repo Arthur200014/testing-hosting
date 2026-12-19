@@ -69,7 +69,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     const opener = document.activeElement;
     const openerSelector = sourceSelector ?? (classTarget ? `[data-open-class-board="${role === 'student' ? classTarget + '/' : ''}${CSS.escape(lessonId)}"]` : `[data-open-${independent ? 'independent' : 'lesson'}-board="${CSS.escape(lessonId)}"]`);
     dialog = document.createElement('dialog');
-    dialog.setAttribute('aria-label', classTarget ? 'Доска класса' : 'Доска');
+    dialog.setAttribute('aria-label', mountCompanion ? 'Пространство занятия' : classTarget ? 'Доска класса' : 'Доска');
     dialog.style.cssText = 'box-sizing:border-box;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:white;';
     const toolbar = document.createElement('header');
     toolbar.className='tas-board-header';
@@ -144,18 +144,55 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       area.className = 'tas-board-work-area';
       companionSlot = document.createElement('div');
       companionSlot.className = 'tas-board-companion';
+      companionSlot.id = 'tas-lesson-workspace-call';
       companionSlot.hidden = true;
+      frame.id = 'tas-lesson-workspace-board';
       frame.style.height = '100%';
       dialog.classList.add('tas-board-with-companion');
+
+      const views = document.createElement('div');
+      views.className = 'tas-board-workspace-views';
+      views.setAttribute('role','group');
+      views.setAttribute('aria-label','Вид занятия');
+      const roomView = document.createElement('button');
+      const boardView = document.createElement('button');
+      roomView.type = boardView.type = 'button';
+      roomView.textContent = 'Комната';
+      boardView.textContent = 'Доска';
+      roomView.setAttribute('aria-controls',companionSlot.id);
+      boardView.setAttribute('aria-controls',frame.id);
+      function setView(view) {
+        if(area.dataset.workspaceView===view)return;
+        const isBoard = view === 'board';
+        area.dataset.workspaceView = view;
+        // Keep both mounts: no new iframe, permit, SDK room or media elements.
+        frame.hidden = !isBoard;
+        roomView.setAttribute('aria-pressed',String(!isBoard));
+        boardView.setAttribute('aria-pressed',String(isBoard));
+      }
+      roomView.addEventListener('click',()=>setView('room'));
+      boardView.addEventListener('click',()=>setView('board'));
+      views.append(roomView,boardView);
+      setView('board');
+      toolbar.replaceChildren(back,views,context);
       responsive.textContent += `
         .tas-board-with-companion[open]{display:flex;flex-direction:column;overflow:hidden}
-        .tas-board-with-companion .tas-board-header{flex:none}
-        .tas-board-work-area{flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto}
-        .tas-board-work-area iframe{grid-column:1;min-height:0}
-        .tas-board-companion:not([hidden]){width:clamp(210px,25vw,320px);min-height:0;overflow:auto;background:var(--tas-surface-soft,#f8f7fc);border-inline-start:1px solid var(--tas-line,#dcd8e6)}
+        .tas-board-with-companion .tas-board-header{flex:none;height:60px!important;background:var(--tas-surface,#fff)!important}
+        .tas-board-with-companion .tas-board-header [data-board-back]{min-height:44px}
+        .tas-board-workspace-views{flex:none;display:flex;align-items:center;gap:2px;padding:2px;background:var(--tas-surface-soft,#f8f7fc);border:1px solid var(--tas-line,#e4dff1);border-radius:999px}
+        .tas-board-workspace-views button{appearance:none;min-height:44px;border:1px solid transparent;border-radius:999px;padding:0 12px;color:#494255;background:transparent;font:600 13px system-ui;cursor:pointer}
+        .tas-board-workspace-views button[aria-pressed=true]{color:#51368a;background:#fff;border-color:#cdbde9}
+        .tas-board-workspace-views button:focus-visible{outline:2px solid #7957d5;outline-offset:1px}
+        .tas-board-work-area{flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr)}
+        .tas-board-work-area iframe{grid-column:1;grid-row:1;min-height:0}
+        .tas-board-work-area iframe[hidden]{display:none!important}
+        .tas-board-companion[hidden]{display:none!important}
+        .tas-board-companion:not([hidden]){grid-column:2;grid-row:1;width:clamp(232px,25vw,320px);min-width:0;min-height:0;overflow:auto;background:var(--tas-surface-soft,#f8f7fc);border-inline-start:1px solid var(--tas-line,#dcd8e6)}
+        .tas-board-work-area[data-workspace-view=room]{grid-template-columns:minmax(0,1fr);background:var(--tas-surface-soft,#f8f7fc)}
+        .tas-board-work-area[data-workspace-view=room] .tas-board-companion:not([hidden]){grid-column:1;width:auto;max-height:none;border:0}
         @media(max-width:700px){
-          .tas-board-work-area{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
-          .tas-board-companion:not([hidden]){width:auto;max-height:34dvh;border-inline-start:0;border-top:1px solid var(--tas-line,#dcd8e6)}
+          .tas-board-work-area[data-workspace-view=board]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+          .tas-board-work-area[data-workspace-view=board] .tas-board-companion:not([hidden]){grid-column:1;grid-row:2;width:auto;max-height:34dvh;border-inline-start:0;border-top:1px solid var(--tas-line,#dcd8e6)}
         }`;
       area.append(frame, companionSlot);
       dialog.append(responsive, toolbar, area);

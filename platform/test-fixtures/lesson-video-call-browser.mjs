@@ -223,7 +223,7 @@ try{
     return page;
   }
   async function checkCombinedBoard(){
-    mode='on';activeSession=true;
+    mode='observed';observedState='active';permissionEnd=true;activeSession=true;
     for(const [role,context,width] of [['teacher',ctx,1280],['student',ctx2,390]]){
       const combined=await open(context,role,true,false,true);
       await combined.setViewportSize({width,height:760});
@@ -234,6 +234,8 @@ try{
       await combined.getByRole('button',{name:'Подключиться',exact:true}).click();
       await combined.locator('[data-call-state=connected]').waitFor();
       await combined.getByRole('button',{name:'Микрофон',exact:true}).click();
+      await combined.getByRole('button',{name:'Камера',exact:true}).click();
+      await combined.waitForFunction(()=>window.testUi.audit().transitions.length===2);
       await combined.evaluate(()=>window.testUi.liveRemote());
       await combined.waitForFunction(()=>document.querySelector('[data-lesson-call-track=video]')?.currentTime>0);
       await combined.evaluate(()=>{window.originalRoomVideo=document.querySelector('[data-lesson-call-track=video]');window.beforeBoardTime=window.originalRoomVideo.currentTime;});
@@ -252,6 +254,46 @@ try{
         assert.equal(await modal.evaluate(node=>node.scrollWidth),width);
         const area=await modal.locator('iframe').boundingBox();
         assert.ok(area.width>=width*0.67&&area.height>400);
+        const workspace=modal.locator('.tas-board-work-area');
+        const companion=await modal.locator('.tas-board-companion').boundingBox();
+        assert.ok(area.x+area.width<=companion.x+1||area.y+area.height<=companion.y+1,'call must not overlay the writable frame');
+        const roomView=modal.getByRole('button',{name:'Комната',exact:true});
+        const boardView=modal.getByRole('button',{name:'Доска',exact:true});
+        assert.equal(await workspace.getAttribute('data-workspace-view'),'board');
+        assert.equal(await boardView.getAttribute('aria-pressed'),'true');
+        await modal.evaluate(dialog=>{
+          const frame=dialog.querySelector('iframe');
+          const sheet=frame.contentDocument.querySelector('textarea');
+          sheet.value='Решение на доске';
+          window.__fixtureBeforeViewChange={frame,childWindow:frame.contentWindow,sheet,media:dialog.querySelector('video')};
+        });
+        if(repeat===0)await roomView.click();
+        else await roomView.press('Enter');
+        assert.equal(await workspace.getAttribute('data-workspace-view'),'room');
+        assert.equal(await roomView.getAttribute('aria-pressed'),'true');
+        assert.equal(await boardView.getAttribute('aria-pressed'),'false');
+        assert.equal(await modal.locator('iframe').isVisible(),false);
+        assert.equal(await panelInBoard.locator('video').isVisible(),true);
+        assert.equal(await panelInBoard.getByRole('button',{name:'Микрофон',exact:true}).getAttribute('aria-pressed'),'true');
+        assert.equal(await panelInBoard.getByRole('button',{name:'Камера',exact:true}).getAttribute('aria-pressed'),'true');
+        assert.equal(await panelInBoard.getByRole('button',{name:'Завершить для всех',exact:true}).count(),role==='teacher'?1:0);
+        assert.equal(await modal.evaluate(node=>node.scrollWidth),width);
+        if(repeat===0&&process.env.TAS_COMBINED_ARTIFACTS)
+          await modal.screenshot({path:join(process.env.TAS_COMBINED_ARTIFACTS,role+'-call-room.png')});
+        await boardView.press('Space');
+        assert.equal(await workspace.getAttribute('data-workspace-view'),'board');
+        assert.equal(await boardView.getAttribute('aria-pressed'),'true');
+        assert.equal(await roomView.getAttribute('aria-pressed'),'false');
+        assert.equal(await editor.getByRole('textbox').inputValue(),'Решение на доске');
+        assert.equal(await modal.evaluate(dialog=>{
+          const ref=window.__fixtureBeforeViewChange;
+          const frame=dialog.querySelector('iframe');
+          return ref.frame===frame&&ref.childWindow===frame.contentWindow&&ref.sheet===frame.contentDocument.querySelector('textarea')&&ref.media===dialog.querySelector('video');
+        }),true);
+        await combined.waitForFunction(()=>!window.originalRoomVideo.paused);
+        assert.deepEqual((await audit(combined)).transitions,[['mic',true],['camera',true]]);
+        assert.equal((await audit(combined)).connects,1);
+        assert.equal((await audit(combined)).leaves,0);
         if(width<700){
           const mic=await panelInBoard.getByRole('button',{name:'Микрофон',exact:true}).boundingBox();
           const camera=await panelInBoard.getByRole('button',{name:'Камера',exact:true}).boundingBox();
@@ -286,7 +328,7 @@ try{
     await panel(withoutMarker).waitFor();
     assert.equal(await withoutMarker.getByRole('button',{name:'Открыть доску',exact:true}).count(),0);
     await withoutMarker.close();
-    report.push('teacher and student: open/close actual board modal twice; same playing video node, microphone, single SDK connect/join, no disconnect, retained scene while close is cancelled, focus returned, 1280/390 px; missing server board marker stays disabled');
+    report.push('1280/390 px both roles: Room → Board by pointer/keyboard, same writable frame, edited sheet, playing media node, microphone/camera and one join; non-overlapping call, teacher-only end, Escape/focus preserved; unmarked board remains disabled');
     api=[];activeSession=false;mode='off';
   }
   async function checkWeakLinkHint(t){
