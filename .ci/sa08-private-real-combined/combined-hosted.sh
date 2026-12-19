@@ -23,7 +23,7 @@ cleanup_outer() {
 }
 trap cleanup_outer EXIT
 
-[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-private-real-combined-20261219 ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-quality-20261220 ]]
 [[ ${GITHUB_REPOSITORY,,} == arthur200014/testing-hosting && $(uname -m) == x86_64 && $(id -u) -ne 0 ]]
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]]
 [[ -d /usr/lib/postgresql/16/bin && -x /usr/bin/certutil ]]
@@ -120,12 +120,62 @@ table ip tas_product_private {
   }
 }
 NAT
+
+# Only the disposable namespace, its loopback, and the selected local media
+# socket may be shaped. No VETH/default routes and no runner host changes.
+command -v tc >/dev/null
+shape_controller(){
+  local raw port stats bytes packets drops i=0
+  local stage=waiting
+  while (( i < 3900 )); do
+    ((i+=1))
+    if [[ -f "$work/quality-request" ]]; then
+      raw=$(<"$work/quality-request")
+      rm -- "$work/quality-request"
+      if [[ $stage == waiting && "$raw" =~ ^[0-9]{4,5}$ ]] && (( 10#$raw >= 1024 && 10#$raw <= 65535 && 10#$raw != 27882 )); then
+        port=$((10#$raw))
+        sudo -n ip netns exec "$ns" tc qdisc add dev lo root handle 1: prio bands 3 \
+          priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 || return 1
+        sudo -n ip netns exec "$ns" tc qdisc add dev lo parent 1:1 handle 10: netem \
+          limit 16 delay 35ms 8ms rate 112kbit || return 1
+        sudo -n ip netns exec "$ns" tc filter add dev lo parent 1: protocol ip pref 1 u32 \
+          match ip src 127.0.0.1/32 match ip dst 127.0.0.1/32 match ip protocol 17 0xff \
+          match ip sport "$port" 0xffff match ip dport 27882 0xffff flowid 1:1 || return 1
+        printf '{"applied":true}\n' >"$work/shape.quality-ack.tmp"
+        mv -- "$work/shape.quality-ack.tmp" "$work/shape.quality-ack"
+        stage=shaping
+      elif [[ $stage == shaping && "$raw" == clear ]]; then
+        stats=$(sudo -n ip netns exec "$ns" tc -s -j qdisc show dev lo) || return 1
+        bytes=$(jq -er '.[]|select(.handle=="10:" and .kind=="netem")|.bytes' <<<"$stats") || return 1
+        packets=$(jq -er '.[]|select(.handle=="10:" and .kind=="netem")|.packets' <<<"$stats") || return 1
+        drops=$(jq -er '.[]|select(.handle=="10:" and .kind=="netem")|.drops' <<<"$stats") || return 1
+        [[ "$bytes" =~ ^[0-9]+$ && "$packets" =~ ^[0-9]+$ && "$drops" =~ ^[0-9]+$ ]] || return 1
+        sudo -n ip netns exec "$ns" tc qdisc del dev lo root handle 1: || return 1
+        printf '{"bytes":%s,"packets":%s,"drops":%s}\n' "$bytes" "$packets" "$drops" >"$work/clear.quality-ack.tmp"
+        mv -- "$work/clear.quality-ack.tmp" "$work/clear.quality-ack"
+        return 0
+      else
+        return 1
+      fi
+    fi
+    sleep .1
+  done
+  return 1
+}
+shape_controller >"$work/quality-tc.private.log" 2>&1 & shape_pid=$!
+
 result=0
 sudo -n ip netns exec "$ns" setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs \
   env -i HOME="$work/home" PATH="$work/node/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" WORK="$work" \
   SOURCE="$source_root" CONTROL="$control" PARENT_NETNS="$parent_namespace" APP_COMMIT="$APP_COMMIT" \
   timeout --signal=TERM --kill-after=15s 390s bash "$control/combined-inner.sh" > "$work/isolated-private.log" 2>&1 || result=$?
 
+if (( result == 0 )); then
+  wait "$shape_pid" || result=1
+else
+  kill "$shape_pid" 2>/dev/null || :
+  wait "$shape_pid" || :
+fi
 stage=NAMESPACE_TEARDOWN
 # Do not publish PASS while any process associated with this namespace remains.
 remaining_pids=$(sudo -n ip netns pids "$ns" 2>"$private")
@@ -147,15 +197,10 @@ fi
 [[ $(cat "$work/inner-cleanup") == COMPLETE ]]
 evidence="$work/combined-browser-evidence.private.json"
 jq -ec --arg app "$APP_COMMIT" '
-  def media_ok: (.audioPackets >= 5 and .audioSamples >= 1 and
-    .videoPackets >= 5 and .framesDecoded >= 4 and .renderedFrames >= 4);
-  select(.schema==1 and (.teacherInitial|media_ok) and (.pupilInitial|media_ok) and
-    (.teacherDuring|media_ok) and (.pupilDuring|media_ok) and
-    .visibleBeforePointerUp==3 and .sameDurableBoardSockets and .postCallStroke and
-    .remoteMediaDetached==2 and .bothShowEnded and .pupilDisconnectReason=="ROOM_DELETED" and
-    .cabinetsStayedOpen and .joins==2 and .teacherEndPosts==1)
-  | {status:"PASS", mode:"isolated_actual_protected_cabinet_signalr_livekit",
-     source:$app, postgresRevision:3, videoCallEnded:true, namespaceRemoved:true,
-     wanNotTested:true, browser:.}
+
+  select(.schema==2 and .endedBoth and .shapedPathSame and .shaping.bytes>0 and .shaping.packets>0 and
+    .shaping.drops>0 and .baseline.teacher.renderedFpsP50>=8 and .baseline.pupil.renderedFpsP50>=8)
+  | {status:"MEASURED", mode:"isolated_stock_tas_one_way_udp", source:$app,namespaceRemoved:true,
+     wanNotTested:true, measurements:.}
 ' "$evidence"
 finished=true

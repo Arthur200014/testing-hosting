@@ -136,6 +136,62 @@ function validateRoots(browserContext) {
     }});
     const callbacks=new WeakMap();
     let serial=0;
+
+    const mediaFields=['id','timestamp','rid','kind','mediaType','active','bytesSent','bytesReceived',
+      'packetsSent','packetsReceived','packetsLost','retransmittedPacketsSent','frames','framesPerSecond',
+      'framesEncoded','framesSent','framesReceived','framesDecoded','framesDropped','frameWidth','frameHeight',
+      'width','height','qualityLimitationReason','freezeCount','totalFreezesDuration','totalSamplesReceived',
+      'concealedSamples','jitter','roundTripTime','jitterBufferDelay','jitterBufferEmittedCount'];
+    const copy=m=>m&&Object.fromEntries(mediaFields.filter(k=>typeof m[k]==='number'||typeof m[k]==='string'||typeof m[k]==='boolean').map(k=>[k,m[k]]));
+    const metricKind=m=>m.kind??m.mediaType;
+    Object.defineProperty(window,'__sa08QualitySnapshot',{configurable:false,value:async()=>{
+      const video=document.querySelector('.tas-lesson-video video'),audio=document.querySelector('.tas-lesson-video audio');
+      if(!video||!audio)return null;
+      const videoTrack=video.srcObject?.getVideoTracks?.()[0],audioTrack=audio.srcObject?.getAudioTracks?.()[0];
+      if(!videoTrack||!audioTrack)return null;
+      const outVideo=[],outAudio=[],inVideo=[],inAudio=[],sources=[],paths=[],publisherPairs=[];
+      for(const pc of peers){
+        if(pc.connectionState==='closed')continue;
+        const report=await pc.getStats();
+        for(const m of report.values()){
+          const kind=metricKind(m);
+          if(m.type==='outbound-rtp'&&(kind==='audio'||kind==='video')&&m.packetsSent>0){
+            (kind==='video'?outVideo:outAudio).push(copy(m));
+            const source=report.get(m.mediaSourceId);
+            if(kind==='video'&&source&&!sources.some(x=>x.id===source.id))sources.push(copy(source));
+            const localSender=pc.getSenders().some(x=>x.track?.kind===kind&&x.track.readyState==='live');
+            const transport=report.get(m.transportId);
+            const pair=report.get(transport?.selectedCandidatePairId);
+            const local=report.get(pair?.localCandidateId),remote=report.get(pair?.remoteCandidateId);
+            if(localSender&&local&&remote){
+              const value={local:local.address??local.ip,port:local.port,
+                remote:remote.address??remote.ip,remotePort:remote.port,protocol:remote.protocol,
+                localType:local.candidateType,remoteType:remote.candidateType,
+                rttMs:Number.isFinite(pair.currentRoundTripTime)?Math.round(1000*pair.currentRoundTripTime):null};
+              publisherPairs.push(value);
+            }
+          }
+        }
+        for(const receiver of pc.getReceivers()){
+          if(receiver.track!==videoTrack&&receiver.track!==audioTrack)continue;
+          for(const m of (await receiver.getStats()).values()){
+            if(m.type!=='inbound-rtp'||(!(m.packetsReceived>0)&&!(m.packetsLost>0)))continue;
+            (receiver.track===videoTrack?inVideo:inAudio).push(copy(m));
+          }
+        }
+        for(const t of report.values()){
+          if(t.type!=='transport'||!t.selectedCandidatePairId)continue;
+          const pair=report.get(t.selectedCandidatePairId),remote=report.get(pair?.remoteCandidateId);
+          if(remote&&pair)paths.push({protocol:remote.protocol,
+            rttMs:Number.isFinite(pair.currentRoundTripTime)?Math.round(1000*pair.currentRoundTripTime):null});
+        }
+      }
+      const playback=video.getVideoPlaybackQuality();
+      return {outVideo,outAudio,inVideo,inAudio,sources,paths,publisherPairs,
+        rendered:callbacks.get(video)?.frames??null,playbackTotal:playback.totalVideoFrames,
+        playbackDropped:playback.droppedVideoFrames,display:[video.videoWidth,video.videoHeight],
+        videoSerial:callbacks.get(video)?.serial??null,displayValid:video.isConnected&&!video.paused};
+    }});
     Object.defineProperty(window,'__sa08ReadMediaCounters', {configurable:false,value:async()=>{
       const video=document.querySelector('.tas-lesson-video video');
       const audio=document.querySelector('.tas-lesson-video audio');
@@ -314,6 +370,104 @@ async function gateBrowser(page,role){
   await page.locator('a[href="'+rootPath+'teacher.html"]').waitFor();
 }
 
+
+const finite = n => Number.isFinite(n) ? n : null;
+const round = n => Number.isFinite(n) ? Math.round(n*10)/10 : null;
+const qtile = (arr,p) => {
+  const values=arr.filter(Number.isFinite).sort((a,b)=>a-b);
+  return values.length?round(values[Math.floor((values.length-1)*p)]):null;
+};
+function delta(start,end,key){
+  const before=Number(start?.[key]),after=Number(end?.[key]);
+  return end?.[key]===undefined||start?.[key]===undefined||!Number.isFinite(before)||!Number.isFinite(after)?null:Math.max(0,after-before);
+}
+function series(records,name,field,mode='sum'){
+  return records.slice(1).map((next,i)=>{
+    const prev=records[i],s=(next.elapsed-prev.elapsed)/1000;
+    const values=next[name].map(row=>delta(prev[name].find(r=>r.id===row.id),row,field)).filter(Number.isFinite);
+    return !values.length||s<=0?null:(mode==='max'?Math.max(...values):values.reduce((a,b)=>a+b,0))/s;
+  });
+}
+function totals(records,name,field){
+  const values=records.slice(1).map((next,i)=>next[name].map(row=>delta(records[i][name].find(r=>r.id===row.id),row,field)).filter(Number.isFinite)).flat();
+  return values.length?values.reduce((a,b)=>a+b,0):null;
+}
+function statsAt(records){
+  const widthLabel=row=>row?.frameWidth&&row?.frameHeight ? [row.frameWidth,row.frameHeight].join('x') : null;
+  const resolutions=[...new Set(records.map(x=>x.display.every(y=>y>0)?x.display.join('x'):null).filter(Boolean))].sort();
+  const encodeRids=[...new Set(records.flatMap(x=>x.outVideo.filter(r=>r.active!==false&&r.frameWidth>0).map(r=>r.rid??'single')))];
+  const layers=Object.fromEntries(encodeRids.filter(x=>['q','h','f','single'].includes(x)).map(rid=>{
+    const v=records.map(x=>({...x,outVideo:x.outVideo.filter(r=>(r.rid??'single')===rid)}));
+    return [rid,{fpsP50:qtile(series(v,'outVideo','framesSent'),.5),kbpsP50:qtile(series(v,'outVideo','bytesSent').map(n=>n===null?null:8*n/1000),.5),
+      sizes:[...new Set(v.flatMap(x=>x.outVideo.map(widthLabel)).filter(Boolean))].sort()}];
+  }));
+  const present=records.slice(1).map((x,i)=>{
+    const p=records[i], s=(x.elapsed-p.elapsed)/1000;
+    return s<=0||x.videoSerial!==p.videoSerial||x.rendered===null||p.rendered===null?null:Math.max(0,x.rendered-p.rendered)/s;
+  });
+  const comparable=records.map(x=>x.inVideo[0]).filter(Boolean);
+  return {
+    captureFpsP50:qtile(series(records,'sources','frames','max'),.5),
+    sendBestLayerFpsP50:qtile(series(records,'outVideo','framesSent','max'),.5),
+    sendTotalKbpsP50:qtile(series(records,'outVideo','bytesSent').map(n=>n===null?null:8*n/1000),.5),layers,
+    sendLimits:[...new Set(records.flatMap(x=>x.outVideo.map(r=>r.qualityLimitationReason)).filter(x=>['none','cpu','bandwidth','other'].includes(x)))].sort(),
+    inboundFpsP50:qtile(series(records,'inVideo','framesDecoded','max'),.5),
+    inboundKbpsP50:qtile(series(records,'inVideo','bytesReceived').map(n=>n===null?null:8*n/1000),.5),
+    renderedFpsP50:qtile(present,.5),renderedFpsMin:qtile(present,0),
+    renderedIntervals:present.filter(Number.isFinite).length,
+    renderedUnder5Fps:present.filter(n=>Number.isFinite(n)&&n<5).length,
+    decodedVideoDrops:totals(records,'inVideo','framesDropped'),videoFreezeCount:totals(records,'inVideo','freezeCount'),
+    videoFreezeSeconds:round(totals(records,'inVideo','totalFreezesDuration')),
+    videoPacketsReceived:totals(records,'inVideo','packetsReceived'),videoPacketsLost:totals(records,'inVideo','packetsLost'),
+    audioPacketsSent:totals(records,'outAudio','packetsSent'),audioPacketsReceived:totals(records,'inAudio','packetsReceived'),
+    audioPacketsLost:totals(records,'inAudio','packetsLost'),audioSamplesReceived:totals(records,'inAudio','totalSamplesReceived'),
+    audioConcealedSamples:totals(records,'inAudio','concealedSamples'),
+    audioJitterMsP50:qtile(records.flatMap(x=>x.inAudio.map(r=>finite(1000*r.jitter))),.5),
+    selectedRouteRttMsP50:qtile(records.flatMap(x=>x.paths.map(r=>r.rttMs)),.5),
+    resolutions,decodedResolutions:[...new Set(comparable.map(widthLabel).filter(Boolean))].sort()
+  };
+}
+async function signalLink(action,port){
+  const request=path.join(work,'quality-request'),reply=path.join(work,action+'.quality-ack');
+  await fs.writeFile(request+'.tmp',action==='shape'?String(port)+'\n':'clear\n',{mode:0o600});
+  await fs.rename(request+'.tmp',request);
+  const end=Date.now()+7000;
+  while(Date.now()<end){
+    let raw;
+    try{raw=await fs.readFile(reply,'utf8');}catch(e){if(e.code!=='ENOENT')throw e;}
+    if(raw!==undefined)return JSON.parse(raw);
+    await delay(50);
+  }
+  throw Error('QUALITY_LINK_CONTROL_TIMEOUT');
+}
+const tuple=r=>[r.local,r.port,r.remote,r.remotePort,r.protocol].join('|');
+function publisherPath(sample){
+  const candidates=sample.publisherPairs.filter(r=>r.protocol==='udp'&&r.local==='127.0.0.1'&&r.remote==='127.0.0.1'&&r.remotePort===27882
+    && Number.isInteger(r.port)&&r.port>=1024&&r.port<=65535&&r.port!==27882);
+  const tuples=[...new Set(candidates.map(tuple))];
+  assert.equal(tuples.length,1,'expected one UDP send socket to the private media worker');
+  return candidates[0];
+}
+async function qualityWindow(pages,periods,expectedPupil=null){
+  const originTime=performance.now(), collected=[[],[]];
+  for(let i=0;i<=periods;i++){
+    const t=originTime+1000*i;
+    if(t>performance.now())await delay(t-performance.now());
+    const rows=await Promise.all(pages.map(async p=>{
+      await p.evaluate(()=>window.__sa08ReadMediaCounters());
+      return await p.evaluate(()=>window.__sa08QualitySnapshot());
+    }));
+    const elapsed=performance.now()-originTime;
+    assert.ok(rows.every(Boolean));
+    const pupil=publisherPath(rows[1]),teacher=publisherPath(rows[0]);
+    assert.notEqual(pupil.port,teacher.port);
+    if(expectedPupil!==null)assert.equal(tuple(pupil),tuple(expectedPupil));
+    rows.forEach((v,j)=>collected[j].push({elapsed,...v}));
+  }
+  return {teacher:statsAt(collected[0]),pupil:statsAt(collected[1]),pupilPath:publisherPath(collected[1][0]),
+    elapsedMs:Math.round(collected[0].at(-1).elapsed-collected[0][0].elapsed)};
+}
+
 async function runBrowser() {
   if(process.env.TAS_SA08_REAL_COMBINED!=='1')throw Error('REAL_COMBINED_OPT_IN_REQUIRED');
   const witness=require('./ordinary-close-observer.cjs');
@@ -403,72 +557,39 @@ async function runBrowser() {
   await joinedDevices(pupil);
   await progress('BOTH_ROLE_MEDIA');
   const [teacherInitial,pupilInitial]=await Promise.all([observe(teacher),observe(pupil)]);
-  if(witness){
-    await progress('ACTUAL_HOSTED_BOARD');
-    const [teacherBoard,pupilBoard]=await Promise.all([openBoard(teacher),openBoard(pupil)]);
-    const boardPair=[teacher,pupil].map(p=>{
-      const hits=boardSockets.get(p).filter(isDurable);
-      assert.equal(hits.length,1);assert.equal(hits[0].ws.isClosed(),false);return hits[0];
-    });
-    await progress('TEACHER_STROKE_WHILE_CONNECTED');
-    const first=await boardStroke(teacherBoard,pupilBoard,1);
-    await progress('PUPIL_STROKE_WHILE_CONNECTED');
-    const second=await boardStroke(pupilBoard,teacherBoard,2);
-    assert.deepEqual(first,second.filter(x=>x.id===first[0].id));
-    const [teacherDuring,pupilDuring]=await Promise.all([observe(teacher),observe(pupil)]);
-    await progress('SHIPPED_BROWSER_READY');
-    const action='Завершить для всех';
-    const cabinetUrls=[teacher.url(),pupil.url()];
-    assert.equal(await button(pupil,action).count(),0);
-    assert.ok(await button(teacher,action).isVisible());
-    await witness.armStockClosePair(teacher,pupil);
-    await progress('SHIPPED_END_POST');
-    const expectedUrl=origin+'/api/v1/teacher/lessons/'+fixture.lessonId+'/video-call/end';
-    const pending=teacher.waitForResponse(r=>r.url()===expectedUrl&&r.request().method()==='POST',{timeout:24000});
-    await button(teacher,action).click();
-    const response=await pending;
-    assert.equal(response.status(),200);
-    const request=response.request().postDataJSON();
-    assert.deepEqual(Object.keys(request).sort(),['expectedGeneration','sessionId']);
-    assert.match(request.sessionId,idPattern);
-    assert.equal(request.expectedGeneration,1);
-    assert.deepEqual(await response.json(),{state:'ended',session:{id:request.sessionId,generation:1}});
-    await progress('SHIPPED_SDK_EVENTS');
-    const disconnects=await witness.waitForShippedDisconnects(teacher,pupil);
-    await Promise.all([teacher,pupil].map(async p=>{
-      await waitState(p,'ended');
-      await pane(p).locator('video,audio').first().waitFor({state:'detached',timeout:12000});
-      assert.equal(await pane(p).locator('.tas-lesson-video-end').count(),p===teacher?1:0);
-      assert.equal(await button(p,action).isVisible(),false);
-    }));
-    await progress('BOARD_SURVIVES_CALL_CLOSE');
-    const third=await boardStroke(teacherBoard,pupilBoard,3);
-    assert.deepEqual(second,third.filter(x=>second.some(previous=>previous.id===x.id)));
-    assert.ok([teacher,pupil].every((p,index)=>{
-      const hits=boardSockets.get(p).filter(isDurable);
-      return hits.length===1&&hits[0]===boardPair[index]&&!hits[0].ws.isClosed();
-    }));
-    assert.ok(await teacherBoard.modal.isVisible()&&await pupilBoard.modal.isVisible());
-    const writes=routes.filter(r=>r.method==='POST');
-    assert.deepEqual(writes,[
-      {role:'teacher',method:'POST',join:false,status:200},
-      {role:'teacher',method:'POST',join:true,status:200},
-      {role:'student',method:'POST',join:true,status:200},
-      {role:'teacher',method:'POST',join:false,status:200}
-    ]);
-    assert.equal(badPage.length,0);
-    assert.equal(external.length,0);
-    assert.deepEqual([teacher.url(),pupil.url()],cabinetUrls);
-    for(const context of contexts)await context.close();
-    await browser.close(); browser=undefined;
-    await fs.writeFile(resultFile,JSON.stringify({
-      schema:1,teacherInitial,pupilInitial,teacherDuring,pupilDuring,joins:2,teacherStarts:1,pupilStarts:0,teacherEndPosts:1,
-      ...disconnects,remoteMediaDetached:2,bothShowEnded:true,cabinetsStayedOpen:true,
-      visibleBeforePointerUp:3,postCallStroke:true,sameDurableBoardSockets:true
-    }),{mode:0o600,flag:'wx'});
-    return;
-  }
-  throw Error('REAL_COMBINED_REQUIRED');
+
+  await progress('QUALITY_BASELINE');
+  const pages=[teacher,pupil];
+  const baseline=await qualityWindow(pages,8);
+  assert.ok([baseline.teacher,baseline.pupil].every(x=>x.renderedFpsP50>=8&&x.inboundFpsP50>=8&&x.audioPacketsReceived>0));
+  await progress('QUALITY_APPLY_UPLINK');
+  const applied=await signalLink('shape',baseline.pupilPath.port);
+  assert.equal(applied.applied,true);
+  await delay(8000);
+  await progress('QUALITY_SHAPED');
+  const shaped=await qualityWindow(pages,12,baseline.pupilPath);
+  const shapedPathSame=tuple(shaped.pupilPath)===tuple(baseline.pupilPath);
+  await progress('QUALITY_CLEAR_UPLINK');
+  const shaping=await signalLink('clear');
+  assert.ok(shaping.packets>0&&shaping.bytes>0&&shaping.drops>0);
+  await delay(8000);
+  await progress('QUALITY_RECOVERY');
+  const recovery=await qualityWindow(pages,10);
+  await progress('QUALITY_END');
+  const pending=teacher.waitForResponse(r=>r.url()===origin+'/api/v1/teacher/lessons/'+fixture.lessonId+'/video-call/end'&&r.request().method()==='POST',{timeout:24000});
+  await button(teacher,'Завершить для всех').click();
+  assert.equal((await pending).status(),200);
+  await Promise.all(pages.map(p=>waitState(p,'ended')));
+  assert.equal(external.length,0);
+  const windowView=({teacher,pupil,elapsedMs})=>({teacher,pupil,elapsedMs});
+  for(const context of contexts)await context.close();
+  await browser.close(); browser=undefined;
+  await fs.writeFile(resultFile,JSON.stringify({
+    schema:2, simulator:'private-loopback-netem-pupil-send-only',rateKbit:112,delayMs:35,jitterMs:8,limitPackets:16,
+    baseline:windowView(baseline),shaped:windowView(shaped),recovery:windowView(recovery),
+    shaping,shapedPathSame,endedBoth:true,testDevices:'synthetic-chromium-fake-camera-audio'
+  }),{mode:0o600,flag:'wx'});
+
 }
 
 (async()=>{

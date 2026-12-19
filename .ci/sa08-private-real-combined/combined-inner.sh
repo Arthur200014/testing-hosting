@@ -282,10 +282,6 @@ stage COMBINED_STOCK_BROWSER
 (clean_node browser) >"$WORK/combined-browser.private.log" 2>&1
 stage PROVE_DURABLE_METHODS
 [[ -s "$WORK/combined-browser-evidence.private.json" ]]
-board="lesson-${lesson//-/}"
-workspace_key="${workspace//-/}"
-head=$("$pg/psql" -XAtq -v ON_ERROR_STOP=1 -d tas_product_app -c "SELECT revision FROM tas_board_video_sa08.board_heads WHERE workspace='$workspace_key' AND board='$board'")
-[[ "$head" == 3 ]]
 ended=$("$pg/psql" -XAtq -v ON_ERROR_STOP=1 -d tas_video_pilot -c "SELECT count(*) FROM tas_video_sa08.call_sessions WHERE workspace_id='$workspace' AND lesson_id='$lesson' AND state=4 AND ended_at IS NOT NULL")
 [[ "$ended" == 1 ]]
 

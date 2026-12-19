@@ -1,19 +1,19 @@
-name: SA08 isolated actual LiveKit and SignalR lesson
+name: SA08 isolated Chromium uplink quality
 on:
   push:
-    branches: ['probe/sa08-private-real-combined-20261219']
+    branches: ['probe/sa08-quality-20261220']
     paths: ['.github/workflows/sa08-private-real-combined.yml', '.ci/sa08-private-real-combined/**']
 permissions:
   contents: read
 concurrency:
-  group: sa08-private-real-combined
+  group: sa08-isolated-uplink-quality
   cancel-in-progress: false
 jobs:
   combined:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
-      APP_COMMIT: 30ca0779458befd3e8439457aa1779b5fbd1607d
+      APP_COMMIT: 8f435713f047dc4e80b84e169b460042b78d693c
     steps:
       - name: Checkout only the disposable controls
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -26,5 +26,5 @@ jobs:
           ref: ${{ env.APP_COMMIT }}
           path: application
           persist-credentials: false
-      - name: Run stock protected cabinet, LiveKit media and SignalR scene
+      - name: Measure stock call with a private one-direction UDP link impairment
         run: bash control/.ci/sa08-private-real-combined/combined-hosted.sh "$GITHUB_WORKSPACE/application"
