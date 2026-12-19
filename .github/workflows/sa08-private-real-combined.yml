@@ -1,7 +1,7 @@
-name: SA08 isolated actual room and board views
+name: SA08 isolated full board and shared call dock
 on:
   push:
-    branches: ['probe/sa08-real-room-views-20261220']
+    branches: ['probe/sa08-room-dock-real-20261220']
     paths: ['.github/workflows/sa08-private-real-combined.yml', '.ci/sa08-private-real-combined/**']
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
-      APP_COMMIT: b04e5942827e4cd019ab2456ef1abf4234824dfc
+      APP_COMMIT: c3a88f205c4101a951b3d027e43cc7d4b0fd72c5
     steps:
       - name: Checkout only the disposable controls
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
