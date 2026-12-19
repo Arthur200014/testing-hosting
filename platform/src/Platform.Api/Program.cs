@@ -23,7 +23,8 @@ using TestingHosting.Platform.VideoConferencing;
 
 // Private staging operator modes never start HTTP, run application migrations, or enable video.
 var sa08Command = args.FirstOrDefault(arg => arg is StagingCallStoreOperator.ProvisionCommand
-    or StagingCallStoreOperator.VerifyCommand or StagingCallStoreOperator.CheckSetupCommand);
+    or StagingCallStoreOperator.VerifyCommand or StagingCallStoreOperator.CheckSetupCommand
+    or StagingCallStoreOperator.CheckConfiguredSetupCommand or StagingCallStoreOperator.ProvisionConfiguredCommand);
 if (sa08Command is not null)
 {
     try
