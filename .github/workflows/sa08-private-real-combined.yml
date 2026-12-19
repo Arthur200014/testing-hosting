@@ -1,7 +1,7 @@
-name: SA08 isolated actual LiveKit and SignalR lesson
+name: SA08 isolated actual room and board views
 on:
   push:
-    branches: ['probe/sa08-private-real-combined-20261219']
+    branches: ['probe/sa08-real-room-views-20261220']
     paths: ['.github/workflows/sa08-private-real-combined.yml', '.ci/sa08-private-real-combined/**']
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
-      APP_COMMIT: 30ca0779458befd3e8439457aa1779b5fbd1607d
+      APP_COMMIT: b04e5942827e4cd019ab2456ef1abf4234824dfc
     steps:
       - name: Checkout only the disposable controls
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -28,3 +28,10 @@ jobs:
           persist-credentials: false
       - name: Run stock protected cabinet, LiveKit media and SignalR scene
         run: bash control/.ci/sa08-private-real-combined/combined-hosted.sh "$GITHUB_WORKSPACE/application"
+      - name: Save only the four synthetic lesson views
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sa08-room-views
+          path: ${{ runner.temp }}/sa08-room-views/*.png
+          retention-days: 7
+          if-no-files-found: error
