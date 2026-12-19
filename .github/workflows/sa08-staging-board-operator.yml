@@ -1,0 +1,77 @@
+name: SA-08 test-only board schema operator
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/Boards/StagingBoardStoreOperator.cs'
+      - 'platform/test-fixtures/sa08-stage-board-schema.sql'
+      - 'platform/tests/Platform.Api.IntegrationTests/StagingBoardStoreOperatorTests.cs'
+      - '.github/workflows/sa08-staging-board-operator.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sa08-staging-board-operator-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  scoped-postgresql-17:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test owner/runtime separation and journal provisioning on private fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d "$RUNNER_TEMP/sa08-owner.XXXXXX")
+          container="sa08-owner-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj '/CN=127.0.0.1' \
+            -addext 'subjectAltName=IP:127.0.0.1' -keyout "$fixture/server.key" -out "$fixture/server.crt" >/dev/null 2>&1
+          export POSTGRES_DB=platform_tests POSTGRES_USER=platform_tests POSTGRES_PASSWORD="local-only-fixture-$GITHUB_RUN_ID"
+          docker run -d --name "$container" -p 127.0.0.1::5432 \
+            -e POSTGRES_DB -e POSTGRES_USER -e POSTGRES_PASSWORD \
+            -e POSTGRES_HOST_AUTH_METHOD=trust -v "$fixture:/seed-tls:ro" postgres:17-alpine \
+            sh -ec 'cp /seed-tls/server.key /tmp/server.key; cp /seed-tls/server.crt /tmp/server.crt;
+              chown postgres:postgres /tmp/server.key /tmp/server.crt; chmod 600 /tmp/server.key;
+              exec docker-entrypoint.sh postgres -c ssl=on -c ssl_key_file=/tmp/server.key -c ssl_cert_file=/tmp/server.crt' >/dev/null
+          for n in {1..20}; do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U platform_tests -d platform_tests >/dev/null 2>&1; then break; fi
+            test "$n" -lt 20
+            sleep 1
+          done
+          port=$(docker port "$container" 5432/tcp | cut -d: -f2)
+          [[ "$port" =~ ^[0-9]+$ ]]
+          export TAS_SA08_BOARD_OPERATOR_FIXTURE="Host=127.0.0.1;Port=$port;Database=platform_tests;Username=platform_tests;Password=$POSTGRES_PASSWORD;SSL Mode=VerifyFull;Root Certificate=$fixture/server.crt"
+          dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release \
+            --filter 'FullyQualifiedName~StagingBoardStoreOperatorTests' --logger 'console;verbosity=normal'
+  packaging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify the shipped API build and deterministic fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          head=$(git rev-parse HEAD)
+          source=$(bash platform/scripts/release-source-id.sh)
+          docker build --target build --tag tas-sa08-owner-build ./platform
+          docker run --rm --entrypoint sh -e DOTNET_ENVIRONMENT=Production tas-sa08-owner-build -ec '
+            for mode in --sa08-provision-board-store --sa08-verify-board-store; do
+              rc=0
+              result=$(dotnet /app/publish/Platform.Api.dll "$mode" </dev/null 2>&1) || rc=$?
+              test "$rc" = 1; test "$result" = SA08_BOARD_WRONG_STAND
+            done
+            echo "PASS: both shipped command modes refuse a production environment without an operator prompt"
+          '
+          docker build --target release-identity --build-arg "TAS_BUILD_COMMIT=$head" --tag tas-sa08-owner-id ./platform
+          docker run --rm --entrypoint cat tas-sa08-owner-id /tmp/tas-release.json > "$RUNNER_TEMP/tas-sa08-owner-release.json"
+          python3 -c 'import json,sys; p,sha,h=sys.argv[1:]; d=json.load(open(p)); assert d["commit"]==sha and d["sourceId"]==h' "$RUNNER_TEMP/tas-sa08-owner-release.json" "$head" "$source"
