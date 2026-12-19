@@ -157,6 +157,8 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       const roomView = document.createElement('button');
       const boardView = document.createElement('button');
       roomView.type = boardView.type = 'button';
+      // Use the cabinet's secondary-button lane, not the pupil's default solid button.
+      roomView.className = boardView.className = 'secondary';
       roomView.textContent = 'Комната';
       boardView.textContent = 'Доска';
       roomView.setAttribute('aria-controls',companionSlot.id);
@@ -180,9 +182,10 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
         .tas-board-with-companion .tas-board-header{flex:none;height:60px!important;background:var(--tas-surface,#fff)!important}
         .tas-board-with-companion .tas-board-header [data-board-back]{min-height:44px}
         .tas-board-workspace-views{flex:none;display:flex;align-items:center;gap:2px;padding:2px;background:var(--tas-surface-soft,#f8f7fc);border:1px solid var(--tas-line,#e4dff1);border-radius:999px}
-        .tas-board-workspace-views button{appearance:none;min-height:44px;border:1px solid transparent;border-radius:999px;padding:0 12px;color:#494255;background:transparent;font:600 13px system-ui;cursor:pointer}
-        .tas-board-workspace-views button[aria-pressed=true]{color:#51368a;background:#fff;border-color:#cdbde9}
-        .tas-board-workspace-views button:focus-visible{outline:2px solid #7957d5;outline-offset:1px}
+        .tas-board-with-companion .tas-board-workspace-views button.secondary{appearance:none;min-height:44px;border:1px solid transparent;border-radius:999px;padding:0 12px;color:#494255;background:transparent;font:600 13px system-ui;cursor:pointer}
+        .tas-board-with-companion .tas-board-workspace-views button.secondary[aria-pressed=false]:hover{background:var(--tas-surface,#fff)}
+        .tas-board-with-companion .tas-board-workspace-views button.secondary[aria-pressed=true]{color:#51368a;background:var(--tas-surface,#fff);border-color:#cdbde9}
+        .tas-board-with-companion .tas-board-workspace-views button.secondary:focus-visible{outline:2px solid var(--tas-accent,#7957d5);outline-offset:1px}
         .tas-board-work-area{flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr)}
         .tas-board-work-area iframe{grid-column:1;grid-row:1;min-height:0}
         .tas-board-work-area iframe[hidden]{display:none!important}
