@@ -23,7 +23,7 @@ cleanup_outer() {
 }
 trap cleanup_outer EXIT
 
-[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-private-real-combined-20261219 ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == refs/heads/probe/sa08-real-room-views-20261220 ]]
 [[ ${GITHUB_REPOSITORY,,} == arthur200014/testing-hosting && $(uname -m) == x86_64 && $(id -u) -ne 0 ]]
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]]
 [[ -d /usr/lib/postgresql/16/bin && -x /usr/bin/certutil ]]
@@ -150,12 +150,24 @@ jq -ec --arg app "$APP_COMMIT" '
   def media_ok: (.audioPackets >= 5 and .audioSamples >= 1 and
     .videoPackets >= 5 and .framesDecoded >= 4 and .renderedFrames >= 4);
   select(.schema==1 and (.teacherInitial|media_ok) and (.pupilInitial|media_ok) and
+    (.teacherInRoom|media_ok) and (.pupilInRoom|media_ok) and
     (.teacherDuring|media_ok) and (.pupilDuring|media_ok) and
+    .desktopAndMobileWorkspaceSwitch and .sameMediaAndBoardFrameAfterSwitch and
     .visibleBeforePointerUp==3 and .sameDurableBoardSockets and .postCallStroke and
     .remoteMediaDetached==2 and .bothShowEnded and .pupilDisconnectReason=="ROOM_DELETED" and
     .cabinetsStayedOpen and .joins==2 and .teacherEndPosts==1)
   | {status:"PASS", mode:"isolated_actual_protected_cabinet_signalr_livekit",
      source:$app, postgresRevision:3, videoCallEnded:true, namespaceRemoved:true,
      wanNotTested:true, browser:.}
-' "$evidence"
+' "$evidence" > "$work/public-result.json"
+stage=SAFE_VIEW_ARTIFACTS
+proof_dir="$RUNNER_TEMP/sa08-room-views"
+mkdir -m 0700 -- "$proof_dir"
+for shot in teacher-board teacher-room student-board student-room; do
+  source="$work/safe-room-views/$shot.png"
+  [[ -f "$source" && ! -L "$source" && $(stat -c %s -- "$source") -gt 1024 && $(stat -c %s -- "$source") -lt 4194304 ]]
+  [[ $(od -An -tx1 -N8 -- "$source" | tr -d ' \n') == 89504e470d0a1a0a ]]
+  install -m 0600 -- "$source" "$proof_dir/$shot.png"
+done
+cat "$work/public-result.json"
 finished=true
