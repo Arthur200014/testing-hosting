@@ -18,6 +18,30 @@ using TestingHosting.Platform.StudentSessions;
 using TestingHosting.Platform.Students;
 using TestingHosting.Platform.Subscriptions;
 using TestingHosting.Platform.TestAttempts;
+using TestingHosting.Platform.VideoConferencing;
+
+// Private staging operator modes never start HTTP, run application migrations, or enable video.
+var sa08Command = args.FirstOrDefault(arg => arg is StagingCallStoreOperator.ProvisionCommand or StagingCallStoreOperator.VerifyCommand);
+if (sa08Command is not null)
+{
+    try
+    {
+        if (args.Length != 1) throw new StagingCallStoreOperator.Rejected("SA08_STORE_COMMAND_INVALID");
+        await StagingCallStoreOperator.RunAsync(WebApplication.CreateBuilder([]), sa08Command);
+    }
+    catch (StagingCallStoreOperator.Rejected e)
+    {
+        Console.Error.WriteLine(e.Message);
+        Environment.ExitCode = 1;
+    }
+    catch (Exception)
+    {
+        // Never expose a connection string, authentication details, or server error.
+        Console.Error.WriteLine("SA08_STORE_OPERATION_FAILED");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
 
 // This private startup mode is passed by the entrypoint. Do not mix it with
 // administration commands or pass it as an ASP.NET configuration switch.

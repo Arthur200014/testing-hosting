@@ -7,6 +7,7 @@ RUN --mount=type=secret,id=build_ca,required=false \
       cp /run/secrets/build_ca /usr/local/share/ca-certificates/local-build-proxy.crt && update-ca-certificates; \
     fi && \
     dotnet restore src/Platform.Api/Platform.Api.csproj
+COPY test-fixtures/sa08-call-store.sql test-fixtures/
 
 FROM api-restore AS restore
 COPY src/Platform.StudentImport/Platform.StudentImport.csproj src/Platform.StudentImport/
@@ -99,6 +100,7 @@ RUN npm run typecheck && npm run build
 FROM ghcr.io/arthur200014/tas-dotnet-upstream-20261214@sha256:65009e1f81962737df8ef267112e201488fd8910541bfef9d3498a51988a03b4 AS release-identity
 WORKDIR /identity
 COPY Dockerfile .dockerignore Directory.Build.props ./
+COPY test-fixtures/sa08-call-store.sql test-fixtures/
 COPY src/ src/
 COPY board-prototype/ board-prototype/
 COPY frontend/package.json frontend/package-lock.json frontend/tsconfig.json frontend/vite.config.mjs frontend/
