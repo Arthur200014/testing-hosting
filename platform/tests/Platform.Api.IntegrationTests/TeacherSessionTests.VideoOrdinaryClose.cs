@@ -583,7 +583,9 @@ public sealed partial class TeacherSessionTests
         Assert.False(material.TryGetProperty("url", out _));
         var assignment = Assert.Single(payload.GetProperty("assignments").EnumerateArray());
         Assert.Equal(ownAssignment.Id, assignment.GetProperty("id").GetGuid());
-        Assert.Equal(JsonValueKind.Null, assignment.GetProperty("answer").ValueKind);
+        Assert.False(assignment.GetProperty("submitted").GetBoolean());
+        Assert.False(assignment.TryGetProperty("answer", out _));
+        Assert.False(assignment.TryGetProperty("teacherFeedback", out _));
         Assert.False(assignment.TryGetProperty("membershipId", out _));
         using var download = await student.GetAsync($"/api/v1/files/{fileId:D}/content");
         Assert.Equal(HttpStatusCode.OK, download.StatusCode);

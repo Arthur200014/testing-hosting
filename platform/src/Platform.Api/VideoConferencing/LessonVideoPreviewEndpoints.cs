@@ -20,11 +20,8 @@ internal static class LessonVideoPreviewEndpoints
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanEnd = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanJoin = null);
     private sealed record LiveLesson(Guid LessonId, string Title, DateTimeOffset LessonAt);
-    private sealed record StudentWorkspaceAssignment(Guid Id, string Title, string Prompt, DateTimeOffset AssignedAt,
-        DateTimeOffset DeadlineAt, string? Answer, DateTimeOffset? SubmittedAt, int? ScorePercent,
-        string? TeacherFeedback, DateTimeOffset? GradedAt);
     private sealed record StudentWorkspaceContent(Guid LessonId, IReadOnlyList<StudentLessonFileView> Materials,
-        IReadOnlyList<StudentWorkspaceAssignment> Assignments);
+        IReadOnlyList<StudentLessonAssignmentView> Assignments);
     private sealed record CloseReceipt(string State, CallSummary Session);
     private static readonly Discovery Unavailable = new(false, false, null);
 
@@ -203,10 +200,7 @@ internal static class LessonVideoPreviewEndpoints
             var materials = await files.StudentLessonFilesAsync(http.User, lessonId, token);
             var assignments = await homework.StudentLessonAssignmentsAsync(http.User, lessonId, token);
             if (materials is null || assignments is null) return Results.NotFound();
-            return Results.Ok(new StudentWorkspaceContent(lessonId, materials,
-                assignments.Select(x => new StudentWorkspaceAssignment(x.Id, x.Title, x.Prompt,
-                    x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent,
-                    x.TeacherFeedback, x.GradedAt)).ToArray()));
+            return Results.Ok(new StudentWorkspaceContent(lessonId, materials, assignments));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
