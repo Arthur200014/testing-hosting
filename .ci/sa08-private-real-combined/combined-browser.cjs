@@ -232,6 +232,54 @@ async function openBoard(page){
   assert.equal(await mediaNodes.count(),2);
   return {page,modal,frame};
 }
+async function checkWorkspaceViews(board,expected,role,width,height){
+  const {page,modal,frame}=board;
+  await page.setViewportSize({width,height});
+  const group=modal.locator('.tas-board-work-area');
+  const room=modal.getByRole('button',{name:'Комната',exact:true});
+  const drawing=modal.getByRole('button',{name:'Доска',exact:true});
+  const iframe=modal.locator('iframe');
+  assert.equal(await group.getAttribute('data-workspace-view'),'board');
+  assert.equal(await drawing.getAttribute('aria-pressed'),'true');
+  await modal.evaluate(dialog=>{const frame=dialog.querySelector('iframe');
+    window.__sa08WorkspaceFrame=[frame,frame.contentWindow];
+  });
+  const canvas=await iframe.boundingBox();
+  const panel=await modal.locator('.tas-board-companion').boundingBox();
+  assert.ok(canvas&&panel&&canvas.height>height*.55);
+  assert.ok(canvas.x+canvas.width<=panel.x+1||canvas.y+canvas.height<=panel.y+1,'call must not overlay the canvas');
+  const max=await modal.evaluate(d=>d.scrollWidth);
+  assert.equal(max,width);
+  const proof=path.join(work,'safe-room-views');
+  await fs.mkdir(proof,{mode:0o700,recursive:true});
+  // Crop only the isolated lesson dialog and hide its synthetic shared URL.
+  const capture=name=>modal.screenshot({path:path.join(proof,role+'-'+name+'.png'),
+    animations:'disabled',mask:[modal.locator('input[type=url]')],timeout:8000});
+  await capture('board');
+  if(role==='teacher')await room.click(); else await room.press('Enter');
+  assert.equal(await group.getAttribute('data-workspace-view'),'room');
+  assert.equal(await room.getAttribute('aria-pressed'),'true');
+  assert.equal(await iframe.isVisible(),false);
+  assert.equal(await modal.evaluate(d=>d.scrollWidth),width);
+  assert.equal(await button(page,'Микрофон').getAttribute('aria-pressed'),'true');
+  assert.equal(await button(page,'Камера').getAttribute('aria-pressed'),'true');
+  assert.equal(await button(page,'Завершить для всех').count(),role==='teacher'?1:0);
+  const duringRoom=await observe(page);
+  await capture('room');
+  await drawing.press('Space');
+  assert.equal(await group.getAttribute('data-workspace-view'),'board');
+  assert.equal(await drawing.getAttribute('aria-pressed'),'true');
+  assert.ok(await modal.evaluate(dialog=>{
+    const f=dialog.querySelector('iframe');
+    const original=window.__sa08WorkspaceFrame;
+    const media=[...dialog.querySelectorAll('.tas-lesson-video video,.tas-lesson-video audio')];
+    return original[0]===f&&original[1]===f.contentWindow&&media.length===2&&
+      window.__sa08OriginalMedia.every((n,i)=>n===media[i]&&n.isConnected&&!n.paused);
+  }));
+  assert.deepEqual(await frame.evaluate(snapshot),expected);
+  await page.setViewportSize({width:1440,height:870});
+  return duringRoom;
+}
 async function boardStroke(writer,peer,sequence){
   const tool=sequence===2?'Синее перо':'Чёрное перо';
   await writer.frame.getByRole('button',{name:tool,exact:true}).click();
@@ -412,6 +460,15 @@ async function runBrowser() {
     });
     await progress('TEACHER_STROKE_WHILE_CONNECTED');
     const first=await boardStroke(teacherBoard,pupilBoard,1);
+    await progress('DESKTOP_AND_MOBILE_WORKSPACE_SWITCH');
+    const [teacherInRoom,pupilInRoom]=await Promise.all([
+      checkWorkspaceViews(teacherBoard,first,'teacher',1440,870),
+      checkWorkspaceViews(pupilBoard,first,'student',390,760),
+    ]);
+    assert.ok([teacher,pupil].every((p,index)=>{
+      const hits=boardSockets.get(p).filter(isDurable);
+      return hits.length===1&&hits[0]===boardPair[index]&&!hits[0].ws.isClosed();
+    }));
     await progress('PUPIL_STROKE_WHILE_CONNECTED');
     const second=await boardStroke(pupilBoard,teacherBoard,2);
     assert.deepEqual(first,second.filter(x=>x.id===first[0].id));
@@ -462,7 +519,9 @@ async function runBrowser() {
     for(const context of contexts)await context.close();
     await browser.close(); browser=undefined;
     await fs.writeFile(resultFile,JSON.stringify({
-      schema:1,teacherInitial,pupilInitial,teacherDuring,pupilDuring,joins:2,teacherStarts:1,pupilStarts:0,teacherEndPosts:1,
+      schema:1,teacherInitial,pupilInitial,teacherInRoom,pupilInRoom,teacherDuring,pupilDuring,
+      desktopAndMobileWorkspaceSwitch:true,sameMediaAndBoardFrameAfterSwitch:true,
+      joins:2,teacherStarts:1,pupilStarts:0,teacherEndPosts:1,
       ...disconnects,remoteMediaDetached:2,bothShowEnded:true,cabinetsStayedOpen:true,
       visibleBeforePointerUp:3,postCallStroke:true,sameDurableBoardSockets:true
     }),{mode:0o600,flag:'wx'});
