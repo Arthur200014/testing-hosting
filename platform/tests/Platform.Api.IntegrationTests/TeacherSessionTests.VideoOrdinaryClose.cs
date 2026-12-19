@@ -13,6 +13,7 @@ using Npgsql;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.Homework;
 using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Lessons;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.StudentSessions;
 using TestingHosting.Platform.VideoConferencing;
@@ -435,6 +436,187 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(lessonId, actual.LessonId);
         Assert.Equal(submission.Answer, actual.Answer);
         Assert.Equal(85, actual.ScorePercent);
+    }
+
+    [Sa08CallHttpFact]
+    public async Task PrivateLessonWorkspaceReadsOnlyThePupilsOwnExactMaterialsAndTasks()
+    {
+        var cfg = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
+        Assert.Equal("127.0.0.1", cfg.Host);
+        Assert.StartsWith("tas_sa08_disposable", cfg.Database, StringComparison.Ordinal);
+        Assert.Equal(cfg.ConnectionString, new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("TAS_SA08_ISOLATED_POSTGRES")).ConnectionString);
+        await ResetAsync(factory);
+
+        using var owner = factory.CreateClient();
+        using var pupil = factory.CreateClient();
+        using var other = factory.CreateClient();
+        var (workspace, _) = await QuickTeacher(owner, "workspace-panel-owner");
+        using var groupReply = await owner.PostAsJsonAsync("/api/v1/teacher/groups",
+            new TeacherCreateGroupRequest(Guid.NewGuid(), "Synthetic panels class", Capacity: 3, AutoApproveInvites: true));
+        Assert.Equal(HttpStatusCode.Created, groupReply.StatusCode);
+        var group = Assert.IsType<TeacherGroupClassView>(await groupReply.Content.ReadFromJsonAsync<TeacherGroupClassView>());
+        var invite = await QuickIssue(owner, $"/api/v1/teacher/groups/{group.Id:D}/invitation");
+        async Task<Guid> Register(HttpClient client, string label)
+        {
+            using var signup = await client.PostAsJsonAsync(Quick + "register",
+                new StudentSignupRequest(invite, label, label, Password, true));
+            Assert.Equal(HttpStatusCode.OK, signup.StatusCode);
+            using var login = await client.PostAsJsonAsync(LoginPath, new StudentLoginRequest(label, Password, true));
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            var session = Assert.IsType<StudentSessionResponse>(await login.Content.ReadFromJsonAsync<StudentSessionResponse>());
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+            return Guid.Parse(new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(session.AccessToken)
+                .Claims.Single(c => c.Type == "membership_id").Value);
+        }
+        var member = await Register(pupil, "panel-pupil");
+        var otherMember = await Register(other, "panel-other");
+        var lessonId = Guid.NewGuid();
+        var siblingId = Guid.NewGuid();
+        var foreignId = Guid.NewGuid();
+        Guid programId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            foreach (var (lesson, participant) in new[] { (lessonId, member), (siblingId, member), (foreignId, otherMember) })
+            {
+                var membership = await db.WorkspaceStudentMemberships.SingleAsync(x =>
+                    x.WorkspaceId == workspace && x.Id == participant);
+                var row = new Lesson
+                {
+                    Id = lesson, WorkspaceId = workspace, GroupClassId = group.Id,
+                    LegacyLessonId = "panel-" + lesson.ToString("N"), LessonAt = now, CreatedAt = now
+                };
+                row.Participants.Add(new LessonParticipant
+                {
+                    Id = Guid.NewGuid(), LessonId = lesson, WorkspaceId = workspace, MembershipId = participant,
+                    StudentId = membership.StudentId, ProgramId = membership.ProgramId, DurationMinutes = 60,
+                    AttendanceStatus = "Unknown", CreatedAt = now
+                });
+                db.Lessons.Add(row);
+            }
+            programId = await db.WorkspaceStudentMemberships.Where(x => x.WorkspaceId == workspace && x.Id == member)
+                .Select(x => x.ProgramId).SingleAsync();
+            await db.SaveChangesAsync();
+        }
+
+        const string homework = "/api/v1/teacher/homework/native/";
+        using var taskReply = await owner.PostAsJsonAsync(homework + "tasks",
+            new CreateNativeTaskRequest(Guid.NewGuid(), programId, "Synthetic exact lesson task", "Explain the answer."));
+        Assert.Equal(HttpStatusCode.Created, taskReply.StatusCode);
+        var task = Assert.IsType<NativeTaskView>(await taskReply.Content.ReadFromJsonAsync<NativeTaskView>());
+        foreach (var (lesson, participant) in new[] { (lessonId, member), (siblingId, member), (foreignId, otherMember) })
+        {
+            using var assigned = await owner.PostAsJsonAsync(homework + "context-assignments",
+                new AssignNativeTaskRequest(Guid.NewGuid(), task.Id, [participant], 24, GroupClassId: group.Id, LessonId: lesson));
+            Assert.Equal(HttpStatusCode.Created, assigned.StatusCode);
+        }
+        var works = (await pupil.GetFromJsonAsync<NativeAssignmentView[]>("/api/v1/homework/native/assignments"))!;
+        var ownAssignment = Assert.Single(works, x => x.LessonId == lessonId);
+        var siblingAssignment = Assert.Single(works, x => x.LessonId == siblingId);
+        using var submitted = await pupil.PostAsJsonAsync("/api/v1/homework/native/submissions",
+            new SubmitNativeAnswerRequest(Guid.NewGuid(), siblingAssignment.Id, "Synthetic answer for the other lesson"));
+        Assert.Equal(HttpStatusCode.Created, submitted.StatusCode);
+
+        async Task<TeacherMaterialView> Upload(string name)
+        {
+            using var body = new ByteArrayContent("Synthetic worksheet"u8.ToArray());
+            using var result = await owner.PostAsync($"/api/v1/teacher/files/{Guid.NewGuid():D}?fileName={name}.txt", body);
+            Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+            return Assert.IsType<TeacherMaterialView>(await result.Content.ReadFromJsonAsync<TeacherMaterialView>());
+        }
+        var linkedFile = await Upload("lesson-worksheet");
+        var siblingFile = await Upload("other-lesson-worksheet");
+        var classFile = await Upload("class-worksheet");
+        using var classLink = await owner.PostAsJsonAsync("/api/v1/teacher/class-materials",
+            new TeacherClassMaterialWriteRequest(Guid.NewGuid(), group.Id, "group", MaterialId: classFile.Id));
+        Assert.Equal(HttpStatusCode.Created, classLink.StatusCode);
+        // A teacher can attach an external link; the student files policy does
+        // not expose it, so it must not appear through the new panel either.
+        using var external = await owner.PostAsJsonAsync("/api/v1/teacher/class-materials",
+            new TeacherClassMaterialWriteRequest(Guid.NewGuid(), group.Id, "group",
+                Title: "Teacher external example", Url: "https://materials.tests.invalid/not-a-download"));
+        Assert.Equal(HttpStatusCode.Created, external.StatusCode);
+        var externalId = Assert.IsType<TeacherClassMaterialView>(
+            await external.Content.ReadFromJsonAsync<TeacherClassMaterialView>()).MaterialId;
+        foreach (var (lesson, materialId) in new[] { (lessonId, linkedFile.Id), (siblingId, siblingFile.Id), (lessonId, externalId) })
+        {
+            using var attached = await owner.PostAsJsonAsync("/api/v1/teacher/lesson-materials",
+                new TeacherLessonMaterialWriteRequest(Guid.NewGuid(), lesson, materialId));
+            Assert.Equal(HttpStatusCode.Created, attached.StatusCode);
+        }
+        var ordinaryFiles = (await pupil.GetFromJsonAsync<TeacherMaterialView[]>("/api/v1/files"))!;
+        Assert.Contains(ordinaryFiles, x => x.FileId == siblingFile.FileId);
+        Assert.Contains(ordinaryFiles, x => x.FileId == classFile.FileId);
+        Assert.DoesNotContain(ordinaryFiles, x => x.Id == externalId);
+
+        // The application registers its lane before WebApplicationFactory overrides
+        // are applied. Bind it explicitly to our isolated source; worksheet reads
+        // must never call the synthetic transport or provision any media room.
+        await using var source = NpgsqlDataSource.Create(cfg.ConnectionString);
+        var transport = new OrdinaryCloseWire();
+        using var provider = new PreviewLiveKitProvider(new VideoPreviewOptions
+        {
+            Workspaces = new HashSet<Guid> { workspace }, Host = "media.tests.invalid", ApiKey = "synthetic-panel-read",
+            ApiSecret = new string('s', 32), StoreConnectionString = cfg.ConnectionString
+        }, TimeProvider.System, transport, OrdinaryDeployment);
+        var lane = new OrdinaryHttpLane(workspace, source, provider);
+        using var staged = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Staging")
+            .ConfigureAppConfiguration((_, cb) => cb.AddInMemoryCollection(OrdinaryPilotSettings(workspace)))
+            .ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ILessonVideoPreviewLane>();
+                services.AddSingleton<ILessonVideoPreviewLane>(lane);
+            }));
+        HttpClient Stage(AuthenticationHeaderValue? header)
+        {
+            var client = staged.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = OrdinaryPilotOrigin });
+            client.DefaultRequestHeaders.Authorization = header;
+            return client;
+        }
+        using var student = Stage(pupil.DefaultRequestHeaders.Authorization);
+        using var nonparticipant = Stage(other.DefaultRequestHeaders.Authorization);
+        using var teacher = Stage(owner.DefaultRequestHeaders.Authorization);
+        using var anonymous = Stage(null);
+        string Panel(Guid id) => $"/api/v1/student/lessons/{id:D}/workspace-content";
+        Assert.Equal(HttpStatusCode.NotFound, (await pupil.GetAsync(Panel(lessonId))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await nonparticipant.GetAsync(Panel(lessonId))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync(Panel(foreignId))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacher.GetAsync(Panel(lessonId))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(Panel(lessonId))).StatusCode);
+
+        using var content = await student.GetAsync(Panel(lessonId));
+        Assert.Equal(HttpStatusCode.OK, content.StatusCode);
+        Assert.True(content.Headers.CacheControl?.NoStore);
+        var payload = await content.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(lessonId, payload.GetProperty("lessonId").GetGuid());
+        var material = Assert.Single(payload.GetProperty("materials").EnumerateArray());
+        var fileId = material.GetProperty("fileId").GetGuid();
+        Assert.Equal(linkedFile.FileId, fileId);
+        Assert.False(material.TryGetProperty("url", out _));
+        var assignment = Assert.Single(payload.GetProperty("assignments").EnumerateArray());
+        Assert.Equal(ownAssignment.Id, assignment.GetProperty("id").GetGuid());
+        Assert.False(assignment.GetProperty("submitted").GetBoolean());
+        Assert.False(assignment.TryGetProperty("answer", out _));
+        Assert.False(assignment.TryGetProperty("teacherFeedback", out _));
+        Assert.False(assignment.TryGetProperty("membershipId", out _));
+        using var download = await student.GetAsync($"/api/v1/files/{fileId:D}/content");
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("Synthetic worksheet", await download.Content.ReadAsStringAsync());
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            (await db.TeacherFileAssets.SingleAsync(x => x.Id == fileId && x.WorkspaceId == workspace))
+                .DeletedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+        using var withoutDeleted = await student.GetAsync(Panel(lessonId));
+        Assert.Equal(HttpStatusCode.OK, withoutDeleted.StatusCode);
+        Assert.Empty((await withoutDeleted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("materials").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync($"/api/v1/files/{fileId:D}/content")).StatusCode);
+        Assert.Equal(0, transport.Commands);
     }
 
     private sealed class OrdinaryHttpLane(Guid workspace, NpgsqlDataSource source, PreviewLiveKitProvider provider) : ILessonVideoPreviewLane

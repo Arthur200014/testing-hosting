@@ -28,6 +28,7 @@ public sealed class TeacherFileContent
     public required byte[] Bytes { get; set; }
 }
 public sealed record FileDownload(byte[] Bytes, string ContentType, string FileName);
+internal sealed record StudentLessonFileView(Guid FileId, string Title, string FileName, long SizeBytes, string ContentType);
 
 // Small educational documents use existing durable PostgreSQL storage. Lists never load binary content.
 public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock)
@@ -143,6 +144,23 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock)
         return await Accessible(identity.Value.Workspace,identity.Value.Member).OrderByDescending(x=>x.CreatedAt)
             .Select(x=>new TeacherMaterialView(x.Id,x.Title,x.Url,x.CreatedAt,x.FileAssetId,x.FileAsset!.FileName,x.FileAsset.SizeBytes,x.FileAsset.ContentType,x.Revision)).ToListAsync(ct);
     }
+    internal async Task<List<StudentLessonFileView>?> StudentLessonFilesAsync(
+        ClaimsPrincipal principal, Guid lessonId, CancellationToken ct)
+    {
+        var identity = await StudentAsync(principal, ct);
+        if (identity is null) return null;
+        var (workspace, member, _) = identity.Value;
+        // An exact link alone is not authorization. Intersect with the same
+        // access query used by the existing pupil download action.
+        return await Accessible(workspace, member)
+            .Where(x => x.FileAsset!.DeletedAt == null &&
+                db.TeacherLessonMaterialLinks.Any(link => link.WorkspaceId == workspace &&
+                    link.LessonId == lessonId && link.MaterialId == x.Id))
+            .OrderBy(x => x.Title).ThenBy(x => x.Id).Take(100)
+            .Select(x => new StudentLessonFileView(x.FileAssetId!.Value, x.Title, x.FileAsset!.FileName,
+                x.FileAsset.SizeBytes, x.FileAsset.ContentType)).ToListAsync(ct);
+    }
+
     public async Task<FileDownload?> StudentDownloadAsync(ClaimsPrincipal principal,Guid id,CancellationToken ct)
     {
         var identity=await StudentAsync(principal,ct);if(identity is null) return null;
