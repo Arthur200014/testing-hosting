@@ -9,7 +9,7 @@ namespace TestingHosting.Platform.BackgroundWorker;
 internal static class BackgroundWorkerProcess
 {
     internal static async Task<int> RunAsync(BackgroundJobRunner runner, Guid workspaceId,
-        TimeSpan idleDelay, CancellationToken stopping)
+        TimeSpan idleDelay, CancellationToken stopping, Func<CancellationToken, Task<bool>>? canClaim = null)
     {
         WorkerEvents.Emit("worker_started");
         try
@@ -21,6 +21,11 @@ internal static class BackgroundWorkerProcess
                 BackgroundJobRunOutcome outcome;
                 try
                 {
+                    if (canClaim is not null && !await canClaim(stopping))
+                    {
+                        WorkerEvents.Emit("material_binding_revoked");
+                        return 64;
+                    }
                     outcome = await runner.RunOneAsync(workspaceId, stopping);
                     failures = 0;
                 }

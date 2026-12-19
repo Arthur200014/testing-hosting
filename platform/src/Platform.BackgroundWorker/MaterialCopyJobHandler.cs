@@ -1,0 +1,122 @@
+using System.Net;
+using System.Text.Json;
+using Amazon.S3;
+using Npgsql;
+using TestingHosting.Platform.BackgroundJobs;
+using TestingHosting.Platform.Classes;
+
+namespace TestingHosting.Platform.BackgroundWorker;
+
+// Only this typed reference crosses the queue boundary. It carries no path, object target, or raw file.
+internal sealed record MaterialCopyReference(Guid FileId, long SizeBytes, string Sha256)
+{
+    public static bool TryParse(string json, out MaterialCopyReference? reference)
+    {
+        reference = null;
+        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 2 });
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 3 ||
+            !root.TryGetProperty("fileId", out var fileId) || fileId.ValueKind != JsonValueKind.String ||
+            !Guid.TryParseExact(fileId.GetString(), "D", out var id) || id == Guid.Empty ||
+            !root.TryGetProperty("sizeBytes", out var sizeBytes) || sizeBytes.ValueKind != JsonValueKind.Number ||
+            !sizeBytes.TryGetInt64(out var length) || length is < 1 or > TeacherFileService.MaxFileBytes ||
+            !root.TryGetProperty("sha256", out var sha256) || sha256.ValueKind != JsonValueKind.String ||
+            sha256.GetString() is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit))
+            return false;
+        reference = new(id, length, digest.ToUpperInvariant());
+        return true;
+    }
+}
+
+internal sealed record MaterialCopySource(TeacherFileAsset Asset, byte[] Bytes);
+
+internal sealed class PostgresMaterialCopySource(NpgsqlDataSource dataSource)
+{
+    internal async Task<MaterialCopySource?> ReadAsync(
+        Guid workspaceId, MaterialCopyReference expected, CancellationToken ct)
+    {
+        // Metadata and bytes come from the same authorized workspace/asset version and snapshot.
+        // The size condition ensures no overlong blob can be allocated even with inconsistent legacy data.
+        await using var command = dataSource.CreateCommand("""
+            SELECT f."ContentType", c."Bytes"
+            FROM platform."TeacherFileAssets" f
+            JOIN platform."TeacherFileContents" c
+              ON c."WorkspaceId" = f."WorkspaceId" AND c."FileId" = f."Id"
+            WHERE f."WorkspaceId" = @workspace AND f."Id" = @file AND f."DeletedAt" IS NULL
+              AND f."SizeBytes" = @length AND octet_length(c."Bytes") = @length
+              AND upper(f."Sha256") = @digest
+            """);
+        command.Parameters.AddWithValue("workspace", workspaceId);
+        command.Parameters.AddWithValue("file", expected.FileId);
+        command.Parameters.AddWithValue("length", expected.SizeBytes);
+        command.Parameters.AddWithValue("digest", expected.Sha256);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        return new(new TeacherFileAsset
+        {
+            Id = expected.FileId,
+            WorkspaceId = workspaceId,
+            FileName = "",
+            ContentType = reader.GetString(0),
+            SizeBytes = expected.SizeBytes,
+            Sha256 = expected.Sha256
+        }, reader.GetFieldValue<byte[]>(1));
+    }
+}
+
+internal sealed class MaterialCopyJobHandler(Guid workspaceId, PostgresMaterialCopySource source, PrivateMaterialCopy copy)
+    : IBackgroundJobHandler
+{
+    internal const string JobKind = "sa09.material.copy.v1";
+    private static readonly TimeSpan AttemptLimit = TimeSpan.FromSeconds(25);
+    public string Kind => JobKind;
+
+    public async Task<BackgroundJobHandlerResult> ExecuteAsync(BackgroundJobLease job, CancellationToken ct)
+    {
+        if (job.WorkspaceId != workspaceId || !MaterialCopyReference.TryParse(job.PayloadJson, out var reference))
+            return BackgroundJobHandlerResult.Failed;
+        WorkerEvents.Started(job.Generation);
+
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(AttemptLimit);
+        try
+        {
+            var snapshot = await source.ReadAsync(workspaceId, reference!, attempt.Token);
+            if (snapshot is null) return BackgroundJobHandlerResult.Failed;
+
+            // ReadAsync already returned the database connection. No SQL row lock or transaction is
+            // retained while contacting the private provider. The candidate never changes a live pointer.
+            using var bytes = new MemoryStream(snapshot.Bytes, writable: false);
+            var receipt = await copy.CopyAndVerifyAsync(workspaceId, snapshot.Asset, bytes, attempt.Token);
+            ct.ThrowIfCancellationRequested();
+            if (receipt.Status != PrivateMaterialCopyStatus.Verified) return BackgroundJobHandlerResult.Failed;
+            if (attempt.IsCancellationRequested) return BackgroundJobHandlerResult.Retry;
+            WorkerEvents.Emit(receipt.Created ? "candidate_created" : "candidate_reverified");
+            return BackgroundJobHandlerResult.Succeeded;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && attempt.IsCancellationRequested)
+        {
+            return BackgroundJobHandlerResult.Retry;
+        }
+        catch (NpgsqlException error) when (!ct.IsCancellationRequested && error.IsTransient)
+        {
+            return BackgroundJobHandlerResult.Retry;
+        }
+        catch (AmazonS3Exception error) when (!ct.IsCancellationRequested &&
+            (error.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests ||
+             (int)error.StatusCode is >= 500 and <= 599 ||
+             error.StatusCode == HttpStatusCode.Conflict && string.Equals(error.ErrorCode,
+                 "ConditionalRequestConflict", StringComparison.Ordinal) ||
+             error.InnerException is HttpRequestException inner && IsTransientTransport(inner)))
+        {
+            return BackgroundJobHandlerResult.Retry;
+        }
+        catch (HttpRequestException error) when (!ct.IsCancellationRequested &&
+            IsTransientTransport(error))
+        {
+            return BackgroundJobHandlerResult.Retry;
+        }
+    }
+    private static bool IsTransientTransport(HttpRequestException error) =>
+        error.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.ResponseEnded;
+}

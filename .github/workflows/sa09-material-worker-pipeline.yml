@@ -1,0 +1,64 @@
+name: SA-09 private material worker pipeline
+on:
+  pull_request:
+    paths:
+      - 'platform/src/Platform.BackgroundWorker/**'
+      - 'platform/src/Platform.MaterialCopy/**'
+      - 'platform/src/Platform.Api/BackgroundJobs/**'
+      - 'platform/src/Platform.Api/Classes/PrivateMaterialCopy.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherFileCopyVerifier.cs'
+      - 'platform/src/Platform.Api/Platform.Api.csproj'
+      - 'platform/Directory.Build.props'
+      - 'platform/test-fixtures/sa09-private-s3-fixture.sh'
+      - 'platform/tests/verify_sa09_material_worker_pipeline.py'
+      - 'platform/tests/sa09_fixture_s3_response_gate.py'
+      - 'platform/tests/verify_sa09_worker_process.py'
+      - 'platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-job-queue.sql'
+      - 'platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-material-worker-binding.sql'
+      - '.github/workflows/sa09-material-worker-pipeline.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sa09-material-worker-pipeline-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the standalone worker
+        run: dotnet build platform/src/Platform.BackgroundWorker/Platform.BackgroundWorker.csproj -c Release
+      - name: Recover an interrupted copy on isolated PostgreSQL and private S3
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="sa09-material-pg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          export POSTGRES_USER=tas_sa09_material_fixture POSTGRES_DB=tas_sa09_material_fixture
+          export POSTGRES_PASSWORD="local-only-fixture-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker run --detach --name "$container" --publish 127.0.0.1::5432 \
+            -e POSTGRES_USER -e POSTGRES_DB -e POSTGRES_PASSWORD postgres:17-alpine >/dev/null
+          for n in {1..30}; do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null; then break; fi
+            test "$n" -lt 30
+            sleep 1
+          done
+          port=$(docker port "$container" 5432/tcp | cut -d: -f2)
+          [[ "$port" =~ ^[0-9]+$ ]]
+          export SA09_TEST_POSTGRES_PASSWORD="$POSTGRES_PASSWORD" PYTHONDONTWRITEBYTECODE=1
+          bash platform/test-fixtures/sa09-private-s3-fixture.sh \
+            python3 platform/tests/verify_sa09_material_worker_pipeline.py \
+            --worker platform/src/Platform.BackgroundWorker/bin/Release/net10.0/Platform.BackgroundWorker.dll \
+            --queue-schema platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-job-queue.sql \
+            --binding-schema platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-material-worker-binding.sql \
+            --pg-port "$port" --container "$container"
