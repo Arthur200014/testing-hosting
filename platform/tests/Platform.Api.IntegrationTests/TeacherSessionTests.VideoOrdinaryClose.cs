@@ -60,6 +60,36 @@ public sealed partial class TeacherSessionTests
         Assert.True(Assert.IsType<VideoPreviewOptions>(Read(settings)).OrdinaryCloseEnabled);
     }
 
+    [Fact]
+    public void ProductionCallsRequireSeparateOptInExactExistingCabinetAndDurableStore()
+    {
+        const string origin = "https://arthur200014-testing-hosting-8c4e.twc1.net";
+        var workspace = Guid.NewGuid();
+        var settings = OrdinaryPilotSettings(workspace);
+        settings["Cors:AllowedOrigins:0"] = origin;
+        settings["VideoCallPreview:CabinetOrigin"] = origin;
+        settings["BoardPrototype:Enabled"] = "true";
+        settings["BoardPrototype:HostedPilot"] = "true";
+        settings["BoardPrototype:HostedOrigin"] = origin;
+        VideoPreviewOptions? Read(Dictionary<string, string?> cfg) =>
+            VideoPreviewOptions.TryRead(new PreviewTestEnvironment { EnvironmentName = "Production" },
+                new ConfigurationBuilder().AddInMemoryCollection(cfg).Build());
+        Assert.Null(Read(settings));
+        settings["VideoCallPreview:ProductionEnabled"] = "true";
+        settings["VideoCallPreview:StagingMediaVerified"] = null;
+        settings["VideoCallPreview:PrivateCabinetVerified"] = null;
+        var enabled = Assert.IsType<VideoPreviewOptions>(Read(settings));
+        Assert.Contains(workspace, enabled.Workspaces);
+        Assert.Equal(new Uri(origin), enabled.ObservedCabinetOrigin);
+        Assert.Null(Read(new(settings) { ["VideoCallPreview:OrdinaryCloseEnabled"] = "false" }));
+        Assert.Null(Read(new(settings) { ["VideoCallPreview:ObservedProviderDeploymentId"] = null }));
+        Assert.Null(Read(new(settings) { ["VideoCallPreview:CabinetOrigin"] = OrdinaryPilotOrigin.AbsoluteUri }));
+        Assert.Null(Read(new(settings) { ["BoardPrototype:HostedPilot"] = "false" }));
+        Assert.Null(Read(new(settings) { ["VideoCallPreview:WorkspaceAllowlist"] = "" }));
+        Assert.Null(Read(new(settings) { ["VideoCallPreview:ProductionTrustedProxyIpv4"] = "0.0.0.0" }));
+        Assert.NotNull(Read(new(settings) { ["VideoCallPreview:ProductionTrustedProxyIpv4"] = "192.168.0.2" }));
+    }
+
     [Sa08CallHttpFact]
     public async Task OrdinaryCloseUsesExactPrivateTeacherScopeAndDoesNotRetryAnUnconfirmedDelete()
     {
