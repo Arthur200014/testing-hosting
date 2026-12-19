@@ -11,10 +11,13 @@ on:
       - 'platform/Directory.Build.props'
       - 'platform/test-fixtures/sa09-private-s3-fixture.sh'
       - 'platform/tests/verify_sa09_material_worker_pipeline.py'
+      - 'platform/tests/verify_sa09_material_shared_routes.py'
+      - 'platform/tests/Platform.Api.IntegrationTests/Sa09SharedMaterialWorkerRoutesTests.cs'
       - 'platform/tests/sa09_fixture_s3_response_gate.py'
       - 'platform/tests/verify_sa09_worker_process.py'
       - 'platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-job-queue.sql'
       - 'platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-material-worker-binding.sql'
+      - 'platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-material-worker-role.sql'
       - '.github/workflows/sa09-material-worker-pipeline.yml'
 
 permissions:
@@ -28,6 +31,10 @@ jobs:
   pipeline:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [recovery, api-realtime]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,13 +45,22 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build the standalone worker
         run: dotnet build platform/src/Platform.BackgroundWorker/Platform.BackgroundWorker.csproj -c Release
-      - name: Recover an interrupted copy on isolated PostgreSQL and private S3
+      - name: Build the existing ordinary API and SignalR fixture
+        if: matrix.scenario == 'api-realtime'
+        run: dotnet build platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release
+      - name: Check the scoped worker scenario on PostgreSQL and private S3
+        env:
+          FIXTURE_SCENARIO: ${{ matrix.scenario }}
         shell: bash
         run: |
           set -euo pipefail
           container="sa09-material-pg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
-          export POSTGRES_USER=tas_sa09_material_fixture POSTGRES_DB=tas_sa09_material_fixture
+          export POSTGRES_DB=tas_sa09_material_fixture POSTGRES_USER=tas_sa09_material_fixture
+          if [[ "$FIXTURE_SCENARIO" == "api-realtime" ]]; then
+            export POSTGRES_USER=platform_tests POSTGRES_DB=platform_tests
+            export SA09_WORKER_RUNTIME_POSTGRES_PASSWORD="$(openssl rand -hex 18)"
+          fi
           export POSTGRES_PASSWORD="local-only-fixture-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker run --detach --name "$container" --publish 127.0.0.1::5432 \
             -e POSTGRES_USER -e POSTGRES_DB -e POSTGRES_PASSWORD postgres:17-alpine >/dev/null
@@ -56,9 +72,18 @@ jobs:
           port=$(docker port "$container" 5432/tcp | cut -d: -f2)
           [[ "$port" =~ ^[0-9]+$ ]]
           export SA09_TEST_POSTGRES_PASSWORD="$POSTGRES_PASSWORD" PYTHONDONTWRITEBYTECODE=1
-          bash platform/test-fixtures/sa09-private-s3-fixture.sh \
-            python3 platform/tests/verify_sa09_material_worker_pipeline.py \
-            --worker platform/src/Platform.BackgroundWorker/bin/Release/net10.0/Platform.BackgroundWorker.dll \
-            --queue-schema platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-job-queue.sql \
-            --binding-schema platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-material-worker-binding.sql \
+          common=(
+            --worker platform/src/Platform.BackgroundWorker/bin/Release/net10.0/Platform.BackgroundWorker.dll
+            --queue-schema platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-job-queue.sql
+            --binding-schema platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-material-worker-binding.sql
             --pg-port "$port" --container "$container"
+          )
+          if [[ "$FIXTURE_SCENARIO" == "api-realtime" ]]; then
+            bash platform/test-fixtures/sa09-private-s3-fixture.sh \
+              python3 platform/tests/verify_sa09_material_shared_routes.py "${common[@]}" \
+              --api-test-project platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj \
+              --role-schema platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-material-worker-role.sql
+          else
+            bash platform/test-fixtures/sa09-private-s3-fixture.sh \
+              python3 platform/tests/verify_sa09_material_worker_pipeline.py "${common[@]}"
+          fi

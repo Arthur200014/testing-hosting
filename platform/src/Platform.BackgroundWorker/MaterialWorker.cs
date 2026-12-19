@@ -34,10 +34,13 @@ internal static class MaterialWorker
         settings = null;
         var prefix = fixture ? "Sa09MaterialFixture__" : "Sa09MaterialWorker__";
         string? Read(string field) => Environment.GetEnvironmentVariable(prefix + field);
+        // The ordinary SignalR fixture keeps its existing platform_tests guard; only this
+        // loopback-only worker command can opt into that exact disposable database.
+        var sharedApiFixture = fixture && string.Equals(Read("SharedApi"), "true", StringComparison.Ordinal);
         if ((!fixture && !string.Equals(Read("Enabled"), "true", StringComparison.Ordinal)) ||
             !Guid.TryParseExact(Read("WorkspaceId"), "D", out var workspace) || workspace == Guid.Empty ||
             !Guid.TryParseExact(Read("DeploymentId"), "D", out var deployment) || deployment == Guid.Empty ||
-            !TryConnection(fixture, Read("ConnectionString"), out var connection) ||
+            !TryConnection(fixture, sharedApiFixture, Read("ConnectionString"), out var connection) ||
             Read("ObjectEndpoint") is not { Length: >= 9 and <= 255 } rawEndpoint ||
             !Uri.TryCreate(rawEndpoint, UriKind.Absolute, out var endpoint) ||
             !string.Equals(rawEndpoint, endpoint.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal) ||
@@ -64,7 +67,7 @@ internal static class MaterialWorker
         return true;
     }
 
-    private static bool TryConnection(bool fixture, string? value, out NpgsqlConnectionStringBuilder? config)
+    private static bool TryConnection(bool fixture, bool sharedApiFixture, string? value, out NpgsqlConnectionStringBuilder? config)
     {
         config = null;
         if (string.IsNullOrEmpty(value) || value.Length > 4096) return false;
@@ -78,7 +81,8 @@ internal static class MaterialWorker
             return false;
 
         if (fixture && (requested.Host != "127.0.0.1" || requested.Port < 1024 ||
-                        requested.Username != FixtureIdentity || requested.Database != FixtureIdentity ||
+                        requested.Username != FixtureIdentity ||
+                        requested.Database != (sharedApiFixture ? "platform_tests" : FixtureIdentity) ||
                         requested.Count != 5))
             return false;
         if (!fixture && (requested.SslMode != SslMode.VerifyFull ||
