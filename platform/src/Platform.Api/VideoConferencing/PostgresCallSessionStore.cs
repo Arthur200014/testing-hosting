@@ -92,6 +92,28 @@ internal sealed class PostgresCallSessionStore(NpgsqlDataSource dataSource) : IP
         return await ReadSessionAsync(command, ct);
     }
 
+    public async Task<IReadOnlyList<CallSession>> FindActiveForLessonDiscoveryAsync(
+        Guid workspaceId, Guid memberId, string providerKey, CancellationToken ct)
+    {
+        await using var command = dataSource.CreateCommand($"""
+            SELECT {SessionColumns} FROM tas_video_sa08.call_sessions AS cs
+            WHERE workspace_id=@workspace AND provider_key=@provider AND state=@active
+              AND NOT EXISTS (
+                SELECT 1 FROM tas_video_sa08.call_revocations AS revoke
+                WHERE revoke.workspace_id=cs.workspace_id AND revoke.session_id=cs.session_id
+                  AND revoke.member_id=@member)
+            ORDER BY created_at DESC, session_id DESC LIMIT 96
+            """);
+        command.Parameters.AddWithValue("workspace", workspaceId);
+        command.Parameters.AddWithValue("member", memberId);
+        command.Parameters.AddWithValue("provider", providerKey);
+        command.Parameters.AddWithValue("active", (int)CallSessionState.Active);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var rows = new List<CallSession>();
+        while (await reader.ReadAsync(ct)) rows.Add(ReadSession(reader));
+        return rows;
+    }
+
     public async Task UpdateAsync(CallSession session, CancellationToken cancellationToken)
     {
         if (session.State is not (CallSessionState.Active or CallSessionState.Degraded or CallSessionState.Failed))
@@ -303,13 +325,15 @@ internal sealed class PostgresCallSessionStore(NpgsqlDataSource dataSource) : IP
     private static async Task<CallSession?> ReadSessionAsync(NpgsqlCommand command, CancellationToken ct)
     {
         await using var reader = await command.ExecuteReaderAsync(ct);
-        return await reader.ReadAsync(ct) ? new CallSession(reader.GetGuid(0),
+        return await reader.ReadAsync(ct) ? ReadSession(reader) : null;
+    }
+
+    private static CallSession ReadSession(NpgsqlDataReader reader) => new(reader.GetGuid(0),
             new CallLessonScope(reader.GetGuid(1), (CallClassKind)reader.GetInt32(2), reader.GetGuid(3), reader.GetGuid(4)),
             reader.GetString(5), reader.GetString(6), reader.GetString(7),
             reader.GetInt32(8), (CallSessionState)reader.GetInt32(9),
             reader.GetFieldValue<DateTimeOffset>(10), reader.GetFieldValue<DateTimeOffset>(11),
-            reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12)) : null;
-    }
+            reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12));
 
     private static void AddScope(NpgsqlCommand command, Guid workspaceId, Guid sessionId)
     {

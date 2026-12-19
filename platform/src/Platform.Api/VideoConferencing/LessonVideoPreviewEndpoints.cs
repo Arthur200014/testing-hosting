@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 
@@ -16,6 +17,7 @@ internal static class LessonVideoPreviewEndpoints
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? State = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanEnd = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanJoin = null);
+    private sealed record LiveLesson(Guid LessonId, string Title, DateTimeOffset LessonAt);
     private sealed record CloseReceipt(string State, CallSummary Session);
     private static readonly Discovery Unavailable = new(false, false, null);
 
@@ -26,8 +28,14 @@ internal static class LessonVideoPreviewEndpoints
     {
         // This is a distinct private pilot, not a public capability. An off,
         // misconfigured, or Production host does not map the new action at all.
-        var closeOrigin = VideoPreviewOptions.TryRead(app.Environment, app.Configuration) is { OrdinaryCloseEnabled: true }
-            ? LessonVideoPreviewCabinet.ReadOrigin(app.Environment, app.Configuration) : null;
+        var settings = VideoPreviewOptions.TryRead(app.Environment, app.Configuration);
+        var cabinetOrigin = settings is null ? null : LessonVideoPreviewCabinet.ReadOrigin(app.Environment, app.Configuration);
+        if (cabinetOrigin is not null)
+            app.MapGet("/api/v1/student/live-lesson-calls", (HttpContext http, PlatformDbContext db,
+                    IAuthorizationService auth, CancellationToken ct) => StudentLiveAsync(http, db, auth, cabinetOrigin, ct))
+                .RequireHost(cabinetOrigin.Authority).RequireAuthorization("student")
+                .RequireRateLimiting("sa08-student-live-lessons").WithMetadata(RestrictedAccessPilot.Covered);
+        var closeOrigin = settings is { OrdinaryCloseEnabled: true } ? cabinetOrigin : null;
         foreach (var role in new[] { "teacher", "student" })
         {
             var teacher = role == "teacher";
@@ -155,6 +163,64 @@ internal static class LessonVideoPreviewEndpoints
         }
     }
 
+    private static async Task<IResult> StudentLiveAsync(HttpContext http, PlatformDbContext db,
+        IAuthorizationService auth, Uri origin, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "private, no-store";
+        http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        if (!IsPrivateAuthority(http, origin) ||
+            origin.Host.EndsWith(".twc1.net", StringComparison.Ordinal) && !http.Items.ContainsKey(StagingPilotGate.Admitted))
+            return Results.NotFound();
+        var lane = http.RequestServices.GetService<ILessonVideoPreviewLane>();
+        var policy = LessonCallAccessPolicy.TryCreate(db, auth, http.User, "student");
+        if (policy is null) return Results.NotFound();
+        if (lane is null || !lane.Allows(policy.Actor.WorkspaceId) ||
+            lane.ObservedProvider is not null && !IsPrivateAuthority(http, lane.ObservedCabinetOrigin))
+            return Results.Ok(Array.Empty<LiveLesson>());
+
+        // The dashboard periodically discovers active rooms, but never returns a media
+        // credential or bypasses the existing exact per-lesson membership/room checks.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var token = budget.Token;
+            if (!await lane.IsStoreReadyAsync(token)) return Unready();
+            var active = await lane.Store.FindActiveForLessonDiscoveryAsync(policy.Actor.WorkspaceId,
+                policy.Actor.MemberId, lane.Provider.Key, token);
+            if (active.Count == 0) return Results.Ok(Array.Empty<LiveLesson>());
+            var own = await policy.OwnOpenLessonIdsAsync(active.Select(row => row.LessonId).Distinct().ToArray(), token);
+            var results = new List<LiveLesson>(3);
+            // Bound remote observations independently of the size of the active-call list.
+            var roomChecks = 0;
+            foreach (var row in active)
+            {
+                if (!own.Contains(row.LessonId) ||
+                    row.IdempotencyKey != LessonCallReservationKey.For(row.LessonId) ||
+                    row.Scope != await policy.ResolveAsync(policy.Actor, row.LessonId, token))
+                    continue;
+                if (++roomChecks > 4) break;
+                if (!await lane.HasRoomAsync(row.ProviderRoomId, token)) continue;
+                var lesson = await db.Lessons.AsNoTracking()
+                    .Where(x => x.WorkspaceId == policy.Actor.WorkspaceId && x.Id == row.LessonId && x.CompletedAt == null)
+                    .Select(x => new { x.Title, x.LessonAt }).SingleOrDefaultAsync(token);
+                if (lesson is null) continue;
+                var title = string.IsNullOrWhiteSpace(lesson.Title) ? "Занятие" : lesson.Title.Trim();
+                results.Add(new(row.LessonId, title[..Math.Min(title.Length, 120)], lesson.LessonAt));
+                if (results.Count == 3) break;
+            }
+            return Results.Ok(results);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Unready();
+        }
+        catch (Exception e) when (e is VideoProviderUnavailableException or VideoProviderCapabilityException or NpgsqlException or TimeoutException)
+        {
+            return Unready();
+        }
+    }
+
     private static bool IsPrivateAuthority(HttpContext http, Uri? origin) =>
         origin is not null && http.Request.IsHttps &&
         string.Equals(http.Request.Host.Value, origin.Authority, StringComparison.OrdinalIgnoreCase);
@@ -269,6 +335,17 @@ internal sealed class LessonCallAccessPolicy(
 
     public Task<bool> CanRevokeParticipantAsync(CallActor subject, CallSession session, Guid member, CancellationToken ct) =>
         Task.FromResult(false);
+
+    internal async Task<HashSet<Guid>> OwnOpenLessonIdsAsync(Guid[] candidates, CancellationToken ct)
+    {
+        if (role != "student" || candidates.Length == 0) return [];
+        var own = await db.Lessons.AsNoTracking().Where(l => l.WorkspaceId == Actor.WorkspaceId &&
+            l.CompletedAt == null && candidates.Contains(l.Id) &&
+            l.Participants.Any(p => p.WorkspaceId == Actor.WorkspaceId && p.MembershipId == Actor.MemberId &&
+                p.StudentId == user && p.Membership.ProgramId == p.ProgramId))
+            .Select(l => l.Id).ToArrayAsync(ct);
+        return new HashSet<Guid>(own);
+    }
 
     internal Task<CallLessonScope?> ResolveAsync(CallActor subject, Guid lessonId, CancellationToken ct) =>
         ResolveExactAsync(subject, lessonId, allowCompleted: false, null, ct);

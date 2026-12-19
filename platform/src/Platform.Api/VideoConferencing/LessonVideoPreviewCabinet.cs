@@ -29,7 +29,7 @@ internal static class LessonVideoPreviewCabinet
         "homework-deadline.mjs", "interactive-lesson-broker.mjs", "interactive-library.mjs", "interactive-session-client.mjs",
         "lesson-board-ui.mjs", "lesson-materials-ui.mjs", "lesson-recordings.mjs", "lesson-topics-ui.mjs",
         "material-file.mjs", "meleto-fidelity.css", "pupil-feedback.mjs", "pupil-history.mjs", "sa06-agenda-bundle.mjs",
-        "sa06-session-pilot.mjs", "student-cabinet-view.mjs", "student-card.mjs", "student-entry.mjs",
+        "sa06-session-pilot.mjs", "student-cabinet-view.mjs", "student-card.mjs", "student-entry.mjs", "student-live-lessons.mjs",
         "tas-collection.css", "tas-collection.mjs", "tas-experience.css", "tas-experience.mjs", "tas-select.css",
         "tas-select.mjs", "tas-workspace.css", "teacher-account-view.mjs", "teacher-calendar.css", "teacher-calendar.mjs",
         "teacher-class-stats.css", "teacher-class-stats.mjs", "teacher-data.mjs", "teacher-finance.css",

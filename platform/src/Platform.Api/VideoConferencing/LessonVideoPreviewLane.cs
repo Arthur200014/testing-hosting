@@ -7,6 +7,7 @@ namespace TestingHosting.Platform.VideoConferencing;
 internal interface IPreviewCallStore : ICallSessionStore
 {
     Task<CallSession?> FindByIdempotencyKeyAsync(Guid workspaceId, string key, CancellationToken ct);
+    Task<IReadOnlyList<CallSession>> FindActiveForLessonDiscoveryAsync(Guid workspaceId, Guid memberId, string providerKey, CancellationToken ct);
 }
 
 internal interface ILessonVideoPreviewLane
