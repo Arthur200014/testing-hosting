@@ -30,14 +30,21 @@ internal sealed record MaterialCopyReference(Guid FileId, long SizeBytes, string
 
 internal sealed record MaterialCopySource(TeacherFileAsset Asset, byte[] Bytes);
 
-internal sealed class PostgresMaterialCopySource(NpgsqlDataSource dataSource)
+internal sealed class PostgresMaterialCopySource(NpgsqlDataSource dataSource, bool scopedProduction = false)
 {
     internal async Task<MaterialCopySource?> ReadAsync(
         Guid workspaceId, MaterialCopyReference expected, CancellationToken ct)
     {
         // Metadata and bytes come from the same authorized workspace/asset version and snapshot.
         // The size condition ensures no overlong blob can be allocated even with inconsistent legacy data.
-        await using var command = dataSource.CreateCommand("""
+        // In the primary deployment the runtime role can read only the tenant-bound
+        // security-barrier view, not the underlying ordinary material tables.
+        await using var command = dataSource.CreateCommand(scopedProduction ? """
+            SELECT "ContentType", "Bytes" FROM tas_background_sa09.material_copy_source
+            WHERE "WorkspaceId" = @workspace AND "Id" = @file
+              AND "SizeBytes" = @length AND octet_length("Bytes") = @length
+              AND upper("Sha256") = @digest
+            """ : """
             SELECT f."ContentType", c."Bytes"
             FROM platform."TeacherFileAssets" f
             JOIN platform."TeacherFileContents" c
