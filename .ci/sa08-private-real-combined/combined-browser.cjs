@@ -165,7 +165,7 @@ function validateRoots(browserContext) {
             const local=report.get(pair?.localCandidateId),remote=report.get(pair?.remoteCandidateId);
             if(localSender&&local&&remote){
               const value={local:local.address??local.ip,port:local.port,
-                remote:remote.address??remote.ip,remotePort:remote.port,protocol:remote.protocol,
+                remote:remote.address??remote.ip,remotePort:remote.port,protocol:remote.protocol??local.protocol,
                 kind,localType:local.candidateType,remoteType:remote.candidateType,
                 rttMs:Number.isFinite(pair.currentRoundTripTime)?Math.round(1000*pair.currentRoundTripTime):null};
               publisherPairs.push(value);
@@ -427,9 +427,9 @@ function statsAt(records){
     resolutions,decodedResolutions:[...new Set(comparable.map(widthLabel).filter(Boolean))].sort()
   };
 }
-async function signalLink(action,port){
+async function signalLink(action,port,remotePort){
   const request=path.join(work,'quality-request'),reply=path.join(work,action+'.quality-ack');
-  await fs.writeFile(request+'.tmp',action==='shape'?String(port)+'\n':'clear\n',{mode:0o600});
+  await fs.writeFile(request+'.tmp',action==='shape'?String(port)+','+String(remotePort)+'\n':'clear\n',{mode:0o600});
   await fs.rename(request+'.tmp',request);
   const end=Date.now()+7000;
   while(Date.now()<end){
@@ -441,16 +441,16 @@ async function signalLink(action,port){
   throw Error('QUALITY_LINK_CONTROL_TIMEOUT');
 }
 
-const tuple=r=>[r.port,r.remote,r.remotePort,r.protocol].join('|');
+const tuple=r=>[r.port,r.remotePort,r.protocol].join('|');
 class QualityStepError extends Error {
   constructor(stage){super(stage);this.stage=stage;}
 }
 function publisherPath(sample,label){
   const media=sample.publisherPairs.filter(r=>r.kind==='video');
   if(media.length===0)throw new QualityStepError(label+'_NO_VIDEO_OUTBOUND_ROUTE');
-  const target=media.filter(r=>r.protocol==='udp'&&r.remote==='127.0.0.1'&&r.remotePort===27882);
-  if(target.length===0)throw new QualityStepError(label+'_NOT_EXPECTED_PRIVATE_UDP');
-  const candidates=target.filter(r=>Number.isInteger(r.port)&&r.port>=1024&&r.port<=65535&&r.port!==27882);
+  const target=media.filter(r=>r.protocol==='udp');
+  if(target.length===0)throw new QualityStepError(label+'_NO_UDP_PROTOCOL');
+  const candidates=target.filter(r=>[r.port,r.remotePort].every(v=>Number.isInteger(v)&&v>=1024&&v<=65535)&&r.port!==r.remotePort);
   if(candidates.length===0)throw new QualityStepError(label+'_NO_VISIBLE_SOURCE_PORT');
   const tuples=[...new Set(candidates.map(tuple))];
   if(tuples.length!==1)throw new QualityStepError(label+'_AMBIGUOUS_SOURCE_PORT');
@@ -470,14 +470,14 @@ async function qualityWindow(pages,periods,expectedPupil=null){
     }catch{throw new QualityStepError('QUALITY_BROWSER_STATS_EXCEPTION');}
     const elapsed=performance.now()-originTime;
     if(!rows.every(Boolean))throw new QualityStepError('QUALITY_TRACKS_ABSENT_AT_SAMPLE');
-    if(i===0||i===periods||expectedPupil!==null){
+    if(expectedPupil!==null){
       const pupil=publisherPath(rows[1],'QUALITY_PUPIL'),teacher=publisherPath(rows[0],'QUALITY_TEACHER');
       if(pupil.port===teacher.port)throw new QualityStepError('QUALITY_DUPLICATE_SOURCE_PORT');
       if(expectedPupil!==null&&tuple(pupil)!==tuple(expectedPupil))throw new QualityStepError('QUALITY_PUPIL_ROUTE_CHANGED');
     }
     rows.forEach((v,j)=>collected[j].push({elapsed,...v}));
   }
-  return {teacher:statsAt(collected[0]),pupil:statsAt(collected[1]),pupilPath:publisherPath(collected[1][0],'QUALITY_PUPIL'),
+  return {teacher:statsAt(collected[0]),pupil:statsAt(collected[1]),last:[collected[0].at(-1),collected[1].at(-1)],
     elapsedMs:Math.round(collected[0].at(-1).elapsed-collected[0][0].elapsed)};
 }
 
@@ -581,12 +581,14 @@ async function runBrowser() {
   if(![baseline.teacher,baseline.pupil].every(x=>x.renderedFpsP50>=8&&x.inboundFpsP50>=8&&x.audioPacketsReceived>0))
     throw new QualityStepError('QUALITY_BASELINE_BELOW_PRECONDITION');
   await progress('QUALITY_APPLY_UPLINK');
-  const applied=await signalLink('shape',baseline.pupilPath.port);
-  assert.equal(applied.applied,true);
+  const pupilPath=publisherPath(baseline.last[1],'QUALITY_PUPIL'),teacherPath=publisherPath(baseline.last[0],'QUALITY_TEACHER');
+  if(pupilPath.port===teacherPath.port)throw new QualityStepError('QUALITY_DUPLICATE_SOURCE_PORT');
+  const applied=await signalLink('shape',pupilPath.port,pupilPath.remotePort);
+  if(applied.applied!==true)throw new QualityStepError(applied.stage==='LIVEKIT_SOCKET_UNVERIFIED'?'QUALITY_LIVEKIT_SOCKET_UNVERIFIED':'QUALITY_LINK_INSTALL_FAILED');
   await delay(8000);
   await progress('QUALITY_SHAPED');
-  const shaped=await qualityWindow(pages,12,baseline.pupilPath);
-  const shapedPathSame=tuple(shaped.pupilPath)===tuple(baseline.pupilPath);
+  const shaped=await qualityWindow(pages,12,pupilPath);
+  const shapedPathSame=tuple(publisherPath(shaped.last[1],'QUALITY_PUPIL'))===tuple(pupilPath);
   await progress('QUALITY_CLEAR_UPLINK');
   const shaping=await signalLink('clear');
   assert.ok(shaping.packets>0&&shaping.bytes>0&&shaping.drops>0);

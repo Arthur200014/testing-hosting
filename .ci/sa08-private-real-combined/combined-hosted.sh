@@ -125,22 +125,29 @@ NAT
 # socket may be shaped. No VETH/default routes and no runner host changes.
 command -v tc >/dev/null
 shape_controller(){
-  local raw port stats bytes packets drops i=0
+  local raw port remote_port stats bytes packets drops i=0
   local stage=waiting
   while (( i < 3900 )); do
     ((i+=1))
     if [[ -f "$work/quality-request" ]]; then
       raw=$(<"$work/quality-request")
       rm -- "$work/quality-request"
-      if [[ $stage == waiting && "$raw" =~ ^[0-9]{4,5}$ ]] && (( 10#$raw >= 1024 && 10#$raw <= 65535 && 10#$raw != 27882 )); then
-        port=$((10#$raw))
+      if [[ $stage == waiting && "$raw" =~ ^([0-9]{4,5}),([0-9]{4,5})$ ]]; then
+        port=$((10#${BASH_REMATCH[1]}))
+        remote_port=$((10#${BASH_REMATCH[2]}))
+        if ! (( port >= 1024 && port <= 65535 && remote_port >= 1024 && remote_port <= 65535 && port != remote_port )); then return 1; fi
+        if ! sudo -n ip netns exec "$ns" ss -H -uanp "sport = :$remote_port" | grep -q '"livekit-server",pid='; then
+          printf '{"applied":false,"stage":"LIVEKIT_SOCKET_UNVERIFIED"}\n' >"$work/shape.quality-ack.tmp"
+          mv -- "$work/shape.quality-ack.tmp" "$work/shape.quality-ack"
+          return 1
+        fi
         sudo -n ip netns exec "$ns" tc qdisc add dev lo root handle 1: prio bands 3 \
           priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 || return 1
         sudo -n ip netns exec "$ns" tc qdisc add dev lo parent 1:1 handle 10: netem \
           limit 16 delay 35ms 8ms rate 112kbit || return 1
         sudo -n ip netns exec "$ns" tc filter add dev lo parent 1: protocol ip pref 1 u32 \
-          match ip src 127.0.0.1/32 match ip dst 127.0.0.1/32 match ip protocol 17 0xff \
-          match ip sport "$port" 0xffff match ip dport 27882 0xffff flowid 1:1 || return 1
+          match ip protocol 17 0xff \
+          match ip sport "$port" 0xffff match ip dport "$remote_port" 0xffff flowid 1:1 || return 1
         printf '{"applied":true}\n' >"$work/shape.quality-ack.tmp"
         mv -- "$work/shape.quality-ack.tmp" "$work/shape.quality-ack"
         stage=shaping
