@@ -13,6 +13,8 @@ internal static class StagingCallStoreOperator
     internal const string DatabaseName = "tas_video_pilot";
     internal const string RuntimeRole = "tas_video_runtime";
     internal const string CheckSetupCommand = "--sa08-check-call-store-setup";
+    internal const string CheckConfiguredSetupCommand = "--sa08-check-call-store-setup-configured";
+    internal const string ProvisionConfiguredCommand = "--sa08-provision-call-store-configured";
     private const string ManagedSetupRole = "gen_user";
 
     internal static async Task RunAsync(WebApplicationBuilder builder, string command)
@@ -26,32 +28,20 @@ internal static class StagingCallStoreOperator
         if (app.Database == DatabaseName)
             throw new Rejected("SA08_STORE_SAME_DATABASE");
 
+        var configured = command is CheckConfiguredSetupCommand or ProvisionConfiguredCommand;
+        var checkSetup = command is CheckSetupCommand or CheckConfiguredSetupCommand;
+        // Only these explicit opt-in commands may reuse the configured managed login. No runtime fallback.
+        var setup = configured ? ConfiguredSetupConnection(app) : null;
+
         using var tls = await StagingDatabaseTls.ReadAsync(builder.Environment, builder.Configuration)
             ?? throw new Rejected("SA08_STORE_PIN_REQUIRED");
 
-        if (command is ProvisionCommand or CheckSetupCommand)
+        if (configured || command is ProvisionCommand or CheckSetupCommand)
         {
-            if (Console.IsInputRedirected) throw new Rejected("SA08_STORE_TERMINAL_REQUIRED");
-            var login = ManagedSetupRole;
-            if (command == ProvisionCommand)
-            {
-                Console.Write("Логин gen_user или владельца базы звонков: ");
-                var entered = Console.ReadLine();
-                if (string.IsNullOrWhiteSpace(entered) || entered.Length > 63 || entered == RuntimeRole)
-                    throw new Rejected("SA08_STORE_SETUP_LOGIN_REQUIRED");
-                login = entered;
-            }
-
-            Console.Write(command == CheckSetupCommand ? "Пароль gen_user (скрыт): " : "Пароль (скрыт): ");
-            var password = ReadHiddenPassword();
-            var connection = new NpgsqlConnectionStringBuilder
-            {
-                Host = app.Host, Port = app.Port, Database = DatabaseName, Username = login, Password = password,
-                SslMode = SslMode.VerifyFull, Pooling = false, Timeout = 5, CommandTimeout = 8
-            };
-            await using var source = tls.CreateDataSource(connection.ConnectionString);
+            setup ??= PromptForSetupConnection(app, checkSetup);
+            await using var source = tls.CreateDataSource(setup.ConnectionString);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-            if (command == CheckSetupCommand)
+            if (checkSetup)
             {
                 await CheckManagedSetupAsync(source, timeout.Token);
                 Console.WriteLine("SA08_STORE_SETUP_CREATE_AVAILABLE");
@@ -80,6 +70,38 @@ internal static class StagingCallStoreOperator
         await VerifyAsync(runtimeSource, verifyTimeout.Token);
         Console.WriteLine("SA08_STORE_READY");
     }
+
+    internal static NpgsqlConnectionStringBuilder ConfiguredSetupConnection(NpgsqlConnectionStringBuilder app)
+    {
+        if (app.Username != ManagedSetupRole || string.IsNullOrWhiteSpace(app.Password))
+            throw new Rejected("SA08_STORE_CONFIGURED_LOGIN_NOT_GEN_USER");
+        return SetupConnection(app, ManagedSetupRole, app.Password);
+    }
+
+    private static NpgsqlConnectionStringBuilder PromptForSetupConnection(NpgsqlConnectionStringBuilder app, bool checkSetup)
+    {
+        if (Console.IsInputRedirected) throw new Rejected("SA08_STORE_TERMINAL_REQUIRED");
+        var login = ManagedSetupRole;
+        if (!checkSetup)
+        {
+            Console.Write("Логин gen_user или владельца базы звонков: ");
+            var entered = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(entered) || entered.Length > 63 || entered == RuntimeRole)
+                throw new Rejected("SA08_STORE_SETUP_LOGIN_REQUIRED");
+            login = entered;
+        }
+
+        Console.Write(checkSetup ? "Пароль gen_user (скрыт): " : "Пароль (скрыт): ");
+        return SetupConnection(app, login, ReadHiddenPassword());
+    }
+
+    // No application DB name, optional connection options, or alternate trust settings carry over.
+    private static NpgsqlConnectionStringBuilder SetupConnection(NpgsqlConnectionStringBuilder app, string login, string password) =>
+        new()
+        {
+            Host = app.Host, Port = app.Port, Database = DatabaseName, Username = login, Password = password,
+            SslMode = SslMode.VerifyFull, Pooling = false, Timeout = 5, CommandTimeout = 8, IncludeErrorDetail = false
+        };
 
     internal static async Task CheckManagedSetupAsync(NpgsqlDataSource source, CancellationToken ct)
     {
