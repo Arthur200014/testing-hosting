@@ -13,7 +13,7 @@ internal sealed class SignalRBoardHub(
     IConfiguration config, IWebHostEnvironment environment, PlatformDbContext db, IAuthorizationService authorization,
     TimeProvider clock, SignalRBoardJournal journal, SignalRLegacyBoardReader legacy, SignalRLegacyBoardWriter writer,
     SignalRBoardPreviewStore previews, SignalRScaleDbMetrics scaleDbMetrics, SignalRBoardAdmission admission,
-    StaticBoardRoomRouting routing) : Hub
+    StaticBoardRoomRouting routing, HostedBoardPilot pilot) : Hub
 {
     private const string PermitKey = "rt01-permit";
     private const string RateKey = "rt01-rate";
@@ -44,7 +44,8 @@ internal sealed class SignalRBoardHub(
         var permit=BoardPrototypeEndpoints.ReadPermit(
             Convert.FromBase64String(config["BoardPrototype:SigningKey"]!),
             token,clock.GetUtcNow().ToUnixTimeSeconds());
-        if(permit is null||!routing.Allows(permit)||(editor&&permit.role!="editor"))throw new HubException("ACCESS_DENIED");
+        if(permit is null||!routing.Allows(permit)||(editor&&permit.role!="editor")||
+            (pilot.Staging is { } stage && !stage.Allows(permit)))throw new HubException("ACCESS_DENIED");
         return permit;
     }
 

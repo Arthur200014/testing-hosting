@@ -27,6 +27,8 @@ public static class BoardPrototypeEndpoints
         var routing = app.Services.GetRequiredService<StaticBoardRoomRouting>();
         var pilot = app.Services.GetRequiredService<HostedBoardPilot>();
         var hostedPilot = pilot.Enabled ? pilot : null;
+        var stage = pilot.Staging;
+        if (StagingHostedLessonBoard.IsRequested(app.Configuration, app.Environment) && stage is null) return;
         Guid? stagingWorkspace = null;
         if (app.Environment.IsStaging())
         {
@@ -53,11 +55,15 @@ public static class BoardPrototypeEndpoints
             var routes = app.MapGroup((hostedPilot is null ? "" : HostedBoardPilot.Prefix)
                 + "/api/v1/" + role + "/board-prototype").RequireAuthorization(role);
             if (stagingWorkspace.HasValue)
-                routes.AddEndpointFilter((context, next) =>
+                routes.AddEndpointFilter(async (context, next) =>
                 {
-                    context.HttpContext.Response.Headers.CacheControl = "no-store";
-                    return WorkspaceAllowed(context.HttpContext.User.FindFirstValue("workspace_id"))
-                        ? next(context) : ValueTask.FromResult<object?>(Results.NotFound());
+                    var http = context.HttpContext;
+                    http.Response.Headers.CacheControl = "no-store";
+                    if (!WorkspaceAllowed(http.User.FindFirstValue("workspace_id")) ||
+                        (stage is not null && !stage.Admitted(http))) return Results.NotFound();
+                    if (stage is not null && !await stage.IsReadyAsync(http))
+                        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                    return await next(context);
                 });
             return routes;
         }
@@ -69,16 +75,19 @@ public static class BoardPrototypeEndpoints
         var studentRoutes = BoardRoutes("student");
         foreach (var (routes, policy) in new[] { (teacherRoutes, "teacher"), (studentRoutes, "student") })
         {
-            routes.MapGet("/classes", async (ClaimsPrincipal principal, PlatformDbContext db, CancellationToken ct) =>
-                Results.Ok(await ClassBoardAccess.ListAsync(principal, policy, db, ct)))
-                .WithMetadata(RestrictedAccessPilot.Covered);
-            routes.MapPost("/classes/{kind}/{classId:guid}/permit", async (string kind, Guid classId,
-                ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
+            if (stage is null)
             {
-                http.Response.Headers.CacheControl = "no-store";
-                if (!await ClassBoardAccess.CanAccessAsync(principal, policy, kind, classId, db, ct)) return Results.NotFound();
-                return await Issue(principal, policy, Guid.Empty, null, clock, db, ct, classId:classId, classKind:kind);
-            }).WithMetadata(RestrictedAccessPilot.Covered);
+                routes.MapGet("/classes", async (ClaimsPrincipal principal, PlatformDbContext db, CancellationToken ct) =>
+                    Results.Ok(await ClassBoardAccess.ListAsync(principal, policy, db, ct)))
+                    .WithMetadata(RestrictedAccessPilot.Covered);
+                routes.MapPost("/classes/{kind}/{classId:guid}/permit", async (string kind, Guid classId,
+                    ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
+                {
+                    http.Response.Headers.CacheControl = "no-store";
+                    if (!await ClassBoardAccess.CanAccessAsync(principal, policy, kind, classId, db, ct)) return Results.NotFound();
+                    return await Issue(principal, policy, Guid.Empty, null, clock, db, ct, classId:classId, classKind:kind);
+                }).WithMetadata(RestrictedAccessPilot.Covered);
+            }
             routes.MapPost("/lessons/{lessonId:guid}/permit",
                 async (Guid lessonId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
                 {
@@ -87,6 +96,7 @@ public static class BoardPrototypeEndpoints
                     return await Issue(principal, policy, lessonId, null, clock, db, ct);
                 }).WithMetadata(RestrictedAccessPilot.Covered);
         }
+        if (stage is not null) return;
         IndependentBoardEndpoints.Map(teacherRoutes,
             async (Guid boardId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
             {
