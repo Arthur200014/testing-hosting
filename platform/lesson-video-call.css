@@ -16,10 +16,17 @@
 .tas-lesson-video input{width:100%;min-height:var(--tas-target,44px);font-size:14px}
 @media(max-width:430px){.tas-lesson-video-actions button{flex:1 1 125px}}
 .tas-lesson-video-actions .tas-lesson-video-end{border-color:#b15c66;color:#782b36;margin-inline-start:auto}
+.tas-board-companion .tas-lesson-video{min-width:0;border:0;border-radius:0;box-shadow:none;background:transparent;padding:16px}
+.tas-board-companion .tas-lesson-video-remote video{aspect-ratio:16/9}
+.tas-board-work-area[data-workspace-view=room] .tas-lesson-video{max-width:1000px;margin:0 auto;padding:24px clamp(12px,4vw,36px);gap:16px}
+.tas-board-work-area[data-workspace-view=room] .tas-lesson-video h2{font-size:var(--tas-title,20px)}
+.tas-board-work-area[data-workspace-view=room] .tas-lesson-video-remote video{max-height:min(52dvh,420px)}
+.tas-board-work-area[data-workspace-view=room] .tas-lesson-video-actions{padding:10px;border:1px solid var(--tas-line,#dcd8e6);border-radius:16px;background:var(--tas-surface,#fff)}
 @media(max-width:700px){
-  .tas-board-companion .tas-lesson-video{gap:6px;padding:8px 12px}
-  .tas-board-companion .tas-lesson-video-status{padding:5px 8px;line-height:1.3}
-  .tas-board-companion .tas-lesson-video-remote video{max-height:66px}
-  .tas-board-companion .tas-lesson-video-actions{gap:6px}
-  .tas-board-companion .tas-lesson-video-actions button{flex:1 1 95px;padding-inline:8px}
+  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video{gap:6px;padding:8px 10px}
+  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video h2{font-size:14px}
+  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video-status{padding:5px 8px;line-height:1.3}
+  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video-remote video{max-height:66px}
+  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video-actions{gap:6px;position:sticky;bottom:0;background:var(--tas-surface-soft,#f8f7fc)}
+  .tas-board-work-area[data-workspace-view=board] .tas-lesson-video-actions button{flex:1 1 88px;padding-inline:8px;font-size:12px}
 }
