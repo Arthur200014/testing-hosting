@@ -30,8 +30,8 @@ internal static class LessonVideoPreviewEndpoints
 
     internal static void Map(WebApplication app)
     {
-        // This is a distinct private pilot, not a public capability. An off,
-        // misconfigured, or Production host does not map the new action at all.
+        // The staging lane and explicit production lane share the exact lesson
+        // authorization. Off or misconfigured hosts expose no discovery/close action.
         var settings = VideoPreviewOptions.TryRead(app.Environment, app.Configuration);
         var cabinetOrigin = settings is null ? null : LessonVideoPreviewCabinet.ReadOrigin(app.Environment, app.Configuration);
         if (cabinetOrigin is not null)
@@ -214,7 +214,13 @@ internal static class LessonVideoPreviewEndpoints
 
     private static bool IsPrivateStudentCabinet(HttpContext http, Uri origin) =>
         IsPrivateAuthority(http, origin) &&
-        (!origin.Host.EndsWith(".twc1.net", StringComparison.Ordinal) || http.Items.ContainsKey(StagingPilotGate.Admitted));
+        (!origin.Host.EndsWith(".twc1.net", StringComparison.Ordinal) ||
+            http.Items.ContainsKey(StagingPilotGate.Admitted) ||
+            (http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsProduction() &&
+             origin.Host == "arthur200014-testing-hosting-8c4e.twc1.net" &&
+             LessonVideoPreviewCabinet.ReadOrigin(
+                 http.RequestServices.GetRequiredService<IWebHostEnvironment>(),
+                 http.RequestServices.GetRequiredService<IConfiguration>()) == origin));
 
     private static async Task<IResult> StudentLiveAsync(HttpContext http, PlatformDbContext db,
         IAuthorizationService auth, Uri origin, CancellationToken ct)
