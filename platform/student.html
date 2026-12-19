@@ -35,12 +35,14 @@
     #notice.error { min-height: 1.5em; }
     [hidden] { display: none !important; }
     #studentFiles { overflow-wrap:anywhere; }
-    #studentLiveLessons .student-live-lesson { display:flex;align-items:center;justify-content:space-between;gap:14px;min-width:0;border-color:var(--tas-brand-soft,#dcd4f6);background:var(--tas-surface-soft,#f8f6ff);color:var(--tas-ink,#281e49); }
+    #studentLiveLessons .student-live-lesson { display:flex;align-items:center;justify-content:space-between;gap:14px;min-width:0;border-color:var(--tas-surface-edge,#dcd4f6);background:var(--tas-surface-soft,#f8f6ff);color:var(--tas-ink,#281e49); }
     #studentLiveLessons .student-live-lesson > div { min-width:0;overflow-wrap:anywhere; }
     #studentLiveLessons h2, #studentLiveLessons p { margin:0 0 4px; }
-    #studentLiveLessons .student-live-lesson-badge { font-size:.8rem;font-weight:700;color:var(--tas-brand,#6345ad); }
+    #studentLiveLessons .student-live-lesson-badge { font-size:.8rem;font-weight:700;color:var(--tas-accent-hover,#6546bd); }
     #studentLiveLessons time { font-size:.9rem; }
-    #studentLiveLessons a { flex:none;text-decoration:none;min-height:44px;display:inline-flex;align-items:center;justify-content:center; }
+    #studentLiveLessons a { flex:none;text-decoration:none;min-height:var(--tas-target,44px);display:inline-flex;align-items:center;justify-content:center;padding:10px 18px;font-weight:700;color:white;background:var(--tas-accent,#7957d5);border-radius:var(--tas-radius-action,999px); }
+    #studentLiveLessons a:hover { background:var(--tas-accent-hover,#6546bd); }
+    #studentLiveLessons a:focus-visible { outline:2px solid var(--tas-accent,#7957d5);outline-offset:3px; }
     @media (max-width:480px) { #studentLiveLessons .student-live-lesson { align-items:stretch;flex-direction:column; } }
     #assignments [data-work-card] > p.muted, #assignments .student-deadline { text-wrap: pretty; }
     #submittedWorks.student-work-history { margin: 24px 0; }
