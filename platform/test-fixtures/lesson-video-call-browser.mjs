@@ -358,6 +358,30 @@ try{
         }
         const roomView=modal.getByRole('button',{name:'Комната',exact:true});
         const boardView=modal.getByRole('button',{name:'Доска',exact:true});
+        const views=modal.getByRole('group',{name:'Вид занятия',exact:true});
+        const assertViewsFit=async(viewportWidth)=>{
+          const geometry=await views.evaluate(nav=>{
+            const navBox=nav.getBoundingClientRect();
+            const top=nav.closest('header').getBoundingClientRect();
+            return Array.from(nav.querySelectorAll('button'),button=>{
+              const rect=button.getBoundingClientRect();
+              const range=document.createRange();range.selectNodeContents(button);
+              const label=range.getBoundingClientRect();
+              const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+              return {title:button.textContent,left:rect.left,right:rect.right,
+                width:rect.width,height:rect.height,labelLeft:label.left,labelRight:label.right,
+                navLeft:navBox.left,navRight:navBox.right,bottom:rect.bottom,headerBottom:top.bottom,
+                hit:!!hit&&button.contains(hit),active:button.getAttribute('aria-pressed')==='true'};
+            });
+          });
+          assert.deepEqual(geometry.map(x=>x.title),['Комната','Доска','Материалы','Задания']);
+          for(const tab of geometry)
+            assert.ok(tab.left>=0&&tab.right<=viewportWidth&&tab.left>=tab.navLeft&&tab.right<=tab.navRight&&
+              tab.width>=44&&tab.height>=44&&tab.labelLeft>=tab.left&&tab.labelRight<=tab.right&&
+              tab.bottom<=tab.headerBottom&&tab.hit,viewportWidth+'px: fully visible tab '+tab.title);
+          assert.equal(geometry.filter(x=>x.active).length,1);
+          assert.equal(await modal.evaluate(node=>node.scrollWidth),viewportWidth);
+        };
         assert.equal(await workspace.getAttribute('data-workspace-view'),'board');
         assert.equal(await boardView.getAttribute('aria-pressed'),'true');
         const chipColors=locator=>locator.evaluate(el=>{const style=getComputedStyle(el);return [style.backgroundColor,style.borderColor,style.color];});
@@ -373,6 +397,25 @@ try{
           assert.ok(area.y+area.height<=bar.y+1,'workspace footer must not overlay the writable frame');
         };
         await boardCoversAll();
+        await assertViewsFit(width);
+        if(width===390&&repeat===0){
+          await combined.setViewportSize({width:320,height:760});
+          await assertViewsFit(320);
+          await modal.getByRole('button',{name:'Задания',exact:true}).press('Enter');
+          await modal.getByText('Задание занятия',{exact:true}).waitFor();
+          await assertViewsFit(320);
+          if(process.env.TAS_COMBINED_ARTIFACTS)
+            await modal.screenshot({path:join(process.env.TAS_COMBINED_ARTIFACTS,'student-320-lesson-tabs.png')});
+          await roomView.press('Space');
+          assert.equal(await workspace.getAttribute('data-workspace-view'),'room');
+          await assertViewsFit(320);
+          await boardView.press('Enter');
+          assert.equal(await workspace.getAttribute('data-workspace-view'),'board');
+          await assertViewsFit(320);
+          await combined.setViewportSize({width,height:760});
+          await boardCoversAll();
+          await assertViewsFit(width);
+        }
         await waitAudio();
         await modal.evaluate(dialog=>{
           const frame=dialog.querySelector('iframe');
@@ -385,6 +428,7 @@ try{
           const materialView=modal.getByRole('button',{name:'Материалы',exact:true});
           const taskView=modal.getByRole('button',{name:'Задания',exact:true});
           await materialView.click();
+          await assertViewsFit(width);
           await modal.getByText('Рабочий лист '+(role==='student'?'ученика':'учителя'),{exact:true}).waitFor();
           assert.equal(await modal.locator('iframe').isVisible(),false);
           assert.equal(await modal.locator('video:visible').count(),0);
@@ -397,6 +441,7 @@ try{
           if(process.env.TAS_COMBINED_ARTIFACTS&&role==='teacher')
             await modal.screenshot({path:join(process.env.TAS_COMBINED_ARTIFACTS,'teacher-lesson-materials.png')});
           await taskView.click();
+          await assertViewsFit(width);
           await modal.getByText('Задание занятия',{exact:true}).waitFor();
           assert.equal(await modal.locator('video:visible').count(),0);
           assert.equal(await modal.locator('iframe').isVisible(),false);
@@ -426,6 +471,7 @@ try{
         if(repeat===0)await roomView.click();
         else await roomView.press('Enter');
         assert.equal(await workspace.getAttribute('data-workspace-view'),'room');
+        await assertViewsFit(width);
         assert.equal(await roomView.getAttribute('aria-pressed'),'true');
         assert.equal(await boardView.getAttribute('aria-pressed'),'false');
         assert.deepEqual(await chipColors(roomView),['rgb(255, 255, 255)','rgb(205, 189, 233)','rgb(81, 54, 138)']);
@@ -501,6 +547,7 @@ try{
     assert.equal(workspaceEvents.filter(x=>x.path.endsWith('/workspace-content')&&x.admitted).length,1);
     assert.equal(workspaceEvents.filter(x=>x.path.endsWith('/submissions')&&x.admitted).length,1);
     assert.equal(workspaceEvents.filter(x=>x.path.endsWith('/content')&&x.admitted).length,2);
+    report.push('1280/390/320 px: four fully visible, unclipped lesson tabs without horizontal scroll, >=44 px hit targets and intact keyboard selection');
     report.push('1280/390 px lesson materials and tasks: exact admitted student read, existing protected download helper and native submit contract with duplicate UI click suppressed, same audio, video/control and board nodes across all four tabs');
     report.push('1280/390 px both roles: full-width board with no visible video or overlay, compact keyboard icon dock, playing audio on Board and same video restored in Room, editable board and single room; teacher-only end, Escape/focus and active view retained');
     api=[];activeSession=false;mode='off';
