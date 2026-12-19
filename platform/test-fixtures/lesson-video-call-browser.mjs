@@ -30,7 +30,7 @@ assert.equal(videoAvailability(observed('active'),'student').canEnd,false);
 assert.equal(videoAvailability(observed('ended'),'teacher').canJoin,false);
 assert.equal(videoAvailability(observed('ending'),'teacher').canEnd,false);
 
-const pageSource=(marker,board,guarded)=>`<!doctype html><html><head><meta charset="utf-8">${marker?'<meta name="tas-video-call-preview" content="1">':''}${guarded?'<meta name="tas-video-private-access" content="1">':''}${board?'<meta name="tas-board-hosted" content="'+origin+'">':''}</head><body><h1>Занятие</h1><div id="board"><textarea>Неизменная доска</textarea></div><div id="slot" hidden></div><script type="module">
+const pageSource=(marker,board,guarded,role)=>`<!doctype html><html><head><meta charset="utf-8">${marker?'<meta name="tas-video-call-preview" content="1">':''}${guarded?'<meta name="tas-video-private-access" content="1">':''}${board?'<meta name="tas-board-hosted" content="'+origin+'"><link rel="stylesheet" href="./design-tokens.css"><link rel="stylesheet" href="./cabinet.css">':''}</head><body class="${board?role+'-cabinet':''}"><h1>Занятие</h1><div id="board"><textarea>Неизменная доска</textarea></div><div id="slot" hidden></div><script type="module">
 import {createLessonVideoMount} from './lesson-video-call.mjs';
 import {createLessonBoard} from './lesson-board-ui.mjs';
 window.initTestUi=(auth,mediaToken)=>{
@@ -137,7 +137,7 @@ async function serve(req,res){
   }
   const cabinetAsset=path.startsWith(pilot)?path.slice(pilot.length):'';
   if(['teacher.html','student.html'].includes(cabinetAsset)&&!url.searchParams.has('actual'))
-    return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pageSource(url.searchParams.get('pilot')==='1',url.searchParams.get('board')==='1',guarded));
+    return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pageSource(url.searchParams.get('pilot')==='1',url.searchParams.get('board')==='1',guarded,cabinetAsset.startsWith('student')?'student':'teacher'));
   if(path==='/board-pilot/board/')
     return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(`<!doctype html><meta charset="utf-8"><textarea aria-label="Лист доски">Сцена сохранена</textarea><script>
       window.__TAS_BOARD_HAS_PENDING=()=>!!window.pendingDraw;
@@ -261,6 +261,9 @@ try{
         const boardView=modal.getByRole('button',{name:'Доска',exact:true});
         assert.equal(await workspace.getAttribute('data-workspace-view'),'board');
         assert.equal(await boardView.getAttribute('aria-pressed'),'true');
+        const chipColors=locator=>locator.evaluate(el=>{const style=getComputedStyle(el);return [style.backgroundColor,style.borderColor,style.color];});
+        assert.deepEqual(await chipColors(boardView),['rgb(255, 255, 255)','rgb(205, 189, 233)','rgb(81, 54, 138)']);
+        assert.deepEqual(await chipColors(roomView),['rgba(0, 0, 0, 0)','rgba(0, 0, 0, 0)','rgb(73, 66, 85)']);
         await modal.evaluate(dialog=>{
           const frame=dialog.querySelector('iframe');
           const sheet=frame.contentDocument.querySelector('textarea');
@@ -272,6 +275,8 @@ try{
         assert.equal(await workspace.getAttribute('data-workspace-view'),'room');
         assert.equal(await roomView.getAttribute('aria-pressed'),'true');
         assert.equal(await boardView.getAttribute('aria-pressed'),'false');
+        assert.deepEqual(await chipColors(roomView),['rgb(255, 255, 255)','rgb(205, 189, 233)','rgb(81, 54, 138)']);
+        assert.deepEqual(await chipColors(boardView),['rgba(0, 0, 0, 0)','rgba(0, 0, 0, 0)','rgb(73, 66, 85)']);
         assert.equal(await modal.locator('iframe').isVisible(),false);
         assert.equal(await panelInBoard.locator('video').isVisible(),true);
         assert.equal(await panelInBoard.getByRole('button',{name:'Микрофон',exact:true}).getAttribute('aria-pressed'),'true');
@@ -284,6 +289,7 @@ try{
         assert.equal(await workspace.getAttribute('data-workspace-view'),'board');
         assert.equal(await boardView.getAttribute('aria-pressed'),'true');
         assert.equal(await roomView.getAttribute('aria-pressed'),'false');
+        assert.equal(await boardView.evaluate(el=>el.matches(':focus-visible')&&getComputedStyle(el).outlineWidth==='2px'),true);
         assert.equal(await editor.getByRole('textbox').inputValue(),'Решение на доске');
         assert.equal(await modal.evaluate(dialog=>{
           const ref=window.__fixtureBeforeViewChange;
@@ -328,7 +334,7 @@ try{
     await panel(withoutMarker).waitFor();
     assert.equal(await withoutMarker.getByRole('button',{name:'Открыть доску',exact:true}).count(),0);
     await withoutMarker.close();
-    report.push('1280/390 px both roles: Room → Board by pointer/keyboard, same writable frame, edited sheet, playing media node, microphone/camera and one join; non-overlapping call, teacher-only end, Escape/focus preserved; unmarked board remains disabled');
+    report.push('1280/390 px both roles: Room → Board by pointer/keyboard, distinct active chip with real cabinet CSS and visible keyboard focus; same writable frame, edited sheet, playing media node, microphone/camera and one join; non-overlapping call, teacher-only end, Escape/focus preserved; unmarked board remains disabled');
     api=[];activeSession=false;mode='off';
   }
   async function checkWeakLinkHint(t){
