@@ -540,10 +540,10 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.Created, external.StatusCode);
         var externalId = Assert.IsType<TeacherClassMaterialView>(
             await external.Content.ReadFromJsonAsync<TeacherClassMaterialView>()).MaterialId;
-        foreach (var (lesson, material) in new[] { (lessonId, linkedFile.Id), (siblingId, siblingFile.Id), (lessonId, externalId) })
+        foreach (var (lesson, materialId) in new[] { (lessonId, linkedFile.Id), (siblingId, siblingFile.Id), (lessonId, externalId) })
         {
             using var attached = await owner.PostAsJsonAsync("/api/v1/teacher/lesson-materials",
-                new TeacherLessonMaterialWriteRequest(Guid.NewGuid(), lesson, material));
+                new TeacherLessonMaterialWriteRequest(Guid.NewGuid(), lesson, materialId));
             Assert.Equal(HttpStatusCode.Created, attached.StatusCode);
         }
         var ordinaryFiles = (await pupil.GetFromJsonAsync<TeacherMaterialView[]>("/api/v1/files"))!;
@@ -555,7 +555,7 @@ public sealed partial class TeacherSessionTests
         // provider; worksheet reads must stay independent of LiveKit.
         using var staged = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Staging")
             .ConfigureAppConfiguration((_, cb) => cb.AddInMemoryCollection(OrdinaryPilotSettings(workspace))));
-        HttpClient Stage(AuthorizationHeaderValue? header)
+        HttpClient Stage(AuthenticationHeaderValue? header)
         {
             var client = staged.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = OrdinaryPilotOrigin });
             client.DefaultRequestHeaders.Authorization = header;
