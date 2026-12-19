@@ -268,6 +268,12 @@ builder.Services.AddRateLimiter(options =>
         limit.PermitLimit = 8;
         limit.QueueLimit = 0;
     });
+    // Dashboard polling must never occupy the separate call start/join limiter.
+    options.AddConcurrencyLimiter("sa08-student-live-lessons", limit =>
+    {
+        limit.PermitLimit = 3;
+        limit.QueueLimit = 0;
+    });
     options.AddConcurrencyLimiter("file-uploads", limiter => { limiter.PermitLimit=2;limiter.QueueLimit=0; });
     options.AddPolicy("teacher-signups", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",

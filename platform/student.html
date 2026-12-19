@@ -220,7 +220,7 @@
           openBoard:sharedBoards.callEnabled?sharedBoards.openCallBoard:undefined});
         lessonVideoIdFromHash=studentVideoLessonId;syncLessonVideo();
       }).catch(()=>{});
-      import('./student-live-lessons.mjs').then(({createStudentLiveLessons})=>{
+      if(document.head.querySelector('meta[name="tas-video-private-access"]')?.content==='1') import('./student-live-lessons.mjs').then(({createStudentLiveLessons})=>{
         studentLiveLessons=createStudentLiveLessons({root:$('studentLiveLessons'),load:async(expected,signal)=>{
           await browserSession.fresh();
           if(signal.aborted||expected!==sessionVersion||!token)throw new Error();

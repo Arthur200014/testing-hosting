@@ -34,7 +34,7 @@ internal static class LessonVideoPreviewEndpoints
             app.MapGet("/api/v1/student/live-lesson-calls", (HttpContext http, PlatformDbContext db,
                     IAuthorizationService auth, CancellationToken ct) => StudentLiveAsync(http, db, auth, cabinetOrigin, ct))
                 .RequireHost(cabinetOrigin.Authority).RequireAuthorization("student")
-                .RequireRateLimiting("sa08-video-preview").WithMetadata(RestrictedAccessPilot.Covered);
+                .RequireRateLimiting("sa08-student-live-lessons").WithMetadata(RestrictedAccessPilot.Covered);
         var closeOrigin = settings is { OrdinaryCloseEnabled: true } ? cabinetOrigin : null;
         foreach (var role in new[] { "teacher", "student" })
         {

@@ -11,6 +11,9 @@ on:
       - '.github/workflows/sa08-student-live-lessons.yml'
 permissions:
   contents: read
+concurrency:
+  group: sa08-student-live-lessons-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   ordinary-student-browser:
     runs-on: ubuntu-24.04
