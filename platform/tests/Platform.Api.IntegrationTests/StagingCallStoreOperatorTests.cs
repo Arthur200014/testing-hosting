@@ -24,7 +24,6 @@ public sealed class StagingCallStoreOperatorTests
 
     [Theory]
     [InlineData(StagingCallStoreOperator.ProvisionCommand)]
-    [InlineData(StagingCallStoreOperator.VerifyCommand)]
     [InlineData(StagingCallStoreOperator.CheckSetupCommand)]
     public async Task RefusesMissingPinnedTlsBeforeCredentialsOrNetworking(string command)
     {
@@ -98,6 +97,37 @@ public sealed class StagingCallStoreOperatorTests
         Assert.False(setup.IncludeErrorDetail);
         Assert.Null(setup.SearchPath);
         Assert.Null(setup.ApplicationName);
+    }
+
+    [Theory]
+    [InlineData(null, "SA08_STORE_RUNTIME_CONFIG_MISSING")]
+    [InlineData("  ", "SA08_STORE_RUNTIME_CONFIG_MISSING")]
+    [InlineData("Host=192.168.50.1;Password=\"unclosed", "SA08_STORE_RUNTIME_CONFIG_MALFORMED")]
+    [InlineData("Host=192.168.50.1;Database=ordinary", "SA08_STORE_RUNTIME_CONFIG_INVALID")]
+    [InlineData("Host=192.168.50.1;Database=tas_video_pilot;Username=tas_video_runtime;Password=fixture;SSL Mode=Require",
+        "SA08_STORE_RUNTIME_CONFIG_INVALID")]
+    [InlineData("Host=192.168.50.1;Database=tas_video_pilot;Username=tas_video_runtime;Password=\"fixture;semi\";SSL Mode=VerifyFull",
+        "SA08_STORE_PIN_REQUIRED")]
+    public async Task RuntimeConfigDiagnosisBeforeNetworking(string? value, string expected)
+    {
+        var origin = StagingCallStoreOperator.PilotOrigin;
+        var builder = Fixture("Staging", origin, origin);
+        builder.Configuration["VideoCallPreview:StoreConnectionString"] = value;
+        var rejected = await Assert.ThrowsAsync<StagingCallStoreOperator.Rejected>(
+            () => StagingCallStoreOperator.RunAsync(builder, StagingCallStoreOperator.VerifyCommand));
+        Assert.Equal(expected, rejected.Message);
+        Assert.Null(rejected.InnerException);
+    }
+
+    [Fact]
+    public void RuntimeTransportDiagnosisNeverUsesExceptionMessages()
+    {
+        Assert.Equal("SA08_STORE_RUNTIME_TLS_REJECTED", StagingCallStoreOperator.RuntimeTransportStatus(
+            new NpgsqlException("private fixture", new System.Security.Authentication.AuthenticationException("another secret"))));
+        Assert.Equal("SA08_STORE_RUNTIME_TIMEOUT", StagingCallStoreOperator.RuntimeTransportStatus(
+            new NpgsqlException("private fixture", new TimeoutException("another secret"))));
+        Assert.Equal("SA08_STORE_RUNTIME_TRANSPORT_FAILED", StagingCallStoreOperator.RuntimeTransportStatus(new IOException("private fixture")));
+        Assert.Null(StagingCallStoreOperator.RuntimeTransportStatus(new InvalidOperationException("private fixture")));
     }
 
     private static WebApplicationBuilder Fixture(string environment, string gateOrigin, string cabinetOrigin)

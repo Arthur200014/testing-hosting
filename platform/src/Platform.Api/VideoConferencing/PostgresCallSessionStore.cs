@@ -12,27 +12,29 @@ internal sealed class PostgresCallSessionStore(NpgsqlDataSource dataSource) : IP
         "session_id, workspace_id, class_kind, class_id, lesson_id, idempotency_key, " +
         "provider_key, room_id, generation, state, created_at, updated_at, ended_at";
 
+    internal const string PreviewReadinessSql = """
+        SELECT COALESCE(
+            has_schema_privilege(to_regnamespace('tas_video_sa08'), 'USAGE')
+            AND has_table_privilege(to_regclass('tas_video_sa08.call_sessions'), 'SELECT')
+            AND has_table_privilege(to_regclass('tas_video_sa08.call_sessions'), 'INSERT')
+            AND has_table_privilege(to_regclass('tas_video_sa08.call_sessions'), 'UPDATE')
+            AND has_table_privilege(to_regclass('tas_video_sa08.call_participants'), 'SELECT')
+            AND has_table_privilege(to_regclass('tas_video_sa08.call_participants'), 'INSERT')
+            AND has_table_privilege(to_regclass('tas_video_sa08.call_participants'), 'UPDATE')
+            AND has_table_privilege(to_regclass('tas_video_sa08.call_revocations'), 'SELECT')
+            AND EXISTS (
+                SELECT 1 FROM pg_catalog.pg_constraint c
+                WHERE c.conrelid = to_regclass('tas_video_sa08.call_sessions')
+                AND c.contype = 'u' AND c.convalidated
+                AND pg_get_constraintdef(c.oid) = 'UNIQUE (workspace_id, idempotency_key)'
+            ), false)
+        """;
+
     internal static async Task<bool> IsPreviewReadyAsync(NpgsqlDataSource source, CancellationToken ct)
     {
         // Verify existing additive setup and runtime DML rights. No DDL, no automatic
         // migrations and no fallback to the app database or an in-memory call store.
-        await using var query = source.CreateCommand("""
-            SELECT COALESCE(
-                has_schema_privilege(to_regnamespace('tas_video_sa08'), 'USAGE')
-                AND has_table_privilege(to_regclass('tas_video_sa08.call_sessions'), 'SELECT')
-                AND has_table_privilege(to_regclass('tas_video_sa08.call_sessions'), 'INSERT')
-                AND has_table_privilege(to_regclass('tas_video_sa08.call_sessions'), 'UPDATE')
-                AND has_table_privilege(to_regclass('tas_video_sa08.call_participants'), 'SELECT')
-                AND has_table_privilege(to_regclass('tas_video_sa08.call_participants'), 'INSERT')
-                AND has_table_privilege(to_regclass('tas_video_sa08.call_participants'), 'UPDATE')
-                AND has_table_privilege(to_regclass('tas_video_sa08.call_revocations'), 'SELECT')
-                AND EXISTS (
-                    SELECT 1 FROM pg_catalog.pg_constraint c
-                    WHERE c.conrelid = to_regclass('tas_video_sa08.call_sessions')
-                    AND c.contype = 'u' AND c.convalidated
-                    AND pg_get_constraintdef(c.oid) = 'UNIQUE (workspace_id, idempotency_key)'
-                ), false)
-            """);
+        await using var query = source.CreateCommand(PreviewReadinessSql);
         return await query.ExecuteScalarAsync(ct) is true;
     }
 

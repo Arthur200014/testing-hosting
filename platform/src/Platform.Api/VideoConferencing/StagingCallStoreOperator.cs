@@ -1,3 +1,6 @@
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Text;
 using Npgsql;
 using TestingHosting.Platform.Configuration;
@@ -28,6 +31,13 @@ internal static class StagingCallStoreOperator
         if (app.Database == DatabaseName)
             throw new Rejected("SA08_STORE_SAME_DATABASE");
 
+        if (command == VerifyCommand)
+        {
+            await VerifyConfiguredAsync(builder, app);
+            Console.WriteLine("SA08_STORE_READY");
+            return;
+        }
+
         var configured = command is CheckConfiguredSetupCommand or ProvisionConfiguredCommand;
         var checkSetup = command is CheckSetupCommand or CheckConfiguredSetupCommand;
         // Only these explicit opt-in commands may reuse the configured managed login. No runtime fallback.
@@ -54,21 +64,48 @@ internal static class StagingCallStoreOperator
             return;
         }
 
-        if (command != VerifyCommand) throw new Rejected("SA08_STORE_COMMAND_INVALID");
+        throw new Rejected("SA08_STORE_COMMAND_INVALID");
+    }
 
-        var runtime = new NpgsqlConnectionStringBuilder(builder.Configuration["VideoCallPreview:StoreConnectionString"]);
-        if (runtime.Database != DatabaseName || runtime.Username != RuntimeRole ||
-            runtime.Host != app.Host || runtime.Port != app.Port || string.IsNullOrWhiteSpace(runtime.Password))
+    private static async Task VerifyConfiguredAsync(WebApplicationBuilder builder, NpgsqlConnectionStringBuilder app)
+    {
+        var runtime = RuntimeConnection(builder.Configuration["VideoCallPreview:StoreConnectionString"], app);
+        StagingDatabaseTls? pinned;
+        try { pinned = await StagingDatabaseTls.ReadAsync(builder.Environment, builder.Configuration); }
+        catch (Exception e) when (RuntimeTransportStatus(e) is { } status) { throw new Rejected(status); }
+        catch (Exception e) when (e is InvalidOperationException or CryptographicException)
+        { throw new Rejected("SA08_STORE_RUNTIME_TLS_PIN_FAILED"); }
+
+        using var tls = pinned ?? throw new Rejected("SA08_STORE_PIN_REQUIRED");
+        NpgsqlDataSource source;
+        try { source = tls.CreateDataSource(runtime.ConnectionString); }
+        catch (ArgumentException) { throw new Rejected("SA08_STORE_RUNTIME_CONFIG_INVALID"); }
+        await using (source)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            await VerifyAsync(source, timeout.Token);
+        }
+    }
+
+    internal static NpgsqlConnectionStringBuilder RuntimeConnection(string? value, NpgsqlConnectionStringBuilder app)
+    {
+        if (string.IsNullOrWhiteSpace(value)) throw new Rejected("SA08_STORE_RUNTIME_CONFIG_MISSING");
+
+        NpgsqlConnectionStringBuilder runtime;
+        try { runtime = new NpgsqlConnectionStringBuilder(value); }
+        catch (Exception e) when (e is ArgumentException or FormatException or OverflowException)
+        { throw new Rejected("SA08_STORE_RUNTIME_CONFIG_MALFORMED"); }
+
+        if (runtime.Database != DatabaseName || runtime.Username != RuntimeRole || runtime.Host != app.Host ||
+            runtime.Port != app.Port || string.IsNullOrWhiteSpace(runtime.Password) ||
+            runtime.SslMode != SslMode.VerifyFull || !string.IsNullOrEmpty(runtime.RootCertificate))
             throw new Rejected("SA08_STORE_RUNTIME_CONFIG_INVALID");
 
         runtime.Pooling = false;
         runtime.Timeout = 5;
         runtime.CommandTimeout = 8;
         runtime.IncludeErrorDetail = false;
-        await using var runtimeSource = tls.CreateDataSource(runtime.ConnectionString);
-        using var verifyTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-        await VerifyAsync(runtimeSource, verifyTimeout.Token);
-        Console.WriteLine("SA08_STORE_READY");
+        return runtime;
     }
 
     internal static NpgsqlConnectionStringBuilder ConfiguredSetupConnection(NpgsqlConnectionStringBuilder app)
@@ -190,20 +227,62 @@ internal static class StagingCallStoreOperator
 
     internal static async Task VerifyAsync(NpgsqlDataSource source, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct);
-        await using var tx = await connection.BeginTransactionAsync(ct);
-        await ExecuteAsync(connection, tx, "SET TRANSACTION READ ONLY; SET LOCAL search_path = pg_catalog;", ct);
-        if (!await CheckAsync(connection, tx, """
-            SELECT current_database() = 'tas_video_pilot'
-                AND current_user = 'tas_video_runtime' AND session_user = current_user
-                AND EXISTS (SELECT 1 FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)
-            """, ct) || !await CheckAsync(connection, tx, RuntimeRoleIsRestricted, ct) ||
-            !await CheckAsync(connection, tx, RuntimeGrantsMatch, ct))
-            throw new Rejected("SA08_STORE_RUNTIME_NOT_READY");
-        await tx.CommitAsync(ct);
+        try
+        {
+            await using var connection = await OpenRuntimeConnectionAsync(source, ct);
+            await using var tx = await connection.BeginTransactionAsync(ct);
+            await ExecuteAsync(connection, tx, "SET TRANSACTION READ ONLY; SET LOCAL search_path = pg_catalog;", ct);
+            if (!await CheckAsync(connection, tx, """
+                SELECT current_database() = 'tas_video_pilot'
+                    AND current_user = 'tas_video_runtime' AND session_user = current_user
+                    AND EXISTS (SELECT 1 FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)
+                """, ct))
+                throw new Rejected("SA08_STORE_RUNTIME_IDENTITY_REJECTED");
 
-        if (!await PostgresCallSessionStore.IsPreviewReadyAsync(source, ct))
-            throw new Rejected("SA08_STORE_RUNTIME_NOT_READY");
+            // Check catalog names independently of schema USAGE, so missing objects and denied ACLs differ.
+            if (!await CheckAsync(connection, tx, """
+                SELECT count(*) = 3 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'tas_video_sa08' AND c.relkind = 'r'
+                    AND c.relname IN ('call_sessions','call_participants','call_revocations')
+                """, ct))
+                throw new Rejected("SA08_STORE_RUNTIME_SCHEMA_MISSING");
+
+            if (!await CheckAsync(connection, tx, RuntimeRoleIsRestricted, ct) ||
+                !await CheckAsync(connection, tx, RuntimeGrantsMatch, ct))
+                throw new Rejected("SA08_STORE_RUNTIME_ACL_INVALID");
+
+            if (!await CheckAsync(connection, tx, PostgresCallSessionStore.PreviewReadinessSql, ct))
+                throw new Rejected("SA08_STORE_RUNTIME_SCHEMA_INVALID");
+            await tx.CommitAsync(ct);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+        { throw new Rejected("SA08_STORE_RUNTIME_ACL_INVALID"); }
+        catch (Exception e) when (RuntimeTransportStatus(e) is { } status) { throw new Rejected(status); }
+    }
+
+    private static async Task<NpgsqlConnection> OpenRuntimeConnectionAsync(NpgsqlDataSource source, CancellationToken ct)
+    {
+        try { return await source.OpenConnectionAsync(ct); }
+        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.InvalidPassword or PostgresErrorCodes.InvalidAuthorizationSpecification)
+        { throw new Rejected("SA08_STORE_RUNTIME_LOGIN_REJECTED"); }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+        { throw new Rejected("SA08_STORE_RUNTIME_CONNECT_DENIED"); }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InvalidCatalogName)
+        { throw new Rejected("SA08_STORE_RUNTIME_DATABASE_MISSING"); }
+    }
+
+    // Only fixed codes leave the console process; exception text and all connection fields stay private.
+    internal static string? RuntimeTransportStatus(Exception error)
+    {
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is AuthenticationException) return "SA08_STORE_RUNTIME_TLS_REJECTED";
+            if (cause is TimeoutException or OperationCanceledException or SocketException { SocketErrorCode: SocketError.TimedOut })
+                return "SA08_STORE_RUNTIME_TIMEOUT";
+        }
+
+        return error is (IOException or SocketException) || error is NpgsqlException and not PostgresException
+            ? "SA08_STORE_RUNTIME_TRANSPORT_FAILED" : null;
     }
 
     private const string RuntimeRoleIsRestricted = """
