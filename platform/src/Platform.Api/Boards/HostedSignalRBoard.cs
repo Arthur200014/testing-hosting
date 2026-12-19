@@ -152,6 +152,7 @@ internal static class HostedSignalRBoard
             if (cabinet && app.Environment.IsProduction() &&
                 VideoPreviewOptions.TryRead(app.Environment, app.Configuration) is { } calls &&
                 calls.ObservedCabinetOrigin == origin &&
+                app.Services.GetService<ILessonVideoPreviewLane>() is not null &&
                 new[] { "lesson-video-call.mjs", "lesson-video-call.css", "lesson-video-livekit-2-18-6.mjs", "lesson-video-livekit-license.mjs" }
                     .All(file => File.Exists(System.IO.Path.Combine(root, file))))
                 html = html.Replace(charset, charset + LessonVideoPreviewCabinet.Marker +

@@ -8,8 +8,8 @@ using Npgsql;
 namespace TestingHosting.Platform.Configuration;
 
 // Timeweb private PostgreSQL endpoints may have an unresolvable certificate
-// DNS name. Only an explicitly configured staging endpoint can use this trust
-// policy. The configured SHA-256 pin must be obtained out of band.
+// DNS name. Only an explicitly configured endpoint can use this trust
+// policy. Production may pin only the separate call-store datasource. The configured SHA-256 pin must be obtained out of band.
 internal sealed class StagingDatabaseTls(string host, int port, string serverName, X509Certificate2 certificate)
     : IDisposable
 {
@@ -20,7 +20,23 @@ internal sealed class StagingDatabaseTls(string host, int port, string serverNam
         if (!environment.IsStaging())
             throw new InvalidOperationException("Staging database TLS configuration is not allowed outside Staging.");
 
-        var connection = new NpgsqlConnectionStringBuilder(StartupConfiguration.GetConnectionString(config));
+        return await ReadPinnedEndpointAsync(StartupConfiguration.GetConnectionString(config), section);
+    }
+
+    // Never use the staging pin for the primary application database in production.
+    internal static async Task<StagingDatabaseTls?> ReadProductionCallStoreAsync(
+        IHostEnvironment environment, IConfiguration config, string storeConnectionString)
+    {
+        if (!environment.IsProduction())
+            throw new InvalidOperationException("Production call-store TLS requires Production.");
+        var section = config.GetSection("VideoCallPreview:StoreTls");
+        if (!section.Exists()) return null;
+        return await ReadPinnedEndpointAsync(storeConnectionString, section);
+    }
+
+    private static async Task<StagingDatabaseTls> ReadPinnedEndpointAsync(string connectionString, IConfigurationSection section)
+    {
+        var connection = new NpgsqlConnectionStringBuilder(connectionString);
         var host = section["Host"];
         var name = section["ServerName"];
         var pin = section["CertificateSha256"];
