@@ -254,25 +254,74 @@ async function boardStroke(writer,peer,sequence){
   assert.ok(scenes[0].every(e=>e.type==='freedraw'&&e.points.length>4));
   return scenes[0];
 }
-async function gateBrowser(page){
-  const denied=await page.goto(origin+rootPath+'teacher.html');
-  assert.equal(denied.status(),403);
+const browserNetworkFailure = error => {
+  const match=String(error?.message??'').match(/net::(ERR_[A-Z0-9_]+)/);
+  const known=['ERR_CERT_AUTHORITY_INVALID','ERR_CERT_COMMON_NAME_INVALID','ERR_CERT_DATE_INVALID',
+    'ERR_CERT_INVALID','ERR_NAME_NOT_RESOLVED','ERR_DNS_TIMED_OUT','ERR_CONNECTION_REFUSED',
+    'ERR_CONNECTION_RESET','ERR_HTTP_RESPONSE_CODE_FAILURE','ERR_EMPTY_RESPONSE','ERR_SSL_PROTOCOL_ERROR'];
+  return known.includes(match?.[1])?match[1]:'BROWSER_OTHER';
+};
+const statusLabel = status => [200,302,400,401,403,404,429,500,502,503,504].includes(status)?status:'OTHER';
+async function browserHealth(page){
+  await progress('BROWSER_TLS_HEALTH');
+  let status;
+  try {
+    status=(await page.goto(origin+'/health/live')).status();
+  } catch(error) {
+    await progress('TLS_HEALTH_'+browserNetworkFailure(error));
+    throw error;
+  }
+  if(status!==200){
+    await progress('BROWSER_HEALTH_'+statusLabel(status));
+    throw Error('BROWSER_HEALTH_STATUS');
+  }
+}
+
+async function gateBrowser(page,role){
+  await browserHealth(page);
+  // An empty denial page need not be commit-able as a document. Native fetch
+  // from the already trusted same-origin health page observes the HTTP status.
+  await progress('GATE_UNADMITTED_'+role);
+  const status=await page.evaluate(async path=>
+    (await fetch(path,{credentials:'same-origin',cache:'no-store',redirect:'error'})).status,
+    rootPath+'teacher.html');
+  if(status!==403){
+    await progress('GATE_UNADMITTED_'+role+'_'+statusLabel(status));
+    throw Error('BROWSER_GATE_UNADMITTED_STATUS');
+  }
+  await progress('GATE_FORM_'+role);
   const gate=await page.goto(origin+'/pilot-access');
-  assert.equal(gate.status(),200);
+  if(gate.status()!==200){
+    await progress('GATE_FORM_'+role+'_'+statusLabel(gate.status()));
+    throw Error('BROWSER_GATE_FORM_STATUS');
+  }
   const secret=(await fs.readFile(gateFile,'utf8')).trim();
+  assert.match(secret,/^[0-9a-f]{64}$/);
   await page.locator('input[name=access]').fill(secret);
   const sent=page.waitForResponse(r=>r.url()===origin+'/pilot-access'&&r.request().method()==='POST');
+  await progress('GATE_POST_'+role);
   await page.getByRole('button',{name:'Войти',exact:true}).click();
-  assert.equal((await sent).status(),302);
+  const response=await sent;
+  const code=response.status();
+  if(code!==302){
+    // Only the enumerated statuses are exposed; never log wire headers or input.
+    await progress('GATE_POST_'+role+'_'+statusLabel(code));
+    throw Error('BROWSER_GATE_POST_NOT_ADMITTED');
+  }
+  await progress('GATE_POST_ORIGIN_'+role);
+  assert.equal(await response.request().headerValue('origin'),origin);
+  await progress('GATE_REDIRECT_'+role);
   await page.locator('a[href="'+rootPath+'teacher.html"]').waitFor();
 }
+
 async function runBrowser() {
   if(process.env.TAS_SA08_REAL_COMBINED!=='1')throw Error('REAL_COMBINED_OPT_IN_REQUIRED');
   const witness=require('./ordinary-close-observer.cjs');
-  await progress('CHROMIUM_TRUST');
+  await progress('BROWSER_WORKER_INPUT');
   const {chromium} = require(path.join(work,'driver/node_modules/playwright'));
   const fixture = JSON.parse(await fs.readFile(seedFile,'utf8'));
   for(const name of ['groupId','lessonId','workspaceId'])assert.match(fixture[name],idPattern);
+  await progress('CHROMIUM_LAUNCH');
   browser = await chromium.launch({executablePath:process.env.SA08_CHROMIUM,args:[
     '--no-sandbox','--disable-background-networking','--no-proxy-server',
     '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--allow-loopback-in-peer-connection'
@@ -309,8 +358,10 @@ async function runBrowser() {
     });
     return p;
   }
+  await progress('BROWSER_CONTEXTS');
   const teacher=await page('teacher'), pupil=await page('student');
-  await Promise.all([gateBrowser(teacher),gateBrowser(pupil)]);
+  await gateBrowser(teacher,'TEACHER');
+  await gateBrowser(pupil,'PUPIL');
   await progress('TEACHER_LOGIN');
   const teacherPage = await teacher.goto(origin+rootPath+'teacher.html');
   assert.equal(teacherPage.status(),200);

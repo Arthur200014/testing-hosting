@@ -102,6 +102,10 @@ export SSL_CERT_FILE="$WORK/private-certs/ca.crt" SSL_CERT_DIR="$WORK/empty-trus
 export NODE_EXTRA_CA_CERTS="$SSL_CERT_FILE"
 certutil -N -d "sql:$HOME/.pki/nssdb" --empty-password
 certutil -A -d "sql:$HOME/.pki/nssdb" -n TAS-SA08-one-run-root -t 'C,,' -i "$SSL_CERT_FILE"
+# Verify the generated leaf, not a bypass, before browser starts.
+openssl verify -CAfile "$SSL_CERT_FILE" -purpose sslserver -verify_hostname \
+  arthur200014-testing-hosting-stand-adfd.twc1.net "$WORK/private-certs/app.crt" >>"$WORK/certs.private.log" 2>&1
+certutil -L -d "sql:$HOME/.pki/nssdb" -n TAS-SA08-one-run-root >"$WORK/nss-root.private.log" 2>&1
 export PFX_PASS=$(openssl rand -hex 24)
 openssl pkcs12 -export -inkey app.key -in app.crt -certfile ca.crt -out app.pfx -passout env:PFX_PASS
 rm -- ca.key
