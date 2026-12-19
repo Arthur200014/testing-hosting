@@ -124,14 +124,21 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     renderWeakLink(t);
   }
   function renderWeakLink(t) {
-    const hint=t.ui?.networkHint;
-    if(!hint)return;
-    const visible=t.uiPhase==='connected'&&!t.closeFence&&t.camera&&t.handle?.weakLink===true;
+    if(!t.ui?.networkHint)return;
+    const {networkHint:hint,networkAction:action,camera}=t.ui;
+    const connected=t.uiPhase==='connected'&&!t.closeFence;
+    const visible=connected&&t.camera&&t.handle?.weakLink===true;
+    const offer=visible||(connected&&t.networkCameraPending);
+    // Keep an in-progress action focusable if quality recovers before the SDK answers.
+    if(!offer&&doc.activeElement===action&&!camera.hidden&&!camera.disabled)camera.focus({preventScroll:true});
+    action.hidden=!offer;
+    action.setAttribute('aria-disabled',String(t.devicePending));
     const copy=visible?weakLinkCopy:'';
-    if(hint.textContent===copy)return;
-    hint.textContent=copy;
-    if(visible)t.ui.camera.setAttribute('aria-describedby',hint.id);
-    else t.ui.camera.removeAttribute('aria-describedby');
+    if(hint.textContent!==copy){
+      hint.textContent=copy;
+      if(visible)camera.setAttribute('aria-describedby',hint.id);
+      else camera.removeAttribute('aria-describedby');
+    }
   }
   function cancelLinkTimer(handle) {
     clearTimeout(handle.linkTimer);
@@ -436,19 +443,20 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       else show(t,'leaveFailed','Выход не подтверждён. Можно повторить выход.');
     }finally{t.busy=false;}
   }
-  async function device(t,name) {
-    if(!active(t)||!t.handle||t.busy||t.devicePending||t.closeFence)return;
-    const handle=t.handle,next=!t[name];t.devicePending=true;
-    show(t,'connected','Меняем настройку.');
-    let message='Связь установлена.';
+  async function device(t,name,next=!t[name],fromWeakLink=false) {
+    if(!active(t)||!t.handle||t.uiPhase!=='connected'||t.busy||t.devicePending||t.closeFence||t[name]===next)return;
+    const handle=t.handle;t.devicePending=true;t.networkCameraPending=fromWeakLink;
+    show(t,'connected',fromWeakLink?'Выключаем камеру.':'Меняем настройку.');
+    let message=fromWeakLink?'Камера выключена. Звонок продолжается.':'Связь установлена.';
     try{
       if(name==='mic')await handle.room.localParticipant.setMicrophoneEnabled(next);
       else await handle.room.localParticipant.setCameraEnabled(next);
       if(active(t)&&t.handle===handle)t[name]=next;
-    }catch{message='Не получилось изменить настройку. Проверьте разрешения браузера.';}
+    }catch{message=fromWeakLink?'Не получилось выключить камеру. Попробуйте ещё раз.':
+      'Не получилось изменить настройку. Проверьте разрешения браузера.';}
     finally{
-      t.devicePending=false;
-      if(active(t)&&t.handle===handle&&!t.busy&&!t.closeFence)show(t,'connected',message);
+      t.devicePending=false;t.networkCameraPending=false;
+      if(active(t)&&t.handle===handle&&t.uiPhase==='connected'&&!t.busy&&!t.closeFence)show(t,'connected',message);
       else if(handle.closed)try{await handle.room.disconnect();}catch{}
     }
   }
@@ -475,6 +483,12 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     const refresh=button('Проверить звонок','secondary',()=>void discovery(t));
     const mic=button('Микрофон','secondary',()=>void device(t,'mic'));
     const camera=button('Камера','secondary',()=>void device(t,'camera'));
+    const networkAction=networkHint?button('Выключить камеру','secondary tas-lesson-video-network-action',()=>{
+      if(!networkAction.hidden)void device(t,'camera',false,true);
+    }):null;
+    if(networkAction){
+      networkAction.hidden=true;networkAction.setAttribute('aria-describedby',networkHint.id);statusBox.append(networkAction);
+    }
     const leaveButton=button('Выйти из звонка','secondary',()=>void leave(t));
     const play=button('Включить звук собеседника','secondary',()=>{
       Promise.all([...media.querySelectorAll('audio')].map(node=>node.play())).then(()=>{play.hidden=true;},()=>{});
@@ -494,7 +508,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     const end=role==='teacher'?button('Завершить для всех','secondary tas-lesson-video-end',()=>void endForEveryone(t)):null;
     if(end){end.hidden=true;controls.append(end);}
     wrap.append(heading,statusBox,remote,controls,shareLink);
-    return {wrap,label,networkHint,primary,refresh,mic,camera,leave:leaveButton,share,shareLink,end,board,remote,media,play};
+    return {wrap,label,networkHint,networkAction,primary,refresh,mic,camera,leave:leaveButton,share,shareLink,end,board,remote,media,play};
   }
   function clear(){
     const old=target;target=null;
@@ -522,7 +536,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     const controller=new AbortController();
     target={id:lessonId,slot,boardSlot:null,instance,controller,signal:controller.signal,availability:null,ui:null,
       handle:null,connectingHandle:null,busy:false,discovering:false,devicePending:false,camera:false,mic:false,
-      closeFence:null,endWrite:false,closeReading:false,recovery:false};
+      closeFence:null,endWrite:false,closeReading:false,recovery:false,networkCameraPending:false};
     void discovery(target);
   }
   return {sync,clear,reset};
