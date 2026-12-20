@@ -189,8 +189,9 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(1L, (long)(await source.ExecuteScalarAsync(ct))!);
         }
         await using (var rights = new NpgsqlCommand("""
-            SELECT NOT has_any_column_privilege(current_user, 'platform."TeacherFileContents"', 'SELECT,INSERT,UPDATE')
-                AND NOT has_any_column_privilege(current_user, 'platform."TeacherFileAssets"', 'SELECT,INSERT,UPDATE')
+            SELECT NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='platform' AND c.relname IN ('TeacherFileContents','TeacherFileAssets')
+                  AND has_any_column_privilege(current_user, c.oid, 'SELECT,INSERT,UPDATE'))
             """, connection, tx))
             Assert.Equal(true, await rights.ExecuteScalarAsync(ct));
         await tx.RollbackAsync(ct);
