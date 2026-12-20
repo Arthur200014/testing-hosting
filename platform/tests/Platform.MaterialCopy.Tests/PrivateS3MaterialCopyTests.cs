@@ -1,5 +1,9 @@
 using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -10,6 +14,150 @@ namespace TestingHosting.Platform.MaterialCopy.Tests;
 
 public sealed class PrivateS3MaterialCopyTests
 {
+    [Fact]
+    public async Task TimewebWorkerUsesFixedLengthSignedHttpsPutWithoutStreamingTrailers()
+    {
+        const string host = "s3.twcstorage.ru";
+        const string bucket = "tas-materials-arthur-265727";
+        const string key = "candidates/v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+        var body = Enumerable.Range(0, 26_409).Select(i => (byte)(i % 251)).ToArray();
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = lifetime.Token;
+
+        var baselineConfig = new AmazonS3Config
+        {
+            ServiceURL = "https://" + host,
+            AuthenticationRegion = "ru-1",
+            ForcePathStyle = true,
+            MaxErrorRetry = 0
+        };
+        var baseline = await ObserveTlsPutAsync(baselineConfig, false, host, bucket, key, body, ct);
+        Assert.Equal("*", baseline.Headers["If-None-Match"]);
+        Assert.StartsWith("STREAMING-", baseline.Headers["x-amz-content-sha256"]);
+        Assert.True(baseline.Headers.TryGetValue("Content-Encoding", out var encoding) &&
+            encoding.Contains("aws-chunked", StringComparison.OrdinalIgnoreCase));
+        Assert.False(body.AsSpan().SequenceEqual(baseline.Body));
+
+        var config = S3PrivateMaterialObjectStore.WorkerClientConfig("https://" + host, bucket, "ru-1", out var fixedPut);
+        Assert.True(fixedPut);
+        Assert.Equal(RequestChecksumCalculation.WHEN_REQUIRED, config.RequestChecksumCalculation);
+        var observed = await ObserveTlsPutAsync(config, fixedPut, host, bucket, key, body, ct);
+        // The SDK's operation marker is signed normally and is unchanged by the wire profile.
+        Assert.Equal($"PUT /{bucket}/{key}?x-id=PutObject HTTP/1.1", observed.RequestLine);
+        Assert.Equal(baseline.RequestLine, observed.RequestLine);
+        Assert.Equal("*", observed.Headers["If-None-Match"]);
+        Assert.Equal(body.Length, int.Parse(observed.Headers["Content-Length"]));
+        Assert.Equal(body, observed.Body);
+        Assert.StartsWith("AWS4-HMAC-SHA256 ", observed.Headers["Authorization"]);
+        Assert.True(observed.Headers["Authorization"].Contains("/ru-1/s3/aws4_request", StringComparison.Ordinal));
+        var digest = Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();
+        Assert.Equal(digest, observed.Headers["x-amz-content-sha256"]);
+        Assert.False(observed.Headers.ContainsKey("Transfer-Encoding"));
+        Assert.False(observed.Headers.ContainsKey("x-amz-trailer"));
+        Assert.False(observed.Headers.ContainsKey("x-amz-decoded-content-length"));
+        Assert.DoesNotContain(observed.Headers.Keys, h => h.StartsWith("x-amz-checksum-", StringComparison.OrdinalIgnoreCase));
+        Assert.False(observed.Headers.TryGetValue("Content-Encoding", out var fixedEncoding) &&
+            fixedEncoding.Contains("aws-chunked", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData("https://s3.other.invalid", "tas-materials-arthur-265727", "ru-1")]
+    [InlineData("http://s3.twcstorage.ru", "tas-materials-arthur-265727", "ru-1")]
+    [InlineData("https://s3.twcstorage.ru", "other-bucket", "ru-1")]
+    [InlineData("https://s3.twcstorage.ru", "tas-materials-arthur-265727", "us-east-1")]
+    public void WorkerDoesNotUseTheTimewebProfileForOtherDestinations(string endpoint, string bucket, string region)
+    {
+        _ = S3PrivateMaterialObjectStore.WorkerClientConfig(endpoint, bucket, region, out var fixedPut);
+        Assert.False(fixedPut);
+    }
+
+    private sealed record WirePut(string RequestLine, Dictionary<string, string> Headers, byte[] Body);
+
+    private static async Task<WirePut> ObserveTlsPutAsync(AmazonS3Config config, bool fixedPut, string host,
+        string bucket, string key, byte[] body, CancellationToken ct)
+    {
+        // Dummy TLS listener only. Even though the SDK signs for the exact configured host,
+        // ConnectCallback below has no DNS or provider network path and sends only to loopback.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var rsa = RSA.Create(2048);
+        var certificateRequest = new CertificateRequest($"CN={host}", rsa, HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddDnsName(host);
+        certificateRequest.CertificateExtensions.Add(san.Build());
+        using var certificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),
+            DateTimeOffset.UtcNow.AddMinutes(10));
+        config.HttpClientFactory = new LoopbackTlsClientFactory((IPEndPoint)listener.LocalEndpoint, host, certificate.RawData);
+        using var client = new AmazonS3Client(new BasicAWSCredentials("sa09-test-only-key", "sa09-loopback-credential-only"), config);
+        using var data = new MemoryStream(body, writable: false);
+        var wire = AcceptTlsPutAsync(listener, certificate, ct);
+        var sent = new S3PrivateMaterialObjectStore(client, bucket, fixedPut).CreateIfAbsentAsync(key, data, body.Length, ct);
+        await Task.WhenAll(sent, wire);
+        Assert.True(await sent);
+        return await wire;
+    }
+
+    private sealed class LoopbackTlsClientFactory(IPEndPoint target, string host, byte[] pinnedCertificate) : HttpClientFactory
+    {
+        public override bool UseSDKHttpClientCaching(IClientConfig clientConfig) => false;
+
+        public override HttpClient CreateHttpClient(IClientConfig clientConfig) => new(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                RemoteCertificateValidationCallback = (_, peer, _, errors) =>
+                    (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == SslPolicyErrors.None &&
+                    peer is not null && peer.GetRawCertData().AsSpan().SequenceEqual(pinnedCertificate)
+            },
+            ConnectCallback = async (context, token) =>
+            {
+                if (context.DnsEndPoint.Port != 443 || context.DnsEndPoint.Host != host || !IPAddress.IsLoopback(target.Address))
+                    throw new InvalidOperationException("The private S3 wire fixture may only connect to its own loopback listener.");
+                var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                try
+                {
+                    await socket.ConnectAsync(target, token);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            }
+        });
+    }
+
+    private static async Task<WirePut> AcceptTlsPutAsync(TcpListener listener, X509Certificate2 certificate, CancellationToken ct)
+    {
+        using var socket = await listener.AcceptTcpClientAsync(ct);
+        using var tls = new SslStream(socket.GetStream(), leaveInnerStreamOpen: false);
+        await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, ct);
+        var rawHead = new byte[16 * 1024];
+        var length = 0;
+        while (length < rawHead.Length)
+        {
+            await tls.ReadExactlyAsync(rawHead.AsMemory(length, 1), ct);
+            if (++length >= 4 && rawHead.AsSpan(length - 4, 4).SequenceEqual("\r\n\r\n"u8)) break;
+        }
+        var lines = Encoding.ASCII.GetString(rawHead, 0, length).Split("\r\n");
+        var headers = lines.Skip(1).Where(line => line.Length != 0).Select(line => line.Split(':', 2))
+            .ToDictionary(header => header[0], header => header[1].Trim(), StringComparer.OrdinalIgnoreCase);
+        if (!headers.TryGetValue("Content-Length", out var lengthText) ||
+            !int.TryParse(lengthText, out var encodedLength) || encodedLength is < 1 or > 100_000)
+            throw new InvalidOperationException("The SDK did not declare a bounded wire body length.");
+        if (headers.TryGetValue("Expect", out var expect) && expect.Equals("100-continue", StringComparison.OrdinalIgnoreCase))
+            await tls.WriteAsync("HTTP/1.1 100 Continue\r\n\r\n"u8.ToArray(), ct);
+        var body = new byte[encodedLength];
+        await tls.ReadExactlyAsync(body, ct);
+        await tls.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), ct);
+        await tls.FlushAsync(ct);
+        return new(lines[0], headers, body);
+    }
+
     [Fact]
     public async Task PrivateCopyRecoversLostUploadWithoutOverwritingAndRemainsPrivate()
     {
