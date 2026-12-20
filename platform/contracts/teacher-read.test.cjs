@@ -538,3 +538,30 @@ test('linking an existing homework template to a topic posts only the three IDs'
   await assert.rejects(writer.attachHomeworkTemplateToTopic(input),e=>e instanceof TasApiError&&e.status===409);
   assert.equal(calls.length,4,'a conflicting topic link is not automatically repeated');
 });
+
+test('tuition invoice creation validates the receipt and never posts undeclared payment fields',async()=>{
+  const input={requestId:id,membershipId:id,description:'Fixture fee',amount:1250.75,dueOn:null};
+  const receipt={id,membershipId:id,studentName:'Fixture pupil',description:input.description,
+    amount:input.amount,paid:0,dueOn:null,createdAt:'2026-12-21T00:00:00Z',cancelledAt:null};
+  const calls=[];
+  let response=receipt,status=201;
+  const options={origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,init)=>{
+    calls.push([url.pathname,init.method,JSON.parse(init.body)]);return Response.json(response,{status});
+  }};
+  const writer=new TasWriteClient(options);
+  assert.equal(new TasReadClient(options).createTuitionInvoice,undefined);
+  assert.deepEqual(await writer.createTuitionInvoice({...input,paid:input.amount,recordPayment:true}),receipt);
+  status=200;
+  assert.deepEqual(await writer.createTuitionInvoice(input),receipt);
+  const post=['/api/v1/teacher/tuition-invoices','POST',input];
+  assert.deepEqual(calls,[post,post]);
+  await assert.rejects(writer.createTuitionInvoice({...input,membershipId:'invalid'}),TypeError);
+  await assert.rejects(writer.createTuitionInvoice({...input,dueOn:'2028-02-30'}),TypeError);
+  await assert.rejects(writer.createTuitionInvoice({...input,amount:0}),TypeError);
+  assert.equal(calls.length,2);
+  response={...receipt,paid:'0'};
+  await assert.rejects(writer.createTuitionInvoice(input),TasContractError);
+  status=409;
+  await assert.rejects(writer.createTuitionInvoice(input),e=>e instanceof TasApiError&&e.status===409);
+  assert.equal(calls.length,4,'a conflicting invoice is not automatically repeated');
+});

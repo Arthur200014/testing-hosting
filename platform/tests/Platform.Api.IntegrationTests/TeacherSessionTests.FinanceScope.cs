@@ -71,6 +71,8 @@ public sealed partial class TeacherSessionTests
             new{requestId=operation,amount=200,receivedOn="2026-01-01",note="Synthetic"});
         Task<HttpResponseMessage> RealPay(Guid id,Guid operation)=>client.PostAsJsonAsync(real+"/"+id+"/payments",
             new{requestId=operation,amount=200,receivedOn="2026-01-01",note="Synthetic"});
+        Task<HttpResponseMessage> CreateRealInvoice()=>client.PostAsJsonAsync(real,
+            new{requestId=Guid.NewGuid(),membershipId=pupil,description="Restricted fixture invoice",amount=1300m});
         Task<HttpResponseMessage> SaveSubscription()=>client.PostAsJsonAsync(subscriptions+"/"+pupil,
             new{packageSize=4,lessonPrice=1200m,baseLessonCount=0});
         Use(owner);
@@ -110,6 +112,7 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(0,summary.GetProperty("total").GetInt64());Assert.Empty(summary.GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync(subscriptions)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await RealPay(invoice,payment)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await CreateRealInvoice()).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await SaveSubscription()).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Pay(invoice,payment)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await Invoice(request,pupil)).StatusCode);

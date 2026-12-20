@@ -2359,6 +2359,63 @@
             }
           }
         ]
+      },
+      "post": {
+        "operationId": "createTuitionInvoice",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Create a tuition ledger invoice. An identical request ID and payload return the existing invoice; this operation does not record a payment.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInvoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing invoice for an identical replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Newly created invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed, including amounts with more than two decimal places."
+          },
+          "401": {
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "description": "The session is not permitted to create an invoice or has been revoked."
+          },
+          "404": {
+            "description": "The active student membership is unavailable in this workspace."
+          },
+          "409": {
+            "description": "The request ID already describes a different invoice."
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
       }
     },
     "/api/v1/teacher/tuition-invoices/{id}/payments": {
@@ -9356,6 +9413,46 @@
           "taskId"
         ],
         "description": "Attach an existing template to a topic. IDs must be nonempty; no task or pupil assignment is created."
+      },
+      "CreateInvoice": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": {
+            "type": "string",
+            "description": "The server trims the description and requires 1–160 characters without control characters."
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 9999999999.99,
+            "description": "Positive currency amount with at most two decimal places."
+          },
+          "dueOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "membershipId",
+          "description",
+          "amount"
+        ]
       }
     }
   }
