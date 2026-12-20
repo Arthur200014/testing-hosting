@@ -1,6 +1,6 @@
 import React from "react";
 import {CaptureUpdateAction,convertToExcalidrawElements} from "@excalidraw/excalidraw";
-import {BASE_PAGE,PEN_PRESETS,boardPages,pageTarget,newPageSpec,timerLabel,statusKind,textMatches,cameraView,cameraAt,cameraZoom,mapOverview,overviewPoint} from "./board-shell-model.mjs";
+import {BASE_PAGE,PEN_PRESETS,boardPages,pageTarget,newPageSpec,timerLabel,statusKind,watchTextMatches,cameraView,cameraAt,cameraZoom,mapOverview,overviewPoint} from "./board-shell-model.mjs";
 
 const glyphs={
   pen:<><path d="m15 4 5 5M4 20l5-1 12-12-5-5L4 14z"/><path d="M4 20h15"/></>,
@@ -103,7 +103,7 @@ function CanvasOverview({api}){
 
 export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,filesOpen,filesToggle,toggleFiles,attachments,presence,display}){
   const [tools,setTools]=React.useState(null),[pages,setPages]=React.useState([{id:BASE_PAGE,name:"Основной холст"}]),[page,setPage]=React.useState(BASE_PAGE);
-  const [panel,setPanel]=React.useState(""),[query,setQuery]=React.useState(""),[found,setFound]=React.useState([]),[notice,setNotice]=React.useState("");
+  const [panel,setPanel]=React.useState(""),[query,setQuery]=React.useState(""),[searchResult,setSearchResult]=React.useState(null),[notice,setNotice]=React.useState("");
   const focusReturn=React.useRef(null),searchInput=React.useRef(null),paneRef=React.useRef(null);
   const lastTools=React.useRef(""),lastPages=React.useRef("");
   const usable=loaded&&!!api;
@@ -118,6 +118,11 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
     refresh(api.getSceneElements(),api.getAppState());
     return api.onChange(refresh);
   },[api]);
+  const found=searchResult?.query===query?searchResult.rows:null;
+  React.useEffect(()=>{
+    if(!usable||panel!=="search"||!query.trim())return;
+    return watchTextMatches(api,query,rows=>setSearchResult({query,rows}));
+  },[api,usable,panel,query]);
   function closePanel(){setPanel("");focusReturn.current?.focus();}
   React.useEffect(()=>{
     if(!panel)return;
@@ -125,7 +130,7 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
     const key=e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closePanel();}};
     document.addEventListener("keydown",key,true);return ()=>document.removeEventListener("keydown",key,true);
   },[panel]);
-  function openPanel(name,e){if(panel===name){closePanel();return;}focusReturn.current=e.currentTarget;setPanel(name);setNotice("");if(name==="search"){setQuery("");setFound([]);}}
+  function openPanel(name,e){if(panel===name){closePanel();return;}focusReturn.current=e.currentTarget;setPanel(name);setNotice("");if(name==="search"){setQuery("");setSearchResult(null);}}
   const choosePen=p=>{
     if(!usable||readOnly)return;
     api.setActiveTool({type:"freedraw",locked:true});
@@ -185,9 +190,9 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
     {panel&&panel!=="pens"&&<section ref={paneRef} tabIndex={-1} className={"tas-popover tas-panel tas-popover-"+panel} aria-label={panel==="search"?"Поиск по тексту":panel==="pages"?"Обзор страниц":panel==="presence"?"Участники":panel==="map"?"Мини-карта и масштаб":"Горячие клавиши"}>
       <header><strong>{panel==="search"?"Поиск по тексту":panel==="pages"?"Страницы":panel==="presence"?"Участники":panel==="map"?"Мини-карта и масштаб":"Горячие клавиши"}</strong><IconButton icon="close" label="Закрыть панель" onClick={closePanel}/></header>
       {panel==="search"?<>
-        <input ref={searchInput} aria-label="Текст для поиска" value={query} placeholder="Найти на доске" onChange={e=>{setQuery(e.target.value);setFound(textMatches(api.getSceneElements(),e.target.value));}}/>
-        {found.map(row=><button type="button" className="tas-result" key={row.id} onClick={()=>{api.scrollToContent(row.id,{animate:false});closePanel();}}>{row.text}</button>)}
-        {query.trim()&&!found.length&&<p>Ничего не найдено</p>}
+        <input ref={searchInput} aria-label="Текст для поиска" value={query} placeholder="Найти на доске" onChange={e=>{setQuery(e.target.value);setSearchResult(null);}}/>
+        {found?.map(row=><button type="button" className="tas-result" key={row.id} onClick={()=>{api.scrollToContent(row.id,{animate:false});closePanel();}}>{row.text}</button>)}
+        {query.trim()&&found?.length===0&&<p>Ничего не найдено</p>}
       </>:panel==="map"?<><CanvasOverview api={api}/><div className="tas-compact-nav-actions" aria-label="Дополнительные действия камеры">
         <IconButton icon="fit" label="Показать весь холст" disabled={!usable} onClick={()=>{api.scrollToContent(api.getSceneElements(),{fitToContent:true,animate:false});closePanel();}}/>
         <IconButton icon="fullscreen" label="Полноэкранный режим" onClick={()=>{closePanel();fullscreen();}}/>
