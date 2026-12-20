@@ -18,9 +18,22 @@ export function pageTarget(elements,id){
   const pages=new Set(active.filter(isPage).map(e=>e.id));
   return active.filter(e=>!isPage(e)&&!pages.has(e.frameId));
 }
+// The page and overview use the same scene-space bounds, including rotation.
+function elementOverviewBounds(e){
+  if(e.isDeleted||![e.x,e.y,e.width,e.height].every(Number.isFinite))return null;
+  const x=Math.min(e.x,e.x+e.width),y=Math.min(e.y,e.y+e.height);
+  const w=Math.abs(e.width),h=Math.abs(e.height),a=Number.isFinite(e.angle)?e.angle:0;
+  const width=Math.abs(Math.cos(a))*w+Math.abs(Math.sin(a))*h,height=Math.abs(Math.sin(a))*w+Math.abs(Math.cos(a))*h;
+  const r={x:x+(w-width)/2,y:y+(h-height)/2,width,height};
+  return [r.x,r.y,r.width,r.height,r.x+r.width,r.y+r.height].every(Number.isFinite)?r:null;
+}
 export function newPageSpec(elements){
   const pages=boardPages(elements);
-  const right=elements.filter(e=>!e.isDeleted).reduce((max,e)=>Math.max(max,Number.isFinite(e.x+e.width)?e.x+Math.max(0,e.width):0),80);
+  let right=80;
+  for(const e of elements){
+    const bounds=elementOverviewBounds(e);
+    if(bounds)right=Math.max(right,bounds.x+bounds.width);
+  }
   const last=pages.reduce((max,p)=>Math.max(max,Number(/^Страница (\d+)$/.exec(p.name)?.[1]??0)),pages.length);
   return {type:"frame",children:[],name:"Страница "+(last+1),x:right+160,y:80,width:960,height:680,customData:{tasBoardPage:1}};
 }
@@ -89,14 +102,9 @@ export function mapOverview(elements,app){
   let left=v.x,top=v.y,right=v.x+v.width,bottom=v.y+v.height;
   const marks=[];
   for(const e of elements){
-    if(e.isDeleted||![e.x,e.y,e.width,e.height].every(Number.isFinite))continue;
-    const x=Math.min(e.x,e.x+e.width),y=Math.min(e.y,e.y+e.height);
-    const w=Math.abs(e.width),h=Math.abs(e.height),a=Number.isFinite(e.angle)?e.angle:0;
-    const width=Math.abs(Math.cos(a))*w+Math.abs(Math.sin(a))*h,height=Math.abs(Math.sin(a))*w+Math.abs(Math.cos(a))*h;
-    const r={x:x+(w-width)/2,y:y+(h-height)/2,width,height,page:isPage(e)};
-    if(![r.x,r.y,r.width,r.height,r.x+r.width,r.y+r.height].every(Number.isFinite))continue;
+    const r=elementOverviewBounds(e);if(!r)continue;
     left=Math.min(left,r.x);top=Math.min(top,r.y);right=Math.max(right,r.x+r.width);bottom=Math.max(bottom,r.y+r.height);
-    if(marks.length<180)marks.push(r);
+    if(marks.length<180)marks.push({...r,page:isPage(e)});
   }
   const spanX=Math.max(1,right-left),spanY=Math.max(1,bottom-top);
   if(![spanX,spanY].every(Number.isFinite))return null;
