@@ -999,6 +999,8 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
 // Secrets are provided only as scoped child environment variables, never arguments.
 internal sealed class Sa09MaterialWorkerSupervisor : BackgroundService
 {
+    public Sa09MaterialWorkerSupervisor() { }
+
     private const string WorkerDll = "/app/workers/material/Platform.BackgroundWorker.dll";
     private static readonly string[] OperationalEnvironment =
         ["PATH", "HOME", "LANG", "LC_ALL", "DOTNET_ROOT", "DOTNET_ROOT_X64", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"];
