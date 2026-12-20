@@ -174,7 +174,7 @@ public sealed partial class PostgresBackgroundJobQueueTests
         const int fileBytes = PostgresBackgroundJobQueue.MaterialBackfillMaxFileBytes;
         await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), fileBytes);
         await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), fileBytes);
-        await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), fileBytes);
+        await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), fileBytes, lowerHash: true);
         var foreign = Guid.NewGuid();
         await InsertBackfillAssetAsync(foreign, Guid.NewGuid(), fileBytes);
         await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), fileBytes, deleted: true);
@@ -226,8 +226,9 @@ public sealed partial class PostgresBackgroundJobQueueTests
         var invalid = await PrepareBackfillAsync();
         await InsertBackfillAssetAsync(invalid.Workspace, Guid.NewGuid(), 6 * 1024 * 1024);
         await InsertBackfillAssetAsync(invalid.Workspace, Guid.NewGuid(), 100, hasContent: false);
+        await InsertBackfillAssetAsync(invalid.Workspace, Guid.NewGuid(), 100, wrongLength: true);
         var invalidPlan = await BackfillAsync(invalid, apply: false, maxRecords: 1, maxBytes: fileBytes);
-        Assert.Equal(2L, invalidPlan.ActiveFiles);
+        Assert.Equal(3L, invalidPlan.ActiveFiles);
         Assert.Equal(0L, invalidPlan.EligibleFiles);
         Assert.Equal("SA09_BACKFILL_REVIEW_REQUIRED", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             BackfillAsync(invalid, apply: true, maxRecords: 1, maxBytes: fileBytes))).Message);
@@ -255,7 +256,7 @@ public sealed partial class PostgresBackgroundJobQueueTests
                 "DeletedAt" timestamptz, PRIMARY KEY ("WorkspaceId", "Id")
             );
             CREATE TABLE IF NOT EXISTS platform."TeacherFileContents" (
-                "WorkspaceId" uuid NOT NULL, "FileId" uuid NOT NULL, PRIMARY KEY ("WorkspaceId", "FileId")
+                "WorkspaceId" uuid NOT NULL, "FileId" uuid NOT NULL, "Bytes" bytea NOT NULL, PRIMARY KEY ("WorkspaceId", "FileId")
             );
             CREATE TABLE IF NOT EXISTS tas_background_sa09.material_worker_bindings (
                 deployment_id uuid NOT NULL, workspace_id uuid NOT NULL, object_origin text NOT NULL,
@@ -274,18 +275,23 @@ public sealed partial class PostgresBackgroundJobQueueTests
         return binding;
     }
 
-    private async Task InsertBackfillAssetAsync(Guid workspace, Guid id, long size, bool deleted = false, bool hasContent = true)
+    private async Task InsertBackfillAssetAsync(Guid workspace, Guid id, long size, bool deleted = false, bool hasContent = true,
+        bool wrongLength = false, bool lowerHash = false)
     {
         await using var command = _fixture.Source.CreateCommand("""
             INSERT INTO platform."TeacherFileAssets"
-                VALUES (@workspace, @id, @size, repeat('A', 64), CASE WHEN @deleted THEN now() END);
-            INSERT INTO platform."TeacherFileContents" SELECT @workspace, @id WHERE @hasContent
+                VALUES (@workspace, @id, @size, repeat(CASE WHEN @lowerHash THEN 'a' ELSE 'A' END, 64), CASE WHEN @deleted THEN now() END);
+            INSERT INTO platform."TeacherFileContents"
+                SELECT @workspace, @id, decode(repeat('00', CASE WHEN @wrongLength THEN 1 ELSE @size::int END), 'hex')
+                WHERE @hasContent
             """);
         command.Parameters.AddWithValue("workspace", workspace);
         command.Parameters.AddWithValue("id", id);
         command.Parameters.AddWithValue("size", size);
         command.Parameters.AddWithValue("deleted", deleted);
         command.Parameters.AddWithValue("hasContent", hasContent);
+        command.Parameters.AddWithValue("wrongLength", wrongLength);
+        command.Parameters.AddWithValue("lowerHash", lowerHash);
         await command.ExecuteNonQueryAsync();
     }
 
