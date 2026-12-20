@@ -139,22 +139,29 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
     {
         var liveAsset = db.TeacherFileAssets.AsNoTracking().Where(f =>
             f.WorkspaceId == workspace && f.Id == id && f.DeletedAt == null);
-        if (privateMaterials?.AppliesTo(workspace, id) == true)
+        var preferCopy = privateMaterials?.AppliesTo(workspace, id) == true;
+        if (preferCopy)
         {
             var asset = await liveAsset.SingleOrDefaultAsync(ct); // Metadata only; not the legacy bytes.
             if (asset is null) return null;
-            var bytes = await privateMaterials.TryReadAsync(db, asset, ct);
+            var bytes = await privateMaterials!.TryReadAsync(db, asset, ct);
             ct.ThrowIfCancellationRequested();
             // The permission and undeleted generation must still be valid after remote I/O.
             if (stillAuthorized is not null && !await stillAuthorized(ct)) return null;
             if (bytes is not null && await liveAsset.AnyAsync(f =>
                     f.SizeBytes == asset.SizeBytes && f.Sha256 == asset.Sha256, ct))
+            {
+                privateMaterials!.RecordServed(workspace, id, fromCopy: true);
                 return new FileDownload(bytes, asset.ContentType, asset.FileName);
+            }
         }
 
-        return await (from f in liveAsset join c in db.TeacherFileContents.AsNoTracking()
+        var original = await (from f in liveAsset join c in db.TeacherFileContents.AsNoTracking()
             on new {f.WorkspaceId,FileId=f.Id} equals new {c.WorkspaceId,c.FileId}
             select new FileDownload(c.Bytes,f.ContentType,f.FileName)).SingleOrDefaultAsync(ct);
+        if (preferCopy && original is not null)
+            privateMaterials!.RecordServed(workspace, id, fromCopy: false);
+        return original;
     }
 
     private async Task<(Guid Workspace,Guid Member,Guid Student)?> StudentAsync(ClaimsPrincipal principal,CancellationToken ct)
