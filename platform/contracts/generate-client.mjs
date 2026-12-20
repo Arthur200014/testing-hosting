@@ -95,16 +95,25 @@ export class TasReadClient extends TasTransport {
    const pathParams=parameters.filter(p=>p.in==="path");
    const queries=parameters.filter(p=>p.in==="query");
    const validName=n=>/^[A-Za-z][A-Za-z0-9]*$/.test(n);
-   if(pathParams.length>1||pathParams.length+queries.length!==parameters.length||
-      pathParams.some(p=>!p.required||p.schema?.type!=="string"||p.schema.format!=="uuid")||
+   const placeholders=[...path.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)].map(m=>m[1]);
+   const uuidPath=p=>p.schema?.type==="string"&&p.schema.format==="uuid";
+   const enumPath=p=>p.schema?.type==="string"&&Array.isArray(p.schema.enum)&&p.schema.enum.length>0&&
+      p.schema.enum.every(v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(v));
+   if(pathParams.length+queries.length!==parameters.length||placeholders.length!==pathParams.length||
+      new Set(placeholders).size!==pathParams.length||placeholders.some((name,index)=>pathParams[index].name!==name)||
+      pathParams.some(p=>!p.required||(!uuidPath(p)&&!enumPath(p)))||
       queries.some(p=>!["string","integer","boolean"].includes(p.schema?.type)||!validName(p.name))||
       Object.entries(fixed).some(([k,v])=>!validName(k)||typeof v!=="string")||
       new Set([...queries.map(p=>p.name),...Object.keys(fixed)]).size!==queries.length+Object.keys(fixed).length)
      throw new Error("Unsupported operation parameters: "+op.operationId);
-   const param=pathParams[0];let expression=JSON.stringify(path);let args="signal?: AbortSignal";
+   let expression=JSON.stringify(path);let args="signal?: AbortSignal";
    if(queries.length)args="query: { "+queries.map(p=>p.name+(p.required?": ":"?: ")+ts(p.schema)+";").join(" ")+" }"+(queries.some(p=>p.required)?"":" = {}")+", "+args;
-   if(param){args=param.name+": string, "+args;expression="`"+path.replace("{"+param.name+"}","${encodeURIComponent("+param.name+")}")+"`";}
-   lines.push("  "+op.operationId+"("+args+"): Promise<"+ts(s)+"> {",...(param?["    if (!matches("+param.name+", { type: \"string\", format: \"uuid\" })) throw new TasContractError();"]:[]));
+   if(pathParams.length){
+    args=pathParams.map(p=>p.name+": "+ts(p.schema)).join(", ")+", "+args;
+    expression="`"+path.replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g,(_,name)=>"${encodeURIComponent("+name+")}")+"`";
+   }
+   lines.push("  "+op.operationId+"("+args+"): Promise<"+ts(s)+"> {",...pathParams.map(p=>
+    "    if (!matches("+p.name+", "+(uuidPath(p)?'{ type: "string", format: "uuid" }':JSON.stringify(p.schema))+")) throw new TasContractError();"));
    if(queries.length||Object.keys(fixed).length){
     lines.push("    const params = new URLSearchParams();");
     for(const [name,value] of Object.entries(fixed))lines.push("    params.set("+JSON.stringify(name)+", "+JSON.stringify(value)+");");
