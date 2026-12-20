@@ -43,6 +43,31 @@ export function textMatches(elements,query){
     .slice(0,30).map(e=>({id:e.id,text:String(e.originalText??e.text??"").slice(0,140)}));
 }
 
+// Search follows the already-authorized editor scene, without new requests or writes.
+export function watchTextMatches(api,query,onMatches,{
+  schedule=callback=>requestAnimationFrame(callback), cancel=frame=>cancelAnimationFrame(frame),
+}={}){
+  if(!query.trim()){onMatches([]);return ()=>{};}
+  let frame=null,last=null,stopped=false;
+  const refresh=()=>{
+    frame=null;
+    if(stopped)return;
+    const rows=textMatches(api.getSceneElements(),query);
+    if(last&&rows.length===last.length&&rows.every((row,i)=>row.id===last[i].id&&row.text===last[i].text))return;
+    last=rows;
+    onMatches(rows);
+  };
+  const unsubscribe=api.onChange(()=>{
+    if(!stopped&&frame===null)frame=schedule(refresh);
+  });
+  refresh();
+  return ()=>{
+    stopped=true;
+    unsubscribe();
+    if(frame!==null)cancel(frame);
+  };
+}
+
 /** Camera-only helpers. Do not write scene records or change selected elements. */
 export function cameraView(app){
   const z=app.zoom?.value,w=app.width,h=app.height,x=app.scrollX,y=app.scrollY;

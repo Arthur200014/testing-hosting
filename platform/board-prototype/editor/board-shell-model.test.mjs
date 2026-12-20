@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {boardDisplayContext} from '../../lesson-board-ui.mjs';
-import {BASE_PAGE,boardPages,pageTarget,newPageSpec,timerLabel,statusKind,textMatches,PEN_PRESETS,cameraView,cameraAt,cameraZoom,mapOverview,overviewPoint} from './board-shell-model.mjs';
+import {BASE_PAGE,boardPages,pageTarget,newPageSpec,timerLabel,statusKind,textMatches,watchTextMatches,PEN_PRESETS,cameraView,cameraAt,cameraZoom,mapOverview,overviewPoint} from './board-shell-model.mjs';
 test('old scenes keep their base page; only explicit live TAS frames are page navigation',()=>{
  const old={id:'legacy',type:'rectangle',x:10,y:20,width:50,height:80};
  const ordinary={id:'ordinary',type:'frame',x:30,y:20,width:100,height:100};
@@ -21,6 +21,29 @@ test('timer format, search, presets and quiet sync states are deterministic',()=
  assert.equal(statusKind('Сохранено'),'ready');assert.equal(statusKind('Не сохранено'),'pending');assert.equal(statusKind('Нет связи — правки не подтверждены'),'problem');
  assert.deepEqual(textMatches([{id:'a',type:'text',text:'Уравнение'},{id:'b',type:'text',text:'Уравнение',isDeleted:true}],'УРАВНЕНИЕ'),[{id:'a',text:'Уравнение'}]);
  assert.equal(PEN_PRESETS.length,6);assert.ok(PEN_PRESETS.filter(p=>p.opacity<100).every(p=>p.width>2));
+});
+
+test('open search follows the latest scene, coalesces updates and stops on close',()=>{
+ let elements=[],onChange,reads=0,frameId=0;
+ const jobs=new Map(),output=[];
+ const api={getSceneElements:()=>{reads++;return elements;},onChange:callback=>{onChange=callback;return ()=>{onChange=null;};}};
+ const scheduler={schedule:callback=>{jobs.set(++frameId,callback);return frameId;},cancel:id=>jobs.delete(id)};
+ const flush=()=>{const pending=[...jobs.values()];jobs.clear();for(const callback of pending)callback();};
+ const stop=watchTextMatches(api,' equation ',rows=>output.push(rows),scheduler);
+ assert.deepEqual(output,[[]]);
+ const matching={id:'remote',type:'text',text:'Equation 1'};
+ elements=[matching];onChange();onChange();onChange();assert.equal(jobs.size,1);
+ flush();assert.equal(reads,2);assert.deepEqual(output.at(-1),[{id:'remote',text:'Equation 1'}]);
+ elements=[{...matching,x:10}];onChange();flush();
+ assert.equal(output.length,2,'Unrelated scene changes must not publish the same search results');
+ elements=[{...matching,text:'Equation 2'}];onChange();flush();
+ assert.deepEqual(output.at(-1),[{id:'remote',text:'Equation 2'}]);
+ elements=[{...matching,isDeleted:true}];onChange();flush();
+ assert.deepEqual(output.at(-1),[]);
+ onChange();assert.equal(jobs.size,1);stop();flush();
+ assert.equal(jobs.size,0);assert.equal(onChange,null);assert.equal(reads,5);
+ watchTextMatches(api,'   ',rows=>output.push(rows),scheduler)();
+ assert.equal(onChange,null);assert.equal(reads,5,'No subscription or scan for an empty search');
 });
 
 test('camera zoom preserves center and bounds scale without touching scene',()=>{
