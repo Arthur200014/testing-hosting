@@ -504,7 +504,7 @@
     import { renderRoster, rosterRows } from './teacher-students.mjs';
     import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey, pruneCalendarReads, pruneLibraryCatalog, homeDebtKey, pruneHomeDebts } from './teacher-data.mjs';
     import { performTeacherMutation } from './teacher-mutation.mjs';
-    import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, createCalendarProjection, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays, calendarReadKeys, calendarReadRows, homeLessonReadKey } from './teacher-calendar.mjs';
+    import { calendarZone, calendarDay, calendarTime, shiftCalendarDay, createCalendarProjection, localSlotInstant, calendarWeek, calendarWeekDays, calendarMonth, calendarMonthDays, shiftCalendarMonth, previewClassPeriod, calendarWeekLayout, referenceMonthDays, calendarMonthReadKey, calendarReadKeys, calendarReadRows, homeLessonReadKey } from './teacher-calendar.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
     import { homeworkCards, renderHomeworkQueue, renderHomeworkDrawer, homeworkAudienceOptions, renderHomeworkRecipients, homeworkRecipientModel, homeworkComposeModel, homeworkDetailModel, newHomeworkDraft, homeworkPrompt } from './teacher-homework.mjs';
     import { groupHomeworkKey, contextHomeworkKey } from './teacher-data.mjs';
@@ -727,6 +727,7 @@
       const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Аналитика и финансы', 'Занятия, поступления и отчёты учеников'] };
       const needs = teacherNeeds;
       const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:') || key.startsWith('homeDebts:');
+      const mainCalendarKey = () => calendarMonthReadKey(state.calendarDate);
       const activeCalendarKeys = () => calendarReadKeys(state.calendarDate,state.calendarMiniDate||state.calendarDate);
       const calendarRows = () => calendarReadRows(state,activeCalendarKeys());
       const sectionNeeds = view => view==='library' && libraryCatalogKey(state.library) ? [...needs.library.filter(k=>k!=='materials'&&!(k==='nativeTasks'&&libraryCatalogKey(state.library).startsWith('libraryCatalog::mixed:'))),libraryCatalogKey(state.library)] : view==='home' ? ['homeStudents',homeLessonReadKey(),homeDebtKey(calendarDay())] : view==='lessons' ? [...needs[view].filter(k=>k!=='lessons'),...activeCalendarKeys(),...(!state.restrictedPilot&&state.calendarHistoryOpen?['lessons']:[])] : needs[view];
@@ -2300,9 +2301,11 @@
       }
       function calendarMini(getEntries){
         const day=state.calendarMiniDate||state.calendarDate,today=calendarDay(),month=day.slice(0,7),week=calendarWeekDays(state.calendarDate);
-        return `<section class="calendar-mini" aria-label="Быстрый выбор даты"><div class="calendar-mini-head"><button type="button" data-calendar-mini-shift="-1" aria-label="Предыдущий месяц мини-календаря">‹</button><strong>${safe(calendarMonthName(day))}</strong><button type="button" data-calendar-mini-shift="1" aria-label="Следующий месяц мини-календаря">›</button></div><div class="calendar-mini-grid">
+        const key=calendarMonthReadKey(day), ready=Array.isArray(state.data[key]);
+        const status=ready?'':`<p class="small muted" role="status" data-calendar-mini-status>${state.loadErrors?.[key]?'Не удалось загрузить события мини-календаря.':'Загружаем события мини-календаря…'}</p>`;
+        return `<section class="calendar-mini" aria-label="Быстрый выбор даты"><div class="calendar-mini-head"><button type="button" data-calendar-mini-shift="-1" aria-label="Предыдущий месяц мини-календаря">‹</button><strong>${safe(calendarMonthName(day))}</strong><button type="button" data-calendar-mini-shift="1" aria-label="Следующий месяц мини-календаря">›</button></div>${status}<div class="calendar-mini-grid">
           ${calendarShortDays.map(s=>`<span class="calendar-mini-weekday">${s}</span>`).join('')}
-          ${referenceMonthDays(day).map(date=>{const count=getEntries(date).length;return `<button type="button" data-calendar-mini-day="${date}" class="${date.slice(0,7)!==month?'is-other-month':''} ${week.includes(date)&&state.calendarMode==='week'?'is-current-week':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}" aria-label="Выбрать ${safe(calendarDayName(date))}" aria-pressed="${date===state.calendarDate}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span>${count?`<b class="calendar-count">${count}</b>`:''}</button>`}).join('')}</div></section>`;
+          ${referenceMonthDays(day).map(date=>{const count=ready?getEntries(date).length:0;return `<button type="button" data-calendar-mini-day="${date}" class="${date.slice(0,7)!==month?'is-other-month':''} ${week.includes(date)&&state.calendarMode==='week'?'is-current-week':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}" aria-label="Выбрать ${safe(calendarDayName(date))}" aria-pressed="${date===state.calendarDate}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span>${count?`<b class="calendar-count">${count}</b>`:''}</button>`}).join('')}</div></section>`;
       }
       function calendarSide(getEntries,dayEntries){
         const day=state.calendarDate;
@@ -2313,7 +2316,7 @@
       }
       function calendarView() {
         const d=state.data,day=state.calendarDate,weekMode=state.calendarMode==='week',monthMode=state.calendarMode==='month';
-        const ready=[...activeCalendarKeys(),'scheduleRules','classes','groups'].every(key=>Array.isArray(d[key]));
+        const ready=[mainCalendarKey(),'scheduleRules','classes','groups'].every(key=>Array.isArray(d[key]));
         const getEntries=ready?createCalendarProjection(calendarRows(),d.scheduleRules,teacherClasses()):()=>[];
         const dates=monthMode?referenceMonthDays(day):weekMode?calendarWeekDays(day):[day];
         const days=dates.map(date=>({date,entries:getEntries(date)})),entries=days.flatMap(d=>d.entries);
@@ -2723,7 +2726,10 @@
         for (const node of document.querySelectorAll('#app > aside, #app > .skip-content, #teacherMain > .top'))
           node.inert = planning || choosing || creatingStudent || homeworkOpen || financeOpen;
         {
-          const missing = requiredKeys(state.view).filter(key => key!=='practiceResults'&&!Object.hasOwn(state.data, key));
+          // The mini-calendar and reminder ranges do not gate the already loaded main calendar.
+          const calendarKey=state.view==='lessons'?mainCalendarKey():null;
+          const missing = requiredKeys(state.view).filter(key => key!=='practiceResults'&&!Object.hasOwn(state.data,key)&&
+            (!calendarKey||!key.startsWith('calendarLessons:')||key===calendarKey));
           if (missing.length) {
             lessonVideoCall?.clear();
             const error = missing.map(key => state.loadErrors?.[key]).find(Boolean);
