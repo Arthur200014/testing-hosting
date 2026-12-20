@@ -10,6 +10,8 @@ on:
       - 'platform/teacher.html'
       - 'platform/student.html'
       - 'platform/*.mjs'
+      - '!platform/*-browser.mjs'
+      - '!platform/*.test.mjs'
       - 'platform/*.css'
       - 'platform/board-prototype/**'
       - 'platform/frontend/**'

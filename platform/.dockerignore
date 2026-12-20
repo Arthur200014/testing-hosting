@@ -8,3 +8,8 @@ TestResults/
 **/.env*
 **/*.xlsx
 **/program-map*.json
+
+# Root JavaScript browser harnesses and unit tests are checkout-only.
+# Keep matching exclusions in scripts/release-source-id.sh.
+/*-browser.mjs
+/*.test.mjs

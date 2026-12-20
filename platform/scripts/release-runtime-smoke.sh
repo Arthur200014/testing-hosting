@@ -54,6 +54,21 @@ done
 python3 platform/scripts/verify-release.py --origin http://127.0.0.1:18081 --isolated-hosted-contract --commit "$TAS_BUILD_COMMIT" --source "$expected"
 "${compose[@]}" exec -T api sh -ec 'test ! -w /app/tas-release.json'
 
+# Do not ship the checkout-only browser harnesses or test modules as cabinet assets.
+"${compose[@]}" exec -T api sh -ec '
+  cd /app/board-cabinet
+  for fixture in *-browser.mjs *.test.mjs; do
+    if [ -e "$fixture" ] || [ -L "$fixture" ]; then
+      printf "Unexpected checkout-only cabinet asset: %s\n" "$fixture" >&2
+      exit 1
+    fi
+  done
+  for module in browser-session.mjs lesson-board-ui.mjs teacher-calendar.mjs lesson-video-livekit-2-18-6.mjs; do
+    test -s "$module"
+  done
+'
+printf 'Cabinet image excludes checkout-only browser harnesses and test modules.\n'
+
 # Release HTML remains default-off but the guarded module is present in the image.
 readonly cabinet_origin=http://127.0.0.1:18081/board-pilot/cabinet
 curl --silent --show-error --fail --max-time 5 "$cabinet_origin/sa06-agenda-bundle.mjs" -o "$temp/sa06-agenda-bundle.mjs"
