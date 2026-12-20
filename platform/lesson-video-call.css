@@ -46,3 +46,10 @@
   .tas-lesson-video-dock button[data-call-control=end] .tas-call-button-text{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
 }
 @media(max-width:430px){.tas-lesson-video-dock .tas-lesson-video-actions{gap:6px}}
+
+.tas-call-preferences{min-width:0;font-size:13px;border:1px solid var(--tas-line,#dcd8e6);border-radius:10px;padding:8px 10px}
+.tas-call-preferences summary{cursor:pointer;font-weight:600}
+.tas-call-preference-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.tas-call-preference-row label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.tas-call-preference-row select{max-width:100%;min-width:0;font:inherit}
+.tas-call-preferences p{margin:8px 0 0;color:var(--tas-text-muted,#666)}
