@@ -98,7 +98,7 @@ public sealed partial class TeacherSessionTests
         var paths = doc.RootElement.GetProperty("paths");
         var definitions = doc.RootElement.GetProperty("components").GetProperty("schemas");
         Type[] dtos = [typeof(ProgramLookup),typeof(TeacherStudentView),typeof(TeacherClassView),
-            typeof(TeacherGroupClassView),typeof(TeacherGroupMemberView),typeof(TeacherLessonView),
+            typeof(TeacherGroupClassView),typeof(TeacherGroupMemberView),typeof(TeacherLessonView),typeof(ClassAnnouncementView),
             typeof(TeacherLessonParticipantView),typeof(TeacherScheduleRuleView),typeof(TeacherSubscriptionView),
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherProfileEndpoints+ProfileRow", throwOnError:true)!,
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+Settings", throwOnError:true)!,
@@ -169,7 +169,7 @@ public sealed partial class TeacherSessionTests
                 e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET")==true);
             var policy=path.Value.GetProperty("get").TryGetProperty("x-tas-authorization-policy",out var declaredPolicy)?declaredPolicy.GetString():"teacher";
             Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy==policy);
-            using var unauthorized=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()).Replace("{classId}",pupil.ToString()).Replace("{groupId}",pupil.ToString()).Replace("{lessonId}",pupil.ToString()).Replace("{id}",pupil.ToString()));
+            using var unauthorized=await client.GetAsync(path.Name.Replace("{kind}","individual").Replace("{membershipId}",pupil.ToString()).Replace("{classId}",pupil.ToString()).Replace("{groupId}",pupil.ToString()).Replace("{lessonId}",pupil.ToString()).Replace("{id}",pupil.ToString()));
             Assert.Equal(HttpStatusCode.Unauthorized,unauthorized.StatusCode);
         }
         using var login=await LoginAsync(client,"contract-north","contract-north@example.invalid",Password);
@@ -196,7 +196,8 @@ public sealed partial class TeacherSessionTests
         var assignmentId=(await assignment.Content.ReadFromJsonAsync<Guid[]>())!.Single();
         string[] libraryRoutes = [api+"library-folders",api+"materials",api+"class-materials",api+"lesson-materials",api+"class-topics",api+"topic-materials",api+"topic-tasks",api+"lesson-topics",api+"recordings"];
         string[] financeRoutes=[api+"finance/class-prices",api+"tuition-invoices",api+"tuition-invoices/{id}/payments"];
-        string[] extendedRoutes=[api+"workspace-access",api+"recordings/{id}/source",api+"students/{membershipId}/feedback",api+"students/{membershipId}/history"];
+        const string announcementTemplate=api+"class-announcements/{kind}/{classId}";
+        string[] extendedRoutes=[api+"workspace-access",api+"recordings/{id}/source",api+"students/{membershipId}/feedback",api+"students/{membershipId}/history",announcementTemplate];
         foreach(var path in paths.EnumerateObject().Where(p=>p.Name.StartsWith("/api/v1/teacher/",StringComparison.Ordinal) && p.Value.TryGetProperty("get",out _) && !p.Name.EndsWith("/homework") && !libraryRoutes.Contains(p.Name) && !financeRoutes.Contains(p.Name) && !extendedRoutes.Contains(p.Name)))
         {
             using var response=await client.GetAsync(path.Name.Replace("{membershipId}",pupil.ToString()));
@@ -467,6 +468,38 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(new[]{"material:"+material.Id,"task:"+taskId}.Order(),
             mixed.GetProperty("order").EnumerateArray().Concat(mixedNext.GetProperty("order").EnumerateArray()).Select(x=>x.GetString()!).Order());
         Assert.Equal(JsonValueKind.Null,mixedNext.GetProperty("nextCursor").ValueKind);
+        var announcementSchema=ReadOperationSchema(paths,announcementTemplate);
+        Assert.Equal(50,announcementSchema.GetProperty("maxItems").GetInt32());
+        foreach(var (kind,classId) in new (string,Guid)[]{("individual",cls),("group",groupId)})
+        {
+            var route=announcementTemplate.Replace("{kind}",kind).Replace("{classId}",classId.ToString());
+            var empty=await ReadVariant(announcementTemplate,route);
+            Assert.Empty(empty.EnumerateArray());
+            // Seed only the disposable integration fixture through the existing API.
+            var announcement=new PublishClassAnnouncement(Guid.NewGuid(),"Расписание "+kind,"Занятие в 17:00");
+            using var seed=await client.PostAsJsonAsync(route,announcement);
+            Assert.Equal(HttpStatusCode.Created,seed.StatusCode);
+            using var response=await client.GetAsync(route);
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore == true);
+            using var data=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            AssertContractValue(data.RootElement,announcementSchema,definitions);
+            var row=Assert.Single(data.RootElement.EnumerateArray());
+            Assert.Equal(announcement.RequestId,row.GetProperty("id").GetGuid());
+            Assert.Equal(announcement.Title,row.GetProperty("title").GetString());
+            Assert.Equal(announcement.Body,row.GetProperty("body").GetString());
+        }
+        var individualAnnouncementRoute=announcementTemplate.Replace("{kind}","individual").Replace("{classId}",cls.ToString());
+        using(var differentWorkspace=factory.CreateClient())
+        {
+            using var otherLogin=await LoginAsync(differentWorkspace,"contract-south","contract-south@example.invalid",Password);
+            otherLogin.EnsureSuccessStatusCode();
+            differentWorkspace.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await otherLogin.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken);
+            using var denied=await differentWorkspace.GetAsync(individualAnnouncementRoute);
+            Assert.Equal(HttpStatusCode.NotFound,denied.StatusCode);
+        }
+        using(var wrongKind=await client.GetAsync(announcementTemplate.Replace("{kind}","group").Replace("{classId}",cls.ToString())))
+            Assert.Equal(HttpStatusCode.NotFound,wrongKind.StatusCode);
         var recordingId=(await recording.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var recordingSource=await ReadVariant(extendedRoutes[1],api+"recordings/"+recordingId+"/source");
         Assert.Equal("https://recording.example.invalid/lesson",recordingSource.GetProperty("url").GetString());
