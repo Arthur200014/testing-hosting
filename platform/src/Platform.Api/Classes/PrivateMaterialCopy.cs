@@ -15,6 +15,9 @@ internal sealed record PrivateMaterialCopyReceipt(PrivateMaterialCopyStatus Stat
 
 internal sealed class PrivateMaterialCopy(IPrivateMaterialObjectStore store)
 {
+    internal static string CandidateKey(Guid workspaceId, Guid fileId, string digest) =>
+        $"candidates/v1/{workspaceId:N}/{fileId:N}/{digest.ToLowerInvariant()}";
+
     internal async Task<PrivateMaterialCopyReceipt> CopyAndVerifyAsync(Guid workspaceId,
         TeacherFileAsset asset, Stream source, CancellationToken ct = default)
     {
@@ -44,7 +47,7 @@ internal sealed class PrivateMaterialCopy(IPrivateMaterialObjectStore store)
             != TeacherFileCopyVerification.Verified)
             return new(PrivateMaterialCopyStatus.SourceRejected);
 
-        var key = $"candidates/v1/{workspaceId:N}/{snapshot.Id:N}/{snapshot.Sha256.ToLowerInvariant()}";
+        var key = CandidateKey(workspaceId, snapshot.Id, snapshot.Sha256);
         buffer.Position = 0;
         ct.ThrowIfCancellationRequested();
         var created = await store.CreateIfAbsentAsync(key, buffer, snapshot.SizeBytes, ct);
