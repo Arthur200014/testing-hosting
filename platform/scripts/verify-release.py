@@ -11,10 +11,10 @@ import urllib.request
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 SOURCE = re.compile(r"[0-9a-f]{64}\Z")
 ORIGIN = "https://arthur200014-testing-hosting-8c4e.twc1.net"
+HEALTH_BODY_LIMIT = 4096
+HEALTH_PATHS = ("/health/live", "/health/ready", "/health/migrations")
 CHECKS = (
-    ("/health/live", 200, b"Healthy"),
-    ("/health/ready", 200, b"Healthy"),
-    ("/health/migrations", 200, b"Healthy"),
+    *((path, 200, None) for path in HEALTH_PATHS),
     ("/api/v1/teacher/students", 401, None),
     ("/board-pilot/cabinet/teacher.html", 200, b"Teacher AI Student"),
     ("/board-pilot/cabinet/student.html", 200, b'name="tas-board-transport" content="signalr"'),
@@ -31,12 +31,20 @@ def fetch(origin, path):
                                  headers={"Cache-Control": "no-cache", "Pragma": "no-cache"})
     try:
         with opener.open(req, timeout=8) as response:
-            return response.status, response.headers.get("X-TAS-Source"), response.headers.get("X-TAS-Commit"), response.read(65536)
+            body_limit = HEALTH_BODY_LIMIT + 1 if path in HEALTH_PATHS else 65536
+            return (response.status, response.headers.get("X-TAS-Source"),
+                    response.headers.get("X-TAS-Commit"), response.read(body_limit),
+                    response.headers.get_all("Content-Type", []))
     except urllib.error.HTTPError as error:
         with error:
-            return error.code, error.headers.get("X-TAS-Source"), error.headers.get("X-TAS-Commit"), b""
+            return error.code, error.headers.get("X-TAS-Source"), error.headers.get("X-TAS-Commit"), b"", []
     except (OSError, ValueError):
-        return 0, None, None, b""
+        return 0, None, None, b"", []
+
+def is_healthy(body, content_types):
+    return (len(content_types) == 1
+            and content_types[0].partition(";")[0].strip().lower() == "text/plain"
+            and len(body) <= HEALTH_BODY_LIMIT and body.strip() == b"Healthy")
 
 def verify(origin, expected_commit, expected_source, isolated=False):
     if isolated and origin != "http://127.0.0.1:18081":
@@ -46,7 +54,7 @@ def verify(origin, expected_commit, expected_source, isolated=False):
     rows = []
     versions = []
     for path in ("/health/version", *(x[0] for x in CHECKS), "/health/version"):
-        status, source, response_commit, body = fetch(origin, path)
+        status, source, response_commit, body, content_types = fetch(origin, path)
         ok = source == expected_source and (response_commit is None or response_commit == expected_commit)
         if path == "/health/version":
             try:
@@ -64,7 +72,10 @@ def verify(origin, expected_commit, expected_source, isolated=False):
             _, required, marker = next(x for x in CHECKS if x[0] == path)
             if isolated and marker is not None:
                 marker = marker.replace(b'content="signalr"', b'content="signalr-test"')
-            ok = ok and status == required and (marker is None or marker in body) and bool(versions) and response_commit == versions[0]
+            content_ok = (is_healthy(body, content_types) if path in HEALTH_PATHS else
+                          marker is None or marker in body)
+            ok = (ok and status == required and content_ok and bool(versions)
+                  and response_commit == versions[0])
         rows.append({"path": path, "http": status, "sourceMatches": source == expected_source, "pass": ok})
     if not all(row["pass"] for row in rows) or len(versions) != 2 or versions[0] != versions[1]:
         result = "FAIL"
