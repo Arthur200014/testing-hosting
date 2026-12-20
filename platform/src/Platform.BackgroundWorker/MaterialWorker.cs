@@ -2,6 +2,8 @@ using System.Globalization;
 using Amazon.Runtime;
 using Amazon.S3;
 using Npgsql;
+using Microsoft.Extensions.Configuration;
+using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.BackgroundJobs;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.MaterialCopy;
@@ -85,8 +87,12 @@ internal static class MaterialWorker
                         requested.Database != (sharedApiFixture ? "platform_tests" : FixtureIdentity) ||
                         requested.Count != 5))
             return false;
+        var privatePinned = !fixture && StagingDatabaseTls.IsPrivateIpv4(requested.Host) &&
+            Environment.GetEnvironmentVariable("Sa09MaterialWorker__StoreTls__Host") == requested.Host &&
+            string.IsNullOrEmpty(requested.RootCertificate);
         if (!fixture && (requested.SslMode != SslMode.VerifyFull ||
-                         Uri.CheckHostName(requested.Host) != UriHostNameType.Dns ||
+                         requested.Username != "tas_material_runtime" ||
+                         (!privatePinned && Uri.CheckHostName(requested.Host) != UriHostNameType.Dns) ||
                          requested.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
                          requested.Count != (requested.ShouldSerialize("Root Certificate") ? 7 : 6)))
             return false;
@@ -115,7 +121,13 @@ internal static class MaterialWorker
     {
         try
         {
-            await using var db = NpgsqlDataSource.Create(settings.Connection.ConnectionString);
+            using var tls = !settings.IsolatedFixture &&
+                StagingDatabaseTls.IsPrivateIpv4(settings.Connection.Host!)
+                ? await StagingDatabaseTls.ReadPinnedEndpointAsync(settings.Connection.ConnectionString,
+                    new ConfigurationBuilder().AddEnvironmentVariables().Build().GetSection("Sa09MaterialWorker:StoreTls"))
+                : null;
+            await using var db = tls?.CreateDataSource(settings.Connection.ConnectionString) ??
+                NpgsqlDataSource.Create(settings.Connection.ConnectionString);
             if (!await VerifyBindingAsync(settings, db, stopping))
             {
                 WorkerEvents.Emit("material_binding_rejected");
@@ -132,7 +144,7 @@ internal static class MaterialWorker
                 MaxErrorRetry = 0
             });
             var copy = new PrivateMaterialCopy(new S3PrivateMaterialObjectStore(provider, settings.Bucket));
-            var handler = new MaterialCopyJobHandler(settings.WorkspaceId, new PostgresMaterialCopySource(db), copy);
+            var handler = new MaterialCopyJobHandler(settings.WorkspaceId, new PostgresMaterialCopySource(db, scopedProduction: !settings.IsolatedFixture), copy);
             var runner = new BackgroundJobRunner(new PostgresBackgroundJobQueue(db), [handler], TimeProvider.System,
                 new(settings.Lease, settings.Lease / 3, TimeSpan.FromSeconds(1)));
             var pause = settings.IsolatedFixture ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromSeconds(1);

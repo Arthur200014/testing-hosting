@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -17,6 +18,140 @@ internal sealed record BackgroundJobLease(
 // Future handlers must make their side effects idempotent and transactional where appropriate.
 internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSource) : IBackgroundJobQueue
 {
+    // Only the explicit owner console command calls this. The ordinary startup never
+    // creates a schema, migrates existing assets or enables a worker.
+    internal static async Task ProvisionMainMaterialsAsync(IHostEnvironment environment, IConfiguration config,
+        CancellationToken ct = default)
+    {
+        const string worker = "tas_material_runtime";
+        const string mainOrigin = "https://arthur200014-testing-hosting-8c4e.twc1.net";
+        var section = config.GetSection("Sa09MaterialProducer");
+        if (!environment.IsProduction() || config["BoardPrototype:HostedOrigin"] != mainOrigin ||
+            !string.IsNullOrEmpty(config["StagingPilotGate:Origin"]) ||
+            !string.Equals(section["Enabled"], "false", StringComparison.Ordinal) ||
+            !string.Equals(config["Sa09MaterialWorker:Enabled"], "false", StringComparison.Ordinal) ||
+            !Guid.TryParseExact(section["WorkspaceId"], "D", out var workspace) || workspace == Guid.Empty ||
+            !Guid.TryParseExact(section["DeploymentId"], "D", out var deployment) || deployment == Guid.Empty ||
+            section["ObjectEndpoint"] != "https://s3.twcstorage.ru" ||
+            section["Bucket"] != "tas-materials-arthur-265727" || section["Region"] != "ru-1")
+            throw new InvalidOperationException("SA09_PRODUCTION_CONFIG_REJECTED");
+        var connection = new NpgsqlConnectionStringBuilder(
+            TestingHosting.Platform.Configuration.StartupConfiguration.GetConnectionString(config));
+        if (connection.Username == worker || string.IsNullOrWhiteSpace(connection.Database) ||
+            config["Sa09Provisioning:ExpectedDatabase"] != connection.Database)
+            throw new InvalidOperationException("SA09_PRODUCTION_DATABASE_REJECTED");
+        connection.IncludeErrorDetail = false;
+        connection.Pooling = false;
+        await using var db = new NpgsqlConnection(connection.ConnectionString);
+        await db.OpenAsync(ct);
+        await using var tx = await db.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await using (var guard = new NpgsqlCommand("""
+            SELECT current_database() = @database AND current_user = @owner
+                AND current_user = session_user AND current_user <> @worker
+                AND EXISTS (SELECT FROM platform."Workspaces" WHERE "Id" = @workspace)
+                AND to_regnamespace('tas_background_sa09') IS NULL
+                AND EXISTS (SELECT FROM pg_roles WHERE rolname = @worker AND rolcanlogin AND NOT rolsuper
+                    AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls)
+                AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member = to_regrole(@worker))
+            """, db, tx))
+        {
+            guard.Parameters.AddWithValue("database", connection.Database!);
+            guard.Parameters.AddWithValue("owner", connection.Username!);
+            guard.Parameters.AddWithValue("workspace", workspace);
+            guard.Parameters.AddWithValue("worker", worker);
+            if (await guard.ExecuteScalarAsync(ct) is not true)
+                throw new InvalidOperationException("SA09_PRODUCTION_ROLE_OR_SCHEMA_REJECTED");
+        }
+        // Reject a worker which already has access to ordinary tenant data.
+        await using (var privilege = new NpgsqlCommand("""
+            SELECT NOT EXISTS (
+                SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'platform' AND c.relkind IN ('r','p','v','m')
+                  AND (has_any_column_privilege(@worker, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                    OR has_table_privilege(@worker, c.oid, 'DELETE,TRUNCATE,TRIGGER'))
+            ) AND NOT has_schema_privilege(@worker, 'platform', 'CREATE')
+              AND NOT has_schema_privilege(@worker, 'public', 'CREATE')
+              AND NOT has_database_privilege(@worker, current_database(), 'CREATE')
+            """, db, tx))
+        {
+            privilege.Parameters.AddWithValue("worker", worker);
+            if (await privilege.ExecuteScalarAsync(ct) is not true)
+                throw new InvalidOperationException("SA09_PRODUCTION_WORKER_RIGHTS_REJECTED");
+        }
+        await using (var ddl = new NpgsqlCommand(MainMaterialSchemaSql(workspace), db, tx))
+            await ddl.ExecuteNonQueryAsync(ct);
+        await using (var bind = new NpgsqlCommand("""
+            INSERT INTO tas_background_sa09.material_worker_bindings
+                (deployment_id, workspace_id, object_origin, object_bucket, object_region, enabled)
+            VALUES (@deployment, @workspace, 'https://s3.twcstorage.ru', 'tas-materials-arthur-265727', 'ru-1', true)
+            """, db, tx))
+        {
+            bind.Parameters.AddWithValue("deployment", deployment);
+            bind.Parameters.AddWithValue("workspace", workspace);
+            await bind.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+
+    // Only a parsed UUID is substituted; no user-controlled SQL identifiers.
+    internal static string MainMaterialSchemaSql(Guid workspace) => """
+        CREATE SCHEMA tas_background_sa09;
+        
+        CREATE TABLE tas_background_sa09.jobs (
+            workspace_id uuid NOT NULL CHECK (workspace_id <> '00000000-0000-0000-0000-000000000000'),
+            job_id uuid NOT NULL CHECK (job_id <> '00000000-0000-0000-0000-000000000000'),
+            kind text NOT NULL CHECK (kind COLLATE "C" ~ '^[a-z][a-z0-9._-]{0,63}$'),
+            idempotency_key text NOT NULL CHECK (idempotency_key COLLATE "C" ~ '^[A-Za-z0-9._:-]{1,128}$'),
+            payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
+            state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'succeeded', 'dead', 'cancelled')),
+            attempts integer NOT NULL DEFAULT 0,
+            max_attempts integer NOT NULL CHECK (max_attempts BETWEEN 1 AND 10),
+            available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+            lease_expires_at timestamptz,
+            finished_at timestamptz,
+            PRIMARY KEY (workspace_id, job_id),
+            UNIQUE (workspace_id, idempotency_key),
+            CHECK (attempts BETWEEN 0 AND max_attempts),
+            CHECK (state <> 'running' OR attempts > 0),
+            CHECK (state <> 'queued' OR attempts < max_attempts),
+            CHECK ((state = 'running') = (lease_expires_at IS NOT NULL)),
+            CHECK ((state IN ('succeeded', 'dead', 'cancelled')) = (finished_at IS NOT NULL))
+        );
+        CREATE INDEX background_jobs_ready ON tas_background_sa09.jobs (workspace_id, available_at, job_id)
+            WHERE state = 'queued';
+        CREATE INDEX background_jobs_lease ON tas_background_sa09.jobs (workspace_id, lease_expires_at, job_id)
+            WHERE state = 'running';
+        CREATE TABLE tas_background_sa09.material_worker_bindings (
+            deployment_id uuid NOT NULL CHECK (deployment_id <> '00000000-0000-0000-0000-000000000000'),
+            workspace_id uuid NOT NULL CHECK (workspace_id <> '00000000-0000-0000-0000-000000000000'),
+            object_origin text NOT NULL CHECK (char_length(object_origin) BETWEEN 9 AND 255),
+            object_bucket text NOT NULL CHECK (char_length(object_bucket) BETWEEN 3 AND 63),
+            object_region text NOT NULL CHECK (char_length(object_region) BETWEEN 3 AND 32),
+            enabled boolean NOT NULL DEFAULT false,
+            PRIMARY KEY (deployment_id, workspace_id)
+        );
+        CREATE VIEW tas_background_sa09.material_copy_source WITH (security_barrier = true) AS
+            SELECT f."WorkspaceId", f."Id", f."ContentType", f."SizeBytes", f."Sha256", c."Bytes"
+            FROM platform."TeacherFileAssets" f JOIN platform."TeacherFileContents" c
+              ON c."WorkspaceId" = f."WorkspaceId" AND c."FileId" = f."Id"
+            WHERE f."WorkspaceId" = '__TAS_WORKSPACE__'::uuid AND f."DeletedAt" IS NULL;
+        ALTER TABLE tas_background_sa09.jobs ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY material_worker_job_read ON tas_background_sa09.jobs FOR SELECT TO tas_material_runtime
+            USING (workspace_id = '__TAS_WORKSPACE__'::uuid AND kind = 'sa09.material.copy.v1');
+        CREATE POLICY material_worker_job_update ON tas_background_sa09.jobs FOR UPDATE TO tas_material_runtime
+            USING (workspace_id = '__TAS_WORKSPACE__'::uuid AND kind = 'sa09.material.copy.v1')
+            WITH CHECK (workspace_id = '__TAS_WORKSPACE__'::uuid AND kind = 'sa09.material.copy.v1');
+        ALTER TABLE tas_background_sa09.material_worker_bindings ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY material_worker_binding_read ON tas_background_sa09.material_worker_bindings FOR SELECT TO tas_material_runtime
+            USING (workspace_id = '__TAS_WORKSPACE__'::uuid);
+        GRANT USAGE ON SCHEMA tas_background_sa09 TO tas_material_runtime;
+        GRANT SELECT (workspace_id, job_id, kind, payload, state, attempts, max_attempts, available_at, lease_expires_at)
+            ON tas_background_sa09.jobs TO tas_material_runtime;
+        GRANT UPDATE (state, attempts, available_at, lease_expires_at, finished_at)
+            ON tas_background_sa09.jobs TO tas_material_runtime;
+        GRANT SELECT ON tas_background_sa09.material_worker_bindings, tas_background_sa09.material_copy_source TO tas_material_runtime;
+        """.Replace("__TAS_WORKSPACE__", workspace.ToString("D"), StringComparison.Ordinal);
+
     internal const int MaxPayloadBytes = 16 * 1024;
     internal const int MaxClaimKinds = 32;
     internal static readonly TimeSpan MaxLease = TimeSpan.FromMinutes(15);
@@ -296,4 +431,89 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
 
     [GeneratedRegex(@"\A[A-Za-z0-9._:-]{1,128}\z", RegexOptions.CultureInvariant)]
     private static partial Regex IdempotencyPattern();
+}
+
+// The existing primary web deployment owns exactly one optional child process.
+// Secrets are provided only as scoped child environment variables, never arguments.
+internal sealed class Sa09MaterialWorkerSupervisor : BackgroundService
+{
+    public Sa09MaterialWorkerSupervisor() { }
+
+    private const string WorkerDll = "/app/workers/material/Platform.BackgroundWorker.dll";
+    private static readonly string[] OperationalEnvironment =
+        ["PATH", "HOME", "LANG", "LC_ALL", "DOTNET_ROOT", "DOTNET_ROOT_X64", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"];
+    private static readonly string[] WorkerFields =
+        ["Enabled", "WorkspaceId", "DeploymentId", "ConnectionString", "ObjectEndpoint", "Bucket", "Region",
+         "AccessKey", "SecretKey", "LeaseMilliseconds", "StoreTls__Host", "StoreTls__ServerName", "StoreTls__CertificateSha256"];
+
+    internal static void Register(WebApplicationBuilder builder)
+    {
+        if (builder.Environment.IsProduction() &&
+            builder.Configuration["BoardPrototype:HostedOrigin"] == "https://arthur200014-testing-hosting-8c4e.twc1.net" &&
+            string.IsNullOrEmpty(builder.Configuration["StagingPilotGate:Origin"]) &&
+            builder.Configuration["Sa09MaterialWorker:Enabled"] == "true" &&
+            builder.Configuration["Sa09MaterialWorker:Supervised"] == "true")
+            builder.Services.AddHostedService<Sa09MaterialWorkerSupervisor>();
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!File.Exists(WorkerDll))
+        {
+            Console.Error.WriteLine("SA09_MATERIAL_WORKER_IMAGE_MISSING");
+            return;
+        }
+
+        // Initial pause leaves the primary startup/migrations and health check undisturbed.
+        await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+        for (var attempt = 0; attempt < 4 && !stoppingToken.IsCancellationRequested; attempt++)
+        {
+            Process? child = null;
+            try
+            {
+                var info = new ProcessStartInfo("dotnet") { UseShellExecute = false, WorkingDirectory = "/app" };
+                info.ArgumentList.Add(WorkerDll);
+                info.ArgumentList.Add("--copy-materials");
+                info.Environment.Clear();
+                foreach (var name in OperationalEnvironment)
+                    if (Environment.GetEnvironmentVariable(name) is { } value) info.Environment[name] = value;
+                foreach (var field in WorkerFields)
+                {
+                    var name = "Sa09MaterialWorker__" + field;
+                    if (Environment.GetEnvironmentVariable(name) is { } value) info.Environment[name] = value;
+                }
+                child = Process.Start(info) ?? throw new InvalidOperationException();
+                await child.WaitForExitAsync(stoppingToken);
+                if (child.ExitCode is 0 or 64) return;
+                Console.Error.WriteLine("SA09_MATERIAL_WORKER_RETRY");
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception)
+            {
+                Console.Error.WriteLine("SA09_MATERIAL_WORKER_START_FAILED");
+            }
+            finally
+            {
+                if (child is not null)
+                {
+                    // Lease expiry and immutable conditional copy allow recovery after a forced
+                    // container shutdown. Never stop or restart the web host for the worker.
+                    try
+                    {
+                        if (!child.HasExited)
+                        {
+                            child.Kill(entireProcessTree: true);
+                            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                        }
+                    }
+                    catch (Exception) { Console.Error.WriteLine("SA09_MATERIAL_WORKER_STOP_INCOMPLETE"); }
+                    finally { child.Dispose(); }
+                }
+            }
+
+            try { await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+        }
+        Console.Error.WriteLine("SA09_MATERIAL_WORKER_RESTART_LIMIT");
+    }
 }

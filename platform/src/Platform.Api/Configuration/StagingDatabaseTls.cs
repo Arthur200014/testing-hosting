@@ -34,7 +34,8 @@ internal sealed class StagingDatabaseTls(string host, int port, string serverNam
         return await ReadPinnedEndpointAsync(storeConnectionString, section);
     }
 
-    private static async Task<StagingDatabaseTls> ReadPinnedEndpointAsync(string connectionString, IConfigurationSection section)
+    // Internal explicit call-store/material-worker callers must supply their own connection and pin section.
+    internal static async Task<StagingDatabaseTls> ReadPinnedEndpointAsync(string connectionString, IConfigurationSection section)
     {
         var connection = new NpgsqlConnectionStringBuilder(connectionString);
         var host = section["Host"];

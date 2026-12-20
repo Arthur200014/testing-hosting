@@ -44,6 +44,34 @@ if (args.Contains(OwnTeacherIds.StageCommand, StringComparer.Ordinal))
     return;
 }
 
+// Owner-only production provisioning. No HTTP, migration of materials or worker startup.
+if (args.Contains("--sa09-provision-main-material-queue", StringComparer.Ordinal))
+{
+    try
+    {
+        if (args.Length != 1) throw new InvalidOperationException("SA09_PRODUCTION_COMMAND_REJECTED");
+        var provision = WebApplication.CreateBuilder([]);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.ProvisionMainMaterialsAsync(
+            provision.Environment, provision.Configuration, timeout.Token);
+        Console.WriteLine("SA09_MAIN_QUEUE_PROVISIONED");
+    }
+    catch (InvalidOperationException error) when (error.Message is
+        "SA09_PRODUCTION_COMMAND_REJECTED" or "SA09_PRODUCTION_CONFIG_REJECTED" or
+        "SA09_PRODUCTION_DATABASE_REJECTED" or "SA09_PRODUCTION_ROLE_OR_SCHEMA_REJECTED" or
+        "SA09_PRODUCTION_WORKER_RIGHTS_REJECTED")
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode = 1;
+    }
+    catch (Exception)
+    {
+        Console.Error.WriteLine("SA09_MAIN_QUEUE_PROVISION_FAILED");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 // Read-only production call verification: no HTTP host, writes, or migrations.
 if (args.Contains("--sa08-verify-production-call-store", StringComparer.Ordinal))
 {
@@ -252,6 +280,7 @@ SessionEndpoints.Register(builder.Services);
 StudentEndpoints.Register(builder.Services);
 LessonEndpoints.Register(builder.Services);
 TestingHosting.Platform.VideoConferencing.LessonVideoPreviewLane.Register(builder, stagingTls ?? productionCallTls, productionCallTlsRejected);
+TestingHosting.Platform.BackgroundJobs.Sa09MaterialWorkerSupervisor.Register(builder);
 SubscriptionEndpoints.Register(builder.Services);
 HomeworkEndpoints.Register(builder.Services);
 builder.Services.AddSingleton(serviceProvider => new TeacherInviteCodeIssuer(
