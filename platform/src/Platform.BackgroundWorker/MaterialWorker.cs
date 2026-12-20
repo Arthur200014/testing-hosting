@@ -135,15 +135,10 @@ internal static class MaterialWorker
             }
 
             // Explicit BasicAWSCredentials avoid ambient roles, default profiles and metadata lookups.
-            using var provider = new AmazonS3Client(settings.Credentials, new AmazonS3Config
-            {
-                ServiceURL = settings.ObjectOrigin,
-                AuthenticationRegion = settings.Region,
-                ForcePathStyle = true,
-                Timeout = TimeSpan.FromSeconds(10),
-                MaxErrorRetry = 0
-            });
-            var copy = new PrivateMaterialCopy(new S3PrivateMaterialObjectStore(provider, settings.Bucket));
+            var s3Config = S3PrivateMaterialObjectStore.WorkerClientConfig(
+                settings.ObjectOrigin, settings.Bucket, settings.Region, out var fixedLengthSignedPut);
+            using var provider = new AmazonS3Client(settings.Credentials, s3Config);
+            var copy = new PrivateMaterialCopy(new S3PrivateMaterialObjectStore(provider, settings.Bucket, fixedLengthSignedPut));
             var handler = new MaterialCopyJobHandler(settings.WorkspaceId, new PostgresMaterialCopySource(db, scopedProduction: !settings.IsolatedFixture), copy);
             var runner = new BackgroundJobRunner(new PostgresBackgroundJobQueue(db), [handler], TimeProvider.System,
                 new(settings.Lease, settings.Lease / 3, TimeSpan.FromSeconds(1)));
