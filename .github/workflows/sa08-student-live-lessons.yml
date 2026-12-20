@@ -5,6 +5,8 @@ on:
       - 'platform/student.html'
       - 'platform/student-live-lessons.mjs'
       - 'platform/lesson-video-call.mjs'
+      - 'platform/lesson-video-call.css'
+      - 'platform/test-fixtures/lesson-video-call-browser.mjs'
       - 'platform/src/Platform.Api/VideoConferencing/**'
       - 'platform/src/Platform.Api/Classes/TeacherFileService.cs'
       - 'platform/src/Platform.Api/Homework/NativeHomeworkService.cs'
@@ -37,6 +39,8 @@ jobs:
         run: |
           mkdir -p "$TAS_COMBINED_ARTIFACTS"
           node platform/test-fixtures/student-live-lessons-browser.mjs
+      - name: Verify call lifecycle and remembered media preferences
+        run: node platform/test-fixtures/lesson-video-call-browser.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: sa08-student-live-banner

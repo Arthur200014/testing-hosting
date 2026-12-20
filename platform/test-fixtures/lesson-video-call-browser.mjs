@@ -6,7 +6,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
-import {studentVideoLessonId,videoAvailability} from '../lesson-video-call.mjs';
+import {studentVideoLessonId,videoAvailability,readMediaPreferences} from '../lesson-video-call.mjs';
 
 const here=createRequire(import.meta.url);
 const {chromium}=here(process.env.TAS_TEST_PLAYWRIGHT_MODULE||'playwright');
@@ -24,6 +24,9 @@ for(const hash of ['', '#board='+lesson,'#lesson-call='+lesson+'&anything=1','#l
 assert.equal(videoAvailability({available:true,canStart:true},'teacher'),null);
 assert.deepEqual(videoAvailability({available:true,canStart:true,session:{id:room,generation:1}},'student'),
   {canStart:false,session:{id:room,generation:1}});
+assert.deepEqual(readMediaPreferences({getItem:()=>'{broken'},'fixture'),{mic:false,camera:false,micId:'',cameraId:''});
+assert.deepEqual(readMediaPreferences({getItem:()=>JSON.stringify({mic:'true',camera:true,token:'ignored',cameraId:'fixture'})},'fixture'),
+  {mic:false,camera:true,micId:'',cameraId:'fixture'});
 const observed=state=>({available:true,canStart:false,session:{id:room,generation:1},state,canEnd:true,canJoin:true});
 assert.equal(videoAvailability({...observed('active'),canEnd:'true'},'teacher'),null);
 assert.equal(videoAvailability(observed('active'),'student').canEnd,false);
@@ -38,13 +41,13 @@ import {saveProtectedFile} from './material-file.mjs';
 window.initTestUi=(auth,mediaToken)=>{
 delete window.initTestUi;
 const role=location.pathname.endsWith('/student.html')?'student':'teacher';
-let authReads=0, loads=0, connects=0, leaves=0, stopped=0, transitions=[],currentRoom,failNextDisconnect=false;
+let authReads=0, loads=0, connects=0, leaves=0, stopped=0, transitions=[],deviceOptions=[],currentRoom,failNextDisconnect=false;
 let holdDisconnect=false,rejectDisconnect=null,holdNextCameraOff=false,settleCameraOff=null;
 class FakeRoom {
   constructor(){currentRoom=this;this.state='new';this.listeners=new Map();this.localParticipant={
-    setMicrophoneEnabled:async value=>transitions.push(['mic',value]),
-    setCameraEnabled:async value=>{
-      transitions.push(['camera',value]);
+    setMicrophoneEnabled:async (value,options)=>{transitions.push(['mic',value]);deviceOptions.push(['mic',options?.deviceId||'']);},
+    setCameraEnabled:async (value,options)=>{
+      transitions.push(['camera',value]);deviceOptions.push(['camera',options?.deviceId||'']);
       if(!value&&holdNextCameraOff){
         holdNextCameraOff=false;
         await new Promise((resolve,reject)=>{settleCameraOff=success=>success?resolve():reject(new Error());});
@@ -127,7 +130,7 @@ window.testUi={
     const node=document.createElement('video');node.play=()=>Promise.resolve();return node;
   },detach(){}},{trackSid:'remote-fixture'}),
   remount:(lesson)=>{const old=document.getElementById('slot');const fresh=old.cloneNode(false);old.replaceWith(fresh);mount.sync(fresh,lesson,1);},
-  audit:()=>({authReads,loads,connects,leaves,stopped,disconnectPending:!!rejectDisconnect,transitions,local:localStorage.length,session:sessionStorage.length,
+  audit:()=>({authReads,loads,connects,leaves,stopped,disconnectPending:!!rejectDisconnect,transitions,deviceOptions,local:localStorage.length,session:sessionStorage.length,
     hidden:document.getElementById('slot').hidden,board:document.querySelector('#board textarea').value,
     exposed:document.documentElement.outerHTML.includes(auth)||location.href.includes(auth)||
      document.documentElement.outerHTML.includes(mediaToken)||location.href.includes(mediaToken)})
@@ -697,7 +700,39 @@ try{
   if(gateOnly){
     await checkProtectedCabinet();
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,scenarios:report},null,2));
+    // A new document must restore the remembered state only after explicit join and granted permissions.
+  const prefCtx=await browser.newContext({ignoreHTTPSErrors:true});
+  await prefCtx.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await prefCtx.addInitScript(()=>{
+    Object.defineProperty(navigator.permissions,'query',{value:async({name})=>({state:name==='microphone'?'granted':'prompt'})});
+    Object.defineProperty(navigator.mediaDevices,'enumerateDevices',{value:async()=>[
+      {kind:'audioinput',deviceId:'fixture-mic',label:'Тестовый микрофон'},
+      {kind:'videoinput',deviceId:'fixture-camera',label:'Тестовая камера'}]});
+  });
+  const cleanPrefs=await open(prefCtx,'teacher');
+  mode='observed';observedState='active';permissionEnd=true;joinDenied=false;joinFailure=false;observedGeneration=1;
+  await sync(cleanPrefs,lesson);
+  await cleanPrefs.getByText('Настройки камеры и микрофона',{exact:true}).click();
+  await cleanPrefs.getByLabel('Микрофон устройства').selectOption('fixture-mic');
+  await cleanPrefs.getByLabel('Включать микрофон при входе').check();
+  await cleanPrefs.getByLabel('Включать камеру при входе').check();
+  assert.deepEqual((await audit(cleanPrefs)).transitions,[]);
+  await cleanPrefs.close();
+  const restored=await open(prefCtx,'teacher');await sync(restored,lesson);
+  assert.deepEqual((await audit(restored)).transitions,[]);
+  await restored.getByRole('button',{name:'Подключиться',exact:true}).click();
+  await restored.locator('[data-call-state=connected]').waitFor();
+  assert.deepEqual((await audit(restored)).transitions,[['mic',true]]);
+  assert.deepEqual((await audit(restored)).deviceOptions,[['mic','fixture-mic']]);
+  assert.equal(await restored.getByRole('button',{name:'Камера',exact:true}).getAttribute('aria-pressed'),'false');
+  await restored.getByText('Настройки камеры и микрофона',{exact:true}).click();
+  assert.equal(await restored.getByLabel('Микрофон устройства').inputValue(),'fixture-mic');
+  await restored.getByRole('button',{name:'Микрофон',exact:true}).click();
+  await restored.waitForFunction(()=>window.testUi.audit().transitions.length===2);
+  assert.equal(await restored.evaluate(()=>JSON.parse(localStorage.getItem('tas.lesson.media.v1.teacher')).mic),false);
+  await prefCtx.close();
+  report.push('browser-local call preferences survive page reload; only previously granted microphone starts after explicit join; ungranted camera remains off');
+  console.log(JSON.stringify({status:'PASS',chromium:browser.version(),syntheticApiAndMedia:true,scenarios:report},null,2));
   } else {
   const combinedOnly=process.argv.includes('--combined-board-only');
   if(combinedOnly) {
@@ -788,7 +823,12 @@ try{
   for(const a of [teacher,pupil]){
     const evidence=await audit(a);
     assert.equal(evidence.board,'Неизменная доска');assert.equal(evidence.exposed,false);
-    assert.equal(evidence.local,0);assert.equal(evidence.session,0);
+    assert.ok(evidence.local<=1);assert.equal(evidence.session,0);
+    const saved=await a.evaluate(()=>Object.keys(localStorage).map(key=>({key,data:JSON.parse(localStorage.getItem(key))})));
+    for(const entry of saved){
+      assert.match(entry.key,/^tas\.lesson\.media\.v1\.(teacher|student)$/);
+      assert.deepEqual(Object.keys(entry.data).sort(),['camera','cameraId','mic','micId']);
+    }
   }
   assert.equal(api.filter(x=>x.method==='POST'&&!x.path.endsWith('/join')).length,1);
   assert.ok(api.filter(x=>x.path.endsWith('/join')).every(x=>x.authorized&&x.data.sessionId===room&&x.data.expectedGeneration===1));
