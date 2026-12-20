@@ -53,7 +53,7 @@ public sealed class PrivateS3MaterialCopyTests
         Assert.False(observed.Headers.ContainsKey("Transfer-Encoding"));
         Assert.False(observed.Headers.ContainsKey("x-amz-trailer"));
         Assert.False(observed.Headers.ContainsKey("x-amz-decoded-content-length"));
-        Assert.False(observed.Headers.Keys.Any(h => h.StartsWith("x-amz-checksum-", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(observed.Headers.Keys, h => h.StartsWith("x-amz-checksum-", StringComparison.OrdinalIgnoreCase));
         Assert.False(observed.Headers.TryGetValue("Content-Encoding", out var fixedEncoding) &&
             fixedEncoding.Contains("aws-chunked", StringComparison.OrdinalIgnoreCase));
     }
