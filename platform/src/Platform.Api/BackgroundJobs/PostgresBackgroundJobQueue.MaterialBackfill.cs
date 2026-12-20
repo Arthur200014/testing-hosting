@@ -29,7 +29,7 @@ internal sealed partial class PostgresBackgroundJobQueue
         var worker = config.GetSection("Sa09MaterialWorker");
         var backfill = config.GetSection("Sa09MaterialBackfill");
         if (!environment.IsProduction() || config["BoardPrototype:HostedOrigin"] != mainOrigin ||
-            !string.IsNullOrEmpty(config["StagingPilotGate:Origin"]) ||
+            !string.IsNullOrEmpty(config["StagingPilotGate:Origin"]) || config.GetSection("StagingDatabaseTls").Exists() ||
             !Guid.TryParseExact(producer["WorkspaceId"], "D", out var workspace) || workspace == Guid.Empty ||
             !Guid.TryParseExact(producer["DeploymentId"], "D", out var deployment) || deployment == Guid.Empty ||
             producer["ObjectEndpoint"] != objectOrigin || producer["Bucket"] != bucket || producer["Region"] != region ||
@@ -82,13 +82,14 @@ internal sealed partial class PostgresBackgroundJobQueue
         maxBytes is >= MaterialBackfillMaxFileBytes and <= MaterialBackfillMaxBytes;
 
     // Persistent progress is the existing immutable job for each file revision, not a local cursor.
-    // Material bytes are never read here. Only the worker fetches and verifies one bounded item.
+    // Material bytes are never returned by this query. Only the worker fetches and verifies one bounded item.
     private const string MaterialBackfillInventory = """
         WITH active AS (
             SELECT f."Id" AS id, f."SizeBytes" AS size, lower(f."Sha256" COLLATE "C") AS sha,
-              coalesce(f."SizeBytes" BETWEEN 1 AND 5242880 AND f."Sha256" COLLATE "C" ~ '^[0-9A-Fa-f]{64}$'
+              coalesce(f."Id" <> '00000000-0000-0000-0000-000000000000' AND f."SizeBytes" BETWEEN 1 AND 5242880
+                AND f."Sha256" COLLATE "C" ~ '^[0-9A-Fa-f]{64}$'
                 AND EXISTS (SELECT FROM platform."TeacherFileContents" c
-                    WHERE c."WorkspaceId" = @workspace AND c."FileId" = f."Id"), false) AS eligible
+                    WHERE c."WorkspaceId" = @workspace AND c."FileId" = f."Id" AND octet_length(c."Bytes") = f."SizeBytes"), false) AS eligible
             FROM platform."TeacherFileAssets" f
             WHERE f."WorkspaceId" = @workspace AND f."DeletedAt" IS NULL
         ), inventory AS (
