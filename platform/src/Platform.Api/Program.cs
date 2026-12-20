@@ -280,6 +280,7 @@ SessionEndpoints.Register(builder.Services);
 StudentEndpoints.Register(builder.Services);
 LessonEndpoints.Register(builder.Services);
 TestingHosting.Platform.VideoConferencing.LessonVideoPreviewLane.Register(builder, stagingTls ?? productionCallTls, productionCallTlsRejected);
+TestingHosting.Platform.BackgroundJobs.Sa09MaterialWorkerSupervisor.Register(builder);
 SubscriptionEndpoints.Register(builder.Services);
 HomeworkEndpoints.Register(builder.Services);
 builder.Services.AddSingleton(serviceProvider => new TeacherInviteCodeIssuer(
