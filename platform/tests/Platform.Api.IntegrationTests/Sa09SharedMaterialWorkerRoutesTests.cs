@@ -99,6 +99,9 @@ public sealed partial class TeacherSessionTests
         var material = Assert.IsType<TeacherMaterialView>(
             await uploaded.Content.ReadFromJsonAsync<TeacherMaterialView>(ct));
         var file = Assert.IsType<Guid>(material.FileId);
+        // Execute the actual production DDL in a disposable transaction under a distinct
+        // schema; this is never run by the real web host or changes its fixture queue.
+        await VerifyMainMaterialIsolationAsync(connection.ConnectionString, owner.WorkspaceId, file, ct);
         await WriteMarkerAsync("ready.json", JsonSerializer.Serialize(new
         {
             workspace = owner.WorkspaceId,
@@ -145,6 +148,52 @@ public sealed partial class TeacherSessionTests
             await File.WriteAllTextAsync(target + ".tmp", contents, ct);
             File.Move(target + ".tmp", target, overwrite: false);
         }
+    }
+
+    private static async Task VerifyMainMaterialIsolationAsync(string connectionString, Guid workspace, Guid file, CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        await using (var role = new NpgsqlCommand("CREATE ROLE tas_material_runtime NOLOGIN NOINHERIT", connection, tx))
+            await role.ExecuteNonQueryAsync(ct);
+        var ddl = TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MainMaterialSchemaSql(workspace)
+            .Replace("tas_background_sa09", "tas_background_sa09_probe", StringComparison.Ordinal);
+        await using (var setup = new NpgsqlCommand(ddl, connection, tx))
+            await setup.ExecuteNonQueryAsync(ct);
+        await using (var seed = new NpgsqlCommand("""
+            INSERT INTO tas_background_sa09_probe.jobs (workspace_id,job_id,kind,idempotency_key,payload,max_attempts)
+            VALUES (@workspace,@job,'sa09.material.copy.v1','own','{}',3),
+                   (@other,@otherJob,'sa09.material.copy.v1','other','{}',3),
+                   (@workspace,@differentKind,'another.job','another','{}',3)
+            """, connection, tx))
+        {
+            seed.Parameters.AddWithValue("workspace", workspace);
+            seed.Parameters.AddWithValue("job", Guid.NewGuid());
+            seed.Parameters.AddWithValue("other", Guid.NewGuid());
+            seed.Parameters.AddWithValue("otherJob", Guid.NewGuid());
+            seed.Parameters.AddWithValue("differentKind", Guid.NewGuid());
+            await seed.ExecuteNonQueryAsync(ct);
+        }
+        await using (var role = new NpgsqlCommand("SET LOCAL ROLE tas_material_runtime", connection, tx))
+            await role.ExecuteNonQueryAsync(ct);
+        await using (var count = new NpgsqlCommand("SELECT count(job_id) FROM tas_background_sa09_probe.jobs", connection, tx))
+            Assert.Equal(1L, (long)(await count.ExecuteScalarAsync(ct))!);
+        await using (var source = new NpgsqlCommand("""
+            SELECT count("Id") FROM tas_background_sa09_probe.material_copy_source
+            WHERE "WorkspaceId" = @workspace AND "Id" = @file
+            """, connection, tx))
+        {
+            source.Parameters.AddWithValue("workspace", workspace);
+            source.Parameters.AddWithValue("file", file);
+            Assert.Equal(1L, (long)(await source.ExecuteScalarAsync(ct))!);
+        }
+        await using (var rights = new NpgsqlCommand("""
+            SELECT NOT has_any_column_privilege(current_user, 'platform."TeacherFileContents"', 'SELECT,INSERT,UPDATE')
+                AND NOT has_any_column_privilege(current_user, 'platform."TeacherFileAssets"', 'SELECT,INSERT,UPDATE')
+            """, connection, tx))
+            Assert.Equal(true, await rights.ExecuteScalarAsync(ct));
+        await tx.RollbackAsync(ct);
     }
 
     private sealed class Sa09SharedMaterialFixtureFactAttribute : FactAttribute
