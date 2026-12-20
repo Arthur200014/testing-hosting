@@ -7,7 +7,7 @@ import { verifyRoster } from './teacher-students-browser.mjs';
 import { verifyHomeworkReference } from './teacher-homework-browser.mjs';
 import { verifyFinanceReference } from './teacher-finance-browser.mjs';
 import { verifyUnifiedNavigation } from './teacher-navigation-browser.mjs';
-import { calendarDay, calendarReadKeys, homeLessonReadKey, calendarReadBounds } from './teacher-calendar.mjs';
+import { calendarDay, calendarMonthReadKey, calendarReadKeys, homeLessonReadKey, calendarReadBounds, shiftCalendarMonth } from './teacher-calendar.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -69,6 +69,8 @@ const mixedFixtures=Array.from({length:3},(_,i)=>({id:'d0000000-0000-4000-8000-'
 const teacherReads = [];
 const homeSummaryReads=[];
 const teacherLessonReads = [];
+let miniCalendarReadGate=null;
+const sameCalendarRange=(url,range)=>Date.parse(url.searchParams.get('from'))===range.from&&Date.parse(url.searchParams.get('to'))===range.to;
 const readTotal = () => teacherReads.length;
 const setTextArea = (locator, value) => locator.evaluate((input, next) => {
   input.value = next;
@@ -216,7 +218,16 @@ async function mockApi(page) {
     }
     if (request.method() === 'GET') {
       if (path.startsWith('teacher/')) teacherReads.push(path);
-      if (path==='teacher/lessons') teacherLessonReads.push(new URL(request.url()));
+      if (path==='teacher/lessons') {
+        const url=new URL(request.url());
+        teacherLessonReads.push(url);
+        if(miniCalendarReadGate&&sameCalendarRange(url,miniCalendarReadGate)){
+          const {wait}=miniCalendarReadGate;
+          miniCalendarReadGate=null;
+          await wait;
+          return send({title:'Synthetic mini-calendar failure'},503);
+        }
+      }
       const summaryUrl=new URL(request.url());
       if(['teacher/students','teacher/tuition-invoices'].includes(path)&&summaryUrl.searchParams.has('summary')){
         homeSummaryReads.push(summaryUrl);
@@ -375,7 +386,33 @@ try {
     assert.equal(after.filter(u=>!u.search).length,1);
     assert.equal(after.filter(u=>u.searchParams.has('from')&&u.searchParams.has('to')).length,calendarReadKeys(date).length);
     assert.equal(correctedCount,1);
-    console.log('PASS: bounded calendar, old API compatibility, full journal and write invalidation');
+
+    const visibleLesson=teacher.locator('.calendar-reference-main [data-edit-lesson="'+lessons[0].id+'"]');
+    const miniStatus=teacher.locator('[data-calendar-mini-status]');
+    await visibleLesson.waitFor();
+    const nextMini=shiftCalendarMonth(date,1);
+    const range=calendarReadBounds(calendarMonthReadKey(nextMini));
+    let release;
+    const wait=new Promise(resolve=>{release=resolve;});
+    miniCalendarReadGate={...range,wait};
+    const matchingRead=event=>{
+      const url=new URL(event.url());
+      return url.pathname==='/api/v1/teacher/lessons'&&sameCalendarRange(url,range);
+    };
+    const requested=teacher.waitForRequest(matchingRead);
+    try {
+      await teacher.locator('[data-calendar-mini-shift="1"]').click();
+      await requested;
+      assert.equal(await visibleLesson.isVisible(),true,'the current lesson stays visible during an auxiliary read');
+      await miniStatus.filter({hasText:'Загружаем события'}).waitFor();
+    } finally {release();}
+    await miniStatus.filter({hasText:'Не удалось загрузить события'}).waitFor();
+    assert.equal(await visibleLesson.isVisible(),true,'an auxiliary failure must not hide the main calendar');
+    assert.equal(await teacher.locator('#calendarDate').inputValue(),date);
+    await teacher.locator('#refresh').click();
+    await miniStatus.waitFor({state:'detached'});
+    assert.equal(await visibleLesson.isVisible(),true);
+    console.log('PASS: bounded calendar, old API compatibility, full journal, write invalidation and independent mini-calendar failure/retry');
   } else if(process.env.TAS_HOME_ONLY==='1') {
     const {from,to}=calendarReadBounds(homeLessonReadKey());
     assert.equal(teacherLessonReads.length,1);
