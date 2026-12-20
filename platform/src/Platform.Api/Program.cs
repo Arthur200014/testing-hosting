@@ -72,6 +72,40 @@ if (args.Contains("--sa09-provision-main-material-queue", StringComparer.Ordinal
     return;
 }
 
+// An explicit owner console command, never an HTTP endpoint or a startup task.
+var sa09BackfillCommand = args.FirstOrDefault(arg => arg is
+    TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MaterialBackfillPlanCommand or
+    TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MaterialBackfillApplyCommand);
+if (sa09BackfillCommand is not null)
+{
+    try
+    {
+        if (args.Length != 1) throw new InvalidOperationException("SA09_BACKFILL_CONFIG_REJECTED");
+        var apply = sa09BackfillCommand ==
+            TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MaterialBackfillApplyCommand;
+        var backfill = WebApplication.CreateBuilder([]);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var result = await TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.RunMainMaterialBackfillAsync(
+            backfill.Environment, backfill.Configuration, apply, timeout.Token);
+        Console.WriteLine(FormattableString.Invariant(
+            $"SA09_BACKFILL_{(apply ? "COMMITTED" : "PLAN")} active={result.ActiveFiles} eligible={result.EligibleFiles} eligible_bytes={result.EligibleBytes} completed_jobs_before={result.CompletedJobs} pending_jobs_before={result.PendingJobs} failed_or_conflicting={result.FailedOrConflictingJobs} unscheduled_before={result.UnscheduledFiles} batch_files={result.BatchFiles} batch_bytes={result.BatchBytes}"));
+    }
+    catch (InvalidOperationException error) when (error.Message is
+        "SA09_BACKFILL_CONFIG_REJECTED" or "SA09_BACKFILL_OWNER_REJECTED" or
+        "SA09_BACKFILL_BUSY" or "SA09_BACKFILL_BINDING_REJECTED" or
+        "SA09_BACKFILL_BATCH_PENDING" or "SA09_BACKFILL_REVIEW_REQUIRED")
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode = 1;
+    }
+    catch (Exception)
+    {
+        Console.Error.WriteLine("SA09_BACKFILL_FAILED");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 // Read-only production call verification: no HTTP host, writes, or migrations.
 if (args.Contains("--sa08-verify-production-call-store", StringComparer.Ordinal))
 {
