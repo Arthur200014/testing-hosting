@@ -38,34 +38,63 @@ export function localSlotInstant(day, minute, zone) {
   }
   return matches.length ? Math.min(...matches) : null;
 }
-export function calendarEntries(day, lessons, rules, classes, zone = calendarZone) {
-  if (!shiftCalendarDay(day, 0)) return [];
-  const start = localSlotInstant(day, 0, zone);
-  const end = localSlotInstant(shiftCalendarDay(day, 1), 0, zone);
-  const entries = [];
-  const include = entry => {
-    if (entry.start < end && entry.end > start) entries.push({...entry, visibleStart: Math.max(entry.start, start)});
-  };
+// One projection per view render: resolve source rows once and share dates
+// between the grid, day summary and mini-calendar. Do not retain it across renders.
+export function createCalendarProjection(lessons, rules, classes, zone = calendarZone) {
+  const saved = [];
   for (const lesson of lessons) {
     const at = Date.parse(lesson.lessonAt);
     if (!Number.isFinite(at)) continue;
     const duration = Math.max(1, ...(lesson.participants || []).map(p => Number(p.durationMinutes) || 60));
-    include({kind:'lesson', id:lesson.id, lesson, start:at, end:at + duration * 60000});
+    saved.push({kind:'lesson', id:lesson.id, lesson, start:at, end:at + duration * 60000});
   }
-  for (const rule of rules.filter(r => r.isActive)) {
-    const item = classes.find(c => c.id === rule.classId && c.kind === rule.classKind && !c.isArchived && c.persistent !== false);
-    if (!item) continue;
-    // Include adjacent local dates, including a slot continuing from yesterday.
-    const first = calendarDay(start - rule.durationMinutes * 60000, rule.timeZoneId);
-    const last = calendarDay(end - 1, rule.timeZoneId);
-    for (let localDay = first; localDay <= last; localDay = shiftCalendarDay(localDay, 1)) {
-      const weekday = new Date(localDay + 'T12:00:00Z').getUTCDay();
-      if (!(rule.daysMask & (1 << ((weekday + 6) % 7)))) continue;
-      const at = localSlotInstant(localDay, rule.startMinute, rule.timeZoneId);
-      if (at !== null) include({kind:'rule', id:rule.id, rule, item, start:at, end:at + rule.durationMinutes * 60000});
+  const eligibleClassesByKind = new Map();
+  for (const item of classes) {
+    if (item.isArchived || item.persistent === false) continue;
+    const {kind, id} = item;
+    if (!eligibleClassesByKind.has(kind)) eligibleClassesByKind.set(kind, new Map());
+    const byId = eligibleClassesByKind.get(kind);
+    // Keep the first eligible match, as with the previous find() call.
+    if (!byId.has(id)) byId.set(id, item);
+  }
+  const active = [];
+  for (const rule of rules) {
+    if (!rule.isActive) continue;
+    const item = eligibleClassesByKind.get(rule.classKind)?.get(rule.classId);
+    if (item) active.push({rule, item, slots:new Map()});
+  }
+  const days = new Map();
+  return day => {
+    if (days.has(day)) return days.get(day);
+    if (!shiftCalendarDay(day, 0)) return [];
+    const start = localSlotInstant(day, 0, zone);
+    const end = localSlotInstant(shiftCalendarDay(day, 1), 0, zone);
+    const entries = [];
+    const include = entry => {
+      if (entry.start < end && entry.end > start) entries.push({...entry, visibleStart: Math.max(entry.start, start)});
+    };
+    for (const row of saved) include(row);
+    for (const {rule, item, slots} of active) {
+      // Include adjacent local dates, including a slot continuing from yesterday.
+      const first = calendarDay(start - rule.durationMinutes * 60000, rule.timeZoneId);
+      const last = calendarDay(end - 1, rule.timeZoneId);
+      for (let localDay = first; localDay <= last; localDay = shiftCalendarDay(localDay, 1)) {
+        const weekday = new Date(localDay + 'T12:00:00Z').getUTCDay();
+        if (!(rule.daysMask & (1 << ((weekday + 6) % 7)))) continue;
+        if (!slots.has(localDay)) slots.set(localDay, localSlotInstant(localDay, rule.startMinute, rule.timeZoneId));
+        const at = slots.get(localDay);
+        if (at !== null) include({kind:'rule', id:rule.id, rule, item, start:at, end:at + rule.durationMinutes * 60000});
+      }
     }
-  }
-  return entries.sort((a,b) => a.visibleStart-b.visibleStart || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+    entries.sort((a,b) => a.visibleStart-b.visibleStart || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+    days.set(day, entries);
+    return entries;
+  };
+}
+
+export function calendarEntries(day, lessons, rules, classes, zone = calendarZone) {
+  if (!shiftCalendarDay(day, 0)) return [];
+  return createCalendarProjection(lessons, rules, classes, zone)(day);
 }
 
 export function calendarWeekDays(day) {

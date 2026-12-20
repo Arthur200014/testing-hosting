@@ -537,6 +537,10 @@ try {
   const cell=page.locator('[data-calendar-month-day="2026-11-16"]');
   assert.equal(await cell.locator('.calendar-month-event').count(),2);
   assert.equal(await cell.locator('[data-calendar-more]').innerText(),'ещё 2');
+  await page.locator('[data-calendar-side="mini"]').click();
+  const miniDay=page.locator('[data-calendar-mini-day="2026-11-16"]');
+  assert.equal(await cell.locator('.calendar-count').innerText(),'4');
+  assert.equal(await miniDay.locator('.calendar-count').innerText(),'4');
   assert.equal(await page.getByText('Чужое контрольное занятие',{exact:true}).count(),0);
   await cell.locator('[data-calendar-more]').click();
   assert.equal(await page.locator('[data-calendar-lesson]').count(),3);

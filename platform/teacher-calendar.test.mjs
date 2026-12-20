@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarDay, calendarTime, shiftCalendarDay, localSlotInstant, calendarEntries, calendarWeekDays, calendarWeek, shiftCalendarMonth, calendarMonthDays, calendarMonth, previewClassPeriod } from './teacher-calendar.mjs';
+import { calendarDay, calendarTime, shiftCalendarDay, localSlotInstant, calendarEntries, createCalendarProjection, calendarWeekDays, calendarWeek, shiftCalendarMonth, calendarMonthDays, calendarMonth, previewClassPeriod } from './teacher-calendar.mjs';
 const item = {id:'class',kind:'individual',persistent:true};
 const rule = {id:'rule',classId:'class',classKind:'individual',isActive:true,daysMask:1,startMinute:15*60,durationMinutes:60,timeZoneId:'Europe/Moscow'};
 test('Moscow navigation and date boundaries are independent of device zone', () => {
@@ -123,4 +123,25 @@ test('dashboard uses exactly one Moscow day, including leap day and old API fall
  assert.equal(new Date(from).toISOString(),'2028-02-28T21:00:00.000Z');
  assert.equal(new Date(to).toISOString(),'2028-02-29T21:00:00.000Z');
  assert.deepEqual(boundedCalendarRows(key,[{id:'before',lessonAt:new Date(from-1).toISOString()},{id:'first',lessonAt:new Date(from).toISOString()},{id:'end',lessonAt:new Date(to).toISOString()}]).map(x=>x.id),['first']);
+});
+
+test('one projection shares normalized inputs and dates across the calendar grid and sidebar',()=>{
+  let lessonReads=0,classReads=0,ruleReads=0;
+  const lesson={id:'night',get lessonAt(){lessonReads++;return '2026-11-15T20:30Z';},participants:[{durationMinutes:120}]};
+  const match={...item,get id(){classReads++;return 'class';}};
+  const late={...rule,get isActive(){ruleReads++;return true;},daysMask:64,startMinute:23*60+30,durationMinutes:120};
+  const getEntries=createCalendarProjection([lesson],[late],[{...item,isArchived:true},match,{...item}, {...item,kind:'group'}]);
+  const dates=calendarMonthDays('2026-11-18');
+  const grid=dates.map(getEntries);
+  assert.deepEqual(dates.map(getEntries),grid);
+  assert.equal(lessonReads,1);
+  assert.equal(classReads,1);
+  assert.equal(ruleReads,1);
+  const overnight=getEntries('2026-11-16');
+  assert.equal(overnight,grid[dates.indexOf('2026-11-16')]);
+  assert.deepEqual(overnight.map(x=>[x.kind,x.id,calendarTime(x.visibleStart)]),[['lesson','night','00:00'],['rule','rule','00:00']]);
+  assert.equal(overnight[1].item,match);
+  const changed=createCalendarProjection([],[],[]);
+  assert.deepEqual(changed('2026-11-16'),[]);
+  assert.deepEqual(getEntries('2026-02-30'),[]);
 });
