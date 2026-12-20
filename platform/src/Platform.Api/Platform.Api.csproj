@@ -11,6 +11,7 @@
     <EmbeddedResource Include="../../test-fixtures/sa08-stage-board-schema.sql" LogicalName="SA08.BoardStore.sql" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" Version="4.1.100.2" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0">
       <PrivateAssets>all</PrivateAssets>
