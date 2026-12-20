@@ -46,6 +46,7 @@ public sealed partial class TeacherSessionTests
         Assert.True(root.GetProperty("role").GetProperty("superuser").GetBoolean());
         var migration=root.GetProperty("migrations");
         Assert.True(migration.GetProperty("historyPresent").GetBoolean());
+        Assert.True(migration.GetProperty("historyReadable").GetBoolean());
         Assert.True(migration.GetProperty("accessModesPresent").GetBoolean());
         Assert.True(migration.GetProperty("activationReceiptsPresent").GetBoolean());
         Assert.Equal(0,migration.GetProperty("pending").GetArrayLength());
@@ -55,6 +56,62 @@ public sealed partial class TeacherSessionTests
         Assert.DoesNotContain(parsed.Password!,result.Output);
         Assert.Equal(before,await db.Database.GetAppliedMigrationsAsync());
         Assert.Equal(1,await db.Workspaces.CountAsync(x=>x.Slug=="role-report-private"));
+
+        // Confirm the report still runs under an ordinary role without catalog-table grants.
+        // Expose an owner group only through an inherited grant; direct ownership stays zero.
+        var suffix=Guid.NewGuid().ToString("N");
+        var ownerGroup="report_owner_"+suffix;
+        var runtimeLogin="report_runtime_"+suffix;
+        var probeTable="report_table_"+suffix;
+        var fixturePassword=Guid.NewGuid().ToString("N");
+        await using var catalogFixture=new NpgsqlConnection(cs);
+        await catalogFixture.OpenAsync();
+        async Task ConfigureFixture(string sql)
+        {
+            await using var cmd=new NpgsqlCommand(sql,catalogFixture);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        try
+        {
+            // Generated identifiers and password contain only ASCII alphanumerics/underscore.
+            await ConfigureFixture($"""
+                CREATE ROLE {ownerGroup} NOLOGIN;
+                CREATE ROLE {runtimeLogin} LOGIN INHERIT PASSWORD '{fixturePassword}';
+                GRANT {ownerGroup} TO {runtimeLogin};
+                CREATE TABLE platform.{probeTable} (unused integer);
+                ALTER TABLE platform.{probeTable} OWNER TO {ownerGroup};
+                """);
+            var restrictedConnection=new NpgsqlConnectionStringBuilder(cs)
+                {Username=runtimeLogin,Password=fixturePassword};
+            var restricted=await Run(restrictedConnection.ConnectionString);
+            Assert.Equal(0,restricted.Exit);
+            Assert.Equal("",restricted.Error);
+            using var restrictedReport=JsonDocument.Parse(restricted.Output);
+            var restrictedRoot=restrictedReport.RootElement;
+            var restrictedMigrations=restrictedRoot.GetProperty("migrations");
+            Assert.True(restrictedRoot.GetProperty("readOnly").GetBoolean());
+            Assert.False(restrictedRoot.GetProperty("role").GetProperty("superuser").GetBoolean());
+            Assert.True(restrictedMigrations.GetProperty("historyPresent").GetBoolean());
+            Assert.False(restrictedMigrations.GetProperty("historyReadable").GetBoolean());
+            foreach(var field in new[]{"appliedKnownCount","unknownCount","pending","latestApplied"})
+                Assert.Equal(JsonValueKind.Null,restrictedMigrations.GetProperty(field).ValueKind);
+            var platformTables=restrictedRoot.GetProperty("tables").EnumerateArray()
+                .Single(x=>x.GetProperty("schema").GetString()=="platform");
+            Assert.Equal(0,platformTables.GetProperty("ownedTables").GetInt64());
+            Assert.Equal(1,platformTables.GetProperty("effectiveOwnerTables").GetInt64());
+            Assert.DoesNotContain(runtimeLogin,restricted.Output);
+            Assert.DoesNotContain(ownerGroup,restricted.Output);
+            Assert.DoesNotContain(probeTable,restricted.Output);
+            Assert.DoesNotContain(fixturePassword,restricted.Output);
+        }
+        finally
+        {
+            await ConfigureFixture($"""
+                DROP TABLE IF EXISTS platform.{probeTable};
+                DROP ROLE IF EXISTS {runtimeLogin};
+                DROP ROLE IF EXISTS {ownerGroup};
+                """);
+        }
 
         parsed.Password="synthetic-incorrect-password-2026";
         var denied=await Run(parsed.ConnectionString);
