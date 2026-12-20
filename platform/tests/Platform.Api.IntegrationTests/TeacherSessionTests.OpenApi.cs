@@ -139,7 +139,8 @@ public sealed partial class TeacherSessionTests
             typeof(MoveMaterialRequest),typeof(TeacherLessonMaterialWriteRequest),typeof(TeacherTopicMaterialRequest),typeof(TeacherTopicTaskRequest)];
         string[] libraryProjections = ["LibraryFolderReceipt","MaterialMoveReceipt","AttachExistingClassMaterialRequest"];
         Assert.Equal(dtos.Concat(lessonMutationDtos).Concat(homeworkMutationDtos).Concat(cabinetEditDtos)
-            .Concat(scheduleMutationDtos).Concat(curriculumMutationDtos).Concat(libraryMutationDtos).Append(typeof(SaveFeedbackRequest)).Select(x=>x.Name)
+            .Concat(scheduleMutationDtos).Concat(curriculumMutationDtos).Concat(libraryMutationDtos).Append(typeof(SaveFeedbackRequest))
+            .Append(typeof(TestingHosting.Platform.Billing.TuitionLedgerEndpoints.CreateInvoice)).Select(x=>x.Name)
             .Concat(projectionSchemas).Concat(homeworkReceiptSchemas).Concat(libraryProjections).Order(),
             definitions.EnumerateObject().Select(x=>x.Name).Order());
         var nullability = new NullabilityInfoContext();
@@ -1217,6 +1218,64 @@ public sealed partial class TeacherSessionTests
             var result=await response.Content.ReadFromJsonAsync<JsonElement>();
             AssertContractValue(result,JsonSchema(declared),definitions);
             return result;
+        }
+    }
+
+    [Fact]
+    public async Task TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses_CreateTuitionInvoice()
+    {
+        await ResetAsync(factory);
+        var owner=await SeedAsync(factory,"contract-invoice","contract-invoice@example.invalid","owner");
+        var other=await SeedAsync(factory,"contract-invoice-other","contract-invoice-other@example.invalid","owner");
+        var pupil=await SeedStudentAsync(factory,owner.WorkspaceId,"Invoice pupil",true);
+        var foreign=await SeedStudentAsync(factory,other.WorkspaceId,"Other invoice pupil",true);
+        const string route="/api/v1/teacher/tuition-invoices";
+        var endpoint=Assert.Single(factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+            e=>("/"+e.RoutePattern.RawText!.Trim('/'))==route && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST")==true);
+        Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy=="teacher");
+        using var doc=ReadTeacherContract();
+        var definitions=doc.RootElement.GetProperty("components").GetProperty("schemas");
+        var post=doc.RootElement.GetProperty("paths").GetProperty(route).GetProperty("post");
+        static JsonElement JsonSchema(JsonElement wrapper)=>wrapper.GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        using var client=factory.CreateClient();
+        var input=new TestingHosting.Platform.Billing.TuitionLedgerEndpoints.CreateInvoice(
+            Guid.NewGuid(),pupil,"  Fixture fee  ",1250.75m,new DateOnly(2028,2,29));
+        using var unauthorized=await client.PostAsJsonAsync(route,input);
+        Assert.Equal(HttpStatusCode.Unauthorized,unauthorized.StatusCode);
+        Assert.True(post.GetProperty("requestBody").GetProperty("required").GetBoolean());
+        var json=JsonSerializer.SerializeToElement(input,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        AssertContractValue(json,JsonSchema(post.GetProperty("requestBody")),definitions);
+        using var login=await LoginAsync(client,"contract-invoice","contract-invoice@example.invalid",Password);
+        login.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await login.Content.ReadFromJsonAsync<TeacherLoginResponse>())!.AccessToken);
+
+        var created=await Send(input,HttpStatusCode.Created);
+        var replay=await Send(input with { Description="Fixture fee" },HttpStatusCode.OK);
+        Assert.Equal(created.GetProperty("id").GetGuid(),replay.GetProperty("id").GetGuid());
+        Assert.Equal(pupil,created.GetProperty("membershipId").GetGuid());
+        Assert.Equal("Fixture fee",created.GetProperty("description").GetString());
+        Assert.Equal(1250.75m,created.GetProperty("amount").GetDecimal());
+        Assert.Equal(0m,created.GetProperty("paid").GetDecimal());
+        Assert.Equal("2028-02-29",created.GetProperty("dueOn").GetString());
+        Assert.Equal(JsonValueKind.Null,created.GetProperty("cancelledAt").ValueKind);
+        await Send(input with { Amount=1250.76m },HttpStatusCode.Conflict);
+        await Send(input with { RequestId=Guid.NewGuid(), Amount=12.345m },HttpStatusCode.BadRequest);
+        await Send(input with { RequestId=Guid.NewGuid(), MembershipId=foreign },HttpStatusCode.NotFound);
+        var nullable=await Send(input with { RequestId=Guid.NewGuid(), DueOn=null },HttpStatusCode.Created);
+        Assert.Equal(JsonValueKind.Null,nullable.GetProperty("dueOn").ValueKind);
+        var list=(await client.GetFromJsonAsync<JsonElement[]>(route))!;
+        Assert.Equal(2,list.Length);
+        Assert.All(list,row=>Assert.Equal(0m,row.GetProperty("paid").GetDecimal()));
+
+        async Task<JsonElement> Send(TestingHosting.Platform.Billing.TuitionLedgerEndpoints.CreateInvoice fields,HttpStatusCode status)
+        {
+            using var response=await client.PostAsJsonAsync(route,fields);
+            Assert.Equal(status,response.StatusCode);
+            var declared=post.GetProperty("responses").GetProperty(((int)status).ToString());
+            if(!response.IsSuccessStatusCode)return default;
+            var payload=await response.Content.ReadFromJsonAsync<JsonElement>();
+            AssertContractValue(payload,JsonSchema(declared),definitions);
+            return payload;
         }
     }
 
