@@ -40,8 +40,13 @@ jobs:
           printf '\n// synthetic change\n' >> platform/lesson-board-ui.mjs
           [[ "$(bash platform/scripts/release-source-id.sh)" != "$expected" ]]
           git checkout -- platform/lesson-board-ui.mjs
+          for fixture in platform/sa03-checkout-only-smoke-browser.mjs platform/sa03-checkout-only-smoke.test.mjs; do
+            test ! -e "$fixture"
+            printf '// synthetic checkout-only fixture\n' > "$fixture"
+          done
+          [[ "$(bash platform/scripts/release-source-id.sh)" == "$expected" ]]
           docker build --target release-identity -t tas-source-only ./platform
-          docker run --rm --entrypoint cat tas-source-only /tmp/tas-release.json | python3 -c 'import json,sys; assert json.load(sys.stdin)["commit"]==""'
+          docker run --rm --entrypoint cat tas-source-only /tmp/tas-release.json | python3 -c 'import json,sys; assert json.load(sys.stdin)=={"schema":1,"commit":"","sourceId":sys.argv[1]}' "$expected"
   api-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 10
