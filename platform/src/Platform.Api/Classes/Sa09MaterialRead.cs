@@ -13,6 +13,7 @@ namespace TestingHosting.Platform.Classes;
 public interface IVerifiedTeacherMaterialRead
 {
     bool AppliesTo(Guid workspaceId, Guid fileId);
+    void RecordServed(Guid workspaceId, Guid fileId, bool fromCopy);
     Task<byte[]?> TryReadAsync(PlatformDbContext db, TeacherFileAsset asset, CancellationToken ct);
 }
 
@@ -25,6 +26,8 @@ internal sealed class Sa09MaterialRead(
     private const string Bucket = "tas-materials-arthur-265727";
     private const string Region = "ru-1";
     private readonly SemaphoreSlim capacity = new(4, 4);
+    private int reportedCopy;
+    private int reportedLegacy;
 
     internal static void Register(WebApplicationBuilder builder)
     {
@@ -68,6 +71,17 @@ internal sealed class Sa09MaterialRead(
     public bool AppliesTo(Guid workspace, Guid file) =>
         workspace != Guid.Empty && workspace == workspaceId && file != Guid.Empty &&
         (canaryFileId is null || file == canaryFileId);
+
+    // Host-only canary proof. Fixed, once-per-process markers; never send object
+    // names, URLs, credentials, IDs, or a backend distinction to the download client.
+    public void RecordServed(Guid workspace, Guid file, bool fromCopy)
+    {
+        if (canaryFileId is null || !AppliesTo(workspace, file)) return;
+        if (fromCopy && Interlocked.Exchange(ref reportedCopy, 1) == 0)
+            Console.WriteLine("SA09_MATERIAL_CANARY_S3_SERVED");
+        if (!fromCopy && Interlocked.Exchange(ref reportedLegacy, 1) == 0)
+            Console.WriteLine("SA09_MATERIAL_CANARY_LEGACY_SERVED");
+    }
 
     public async Task<byte[]?> TryReadAsync(PlatformDbContext db, TeacherFileAsset asset, CancellationToken ct)
     {
