@@ -22,6 +22,31 @@ test('incompatible payload, missing field, nullable mismatch, status and missing
   assert.throws(()=>new TasReadClient({origin:'https://test.invalid/path',getToken:()=>null}));
 });
 
+test('teacher class announcements use the exact class kind and id and validate the bounded feed',async()=>{
+  const row={id,title:'Смена расписания',body:'Встречаемся в 17:00',publishedAt:'2026-12-20T14:00:00+00:00'};
+  const calls=[];
+  let payload=[row],status=200;
+  const client=new TasReadClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,init)=>{
+    calls.push([url.pathname,init]);return Response.json(payload,{status});
+  }});
+  const {signal}=new AbortController();
+  assert.deepEqual(await client.listClassAnnouncements('individual',id,signal),[row]);
+  assert.equal(calls[0][0],'/api/v1/teacher/class-announcements/individual/'+id);
+  assert.equal(calls[0][1].method,'GET');
+  assert.equal(calls[0][1].signal,signal);
+  payload=[];
+  assert.deepEqual(await client.listClassAnnouncements('group',id),[]);
+  assert.equal(calls[1][0],'/api/v1/teacher/class-announcements/group/'+id);
+  assert.throws(()=>client.listClassAnnouncements('unknown',id),TasContractError);
+  assert.throws(()=>client.listClassAnnouncements('group','bad-id'),TasContractError);
+  assert.equal(calls.length,2);
+  for(payload of [[{...row,publishedAt:'not-a-date'}],[{...row,body:null}],Array(51).fill(row)]){
+    await assert.rejects(client.listClassAnnouncements('group',id),TasContractError);
+  }
+  status=404;
+  await assert.rejects(client.listClassAnnouncements('group',id),e=>e instanceof TasApiError&&e.status===404);
+});
+
 test('profile and settings object reads preserve nulls and reject incompatible responses',async()=>{
   const profile={email:'teacher@example.invalid',workspace:'synthetic',role:'owner',displayName:null};
   const settings={lessonReminders:false,overdueInvoiceReminders:true,paymentRecipient:null,paymentBank:null,paymentUrl:null};

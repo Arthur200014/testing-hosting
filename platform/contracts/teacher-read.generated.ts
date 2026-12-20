@@ -1003,6 +1003,13 @@ export interface CreateInvoice {
   dueOn?: string | null;
 }
 
+export interface ClassAnnouncementView {
+  id: string;
+  title: string;
+  body: string;
+  publishedAt: string;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -6230,6 +6237,31 @@ const schemas: Readonly<Record<string, Schema>> = {
       "description",
       "amount"
     ]
+  },
+  "ClassAnnouncementView": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "title": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string"
+      },
+      "publishedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "body",
+      "publishedAt"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -6727,6 +6759,11 @@ export class TasReadClient extends TasTransport {
     }
     const search = params.toString();
     return this.read<HistoryMockSessionsPage>((`/api/v1/teacher/students/${encodeURIComponent(membershipId)}/history` + (search ? "?" + search : "")), {"$ref":"#/components/schemas/HistoryMockSessionsPage"}, signal);
+  }
+  listClassAnnouncements(kind: "individual" | "group", classId: string, signal?: AbortSignal): Promise<Array<ClassAnnouncementView>> {
+    if (!matches(kind, {"type":"string","enum":["individual","group"]})) throw new TasContractError();
+    if (!matches(classId, { type: "string", format: "uuid" })) throw new TasContractError();
+    return this.read<Array<ClassAnnouncementView>>(`/api/v1/teacher/class-announcements/${encodeURIComponent(kind)}/${encodeURIComponent(classId)}`, {"type":"array","maxItems":50,"items":{"$ref":"#/components/schemas/ClassAnnouncementView"}}, signal);
   }
 }
 
