@@ -221,10 +221,10 @@ The ordinary Timeweb cabinet is `https://arthur200014-testing-hosting-8c4e.twc1.
 
 Do not copy the staging gate, staging TLS pin, synthetic workspace, or an active staging deployment's credentials into production. Verify the approved database schema and least-privilege runtime grants, provider namespace availability, live teacher and student authorization, and successful start/join/close from the ordinary cabinets. Verify unauthorized users cannot access the call. Disabling the production-specific flag leaves the ordinary board and other classroom functions intact. A source change or successful build alone is not production acceptance.
 
-### SA-09 private material copy candidates (not a storage switch)
+### SA-09 private material copy and reversible read canary
 
-`Platform.MaterialCopy` wraps the official AWS .NET S3 SDK. The API does not reference the S3
-assembly or register the copy path. A trusted caller supplies a matching workspace, an authorized
+`Platform.MaterialCopy` wraps the official AWS .NET S3 SDK for the write path in the worker.
+The ordinary API uses the same pinned SDK for authenticated GET only. A trusted worker supplies a matching workspace, an authorized
 legacy file snapshot and its bytes. The copy service rejects deleted, unsupported, oversized or
 corrupt sources before network I/O. It writes one create-only candidate under
 `candidates/v1/{workspace}/{file}/{sha256}` and re-reads the private object to check its size and
@@ -242,12 +242,8 @@ bash platform/test-fixtures/sa09-private-s3-fixture.sh dotnet test \
   platform/tests/Platform.MaterialCopy.Tests/Platform.MaterialCopy.Tests.csproj -c Release --no-build
 ```
 
-A verified **candidate** is not a published file or storage migration. No existing files,
-metadata, access rules, signed links or readers change. Before a provider is separately
-approved, verify TLS and a separate, block-public candidate bucket, enforce conditional
-creation and grant its worker role only scoped PUT/GET (no broad list, overwrite, ACL or
-delete). Keep candidates out of all download routes. The approved rollout must reconcile each
-candidate against an exact still-active source/file revision in the owning workspace before
-switching any reference, preserve the PostgreSQL original for rollback, and verify an orphan
-retention/deletion policy in the candidate-only namespace. No default provider or lifecycle
-policy is installed. Real provider behavior and production rollout remain unverified here.
+A verified **candidate** is not a storage migration. The PostgreSQL original remains authoritative and is never deleted by SA-09. Uploads and restricted-teacher downloads stay on their original paths; when explicitly enabled, ordinary owner and authorized pupil downloads can prefer a verified copy on the primary TAS.
+
+- Keep `Sa09MaterialReader__Enabled=false` by default. To canary one existing file on the primary deployment, set `Sa09MaterialReader__CanaryFileId` to that exact file, and set `Sa09MaterialReader__AccessKey` and `Sa09MaterialReader__SecretKey` via the deployment's secret fields to a **separate GetObject-only credential**, scoped to the approved bucket's candidate prefix. Never use public access, object redirects, List, PUT, Delete or broader credentials for this reader.
+- The reader reuses the already approved `Sa09MaterialProducer__WorkspaceId`, `DeploymentId`, `ObjectEndpoint`, `Bucket` and `Region` tuple. It will prefer S3 only if there is one matching enabled database binding and the worker marked the exact workspace/file/size/digest job successful. The API does a fresh bounded authenticated GET with full byte-length and SHA-256 verification before returning any bytes. It never trusts a candidate key or provider ETag by itself.
+- After verifying protected downloads for both roles with one safe file on the primary site, widen only within the approved workspace by removing the canary file constraint. Setting `Sa09MaterialReader__Enabled=false` and restarting the app restores the unconditional PostgreSQL read path. Missing/corrupt candidates, provider timeouts, disabled binding and exhausted reader capacity fall back to PostgreSQL without exposing a provider URL. Existing file permissions and headers remain in force. No real provider setup, deletion or rollout is implied by these instructions.
