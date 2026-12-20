@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -69,6 +70,8 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
                   AND (has_any_column_privilege(@worker, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
                     OR has_table_privilege(@worker, c.oid, 'DELETE,TRUNCATE,TRIGGER'))
             ) AND NOT has_schema_privilege(@worker, 'platform', 'CREATE')
+              AND NOT has_schema_privilege(@worker, 'public', 'CREATE')
+              AND NOT has_database_privilege(@worker, current_database(), 'CREATE')
             """, db, tx))
         {
             privilege.Parameters.AddWithValue("worker", worker);
@@ -989,4 +992,88 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
 
     [GeneratedRegex(@"\A[A-Za-z0-9._:-]{1,128}\z", RegexOptions.CultureInvariant)]
     private static partial Regex IdempotencyPattern();
+}
+
+
+// The existing primary web deployment owns exactly one optional child process.
+// Secrets are provided only as scoped child environment variables, never arguments.
+internal sealed class Sa09MaterialWorkerSupervisor : BackgroundService
+{
+    private const string WorkerDll = "/app/workers/material/Platform.BackgroundWorker.dll";
+    private static readonly string[] OperationalEnvironment =
+        ["PATH", "HOME", "LANG", "LC_ALL", "DOTNET_ROOT", "DOTNET_ROOT_X64", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"];
+    private static readonly string[] WorkerFields =
+        ["Enabled", "WorkspaceId", "DeploymentId", "ConnectionString", "ObjectEndpoint", "Bucket", "Region",
+         "AccessKey", "SecretKey", "LeaseMilliseconds", "StoreTls__Host", "StoreTls__ServerName", "StoreTls__CertificateSha256"];
+
+    internal static void Register(WebApplicationBuilder builder)
+    {
+        if (builder.Environment.IsProduction() &&
+            builder.Configuration["BoardPrototype:HostedOrigin"] == "https://arthur200014-testing-hosting-8c4e.twc1.net" &&
+            string.IsNullOrEmpty(builder.Configuration["StagingPilotGate:Origin"]) &&
+            builder.Configuration["Sa09MaterialWorker:Enabled"] == "true" &&
+            builder.Configuration["Sa09MaterialWorker:Supervised"] == "true")
+            builder.Services.AddHostedService<Sa09MaterialWorkerSupervisor>();
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!File.Exists(WorkerDll))
+        {
+            Console.Error.WriteLine("SA09_MATERIAL_WORKER_IMAGE_MISSING");
+            return;
+        }
+
+        // Initial pause leaves the primary startup/migrations and health check undisturbed.
+        await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+        for (var attempt = 0; attempt < 4 && !stoppingToken.IsCancellationRequested; attempt++)
+        {
+            Process? child = null;
+            try
+            {
+                var info = new ProcessStartInfo("dotnet") { UseShellExecute = false, WorkingDirectory = "/app" };
+                info.ArgumentList.Add(WorkerDll);
+                info.ArgumentList.Add("--copy-materials");
+                info.Environment.Clear();
+                foreach (var name in OperationalEnvironment)
+                    if (Environment.GetEnvironmentVariable(name) is { } value) info.Environment[name] = value;
+                foreach (var field in WorkerFields)
+                {
+                    var name = "Sa09MaterialWorker__" + field;
+                    if (Environment.GetEnvironmentVariable(name) is { } value) info.Environment[name] = value;
+                }
+                child = Process.Start(info) ?? throw new InvalidOperationException();
+                await child.WaitForExitAsync(stoppingToken);
+                if (child.ExitCode is 0 or 64) return;
+                Console.Error.WriteLine("SA09_MATERIAL_WORKER_RETRY");
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception)
+            {
+                Console.Error.WriteLine("SA09_MATERIAL_WORKER_START_FAILED");
+            }
+            finally
+            {
+                if (child is not null)
+                {
+                    // Lease expiry and immutable conditional copy allow recovery after a forced
+                    // container shutdown. Never stop or restart the web host for the worker.
+                    try
+                    {
+                        if (!child.HasExited)
+                        {
+                            child.Kill(entireProcessTree: true);
+                            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                        }
+                    }
+                    catch (Exception) { Console.Error.WriteLine("SA09_MATERIAL_WORKER_STOP_INCOMPLETE"); }
+                    finally { child.Dispose(); }
+                }
+            }
+
+            try { await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+        }
+        Console.Error.WriteLine("SA09_MATERIAL_WORKER_RESTART_LIMIT");
+    }
 }
