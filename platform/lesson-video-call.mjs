@@ -95,6 +95,19 @@ function caption(node,copy){
   if(label)label.textContent=copy;else node.textContent=copy;
   node.title=copy;
 }
+// Only browser-local device preferences; never credentials or room data.
+const emptyMediaPreferences=()=>({mic:false,camera:false,micId:'',cameraId:''});
+export function readMediaPreferences(storage,key) {
+  try {
+    const value=JSON.parse(storage?.getItem(key)||'null');
+    const id=name=>typeof value?.[name]==='string'&&value[name].length<=512?value[name]:'';
+    return {mic:value?.mic===true,camera:value?.camera===true,micId:id('micId'),cameraId:id('cameraId')};
+  }catch{return emptyMediaPreferences();}
+}
+async function permissionGranted(nav,name) {
+  try{return (await nav?.permissions?.query({name:name==='mic'?'microphone':'camera'}))?.state==='granted';}
+  catch{return false;}
+}
 export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch,sdkLoader=loadLiveKit,openBoard}) {
   if(!['teacher','student'].includes(role))throw new TypeError('Unknown cabinet role');
   // The explicitly marked ordinary production cabinet and staging cabinet
@@ -112,6 +125,14 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
   // This mount and all its API URLs are already constrained to this origin.
   const privatePilot=doc.head.querySelector('meta[name="tas-video-private-access"]')?.content==='1';
   const credentials=privatePilot?'same-origin':'omit';
+  const nav=doc.defaultView?.navigator;
+  const preferenceKey='tas.lesson.media.v1.'+role;
+  let storage;try{storage=doc.defaultView?.localStorage;}catch{}
+  let prefs=readMediaPreferences(storage,preferenceKey);
+  function savePrefs(patch){
+    prefs={...prefs,...patch};
+    try{storage?.setItem(preferenceKey,JSON.stringify(prefs));}catch{}
+  }
   let target=null,authInstance;
   // No bearer in this memory. Bound it without discarding a previous local write fence.
   const closureHistory=new Map(),historyLimit=64;
@@ -142,6 +163,11 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       : busy||connected||canJoin||canStart;
     mic.hidden=camera.hidden=!connected||fenced;
     mic.disabled=camera.disabled=t.devicePending;
+    t.ui.settings.hidden=fenced||busy||phase==='leaveFailed';
+    for(const name of ['mic','camera']){
+      t.ui.preferenceChecks[name].checked=prefs[name];
+      t.ui.deviceSelects[name].disabled=t.devicePending||t[name]||busy;
+    }
     mic.setAttribute('aria-pressed',String(t.mic));camera.setAttribute('aria-pressed',String(t.camera));
     leave.hidden=!connected&&phase!=='leaveFailed'&&phase!=='reconnecting'&&!(fenced&&t.handle&&!busy);
     caption(leave,phase==='leaveFailed'?'Повторить выход':'Выйти из звонка');
@@ -369,6 +395,49 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     }catch(error){if(!t.closeFence&&(!recovering||!offerRecovery(t,error)))hide(t);}
     finally{t.discovering=false;}
   }
+  async function availableDevices(name) {
+    try{
+      const kind=name==='mic'?'audioinput':'videoinput';
+      return (await nav?.mediaDevices?.enumerateDevices()||[]).filter(d=>d.kind===kind&&d.deviceId&&d.deviceId!=='default');
+    }catch{return [];}
+  }
+  async function refreshDevices(t) {
+    for(const name of ['mic','camera']){
+      const devices=await availableDevices(name);
+      if(!active(t)||!t.ui)return;
+      const select=t.ui.deviceSelects[name],chosen=prefs[name+'Id'];
+      select.replaceChildren();
+      const def=element(doc,'option','По умолчанию');def.value='';select.append(def);
+      for(const [index,d] of devices.entries()){
+        const option=element(doc,'option',d.label||('Устройство '+(index+1)));option.value=d.deviceId;select.append(option);
+      }
+      select.value=devices.some(d=>d.deviceId===chosen)?chosen:'';
+    }
+  }
+  async function setMedia(t,handle,name,next) {
+    const chosen=prefs[name+'Id'];
+    const id=next&&chosen&&(await availableDevices(name)).some(d=>d.deviceId===chosen)?chosen:'';
+    if(!active(t)||t.handle!==handle||handle.closed||handle.closing||t.closeFence)return false;
+    const participant=handle.room.localParticipant;
+    const options=id?{deviceId:id}:undefined;
+    if(name==='mic')await participant.setMicrophoneEnabled(next,options);
+    else await participant.setCameraEnabled(next,options);
+    if(active(t)&&t.handle===handle&&!handle.closed&&!handle.closing&&!t.closeFence){
+      t[name]=next;return true;
+    }
+    if(handle.closed||handle.closing)try{await handle.room.disconnect();}catch{}
+    return false;
+  }
+  async function restoreMedia(t,handle) {
+    let skipped=false;
+    for(const name of ['mic','camera']){
+      if(!prefs[name])continue;
+      if(!await permissionGranted(nav,name)){skipped=true;continue;}
+      if(!active(t)||t.handle!==handle||t.closeFence)return skipped;
+      try{if(!await setMedia(t,handle,name,true))skipped=true;}catch{skipped=true;}
+    }
+    return skipped;
+  }
   async function join(t) {
     if(!active(t)||t.busy||t.recovery||t.closeFence||t.handle||(!joinable(t.availability)&&!t.availability?.canStart))return;
     t.busy=true;show(t,'requesting','Проверяем доступ к звонку.');
@@ -449,7 +518,11 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       if(t.closeFence)return;
       if(room.state!=='connected')throw new Error();
       t.handle=handle;t.connectingHandle=null;
-      show(t,'connected','Связь установлена. Включите микрофон или камеру, когда будете готовы.');
+      const skipped=await restoreMedia(t,handle);
+      if(!active(t)||t.handle!==handle||t.closeFence)return;
+      show(t,'connected',skipped?'Связь установлена. Для сохранённых устройств требуется разрешение или ручное включение.':
+        t.mic||t.camera?'Связь установлена. Настройки устройств восстановлены.':'Связь установлена. Включите микрофон или камеру, когда будете готовы.');
+      void refreshDevices(t);
       if(watchQuality)observeLinkQuality(t,handle,room.localParticipant.connectionQuality,qualityLevels);
       if(needsObservedRefresh){
         try {
@@ -488,9 +561,9 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     show(t,'connected',fromWeakLink?'Выключаем камеру.':'Меняем настройку.');
     let message=fromWeakLink?'Камера выключена. Звонок продолжается.':'Связь установлена.';
     try{
-      if(name==='mic')await handle.room.localParticipant.setMicrophoneEnabled(next);
-      else await handle.room.localParticipant.setCameraEnabled(next);
-      if(active(t)&&t.handle===handle)t[name]=next;
+      if(await setMedia(t,handle,name,next)){
+        savePrefs({[name]:next});void refreshDevices(t);
+      }
     }catch{message=fromWeakLink?'Не получилось выключить камеру. Попробуйте ещё раз.':
       'Не получилось изменить настройку. Проверьте разрешения браузера.';}
     finally{
@@ -551,8 +624,24 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     if(board){board.hidden=true;controls.append(board);}
     const end=role==='teacher'?button('Завершить для всех','secondary tas-lesson-video-end',()=>void endForEveryone(t),'end'):null;
     if(end){end.hidden=true;controls.append(end);}
-    wrap.append(heading,statusBox,empty,remote,controls,shareLink);
-    return {wrap,dock,statusBox,controls,label,networkHint,networkAction,primary,refresh,mic,camera,leave:leaveButton,share,shareLink,end,board,remote,media,play};
+    const settings=element(doc,'details');settings.className='tas-call-preferences';
+    settings.append(element(doc,'summary','Настройки камеры и микрофона'));
+    const preferenceChecks={},deviceSelects={};
+    for(const [name,title] of [['mic','Микрофон'],['camera','Камера']]){
+      const row=element(doc,'div');row.className='tas-call-preference-row';
+      const label=element(doc,'label'),select=element(doc,'select');select.setAttribute('aria-label',title+' устройства');
+      const def=element(doc,'option','По умолчанию');def.value='';select.append(def);
+      select.addEventListener('change',()=>{if(active(t)&&!t[name])savePrefs({[name+'Id']:select.value});});
+      label.append(element(doc,'span',title),select);
+      const autoLabel=element(doc,'label'),check=element(doc,'input');check.type='checkbox';check.checked=prefs[name];
+      check.addEventListener('change',()=>{if(active(t))savePrefs({[name]:check.checked});});
+      autoLabel.append(check,element(doc,'span','Включать '+(name==='mic'?'микрофон':'камеру')+' при входе'));
+      row.append(label,autoLabel);settings.append(row);preferenceChecks[name]=check;deviceSelects[name]=select;
+    }
+    settings.append(element(doc,'p','Настройки сохраняются в этом браузере. При входе устройства включаются только с уже выданным разрешением браузера.'));
+    settings.addEventListener('toggle',()=>{if(settings.open)void refreshDevices(t);});
+    wrap.append(heading,statusBox,settings,empty,remote,controls,shareLink);
+    return {wrap,dock,statusBox,controls,label,settings,preferenceChecks,deviceSelects,networkHint,networkAction,primary,refresh,mic,camera,leave:leaveButton,share,shareLink,end,board,remote,media,play};
   }
   function clear(){
     const old=target;target=null;
@@ -570,7 +659,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
   }
   function sync(slot,lessonId,instance) {
     if(!getToken()){reset();return;}
-    if(!Object.is(authInstance,instance)){reset();authInstance=instance;}
+    if(!Object.is(authInstance,instance)){reset();authInstance=instance;prefs=readMediaPreferences(storage,preferenceKey);}
     if(!slot||!validId(lessonId)){clear();return;}
     lessonId=lessonId.toLowerCase();
     if(target?.id===lessonId&&Object.is(target.instance,instance)){
