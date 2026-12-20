@@ -167,6 +167,143 @@ public sealed partial class PostgresBackgroundJobQueueTests
         Assert.Null(await _fixture.Queue.ClaimAsync(workspace, LeaseDuration));
     }
 
+    [IsolatedPostgresFact]
+    public async Task MaterialBackfillPlansWithoutWritesAndResumesBoundedCommittedBatches()
+    {
+        var binding = await PrepareBackfillAsync();
+        const int fileBytes = PostgresBackgroundJobQueue.MaterialBackfillMaxFileBytes;
+        await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), fileBytes);
+        await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), fileBytes);
+        await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), fileBytes);
+        var foreign = Guid.NewGuid();
+        await InsertBackfillAssetAsync(foreign, Guid.NewGuid(), fileBytes);
+        await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), fileBytes, deleted: true);
+
+        var plan = await BackfillAsync(binding, apply: false, maxRecords: 3, maxBytes: fileBytes);
+        Assert.Equal(3L, plan.ActiveFiles);
+        Assert.Equal(3L, plan.EligibleFiles);
+        Assert.Equal(3L * fileBytes, plan.EligibleBytes);
+        Assert.Equal(3L, plan.UnscheduledFiles);
+        Assert.Equal(1, plan.BatchFiles);
+        Assert.Equal((long)fileBytes, plan.BatchBytes);
+        Assert.Null(await _fixture.Queue.ClaimAsync(binding.Workspace, LeaseDuration));
+
+        Assert.Equal(1, (await BackfillAsync(binding, apply: true, maxRecords: 3, maxBytes: fileBytes)).BatchFiles);
+        var duplicate = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => BackfillAsync(binding, apply: true, maxRecords: 3, maxBytes: fileBytes));
+        Assert.Equal("SA09_BACKFILL_BATCH_PENDING", duplicate.Message);
+        var lease = Assert.IsType<BackgroundJobLease>(await _fixture.Queue.ClaimAsync(binding.Workspace, LeaseDuration));
+        Assert.True(await _fixture.Queue.CompleteAsync(lease));
+        Assert.Equal(1, (await BackfillAsync(binding, apply: true, maxRecords: 1, maxBytes: fileBytes * 3)).BatchFiles);
+        var next = Assert.IsType<BackgroundJobLease>(await _fixture.Queue.ClaimAsync(binding.Workspace, LeaseDuration));
+        Assert.NotEqual(lease.PayloadJson, next.PayloadJson);
+        Assert.True(await _fixture.Queue.CompleteAsync(next));
+        Assert.Equal(1, (await BackfillAsync(binding, apply: true, maxRecords: 3, maxBytes: fileBytes * 3)).BatchFiles);
+        var last = Assert.IsType<BackgroundJobLease>(await _fixture.Queue.ClaimAsync(binding.Workspace, LeaseDuration));
+        Assert.NotEqual(lease.PayloadJson, last.PayloadJson);
+        Assert.NotEqual(next.PayloadJson, last.PayloadJson);
+        Assert.True(await _fixture.Queue.CompleteAsync(last));
+        var done = await BackfillAsync(binding, apply: true, maxRecords: 3, maxBytes: fileBytes * 3);
+        Assert.Equal(3L, done.CompletedJobs);
+        Assert.Equal(0L, done.UnscheduledFiles);
+        Assert.Equal(0, done.BatchFiles);
+        Assert.Null(await _fixture.Queue.ClaimAsync(foreign, LeaseDuration));
+        Assert.Equal(3L, done.ActiveFiles); // Copy scheduling never removes a source.
+    }
+
+    [IsolatedPostgresFact]
+    public async Task MaterialBackfillRejectsWrongBindingInvalidMetadataAndConflictingJobsAtomically()
+    {
+        var binding = await PrepareBackfillAsync();
+        const int fileBytes = PostgresBackgroundJobQueue.MaterialBackfillMaxFileBytes;
+        var wrongBucket = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            BackfillAsync(binding with { Bucket = "other-bucket" }, apply: false, maxRecords: 1, maxBytes: fileBytes));
+        Assert.Equal("SA09_BACKFILL_BINDING_REJECTED", wrongBucket.Message);
+        var badBudget = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            BackfillAsync(binding, apply: true, maxRecords: 11, maxBytes: fileBytes));
+        Assert.Equal("SA09_BACKFILL_CONFIG_REJECTED", badBudget.Message);
+
+        var invalid = await PrepareBackfillAsync();
+        await InsertBackfillAssetAsync(invalid.Workspace, Guid.NewGuid(), 6 * 1024 * 1024);
+        await InsertBackfillAssetAsync(invalid.Workspace, Guid.NewGuid(), 100, hasContent: false);
+        var invalidPlan = await BackfillAsync(invalid, apply: false, maxRecords: 1, maxBytes: fileBytes);
+        Assert.Equal(2L, invalidPlan.ActiveFiles);
+        Assert.Equal(0L, invalidPlan.EligibleFiles);
+        Assert.Equal("SA09_BACKFILL_REVIEW_REQUIRED", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            BackfillAsync(invalid, apply: true, maxRecords: 1, maxBytes: fileBytes))).Message);
+        Assert.Null(await _fixture.Queue.ClaimAsync(invalid.Workspace, LeaseDuration));
+
+        var conflict = Guid.NewGuid();
+        await InsertBackfillAssetAsync(binding.Workspace, conflict, 100);
+        await InsertBackfillAssetAsync(binding.Workspace, Guid.NewGuid(), 100);
+        await _fixture.Queue.EnqueueAsync(binding.Workspace, "fixture.transcode", $"file:{conflict:D}:{new string('a', 64)}", "{}", 5);
+        var conflictPlan = await BackfillAsync(binding, apply: false, maxRecords: 1, maxBytes: fileBytes);
+        Assert.Equal(1L, conflictPlan.FailedOrConflictingJobs);
+        Assert.Equal("SA09_BACKFILL_REVIEW_REQUIRED", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            BackfillAsync(binding, apply: true, maxRecords: 1, maxBytes: fileBytes))).Message);
+        Assert.Null(await _fixture.Queue.ClaimAsync(binding.Workspace, new[] { "sa09.material.copy.v1" }, LeaseDuration));
+    }
+
+    private async Task<PostgresBackgroundJobQueue.MaterialBackfillBinding> PrepareBackfillAsync()
+    {
+        PostgresBackgroundJobQueue.MaterialBackfillBinding binding = new(Guid.NewGuid(), Guid.NewGuid(),
+            "https://s3.example.invalid", "test-materials", "ru-1");
+        await using var command = _fixture.Source.CreateCommand("""
+            CREATE SCHEMA IF NOT EXISTS platform;
+            CREATE TABLE IF NOT EXISTS platform."TeacherFileAssets" (
+                "WorkspaceId" uuid NOT NULL, "Id" uuid NOT NULL, "SizeBytes" bigint NOT NULL, "Sha256" text NOT NULL,
+                "DeletedAt" timestamptz, PRIMARY KEY ("WorkspaceId", "Id")
+            );
+            CREATE TABLE IF NOT EXISTS platform."TeacherFileContents" (
+                "WorkspaceId" uuid NOT NULL, "FileId" uuid NOT NULL, PRIMARY KEY ("WorkspaceId", "FileId")
+            );
+            CREATE TABLE IF NOT EXISTS tas_background_sa09.material_worker_bindings (
+                deployment_id uuid NOT NULL, workspace_id uuid NOT NULL, object_origin text NOT NULL,
+                object_bucket text NOT NULL, object_region text NOT NULL, enabled boolean NOT NULL,
+                PRIMARY KEY (deployment_id, workspace_id)
+            );
+            INSERT INTO tas_background_sa09.material_worker_bindings
+                VALUES (@deployment, @workspace, @origin, @bucket, @region, true)
+            """);
+        command.Parameters.AddWithValue("workspace", binding.Workspace);
+        command.Parameters.AddWithValue("deployment", binding.Deployment);
+        command.Parameters.AddWithValue("origin", binding.Origin);
+        command.Parameters.AddWithValue("bucket", binding.Bucket);
+        command.Parameters.AddWithValue("region", binding.Region);
+        await command.ExecuteNonQueryAsync();
+        return binding;
+    }
+
+    private async Task InsertBackfillAssetAsync(Guid workspace, Guid id, long size, bool deleted = false, bool hasContent = true)
+    {
+        await using var command = _fixture.Source.CreateCommand("""
+            INSERT INTO platform."TeacherFileAssets"
+                VALUES (@workspace, @id, @size, repeat('A', 64), CASE WHEN @deleted THEN now() END);
+            INSERT INTO platform."TeacherFileContents" SELECT @workspace, @id WHERE @hasContent
+            """);
+        command.Parameters.AddWithValue("workspace", workspace);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("size", size);
+        command.Parameters.AddWithValue("deleted", deleted);
+        command.Parameters.AddWithValue("hasContent", hasContent);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<PostgresBackgroundJobQueue.MaterialBackfillReport> BackfillAsync(
+        PostgresBackgroundJobQueue.MaterialBackfillBinding binding, bool apply, int maxRecords, int maxBytes)
+    {
+        await using var connection = await _fixture.Source.OpenConnectionAsync();
+        await using var tx = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        if (!apply)
+        {
+            await using var readOnly = new NpgsqlCommand("SET TRANSACTION READ ONLY", connection, tx);
+            await readOnly.ExecuteNonQueryAsync();
+        }
+        var result = await PostgresBackgroundJobQueue.MaterialBackfillInTransactionAsync(tx, binding, maxRecords, maxBytes, apply);
+        await tx.CommitAsync();
+        return result;
+    }
+
     private async Task PrepareOutboxFixtureDomainAsync()
     {
         await using var command = _fixture.Source.CreateCommand("""
