@@ -995,6 +995,14 @@ export interface TeacherTopicTaskRequest {
   taskId: string;
 }
 
+export interface CreateInvoice {
+  requestId: string;
+  membershipId: string;
+  description: string;
+  amount: number;
+  dueOn?: string | null;
+}
+
 export class TasApiError extends Error {
   constructor(public readonly status: number) { super("TAS API request failed (" + status + ")"); this.name = "TasApiError"; }
 }
@@ -6182,6 +6190,46 @@ const schemas: Readonly<Record<string, Schema>> = {
       "taskId"
     ],
     "description": "Attach an existing template to a topic. IDs must be nonempty; no task or pupil assignment is created."
+  },
+  "CreateInvoice": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "membershipId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "description": {
+        "type": "string",
+        "description": "The server trims the description and requires 1–160 characters without control characters."
+      },
+      "amount": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 9999999999.99,
+        "description": "Positive currency amount with at most two decimal places."
+      },
+      "dueOn": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "requestId",
+      "membershipId",
+      "description",
+      "amount"
+    ]
   }
 };
 function matches(value: unknown, schema: Schema): boolean {
@@ -6194,7 +6242,7 @@ function matches(value: unknown, schema: Schema): boolean {
     case "string": return typeof value === "string" && (!schema.pattern || new RegExp(schema.pattern).test(value)) && (schema.format !== "uuid" || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) && (schema.format !== "date-time" || (value.includes("T") && Number.isFinite(Date.parse(value)))) && (schema.format !== "date" || (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) && !value.startsWith("0000-") && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value));
     case "boolean": return typeof value === "boolean";
     case "integer": return typeof value === "number" && Number.isInteger(value) && (schema.format !== "int32" || (value >= -2147483648 && value <= 2147483647)) && (schema.format !== "int64" || Number.isSafeInteger(value)) && (schema.minimum === undefined || value >= schema.minimum) && (schema.maximum === undefined || value <= schema.maximum);
-    case "number": return typeof value === "number" && Number.isFinite(value);
+    case "number": return typeof value === "number" && Number.isFinite(value) && (schema.minimum === undefined || value >= schema.minimum) && (schema.maximum === undefined || value <= schema.maximum);
     case "array": return Array.isArray(value) && !!schema.items && (schema.minItems === undefined || value.length >= schema.minItems) && (schema.maxItems === undefined || value.length <= schema.maxItems) && value.every(v => matches(v, schema.items!));
     case "object": {
       if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -6754,6 +6802,12 @@ export class TasWriteClient extends TasTransport {
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<TeacherLessonTopicSet>("/api/v1/teacher/lesson-topics", {"$ref":"#/components/schemas/TeacherLessonTopicSet"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async createTuitionInvoice(input: CreateInvoice, signal?: AbortSignal): Promise<Invoice> {
+    const schema = {"$ref":"#/components/schemas/CreateInvoice"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<Invoice>("/api/v1/teacher/tuition-invoices", {"$ref":"#/components/schemas/Invoice"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
   }
   async savePupilFeedbackDraft(membershipId: string, input: SaveFeedbackRequest, signal?: AbortSignal): Promise<FeedbackDraftView> {
     if (!matches(membershipId, { type: "string", format: "uuid" })) throw new TasContractError();
