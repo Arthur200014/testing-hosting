@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using TestingHosting.Platform.Classes;
@@ -12,14 +13,36 @@ internal sealed partial class S3PrivateMaterialObjectStore : IPrivateMaterialObj
 {
     private readonly IAmazonS3 client;
     private readonly string bucket;
+    private readonly bool fixedLengthSignedPut;
 
-    internal S3PrivateMaterialObjectStore(IAmazonS3 client, string bucket)
+    internal static AmazonS3Config WorkerClientConfig(string origin, string bucket, string region, out bool fixedLengthSignedPut)
+    {
+        fixedLengthSignedPut = origin == "https://s3.twcstorage.ru" &&
+            bucket == "tas-materials-arthur-265727" && region == "ru-1";
+        var config = new AmazonS3Config
+        {
+            ServiceURL = origin,
+            AuthenticationRegion = region,
+            ForcePathStyle = true,
+            Timeout = TimeSpan.FromSeconds(10),
+            MaxErrorRetry = 0
+        };
+        // Timeweb documents a SHA-256 digest of the fixed request body. Suppress
+        // optional flexible-checksum trailers there; required checksums, TLS,
+        // SigV4 signing and the application byte/signature checks remain enabled.
+        if (fixedLengthSignedPut)
+            config.RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED;
+        return config;
+    }
+
+    internal S3PrivateMaterialObjectStore(IAmazonS3 client, string bucket, bool fixedLengthSignedPut = false)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
         if (bucket is null || !BucketPattern().IsMatch(bucket) || bucket.Contains("..") ||
             IPAddress.TryParse(bucket, out _))
             throw new ArgumentException("Expected a plain private bucket name.", nameof(bucket));
         this.bucket = bucket;
+        this.fixedLengthSignedPut = fixedLengthSignedPut;
     }
 
     public async Task<bool> CreateIfAbsentAsync(string key, Stream content, long length, CancellationToken ct)
@@ -35,7 +58,7 @@ internal sealed partial class S3PrivateMaterialObjectStore : IPrivateMaterialObj
         {
             // No ACL means no public grants. Provider-side block-public and immutability
             // policies are still mandatory deployment gates; this adapter cannot change them.
-            var result = await client.PutObjectAsync(new PutObjectRequest
+            var request = new PutObjectRequest
             {
                 BucketName = bucket,
                 Key = key,
@@ -43,7 +66,13 @@ internal sealed partial class S3PrivateMaterialObjectStore : IPrivateMaterialObj
                 AutoCloseStream = false,
                 ContentType = "application/octet-stream",
                 IfNoneMatch = "*"
-            }, ct);
+            };
+            if (fixedLengthSignedPut)
+            {
+                request.UseChunkEncoding = false;
+                request.DisablePayloadSigning = false;
+            }
+            var result = await client.PutObjectAsync(request, ct);
             if (result.HttpStatusCode != HttpStatusCode.OK)
                 throw new IOException("Private object creation returned an unexpected status.");
             return true;
