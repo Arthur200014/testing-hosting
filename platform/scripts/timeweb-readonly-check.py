@@ -25,7 +25,7 @@ NEW_API_PROBE = "/api/v1/teacher/schedule-rules/period-preview"
 # This route returns the editor's public HTML only when the hosted Node relay is running.
 # Health 200 alone did not catch the previous HTTP 502 relay failure.
 BOARD_CHECKS = (
-    ("/board-pilot/board/", {200}, "<title>Изолированный прототип доски</title>".encode("utf-8")),
+    ("/board-pilot/board/", {200}, "<title>Доска TAS</title>".encode("utf-8")),
     ("/board-pilot/cabinet/teacher.html", {200}, b"Teacher AI Student"),
 )
 
