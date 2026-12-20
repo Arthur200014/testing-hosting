@@ -16,6 +16,16 @@ test('old scenes keep their base page; only explicit live TAS frames are page na
  assert.deepEqual(pageTarget(all,'missing'),[]);
  const spec=newPageSpec(all);assert.ok(spec.x>page.x+page.width);assert.equal(spec.name,'Страница 3');assert.equal(spec.customData.tasBoardPage,1);
 });
+test('a new page leaves its normal gap beyond rotated scene content',()=>{
+ const rectangle={id:'rotated',type:'rectangle',x:100,y:80,width:100,height:800,angle:Math.PI/2};
+ const deleted={...rectangle,id:'deleted',x:5000,isDeleted:true};
+ const scene=[rectangle,deleted];
+ const prior=structuredClone(scene);
+ const page=newPageSpec(scene);
+ assert.ok(Math.abs(page.x-710)<1e-8,'Rotated rectangle ends at 550; a new page starts 160 units farther right');
+ assert.equal(newPageSpec([{...rectangle,angle:0},deleted]).x,360);
+ assert.deepEqual(scene,prior,'Creating a page spec cannot move existing elements');
+});
 test('timer format, search, presets and quiet sync states are deterministic',()=>{
  assert.equal(timerLabel(0),'00:00');assert.equal(timerLabel(61001),'01:01');assert.equal(timerLabel(3601000),'01:00:01');
  assert.equal(statusKind('Сохранено'),'ready');assert.equal(statusKind('Не сохранено'),'pending');assert.equal(statusKind('Нет связи — правки не подтверждены'),'problem');
