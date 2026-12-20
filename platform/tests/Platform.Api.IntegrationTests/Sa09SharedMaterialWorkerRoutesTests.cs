@@ -3,6 +3,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Amazon.Runtime;
+using Amazon.S3;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -30,7 +33,7 @@ public sealed partial class TeacherSessionTests
             connection.Username != "platform_tests" || connection.Port < 1024)
             throw new InvalidOperationException("Refusing to run outside the isolated SA-09 fixture.");
 
-        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(70));
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var ct = lifetime.Token;
         await using (var seed = factory.Services.CreateAsyncScope())
         {
@@ -119,6 +122,72 @@ public sealed partial class TeacherSessionTests
         Task boardProbe = WriteAndReplayAsync();
         await Task.WhenAll(fileProbe, boardProbe).WaitAsync(probeDeadline.Token);
         await WriteMarkerAsync("probe-passed", "PASS");
+
+        // The controller waits for a new worker generation to actually read back the
+        // existing object and record the exact, successful receipt. An object alone is not enough.
+        while (!File.Exists(Path.Combine(path, "copy-verified.json")))
+            await Task.Delay(TimeSpan.FromMilliseconds(50), ct);
+        using var configuration = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(path, "copy-verified.json"), ct));
+        var settings = configuration.RootElement;
+        var origin = settings.GetProperty("origin").GetString()!;
+        Assert.True(Uri.TryCreate(origin, UriKind.Absolute, out var s3Uri));
+        Assert.Equal(Uri.UriSchemeHttp, s3Uri!.Scheme);
+        Assert.Equal("127.0.0.1", s3Uri.Host);
+        Assert.InRange(s3Uri.Port, 1024, 65535);
+        var deployment = settings.GetProperty("deployment").GetGuid();
+        var bucket = Environment.GetEnvironmentVariable("SA09_S3_FIXTURE_BUCKET") ?? "";
+        Assert.StartsWith("tas-sa09-", bucket);
+        using var readHost = host.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<IVerifiedTeacherMaterialRead>(_ => new Sa09MaterialRead(
+                new AmazonS3Client(new BasicAWSCredentials(
+                    Environment.GetEnvironmentVariable("SA09_S3_FIXTURE_ACCESS_KEY"),
+                    Environment.GetEnvironmentVariable("SA09_S3_FIXTURE_SECRET_KEY")), new AmazonS3Config
+                    {
+                        ServiceURL = origin, AuthenticationRegion = "us-east-1",
+                        ForcePathStyle = true, MaxErrorRetry = 0
+                    }), owner.WorkspaceId, deployment, origin, bucket, "us-east-1", file))));
+        using var readTeacher = readHost.CreateClient();
+        readTeacher.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", teacher.AccessToken);
+        using var readPupil = readHost.CreateClient();
+        readPupil.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);
+        var teacherDownload = $"/api/v1/teacher/files/{file}/content";
+        var pupilDownload = $"/api/v1/files/{file}/content";
+
+        // Confirmation that the known file ID and candidate do not grant pupil access.
+        using (var unlinked = await readPupil.GetAsync(pupilDownload, ct))
+            Assert.Equal(HttpStatusCode.NotFound, unlinked.StatusCode);
+        using var createdClass = await readTeacher.PostAsJsonAsync("/api/v1/teacher/classes",
+            new TeacherCreateClassRequest(Guid.NewGuid(), pupil, "Synthetic SA-09 private material"), ct);
+        Assert.Equal(HttpStatusCode.Created, createdClass.StatusCode);
+        var classView = Assert.IsType<TeacherClassView>(await createdClass.Content.ReadFromJsonAsync<TeacherClassView>(ct));
+        using var linked = await readTeacher.PostAsJsonAsync("/api/v1/teacher/class-materials",
+            new TeacherClassMaterialWriteRequest(Guid.NewGuid(), classView.Id, "individual", material.Id), ct);
+        Assert.Equal(HttpStatusCode.Created, linked.StatusCode);
+
+        // A distinguishable sentinel only in this disposable DB shows the final download
+        // really came from S3, not from a hidden fallback. Do not remove prior bytes.
+        var legacy = bytes.Select(value => (byte)(value ^ 1)).ToArray();
+        await using var assertions = readHost.Services.CreateAsyncScope();
+        var cutoverDb = assertions.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        Assert.Equal(1, await cutoverDb.TeacherFileContents
+            .Where(x => x.WorkspaceId == owner.WorkspaceId && x.FileId == file)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Bytes, legacy), ct));
+        Assert.Equal(bytes, await readTeacher.GetByteArrayAsync(teacherDownload, ct));
+        Assert.Equal(bytes, await readPupil.GetByteArrayAsync(pupilDownload, ct));
+
+        // In the same fixture, revoking the binding must cause the unmodified GET
+        // routes to use the PostgreSQL fallback even while the S3 candidate still exists.
+        Assert.Equal(1, await cutoverDb.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE tas_background_sa09.material_worker_bindings SET enabled = false
+            WHERE workspace_id = {owner.WorkspaceId} AND deployment_id = {deployment}
+            """, ct));
+        Assert.Equal(legacy, await readTeacher.GetByteArrayAsync(teacherDownload, ct));
+        Assert.Equal(legacy, await readPupil.GetByteArrayAsync(pupilDownload, ct));
+        Assert.Equal(1, await cutoverDb.TeacherFileContents
+            .Where(x => x.WorkspaceId == owner.WorkspaceId && x.FileId == file)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Bytes, bytes), ct));
+
 
         async Task ReadOrdinaryFileAsync()
         {

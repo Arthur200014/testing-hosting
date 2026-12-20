@@ -118,6 +118,7 @@ def main():
                     "ordinary API did not upload the expected file to the worker's PostgreSQL DB")
             sql(args.role_schema.read_text(encoding="utf-8"))
             key = f"candidates/v1/{workspace.replace('-', '')}/{file.replace('-', '')}/{digest}"
+            idempotency = f"file:{file}:{digest}"
             payload = json.dumps({"fileId": file, "sizeBytes": size, "sha256": digest})
             with FixtureS3ResponseGate(int(s3[1]), bucket, key) as gate:
                 origin = f"http://127.0.0.1:{gate.port}"
@@ -125,7 +126,7 @@ def main():
                     (deployment_id,workspace_id,object_origin,object_bucket,object_region,enabled) VALUES
                     ('{DEPLOYMENT}','{workspace}','{origin}','{bucket}','{REGION}',true);
                     INSERT INTO {SCHEMA}.jobs (workspace_id,job_id,kind,idempotency_key,payload,max_attempts)
-                    VALUES ('{workspace}','{JOB}','sa09.material.copy.v1','{JOB}','{payload}',3);""")
+                    VALUES ('{workspace}','{JOB}','sa09.material.copy.v1','{idempotency}','{payload}',3);""")
                 worker_command = ["dotnet", str(args.worker.resolve()), "--isolated-material-copy"]
                 material_env = {
                     **worker_env,
@@ -159,9 +160,26 @@ def main():
                             "unexpected S3 traffic during the shared probe")
                     worker.stop()
                     require(job_state() == "running:1", "fixture shutdown terminally wrote the held job")
-                    require(fixture.wait(timeout=12) == 0, "ordinary API/SignalR fixture ended unsuccessfully")
                     print("PASS ordinary authenticated download and SignalR submit/replay while same-DB worker awaited S3",
                           flush=True)
+                    successor = Worker(worker_command, {**material_env, "Sa09MaterialFixture__SharedApi": "true"})
+                    try:
+                        successor.event("worker_started")
+                        successor.event("job_started", generation=2)
+                        require(gate.recovery_saw_existing.wait(timeout=12), "same S3 candidate was not reverified")
+                        successor.event("candidate_reverified")
+                        successor.event("job_finished", outcome="Succeeded")
+                        require(job_state() == "succeeded:2", "worker did not finish the exact candidate receipt")
+                        tmp_marker = control / "copy-verified.tmp"
+                        tmp_marker.write_text(json.dumps({"origin": origin, "deployment": DEPLOYMENT}), encoding="utf-8")
+                        tmp_marker.rename(control / "copy-verified.json")
+                        require(fixture.wait(timeout=22) == 0, "ordinary protected S3 read or fallback failed")
+                        require(gate.put_statuses == [200, 412] and gate.unexpected_puts == 0 and gate.failure is None,
+                                "private read used an unexpected object-store write")
+                        print("PASS ordinary teacher/pupil verified private S3 download, unlinked denial and PostgreSQL fallback",
+                              flush=True)
+                    finally:
+                        successor.destroy()
                 finally:
                     worker.destroy()
         finally:
