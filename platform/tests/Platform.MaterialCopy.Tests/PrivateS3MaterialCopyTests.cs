@@ -42,7 +42,9 @@ public sealed class PrivateS3MaterialCopyTests
         Assert.True(fixedPut);
         Assert.Equal(RequestChecksumCalculation.WHEN_REQUIRED, config.RequestChecksumCalculation);
         var observed = await ObserveTlsPutAsync(config, fixedPut, host, bucket, key, body, ct);
-        Assert.Equal($"PUT /{bucket}/{key} HTTP/1.1", observed.RequestLine);
+        // The SDK's operation marker is signed normally and is unchanged by the wire profile.
+        Assert.Equal($"PUT /{bucket}/{key}?x-id=PutObject HTTP/1.1", observed.RequestLine);
+        Assert.Equal(baseline.RequestLine, observed.RequestLine);
         Assert.Equal("*", observed.Headers["If-None-Match"]);
         Assert.Equal(body.Length, int.Parse(observed.Headers["Content-Length"]));
         Assert.Equal(body, observed.Body);
