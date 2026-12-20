@@ -291,6 +291,7 @@ AnnouncementEndpoints.Register(builder.Services);
 RepresentativeEndpoints.Register(builder.Services);
 IndividualClassEndpoints.Register(builder.Services);
 MaterialEndpoints.Register(builder.Services);
+Sa09MaterialRead.Register(builder);
 CurriculumEndpoints.Register(builder.Services);
 RecordingEndpoints.Register(builder.Services);
 GroupEndpoints.Register(builder.Services);
