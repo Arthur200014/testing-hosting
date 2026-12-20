@@ -75,7 +75,8 @@ if (args.Contains("--sa09-provision-main-material-queue", StringComparer.Ordinal
 // An explicit owner console command, never an HTTP endpoint or a startup task.
 var sa09BackfillCommand = args.FirstOrDefault(arg => arg is
     TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MaterialBackfillPlanCommand or
-    TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MaterialBackfillApplyCommand);
+    TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MaterialBackfillApplyCommand or
+    TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MaterialRetryCommand);
 if (sa09BackfillCommand is not null)
 {
     try
@@ -85,6 +86,14 @@ if (sa09BackfillCommand is not null)
             TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MaterialBackfillApplyCommand;
         var backfill = WebApplication.CreateBuilder([]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        if (sa09BackfillCommand == TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.MaterialRetryCommand)
+        {
+            if (!await TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.RunMainMaterialRetryAsync(
+                    backfill.Environment, backfill.Configuration, timeout.Token))
+                throw new InvalidOperationException("SA09_MATERIAL_RETRY_REFUSED");
+            Console.WriteLine("SA09_MATERIAL_RETRY_QUEUED");
+            return;
+        }
         var result = await TestingHosting.Platform.BackgroundJobs.PostgresBackgroundJobQueue.RunMainMaterialBackfillAsync(
             backfill.Environment, backfill.Configuration, apply, timeout.Token);
         Console.WriteLine(FormattableString.Invariant(
@@ -93,7 +102,8 @@ if (sa09BackfillCommand is not null)
     catch (InvalidOperationException error) when (error.Message is
         "SA09_BACKFILL_CONFIG_REJECTED" or "SA09_BACKFILL_OWNER_REJECTED" or
         "SA09_BACKFILL_BUSY" or "SA09_BACKFILL_BINDING_REJECTED" or
-        "SA09_BACKFILL_BATCH_PENDING" or "SA09_BACKFILL_REVIEW_REQUIRED")
+        "SA09_BACKFILL_BATCH_PENDING" or "SA09_BACKFILL_REVIEW_REQUIRED" or
+        "SA09_MATERIAL_RETRY_CONFIG_REJECTED" or "SA09_MATERIAL_RETRY_REFUSED")
     {
         Console.Error.WriteLine(error.Message);
         Environment.ExitCode = 1;
