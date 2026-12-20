@@ -9,6 +9,7 @@ internal interface IPrivateMaterialObjectStore
         Func<Stream, CancellationToken, Task<TResult>> read, CancellationToken ct);
 }
 
+internal enum PrivateMaterialCopyPhase { Create, ReadBack }
 internal enum PrivateMaterialCopyStatus { ScopeDenied, SourceRejected, DestinationRejected, Verified }
 internal sealed record PrivateMaterialCopyReceipt(PrivateMaterialCopyStatus Status,
     string? ObjectKey = null, bool Created = false);
@@ -19,7 +20,8 @@ internal sealed class PrivateMaterialCopy(IPrivateMaterialObjectStore store)
         $"candidates/v1/{workspaceId:N}/{fileId:N}/{digest.ToLowerInvariant()}";
 
     internal async Task<PrivateMaterialCopyReceipt> CopyAndVerifyAsync(Guid workspaceId,
-        TeacherFileAsset asset, Stream source, CancellationToken ct = default)
+        TeacherFileAsset asset, Stream source, CancellationToken ct = default,
+        Action<PrivateMaterialCopyPhase>? observeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(asset);
         ArgumentNullException.ThrowIfNull(source);
@@ -50,11 +52,13 @@ internal sealed class PrivateMaterialCopy(IPrivateMaterialObjectStore store)
         var key = CandidateKey(workspaceId, snapshot.Id, snapshot.Sha256);
         buffer.Position = 0;
         ct.ThrowIfCancellationRequested();
+        observeProvider?.Invoke(PrivateMaterialCopyPhase.Create);
         var created = await store.CreateIfAbsentAsync(key, buffer, snapshot.SizeBytes, ct);
 
         // After a lost response/retry the candidate can already exist. Never infer that its
         // contents match, even with a digest in the key: read back through the same private store.
         ct.ThrowIfCancellationRequested();
+        observeProvider?.Invoke(PrivateMaterialCopyPhase.ReadBack);
         var status = await store.ReadAsync(key,
             (candidate, readCt) => TeacherFileCopyVerifier.VerifyAsync(snapshot, candidate, readCt), ct);
         ct.ThrowIfCancellationRequested();

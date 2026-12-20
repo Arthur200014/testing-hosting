@@ -182,6 +182,7 @@ def main():
             enqueue(BAD_JOBS[1], FOREIGN_FILE)
             enqueue(BAD_JOBS[2], DELETED_FILE)
             for _ in BAD_JOBS:
+                successor.event("material_copy_failure", phase="source", reason="source_missing_or_changed", http_status=None)
                 successor.event("job_finished", outcome="DeadLettered")
             for job in BAD_JOBS:
                 require(state(job) == "dead:1", "invalid source did not fail permanently")

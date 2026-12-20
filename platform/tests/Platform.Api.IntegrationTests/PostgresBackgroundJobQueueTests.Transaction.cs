@@ -245,6 +245,60 @@ public sealed partial class PostgresBackgroundJobQueueTests
         Assert.Null(await _fixture.Queue.ClaimAsync(binding.Workspace, new[] { "sa09.material.copy.v1" }, LeaseDuration));
     }
 
+    [IsolatedPostgresFact]
+    public async Task MaterialRetryRearmsOnlyTheSameDeadJobWithoutReusingAGeneration()
+    {
+        var binding = await PrepareBackfillAsync();
+        var file = Guid.NewGuid();
+        await InsertBackfillAssetAsync(binding.Workspace, file, 100);
+        await InsertBackfillAssetAsync(Guid.NewGuid(), file, 100);
+        Assert.Equal(1, (await BackfillAsync(binding, apply: true, maxRecords: 1,
+            maxBytes: PostgresBackgroundJobQueue.MaterialBackfillMaxFileBytes)).BatchFiles);
+        var first = Assert.IsType<BackgroundJobLease>(await _fixture.Queue.ClaimAsync(binding.Workspace, LeaseDuration));
+        Assert.Equal(1, first.Generation);
+        Assert.True(await _fixture.Queue.FailAsync(first));
+        Assert.False(await RetryAsync(binding, file, 2));
+        Assert.False(await RetryAsync(binding, Guid.NewGuid(), 1));
+        Assert.Equal("SA09_BACKFILL_BINDING_REJECTED", (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => RetryAsync(binding with { Bucket = "other-bucket" }, file, 1))).Message);
+        Assert.Equal(1L, (await BackfillAsync(binding, apply: false, maxRecords: 1,
+            maxBytes: PostgresBackgroundJobQueue.MaterialBackfillMaxFileBytes)).FailedOrConflictingJobs);
+        Assert.True(await RetryAsync(binding, file, 1));
+        Assert.Equal("SA09_BACKFILL_BATCH_PENDING", (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => RetryAsync(binding, file, 1))).Message);
+        Assert.False(await _fixture.Queue.CompleteAsync(first));
+
+        for (var generation = 2; generation <= 5; generation++)
+        {
+            var next = Assert.IsType<BackgroundJobLease>(await _fixture.Queue.ClaimAsync(binding.Workspace, LeaseDuration));
+            Assert.Equal(generation, next.Generation);
+            Assert.Equal(first.JobId, next.JobId);
+            Assert.Equal(first.PayloadJson, next.PayloadJson);
+            Assert.False(await _fixture.Queue.CompleteAsync(first));
+            Assert.True(await _fixture.Queue.FailAsync(next));
+            Assert.False(await RetryAsync(binding, file, generation - 1)); // A lost-ack caller cannot rearm a later failure.
+            if (generation < 5) Assert.True(await RetryAsync(binding, file, generation));
+        }
+
+        Assert.Equal("SA09_MATERIAL_RETRY_CONFIG_REJECTED", (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => RetryAsync(binding, file, 5))).Message);
+        Assert.Null(await _fixture.Queue.ClaimAsync(binding.Workspace, LeaseDuration));
+        var exhausted = await BackfillAsync(binding, apply: false, maxRecords: 1,
+            maxBytes: PostgresBackgroundJobQueue.MaterialBackfillMaxFileBytes);
+        Assert.Equal(1L, exhausted.ActiveFiles);
+        Assert.Equal(1L, exhausted.FailedOrConflictingJobs);
+        Assert.Equal(0L, exhausted.UnscheduledFiles);
+    }
+
+    private async Task<bool> RetryAsync(PostgresBackgroundJobQueue.MaterialBackfillBinding binding, Guid file, int attempts)
+    {
+        await using var connection = await _fixture.Source.OpenConnectionAsync();
+        await using var tx = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        var result = await PostgresBackgroundJobQueue.MaterialRetryInTransactionAsync(tx, binding, file, attempts);
+        await tx.CommitAsync();
+        return result;
+    }
+
     private async Task<PostgresBackgroundJobQueue.MaterialBackfillBinding> PrepareBackfillAsync()
     {
         PostgresBackgroundJobQueue.MaterialBackfillBinding binding = new(Guid.NewGuid(), Guid.NewGuid(),

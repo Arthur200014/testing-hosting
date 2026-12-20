@@ -9,6 +9,7 @@ internal sealed partial class PostgresBackgroundJobQueue
 {
     internal const string MaterialBackfillPlanCommand = "--sa09-plan-main-material-backfill";
     internal const string MaterialBackfillApplyCommand = "--sa09-enqueue-main-material-backfill";
+    internal const string MaterialRetryCommand = "--sa09-retry-main-material-copy";
     internal const int MaterialBackfillMaxRecords = 10;
     internal const int MaterialBackfillMaxFileBytes = 5 * 1024 * 1024;
     internal const int MaterialBackfillMaxBytes = 25 * 1024 * 1024;
@@ -18,8 +19,34 @@ internal sealed partial class PostgresBackgroundJobQueue
         long CompletedJobs, long PendingJobs, long FailedOrConflictingJobs, long UnscheduledFiles,
         int BatchFiles, long BatchBytes);
 
-    internal static async Task<MaterialBackfillReport> RunMainMaterialBackfillAsync(
+    internal static Task<MaterialBackfillReport> RunMainMaterialBackfillAsync(
         IHostEnvironment environment, IConfiguration config, bool apply, CancellationToken ct)
+    {
+        var backfill = config.GetSection("Sa09MaterialBackfill");
+        if (!int.TryParse(backfill["MaxRecords"], NumberStyles.None, CultureInfo.InvariantCulture, out var maxRecords) ||
+            !int.TryParse(backfill["MaxBytes"], NumberStyles.None, CultureInfo.InvariantCulture, out var maxBytes) ||
+            !IsMaterialBackfillBudgetValid(maxRecords, maxBytes) || (apply && backfill["Enabled"] != "true"))
+            throw new InvalidOperationException("SA09_BACKFILL_CONFIG_REJECTED");
+        return RunMainMaterialOwnerCommandAsync(environment, config, apply,
+            (tx, binding, token) => MaterialBackfillInTransactionAsync(tx, binding, maxRecords, maxBytes, apply, token), ct);
+    }
+
+    internal static Task<bool> RunMainMaterialRetryAsync(IHostEnvironment environment, IConfiguration config, CancellationToken ct)
+    {
+        var retry = config.GetSection("Sa09MaterialRetry");
+        if (retry["Enabled"] != "true" || config["Sa09MaterialProducer:Enabled"] != "false" ||
+            !Guid.TryParseExact(retry["FileId"], "D", out var file) || file == Guid.Empty ||
+            !int.TryParse(retry["ExpectedAttempts"], NumberStyles.None, CultureInfo.InvariantCulture, out var attempts) ||
+            attempts is < 1 or > 4)
+            throw new InvalidOperationException("SA09_MATERIAL_RETRY_CONFIG_REJECTED");
+
+        return RunMainMaterialOwnerCommandAsync(environment, config, true,
+            (tx, binding, token) => MaterialRetryInTransactionAsync(tx, binding, file, attempts, token), ct);
+    }
+
+    private static async Task<TResult> RunMainMaterialOwnerCommandAsync<TResult>(
+        IHostEnvironment environment, IConfiguration config, bool write,
+        Func<NpgsqlTransaction, MaterialBackfillBinding, CancellationToken, Task<TResult>> run, CancellationToken ct)
     {
         const string mainOrigin = "https://arthur200014-testing-hosting-8c4e.twc1.net";
         const string objectOrigin = "https://s3.twcstorage.ru";
@@ -27,16 +54,12 @@ internal sealed partial class PostgresBackgroundJobQueue
         const string region = "ru-1";
         var producer = config.GetSection("Sa09MaterialProducer");
         var worker = config.GetSection("Sa09MaterialWorker");
-        var backfill = config.GetSection("Sa09MaterialBackfill");
         if (!environment.IsProduction() || config["BoardPrototype:HostedOrigin"] != mainOrigin ||
             !string.IsNullOrEmpty(config["StagingPilotGate:Origin"]) || config.GetSection("StagingDatabaseTls").Exists() ||
             !Guid.TryParseExact(producer["WorkspaceId"], "D", out var workspace) || workspace == Guid.Empty ||
             !Guid.TryParseExact(producer["DeploymentId"], "D", out var deployment) || deployment == Guid.Empty ||
             producer["ObjectEndpoint"] != objectOrigin || producer["Bucket"] != bucket || producer["Region"] != region ||
-            !int.TryParse(backfill["MaxRecords"], NumberStyles.None, CultureInfo.InvariantCulture, out var maxRecords) ||
-            !int.TryParse(backfill["MaxBytes"], NumberStyles.None, CultureInfo.InvariantCulture, out var maxBytes) ||
-            !IsMaterialBackfillBudgetValid(maxRecords, maxBytes) ||
-            (apply && (backfill["Enabled"] != "true" || worker["Enabled"] != "true" || worker["Supervised"] != "true" ||
+            (write && (worker["Enabled"] != "true" || worker["Supervised"] != "true" ||
                 !Guid.TryParseExact(worker["WorkspaceId"], "D", out var workerWorkspace) || workerWorkspace != workspace ||
                 !Guid.TryParseExact(worker["DeploymentId"], "D", out var workerDeployment) || workerDeployment != deployment ||
                 worker["ObjectEndpoint"] != objectOrigin || worker["Bucket"] != bucket || worker["Region"] != region)))
@@ -51,7 +74,7 @@ internal sealed partial class PostgresBackgroundJobQueue
         await using var db = new NpgsqlConnection(connection.ConnectionString);
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        if (!apply)
+        if (!write)
         {
             await using var readOnly = new NpgsqlCommand("SET TRANSACTION READ ONLY", db, tx);
             await readOnly.ExecuteNonQueryAsync(ct);
@@ -71,8 +94,7 @@ internal sealed partial class PostgresBackgroundJobQueue
             if (await owner.ExecuteScalarAsync(ct) is not true)
                 throw new InvalidOperationException("SA09_BACKFILL_OWNER_REJECTED");
         }
-        var result = await MaterialBackfillInTransactionAsync(tx,
-            new(workspace, deployment, objectOrigin, bucket, region), maxRecords, maxBytes, apply, ct);
+        var result = await run(tx, new(workspace, deployment, objectOrigin, bucket, region), ct);
         await tx.CommitAsync(ct);
         return result;
     }
@@ -107,45 +129,7 @@ internal sealed partial class PostgresBackgroundJobQueue
         if (!IsMaterialBackfillBudgetValid(maxRecords, maxBytes) || tx.IsolationLevel != IsolationLevel.ReadCommitted ||
             binding.Workspace == Guid.Empty || binding.Deployment == Guid.Empty)
             throw new InvalidOperationException("SA09_BACKFILL_CONFIG_REJECTED");
-        if (apply)
-        {
-            // One operator batch per workspace. Keep scope unchanged until enqueue commits.
-            await using var lockScope = new NpgsqlCommand("""
-                SELECT pg_try_advisory_xact_lock(hashtext('testing-hosting.sa09.material-backfill'), hashtext(@workspace::text))
-                """, tx.Connection, tx);
-            lockScope.Parameters.AddWithValue("workspace", binding.Workspace);
-            if (await lockScope.ExecuteScalarAsync(ct) is not true)
-                throw new InvalidOperationException("SA09_BACKFILL_BUSY");
-            await using var stableBinding = new NpgsqlCommand(
-                "LOCK TABLE tas_background_sa09.material_worker_bindings IN SHARE MODE", tx.Connection, tx);
-            await stableBinding.ExecuteNonQueryAsync(ct);
-        }
-        await using (var verify = new NpgsqlCommand("""
-            SELECT count(*) = 1 AND coalesce(bool_and(deployment_id = @deployment
-                AND object_origin = @origin AND object_bucket = @bucket AND object_region = @region), false)
-            FROM tas_background_sa09.material_worker_bindings WHERE workspace_id = @workspace AND enabled
-            """, tx.Connection, tx))
-        {
-            verify.Parameters.AddWithValue("workspace", binding.Workspace);
-            verify.Parameters.AddWithValue("deployment", binding.Deployment);
-            verify.Parameters.AddWithValue("origin", binding.Origin);
-            verify.Parameters.AddWithValue("bucket", binding.Bucket);
-            verify.Parameters.AddWithValue("region", binding.Region);
-            if (await verify.ExecuteScalarAsync(ct) is not true)
-                throw new InvalidOperationException("SA09_BACKFILL_BINDING_REJECTED");
-        }
-
-        // Do not fill the worker queue with operator batches faster than it drains. Uploads remain independent.
-        if (apply)
-        {
-            await using var pending = new NpgsqlCommand("""
-                SELECT EXISTS (SELECT FROM tas_background_sa09.jobs
-                  WHERE workspace_id = @workspace AND kind = 'sa09.material.copy.v1' AND state IN ('queued','running'))
-                """, tx.Connection, tx);
-            pending.Parameters.AddWithValue("workspace", binding.Workspace);
-            if (await pending.ExecuteScalarAsync(ct) is true)
-                throw new InvalidOperationException("SA09_BACKFILL_BATCH_PENDING");
-        }
+        await VerifyMaterialOperatorBindingAsync(tx, binding, apply, ct);
 
         var batch = new List<(Guid Id, long Bytes, string Sha)>();
         long active, eligible, bytes, succeeded, pendingJobs, failed, unscheduled;
@@ -198,4 +182,84 @@ internal sealed partial class PostgresBackgroundJobQueue
         }
         return new(active, eligible, bytes, succeeded, pendingJobs, failed, unscheduled, batch.Count, batchBytes);
     }
+    private static async Task VerifyMaterialOperatorBindingAsync(NpgsqlTransaction tx,
+        MaterialBackfillBinding binding, bool apply, CancellationToken ct)
+    {
+        if (apply)
+        {
+            // One operator batch per workspace. Keep scope unchanged until enqueue commits.
+            await using var lockScope = new NpgsqlCommand("""
+                SELECT pg_try_advisory_xact_lock(hashtext('testing-hosting.sa09.material-backfill'), hashtext(@workspace::text))
+                """, tx.Connection, tx);
+            lockScope.Parameters.AddWithValue("workspace", binding.Workspace);
+            if (await lockScope.ExecuteScalarAsync(ct) is not true)
+                throw new InvalidOperationException("SA09_BACKFILL_BUSY");
+            await using var stableBinding = new NpgsqlCommand(
+                "LOCK TABLE tas_background_sa09.material_worker_bindings IN SHARE MODE", tx.Connection, tx);
+            await stableBinding.ExecuteNonQueryAsync(ct);
+        }
+        await using (var verify = new NpgsqlCommand("""
+            SELECT count(*) = 1 AND coalesce(bool_and(deployment_id = @deployment
+                AND object_origin = @origin AND object_bucket = @bucket AND object_region = @region), false)
+            FROM tas_background_sa09.material_worker_bindings WHERE workspace_id = @workspace AND enabled
+            """, tx.Connection, tx))
+        {
+            verify.Parameters.AddWithValue("workspace", binding.Workspace);
+            verify.Parameters.AddWithValue("deployment", binding.Deployment);
+            verify.Parameters.AddWithValue("origin", binding.Origin);
+            verify.Parameters.AddWithValue("bucket", binding.Bucket);
+            verify.Parameters.AddWithValue("region", binding.Region);
+            if (await verify.ExecuteScalarAsync(ct) is not true)
+                throw new InvalidOperationException("SA09_BACKFILL_BINDING_REJECTED");
+        }
+
+        // Do not fill the worker queue with operator batches faster than it drains. Uploads remain independent.
+        if (apply)
+        {
+            await using var pending = new NpgsqlCommand("""
+                SELECT EXISTS (SELECT FROM tas_background_sa09.jobs
+                  WHERE workspace_id = @workspace AND kind = 'sa09.material.copy.v1' AND state IN ('queued','running'))
+                """, tx.Connection, tx);
+            pending.Parameters.AddWithValue("workspace", binding.Workspace);
+            if (await pending.ExecuteScalarAsync(ct) is true)
+                throw new InvalidOperationException("SA09_BACKFILL_BATCH_PENDING");
+        }
+    }
+
+    internal static async Task<bool> MaterialRetryInTransactionAsync(NpgsqlTransaction tx, MaterialBackfillBinding binding,
+        Guid file, int expectedAttempts, CancellationToken ct = default)
+    {
+        if (tx.IsolationLevel != IsolationLevel.ReadCommitted || binding.Workspace == Guid.Empty ||
+            binding.Deployment == Guid.Empty || file == Guid.Empty || expectedAttempts is < 1 or > 4)
+            throw new InvalidOperationException("SA09_MATERIAL_RETRY_CONFIG_REJECTED");
+        await VerifyMaterialOperatorBindingAsync(tx, binding, apply: true, ct);
+
+        // Only the owner can re-arm this exact active immutable asset's dead job. No
+        // new job, delete, resetting attempts or increasing the attempt cap. The
+        // next lease must have a strictly greater fencing generation.
+        await using var retry = new NpgsqlCommand("""
+            WITH source AS MATERIALIZED (
+                SELECT f."Id" AS id, f."SizeBytes" AS size, lower(f."Sha256" COLLATE "C") AS sha
+                FROM platform."TeacherFileAssets" f
+                WHERE f."WorkspaceId" = @workspace AND f."Id" = @file AND f."DeletedAt" IS NULL
+                  AND f."SizeBytes" BETWEEN 1 AND 5242880 AND f."Sha256" COLLATE "C" ~ '^[0-9A-Fa-f]{64}$'
+                  AND EXISTS (SELECT FROM platform."TeacherFileContents" c
+                    WHERE c."WorkspaceId" = @workspace AND c."FileId" = @file AND octet_length(c."Bytes") = f."SizeBytes")
+                FOR SHARE OF f
+            )
+            UPDATE tas_background_sa09.jobs j
+            SET state = 'queued', available_at = clock_timestamp(), finished_at = NULL
+            FROM source
+            WHERE j.workspace_id = @workspace AND j.kind = 'sa09.material.copy.v1'
+              AND j.state = 'dead' AND j.lease_expires_at IS NULL AND j.finished_at IS NOT NULL
+              AND j.attempts = @expected AND j.attempts < j.max_attempts AND j.max_attempts = 5
+              AND j.idempotency_key = 'file:' || source.id::text || ':' || source.sha
+              AND j.payload = jsonb_build_object('fileId', source.id, 'sizeBytes', source.size, 'sha256', source.sha)
+            """, tx.Connection, tx);
+        retry.Parameters.AddWithValue("workspace", binding.Workspace);
+        retry.Parameters.AddWithValue("file", file);
+        retry.Parameters.AddWithValue("expected", expectedAttempts);
+        return await retry.ExecuteNonQueryAsync(ct) == 1;
+    }
+
 }

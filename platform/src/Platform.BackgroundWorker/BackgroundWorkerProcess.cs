@@ -64,6 +64,8 @@ internal static class BackgroundWorkerProcess
 internal static class WorkerEvents
 {
     public static void Emit(string name) => Console.WriteLine(JsonSerializer.Serialize(new { @event = name }));
+    public static void MaterialFailure(string phase, string reason, int? httpStatus = null) =>
+        Console.WriteLine(JsonSerializer.Serialize(new { @event = "material_copy_failure", phase, reason, http_status = httpStatus }));
     public static void Started(int generation) =>
         Console.WriteLine(JsonSerializer.Serialize(new { @event = "job_started", generation }));
     public static void Finished(BackgroundJobRunOutcome outcome) =>
