@@ -12,9 +12,11 @@ import json
 from pathlib import Path
 import re
 
-PAGES = ('EGA/12/formula.html',)
+PAGES = {
+    'EGA/12/formula.html': ('platform-data.js', 'realtime-result-queue.js'),
+    'EGA/12/mix.html': ('personal-game-results.js',),
+}
 MODULE_DIR = 'shared/interactive/v1'
-ENTRY = ('platform-data.js', 'realtime-result-queue.js')
 PREFIX = 'ege-results:'
 MARKER = re.compile(
     r'(<!-- EGE-RESULTS-RUNTIME:BEGIN -->).*?(<!-- EGE-RESULTS-RUNTIME:END -->)', re.S
@@ -24,9 +26,9 @@ LOCAL = re.compile(
 )
 
 
-def portable_modules(root):
+def portable_modules(root, entry):
     imports = {}
-    pending = list(ENTRY)
+    pending = list(entry)
     while pending:
         name = pending.pop()
         specifier = PREFIX + name
@@ -60,8 +62,8 @@ def main():
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    packed = portable_modules(root)
-    for page in PAGES:
+    for page, entry in PAGES.items():
+        packed = portable_modules(root, entry)
         file = root / page
         original = file.read_bytes().decode('utf-8')
         tag = f'<script id="egeResultsModules" type="application/octet-stream">{packed}</script>'
