@@ -25,6 +25,7 @@ const api=(await readFile('shared/interactive/v1/platform-api.js','utf8'))
   .replace(/url: 'https:\/\/script\.google\.com\/[^']+'/, "url: '"+origin+"/validate'");
 assert.ok(api.includes(origin+'/validate'));
 const blocked=[], errors=[], posts=[], validates=[], modules=new Map(), confirmed=new Set();
+const finishGates=new Map();
 const profiles={PUPILA:'Первый профиль',PUPILB:'Второй профиль'};
 let permitB=false;
 const other={eventId:'other-session-event',testId,studentId:'other-session-profile'};
@@ -46,6 +47,25 @@ try{
   const c=await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:940},reducedMotion:'reduce'});
   c.setDefaultTimeout(12000);
   modules.set(client,new Set());
+  if(client==='teacher'||client==='natural-teacher'){
+   const gate={armed:false,release:null};
+   finishGates.set(client,gate);
+   await c.routeWebSocket(u=>u.hostname==='127.0.0.1'&&u.port===String(port),socket=>{
+    const emulatorSocket=socket.connectToServer();
+    socket.onMessage(message=>{
+     let frame;
+     try{frame=JSON.parse(String(message))}catch{}
+     const wire=frame?.d?.b;
+     if(gate.armed&&frame?.d?.a==='p'&&wire?.p===prefix+'/state/game'&&wire?.d?.status==='finished'){
+      assert.equal(gate.release,null,'unexpected second final write before release');
+      gate.release=()=>{gate.armed=false;emulatorSocket.send(message)};
+      return;
+     }
+     emulatorSocket.send(message);
+    });
+   });
+  }
+
   await c.addInitScript(({port,seed,queue,other})=>{
    window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port};
    if(seed)Math.random=()=>.99999;
@@ -147,7 +167,7 @@ try{
  assert.ok(await db('/messages/teacherCursor'),'legacy cursor path');
  await teacher.locator('[data-board-tool="cursor"]').click();
 
- async function play(p,item,makeWrong=false){
+ async function play(p,item,{makeWrong=false,host=teacher,moveNext=true}={}){
   const task=bank[item.templateIndex];
   const wanted=Object.entries(task.slots);
   await p.locator('.drop-slot').first().waitFor();
@@ -170,10 +190,10 @@ try{
   }
   await p.getByText('Схема собрана верно!',{exact:true}).waitFor();
   await p.locator('#nextBtn:disabled').waitFor({state:'visible'});
-  await teacher.locator('#nextBtn:enabled').click();
+  if(moveNext)await host.locator('#nextBtn:enabled').click();
  }
  assert.equal(await db('/state/game/attempts'),null,'Firebase removes cold empty attempt branches');
- await play(a,deck[0],true);
+ await play(a,deck[0],{makeWrong:true});
  await until(async()=>(await state()).index===1,'first turn advances');
  await play(b,deck[1]);
  await until(async()=>(await state()).index===2,'second turn advances');
@@ -185,8 +205,20 @@ try{
  assert.equal(progress.stats.p2.firstTryCorrect,1);
  await b.context().close();
 
+ async function commitFinish(p,label,action){
+  const gate=finishGates.get(label),before=posts.length;
+  gate.armed=true;
+  await action();
+  await until(()=>!!gate.release,label+' final Firebase write held');
+  try{
+   assert.equal((await state()).status,'playing',label+' server is still playing');
+   await sleep(220);
+   assert.equal(await p.locator('#stage .result-card').count(),0,label+' must not render an optimistic finish');
+   assert.equal(posts.length,before,label+' must not POST a grade before server ACK');
+  }finally{gate.release()}
+ }
  teacher.once('dialog',d=>d.accept());
- await teacher.locator('#finishEarlyBtn').click();
+ await commitFinish(teacher,'teacher',()=>teacher.locator('#finishEarlyBtn').click());
  await until(async()=>(await state()).submissions?.p1?.status==='saved'&&(await state()).submissions?.p2?.status==='queued','valid receipt saved, wrong receipt queued for disconnected pupil');
  let pending=await storage(teacher);
  assert.ok(pending.some(p=>p.eventId===progress.eventIds.p2));
@@ -208,9 +240,37 @@ try{
  assert.equal(posts.filter(x=>x.payload.eventId===progress.eventIds.p1).length,preRestore);
  assert.deepEqual(await storage(teacher),[other]);
  assert.ok(confirmed.has(progress.eventIds.p2));
+ await a.context().close();
+ await teacher.context().close();
+
+ const naturalTeacher=await visit('natural-teacher');
+ await teacherGate(naturalTeacher);
+ await button(naturalTeacher,'Новая игра').click();
+ await button(naturalTeacher,'1 ученик · 10 заданий').click();
+ await until(async()=>{const g=await state();return g?.status==='lobby'&&g.sessionId!==stable.sessionId},'new single-pupil room');
+ const naturalA=await visit('natural-A');
+ await studentGate(naturalA,'PUPILA');
+ await until(async()=>Object.values((await state())?.players||{}).some(p=>p.name===profiles.PUPILA&&p.verified),'natural pupil verified');
+ await button(naturalTeacher,'Начать игру').click();
+ await until(async()=>(await state()).status==='playing','start full ten-card game');
+ const natural=await state(),lastIndex=natural.deck.length-1;
+ assert.equal(natural.deck.length,10);
+ for(const [i,t] of natural.deck.entries()){
+  await play(naturalA,t,{host:naturalTeacher,moveNext:i<lastIndex});
+  if(i<lastIndex)await until(async()=>(await state()).index===i+1,'natural turn '+i);
+ }
+ await commitFinish(naturalTeacher,'natural-teacher',()=>naturalTeacher.locator('#nextBtn:enabled').click());
+ await until(async()=>(await state()).submissions?.p1?.status==='saved','natural result acknowledged');
+ const final=await state(),naturalResult=posts.find(x=>x.payload.eventId===natural.eventIds.p1)?.payload;
+ assert.equal(final.sessionId,natural.sessionId);
+ assert.ok(!final.early);
+ assert.equal(final.stats.p1.completed,10);
+ assert.equal(naturalResult?.maxScore,10);
+ assert.equal(naturalResult?.scorePercent,100);
+ assert.ok(confirmed.has(natural.eventIds.p1));
  assert.deepEqual(blocked,[]);
  assert.deepEqual(errors,[]);
- console.log('PASS EGE 5 mix: lazy room, waiting pupil, paired answers and stable ink/cursor, early result, wrong receipt, exact old-event retry and no unrelated queue sweep.');
+ console.log('PASS EGE 5 mix: lazy room, waiting pupil, paired answers and stable ink/cursor, committed-only early and natural finishes, wrong receipt, exact old-event retry and no unrelated queue sweep.');
 }finally{
  await browser?.close();
  emulator.kill('SIGTERM');

@@ -143,10 +143,32 @@ async function placeValue(value,slotId){if(!canPlay())return;const t=currentTask
 async function setPlacements(obj){const t=currentTask();if(!t||!canPlay())return;await transport.set(`state/game/placements/${t.id}`,obj)}
 async function checkAnswer(){if(!canPlay())return;const t=currentTask(),task=TASKS[t.templateIndex],placed=game.placements?.[t.id]||{};if(allSlotIds(task).some(id=>placed[id]==null))return;const wrong=allSlotIds(task).filter(id=>String(placed[id])!==String(task.slots[id]));if(wrong.length){const path='state/game';await transport.transaction(path,g=>{if(!g||g.index!==game.index||g.turnKey!==playerKey)return;g.stats||={};g.stats[playerKey]=g.stats[playerKey]||emptyStats();g.stats[playerKey].wrong=(g.stats[playerKey].wrong||0)+1;g.attempts||={};g.attempts[playerKey]=g.attempts[playerKey]||{};const a=g.attempts[playerKey][t.id]||{tries:0};a.tries++;g.attempts[playerKey][t.id]=a;g.feedback={id:uuid(),solved:false,wrongSlots:wrong,text:'Есть ошибка. Исправь только красные ячейки.'};return g});return}await transport.transaction('state/game',g=>{if(!g||g.index!==game.index||g.turnKey!==playerKey)return;g.stats||={};g.stats[playerKey]=g.stats[playerKey]||emptyStats();g.stats[playerKey].completed=(g.stats[playerKey].completed||0)+1;const a=g.attempts?.[playerKey]?.[t.id]||{tries:0};if(!a.tries)g.stats[playerKey].firstTryCorrect=(g.stats[playerKey].firstTryCorrect||0)+1;g.feedback={id:uuid(),solved:true,text:task.explain};return g})}
 function renderFeedback(task,mine){const f=game.feedback,box=$('feedback');if(!box)return;if(!f){box.className='feedback';$('feedbackIcon').textContent='🧪';$('feedbackTitle').textContent='Собери схему';$('feedbackText').textContent='Заполни все ячейки числами из банка.';$('nextBtn').classList.add('hidden');return}if(f.id&&f.id!==lastFx){lastFx=f.id;triggerFx(f.solved?'good':'bad')}box.className='feedback '+(f.solved?'good':'bad');$('feedbackIcon').textContent=f.solved?'🍌':'💥';$('feedbackTitle').textContent=f.solved?'Схема собрана верно!':'В схеме есть ошибка';$('feedbackText').textContent=f.text||task.explain;const next=$('nextBtn');if(f.solved){next.classList.remove('hidden');next.disabled=!(mine||role==='teacher');next.textContent=game.index===game.deck.length-1?'Показать результат →':'Далее →';next.onclick=advance}else next.classList.add('hidden')}
-async function advance(){if(!game?.feedback?.solved)return;const t=currentTask();if(role!=='teacher'&&t?.ownerKey!==playerKey)return;await transport.transaction('state/game',g=>{if(!g||!g.feedback?.solved)return;if(g.index>=g.deck.length-1){g.status='finished';g.finishedAt=Date.now();g.turnKey='';return g}g.index++;g.turnKey=g.deck[g.index].ownerKey;g.feedback=null;return g})}
+// The result writer observes finished snapshots. Do not expose a final game
+// to it until Firebase has accepted the state transition.
+async function advance(){
+ if(game?.status!=='playing'||!game.feedback?.solved)return;
+ const t=currentTask();
+ if(role!=='teacher'&&t?.ownerKey!==playerKey)return;
+ const {sessionId,index,feedback}=game;
+ await transport.transaction('state/game',g=>{
+  if(g?.sessionId!==sessionId||g.status!=='playing'||g.index!==index||!g.feedback?.solved||g.feedback.id!==feedback.id)return;
+  if(g.index>=g.deck.length-1){g.status='finished';g.finishedAt=Date.now();g.turnKey='';return g}
+  g.index++;g.turnKey=g.deck[g.index].ownerKey;g.feedback=null;
+  return g;
+ },{applyLocally:false});
+}
 function triggerFx(kind){const el=$('answerFx');el.className='answer-fx';void el.offsetWidth;el.classList.add(kind);el.querySelector('span').textContent=kind==='good'?'✓ ВЕРНО':'✕ НЕВЕРНО';if(kind==='good')goodSound();else badSound()}
 let ac=null;function beep(freq,dur=.08,type='square',gain=.035){if(!soundOn)return;try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=freq;g.gain.value=gain;o.connect(g);g.connect(ac.destination);o.start();g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+dur);o.stop(ac.currentTime+dur)}catch{}}function goodSound(){[523,659,784].forEach((f,i)=>setTimeout(()=>beep(f,.13,'triangle',.05),i*70))}function badSound(){beep(160,.2,'sawtooth',.05)}$('soundBtn').onclick=()=>{soundOn=!soundOn;$('soundBtn').textContent=soundOn?'♫ ЗВУК':'× БЕЗ ЗВУКА'}
-async function finishEarly(){if(role!=='teacher'||!game)return;if(!confirm('Завершить занятие сейчас?'))return;await transport.update('state/game',{status:'finished',finishedAt:Date.now(),early:true})}
+async function finishEarly(){
+ if(role!=='teacher'||!game||game.status==='finished')return;
+ if(!confirm('Завершить занятие сейчас?'))return;
+ const sessionId=game.sessionId;
+ await transport.transaction('state/game',g=>{
+  if(g?.sessionId!==sessionId||g.status==='finished')return;
+  g.status='finished';g.finishedAt=Date.now();g.early=true;
+  return g;
+ },{applyLocally:false});
+}
 async function newSession(){if(role!=='teacher')return;teacherMode()}function switchStudent(){if(role!=='student')return;localStorage.removeItem(STUDENT_KEY);leaveSession();setTimeout(studentLogin,50)}function leaveSession(){joinRun++;stopWaitingForTeacher();if(memberRef)transport?.update(memberRef,{online:false,at:Date.now()}).catch(()=>{});clearSubscriptions();game=null;role='';playerKey='';$('sessionPanel').style.display='none';$('lessonLauncher').style.display='block';$('boardToolbar').classList.add('sys-hidden');$('stage').innerHTML='<article class="panel idle-card"><h1>СОБЕРИ РЕШЕНИЕ</h1><p>Нажми «Совместный урок», чтобы начать.</p></article>';setConnection(false)}
 $('lessonLauncher').onclick=roleChoice;$('openLobbyBtn').onclick=openLobby;$('newSessionBtn').onclick=newSession;$('finishEarlyBtn').onclick=finishEarly;$('switchStudentBtn').onclick=switchStudent;$('leaveSessionBtn').onclick=leaveSession;
 /* results */
