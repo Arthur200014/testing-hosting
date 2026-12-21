@@ -15,6 +15,7 @@ import re
 PAGES = {
     'EGA/12/formula.html': ('platform-data.js', 'realtime-result-queue.js'),
     'EGA/12/mix.html': ('personal-game-results.js',),
+    'EGA/12/флэшбэк.html': ('personal-game-results.js',),
 }
 MODULE_DIR = 'shared/interactive/v1'
 PREFIX = 'ege-results:'
