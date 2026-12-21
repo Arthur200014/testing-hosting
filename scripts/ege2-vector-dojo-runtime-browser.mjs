@@ -39,6 +39,11 @@ async function db(path=''){
  assert.equal(r.status,200);return r.json();
 }
 const state=()=>db('/state/game');
+async function writeFixtureRoom(value){
+ const r=await fetch(base+prefix+'.json?ns='+ns,{method:'PUT',body:JSON.stringify(value),signal:AbortSignal.timeout(2000)});
+ assert.equal(r.status,200);await r.json();
+}
+
 async function until(check,label){
  for(let i=0;i<140;i++){if(await check())return;await sleep(100)}
  throw Error('Timed out: '+label);
@@ -55,16 +60,24 @@ try{
   const context=await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:940},reducedMotion:'reduce'});
   context.setDefaultTimeout(12000);
   modules.set(client,new Set());
-  if(client==='teacher'||client==='natural-A'){
-   const gate={armed:false,release:null};terminalGates.set(client,gate);
+  if(['teacher','natural-A','race-teacher','race-A'].includes(client)){
+   const gate={armed:false,release:null,mode:'finish',ack:null,requestId:null,receiptKey:''};terminalGates.set(client,gate);
    await context.routeWebSocket(u=>u.hostname==='127.0.0.1'&&u.port===String(port),socket=>{
     const emulatorSocket=socket.connectToServer();
+    emulatorSocket.onMessage(message=>{
+     let frame;
+     try{frame=JSON.parse(String(message))}catch{}
+     if(gate.requestId!==null&&frame?.d?.r===gate.requestId)gate.ack=frame?.d?.b?.s;
+     socket.send(message);
+    });
     socket.onMessage(message=>{
      let frame;
      try{frame=JSON.parse(String(message))}catch{}
-     const wire=frame?.d?.b;
-     if(gate.armed&&frame?.d?.a==='p'&&wire?.p===prefix+'/state'&&wire?.d?.game?.status==='finished'){
-      assert.equal(gate.release,null,'unexpected second final write before release');
+     const wire=frame?.d?.b,g=wire?.d?.game;
+     const match=gate.mode==='finish'?g?.status==='finished':g?.submissions?.[gate.receiptKey]?.status==='saved';
+     if(gate.armed&&frame?.d?.a==='p'&&wire?.p===prefix+'/state'&&match){
+      assert.equal(gate.release,null,'unexpected second terminal write before release');
+      gate.requestId=frame.d.r;
       gate.release=()=>{gate.armed=false;emulatorSocket.send(message)};return;
      }
      emulatorSocket.send(message);
@@ -126,7 +139,7 @@ try{
  }
  async function holdFinish(p,label,action,serverStatus){
   const gate=terminalGates.get(label),postCount=posts.length;
-  gate.armed=true;await action();
+  Object.assign(gate,{armed:true,release:null,mode:'finish',ack:null,requestId:null});await action();
   await until(()=>!!gate.release,label+' server finish held');
   try{
    assert.equal((await state()).status,serverStatus);
@@ -246,8 +259,55 @@ try{
  await downloaded.locator('#app .result-card').waitFor();
  assert.ok(modules.get('downloaded').has('shared/interactive/v1/interactive-lesson-runtime.js'));
  assert.equal((await state()).sessionId,final.sessionId);
+ await downloaded.context().close();await naturalA.context().close();
+
+ const templateState=await db('/state');
+ const seedRoom=()=>{
+  const copy=structuredClone(templateState);
+  delete copy.strokes;
+  Object.assign(copy.game,{status:'playing',sessionId:randomUUID(),finishedAt:0,earlyEnded:false,
+   index:0,turnKey:ak,eventIds:{[ak]:randomUUID()},submissions:{},question:copy.game.tasks[0]});
+  delete copy.game.feedback;
+  return {meta:{...meta,sessionId:copy.game.sessionId},state:copy};
+ };
+ async function raceWrite({player,mode='finish',action,replacement,label}){
+  const w=terminalGates.get(player);
+  Object.assign(w,{armed:true,mode,release:null,ack:null,requestId:null,receiptKey:ak});
+  await action();await until(()=>!!w.release,label+' held at the emulator boundary');
+  try{await writeFixtureRoom(replacement)}finally{w.release()}
+  await until(()=>w.ack==='datastale',label+' server rejected the stale conditional write');
+  await sleep(350);
+  if(!replacement){assert.equal(await db(),null,label+' must not recreate a deleted room');return}
+  const g=await state();
+  assert.equal(g.sessionId,replacement.state.game.sessionId,label+' must keep the replacement session');
+  assert.equal(g.status,'playing',label+' must not finalize the replacement room');
+  assert.deepEqual(g.eventIds,replacement.state.game.eventIds,label+' must not replace the new event');
+  assert.ok(!g.submissions?.[ak],label+' must not write an old receipt into the new room');
+ }
+ const raceTeacher=await visit('race-teacher');
+ await writeFixtureRoom(seedRoom());
+ await teacherGate(raceTeacher);await raceTeacher.locator('#continueLesson').click();
+ const teacherFinish=async()=>{
+  raceTeacher.once('dialog',d=>d.accept());await raceTeacher.locator('#finishGameBtn:visible').click();
+ };
+ const beforeTerminalRaces=posts.length;
+ await raceWrite({player:'race-teacher',action:teacherFinish,replacement:null,label:'stale early completion after delete'});
+ await writeFixtureRoom(seedRoom());
+ const replacement=seedRoom();
+ await raceWrite({player:'race-teacher',action:teacherFinish,replacement,label:'stale early completion after replacement'});
+ assert.equal(posts.length,beforeTerminalRaces,'stale final must not create any result');
+
+ const racePupil=await visit('race-A');await studentGate(racePupil,'PUPILA');
+ await racePupil.locator('#participantLabel').getByText(/подтверждён/).waitFor();
+ const oldReceipt=replacement.state.game.eventIds[ak];
+ const afterReceipt=seedRoom();
+ await raceWrite({player:'race-A',mode:'receipt',action:teacherFinish,replacement:afterReceipt,label:'old receipt after replacement'});
+ assert.equal(posts.filter(x=>x.payload.eventId===oldReceipt).length,1,'finish sends one legitimate old event');
+ assert.ok(!posts.some(x=>x.payload.eventId===afterReceipt.state.game.eventIds[ak]),'old receipt must not authorize the new event');
+ await raceWrite({player:'race-A',mode:'receipt',action:teacherFinish,replacement:null,label:'old receipt after delete'});
+ assert.equal(posts.filter(x=>x.payload.eventId===afterReceipt.state.game.eventIds[ak]).length,1);
  assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
- console.log('PASS EGE 2 vector dojo: lazy launch; waiting, verified and switched pupils; generated pair and solo turns; legacy live ink, cursor and epoch; authoritative early and natural completion; teacher fallback, original partial-on-close queue, restore and scoped same-window retry with one receipt; one downloaded HTML can reconnect through the same shared core.');
+ console.log('PASS EGE 2 vector dojo: lazy launch; waiting, verified and switched pupils; generated pair and solo turns; legacy live ink, cursor and epoch; authoritative early and natural completion; teacher fallback, original partial-on-close queue, restore and scoped same-window retry with one receipt; one downloaded HTML reconnects; stale finishes and receipts cannot recreate a deleted room or alter its replacement.');
 }finally{
  await browser?.close();pageServer.close();emulator.kill('SIGTERM');
  if(fileFixtureDir)await rm(fileFixtureDir,{recursive:true,force:true});
