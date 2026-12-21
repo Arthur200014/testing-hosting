@@ -39,12 +39,41 @@ const api = (await readFile('shared/interactive/v1/platform-api.js', 'utf8'))
   .replace(/teacherCodeHash: '[a-f0-9]+'/,"teacherCodeHash: '" + hash + "'")
   .replace(/url: 'https:\/\/script\.google\.com\/[^']+'/, "url: '" + origin + "/result'");
 assert.ok(api.includes(hash) && api.includes(origin + '/result'));
-const posts = [], errors = [], verified = [], touched = new Set(), unexpected = [];
+const posts = [], errors = [], verified = [], touched = new Set(), unexpected = [], heldReceipts = new Map();
+// Hold the actual SDK transaction after the UI captures intent, but before
+// asking the real emulator to commit. Do not mock a transaction's return value.
+const firebaseTransport = (await readFile('shared/interactive/v1/firebase-transport.js','utf8')).replace(
+  'transaction: (path, change, options) => runTransaction(at(path), change, options),',
+  `transaction: async (path, change, options) => {
+    const gate = window.__bestiaryTransactionGate;
+    if(path!=='state/game'||!gate||gate.entered)return runTransaction(at(path),change,options);
+    gate.entered=true;
+    await new Promise(resolve=>{gate.release=resolve;});
+    try {
+      const result=await runTransaction(at(path),change,options);
+      gate.committed=result.committed;
+      return result;
+    } finally { gate.done=true; }
+  },`);
+assert.ok(firebaseTransport.includes('__bestiaryTransactionGate'));
+// Observe completion of the existing outbox acknowledgement (not just HTTP).
+const observedOutbox = (await readFile('shared/interactive/v1/result-outbox.js','utf8')).replace(
+  'await onSaved?.(item);',
+  `await onSaved?.(item);
+  (window.__bestiaryOutboxAcks||=[]).push(item.payload.eventId);`);
+assert.ok(observedOutbox.includes('__bestiaryOutboxAcks'));
 const db = async (path = '') => {
   const request = await fetch(base + '/' + path + '.json?ns=' + ns, {signal:AbortSignal.timeout(3000)});
   assert.equal(request.status,200);
   return request.json();
 };
+async function dbWrite(path,value) {
+  const request=await fetch(base+'/'+path+'.json?ns='+ns,{
+    method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value),signal:AbortSignal.timeout(3000)
+  });
+  assert.equal(request.status,200);
+  return request.json();
+}
 async function until(query, label) {
   for (let i=0; i<100; i++) {
     if (await query()) return;
@@ -76,6 +105,8 @@ try {
       if (u.origin===origin && name==='shared/interactive/v1/platform-api.js') return js(api);
       if (u.origin===origin && /^shared\/interactive\/v1\/[a-z0-9-]+\.m?js$/.test(name)) {
         touched.add(name);
+        if(name==='shared/interactive/v1/firebase-transport.js')return js(firebaseTransport);
+        if(name==='shared/interactive/v1/result-outbox.js')return js(observedOutbox);
         return js(await readFile(name));
       }
       if (u.origin===origin && u.pathname==='/result' && r.request().method()==='GET') {
@@ -90,6 +121,8 @@ try {
         const payload = JSON.parse(r.request().postData());
         const duplicate = posts.some(x => x.eventId===payload.eventId);
         posts.push(payload);
+        const held=heldReceipts.get(payload.eventId);
+        if(held)await held.promise;
         return r.fulfill({json:{ok:true,eventId:payload.eventId,duplicate,saved:true,scorePercent:payload.scorePercent}});
       }
       if (/^https:\/\/www\.gstatic\.com\/firebasejs\/12\.18\.0\/firebase-(app|database)\.js$/.test(u.href))
@@ -224,14 +257,37 @@ try {
   assert.equal(await db(gameRoom+'/meta/sessionId'),game.sessionId);
   assert.deepEqual(await db(gameRoom+'/state/game/eventIds'),game.eventIds);
   host.once('dialog',d=>d.accept());
-  await host.locator('#teacherFinishGameBtn:not(.hidden)').click();
+  await host.locator('#finishLessonBtn').click();
   await until(async ()=>{
     const subs=await db(gameRoom+'/state/game/submissions');
     return [first,second].every(k=>subs?.[k]?.status==='saved');
   },'both part 1 grades saved');
   grade(1,game.eventIds[first],{student:1,early:true,score:0,total:1,percent:0,limit:2});
   grade(1,game.eventIds[second],{student:2,early:true,score:1,total:1,percent:100,limit:2});
-  await Promise.all([host.context().close(),p1.context().close(),p2.context().close()]);
+  await Promise.all([host.context().close(),p2.context().close()]);
+  const oldPayload=posts.find(p=>p.eventId===game.eventIds[first]&&p.endedEarly);
+  const replacement=await db(gameRoom);
+  replacement.meta.sessionId=replacement.state.game.sessionId='fixture-bestiary-new-finished-room';
+  const replacementEvent='fixture-bestiary-new-finished-event';
+  replacement.state.game.eventIds[first]=replacementEvent;
+  replacement.state.game.submissions[first]={status:'pending'};
+  let releaseReceipt;
+  const replacementReceipt=new Promise(resolve=>{releaseReceipt=resolve;});
+  heldReceipts.set(replacementEvent,{promise:replacementReceipt,release:releaseReceipt});
+  await dbWrite(gameRoom,replacement);
+  await until(async ()=>posts.some(p=>p.eventId===replacementEvent),'replacement result awaiting its own receipt');
+  const beforeReplay=posts.length;
+  await p1.evaluate(({key,payload,pk})=>{
+    localStorage.setItem(key,JSON.stringify([{payload,playerKey:pk}]));
+    window.dispatchEvent(new Event('online'));
+  },{key:queueKey,payload:oldPayload,pk:first});
+  await p1.waitForFunction(eventId=>window.__bestiaryOutboxAcks?.includes(eventId),oldPayload.eventId);
+  assert.deepEqual(posts.slice(beforeReplay).filter(p=>p.eventId===oldPayload.eventId),[oldPayload]);
+  assert.equal(await db(gameRoom+'/state/game/submissions/'+first+'/status'),'sending','old receipt cannot save a replacement event for the same pupil');
+  releaseReceipt();
+  heldReceipts.delete(replacementEvent);
+  await until(async ()=>(await db(gameRoom+'/state/game/submissions/'+first+'/status'))==='saved','replacement is saved by its own receipt');
+  await p1.context().close();
   console.log('Bestiary part 1: preserved wrong-choice notice and concealed answer, reveal/turns, root ink, restore and early paired scores');
 
   const otherRoom=roomFor(2);
@@ -249,6 +305,56 @@ try {
   await until(async ()=>(await db(otherRoom+'/state/game/submissions/'+pk+'/status'))==='saved','natural result saved in distinct room');
   grade(2,solo.eventIds[pk],{student:1,early:false,score:15,total:15,percent:100,limit:1});
   assert.notEqual(solo.eventIds[pk],game.eventIds[first]);
+
+  // Both sources use a fixed room path. The prepared game keeps the same
+  // pupil and a resolved final question, so only the stale-intent guard can
+  // prevent an advance/finish queued by a previous game from ending it.
+  function fixturePlaying(seed,label,completed=14) {
+    const value=structuredClone(seed);
+    value.meta.sessionId=value.state.game.sessionId='fixture-bestiary-'+label;
+    value.state.game.eventIds[pk]='fixture-bestiary-event-'+label;
+    value.state.game.progress[pk]={...value.state.game.progress[pk],completed,firstTryCorrect:completed,resolved:true,turnStartedAt:Date.now()};
+    value.state.game.status='playing';
+    value.state.game.turnKey=pk;
+    value.state.game.startedAt=Date.now();
+    value.state.game.finishedAt=0;
+    value.state.game.feedback=null;
+    value.state.game.submissions={[pk]:{status:'pending'}};
+    return value;
+  }
+  async function staleCommit(page,button,mutate,label,teacher=false) {
+    if(teacher)page.once('dialog',d=>d.accept());
+    await page.evaluate(()=>{window.__bestiaryTransactionGate={};});
+    await page.locator(button).click();
+    await page.waitForFunction(()=>window.__bestiaryTransactionGate.entered);
+    await mutate();
+    const expected=await db(otherRoom+'/state/game');
+    await page.evaluate(()=>window.__bestiaryTransactionGate.release());
+    await page.waitForFunction(()=>window.__bestiaryTransactionGate.done);
+    assert.equal(await page.evaluate(()=>window.__bestiaryTransactionGate.committed),false,label);
+    assert.deepEqual(await db(otherRoom+'/state/game'),expected,label);
+  }
+  const seed=await db(otherRoom);
+  const nextButton='#nextBtn:not(.hidden):not(:disabled)';
+  const teacherFinishButton='#finishLessonBtn';
+  await dbWrite(otherRoom,fixturePlaying(seed,'old-natural'));
+  await soloPupil.locator(nextButton).filter({hasText:'Завершить'}).waitFor();
+  const nextRoom=fixturePlaying(seed,'replacement');
+  await staleCommit(soloPupil,nextButton,()=>dbWrite(otherRoom,nextRoom),'stale natural finish should abort');
+  const newer=fixturePlaying(seed,'replacement-for-teacher');
+  await staleCommit(soloHost,teacherFinishButton,()=>dbWrite(otherRoom,newer),'stale teacher finish should abort',true);
+
+  const intermediate=fixturePlaying(seed,'same-session-case',13);
+  await dbWrite(otherRoom,intermediate);
+  await soloPupil.locator(nextButton).filter({hasText:'Следующее существо'}).waitFor();
+  const laterCase=structuredClone(intermediate);
+  laterCase.state.game.progress[pk].completed=14;
+  await staleCommit(soloPupil,nextButton,()=>dbWrite(otherRoom,laterCase),'stale advance should abort if case changed in same game');
+
+  await soloPupil.locator(nextButton).filter({hasText:'Завершить'}).waitFor();
+  await staleCommit(soloPupil,nextButton,()=>dbWrite(otherRoom,null),'stale advance should not recreate a removed session');
+  assert.equal(await db(otherRoom+'/state/game'),null);
+  console.log('Bestiary: old event receipt preserved without updating new result; stale teacher/natural finish, case and deleted room protected');
   assert.equal(await db(gameRoom+'/state/game/status'),'finished');
   assert.deepEqual(new Set(verified),new Set(['PUPIL1','PUPIL2']));
   assert.ok(touched.has('shared/interactive/v1/interactive-lesson-runtime.js'));
@@ -256,6 +362,7 @@ try {
   assert.deepEqual(unexpected,[]);
   console.log('Bestiary part 2: separate room, natural 15/15 and exact part-specific receipt; old outbox replay checked');
 } finally {
+  for(const entry of heldReceipts.values())entry.release();
   await browser?.close();
   emulator.kill('SIGTERM');
 }
