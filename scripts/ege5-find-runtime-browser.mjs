@@ -3,6 +3,8 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {chromium} from 'playwright';
@@ -27,7 +29,7 @@ assert.ok(api.includes(origin+'/validate'));
 const blocked=[], errors=[], posts=[], validates=[], modules=new Map(), confirmed=new Set();
 const finishGates=new Map();
 const profiles={PUPILA:'Первый профиль',PUPILB:'Второй профиль'};
-let permitB=false;
+let permitB=false, offlineResult='';
 const other={eventId:'other-session-event',testId,studentId:'other-session-profile'};
 async function db(path=''){
  const r=await fetch(base+prefix+path+'.json?ns='+ns,{signal:AbortSignal.timeout(2000)});
@@ -38,8 +40,16 @@ async function until(check,label){
  throw Error('Timed out: '+label);
 }
 const emulator=spawn('java',['-jar',join(deps,'firebase-database-emulator-v4.11.2.jar'),'--host','127.0.0.1','--port',String(port)],{stdio:'inherit'});
+// A real loopback document gives Chromium the local address space during a
+// network transition; a route-fulfilled document has unknown address space.
+const pageServer=createServer((req,res)=>{
+ if(req.method!=='GET'||decodeURIComponent(req.url)!=='/testing-hosting/'+entry){res.writeHead(404).end();return}
+ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(fixture);
+});
 let browser;
 try{
+ pageServer.listen(Number(new URL(origin).port),'127.0.0.1');
+ await once(pageServer,'listening');
  await until(async()=>{assert.equal(emulator.exitCode,null);try{return await db()===null}catch{return false}},'RTDB fixture ready');
  browser=await chromium.launch({executablePath:process.env.GUIDE_CHROMIUM||undefined,
   args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
@@ -66,16 +76,16 @@ try{
    });
   }
 
-  await c.addInitScript(({port,seed,queue,other})=>{
+  await c.addInitScript(({port,seed,queue,other,pending})=>{
    window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port};
    if(seed)Math.random=()=>.99999;
-   if(seed&&!localStorage.getItem(queue))localStorage.setItem(queue,JSON.stringify([other]));
-  },{port,seed:client==='teacher',queue,other});
+   if(pending&&!localStorage.getItem(queue))localStorage.setItem(queue,JSON.stringify([other]));
+  },{port,seed:client==='teacher',pending:['teacher','natural-A'].includes(client),queue,other});
   await c.route('**/*',async r=>{
    const req=r.request(),u=new URL(req.url()),name=decodeURIComponent(u.pathname.slice('/testing-hosting/'.length));
    const js=body=>r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
    if(u.origin===base)return r.continue();
-   if(u.origin===origin&&name===entry)return r.fulfill({contentType:'text/html',body:fixture});
+   if(u.origin===origin&&name===entry)return r.continue();
    if(u.origin===origin&&/^shared\/interactive\/v1\/[a-z0-9-]+\.m?js$/.test(name)){
     modules.get(client).add(name);
     return js(name.endsWith('/platform-api.js')?api:await readFile(name));
@@ -95,6 +105,7 @@ try{
    }
    if(u.origin===origin&&u.pathname==='/validate'&&req.method()==='POST'){
     const payload=req.postDataJSON();posts.push({client,payload});
+    if(payload.eventId===offlineResult)return r.abort('internetdisconnected');
     if(payload.studentId==='id-PUPILB'&&!permitB)
      return r.fulfill({json:{ok:true,saved:true,eventId:'other-receipt'}});
     if(confirmed.has(payload.eventId))return r.fulfill({json:{ok:true,saved:false,duplicate:true,eventId:payload.eventId}});
@@ -253,9 +264,48 @@ try{
   await play(naturalA,t,{moveNext:i<lastIndex});
   if(i<lastIndex)await until(async()=>(await state()).index===i+1,'natural turn '+i);
  }
+ await naturalTeacher.context().close(); // No teacher fallback can mask the pupil's offline retry.
+ const naturalEvent=natural.eventIds.p1;
+ offlineResult=naturalEvent;
  await commitFinish(naturalA,'natural-A',()=>naturalA.locator('#nextBtn:enabled').click());
- await until(async()=>(await state()).submissions?.p1?.status==='saved','natural result acknowledged');
- const final=await state(),naturalResult=posts.find(x=>x.payload.eventId===natural.eventIds.p1)?.payload;
+ await until(async()=>(await state()).submissions?.p1?.status==='queued','natural result queued after fetch loses connectivity');
+ const attempts=()=>posts.filter(x=>x.payload.eventId===naturalEvent);
+ assert.equal(attempts().length,1);
+ assert.equal(attempts()[0].client,'natural-A');
+ const first=attempts()[0].payload;
+ const queued=await storage(naturalA);
+ assert.deepEqual(queued.find(p=>p.eventId===naturalEvent),Object.fromEntries(
+  Object.entries(first).filter(([k])=>k!=='action'&&k!=='programId')));
+ assert.deepEqual(queued.find(p=>p.eventId===other.eventId),other);
+ assert.equal(confirmed.has(naturalEvent),false);
+ const queuedStatus=(await state()).submissions.p1;
+ assert.equal(queuedStatus.status,'queued');
+ assert.equal(queuedStatus.eventId,naturalEvent);
+ await naturalA.locator('#stage .result-card').waitFor();
+ const reloadSentinel=randomUUID();
+ await naturalA.evaluate(value=>{window.find5WindowIdentity=value},reloadSentinel);
+ await naturalA.context().setOffline(true);
+ await naturalA.waitForFunction(()=>navigator.onLine===false);
+ assert.equal(attempts().length,1);
+ const countBeforeOnline=posts.length;
+ offlineResult='';
+ await naturalA.context().setOffline(false);
+ await naturalA.waitForFunction(()=>navigator.onLine===true);
+ await until(async()=>(await state()).submissions?.p1?.status==='saved','same-window online retries the queued natural result');
+ const savedStatus=(await state()).submissions.p1;
+ assert.equal(savedStatus.eventId,naturalEvent);
+ assert.equal(await naturalA.evaluate(()=>window.find5WindowIdentity),reloadSentinel);
+ assert.equal(await naturalA.locator('#stage .result-card').count(),1);
+ await naturalA.context().setOffline(true);
+ await naturalA.waitForFunction(()=>navigator.onLine===false);
+ await naturalA.context().setOffline(false);
+ await naturalA.waitForFunction(()=>navigator.onLine===true);
+ await sleep(250);
+ assert.equal(posts.length,countBeforeOnline+1,'only the current pending grade may be replayed, and not again after receipt');
+ assert.deepEqual(attempts(),[{client:'natural-A',payload:first},{client:'natural-A',payload:first}]);
+ assert.deepEqual((await state()).submissions.p1,savedStatus,'the existing saved status must not be rewritten');
+ assert.deepEqual(await storage(naturalA),[other]);
+ const final=await state(),naturalResult=first;
  assert.equal(final.sessionId,natural.sessionId);
  assert.ok(!final.early);
  assert.equal(final.stats.p1.completed,10);
@@ -264,8 +314,9 @@ try{
  assert.ok(confirmed.has(natural.eventIds.p1));
  assert.deepEqual(blocked,[]);
  assert.deepEqual(errors,[]);
- console.log('PASS EGE 5 find: lazy room, waiting/invalid/replaced pupil, paired first-try scoring and original ink/cursor, committed-only early and natural finishes, wrong receipt, exact old-event retry and no unrelated queue sweep.');
+ console.log('PASS EGE 5 find: lazy room, waiting/invalid/replaced pupil, paired first-try scoring and original ink/cursor, committed-only early and natural finishes, wrong receipt, explicit restore and same-window online retry of the exact old event; one saved status and no unrelated queue sweep.');
 }finally{
  await browser?.close();
+ pageServer.close();
  emulator.kill('SIGTERM');
 }
