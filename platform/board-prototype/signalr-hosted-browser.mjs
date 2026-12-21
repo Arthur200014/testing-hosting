@@ -387,6 +387,29 @@ export async function runApiBoardBrowser({api,accounts,group,call}){
       }
       await teacher.f.getByRole('button',{name:/^Вложения/}).waitFor();
       assert.equal(await teacher.f.locator('#files').isVisible(),false);
+      if(width===320){
+        const searchButton=teacher.f.getByRole('button',{name:'Поиск по тексту',exact:true});
+        const search=teacher.f.getByRole('region',{name:'Поиск по тексту',exact:true});
+        const filesButton=teacher.f.getByRole('button',{name:/^Вложения/});
+        const files=teacher.f.locator('#files');
+        await searchButton.click();
+        await search.waitFor();
+        await filesButton.click();
+        await files.waitFor();
+        await search.waitFor({state:'detached',timeout:3000});
+        await files.getByRole('button',{name:'Закрыть вложения',exact:true}).press('Escape');
+        await files.waitFor({state:'hidden',timeout:3000});
+        assert.ok(await filesButton.evaluate(el=>document.activeElement===el),'One Escape closes attachments and restores its own trigger');
+        await filesButton.click();
+        await files.waitFor();
+        await searchButton.click();
+        await search.waitFor();
+        await files.waitFor({state:'hidden',timeout:3000});
+        await search.getByRole('textbox').press('Escape');
+        await search.waitFor({state:'detached',timeout:3000});
+        assert.ok(await searchButton.evaluate(el=>document.activeElement===el),'One Escape closes search and restores its own trigger');
+        console.log('PASS: board attachments and search are exclusive in both directions and restore keyboard focus');
+      }
       const collision=await teacher.f.evaluate(()=>{const a=document.querySelector('.tas-pages').getBoundingClientRect(),b=document.querySelector('.tas-viewport').getBoundingClientRect();return a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;});
       assert.equal(collision,false,'Page and viewport controls overlap at '+width);
       const toolbarCollision=await teacher.f.evaluate(()=>{

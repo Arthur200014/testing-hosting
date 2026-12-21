@@ -101,9 +101,10 @@ function CanvasOverview({api}){
   </div>;
 }
 
-export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,filesOpen,filesToggle,toggleFiles,attachments,presence,display}){
+export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,panel,setPanel,filesToggle,attachments,presence,display}){
   const [tools,setTools]=React.useState(null),[pages,setPages]=React.useState([{id:BASE_PAGE,name:"Основной холст"}]),[page,setPage]=React.useState(BASE_PAGE);
-  const [panel,setPanel]=React.useState(""),[query,setQuery]=React.useState(""),[searchResult,setSearchResult]=React.useState(null),[notice,setNotice]=React.useState("");
+  const filesOpen=panel==="files";
+  const [query,setQuery]=React.useState(""),[searchResult,setSearchResult]=React.useState(null),[notice,setNotice]=React.useState("");
   const focusReturn=React.useRef(null),searchInput=React.useRef(null),paneRef=React.useRef(null);
   const lastTools=React.useRef(""),lastPages=React.useRef("");
   const usable=loaded&&!!api;
@@ -125,11 +126,11 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
   },[api,usable,panel,query]);
   function closePanel(){setPanel("");focusReturn.current?.focus();}
   React.useEffect(()=>{
-    if(!panel)return;
+    if(!panel||filesOpen)return;
     (panel==="search"?searchInput.current:paneRef.current)?.focus();
     const key=e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closePanel();}};
     document.addEventListener("keydown",key,true);return ()=>document.removeEventListener("keydown",key,true);
-  },[panel]);
+  },[panel,filesOpen]);
   function openPanel(name,e){if(panel===name){closePanel();return;}focusReturn.current=e.currentTarget;setPanel(name);setNotice("");if(name==="search"){setQuery("");setSearchResult(null);}}
   const choosePen=p=>{
     if(!usable||readOnly)return;
@@ -172,7 +173,7 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
       <LocalTimer/>
       <span className={"tas-role-label"+(readOnly?" tas-role-readonly":"")} data-testid={readOnly?"board-read-only":undefined}>{!loaded?"Подключение":readOnly?"Только просмотр":"Редактирование"}</span>
       {(presence||display?.roster?.length>0)&&<button type="button" className="tas-file-toggle tas-panel tas-presence-toggle" aria-label="Участники" aria-expanded={panel==="presence"} onClick={e=>openPanel("presence",e)}><BoardIcon name="people"/><span data-testid="board-presence-count">{presence?presence.teachers+presence.students:'—'}</span></button>}
-      <button type="button" className="tas-file-toggle tas-panel" ref={filesToggle} aria-expanded={filesOpen} aria-controls="files" onClick={toggleFiles}><BoardIcon name="file"/><span>Вложения{attachments.length?" ("+attachments.length+")":""}</span></button>
+      <button type="button" className="tas-file-toggle tas-panel" ref={filesToggle} aria-expanded={filesOpen} aria-controls="files" onClick={e=>openPanel("files",e)}><BoardIcon name="file"/><span>Вложения{attachments.length?" ("+attachments.length+")":""}</span></button>
     </div>
     <div className="tas-pages tas-panel" aria-label="Страницы доски">
       <IconButton icon="prev" label="Предыдущая страница" disabled={!usable||current===0} onClick={()=>goto(pages[current-1].id)}/>
@@ -187,7 +188,7 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,fi
       <IconButton className="tas-icon-button tas-expanded-nav" icon="fullscreen" label="Полноэкранный режим" onClick={fullscreen}/>
       <IconButton className="tas-icon-button tas-expanded-nav" icon="help" label="Горячие клавиши" aria-expanded={panel==="help"} onClick={e=>openPanel("help",e)}/>
     </div>
-    {panel&&panel!=="pens"&&<section ref={paneRef} tabIndex={-1} className={"tas-popover tas-panel tas-popover-"+panel} aria-label={panel==="search"?"Поиск по тексту":panel==="pages"?"Обзор страниц":panel==="presence"?"Участники":panel==="map"?"Мини-карта и масштаб":"Горячие клавиши"}>
+    {panel&&!filesOpen&&panel!=="pens"&&<section ref={paneRef} tabIndex={-1} className={"tas-popover tas-panel tas-popover-"+panel} aria-label={panel==="search"?"Поиск по тексту":panel==="pages"?"Обзор страниц":panel==="presence"?"Участники":panel==="map"?"Мини-карта и масштаб":"Горячие клавиши"}>
       <header><strong>{panel==="search"?"Поиск по тексту":panel==="pages"?"Страницы":panel==="presence"?"Участники":panel==="map"?"Мини-карта и масштаб":"Горячие клавиши"}</strong><IconButton icon="close" label="Закрыть панель" onClick={closePanel}/></header>
       {panel==="search"?<>
         <input ref={searchInput} aria-label="Текст для поиска" value={query} placeholder="Найти на доске" onChange={e=>{setQuery(e.target.value);setSearchResult(null);}}/>
