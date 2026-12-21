@@ -18,10 +18,12 @@ function App() {
   const [status, setStatus] = React.useState('Загрузка доски');
   const [checkpointBusy,setCheckpointBusy]=React.useState(false),[checkpointStatus,setCheckpointStatus]=React.useState('');
   const [loaded,setLoaded]=React.useState(false),[attachments,setAttachments]=React.useState([]),[fileError,setFileError]=React.useState('');
-  const [filesOpen,setFilesOpen]=React.useState(false),[showSettings,setShowSettings]=React.useState(false);
+  // Board drawers and popovers share one owner so only the visible panel handles Escape.
+  const [panel,setPanel]=React.useState(''),[showSettings,setShowSettings]=React.useState(false);
+  const filesOpen=panel==='files';
   const filesToggle=React.useRef(null),filesClose=React.useRef(null),previewOverlay=React.useRef(null);
   const [presence,setPresence]=React.useState(null);
-  const closeFiles=()=>{setFilesOpen(false);filesToggle.current?.focus();};
+  const closeFiles=()=>{setPanel('');filesToggle.current?.focus();};
   React.useEffect(()=>{
     if(!filesOpen) return;
     filesClose.current?.focus();
@@ -76,7 +78,7 @@ function App() {
     UIOptions={{canvasActions:{loadScene:false,saveAsImage:false,export:false,changeViewBackgroundColor:false,toggleTheme:false}}}/>
     <svg className="tas-preview-overlay" ref={previewOverlay} data-testid="board-preview-overlay" aria-hidden="true"/>
     <BoardStatus status={status}/>
-    <BoardChrome api={loaded?window.__BOARD_EDITOR:null} readOnly={readOnly} loaded={loaded} showSettings={showSettings} setShowSettings={setShowSettings} filesOpen={filesOpen} filesToggle={filesToggle} toggleFiles={()=>setFilesOpen(open=>!open)} attachments={attachments} presence={presence} display={loaded?boardDisplayContext(config.display,config.session?.role):null}/>
+    <BoardChrome api={loaded?window.__BOARD_EDITOR:null} readOnly={readOnly} loaded={loaded} showSettings={showSettings} setShowSettings={setShowSettings} panel={panel} setPanel={setPanel} filesToggle={filesToggle} attachments={attachments} presence={presence} display={loaded?boardDisplayContext(config.display,config.session?.role):null}/>
     <aside id="files" className="tas-panel" aria-label="Вложения доски" data-open={filesOpen} hidden={!filesOpen}>
       <header><strong>Вложения доски</strong><button type="button" className="tas-icon-button" ref={filesClose} aria-label="Закрыть вложения" title="Закрыть вложения" onClick={closeFiles}><BoardIcon name="close"/><span className="tas-visually-hidden">Закрыть вложения</span></button></header>
       {config.session?.role==='teacher'&&<><button type="button" className="tas-file-action" data-testid="board-checkpoint" disabled={!loaded||readOnly||checkpointBusy} onClick={async()=>{setCheckpointBusy(true);try{const base=await client.checkpoint();setCheckpointStatus('Контрольная точка: '+base);}catch(e){setCheckpointStatus(e.message);}finally{setCheckpointBusy(false);}}}>Создать контрольную точку</button><output data-testid="checkpoint-status">{checkpointStatus}</output></>}
