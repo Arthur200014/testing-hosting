@@ -461,7 +461,7 @@ async function advanceTask(){
     g.turnKey=next;if(next)g.progress[next].turnStartedAt=now;
     g.lastAction={id:uuid(),type:'next-task',by:pk,next,fromTask,toTask:st.taskIndex,at:now};
     return g;
-  });
+  },{applyLocally:false});
   if(!res.committed)return toast('Переход пока недоступен');
   applyCommittedGame(res.snapshot.val());
 }

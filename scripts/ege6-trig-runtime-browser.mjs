@@ -138,53 +138,73 @@ try {
   await Promise.all([theoryHost.context().close(),theoryPupil.context().close()]);
   console.log('Theory: solo, two windows, lesson state, shared ink and restore checked');
 
-  const host = await visit(practiceFile), pupil = await visit(practiceFile);
-  await host.locator('#lessonJoinBtn').click();
-  await host.locator('#teacherRole').click();
-  await host.locator('#teacherCode').fill(teacherCode);
-  await host.locator('#teacherLoginBtn').click();
-  await host.locator('[data-limit="1"]').click();
-  await pupil.locator('#lessonJoinBtn').click();
-  await pupil.locator('#studentRole').click();
-  await pupil.locator('#studentCode').fill('PUPIL1');
-  await pupil.locator('#studentLoginBtn').click();
-  await until(async ()=>Object.values((await db(practiceRoom+'/state/game/players')) || {}).some(p=>p.verifiedStudentId==='fixture-1'), 'practice verifies pupil identity');
-  await host.locator('#startShared').click();
-  await pupil.locator('#answers button:not(:disabled)').first().waitFor();
-  const game = await db(practiceRoom+'/state/game');
-  const pk = game.turnKey, question = game.packs[pk][0];
-  assert.ok(question.general && question.root);
-  await pupil.locator('#answers').getByRole('button',{name:question.general,exact:true}).click();
-  await host.locator('#stageBadge').filter({hasText:'Этап 2 из 2'}).waitFor();
-  await pupil.locator('#answers').getByRole('button',{name:question.root,exact:true}).click();
-  await host.locator('#stageBadge').filter({hasText:'ГОТОВО'}).waitFor();
-  await pupil.locator('#nextBtn').click();
-  await until(async () => (await db(practiceRoom+'/state/game/progress/'+pk+'/completed'))===1, 'one completed practice task');
-  assert.equal(await db(practiceRoom+'/meta/sessionId'),game.sessionId);
-  assert.equal((await db(practiceRoom+'/meta')).schemaVersion,3);
-  await host.locator('#lessonJoinBtn').click();
-  await host.locator('#teacherRole').click();
-  await host.locator('#teacherCode').fill(teacherCode);
-  await host.locator('#teacherLoginBtn').click();
-  await host.locator('#finishShared').click();
-  await until(async () => (await db(practiceRoom+'/state/game/submissions/'+pk+'/status'))==='saved', 'grade receipt');
-  assert.ok(posts.length>0);
-  for(const payload of posts) {
-    assert.equal(payload.eventId,game.eventIds[pk]);
-    assert.equal(payload.testId,'EGE-06-TRIG-CIRCLE-2STAGE-10');
-    assert.equal(payload.programId,'EGE_MATH');
-    assert.equal(payload.studentId,'fixture-1');
-    assert.equal(payload.taskNumber,6);
-    assert.equal(payload.topicId,'task-06-trig');
-    assert.equal(payload.correctCount,1);
-    assert.equal(payload.totalCount,1);
-    assert.equal(payload.scorePercent,100);
+  async function playPractice(early) {
+    const host = await visit(practiceFile), pupil = await visit(practiceFile);
+    async function loginTeacher() {
+      await host.locator('#lessonJoinBtn').click();
+      await host.locator('#teacherRole').click();
+      await host.locator('#teacherCode').fill(teacherCode);
+      await host.locator('#teacherLoginBtn').click();
+    }
+    await loginTeacher();
+    if (!early) await host.locator('#newShared').click();
+    await host.locator('[data-limit="1"]').click();
+    await pupil.locator('#lessonJoinBtn').click();
+    await pupil.locator('#studentRole').click();
+    await pupil.locator('#studentCode').fill('PUPIL1');
+    await pupil.locator('#studentLoginBtn').click();
+    await until(async ()=>Object.values((await db(practiceRoom+'/state/game/players')) || {}).some(p=>p.verifiedStudentId==='fixture-1'), 'practice verifies pupil identity');
+    await host.locator('#startShared').click();
+    await pupil.locator('#answers button:not(:disabled)').first().waitFor();
+    const game = await db(practiceRoom+'/state/game');
+    const pk = game.turnKey, expectedTotal = early ? 1 : 10;
+    assert.equal(game.packs[pk].length,10);
+    for(let i=0;i<expectedTotal;i++) {
+      const question = game.packs[pk][i];
+      assert.ok(question.general && question.root);
+      await pupil.locator('#counter').filter({hasText:new RegExp('^'+(i+1)+'/10$')}).waitFor();
+      await pupil.locator('#answers').getByRole('button',{name:question.general,exact:true}).click();
+      await host.locator('#stageBadge').filter({hasText:'Этап 2 из 2'}).waitFor();
+      await pupil.locator('#answers').getByRole('button',{name:question.root,exact:true}).click();
+      await host.locator('#stageBadge').filter({hasText:'ГОТОВО'}).waitFor();
+      await pupil.locator('#nextBtn').click();
+      await until(async () => (await db(practiceRoom+'/state/game/progress/'+pk+'/completed'))===i+1, 'practice task completed');
+    }
+    if(early) {
+      await loginTeacher();
+      await host.locator('#finishShared').click();
+    }
+    await until(async () => (await db(practiceRoom+'/state/game/submissions/'+pk+'/status'))==='saved', 'grade receipt');
+    const end = await db(practiceRoom+'/state/game');
+    assert.equal(end.status,'finished');
+    assert.equal(!!end.endedEarly,early);
+    assert.equal(end.lastAction.type,early?'finish':'finish-auto');
+    assert.equal(end.sessionId,game.sessionId);
+    assert.equal((await db(practiceRoom+'/meta')).schemaVersion,3);
+    const eventId = game.eventIds[pk], receipts = posts.filter(x=>x.eventId===eventId);
+    assert.ok(receipts.length>0);
+    for(const payload of receipts) {
+      assert.equal(payload.testId,'EGE-06-TRIG-CIRCLE-2STAGE-10');
+      assert.equal(payload.programId,'EGE_MATH');
+      assert.equal(payload.studentId,'fixture-1');
+      assert.equal(payload.taskNumber,6);
+      assert.equal(payload.topicId,'task-06-trig');
+      assert.equal(payload.correctCount,expectedTotal);
+      assert.equal(payload.totalCount,expectedTotal);
+      assert.equal(payload.scorePercent,100);
+    }
+    await Promise.all([host.context().close(),pupil.context().close()]);
+    return eventId;
   }
+  const earlyEvent = await playPractice(true);
+  const naturalEvent = await playPractice(false);
+  assert.notEqual(earlyEvent,naturalEvent);
+  assert.deepEqual(new Set(posts.map(p=>p.eventId)),new Set([earlyEvent,naturalEvent]));
   assert.ok(verified.includes('egeStudentCallback'));
   assert.ok(touched.has('shared/interactive/v1/interactive-lesson-runtime.js'));
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
-  console.log('Practice: same room ID, teacher/pupil, two-stage remote answer and one logical grade event checked');
+  console.log('Practice: same room ID, teacher/pupil, two-stage answers, early 1/1 + natural 10/10 finishes, one logical event per attempt checked');
 } finally {
   await browser?.close();
   emulator.kill('SIGTERM');
