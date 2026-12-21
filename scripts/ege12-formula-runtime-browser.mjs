@@ -12,10 +12,13 @@ const testId = 'EGE-12-ANGRY-DERIVATIVES-30';
 const key = 'egePendingTestResults';
 const studentId = 'fixture-ege12-one';
 const schoolCode = 'SYN-EGE12-ONE';
+const migratedKey = key + ':' + testId + ':' + studentId;
 const sibling = {action:'submitTest',eventId:'other-game',testId:'ANOTHER-EGE-GAME',studentId};
 const otherStudent = {action:'submitTest',eventId:'other-student',testId,studentId:'fixture-ege12-two'};
 const legacy = {action:'submitTest',eventId:'old-ege12-result',testId,studentId,
   taskNumber:12,scorePercent:87,durationSeconds:61,schemaVersion:1};
+const untouchedLegacy = {...legacy,eventId:'old-ege12-noncopied',scorePercent:80};
+const unrelatedRows = [sibling,otherStudent,null,'unknown historical value',{...legacy,eventId:null}];
 const temp = await mkdtemp(join(tmpdir(), 'ege12-runtime-'));
 const singleFile = join(temp, 'formula.html');
 await copyFile(pagePath, singleFile);
@@ -64,7 +67,7 @@ try {
     assert.match(req.headers()['content-type'], /^text\/plain/i);
     const payload = req.postDataJSON();
     posts.push(payload);
-    const receipt = refuseCurrent && payload.eventId !== legacy.eventId
+    const receipt = refuseCurrent && ![legacy.eventId,untouchedLegacy.eventId].includes(payload.eventId)
       ? {ok:false,error:'Тестовое сохранение временно отклонено'}
       : {ok:true,saved:true,eventId:payload.eventId};
     return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(receipt)});
@@ -72,21 +75,27 @@ try {
   const page = await ctx.newPage();
   page.setDefaultTimeout(7000);
   page.on('pageerror', e => pageErrors.push(String(e)));
-  const queue = () => page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'), key);
+  const queue = (k = key) => page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'), k);
   await page.goto(host + '/' + pagePath + '?code=SYN-EGE12-BAD');
   await page.waitForFunction(()=>document.querySelector('#authMessage')?.textContent === 'Тестовый код отклонён');
-  await page.evaluate(({key, rows})=>localStorage.setItem(key,JSON.stringify(rows)), {key,rows:[sibling,legacy,otherStudent]});
+  console.log('ЕГЭ №12: code refusal on hosted URL passed');
+  // Simulate reload after copy succeeded but before the old entry was removed.
+  await page.evaluate(({key, rows, migratedKey, legacy})=>{
+    localStorage.setItem(key,JSON.stringify(rows));
+    localStorage.setItem(migratedKey,JSON.stringify([{payload:legacy,playerKey:''}]));
+  }, {key,rows:[legacy,...unrelatedRows,untouchedLegacy],migratedKey,legacy});
   await page.locator('#studentCode').fill(schoolCode);
   await page.locator('#loginBtn').click();
   await page.locator('#startModal.open').waitFor();
   assert.equal(await page.locator('#startStudentName').textContent(),'Тестовый профиль');
-  await page.waitForFunction(({key,id})=>!JSON.parse(localStorage.getItem(key)).some(row=>row.eventId===id),{key,id:legacy.eventId});
-  assert.deepEqual(posts,[legacy]);
-  assert.deepEqual(await queue(),[sibling,otherStudent]);
+  await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)||'[]').length===0,migratedKey);
+  assert.deepEqual(posts,[legacy,untouchedLegacy]);
+  assert.deepEqual(await queue(),unrelatedRows);
   assert.deepEqual(validations,['SYN-EGE12-BAD',schoolCode]);
   assert(requestedModules.includes('/shared/interactive/v1/platform-data.js'));
   assert(requestedModules.includes('/shared/interactive/v1/realtime-result-queue.js'));
   assert(!requestedModules.some(name => name.includes('firebase')));
+  console.log('ЕГЭ №12: normal and interrupted queue moves delivered exactly once each; sibling unaffected');
   // Drop the URL-code deep link before reload, just as a plain return visit.
   await page.evaluate(()=>history.replaceState(null,'',location.pathname));
   await page.clock.install();
@@ -97,12 +106,12 @@ try {
   for (const [q,correct] of bank) {
     assert.equal(await page.locator('#qtext').textContent(),q);
     await page.locator('#opts').getByRole('button',{name:correct,exact:true}).click();
-    await page.clock.runFor(3200);
+    await page.clock.runFor(2300);
   }
   assert.equal(await page.locator('#fPct').textContent(),'97%');
   await page.locator('#saveStatus.savepending').waitFor();
-  assert.equal(posts.length,2);
-  const completed = posts[1];
+  assert.equal(posts.length,3);
+  const completed = posts[2];
   assert.equal(completed.studentId,studentId);
   assert.equal(completed.scorePercent,97);
   assert.equal(completed.testId,testId);
@@ -110,13 +119,15 @@ try {
   assert.equal(completed.schemaVersion,1);
   assert.equal(completed.taskNumber,12);
   assert(/^[a-z0-9-]+$/i.test(completed.eventId));
-  assert.deepEqual(await queue(),[sibling,otherStudent,completed]);
+  assert.deepEqual(await queue(),unrelatedRows,'a sibling legacy flusher sees neither new event nor current retry');
+  assert.deepEqual(await queue(migratedKey),[{payload:completed,playerKey:''}]);
+  console.log('ЕГЭ №12: all 30 answers; false HTTP-200 receipt retained in isolated outbox');
   refuseCurrent = false;
   await page.reload();
   await page.locator('#startModal.open').waitFor();
-  await page.waitForFunction(({key,id})=>!JSON.parse(localStorage.getItem(key)).some(row=>row.eventId===id),{key,id:completed.eventId});
-  assert.deepEqual(posts,[legacy,completed,completed]);
-  assert.deepEqual(await queue(),[sibling,otherStudent]);
+  await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)||'[]').length===0,migratedKey);
+  assert.deepEqual(posts,[legacy,untouchedLegacy,completed,completed]);
+  assert.deepEqual(await queue(),unrelatedRows);
   assert.equal(validations.length,2,'return visit must use the existing saved identity');
   assert.deepEqual(pageErrors,[]);
   await ctx.close();
@@ -151,6 +162,7 @@ try {
   console.log('ЕГЭ №12 formula: hosted canonical modules, GAS contract, receipt retry and flat queue coexistence; downloaded one-file gameplay without network passed.');
 } finally {
   await browser.close();
+  localOrigin.closeAllConnections();
   await new Promise(ok=>localOrigin.close(ok));
   await rm(temp,{recursive:true,force:true});
 }

@@ -378,7 +378,7 @@ const TEST_META = {
   taskNumber: 12,
   schemaVersion: 1
 };
-const PENDING_KEY = 'egePendingTestResults';
+const LEGACY_PENDING_KEY = 'egePendingTestResults';
 
 /* =========================================================
    1. БАЗА ВОПРОСОВ — 30 производных средней сложности
@@ -445,25 +445,24 @@ function localDate(){
   const d = new Date();
   return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
 }
-// Retain the flat shared legacy key so older pages remain compatible. The
-// runtime receives only this game's rows for the currently selected student.
-function gameResultStorage(studentId){
+// A sibling game still using the flat legacy queue must never attempt to
+// deliver new rows from this game. Copy this student's old rows to the common
+// outbox first; the unchanged eventId makes an interrupted move safe to retry.
+function moveLegacyResults(studentId, queueKey){
   const owns = row => row?.action === 'submitTest' && row.testId === TEST_META.testId &&
     String(row.studentId) === studentId && typeof row.eventId === 'string' && !!row.eventId.trim();
-  const read = key => {
+  const readLegacy = () => {
     try {
-      const rows = JSON.parse(localStorage.getItem(key) || '[]');
+      const rows = JSON.parse(localStorage.getItem(LEGACY_PENDING_KEY) || '[]');
       return Array.isArray(rows) ? rows : [];
     } catch { return []; }
   };
-  return {
-    getItem:key => JSON.stringify(read(key).filter(owns).map(payload => ({payload}))),
-    setItem:(key, value) => {
-      const retained = read(key).filter(row => !owns(row));
-      const rows = JSON.parse(value).map(({payload}) => payload).filter(owns);
-      localStorage.setItem(key, JSON.stringify([...retained, ...rows]));
-    }
-  };
+  const rows = readLegacy().filter(owns);
+  if(!rows.length) return;
+  const target = data.createResultQueue({key:queueKey});
+  for(const payload of rows) target.queue(payload);
+  const moved = new Set(rows.map(row => row.eventId));
+  localStorage.setItem(LEGACY_PENDING_KEY, JSON.stringify(readLegacy().filter(row => !(owns(row) && moved.has(row.eventId)))));
 }
 let resultSession;
 function stopResults(){
@@ -475,10 +474,11 @@ function startResults(){
   stopResults();
   const studentId = currentStudent?.studentId;
   if(!studentId) return;
+  const queueKey = 'egePendingTestResults:' + TEST_META.testId + ':' + encodeURIComponent(studentId);
+  try { moveLegacyResults(studentId,queueKey); } catch { /* Leave legacy rows intact on storage failure. */ }
   let disposed = false;
   const channel = createResultChannel(data, {
-    queueKey:PENDING_KEY,
-    storage:gameResultStorage(studentId),
+    queueKey,
     toPayload: payload => payload
   }, () => disposed);
   resultSession = {channel, dispose(){ disposed = true; channel.dispose(); }};
