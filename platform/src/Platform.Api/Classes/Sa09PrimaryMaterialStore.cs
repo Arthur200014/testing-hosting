@@ -1,0 +1,188 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Amazon.Runtime;
+using Amazon.S3;
+using Amazon.S3.Model;
+
+namespace TestingHosting.Platform.Classes;
+
+public enum PrimaryMaterialWrite { Verified, Conflict, Unavailable }
+
+public interface IPrimaryTeacherMaterialStore
+{
+    bool WritesTo(Guid workspace);
+    Task<PrimaryMaterialWrite> PutVerifiedAsync(TeacherFileAsset asset, byte[] bytes, CancellationToken ct);
+    Task<byte[]?> ReadVerifiedAsync(TeacherFileAsset asset, CancellationToken ct);
+}
+
+internal sealed class PrimaryMaterialUnavailableException : Exception { }
+
+// This SDK adapter selects one operator-configured private target; content,
+// names, access tokens and job metadata cannot pick a bucket, region or host.
+internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 reader, Guid workspaceId,
+    string bucket, bool writesEnabled, bool fixedLengthSignedPut = false) : IPrimaryTeacherMaterialStore, IDisposable
+{
+    private const string PrimarySite = "https://arthur200014-testing-hosting-8c4e.twc1.net";
+    private const string ObjectOrigin = "https://s3.twcstorage.ru";
+    private const string Bucket = "tas-materials-arthur-265727";
+    private const string Region = "ru-1";
+    private const string IntentHeader = "x-amz-meta-tas-upload-intent";
+    private readonly SemaphoreSlim writes = new(4,4);
+    private readonly SemaphoreSlim reads = new(4,4);
+
+    internal static string ObjectKey(Guid workspace, Guid request) => $"primary/v1/{workspace:N}/{request:N}";
+
+    internal static void Register(WebApplicationBuilder builder)
+    {
+        if (!builder.Environment.IsProduction() ||
+            builder.Configuration["BoardPrototype:HostedOrigin"] != PrimarySite ||
+            !string.IsNullOrEmpty(builder.Configuration["StagingPilotGate:Origin"]) ||
+            builder.Configuration["Sa09PrimaryMaterial:Enabled"] != "true")
+            return;
+
+        var binding = builder.Configuration.GetSection("Sa09MaterialProducer");
+        var read = builder.Configuration.GetSection("Sa09MaterialReader");
+        var primary = builder.Configuration.GetSection("Sa09PrimaryMaterial");
+        if (!Guid.TryParseExact(binding["WorkspaceId"], "D", out var workspace) || workspace == Guid.Empty ||
+            !Guid.TryParseExact(binding["DeploymentId"], "D", out var deployment) || deployment == Guid.Empty ||
+            binding["ObjectEndpoint"] != ObjectOrigin || binding["Bucket"] != Bucket || binding["Region"] != Region ||
+            !Valid(read["AccessKey"], 3) || !Valid(read["SecretKey"], 8))
+            return;
+
+        // A disabled/invalid writer never silently stores the selected workspace's bytes in PostgreSQL.
+        // Leave the read client enabled when pausing new uploads.
+        var writable = primary["WritesEnabled"] == "true" &&
+            Valid(primary["AccessKey"], 3) && Valid(primary["SecretKey"], 8) &&
+            !string.Equals(primary["AccessKey"], read["AccessKey"], StringComparison.Ordinal);
+        builder.Services.AddSingleton<IPrimaryTeacherMaterialStore>(_ => new Sa09PrimaryMaterialStore(
+            writable ? Client(primary, true) : null, Client(read, false), workspace, Bucket, writable, true));
+    }
+
+    private static AmazonS3Client Client(IConfiguration section, bool put) =>
+        new(new BasicAWSCredentials(section["AccessKey"], section["SecretKey"]), new AmazonS3Config
+        {
+            ServiceURL = ObjectOrigin,
+            AuthenticationRegion = Region,
+            ForcePathStyle = true,
+            Timeout = TimeSpan.FromSeconds(10),
+            MaxErrorRetry = 0,
+            // Same fixed-length signed body framing already accepted by this Timeweb bucket.
+            RequestChecksumCalculation = put ? RequestChecksumCalculation.WHEN_REQUIRED : RequestChecksumCalculation.WHEN_SUPPORTED
+        });
+
+    private static bool Valid(string? value, int minimum) =>
+        value is { Length: <= 128 } && value.Length >= minimum && value.All(c => c is >= '!' and <= '~');
+
+    public bool WritesTo(Guid workspace) => writesEnabled && writer is not null &&
+        workspace == workspaceId && workspace != Guid.Empty;
+
+    private bool IsBound(TeacherFileAsset asset) => asset.WorkspaceId == workspaceId && workspaceId != Guid.Empty &&
+        asset.Id != Guid.Empty && asset.RequestId != Guid.Empty && asset.DeletedAt is null &&
+        asset.PrimaryObjectKey == ObjectKey(asset.WorkspaceId,asset.RequestId) &&
+        asset.SizeBytes is > 0 and <= TeacherFileService.MaxFileBytes &&
+        asset.Sha256 is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit) &&
+        asset.ContentType is "application/pdf" or "image/png" or "image/jpeg" or "text/plain";
+
+    private static string Intent(TeacherFileAsset asset) => Convert.ToHexString(SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(new [] { asset.FileName, asset.UploadTitle, asset.ContentType, asset.Sha256 })));
+
+    private static bool ProviderFailure(Exception e) =>
+        e is AmazonServiceException or AmazonClientException or IOException or HttpRequestException;
+
+    public async Task<PrimaryMaterialWrite> PutVerifiedAsync(TeacherFileAsset asset, byte[] bytes, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!WritesTo(asset.WorkspaceId) || !IsBound(asset) || bytes.LongLength != asset.SizeBytes ||
+            !writes.Wait(0)) return PrimaryMaterialWrite.Unavailable;
+
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            var intent = Intent(asset);
+            using var content = new MemoryStream(bytes, writable:false);
+            var request = new PutObjectRequest
+            {
+                BucketName = bucket, Key = asset.PrimaryObjectKey, InputStream = content, AutoCloseStream = false,
+                ContentType = "application/octet-stream", IfNoneMatch = "*"
+            };
+            request.Metadata[IntentHeader] = intent;
+            if (fixedLengthSignedPut)
+            {
+                request.UseChunkEncoding = false;
+                request.DisablePayloadSigning = false;
+            }
+            var created = true;
+            try
+            {
+                var response = await writer!.PutObjectAsync(request, attempt.Token);
+                if (response.HttpStatusCode != HttpStatusCode.OK)
+                    return PrimaryMaterialWrite.Unavailable;
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.PreconditionFailed &&
+                string.Equals(ex.ErrorCode, "PreconditionFailed", StringComparison.Ordinal))
+            {
+                created = false;
+            }
+
+            // Finalization is allowed only after a read through the normal, read-only client.
+            // A 412 is not a successful retry until its exact request identity and bytes verify.
+            using var check = await reader.GetObjectAsync(new GetObjectRequest
+            {
+                BucketName = bucket, Key = asset.PrimaryObjectKey
+            }, attempt.Token);
+            if (check.HttpStatusCode != HttpStatusCode.OK || check.ResponseStream is null)
+                return PrimaryMaterialWrite.Unavailable;
+            if (!string.Equals(check.Metadata[IntentHeader], intent, StringComparison.Ordinal))
+                return created ? PrimaryMaterialWrite.Unavailable : PrimaryMaterialWrite.Conflict;
+            var verified = await TeacherFileCopyVerifier.VerifyAsync(asset, check.ResponseStream, attempt.Token);
+            attempt.Token.ThrowIfCancellationRequested();
+            return verified == TeacherFileCopyVerification.Verified
+                ? PrimaryMaterialWrite.Verified : PrimaryMaterialWrite.Unavailable;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return PrimaryMaterialWrite.Unavailable;
+        }
+        catch (Exception e) when (ProviderFailure(e) && !ct.IsCancellationRequested)
+        {
+            return PrimaryMaterialWrite.Unavailable;
+        }
+        finally { writes.Release(); }
+    }
+
+    public async Task<byte[]?> ReadVerifiedAsync(TeacherFileAsset asset, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!IsBound(asset) || !reads.Wait(0)) return null;
+
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            using var response = await reader.GetObjectAsync(new GetObjectRequest
+            {
+                BucketName = bucket, Key = asset.PrimaryObjectKey
+            }, attempt.Token);
+            if (response.HttpStatusCode != HttpStatusCode.OK || response.ResponseStream is null)
+                return null;
+            using var capture = new MemoryStream((int)asset.SizeBytes);
+            var verified = await TeacherFileCopyVerifier.VerifyAndCaptureAsync(
+                asset, response.ResponseStream, capture, attempt.Token);
+            attempt.Token.ThrowIfCancellationRequested();
+            return verified == TeacherFileCopyVerification.Verified ? capture.ToArray() : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+        catch (Exception e) when (ProviderFailure(e) && !ct.IsCancellationRequested) { return null; }
+        finally { reads.Release(); }
+    }
+
+    public void Dispose()
+    {
+        if (!ReferenceEquals(writer, reader)) writer?.Dispose();
+        reader.Dispose();
+        writes.Dispose();
+        reads.Dispose();
+    }
+}

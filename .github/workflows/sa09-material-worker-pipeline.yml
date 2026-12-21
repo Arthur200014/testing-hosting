@@ -8,6 +8,10 @@ on:
       - 'platform/src/Platform.Api/Classes/PrivateMaterialCopy.cs'
       - 'platform/src/Platform.Api/Classes/TeacherFileCopyVerifier.cs'
       - 'platform/src/Platform.Api/Classes/TeacherFileService.cs'
+      - 'platform/src/Platform.Api/Classes/Sa09PrimaryMaterialStore.cs'
+      - 'platform/src/Platform.Api/Classes/MaterialEndpoints.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*PrimaryTeacherMaterialObjects.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Sa09PrimaryMaterialRoutesTests.cs'
       - 'platform/src/Platform.Api/Platform.Api.csproj'
       - 'platform/Directory.Build.props'
       - 'platform/test-fixtures/sa09-private-s3-fixture.sh'
@@ -35,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [recovery, api-realtime]
+        scenario: [recovery, api-realtime, primary-api]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +51,7 @@ jobs:
       - name: Build the standalone worker
         run: dotnet build platform/src/Platform.BackgroundWorker/Platform.BackgroundWorker.csproj -c Release
       - name: Build the existing ordinary API and SignalR fixture
-        if: matrix.scenario == 'api-realtime'
+        if: matrix.scenario != 'recovery'
         run: dotnet build platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release
       - name: Check the scoped worker scenario on PostgreSQL and private S3
         env:
@@ -58,8 +62,10 @@ jobs:
           container="sa09-material-pg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
           export POSTGRES_DB=tas_sa09_material_fixture POSTGRES_USER=tas_sa09_material_fixture
-          if [[ "$FIXTURE_SCENARIO" == "api-realtime" ]]; then
+          if [[ "$FIXTURE_SCENARIO" != "recovery" ]]; then
             export POSTGRES_USER=platform_tests POSTGRES_DB=platform_tests
+          fi
+          if [[ "$FIXTURE_SCENARIO" == "api-realtime" ]]; then
             export SA09_WORKER_RUNTIME_POSTGRES_PASSWORD="$(openssl rand -hex 18)"
           fi
           export POSTGRES_PASSWORD="local-only-fixture-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -84,6 +90,12 @@ jobs:
               python3 platform/tests/verify_sa09_material_shared_routes.py "${common[@]}" \
               --api-test-project platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj \
               --role-schema platform/tests/Platform.Api.IntegrationTests/BackgroundJobs/sa09-material-worker-role.sql
+          elif [[ "$FIXTURE_SCENARIO" == "primary-api" ]]; then
+            export SA09_PRIMARY_API_FIXTURE=1
+            export TEST_DATABASE_CONNECTION_STRING="Host=127.0.0.1;Port=$port;Database=$POSTGRES_DB;Username=$POSTGRES_USER;Password=$POSTGRES_PASSWORD"
+            bash platform/test-fixtures/sa09-private-s3-fixture.sh \
+              dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj \
+              -c Release --no-build --filter FullyQualifiedName~Sa09PrimaryMaterialRoutesTests
           else
             bash platform/test-fixtures/sa09-private-s3-fixture.sh \
               python3 platform/tests/verify_sa09_material_worker_pipeline.py "${common[@]}"

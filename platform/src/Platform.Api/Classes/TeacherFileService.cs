@@ -19,6 +19,7 @@ public sealed class TeacherFileAsset
     public Guid RequestId { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public string? UploadTitle { get; set; }
+    public string? PrimaryObjectKey { get; set; }
     public required string FileName { get; set; }
     public required string ContentType { get; set; }
     public required string Sha256 { get; set; }
@@ -34,18 +35,30 @@ public sealed class TeacherFileContent
 public sealed record FileDownload(byte[] Bytes, string ContentType, string FileName);
 internal sealed record StudentLessonFileView(Guid FileId, string Title, string FileName, long SizeBytes, string ContentType);
 
-// Small educational documents use existing durable PostgreSQL storage. Lists never load binary content.
+// Legacy bytes remain in PostgreSQL. Opted-in new uploads use only private S3 for bytes.
 public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock, IConfiguration? config = null,
-    IVerifiedTeacherMaterialRead? privateMaterials = null)
+    IVerifiedTeacherMaterialRead? privateMaterials = null, IPrimaryTeacherMaterialStore? primaryMaterials = null,
+    ILogger<TeacherFileService>? logger = null)
 {
     public const int MaxFileBytes = 5 * 1024 * 1024;
     public const long MaxWorkspaceBytes = 100 * 1024 * 1024;
+    private const string StorageUnavailable = "Хранилище материалов пока недоступно.";
+    private const string RequestConflict = "Этот запрос уже использован для другого файла.";
     public Task<(int Status, object? Value)> UploadAsync(Guid workspace, Guid requestId, string? fileName,
         string? title, Stream stream, long? contentLength, CancellationToken ct) =>
         UploadCoreAsync(workspace,requestId,fileName,title,stream,contentLength,null,null,ct);
     internal Task<(int Status, object? Value)> UploadOwnedAsync(ClaimsPrincipal p,Guid requestId,string? fileName,
         string? title,Stream stream,long? contentLength,IAuthorizationService authorization,CancellationToken ct) =>
         UploadCoreAsync(TeacherOperationalMutations.Workspace(p),requestId,fileName,title,stream,contentLength,p,authorization,ct);
+    internal bool PrimarySelected(Guid workspace)
+    {
+        if (config?["Sa09PrimaryMaterial:Enabled"] != "true" &&
+            config?["Sa09PrimaryMaterial:WritesEnabled"] != "true") return false;
+        // A missing binding must not silently downgrade an opted-in deployment.
+        return !Guid.TryParseExact(config?["Sa09MaterialProducer:WorkspaceId"], "D", out var bound) ||
+            bound == Guid.Empty || bound == workspace;
+    }
+
     private async Task<(int Status, object? Value)> UploadCoreAsync(Guid workspace, Guid requestId, string? fileName,
         string? title, Stream stream, long? contentLength,ClaimsPrincipal? principal,IAuthorizationService? authorization,CancellationToken ct)
     {
@@ -67,39 +80,83 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
         var type = ContentType(name, bytes);
         if (type is null) return (400, "Поддерживаются PDF, PNG, JPEG и UTF-8 TXT с соответствующим содержимым.");
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
-        // Read/validate the bounded request before acquiring the global team fence.
+        var asset = new TeacherFileAsset { Id=Guid.NewGuid(),WorkspaceId=workspace,RequestId=requestId,
+            FileName=name,UploadTitle=caption,ContentType=type,SizeBytes=bytes.Length,Sha256=hash,CreatedAt=clock.GetUtcNow() };
+        if (PrimarySelected(workspace))
+        {
+            // Validate/replay before any provider I/O. Both passes take the same short
+            // authorization and quota fences; nothing in PostgreSQL remains held over S3.
+            var preflight = await CommitUploadAsync(asset, bytes, principal, authorization, preflightOnly:true, ct);
+            if (preflight.Status != 0) return preflight;
+            if (primaryMaterials?.WritesTo(workspace) != true) return (503, StorageUnavailable);
+            asset.PrimaryObjectKey = Sa09PrimaryMaterialStore.ObjectKey(workspace, requestId);
+            var outcome = await primaryMaterials.PutVerifiedAsync(asset, bytes, ct);
+            if (outcome != PrimaryMaterialWrite.Verified)
+                return outcome == PrimaryMaterialWrite.Conflict ? (409, RequestConflict) : (503, StorageUnavailable);
+
+            // There is no distributed transaction. If finalization loses the race,
+            // keep the immutable object for retry or separately reviewed retention.
+            try
+            {
+                var final = await CommitUploadAsync(asset, bytes, principal, authorization, preflightOnly:false, ct);
+                if (final.Status is not (200 or 201))
+                    logger?.LogWarning("SA09_PRIMARY_MATERIAL_FINALIZE_REJECTED");
+                return final;
+            }
+            catch
+            {
+                logger?.LogWarning("SA09_PRIMARY_MATERIAL_FINALIZE_UNCONFIRMED");
+                throw;
+            }
+        }
+
+        return await CommitUploadAsync(asset, bytes, principal, authorization, preflightOnly:false, ct);
+    }
+
+    private async Task<(int Status, object? Value)> CommitUploadAsync(TeacherFileAsset asset, byte[] bytes,
+        ClaimsPrincipal? principal, IAuthorizationService? authorization, bool preflightOnly, CancellationToken ct)
+    {
+        var workspace = asset.WorkspaceId;
+        var scoped = false;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if(principal is not null)
+        if (principal is not null)
         {
             await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
-            if(!await HttpWriteAuthorization.TeacherAsync(principal,db,authorization!,ct,clock))return (403,null);
+            if (!await HttpWriteAuthorization.TeacherAsync(principal,db,authorization!,ct,clock)) return (403,null);
+            scoped = await db.IsRestrictedTeacherAsync(principal,ct);
         }
         var key = "file-workspace:" + workspace.ToString("N");
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
-        var prior = await db.TeacherFileAssets.AsNoTracking().SingleOrDefaultAsync(x => x.WorkspaceId == workspace && x.RequestId == requestId, ct);
+        var prior = await db.TeacherFileAssets.AsNoTracking().SingleOrDefaultAsync(
+            x => x.WorkspaceId == workspace && x.RequestId == asset.RequestId, ct);
         if (prior is not null)
         {
-            var material = await db.TeacherMaterials.AsNoTracking().SingleAsync(x => x.WorkspaceId == workspace && x.FileAssetId == prior.Id, ct);
-            if(principal is not null&&!await TeacherLibraryOwnership.Materials(principal,db)
-                .AnyAsync(o=>o.ResourceId==material.Id,ct))return (404,null);
-            if(prior.DeletedAt is not null) return (410,"Файл был удалён. Выберите файл для новой загрузки.");
-            return prior.FileName == name && prior.Sha256 == hash && (prior.UploadTitle ?? material.Title) == caption
-                ? (200, View(material, prior)) : (409, "Этот запрос уже использован для другого файла.");
+            var material = await db.TeacherMaterials.AsNoTracking()
+                .SingleAsync(x => x.WorkspaceId == workspace && x.FileAssetId == prior.Id, ct);
+            if (scoped && !await TeacherLibraryOwnership.Materials(principal!,db)
+                    .AnyAsync(o=>o.ResourceId==material.Id,ct)) return (404,null);
+            if (prior.DeletedAt is not null) return (410,"Файл был удалён. Выберите файл для новой загрузки.");
+            return prior.FileName == asset.FileName && prior.Sha256 == asset.Sha256 &&
+                (prior.UploadTitle ?? material.Title) == asset.UploadTitle
+                ? (200, View(material, prior)) : (409, RequestConflict);
         }
-        var used = await db.TeacherFileAssets.Where(x => x.WorkspaceId == workspace && x.DeletedAt == null).SumAsync(x => (long?)x.SizeBytes, ct) ?? 0;
+        var used = await db.TeacherFileAssets.Where(x => x.WorkspaceId == workspace && x.DeletedAt == null)
+            .SumAsync(x => (long?)x.SizeBytes, ct) ?? 0;
         if (used + bytes.Length > MaxWorkspaceBytes) return (409, "Достигнут лимит файлов пространства — 100 МБ.");
-        var asset = new TeacherFileAsset { Id=Guid.NewGuid(),WorkspaceId=workspace,RequestId=requestId,
-            FileName=name,UploadTitle=caption,ContentType=type,SizeBytes=bytes.Length,Sha256=hash,CreatedAt=clock.GetUtcNow() };
-        var item = new TeacherMaterial { Id=Guid.NewGuid(),WorkspaceId=workspace,Title=caption,Url="",
+        if (preflightOnly) return (0, null);
+
+        var item = new TeacherMaterial { Id=Guid.NewGuid(),WorkspaceId=workspace,Title=asset.UploadTitle!,Url="",
             FileAssetId=asset.Id,FileAsset=asset,CreatedAt=asset.CreatedAt };
         db.TeacherFileAssets.Add(asset);
-        db.TeacherFileContents.Add(new() {FileId=asset.Id,WorkspaceId=workspace,Bytes=bytes});
+        if (asset.PrimaryObjectKey is null)
+            db.TeacherFileContents.Add(new() {FileId=asset.Id,WorkspaceId=workspace,Bytes=bytes});
         db.TeacherMaterials.Add(item);
         await db.SaveChangesAsync(ct);
-        if(principal is not null)await TeacherLibraryOwnership.AddMaterial(principal,db,item.Id,item.CreatedAt,ct);
+        if (scoped) await TeacherLibraryOwnership.AddMaterial(principal!,db,item.Id,item.CreatedAt,ct);
         // Opt-in immutable candidate copy. The original, authorization and download remain authoritative.
         // On any configured binding failure the upload transaction is rolled back, never partially committed.
-        if (bool.TryParse(config?["Sa09MaterialProducer:Enabled"], out var enabled) && enabled)
+        if (asset.PrimaryObjectKey is null &&
+            bool.TryParse(config?["Sa09MaterialProducer:Enabled"], out var enabled) && enabled)
         {
             if (!Guid.TryParse(config?["Sa09MaterialProducer:WorkspaceId"], out var copyWorkspace) ||
                 copyWorkspace == Guid.Empty)
@@ -134,16 +191,52 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
     }
     public async Task<FileDownload?> TeacherDownloadAsync(Guid workspace, Guid id, CancellationToken ct) =>
         await DownloadAsync(workspace, id, ct);
+    internal async Task<FileDownload?> TeacherDownloadAuthorizedAsync(ClaimsPrincipal principal,
+        IAuthorizationService authorization, Guid id, bool restricted, CancellationToken ct)
+    {
+        var workspace = TeacherOperationalMutations.Workspace(principal);
+        var scoped = new TeacherEducationalScope(principal, db).Materials();
+        IQueryable<TeacherMaterial>? allowed = restricted ? scoped : null;
+        async Task<bool> RecheckNative(CancellationToken token)
+        {
+            // Access mode may have changed while waiting for the object. Reuse
+            // the normal identity/session guard in a new transaction, never during S3.
+            await using var tx = await db.Database.BeginTransactionAsync(token);
+            await WorkspaceAccessEndpoints.LockEditsAsync(db,token);
+            if (!await HttpWriteAuthorization.TeacherAsync(principal,db,authorization,token,clock)) return false;
+            return !await db.IsRestrictedTeacherAsync(principal,token) ||
+                await scoped.AnyAsync(m => m.WorkspaceId == workspace && m.FileAssetId == id, token);
+        }
+        return await DownloadAsync(workspace, id, ct, allowCanary:!restricted,
+            authorizedMaterials:allowed, recheckNative:RecheckNative);
+    }
+
     private async Task<FileDownload?> DownloadAsync(Guid workspace, Guid id, CancellationToken ct,
-        Func<CancellationToken, Task<bool>>? stillAuthorized = null)
+        Func<CancellationToken, Task<bool>>? stillAuthorized = null, bool allowCanary = true,
+        IQueryable<TeacherMaterial>? authorizedMaterials = null, Func<CancellationToken, Task<bool>>? recheckNative = null)
     {
         var liveAsset = db.TeacherFileAssets.AsNoTracking().Where(f =>
             f.WorkspaceId == workspace && f.Id == id && f.DeletedAt == null);
-        var preferCopy = privateMaterials?.AppliesTo(workspace, id) == true;
+        if (authorizedMaterials is not null)
+            liveAsset = liveAsset.Where(f => authorizedMaterials.Any(m =>
+                m.WorkspaceId == f.WorkspaceId && m.FileAssetId == f.Id));
+        var asset = await liveAsset.SingleOrDefaultAsync(ct); // Never fetch bytes before choosing storage.
+        if (asset is null) return null;
+        if (asset.PrimaryObjectKey is not null)
+        {
+            var bytes = primaryMaterials is null ? null : await primaryMaterials.ReadVerifiedAsync(asset, ct);
+            ct.ThrowIfCancellationRequested();
+            if (stillAuthorized is not null && !await stillAuthorized(ct)) return null;
+            if (recheckNative is not null && !await recheckNative(ct)) return null;
+            if (!await liveAsset.AnyAsync(f => f.PrimaryObjectKey == asset.PrimaryObjectKey &&
+                    f.SizeBytes == asset.SizeBytes && f.Sha256 == asset.Sha256, ct)) return null;
+            if (bytes is null) throw new PrimaryMaterialUnavailableException();
+            return new FileDownload(bytes, asset.ContentType, asset.FileName);
+        }
+
+        var preferCopy = allowCanary && privateMaterials?.AppliesTo(workspace, id) == true;
         if (preferCopy)
         {
-            var asset = await liveAsset.SingleOrDefaultAsync(ct); // Metadata only; not the legacy bytes.
-            if (asset is null) return null;
             var bytes = await privateMaterials!.TryReadAsync(db, asset, ct);
             ct.ThrowIfCancellationRequested();
             // The permission and undeleted generation must still be valid after remote I/O.
@@ -156,7 +249,9 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
             }
         }
 
-        var original = await (from f in liveAsset join c in db.TeacherFileContents.AsNoTracking()
+        if (stillAuthorized is not null && !await stillAuthorized(ct)) return null;
+        var original = await (from f in liveAsset.Where(f => f.PrimaryObjectKey == null)
+            join c in db.TeacherFileContents.AsNoTracking()
             on new {f.WorkspaceId,FileId=f.Id} equals new {c.WorkspaceId,c.FileId}
             select new FileDownload(c.Bytes,f.ContentType,f.FileName)).SingleOrDefaultAsync(ct);
         if (preferCopy && original is not null)

@@ -190,6 +190,7 @@ namespace TestingHosting.Platform.Persistence.Migrations
                 b.Property<Guid>("WorkspaceId").HasColumnType("uuid");
                 b.Property<DateTimeOffset?>("DeletedAt").HasColumnType("timestamp with time zone");
                 b.Property<string>("UploadTitle").HasMaxLength(250).HasColumnType("character varying(250)");
+                b.Property<string>("PrimaryObjectKey").HasMaxLength(96).HasColumnType("character varying(96)");
                 b.Property<Guid>("RequestId").HasColumnType("uuid");
                 b.Property<string>("FileName").IsRequired().HasMaxLength(180).HasColumnType("character varying(180)");
                 b.Property<string>("ContentType").IsRequired().HasMaxLength(80).HasColumnType("character varying(80)");

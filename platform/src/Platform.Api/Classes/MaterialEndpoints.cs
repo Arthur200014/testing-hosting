@@ -195,18 +195,30 @@ internal static class MaterialEndpoints
             response.Headers.CacheControl="no-store";response.Headers["X-Content-Type-Options"]="nosniff";
             return file is null ? Results.NotFound() : Results.File(file.Bytes,file.ContentType,file.FileName);
         }
+        static async Task<IResult> DownloadResult(HttpResponse response, Func<Task<FileDownload?>> get)
+        {
+            try { return FileResult(response, await get()); }
+            catch (PrimaryMaterialUnavailableException)
+            {
+                response.Headers.CacheControl="no-store";
+                response.Headers["X-Content-Type-Options"]="nosniff";
+                return Results.Problem(statusCode:503,title:"Хранилище материалов пока недоступно.");
+            }
+        }
         app.MapPost("/api/v1/teacher/files/{requestId:guid}", async (Guid requestId,string? fileName,string? title,
             HttpRequest request,ClaimsPrincipal principal,TeacherFileService files,PlatformDbContext db,
             Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct) =>
         {
-            var result=await db.IsRestrictedTeacherAsync(principal,ct)
+            var workspace = TeacherOperationalMutations.Workspace(principal);
+            var result=files.PrimarySelected(workspace) || await db.IsRestrictedTeacherAsync(principal,ct)
                 ?await files.UploadOwnedAsync(principal,requestId,fileName,title,request.Body,request.ContentLength,authorization,ct)
-                :await files.UploadAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),requestId,fileName,title,request.Body,request.ContentLength,ct);
+                :await files.UploadAsync(workspace,requestId,fileName,title,request.Body,request.ContentLength,ct);
             return result.Status is 200 or 201 ? Results.Json(result.Value,statusCode:result.Status) : Results.Problem(statusCode:result.Status,title:result.Value?.ToString());
         }).RequireAuthorization("teacher").RequireRateLimiting("file-uploads").WithMetadata(RestrictedAccessPilot.Covered);
-        app.MapGet("/api/v1/teacher/files/{id:guid}/content",async(Guid id,HttpResponse response,ClaimsPrincipal principal,TeacherFileService files,PlatformDbContext db,CancellationToken ct)=>
-            FileResult(response,await db.IsRestrictedTeacherAsync(principal,ct) ? await TeacherScopedMaterialReads.Download(principal,db,id,ct)
-                : await files.TeacherDownloadAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),id,ct)))
+        app.MapGet("/api/v1/teacher/files/{id:guid}/content",async(Guid id,HttpResponse response,ClaimsPrincipal principal,
+            TeacherFileService files,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+            await DownloadResult(response,async()=>await files.TeacherDownloadAuthorizedAsync(
+                principal,authorization,id,await db.IsRestrictedTeacherAsync(principal,ct),ct)))
             .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
         app.MapGet("/api/v1/files",async(HttpResponse response,ClaimsPrincipal principal,TeacherFileService files,CancellationToken ct)=>
         {
@@ -214,6 +226,6 @@ internal static class MaterialEndpoints
             return await files.StudentFilesAsync(principal,ct) is {} rows ? Results.Ok(rows) : Results.Unauthorized();
         }).RequireAuthorization("student");
         app.MapGet("/api/v1/files/{id:guid}/content",async(Guid id,HttpResponse response,ClaimsPrincipal principal,TeacherFileService files,CancellationToken ct)=>
-            FileResult(response,await files.StudentDownloadAsync(principal,id,ct))).RequireAuthorization("student");
+            await DownloadResult(response,()=>files.StudentDownloadAsync(principal,id,ct))).RequireAuthorization("student");
     }
 }
