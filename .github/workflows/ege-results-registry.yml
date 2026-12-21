@@ -1,0 +1,21 @@
+name: EGE portable results registry
+on:
+  pull_request:
+    paths:
+      - 'scripts/ege-results-pages.json'
+      - 'scripts/build-ege-results-html.py'
+      - '.github/workflows/ege-results-registry.yml'
+      - 'EGA/[0-9]*/*.html'
+      - 'shared/interactive/v1/*.js'
+      - 'shared/interactive/v1/*.mjs'
+      - '!shared/interactive/v1/*.test.mjs'
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require each registered standalone bundle to match the shared source
+        run: python3 scripts/build-ege-results-html.py --check --check-registry
