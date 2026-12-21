@@ -5,6 +5,10 @@ on:
       - 'scripts/ege-results-pages.json'
       - 'scripts/build-ege-results-html.py'
       - '.github/workflows/ege-results-registry.yml'
+      - 'EGA/[0-9]*/*.html'
+      - 'shared/interactive/v1/*.js'
+      - 'shared/interactive/v1/*.mjs'
+      - '!shared/interactive/v1/*.test.mjs'
 permissions:
   contents: read
 jobs:
