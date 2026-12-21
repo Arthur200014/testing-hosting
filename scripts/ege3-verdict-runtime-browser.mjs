@@ -127,6 +127,18 @@ try {
     await page.locator('#studentCodeInput').fill('PUPIL'+n);
     await page.locator('#studentLoginForm button').click();
     await page.locator('#sessionPanel.show').waitFor();
+    // In long generated questions the existing floating toolbar can cover
+    // "Next". Move it with its real drag handle, just as a participant can.
+    const handle=page.locator('#boardDragHandle b');
+    await handle.waitFor();
+    const box=await handle.boundingBox();
+    assert.ok(box);
+    const x=box.x+box.width/2,y=box.y+box.height/2;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x,100,{steps:10});
+    await page.mouse.up();
+    assert.ok((await handle.boundingBox()).y<150,'toolbar actually moved out of the task footer');
   }
   async function readyPlayers(room,limit) {
     await until(async ()=>{
