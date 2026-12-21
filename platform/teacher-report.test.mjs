@@ -125,3 +125,28 @@ test('native-only grades contribute to homework, while missing test scores stay 
   assert.equal(report.testAveragePercent, null);
   assert.equal(report.progressPercent, null);
 });
+
+test('selected report keeps the Moscow cutoff and first per-source row for reused IDs', () => {
+  const cutoff = '2026-11-04T21:00:00Z'; // 5 November in Moscow
+  const fixture = {
+    lessons: [{ lessonAt: cutoff, participants: [participant(own, 'Present')] }],
+    assignments: [
+      { id: 'later', membershipId: other, assignedAt: cutoff, scorePercent: 100 },
+      { id: 'older', membershipId: own, assignedAt: '2026-11-04T20:59:59Z', scorePercent: 100 },
+      { id: 'older', membershipId: own, assignedAt: cutoff, scorePercent: 100 },
+      { id: 'later', membershipId: own, assignedAt: cutoff, scorePercent: 60 },
+      { id: 'invalid', membershipId: own, assignedAt: 'not-a-date', scorePercent: 100 }
+    ],
+    nativeAssignments: [
+      { id: 'later', membershipId: own, assignedAt: cutoff, submittedAt: cutoff, scorePercent: 90 }
+    ],
+    liveTests: [{ membershipId: own, completedAt: cutoff, testId: 'live', percent: 80 }]
+  };
+  const report = buildTeacherReport(fixture, own, new Date('2026-11-05T05:00:00Z'));
+  assert.equal(report.from, '2026-11-05');
+  assert.deepEqual(report.homework.map(row => [row.source, row.id]), [['catalog', 'later'], ['native', 'later']]);
+  assert.equal(report.submittedCount, 2);
+  assert.equal(report.homeworkAveragePercent, 75);
+  assert.equal(report.progressPercent, 76);
+  assert.equal(collectTeacherHomework(fixture).length, 5);
+});
