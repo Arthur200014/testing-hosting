@@ -1,11 +1,12 @@
+const moscowDate = new Intl.DateTimeFormat('en', {
+  timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit'
+});
 const moscowDay = value => {
   if (!value) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const instant = new Date(value);
   if (Number.isNaN(instant.getTime())) return null;
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en', {
-    timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit'
-  }).formatToParts(instant).map(part => [part.type, part.value]));
+  const parts = Object.fromEntries(moscowDate.formatToParts(instant).map(part => [part.type, part.value]));
   return `${parts.year}-${parts.month}-${parts.day}`;
 };
 
@@ -15,15 +16,17 @@ const average = values => values.length
 // Legacy catalog and TAS-native tasks are independent assignments. Only identical
 // records repeated within the same source can be collapsed; matching titles/dates
 // across sources are not a reliable identity and must not silently remove work.
-export function collectTeacherHomework(data) {
+function collectHomework(data, includes) {
+  // Match before creating view rows; source/ID deduplication already includes membership.
+  const selected = rows => includes ? rows.filter(includes) : rows;
   const seen = new Set();
   const rows = [
-    ...(data.assignments || []).map(item => ({
+    ...selected(data.assignments || []).map(item => ({
       ...item, source: 'catalog', isSubmitted: Boolean(item.submittedAt) ||
         ['submitted', 'completed'].includes(String(item.status).toLowerCase()) ||
         Number.isFinite(item.scorePercent)
     })),
-    ...(data.nativeAssignments || []).map(item => ({
+    ...selected(data.nativeAssignments || []).map(item => ({
       ...item, source: 'native', name: item.title, isSubmitted: Boolean(item.submittedAt)
     }))
   ];
@@ -35,6 +38,10 @@ export function collectTeacherHomework(data) {
     seen.add(key);
     return true;
   });
+}
+
+export function collectTeacherHomework(data) {
+  return collectHomework(data);
 }
 
 export function buildTeacherReport(data, membershipId, asOf = new Date()) {
@@ -50,8 +57,8 @@ export function buildTeacherReport(data, membershipId, asOf = new Date()) {
     const day = moscowDay(value);
     return from && day && day >= from && day <= through;
   };
-  const homework = collectTeacherHomework(data)
-    .filter(item => item.membershipId === membershipId && inPeriod(item.assignedAt))
+  const homework = collectHomework(data, item => item.membershipId === membershipId)
+    .filter(item => inPeriod(item.assignedAt))
     .sort((a, b) => new Date(b.assignedAt) - new Date(a.assignedAt));
   const submittedCount = homework.filter(item => item.isSubmitted).length;
   const homeworkAveragePercent = average(homework
