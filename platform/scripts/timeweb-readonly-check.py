@@ -18,7 +18,7 @@ CHECKS = tuple((path, {200}) for path in HEALTH_PATHS) + (
 BODY_LIMIT = 4096
 
 
-class NoHealthRedirect(urllib.request.HTTPRedirectHandler):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
 NEW_API_PROBE = "/api/v1/teacher/schedule-rules/period-preview"
@@ -50,8 +50,8 @@ def probe(origin: str, path: str, allowed: set[int], *, timeout: float = 12,
     health = path in HEALTH_PATHS
     body = b""
     content_types = []
-    open_request = (urllib.request.build_opener(NoHealthRedirect()).open
-                    if health else urllib.request.urlopen)
+    # Each result must describe the canonical path, not a redirected request.
+    open_request = urllib.request.build_opener(NoRedirect()).open
     try:
         with open_request(request, timeout=timeout) as response:
             ttfb = (time.perf_counter() - start) * 1000
@@ -95,7 +95,8 @@ def main() -> int:
                      f"{result.total_ms} | {label} |")
     table = "\n".join(lines)
     print(table)
-    print("Health checks require HTTP 200 with a plain-text Healthy response (no redirect).")
+    print("Health checks require HTTP 200 with a plain-text Healthy response.")
+    print("Redirects fail for all checks; the canonical path must answer directly.")
     print("Anonymous UI-03 period-preview POST expects 401/403; 404/405 indicates missing or stale route.")
     print("Hosted board HTML 200 with the expected page title is required; 502, 404 and unrelated 200 pages fail.")
     print("No login or data writes; the running API revision and authenticated save/reload remain unverified.")
@@ -106,6 +107,7 @@ def main() -> int:
             output.write("No credentials, student data, imports, deploys or authenticated writes. "
                          "UI-03 anonymous preview POST must return 401/403. "
                          "Board pilot HTML pages must return HTTP 200 with expected content. "
+                         "Redirects are rejected on every path. "
                          "This probe does not identify the running commit or verify board persistence.\n")
     return 0 if all(result.ok for result in results) else 1
 
