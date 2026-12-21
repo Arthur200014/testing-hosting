@@ -3,13 +3,16 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
 
 const deps = process.argv[2], port = 19017;
 const origin = 'http://127.0.0.1:8717', root = origin + '/testing-hosting/';
+const hostedSharedRoot = 'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/';
 const url = root + 'EGA/17/formula.html', base = 'http://127.0.0.1:' + port;
 const app = 'ege-task17-planimetry-kitchen-v1';
 const prefix = '/sharedInteractives/' + app + '/currentSession';
@@ -45,7 +48,8 @@ async function until(query, label) {
 }
 const emulator = spawn('java', ['-jar', join(deps, 'firebase-database-emulator-v4.11.2.jar'),
   '--host', '127.0.0.1', '--port', String(port)], {stdio:'inherit'});
-let browser;
+let browser, fileFixtureDir;
+const requestsByClient = new Map();
 try {
   await until(async () => {
     assert.equal(emulator.exitCode,null);
@@ -53,17 +57,21 @@ try {
   }, 'start RTDB emulator');
   browser = await chromium.launch({executablePath:process.env.GUIDE_CHROMIUM || undefined,
     args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
-  async function visit(client) {
+  async function visit(client, target = url, offline = false) {
     const context = await browser.newContext({serviceWorkers:'block',viewport:{width:1500,height:950},
       reducedMotion:client==='PUPIL2'?'reduce':'no-preference'});
     context.setDefaultTimeout(12000);
+    if (offline) await context.setOffline(true);
+    const requests=[];requestsByClient.set(client,requests);
     await context.addInitScript(port => {window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port};}, port);
     await context.route('**/*', async r => {
       const u = new URL(r.request().url()), name = u.pathname.slice('/testing-hosting/'.length);
       const js = body => r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
+      if (u.protocol==='file:') return u.href===target ? r.continue() : r.abort();
+      if (/^https?:$/.test(u.protocol)) requests.push(u.href);
       if (u.origin===base) return r.continue();
       if (u.href===url) return r.fulfill({contentType:'text/html',body:fixture});
-      if (u.href.startsWith(root) && /^shared\/interactive\/v1\/[a-z0-9-]+\.m?js$/.test(name)) {
+      if ((u.href.startsWith(root) || u.href.startsWith(hostedSharedRoot)) && /^shared\/interactive\/v1\/[a-z0-9-]+\.m?js$/.test(name)) {
         return js(name.endsWith('/platform-api.js') ? api : await readFile(name));
       }
       if (/^https:\/\/www\.gstatic\.com\/firebasejs\/12\.18\.0\/firebase-(app|database)\.js$/.test(u.href))
@@ -93,8 +101,8 @@ try {
     const page = await context.newPage();
     page.on('console',message=>{if(message.text().startsWith('Export PDF'))console.error(message.text().slice(0,120));});
     page.on('pageerror', e => { errors.push(e.name); console.error(client,e.name,e.message.slice(0,100)); });
-    page.on('websocket', ws => { if (!ws.url().startsWith('ws://127.0.0.1:' + port + '/')) blocked.push('websocket'); });
-    await page.goto(url);
+    page.on('websocket', ws => { requests.push(ws.url());if (!ws.url().startsWith('ws://127.0.0.1:' + port + '/')) blocked.push('websocket'); });
+    await page.goto(target);
     return page;
   }
   const action = (p,name) => p.locator('#lessonActions').getByRole('button',{name,exact:true}).click();
@@ -221,6 +229,7 @@ try {
   const saved = (p,id) => p.evaluate(([app,id])=>JSON.parse(localStorage.getItem(app+':saved')||'{}')[id],[app,id]);
   const online = p => p.evaluate(()=>window.dispatchEvent(new Event('online')));
   const t = await visit('teacher');
+  assert.ok(!requestsByClient.get('teacher').some(url=>/interactive-lesson-runtime|firebasejs|\/validate|\.ws[?]/.test(url)),'hosted page auto-started the online lesson');
   await t.locator('#next').click();
   assert.equal(await t.locator('#page').inputValue(),'2');
   await checkFit(t,false);
@@ -412,9 +421,44 @@ try {
   assert.ok(current.includes(names.PUPIL2) && !current.includes(names.PUPIL1));
   assert.deepEqual(posts.filter(p=>p.client==='PUPIL2').map(x=>x.payload),[retry,retry]);
   assert.equal(posts.length,3,'unexpected teacher or repeated submission');
+
+  // A single saved HTML has no companion JS on disk. Local theory and ink must
+  // still run without HTTP, while explicitly requested features use Pages.
+  fileFixtureDir=await mkdtemp(join(tmpdir(),'ege17-formula-download-'));
+  const downloadedFile=join(fileFixtureDir,'formula.html');
+  await writeFile(downloadedFile,fixture);
+  const download=await visit('downloaded',pathToFileURL(downloadedFile).href,true);
+  const traffic=requestsByClient.get('downloaded');
+  await download.locator('#next').click();
+  assert.equal(await download.locator('#page').inputValue(),'2');
+  await download.locator('#joint-color').fill('#ff00ff');
+  await download.locator('[data-jtool="pen"]').click();
+  const localInk=await download.locator('#joint-ink').boundingBox();
+  await download.mouse.move(localInk.x+localInk.width*.4,localInk.y+localInk.height*.4);
+  await download.mouse.down();
+  await download.mouse.move(localInk.x+localInk.width*.46,localInk.y+localInk.height*.47,{steps:6});
+  await download.mouse.up();
+  await download.locator('#joint-ink path[data-stroke]').waitFor({state:'attached'});
+  await download.locator('[data-jtool="cursor"]').click();
+  assert.deepEqual(traffic,[],'downloaded guide must navigate and draw offline with no HTTP or WebSocket');
+
+  await download.context().setOffline(false);
+  await download.waitForFunction(()=>navigator.onLine===true);
+  await checkPdf(download,'#export-pdf',1,1,true);
+  assert.ok(traffic.includes(hostedSharedRoot+'interactive-lesson-ui.js'));
+  assert.ok(!traffic.some(url=>/\/firebasejs\/|interactive-lesson-runtime|^wss?:/.test(url)),'PDF must not connect to Firebase');
+  const expectedState=await db('/state');
+  await host(download,true);
+  await download.locator('#sessionPanel').waitFor({state:'visible'});
+  await download.waitForFunction(()=>document.querySelector('#page').value==='2');
+  assert.ok(traffic.includes(hostedSharedRoot+'interactive-lesson-runtime.js'));
+  assert.equal((await db('/state')).sessionId,expectedState.sessionId,'downloaded restore must use the existing room');
+  assert.deepEqual((await db('/state')).players,expectedState.players);
+  assert.equal(posts.length,3,'downloaded teacher must not send a result');
+  console.log('PASS downloaded #17 standalone formula: offline theory and ink, opted-in PDF and existing shared lesson');
   assert.deepEqual(blocked,[]);
   assert.deepEqual(errors,[]);
   console.log('PASS first-attempt scoring 0% and 100%, isolated journal receipts, idempotent retry and sign-out');
 } finally {
-  try { await browser?.close(); } finally { emulator.kill(); }
+  try { await browser?.close(); } finally { emulator.kill();if(fileFixtureDir)await rm(fileFixtureDir,{recursive:true,force:true}); }
 }
