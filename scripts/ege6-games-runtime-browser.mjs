@@ -143,6 +143,22 @@ try {
     await pupil.locator('[data-card-key^="L:"]:not(:disabled)').first().waitFor();
     const start = await db(formulaRoom+'/state/game');
     const pk = start.turnKey, testId='EGE-06-BILL-FORMULA-PAIRS-20', total=early?1:20, eventId=start.eventIds[pk];
+    // #counter is assigned by each game render. Observe actual DOM writes
+    // in both windows instead of instrumenting implementation functions.
+    async function counterTrace(page) {
+      return page.evaluate(()=>window.formulaCounterTrace.values.slice());
+    }
+    if(early) {
+      await host.locator('#counter').filter({hasText:'0/20 пар'}).waitFor();
+      for(const page of [host,pupil]) await page.evaluate(()=>{
+        const values=[];
+        const observer=new MutationObserver(records=>{
+          for(const record of records)for(const node of record.addedNodes)values.push(node.textContent);
+        });
+        observer.observe(document.querySelector('#counter'),{childList:true});
+        window.formulaCounterTrace={values,observer};
+      });
+    }
     for(let i=0;i<total;i++) {
       const id=start.rounds[0].ids[i];
       await pupil.locator('[data-card-key="L:'+id+'"]').click();
@@ -150,6 +166,29 @@ try {
       await until(async ()=>(await db(formulaRoom+'/state/game/stats/'+pk+'/completed'))===i+1, 'formula pair ' + (i+1));
       if(i===0) {
         await host.locator('[data-card-key="L:'+id+'"].matched').waitFor();
+        if(early) {
+          await pupil.locator('[data-card-key="L:'+id+'"].matched').waitFor();
+          await pupil.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+          const onePair=['0/20 пар','1/20 пар'];
+          assert.deepEqual(await counterTrace(host),onePair,'observer renders once per committed game change');
+          assert.deepEqual(await counterTrace(pupil),onePair,'author does not repaint again on ACK');
+          await host.locator('[data-tool="pencil"]').click();
+          await host.mouse.move(660,235);
+          await host.mouse.down();
+          await host.mouse.move(800,285,{steps:10});
+          await host.mouse.up();
+          await pupil.locator('#sharedBoard polyline[data-stroke-id]').first().waitFor();
+          await until(async ()=>Object.values((await db(formulaRoom+'/state/strokes'))||{}).some(s=>s.done&&s.points.length>=2),'formula ink uses its original room path');
+          assert.deepEqual(await counterTrace(host),onePair,'local ink does not repaint the game');
+          assert.deepEqual(await counterTrace(pupil),onePair,'remote ink does not repaint the game');
+          await host.locator('#clearBoard').click();
+          await pupil.locator('#sharedBoard polyline[data-stroke-id]').first().waitFor({state:'detached'});
+          await until(async ()=>(await db(formulaRoom+'/state/boardEpoch'))===1,'formula board version changes');
+          const withClear=[...onePair,'1/20 пар'];
+          assert.deepEqual(await counterTrace(host),withClear,'board clear renders once at the new version');
+          assert.deepEqual(await counterTrace(pupil),withClear,'observer receives one structural board update');
+          for(const page of [host,pupil])await page.evaluate(()=>window.formulaCounterTrace.observer.disconnect());
+        }
         await host.reload();
         await loginHost(true);
         await host.locator('[data-card-key="L:'+id+'"].matched').waitFor();
@@ -175,7 +214,7 @@ try {
   const formulaEarly = await formula(true);
   const formulaNatural = await formula(false);
   assert.notEqual(formulaEarly,formulaNatural);
-  console.log('Formula: teacher/pupil, shared pairs and restore, 1/1 early and 20/20 natural grades checked');
+  console.log('Formula: teacher/pupil, shared pairs, one paint per change, ink/clear and restore, 1/1 early and 20/20 natural grades checked');
 
   const host=await visit(correctFile), pupil=await visit(correctFile);
   async function correctTeacher(restore=false) {

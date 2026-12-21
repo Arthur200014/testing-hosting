@@ -447,7 +447,7 @@ function assignedTotal(s,pk){if(s.game.studentLimit===1)return TOTAL;const idx=s
 function totalMatched(g){return(g.rounds||[]).reduce((n,r)=>n+Object.keys(r.matched||{}).length,0)}
 function pairKey(side,id){return`${side}:${id}`} function parsePairKey(k){const [side,id]=String(k||'').split(':');return{side,id:Number(id)}}
 
-let role='',teacherAuthenticated=false,student=null,participantId='',participantPlayerKey='',browserClientId=getBrowserClientId(),serverState=null,membersSnapshot={},stateUnsub=null,gameUnsub=null,membersUnsub=null,messagesUnsub=null,joinInFlight=false,online=navigator.onLine,lastFeedbackAt=0,lastStatus='',memberDisconnect=null,remoteTeacherCursor=null,verificationRun=0,verificationStatus='',studentJoinReady=false;
+let role='',teacherAuthenticated=false,student=null,participantId='',participantPlayerKey='',browserClientId=getBrowserClientId(),serverState=null,membersSnapshot={},stateUnsub=null,membersUnsub=null,messagesUnsub=null,joinInFlight=false,online=navigator.onLine,lastFeedbackAt=0,lastStatus='',memberDisconnect=null,remoteTeacherCursor=null,verificationRun=0,verificationStatus='',studentJoinReady=false;
 const submissionInFlight=new Set();let audioCtx=null,soundOn=true,bgTimer=null,startLocal=0,timerInt=0;
 let boardTool='cursor',boardColor='#e53935',boardWidth=5,toolbarCollapsed=false,activeStroke=null,lastStrokePush=0,boardPointerId=null,boardErasing=false,lastErasePoint=null,strokesCache={},strokesUnsub=null,toolbarDrag=null,optimisticDeleted=new Map(),lastCursorPush=0;
 
@@ -500,7 +500,8 @@ async function transactGame(mutator){
   for(let attempt=0;attempt<2;attempt++){
     try{
       const result=await transport.transaction('state/game',current=>{const g=normalizeGame(current);const ok=mutator(g);return ok===false?undefined:g},{applyLocally:false});
-      if(result.committed){if(serverState)serverState.game=normalizeGame(result.snapshot.val());renderFromState();return{ok:true,result}}
+      // The state subscription renders confirmed changes; the ACK is not a second render.
+      if(result.committed)return{ok:true,result};
       return{ok:false,reason:'guard'};
     }catch(err){lastErr=err;if(attempt===0)await new Promise(r=>setTimeout(r,90));}
   }
@@ -557,15 +558,34 @@ async function activeStudentIds(){try{const snap=await transport.get('members'),
 async function tryJoinStudent(){if(joinInFlight||role!=='student'||!student)return false;joinInFlight=true;try{const ss=await transport.get('state');if(!ss.exists()){serverState=null;updateSessionPanel();return false}const serverStateSnapshot=normalizeState(ss.val()),activeIds=await activeStudentIds(),now=Date.now(),candidateEventId=uuid();serverState=serverStateSnapshot;const res=await transport.transaction('state',current=>{const s=normalizeState(current||clone(serverStateSnapshot)),g=s.game;let existing=Object.keys(g.players||{}).find(k=>String(g.players[k]?.studentId)===String(student.studentId));if(existing){const p=g.players[existing];if(student.verified&&student.name)p.name=student.name;else if(!p.name||p.name==='Ученик')p.name=`Ученик ${Number(p.slot)||1}`;p.code=student.code;p.verifiedStudentId=student.verifiedStudentId||p.verifiedStudentId||'';p.lastSeen=now;g.eventIds[existing]=g.eventIds[existing]||candidateEventId;s.version++;return s}if(g.status==='lobby'){for(const pk of [...g.playerOrder]){const p=g.players[pk];if(!p)continue;const stale=!activeIds.has(String(p.studentId))&&now-Number(p.lastSeen||p.joinedAt||0)>10000;if(stale){delete g.players[pk];delete g.stats[pk];delete g.attempts[pk];delete g.eventIds[pk];delete g.submissions[pk];g.playerOrder=g.playerOrder.filter(x=>x!==pk)}}}if(g.status!=='lobby')return;if(g.playerOrder.length>=g.studentLimit)return;let key=playerKey(student.studentId);if(g.players[key]&&String(g.players[key].studentId)!==String(student.studentId))key+='_'+g.playerOrder.length;const usedSlots=new Set(Object.values(g.players||{}).map(p=>Number(p.slot)||0));let slot=1;while(usedSlots.has(slot))slot++;g.players[key]={studentId:String(student.studentId),verifiedStudentId:student.verifiedStudentId||'',name:student.verified&&student.name?student.name:`Ученик ${slot}`,code:student.code,slot,joinedAt:now,lastSeen:now};g.playerOrder.push(key);g.playerOrder.sort((a,b)=>(g.players[a]?.slot||99)-(g.players[b]?.slot||99));g.stats[key]={firstTryCorrect:0,completed:0,attemptCount:0,hints:0};g.attempts[key]={};g.eventIds[key]=candidateEventId;g.submissions[key]={status:'pending'};s.version++;return s},{applyLocally:false});if(!res.committed){const reread=await transport.get('state');if(!reread.exists()){serverState=null;updateSessionPanel();return false}const after=normalizeState(reread.val());serverState=after;const g=after.game,actual=Object.keys(g.players||{}).find(k=>String(g.players[k]?.studentId)===String(student.studentId));if(actual){participantPlayerKey=actual;registerPresence().catch(()=>{});renderFromState(true);return true}if(g.status!=='lobby')throw new Error('Занятие уже началось. Попросите учителя начать новое занятие.');if(g.playerOrder.length>=g.studentLimit)throw new Error('Все места действительно заняты.');throw new Error('Не удалось занять место. Повтори вход.')}serverState=normalizeState(res.snapshot.val());participantPlayerKey=Object.keys(serverState.game.players||{}).find(k=>String(serverState.game.players[k]?.studentId)===String(student.studentId))||'';if(!participantPlayerKey)throw new Error('Место ученика не восстановлено. Повтори вход.');registerPresence().catch(()=>{});renderFromState(true);return true}finally{joinInFlight=false}}
 async function registerPresence(){if(!role)return;participantId=role==='teacher'?`teacher_${browserClientId}`:(participantPlayerKey||playerKey(student?.studentId||browserClientId));const mref=memberPath(browserClientId),payload={id:browserClientId,userId:participantId,studentId:role==='student'?String(student?.studentId||''):'',verifiedStudentId:role==='student'?String(student?.verifiedStudentId||''):'',playerKey:participantPlayerKey||'',name:role==='student'?(serverState?.game?.players?.[participantPlayerKey]?.name||student?.name||'Ученик'):'Учитель',role,color:role==='teacher'?'#f4c542':'#d46a5e',online:true,lastSeen:realtime.timestamp()};try{await memberDisconnect?.cancel?.()}catch{}await transport.set(mref,payload);memberDisconnect=transport.onDisconnect(mref);await memberDisconnect.update({online:false,lastSeen:realtime.timestamp()})}
 async function cleanupPresence(){try{await memberDisconnect?.cancel?.()}catch{}memberDisconnect=null;try{await transport.update(memberPath(browserClientId),{online:false,lastSeen:realtime.timestamp()})}catch{}}
-function startSessionListeners(){stopSessionListeners();stateUnsub=realtime.subscribe('state',snap=>{const incoming=snap.exists()?normalizeState(snap.val()):null,prevVersion=Number(serverState?.version)||0,nextVersion=Number(incoming?.version)||0,structural=!serverState||!incoming||prevVersion!==nextVersion;serverState=incoming;if(role==='student'&&student&&serverState){const actual=Object.keys(serverState.game.players||{}).find(k=>String(serverState.game.players[k]?.studentId)===String(student.studentId));if(actual){participantPlayerKey=actual;registerPresence().catch(()=>{});onStudentJoined()}else if(serverState.game.status==='lobby'&&!joinInFlight)setTimeout(()=>tryJoinStudent().then(ok=>{if(ok)onStudentJoined()}).catch(()=>{}),0)}if(structural)renderFromState();else renderStrokes();updateSessionPanel()});
-// Matching uses a narrow game transaction, so the board version can stay unchanged.
-  gameUnsub=realtime.subscribe('state/game',snap=>{
-    if(!serverState||!snap.exists())return;
-    serverState.game=normalizeGame(snap.val());
+function startSessionListeners(){
+  stopSessionListeners();
+  let lastGameKey;
+  stateUnsub=realtime.subscribe('state',snap=>{
+    const raw=snap.exists()?snap.val():null;
+    const incoming=raw?normalizeState(raw):null;
+    // The pair transaction only writes state/game; the enclosing board version
+    // stays the same, including when a peer is running the earlier page.
+    const gameKey=JSON.stringify(raw?.game??null);
+    const gameChanged=gameKey!==lastGameKey;lastGameKey=gameKey;
+    const epochChanged=Number(serverState?.boardEpoch||0)!==Number(incoming?.boardEpoch||0);
+    const structural=!serverState||!incoming||serverState.version!==incoming.version||epochChanged;
+    serverState=incoming;
+    if(!structural&&!gameChanged)return; // The drawing subscription handles stroke-only updates.
+    if(role==='student'&&student&&serverState){
+      const actual=Object.keys(serverState.game.players||{}).find(k=>String(serverState.game.players[k]?.studentId)===String(student.studentId));
+      if(actual){participantPlayerKey=actual;registerPresence().catch(()=>{});onStudentJoined()}
+      else if(serverState.game.status==='lobby'&&!joinInFlight)setTimeout(()=>tryJoinStudent().then(ok=>{if(ok)onStudentJoined()}).catch(()=>{}),0);
+    }
     renderFromState();
+    if(!serverState)updateSessionPanel();
+    if(epochChanged)renderStrokes();
   });
-  membersUnsub=realtime.subscribe('members',snap=>{membersSnapshot=snap.exists()?snap.val()||{}:{};updateSessionPanel();if(serverState?.game?.status==='lobby')renderLobbyStart()});messagesUnsub=realtime.subscribe('messages',snap=>{const m=snap.exists()?snap.val()||{}:{};remoteTeacherCursor=m.teacherCursor||null;updateTeacherCursor()});startStrokeListeners()}
-function stopSessionListeners(){stateUnsub?.();gameUnsub?.();membersUnsub?.();messagesUnsub?.();stateUnsub=gameUnsub=membersUnsub=messagesUnsub=null;stopStrokeListeners()}
+  membersUnsub=realtime.subscribe('members',snap=>{membersSnapshot=snap.exists()?snap.val()||{}:{};updateSessionPanel();if(serverState?.game?.status==='lobby')renderLobbyStart()});
+  messagesUnsub=realtime.subscribe('messages',snap=>{const m=snap.exists()?snap.val()||{}:{};remoteTeacherCursor=m.teacherCursor||null;updateTeacherCursor()});
+  startStrokeListeners();
+}
+function stopSessionListeners(){stateUnsub?.();membersUnsub?.();messagesUnsub?.();stateUnsub=membersUnsub=messagesUnsub=null;stopStrokeListeners()}
 function showConnectedUI(){$('lessonJoinBtn').classList.add('hidden');$('sessionPanel').classList.add('show');$('boardToolbar').classList.add('show');renderBoardToolbar();updateSessionPanel();setTimeout(()=>{attachSharedBoard();renderStrokes()},0)}
 function hideConnectedUI(){$('lessonJoinBtn').classList.remove('hidden');$('sessionPanel').classList.remove('show');$('boardToolbar').classList.remove('show');setBoardPointerMode();const c=$('teacherCursor');if(c)c.classList.remove('show')}
 function updateSessionPanel(){const p=$('sessionPanel');if(!role){p.classList.remove('show');return}const students=Object.values(membersSnapshot||{}).filter(m=>m?.online&&m.role==='student').length,status=!online?'офлайн':serverState?.game?.status==='playing'?'игра идёт':serverState?.game?.status==='finished'?'завершено':serverState?'лобби':'ждём учителя',shownName=role==='teacher'?'Учитель':(serverState?.game?.players?.[participantPlayerKey]?.name||student?.name||'Ученик'),verify=role==='student'&&verificationStatus?` · ${esc(verificationStatus)}`:'',finish=role==='teacher'&&serverState?.game?.status==='playing'?'<button class="mini danger" id="panelFinish">Завершить занятие</button>':'';p.innerHTML=`<span class="session-dot ${online?'on':''}"></span><b>${esc(shownName)}</b><small>${status}${verify} · онлайн учеников: ${students}</small>${finish}${role==='student'?'<button class="mini" id="panelSwitch">Сменить ученика</button>':''}`;if($('panelSwitch'))$('panelSwitch').onclick=switchStudent;if($('panelFinish'))$('panelFinish').onclick=teacherFinishLesson}
