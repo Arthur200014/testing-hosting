@@ -2282,9 +2282,9 @@
       setInterval(updateCalendarClock, 60000);
       function calendarMonthGrid(days) {
         const today=calendarDay(), selectedMonth=state.calendarDate.slice(0,7);
-        const model=days.map(({date,entries})=>({date,day:Number(date.slice(8)),label:calendarDayName(date),classes:`${date.slice(0,7)!==selectedMonth?'is-other-month':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}`,today:date===today,selected:date===state.calendarDate,count:entries.length,previews:entries.slice(0,2).map(entry=>({id:String(entry.id),kind:entry.kind,time:calendarTime(entry.visibleStart),title:String(entry.kind==='lesson'?entry.lesson.title||'Занятие':entry.item.title)}))}));
+        const model=days.map(({date,entries})=>({date,day:Number(date.slice(8)),label:calendarDayName(date),classes:`${date.slice(0,7)!==selectedMonth?'is-other-month':''} ${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}`,today:date===today,selected:date===state.calendarDate,count:entries.length,previews:entries.slice(0,2).map(entry=>({id:String(entry.id),focusKey:entry.kind+':'+entry.id+':'+entry.start,kind:entry.kind,time:calendarTime(entry.visibleStart),title:String(entry.kind==='lesson'?entry.lesson.title||'Занятие':entry.item.title)}))}));
         if(SA06_CALENDAR_ENABLED&&!state.restrictedPilot)sa06MonthModel={days:model,weekdays:calendarShortDays};
-        const preview=(entry,date)=>`<button type="button" class="calendar-month-event ${entry.kind==='lesson'?'is-saved':'is-rule'}" data-calendar-open-day="${date}"
+        const preview=(entry,date)=>`<button type="button" class="calendar-month-event ${entry.kind==='lesson'?'is-saved':'is-rule'}" data-calendar-open-day="${date}" data-calendar-event-key="${safe(entry.focusKey)}"
           title="${entry.kind==='lesson'?'Сохранённое занятие':'Регулярный слот'} · ${safe(entry.title)}">
           <strong>${safe(entry.time)}</strong> ${safe(entry.title)}</button>`;
         return `<div class="calendar-month-scroll" tabindex="0" role="region" aria-label="Календарь на месяц">
