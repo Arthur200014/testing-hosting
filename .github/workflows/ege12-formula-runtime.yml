@@ -1,0 +1,37 @@
+name: EGE 12 derivative game results runtime
+on:
+  pull_request:
+    paths:
+      - 'EGA/12/formula.html'
+      - 'scripts/build-ege-results-html.py'
+      - 'scripts/ege12-formula-runtime-browser.mjs'
+      - '.github/workflows/ege12-formula-runtime.yml'
+      - 'shared/interactive/v1/aspnet-api-client.js'
+      - 'shared/interactive/v1/identity-store.js'
+      - 'shared/interactive/v1/legacy-api-client.js'
+      - 'shared/interactive/v1/platform-api.js'
+      - 'shared/interactive/v1/platform-data.js'
+      - 'shared/interactive/v1/realtime-auth.js'
+      - 'shared/interactive/v1/realtime-result-queue.js'
+      - 'shared/interactive/v1/result-outbox.js'
+permissions:
+  contents: read
+concurrency:
+  group: ege12-formula-runtime-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check that the downloaded HTML embeds the current shared sources
+        run: python3 scripts/build-ege-results-html.py --check
+      - name: Browser fixture
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps --only-shell chromium
+          node scripts/ege12-formula-runtime-browser.mjs
