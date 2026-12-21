@@ -107,14 +107,6 @@ internal static class TeacherScopedMaterialReads
             orderby l.CreatedAt,l.Id
             select new TeacherTopicTaskView(l.Id,l.TopicId,l.TaskId,l.ProgramId,t.Title,t.Prompt,l.CreatedAt)).ToListAsync(ct);
     }
-    internal static Task<FileDownload?> Download(ClaimsPrincipal p,PlatformDbContext db,Guid id,CancellationToken ct)
-    {
-        var materials=new TeacherEducationalScope(p,db).Materials();
-        return (from f in db.TeacherFileAssets.AsNoTracking()
-            join c in db.TeacherFileContents.AsNoTracking() on new{f.WorkspaceId,FileId=f.Id} equals new{c.WorkspaceId,c.FileId}
-            where f.Id==id&&f.DeletedAt==null&&materials.Any(m=>m.WorkspaceId==f.WorkspaceId&&m.FileAssetId==f.Id)
-            select new FileDownload(c.Bytes,f.ContentType,f.FileName)).SingleOrDefaultAsync(ct);
-    }
     internal static Task<List<TeacherRecordingView>> Recordings(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {
         var scope=new TeacherEducationalScope(p,db);

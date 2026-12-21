@@ -155,6 +155,7 @@ internal sealed class TeacherFileAssetMapping : IEntityTypeConfiguration<Teacher
         entity.HasIndex(x=>new{x.WorkspaceId,x.RequestId}).IsUnique();
         entity.Property(x=>x.FileName).HasMaxLength(180);entity.Property(x=>x.ContentType).HasMaxLength(80);
         entity.Property(x=>x.Sha256).HasMaxLength(64);entity.Property(x=>x.UploadTitle).HasMaxLength(250);
+        entity.Property(x=>x.PrimaryObjectKey).HasMaxLength(96);
         entity.HasOne<Workspace>().WithMany().HasForeignKey(x=>x.WorkspaceId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_FileAssets_Workspace");
         entity.ToTable(t=>t.HasCheckConstraint("CK_FileAssets_Size","\"SizeBytes\" BETWEEN 1 AND 5242880"));
     }

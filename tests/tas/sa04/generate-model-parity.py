@@ -7,6 +7,13 @@ source = subprocess.check_output(["git", "show", baseline + ":platform/src/Platf
 start = source.index("public sealed class PlatformDbContext(")
 sets = source.index("    public DbSet<Workspace> Workspaces", start)
 old = source[:start] + "public sealed class Sa04BaselineContext(DbContextOptions<Sa04BaselineContext> options) : DbContext(options)\n{\n" + source[sets:]
+# SA-09 deliberately adds one nullable, bounded column after the refactor.
+# The historical mapping is generated against current entity classes, so it
+# discovers this field automatically as unbounded text without this exact overlay.
+asset_title = "entity.Property(x=>x.Sha256).HasMaxLength(64);entity.Property(x=>x.UploadTitle).HasMaxLength(250);"
+if old.count(asset_title) != 1:
+    raise RuntimeError("The historic SA-04 file metadata mapping changed")
+old = old.replace(asset_title, asset_title + "\n            entity.Property(x=>x.PrimaryObjectKey).HasMaxLength(96);", 1)
 test_dir = pathlib.Path("platform/tests/Platform.Api.IntegrationTests")
 (test_dir / "Sa04BaselineContext.generated.cs").write_text(old)
 (test_dir / "Sa04ModelParity.generated.cs").write_text("""using Microsoft.EntityFrameworkCore;
