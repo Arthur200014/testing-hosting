@@ -124,6 +124,21 @@ try {
     await page.locator('#studentCode').fill('PUPIL'+number);
     await page.locator('#lessonModalActions').getByRole('button',{name:'Подключиться'}).click();
   }
+  async function waitForStartedGame(limit, pages) {
+    let ready;
+    await until(async ()=>{
+      const game = await db(room+'/state/game');
+      const order = game?.playerOrder;
+      if(game?.status!=='playing'||!Array.isArray(order)||order.length!==limit||
+          game.turnKey!==order[0]||!order.every(key=>game.players?.[key]&&game.runs?.[key]?.optionMaps?.length===15))return false;
+      ready=game;
+      return true;
+    }, 'committed game with all players and assigned runs');
+    // The D-pad initially contains enabled placeholder buttons under the lobby.
+    // Wait for each room to render its live view before asserting role controls.
+    await Promise.all(pages.map(page=>page.locator('#startScr.hidden').waitFor({state:'attached'})));
+    return ready;
+  }
   async function move(page,pk,wrong=false) {
     const game=await db(room+'/state/game'), run=game.runs[pk], step=run.step;
     assert.equal(game.turnKey,pk);
@@ -178,8 +193,8 @@ try {
   await until(async ()=>(Object.values((await db(room+'/state/game/players')) || {}).filter(p=>p.verified).length)===2,'pair identity confirmation');
   assert.equal((await db(room+'/meta')).schemaVersion,6);
   await host.locator('#startGameBtn:not(:disabled)').click();
+  const active = await waitForStartedGame(2,[host,p1,p2]);
   await p1.locator('#dpad button:not(:disabled)').first().waitFor();
-  const active = await db(room+'/state/game');
   const first=active.playerOrder[0], second=active.playerOrder[1];
   assert.equal(active.players[first].studentCode,'PUPIL1');
   assert.equal(active.players[second].studentCode,'PUPIL2');
@@ -233,8 +248,8 @@ try {
   await joinPlayer(soloPupil,1);
   await until(async ()=>(Object.values((await db(room+'/state/game/players')) || {}).some(p=>p.verified)),'solo game identity verification');
   await soloHost.locator('#startGameBtn:not(:disabled)').click();
+  const soloGame=await waitForStartedGame(1,[soloHost,soloPupil]), key=soloGame.turnKey;
   await soloPupil.locator('#dpad button:not(:disabled)').first().waitFor();
-  const soloGame=await db(room+'/state/game'), key=soloGame.turnKey;
   assert.equal(soloGame.runs[key].optionMaps.length,15);
   for(let i=0;i<15;i++)await move(soloPupil,key);
   await until(async ()=>(await db(room+'/state/game/submissions/'+key+'/status'))==='saved','natural result saved');
