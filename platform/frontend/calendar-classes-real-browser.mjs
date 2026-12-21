@@ -164,6 +164,25 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   await page.locator('#classSearch').fill('not found');await page.getByText('По запросу ничего не найдено.',{exact:true}).waitFor();await page.locator('#classSearch').fill('');await archive.locator('[data-restore-class="'+group.id+'"]').waitFor();
   const restored=page.waitForResponse(r=>r.url().endsWith('/groups/'+group.id+'/restore')&&r.request().method()==='POST');await Promise.all([page.waitForEvent('dialog').then(d=>d.accept()),archive.locator('[data-restore-class="'+group.id+'"]').click()]);assert.equal((await restored).status(),200);await cards.locator('[data-open-class="'+group.id+'"]').waitFor();assert.equal((await call('teacher/groups',accounts.north.token)).find(g=>g.id===group.id).isArchived,false);
   assert.equal((await call('teacher/lessons',accounts.north.token)).some(l=>l.id===paired.id),true);console.log('PASS SA06 real class stats filters/mobile and archive restoration with lesson history');
+  await month('north');
+  // The November fixture has multiple events on one date with distinct times.
+  const dateField=page.locator('#calendarDate');
+  await dateField.fill('2026-11-16');
+  await dateField.dispatchEvent('change');
+  const sameDate=grid.locator('[data-calendar-month-day="2026-11-16"] .calendar-month-event');
+  await sameDate.nth(1).waitFor();
+  await page.waitForFunction(()=>!document.getElementById('refresh').disabled);
+  const second=sameDate.filter({hasText:'Сохранённое занятие 2'});
+  assert.equal(await sameDate.nth(1).innerText(),await second.innerText());
+  const oldEvent=await second.elementHandle();
+  await oldEvent.focus();
+  // Invoke the normal refresh without moving keyboard focus to its toolbar button.
+  await page.locator('#refresh').evaluate(el=>el.click());
+  await page.waitForFunction(el=>!el.isConnected,oldEvent);
+  await page.waitForFunction(()=>!document.getElementById('refresh').disabled);
+  assert.equal(await second.evaluate(el=>document.activeElement===el),true,'Refresh must preserve the exact month event, not jump to the first event that day');
+  await oldEvent.dispose();
+  console.log('PASS SA06 exact month-preview focus survives a cabinet refresh');
   let {cell,event}=await month('north');
   await cell.locator('[data-calendar-select-day]').press('Enter');
   await cell.locator('[aria-pressed="true"]').waitFor();
