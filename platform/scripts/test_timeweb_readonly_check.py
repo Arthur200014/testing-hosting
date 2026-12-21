@@ -19,10 +19,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
     board_status = 200
     teacher_board_status = 200
     board_signature = True
+    redirects = {}
     health_reply = (200, (("Content-Type", "text/plain"),), b"Healthy", 0)
+
+    def redirect_if_set(self):
+        location = Handler.redirects.get(self.path)
+        if location is None:
+            return False
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.end_headers()
+        return True
 
     def do_GET(self):
         Handler.calls.append((self.command, self.path))
+        if self.redirect_if_set():
+            return
         if self.path in mod.HEALTH_PATHS:
             code, headers, body, delay = Handler.health_reply
             if delay:
@@ -42,6 +54,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             code = Handler.board_status
         elif self.path == mod.BOARD_CHECKS[1][0]:
             code = Handler.teacher_board_status
+        elif self.path in ("/fallback-board", "/fallback-cabinet"):
+            code = 200
+        elif self.path == "/fallback-unauthorized":
+            code = 401
         else:
             code = 404
         self.send_response(code)
@@ -49,14 +65,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == mod.BOARD_CHECKS[0][0]:
             body = (mod.BOARD_CHECKS[0][2] if Handler.board_signature
                     else b"<html><title>Unrelated page</title></html>")
-        elif self.path == mod.BOARD_CHECKS[1][0]:
+        elif self.path in (mod.BOARD_CHECKS[1][0], "/fallback-cabinet"):
             body = b"<title>Teacher AI Student</title>"
+        elif self.path == "/fallback-board":
+            body = mod.BOARD_CHECKS[0][2]
         else:
             body = b"synthetic"
         self.wfile.write(body)
 
     def do_POST(self):
         Handler.calls.append((self.command, self.path))
+        if self.redirect_if_set():
+            return
         code = 401 if (self.path == mod.NEW_API_PROBE and Handler.new_preview_route) else 405
         self.send_response(code)
         self.end_headers()
@@ -86,6 +106,7 @@ class ReadOnlyProbeTests(unittest.TestCase):
         Handler.board_status = 200
         Handler.teacher_board_status = 200
         Handler.board_signature = True
+        Handler.redirects = {}
         Handler.health_reply = (200, (("Content-Type", "text/plain"),), b"Healthy", 0)
 
     def test_health_requires_the_actual_plaintext_contract(self):
@@ -129,6 +150,23 @@ class ReadOnlyProbeTests(unittest.TestCase):
         expected_calls.append(("POST", mod.NEW_API_PROBE))
         expected_calls.extend(("GET", path) for path, _, _ in mod.BOARD_CHECKS)
         self.assertEqual(Handler.calls, expected_calls)
+
+    def test_canonical_probe_does_not_follow_redirects_to_passing_fallbacks(self):
+        board, cabinet = mod.BOARD_CHECKS
+        cases = (
+            ("GET", board[0], board[1], board[2], "/fallback-board"),
+            ("GET", cabinet[0], cabinet[1], cabinet[2], "/fallback-cabinet"),
+            ("GET", "/api/v1/teacher/students", {401, 403}, None, "/fallback-unauthorized"),
+            ("POST", mod.NEW_API_PROBE, {401, 403}, None, "/fallback-unauthorized"),
+        )
+        for method, path, allowed, marker, location in cases:
+            with self.subTest(method=method, path=path):
+                Handler.calls = []
+                Handler.redirects = {path: location}
+                result = mod.probe(self.origin, path, allowed, method=method, contains=marker)
+                self.assertEqual(result.status, 302)
+                self.assertFalse(result.ok)
+                self.assertEqual(Handler.calls, [(method, path)])
 
     def test_502_editor_is_detected_even_when_main_api_is_healthy(self):
         Handler.board_status = 502
