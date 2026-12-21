@@ -814,11 +814,18 @@ const jGet=k=>{if(tasRequested)return '';try{return localStorage.getItem(k)||''}
 const jJson=(k,d)=>{try{return JSON.parse(jGet(k))||d}catch{return d}};
 const jSleep=t=>new Promise(r=>setTimeout(r,t));const jCard=id=>cards.find(c=>c.id===Number(id));const jChapter=()=>jState?.chapter||'all';
 function jPlayerKey(code){let h=2166136261;for(const ch of String(code)){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return'p_'+(h>>>0).toString(36)}
-// Dynamic by design: TAS must never evaluate Firebase/GAS, and the standalone
-// local worksheets and kitchen use no remote SDK. PDF needs only the local UI module.
+// Keep the downloaded worksheet and kitchen offline until an online action
+// is requested. The same shared core serves both hosted and downloaded files.
+function formulaCoreUrl(name){
+ const folder=location.protocol==='file:'
+  ?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/'
+  :'../../shared/interactive/v1/';
+ return new URL(folder+name,document.baseURI).href;
+}
+// TAS must never evaluate Firebase/GAS; PDF only loads the shared UI module.
 async function jConnect(){
  if(tasRequested)throw Error('Legacy lesson disabled in TAS');
- if(!jInit)jInit=import('../../shared/interactive/v1/interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
+ if(!jInit)jInit=import(formulaCoreUrl('interactive-lesson-runtime.js')).then(({createInteractiveLessonRuntime})=>{
   jRuntime=createInteractiveLessonRuntime({
    data:{
     studentAuth:{callbackPrefix:'egeKitchen'},
@@ -1294,7 +1301,7 @@ async function downloadLessonPdf(mode){
  exporting=true;syncAllExportButtons();
  try{
   // This entry point has no static Firebase/GAS imports, including in TAS.
-  const {createLessonPdf,captureWorksheetJpeg}=await import('../../shared/interactive/v1/interactive-lesson-ui.js');
+  const {createLessonPdf,captureWorksheetJpeg}=await import(formulaCoreUrl('interactive-lesson-ui.js'));
   if(session!==pdfSession())return;
   let count=0;
   const pdf=createLessonPdf({
