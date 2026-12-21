@@ -225,7 +225,8 @@ internal static class MaterialEndpoints
             response.Headers.CacheControl="no-store";
             return await files.StudentFilesAsync(principal,ct) is {} rows ? Results.Ok(rows) : Results.Unauthorized();
         }).RequireAuthorization("student");
-        app.MapGet("/api/v1/files/{id:guid}/content",async(Guid id,HttpResponse response,ClaimsPrincipal principal,TeacherFileService files,CancellationToken ct)=>
-            await DownloadResult(response,()=>files.StudentDownloadAsync(principal,id,ct))).RequireAuthorization("student");
+        app.MapGet("/api/v1/files/{id:guid}/content",async(Guid id,HttpResponse response,ClaimsPrincipal principal,
+            TeacherFileService files,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
+            await DownloadResult(response,()=>files.StudentDownloadAsync(principal,id,ct,authorization))).RequireAuthorization("student");
     }
 }

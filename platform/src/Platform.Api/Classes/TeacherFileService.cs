@@ -208,12 +208,12 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
                 await scoped.AnyAsync(m => m.WorkspaceId == workspace && m.FileAssetId == id, token);
         }
         return await DownloadAsync(workspace, id, ct, allowCanary:!restricted,
-            authorizedMaterials:allowed, recheckNative:RecheckNative);
+            authorizedMaterials:allowed, recheckRemote:RecheckNative);
     }
 
     private async Task<FileDownload?> DownloadAsync(Guid workspace, Guid id, CancellationToken ct,
         Func<CancellationToken, Task<bool>>? stillAuthorized = null, bool allowCanary = true,
-        IQueryable<TeacherMaterial>? authorizedMaterials = null, Func<CancellationToken, Task<bool>>? recheckNative = null)
+        IQueryable<TeacherMaterial>? authorizedMaterials = null, Func<CancellationToken, Task<bool>>? recheckRemote = null)
     {
         var liveAsset = db.TeacherFileAssets.AsNoTracking().Where(f =>
             f.WorkspaceId == workspace && f.Id == id && f.DeletedAt == null);
@@ -227,7 +227,7 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
             var bytes = primaryMaterials is null ? null : await primaryMaterials.ReadVerifiedAsync(asset, ct);
             ct.ThrowIfCancellationRequested();
             if (stillAuthorized is not null && !await stillAuthorized(ct)) return null;
-            if (recheckNative is not null && !await recheckNative(ct)) return null;
+            if (recheckRemote is not null && !await recheckRemote(ct)) return null;
             if (!await liveAsset.AnyAsync(f => f.PrimaryObjectKey == asset.PrimaryObjectKey &&
                     f.SizeBytes == asset.SizeBytes && f.Sha256 == asset.Sha256, ct)) return null;
             if (bytes is null) throw new PrimaryMaterialUnavailableException();
@@ -241,6 +241,7 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
             ct.ThrowIfCancellationRequested();
             // The permission and undeleted generation must still be valid after remote I/O.
             if (stillAuthorized is not null && !await stillAuthorized(ct)) return null;
+            if (recheckRemote is not null && !await recheckRemote(ct)) return null;
             if (bytes is not null && await liveAsset.AnyAsync(f =>
                     f.SizeBytes == asset.SizeBytes && f.Sha256 == asset.Sha256, ct))
             {
@@ -304,13 +305,26 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
                 x.FileAsset.SizeBytes, x.FileAsset.ContentType)).ToListAsync(ct);
     }
 
-    public async Task<FileDownload?> StudentDownloadAsync(ClaimsPrincipal principal,Guid id,CancellationToken ct)
+    public async Task<FileDownload?> StudentDownloadAsync(ClaimsPrincipal principal,Guid id,CancellationToken ct,
+        IAuthorizationService? authorization = null)
     {
         var identity=await StudentAsync(principal,ct);if(identity is null) return null;
         var (workspace,member,_)=identity.Value;
         if(!await Accessible(workspace,member).AnyAsync(x=>x.FileAssetId==id,ct)) return null;
+        async Task<bool> IsCurrentSession(CancellationToken token)
+        {
+            // The request originally passed this policy. Check the same current browser
+            // session after S3 I/O too; ordinary nonpersistent tokens keep policy compatibility.
+            if (authorization is null ||
+                !long.TryParse(principal.FindFirstValue("exp"), out var expiresAt) ||
+                expiresAt <= clock.GetUtcNow().ToUnixTimeSeconds() ||
+                !await db.Workspaces.AsNoTracking().AnyAsync(w => w.Id == workspace && w.IsActive, token))
+                return false;
+            return (await authorization.AuthorizeAsync(principal,null,"student")).Succeeded;
+        }
         return await DownloadAsync(workspace,id,ct,async token =>
             await StudentAsync(principal,token) == identity &&
-            await Accessible(workspace,member).AnyAsync(x=>x.FileAssetId==id,token));
+            await Accessible(workspace,member).AnyAsync(x=>x.FileAssetId==id,token),
+            recheckRemote:IsCurrentSession);
     }
 }

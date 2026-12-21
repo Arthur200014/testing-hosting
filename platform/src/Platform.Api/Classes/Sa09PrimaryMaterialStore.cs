@@ -134,7 +134,10 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
             }, attempt.Token);
             if (check.HttpStatusCode != HttpStatusCode.OK || check.ResponseStream is null)
                 return PrimaryMaterialWrite.Unavailable;
-            if (!string.Equals(check.Metadata[IntentHeader], intent, StringComparison.Ordinal))
+            var storedIntent = check.Metadata[IntentHeader];
+            if (storedIntent is not { Length: 64 } || !storedIntent.All(char.IsAsciiHexDigit))
+                return PrimaryMaterialWrite.Unavailable;
+            if (!string.Equals(storedIntent, intent, StringComparison.OrdinalIgnoreCase))
                 return created ? PrimaryMaterialWrite.Unavailable : PrimaryMaterialWrite.Conflict;
             var verified = await TeacherFileCopyVerifier.VerifyAsync(asset, check.ResponseStream, attempt.Token);
             attempt.Token.ThrowIfCancellationRequested();

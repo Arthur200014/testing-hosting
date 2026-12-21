@@ -6,6 +6,7 @@ using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -227,6 +228,38 @@ public sealed partial class TeacherSessionTests
         }
         Assert.Equal(bytes, await student.GetByteArrayAsync(pupilDownload, ct));
 
+        // Start an authorized download and log out its distinct browser session
+        // while the provider read is waiting. The original direct-code pupil stays valid.
+        var noCookies = new WebApplicationFactoryClientOptions { HandleCookies = false };
+        using var browserStudent = host.CreateClient(noCookies);
+        using var browserLogout = host.CreateClient(noCookies);
+        using var browserLogin = await browserStudent.PostAsJsonAsync("/api/v1/student-sessions",
+            new { workspace = slug, code, persistent = true }, ct);
+        browserLogin.EnsureSuccessStatusCode();
+        var browserToken = Assert.IsType<StudentSessionResponse>(
+            await browserLogin.Content.ReadFromJsonAsync<StudentSessionResponse>(ct)).AccessToken;
+        browserStudent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", browserToken);
+        browserLogout.DefaultRequestHeaders.Add("Cookie", Assert.Single(browserLogin.Headers.GetValues("Set-Cookie")).Split(';')[0]);
+        browserLogout.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        var pupilReadReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumePupilRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.BeforeNextRead = async token =>
+        {
+            pupilReadReached.TrySetResult();
+            await resumePupilRead.Task.WaitAsync(token);
+        };
+        var pupilPendingDownload = browserStudent.GetAsync(pupilDownload, ct);
+        try
+        {
+            await pupilReadReached.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            using var loggedOut = await browserLogout.PostAsync("/api/v1/student-sessions/logout", null, ct);
+            Assert.Equal(HttpStatusCode.NoContent, loggedOut.StatusCode);
+        }
+        finally { resumePupilRead.TrySetResult(); }
+        using (var response = await pupilPendingDownload)
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(bytes, await student.GetByteArrayAsync(pupilDownload, ct));
+
         store.ReadUnavailable = true;
         using (var response = await teacher.GetAsync(teacherDownload, ct))
             Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
@@ -296,6 +329,24 @@ public sealed partial class TeacherSessionTests
         Assert.NotNull(objects.S3Objects);
         Assert.Equal(new[] { key, lostKey, $"primary/v1/{owner.WorkspaceId:N}/{ownedRequest:N}" }.Order(),
             objects.S3Objects.Select(x => x.Key).Order());
+
+        // An existing object with no valid signed intent is unreconciled,
+        // not definitive proof the caller changed their operation.
+        var unknownIntentRequest = Guid.NewGuid();
+        var unknownIntentKey = $"primary/v1/{owner.WorkspaceId:N}/{unknownIntentRequest:N}";
+        using (var unknownBytes = new MemoryStream(bytes, writable:false))
+        {
+            var preexisting = new PutObjectRequest
+            {
+                BucketName=bucket, Key=unknownIntentKey, InputStream=unknownBytes, AutoCloseStream=false, IfNoneMatch="*"
+            };
+            preexisting.Metadata["x-amz-meta-tas-upload-intent"] = "invalid-fixture-intent";
+            Assert.Equal(HttpStatusCode.OK, (await inspector.PutObjectAsync(preexisting,ct)).HttpStatusCode);
+        }
+        using (var response = await UploadAsync(teacher, unknownIntentRequest, bytes))
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.False(await dbCheck.TeacherFileAssets.AnyAsync(x =>
+            x.WorkspaceId == owner.WorkspaceId && x.RequestId == unknownIntentRequest, ct));
 
         async Task LoginAsAsync(HttpClient client, string workspace, string address)
         {
