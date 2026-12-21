@@ -12,15 +12,7 @@ def load_verifier():
     spec = importlib.util.spec_from_file_location('hosted_board_readonly_verify', path)
     verifier = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(verifier)
-    fetch = verifier.fetch
-
-    def strict_ready(origin, route):
-        status, source, commit, body = fetch(origin, route)
-        if route == '/health/ready' and body.strip() != b'Healthy':
-            status = 0
-        return status, source, commit, body
-
-    verifier.fetch = strict_ready
+    # Keep the canonical verifier's status, body, MIME and source checks intact.
     return verifier
 
 

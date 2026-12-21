@@ -101,5 +101,67 @@ class ReleaseVerificationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.verify("http://127.0.0.1","main",self.source)
 
+
+class HostedBoardAdmissionTests(unittest.TestCase):
+    def test_admission_uses_real_verifier_fetch_contract(self):
+        from contextlib import nullcontext
+        from email.message import Message
+        from io import BytesIO
+        from types import SimpleNamespace
+        from urllib.error import HTTPError
+        from urllib.parse import urlparse
+
+        admission_path = p.with_name("hosted-board-admission.py")
+        admission_spec = importlib.util.spec_from_file_location("board_admission", admission_path)
+        admission = importlib.util.module_from_spec(admission_spec)
+        admission_spec.loader.exec_module(admission)
+        verifier = admission.load_verifier()
+        expected_commit, source = "a"*40, "b"*64
+        origin = "https://example.invalid"
+
+        for deployed_commit, ready_mime, expected in (
+            (expected_commit, "text/plain", "COMMIT_AND_SOURCE"),
+            (None, "text/plain", "SOURCE_ONLY_COMMIT_UNVERIFIED"),
+            (None, "text/html", None),
+        ):
+            with self.subTest(commit=deployed_commit, mime=ready_mime):
+                calls = []
+
+                def open_response(req, timeout):
+                    url = urlparse(req.full_url)
+                    self.assertEqual("example.invalid", url.netloc)
+                    path = url.path
+                    calls.append(path)
+                    headers = Message()
+                    headers["X-TAS-Source"] = source
+                    if deployed_commit is not None:
+                        headers["X-TAS-Commit"] = deployed_commit
+                    if path == "/health/version":
+                        status = 200
+                        body = json.dumps({
+                            "schema": 1, "commit": deployed_commit, "sourceId": source,
+                            "status": "source-only" if deployed_commit is None else "commit-declared",
+                        }).encode()
+                        headers["Content-Type"] = "application/json"
+                    else:
+                        _, status, marker = next(row for row in verifier.CHECKS if row[0] == path)
+                        body = b"Healthy" if path in verifier.HEALTH_PATHS else marker or b""
+                        headers["Content-Type"] = ready_mime if path == "/health/ready" else "text/plain"
+                    if status == 401:
+                        raise HTTPError(req.full_url, status, "Unauthorized", headers, BytesIO(body))
+                    return nullcontext(SimpleNamespace(status=status, headers=headers, read=BytesIO(body).read))
+
+                with patch.object(verifier.urllib.request, "build_opener",
+                                  return_value=SimpleNamespace(open=open_response)):
+                    observed = admission.wait_for_stable(
+                        lambda: verifier.verify(origin, expected_commit, source),
+                        lambda report: admission.verified_snapshot(verifier, report, expected_commit, source),
+                        interval=lambda _: None, attempts=2,
+                    )
+                self.assertEqual(expected, observed)
+                self.assertEqual(
+                    ["/health/version", *(x[0] for x in verifier.CHECKS), "/health/version"]*2, calls,
+                )
+
 if __name__ == "__main__":
     unittest.main()
