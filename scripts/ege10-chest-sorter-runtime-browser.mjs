@@ -14,9 +14,12 @@ const deps=process.argv[2],port=19059,base='http://127.0.0.1:'+port;
 const resultServer=createServer();
 await new Promise((resolve,reject)=>resultServer.once('error',reject).listen(0,'127.0.0.1',resolve));
 const origin='http://127.0.0.1:'+resultServer.address().port;
-const project='demo-ega10-chest-'+randomUUID().slice(0,8),file='EGA/10/верно15.html',prefix='/testing-hosting/';
-const appId='ege10-minecraft-chest-sorter-part1-v1',room=`sharedInteractives/${appId}/currentSession`,queueKey=appId+':pendingTestResults';
-const testId='EGE-10-CHEST-SORTER-PROTOTYPES-1-5',teacherCode='CHEST-FIXTURE-'+randomUUID().toUpperCase();
+const part=Number(process.argv[3]||1);
+assert([1,2].includes(part));
+const labels=part===1?'1-5':'6-9',activeTypes=part===1?['percent','mix','alloy','move','complex']:['train','water','productivity','joint'];
+const project='demo-ega10-chest-'+randomUUID().slice(0,8),file=`EGA/10/верно${part===1?'15':'69'}.html`,prefix='/testing-hosting/';
+const appId=`ege10-minecraft-chest-sorter-part${part}-v1`,room=`sharedInteractives/${appId}/currentSession`,queueKey=appId+':pendingTestResults';
+const testId=`EGE-10-CHEST-SORTER-PROTOTYPES-${labels}`,teacherCode='CHEST-FIXTURE-'+randomUUID().toUpperCase();
 const raw=await readFile(file,'utf8'),normalized=raw.replace(/\r\n/g,'\n');
 const bank=normalized.split('const STATEMENTS=')[1].split('function freshState')[0];
 assert.equal(createHash('sha256').update(bank).digest('hex'),'d8390d7472dca4ac730c95c467df58abf8894c1584651994fd01fb356180f3df');
@@ -171,9 +174,15 @@ try{
   for(const key of [ka,kb]){
     assert.equal(started.decks[key].length,15);
     const counts={};for(const id of started.decks[key])counts[byId[id].type]=(counts[byId[id].type]||0)+1;
-    assert.deepEqual(counts,{percent:3,mix:3,alloy:3,move:3,complex:3});
+    assert.deepEqual(Object.keys(counts).sort(),[...activeTypes].sort());
+    const quotient=Math.floor(15/activeTypes.length);
+    assert(Object.values(counts).every(n=>n===quotient||n===quotient+1),'exercise types remain evenly represented');
+    assert.equal(Object.values(counts).filter(n=>n===quotient+1).length,15%activeTypes.length);
+    assert.equal(new Set(started.decks[key]).size,15);
   }
-  const maxDistinct=['percent','mix','alloy','move','complex'].reduce((sum,type)=>sum+Math.min(6,pool.filter(q=>q.type===type).length),0);
+  const maxDistinct=activeTypes.reduce((sum,type)=>sum+Math.min(
+    started.decks[ka].filter(id=>byId[id].type===type).length+started.decks[kb].filter(id=>byId[id].type===type).length,
+    pool.filter(q=>q.type===type).length),0);
   assert.equal(new Set([...started.decks[ka],...started.decks[kb]]).size,maxDistinct,'no cross-player repeats unless the original bank runs out');
   await teacher.mouse.move(840,340);await pairA.locator('#teacherCursor').waitFor();
   await teacher.locator('[data-tool="pen"]').click();
@@ -213,9 +222,9 @@ try{
   await partial.goto(origin+'/departure');await until(()=>accepted.has(partialId),'partial result sent on actual same-origin navigation');
   assert.equal(posts.filter(({p})=>p.eventId===partialId).length,1);assert.equal(accepted.get(partialId).totalCount,1);
 
-  const disk=await visit('disk',{disk:true});await disk.getByRole('heading',{name:/СУНДУКИ\s*ЧАСТЬ 1/}).waitFor();
+  const disk=await visit('disk',{disk:true});await disk.getByRole('heading',{name:new RegExp(`СУНДУКИ\\s*ЧАСТЬ ${part}`)}).waitFor();
   await disk.locator('#howBtn').click();await disk.locator('#howBox').waitFor();
   assert(requests.every(x=>x.client!=='disk'),'idle local download makes no core request');
   assert.deepEqual(new Set(auth),new Set(Object.keys(profiles)));assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
-  console.log('EGE 10 Chest Sorter Chromium PASS: 15 cards per player, drag and diagnosis, turn, pointer/ink, restore, exact legacy and partial scores, solo 15, and local download.');
+  console.log(`EGE 10 Chest Sorter part ${part} Chromium PASS: 15 cards per player for prototypes ${labels}, drag and diagnosis, turn, pointer/ink, restore, exact legacy and partial scores, solo 15, and local download.`);
 } finally {await browser?.close();emulator.kill();resultServer.closeAllConnections();resultServer.close();await rm(temp,{recursive:true,force:true});}

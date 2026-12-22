@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'EGA/10/верно15.html'
+      - 'EGA/10/верно69.html'
       - 'scripts/ege10-chest-sorter-runtime-browser.mjs'
       - '.github/workflows/ege10-chest-sorter-runtime.yml'
   workflow_dispatch:
@@ -36,4 +37,6 @@ jobs:
           3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6  firebase-database.js
           HASHES
       - name: Verify Chest Sorter in isolated Chromium
-        run: node scripts/ege10-chest-sorter-runtime-browser.mjs "$RUNNER_TEMP"
+        run: |
+          node scripts/ege10-chest-sorter-runtime-browser.mjs "$RUNNER_TEMP" 1
+          node scripts/ege10-chest-sorter-runtime-browser.mjs "$RUNNER_TEMP" 2
