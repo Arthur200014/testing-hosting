@@ -708,7 +708,6 @@ function K(el,tex){ if(!el)return; try{katex.render(tex,el,{throwOnError:false})
 const pow=(a,n)=>Math.round(Math.pow(a,n));
 
 /* ═══════════ ЛОКАЛЬНЫЙ МОСТ ДЛЯ СОВМЕСТНОГО ГАЙДА ═══════════ */
-const API_URL='https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec';
 const APP_ID='ege06-log-academy-shrek-guide';
 const GUIDE_SCHEMA_VERSION=1;
 window.APP_ID=APP_ID;window.GUIDE_SCHEMA_VERSION=GUIDE_SCHEMA_VERSION;
@@ -1012,32 +1011,55 @@ window.GuideLocal.ready=true;
 </script>
 
 <script type="module">
-import {initializeApp} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
-import {getDatabase,ref,get,set,update,remove,onValue,onDisconnect,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
-
 const firebaseConfig={apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo",authDomain:"ega-mathematica.firebaseapp.com",databaseURL:"https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app",projectId:"ega-mathematica",storageBucket:"ega-mathematica.firebasestorage.app",messagingSenderId:"177632223541",appId:"1:177632223541:web:fbc532216359e34665ec7c",measurementId:"G-K9FZYGKPZS"};
-const app=initializeApp(firebaseConfig),db=getDatabase(app);
 const APP=window.APP_ID||'ege06-log-academy-shrek-guide',SCHEMA=window.GUIDE_SCHEMA_VERSION||1,SESSION='currentSession';
-const root=()=>ref(db,`sharedGuides/${APP}/${SESSION}`),stateRef=()=>ref(db,`sharedGuides/${APP}/${SESSION}/state`),membersRef=()=>ref(db,`sharedGuides/${APP}/${SESSION}/members`),padsRef=()=>ref(db,`sharedGuides/${APP}/${SESSION}/pads`),strokesRef=()=>ref(db,`sharedGuides/${APP}/${SESSION}/pads/strokes`),epochRef=()=>ref(db,`sharedGuides/${APP}/${SESSION}/pads/boardEpoch`),cursorRef=()=>ref(db,`sharedGuides/${APP}/${SESSION}/messages/teacherCursor`);
+const statePath='state',membersPath='members',padsPath='pads',epochPath='pads/boardEpoch',cursorPath='messages/teacherCursor';
 const HOST_SAVE_KEY=`${APP}:host`,STUDENT_SAVE_KEY=`${APP}:student`,TOOLBAR_POSITION_KEY=`${APP}:toolbar`,CLIENT_ID_KEY=`${APP}:client`;
-const TEACHER_HASH='b0a83a3919eba1d2a99034f2d94e5a47590f1710595c04bd64b5c8f21456a7c6';
+let lessonPromise=null,data=null,realtime=null,transport=null,ink=null,cursor=null,presence=null;
+function prepareSharedLesson(){
+ if(!lessonPromise){
+  const base=location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
+  lessonPromise=import(base+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
+   const lesson=createInteractiveLessonRuntime({ui:false,results:false,
+    data:{identity:{key:STUDENT_SAVE_KEY,
+     decode:(saved,{studentId,name,code})=>studentId&&name&&code?{id:studentId,name,code}:saved?.id&&saved?.name&&saved?.code?saved:null,
+     legacyProjection:ident=>({egeStudentId:ident.id,egeStudentName:ident.name,egeStudentCode:ident.code})}},
+    realtime:{config:firebaseConfig,namespace:'sharedGuides',appId:APP,sessionId:SESSION,
+     onReconnect:()=>{if(connected)return setPresence()}}
+   });
+   data=lesson.data;realtime=lesson.realtime;transport=realtime.transport;
+   ink=realtime.createDrawing({path:'pads/strokes'});
+   cursor=realtime.createTeacherCursor({path:cursorPath,element:()=>null,getRole:()=>role,
+    hasSession:()=>connected&&tool==='off',makePayload:cursorPayload,
+    publish:payload=>payload?transport.set(cursorPath,payload):undefined,
+    renderCursor:(_el,value)=>{if(connected&&role!=='teacher')renderTeacherCursor(value)}});
+  }).catch(()=>{lessonPromise=null;throw new Error('Для совместного урока нужен интернет. Можно продолжить самостоятельно или обновить страницу.')});
+ }
+ return lessonPromise;
+}
 const $=id=>document.getElementById(id);const clone=o=>JSON.parse(JSON.stringify(o));
 function deepMerge(a,b){const out=(a&&typeof a==='object'&&!Array.isArray(a))?{...a}:{};for(const[k,v]of Object.entries(b||{})){out[k]=(v&&typeof v==='object'&&!Array.isArray(v))?deepMerge(out[k],v):clone(v);}return out;}
 function uuid(){return crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)}
 let clientId=sessionStorage.getItem(CLIENT_ID_KEY);if(!clientId){clientId='c-'+uuid();sessionStorage.setItem(CLIENT_ID_KEY,clientId)}
-let role='',participantId='',participantName='',studentCode='',connected=false,lastState=null,memberRef=null,unsubs=[],activeMembers={},stateReady=false;
+let role='',participantId='',participantName='',connected=false,lastState=null,memberPath=null,unsubs=[],activeMembers={},cancelWaiting=null;
 const modal=$('lessonModal'),body=$('lessonModalBody'),msg=$('lessonMessage');
 function openModal(){modal.classList.remove('hidden');modal.setAttribute('aria-hidden','false')}
-function closeModal(){modal.classList.add('hidden');modal.setAttribute('aria-hidden','true');msg.textContent='';msg.className='lesson-msg'}
+function closeModal(){cancelWaiting?.();modal.classList.add('hidden');modal.setAttribute('aria-hidden','true');msg.textContent='';msg.className='lesson-msg'}
 function setMsg(t,kind=''){msg.textContent=t||'';msg.className='lesson-msg'+(kind?' '+kind:'')}
 function roleHome(){
+  cancelWaiting?.();
   $('lessonModalTitle').textContent='Совместный урок';
   body.innerHTML=`<p>Открой общий режим только когда он нужен на занятии. Обычный гайд продолжает работать и без подключения.</p><div class="lesson-choice"><button class="btn" id="asTeacher">Войти как учитель</button><button class="btn" id="asStudent">Войти как ученик</button></div>`;
   $('asTeacher').onclick=teacherLoginView;$('asStudent').onclick=studentLoginView;setMsg('');
 }
-async function sha256(s){const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function teacherLoginView(){
-  $('lessonModalTitle').textContent='Вход учителя';body.innerHTML=`<div class="lesson-field"><label>Код учителя</label><input id="teacherCode" type="password" autocomplete="off"></div><div class="lesson-row"><button class="btn" id="teacherEnter">Продолжить</button><button class="btn gray" id="backRole">Назад</button></div>`;$('backRole').onclick=roleHome;$('teacherEnter').onclick=async()=>{const code=$('teacherCode').value.trim().toUpperCase();if(await sha256(code)!==TEACHER_HASH){setMsg('Неверный код.','bad');return;}teacherChoice();};
+  $('lessonModalTitle').textContent='Вход учителя';body.innerHTML=`<div class="lesson-field"><label>Код учителя</label><input id="teacherCode" type="password" autocomplete="off"></div><div class="lesson-row"><button class="btn" id="teacherEnter">Продолжить</button><button class="btn gray" id="backRole">Назад</button></div>`;
+  $('backRole').onclick=roleHome;
+  $('teacherEnter').onclick=async()=>{
+   const code=$('teacherCode').value.trim().toUpperCase();
+   try{await prepareSharedLesson();if(!await data.verifyTeacher(code)){setMsg('Неверный код.','bad');return;}teacherChoice()}
+   catch(e){setMsg(e.message,'bad')}
+  };
 }
 function teacherChoice(){
   // ВАЖНО: до этого момента ни одного чтения Firebase не выполняется.
@@ -1046,56 +1068,134 @@ function teacherChoice(){
 function freshGuide(){return window.GuideLocal.defaultState()}
 async function startNewTeacher(){
   setMsg('Создаём чистый совместный урок…');const guide=freshGuide();const fresh={meta:{appId:APP,schemaVersion:SCHEMA,createdAt:Date.now()},state:{guide,participants:{}},pads:{boardEpoch:0,strokes:{}},members:{},messages:{}};
-  try{await set(root(),fresh);window.GuideLocal.applyState(guide);await connectAs('teacher','teacher','Учитель');closeModal();}catch(e){setMsg('Не удалось создать совместный урок.','bad')}
+  try{await transport.set('',fresh);window.GuideLocal.applyState(guide);await connectAs('teacher','teacher','Учитель');closeModal();}catch(e){setMsg('Не удалось создать совместный урок.','bad')}
 }
 async function restoreTeacher(){
   setMsg('Восстанавливаем прошлый урок…');
-  try{const snap=await get(root());let data=snap.val();if(!data){const backup=readJson(localStorage.getItem(HOST_SAVE_KEY));if(backup&&backup.meta&&backup.meta.appId===APP&&backup.meta.schemaVersion===SCHEMA){data=backup;await set(root(),data);}else{setMsg('Прошлый урок не найден. Можно начать новый.','bad');return;}}await connectAs('teacher','teacher','Учитель');closeModal();}catch(e){const backup=readJson(localStorage.getItem(HOST_SAVE_KEY));if(backup){try{await set(root(),backup);await connectAs('teacher','teacher','Учитель');closeModal();}catch(_){setMsg('Не удалось восстановить урок.','bad')}}else setMsg('Не удалось восстановить урок.','bad')}
+  try{const snap=await transport.get('');let data=snap.val();if(!data){const backup=readJson(localStorage.getItem(HOST_SAVE_KEY));if(backup&&backup.meta&&backup.meta.appId===APP&&backup.meta.schemaVersion===SCHEMA){data=backup;await transport.set('',data);}else{setMsg('Прошлый урок не найден. Можно начать новый.','bad');return;}}await connectAs('teacher','teacher','Учитель');closeModal();}catch(e){const backup=readJson(localStorage.getItem(HOST_SAVE_KEY));if(backup){try{await transport.set('',backup);await connectAs('teacher','teacher','Учитель');closeModal();}catch(_){setMsg('Не удалось восстановить урок.','bad')}}else setMsg('Не удалось восстановить урок.','bad')}
 }
 function readJson(s){try{return JSON.parse(s)}catch{return null}}
-function studentLoginView(){
-  const saved=readJson(localStorage.getItem(STUDENT_SAVE_KEY))||{};const sharedCode=localStorage.getItem('egeStudentCode')||saved.code||'';const sharedId=localStorage.getItem('egeStudentId')||saved.id||'';const sharedName=localStorage.getItem('egeStudentName')||saved.name||'';
-  $('lessonModalTitle').textContent='Вход ученика';
-  if(sharedId&&sharedName&&sharedCode){body.innerHTML=`<p>Найден сохранённый ученик: <b>${escapeHtml(sharedName)}</b>.</p><div class="lesson-row"><button class="btn" id="studentSaved">Подключиться</button><button class="btn gray" id="studentOther">Другой ученик</button></div>`;$('studentSaved').onclick=()=>joinStudent({id:sharedId,name:sharedName,code:sharedCode});$('studentOther').onclick=()=>studentCodeView('');return;}
-  studentCodeView(sharedCode);
+async function studentLoginView(){
+  const initialCode=localStorage.getItem('egeStudentCode')||'';studentCodeView(initialCode);
+  try{
+   await prepareSharedLesson();
+   const saved=data.identity.load();
+   if(saved&&$('studentJoinCode')?.value===initialCode){
+    body.innerHTML=`<p>Найден сохранённый ученик: <b>${escapeHtml(saved.name)}</b>.</p><div class="lesson-row"><button class="btn" id="studentSaved">Подключиться</button><button class="btn gray" id="studentOther">Другой ученик</button></div>`;
+    $('studentSaved').onclick=()=>joinStudent(saved).catch(e=>setMsg(e.message,'bad'));$('studentOther').onclick=()=>studentCodeView('');
+   }
+  }catch(e){setMsg(e.message,'bad')}
 }
 function studentCodeView(code=''){$('lessonModalTitle').textContent='Вход ученика';body.innerHTML=`<div class="lesson-field"><label>Личный код</label><input id="studentJoinCode" value="${escapeAttr(code)}" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></div><div class="lesson-row"><button class="btn" id="studentJoin">Подключиться</button><button class="btn gray" id="backRole2">Назад</button></div>`;$('backRole2').onclick=roleHome;$('studentJoin').onclick=validateAndJoin;}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function escapeAttr(s){return escapeHtml(s)}
-function jsonpValidate(code,timeout=60000){return new Promise((resolve,reject)=>{const cb='__guideStudent_'+Date.now()+'_'+Math.random().toString(36).slice(2),script=document.createElement('script'),timer=setTimeout(()=>done(new Error('Сервер долго не отвечает')),timeout);function done(err,data){clearTimeout(timer);delete window[cb];script.remove();err?reject(err):resolve(data)}window[cb]=data=>done(null,data);script.onerror=()=>done(new Error('Не удалось связаться с сервером'));script.src=API_URL+'?action=validateStudent&code='+encodeURIComponent(code)+'&callback='+encodeURIComponent(cb);document.head.appendChild(script);})}
-async function validateAndJoin(){const code=$('studentJoinCode').value.trim().toUpperCase();if(!code){setMsg('Введите личный код.','bad');return;}localStorage.setItem('egeStudentCode',code);setMsg('Проверяем код ученика…');try{const data=await jsonpValidate(code);const src=data&&typeof data.student==='object'?data.student:data||{};if(!data||data.ok===false||data.valid===false||data.success===false)throw new Error(data&&data.error||'Код не найден');const id=src.studentId||src.id||data.studentId||data.id,name=src.studentName||src.name||data.studentName||data.name;if(!id)throw new Error('Код не найден');const ident={id:String(id),name:String(name||'Ученик'),code};localStorage.setItem('egeStudentId',ident.id);localStorage.setItem('egeStudentName',ident.name);localStorage.setItem(STUDENT_SAVE_KEY,JSON.stringify(ident));await joinStudent(ident);}catch(e){setMsg(e.message||'Не удалось проверить код.','bad')}}
-async function joinStudent(ident){setMsg('Подключаем к совместному уроку…');studentCode=ident.code;participantId=ident.id;participantName=ident.name;role='student';const ok=await waitAndClaimStudent(ident);if(!ok)return;await connectAs('student',ident.id,ident.name);closeModal();}
-async function waitAndClaimStudent(ident){
-  return new Promise(resolve=>{let finished=false;const unsub=onValue(root(),async snap=>{const data=snap.val();if(!data||!data.state){setMsg('Учитель ещё не открыл совместный урок. Можно оставить это окно открытым.');return;}if(finished)return;finished=true;unsub();try{const tx=await runTransaction(stateRef(),cur=>{if(!cur)return cur;const next=clone(cur),g=next.guide||(next.guide={}),p=g.participants||(g.participants={});if(!p[ident.id]&&Object.keys(p).length>=8)return; p[ident.id]={name:ident.name,studentId:ident.id,joinedAt:p[ident.id]?.joinedAt||Date.now()};return next;});if(!tx.committed){setMsg('В совместном уроке уже 8 учеников.','bad');resolve(false);return;}resolve(true);}catch(e){setMsg('Не удалось занять место в уроке.','bad');resolve(false);}},err=>{if(!finished){finished=true;setMsg('Не удалось подключиться к уроку.','bad');resolve(false);}});});
+async function validateAndJoin(){
+ const code=$('studentJoinCode').value.trim().toUpperCase();
+ if(!code){setMsg('Введите личный код.','bad');return;}
+ setMsg('Проверяем код ученика…');
+ try{
+  await prepareSharedLesson();
+  const ident=await data.studentAuth({
+   code,cacheBust:false,callbackNamePrefix:'__guideStudent',
+   timeoutError:()=>new Error('Сервер долго не отвечает'),networkError:()=>new Error('Не удалось связаться с сервером'),
+   parseResponse:response=>{
+    if(!response||response.ok===false||response.valid===false||response.success===false)throw new Error(response?.error||'Код не найден');
+    const src=response.student&&typeof response.student==='object'?response.student:response;
+    const id=src.studentId||src.id||response.studentId||response.id,name=src.studentName||src.name||response.studentName||response.name;
+    if(!id)throw new Error('Код не найден');return {id:String(id),name:String(name||'Ученик'),code};
+   }
+  });
+  if(modal.classList.contains('hidden')||!$('studentJoinCode'))return;
+  data.identity.save(ident);await joinStudent(ident);
+ }catch(e){setMsg(e.message||'Не удалось проверить код.','bad')}
 }
-async function connectAs(r,id,name){role=r;participantId=id;participantName=name;connected=true;memberRef=ref(db,`sharedGuides/${APP}/${SESSION}/members/${clientId}`);await setPresence();subscribeAll();updateConnectedUi();}
-async function setPresence(){if(!memberRef)return;await set(memberRef,{id:clientId,userId:participantId,studentId:role==='student'?participantId:'',name:participantName,role,color:role==='teacher'?'#e8551e':'#7cb342',online:true,lastSeen:serverTimestamp()});await onDisconnect(memberRef).update({online:false,lastSeen:serverTimestamp()});}
-function clearSubscriptions(){unsubs.splice(0).forEach(fn=>{try{fn()}catch{}})}
-function subscribeAll(){clearSubscriptions();unsubs.push(onValue(stateRef(),snap=>{const v=snap.val();if(!v)return;lastState=v;stateReady=true;window.GuideLocal.applyState(v.guide||{});if(role==='teacher'){get(root()).then(s=>{const data=s.val();if(data)localStorage.setItem(HOST_SAVE_KEY,JSON.stringify(data));}).catch(()=>{})}}));unsubs.push(onValue(membersRef(),snap=>{activeMembers=snap.val()||{};renderParticipants();}));unsubs.push(onValue(padsRef(),snap=>applyPads(snap.val()||{})));if(role!=='teacher')unsubs.push(onValue(cursorRef(),snap=>renderTeacherCursor(snap.val())));unsubs.push(onValue(ref(db,'.info/connected'),snap=>{const on=!!snap.val();$('lessonRole').classList.toggle('lesson-offline',!on);if(on&&connected)setPresence().catch(()=>{});}));}
-window.GuideLocal.onPatch=async patch=>{if(!connected)return;try{const tx=await runTransaction(stateRef(),current=>{const base=clone(current||lastState||{guide:window.GuideLocal.defaultState(),participants:{}});base.guide=deepMerge(base.guide||{},patch);return base;});if(tx.committed)lastState=tx.snapshot.val();}catch(e){console.warn('shared guide patch failed',e)}};
+async function joinStudent(ident){
+ setMsg('Подключаем к совместному уроку…');
+ if(!await waitAndClaimStudent(ident))return;
+ await connectAs('student',ident.id,ident.name);closeModal();
+}
+async function waitAndClaimStudent(ident){
+ cancelWaiting?.();
+ return new Promise(resolve=>{
+  let finished=false,unsubscribe=null;
+  const cancel=()=>{if(!finished){finished=true;unsubscribe?.();resolve(false)}};
+  cancelWaiting=cancel;
+  unsubscribe=realtime.subscribe('',async snap=>{
+   if(finished)return;
+   const val=snap.val();
+   if(!val?.state){setMsg('Учитель ещё не открыл совместный урок. Можно оставить это окно открытым.');return;}
+   finished=true;unsubscribe?.();if(cancelWaiting===cancel)cancelWaiting=null;
+   try{
+    const tx=await transport.transaction(statePath,current=>{
+     if(!current)return current;
+     const next=clone(current),g=next.guide|| (next.guide={}),p=g.participants|| (g.participants={});
+     if(!p[ident.id]&&Object.keys(p).length>=8)return;
+     p[ident.id]={name:ident.name,studentId:ident.id,joinedAt:p[ident.id]?.joinedAt||Date.now()};
+     return next;
+    });
+    if(!tx.committed){setMsg('В совместном уроке уже 8 учеников.','bad');resolve(false);return;}
+    resolve(true);
+   }catch(e){setMsg('Не удалось занять место в уроке.','bad');resolve(false)}
+  },()=>{if(!finished){setMsg('Не удалось подключиться к уроку.','bad');cancel()}});
+  if(finished)unsubscribe?.();
+ });
+}
+async function connectAs(r,id,name){
+ role=r;participantId=id;participantName=name;memberPath=`${membersPath}/${clientId}`;
+ await setPresence();connected=true;subscribeAll();updateConnectedUi();
+}
+async function setPresence(){
+ if(!memberPath)return;
+ await transport.set(memberPath,{id:clientId,userId:participantId,studentId:role==='student'?participantId:'',name:participantName,role,color:role==='teacher'?'#e8551e':'#7cb342',online:true,lastSeen:realtime.timestamp()});
+ presence??=realtime.createPresence(clientId);await presence.afterWrite();
+}
+function clearSubscriptions(){unsubs.splice(0).forEach(fn=>fn());cursor?.stop()}
+function subscribeAll(){
+ clearSubscriptions();
+ unsubs.push(realtime.subscribe(statePath,snap=>{
+  const v=snap.val();if(!v)return;lastState=v;window.GuideLocal.applyState(v.guide||{});
+  if(role==='teacher')transport.get('').then(s=>{const backup=s.val();if(backup&&role==='teacher')localStorage.setItem(HOST_SAVE_KEY,JSON.stringify(backup))}).catch(()=>{});
+ }));
+ unsubs.push(realtime.subscribe(membersPath,snap=>{activeMembers=snap.val()||{};renderParticipants()}));
+ unsubs.push(realtime.subscribe(padsPath,snap=>applyPads(snap.val()||{})));
+ unsubs.push(transport.subscribeConnection(snap=>$('lessonRole').classList.toggle('lesson-offline',!snap.val())));
+ if(role!=='teacher')cursor.start();
+}
+window.GuideLocal.onPatch=async patch=>{if(!connected)return;try{const tx=await transport.transaction(statePath,current=>{const base=clone(current||lastState||{guide:window.GuideLocal.defaultState(),participants:{}});base.guide=deepMerge(base.guide||{},patch);return base;});if(tx.committed)lastState=tx.snapshot.val();}catch(e){console.warn('shared guide patch failed',e)}};
 function updateConnectedUi(){$('lessonFab').classList.add('hidden');$('lessonMini').classList.remove('hidden');$('boardToolbar').classList.remove('hidden');$('lessonRole').textContent=(role==='teacher'?'👨‍🏫 ':'🐸 ')+participantName;$('lessonIdentity').textContent=role==='student'?'сменить':'отключиться';$('toolClear').style.display=role==='teacher'?'':'none';}
 function renderParticipants(){const vals=Object.values(activeMembers||{}),online=vals.filter(m=>m&&m.online);const unique=new Map();online.forEach(m=>{const k=m.userId||m.id;if(!unique.has(k))unique.set(k,m)});$('lessonOnline').textContent=unique.size+' онлайн';if(!modal.classList.contains('hidden')&&$('participantsList'))fillParticipants();}
 function fillParticipants(){const list=$('participantsList');if(!list)return;const vals=Object.values(activeMembers||{}).filter(Boolean).sort((a,b)=>(a.role==='teacher'?-1:1)-(b.role==='teacher'?-1:1));list.innerHTML=vals.map(m=>`<div class="participant ${m.online?'':'offline'}"><span class="dot"></span><b>${escapeHtml(m.name||'Участник')}</b><small>${m.role==='teacher'?'учитель':m.online?'онлайн':'не в сети'}</small></div>`).join('')||'<p>Пока никого.</p>';}
 function participantsView(){$('lessonModalTitle').textContent='Участники урока';body.innerHTML='<div class="participants" id="participantsList"></div>';fillParticipants();openModal();}
-async function disconnect(){connected=false;clearSubscriptions();if(memberRef){try{await update(memberRef,{online:false,lastSeen:serverTimestamp()})}catch{}}memberRef=null;role='';participantId='';participantName='';$('lessonMini').classList.add('hidden');$('lessonFab').classList.remove('hidden');$('boardToolbar').classList.add('hidden');setBoardTool('off');hideAllCursors();}
-async function changeIdentity(){if(role==='student'){const old=participantId;try{await runTransaction(stateRef(),cur=>{if(!cur)return cur;const n=clone(cur);if(n.guide&&n.guide.participants)delete n.guide.participants[old];return n;});}catch{}localStorage.removeItem('egeStudentId');localStorage.removeItem('egeStudentName');localStorage.removeItem('egeStudentCode');localStorage.removeItem(STUDENT_SAVE_KEY);}await disconnect();roleHome();openModal();}
+async function disconnect(){
+ connected=false;cancelWaiting?.();clearSubscriptions();realtime.session.stop();
+ await presence?.stop();memberPath=null;role='';participantId='';participantName='';lastState=null;
+ $('lessonMini').classList.add('hidden');$('lessonFab').classList.remove('hidden');$('boardToolbar').classList.add('hidden');setBoardTool('off');hideAllCursors();
+}
+async function changeIdentity(){
+ if(role==='student'){
+  const old=participantId;
+  try{await transport.transaction(statePath,cur=>{if(!cur)return;const n=clone(cur);if(n.guide?.participants)delete n.guide.participants[old];return n})}catch{}
+  data.identity.clear();
+ }
+ await disconnect();roleHome();openModal();
+}
 $('lessonFab').onclick=()=>{roleHome();openModal()};$('lessonClose').onclick=closeModal;$('lessonPeople').onclick=participantsView;$('lessonIdentity').onclick=changeIdentity;
 
 /* ---------- Общая доска ---------- */
-const layers=new Map(),cursorEls=new Map();let boardEpoch=0,boardCache={},tool='off',drawing=null,lastPoint=null,lastSend=0,localRev=new Map(),cursorTimer=0;
+const layers=new Map(),cursorEls=new Map();let boardEpoch=0,boardCache={},tool='off',drawing=null,lastPoint=null,lastSend=0,localRev=new Map();
 document.querySelectorAll('[data-board-anchor]').forEach(anchor=>{const id=anchor.dataset.boardAnchor,svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('shared-board-layer');svg.dataset.anchor=id;anchor.appendChild(svg);layers.set(id,svg);const c=document.createElement('div');c.className='teacher-cursor hidden';anchor.appendChild(c);cursorEls.set(id,c);svg.addEventListener('pointerdown',boardDown);svg.addEventListener('pointermove',boardMove);svg.addEventListener('pointerup',boardUp);svg.addEventListener('pointercancel',boardUp);});
 function setBoardTool(t){tool=t;layers.forEach(svg=>svg.classList.toggle('active',connected&&(t==='pen'||t==='eraser')));$('toolPen').classList.toggle('on',t==='pen');$('toolEraser').classList.toggle('on',t==='eraser');$('toolOff').classList.toggle('on',t==='off');}
 $('toolPen').onclick=()=>setBoardTool('pen');$('toolEraser').onclick=()=>setBoardTool('eraser');$('toolOff').onclick=()=>setBoardTool('off');
 function pointIn(svg,e){const r=svg.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
-function boardDown(e){if(!connected)return;const svg=e.currentTarget,p=pointIn(svg,e);svg.setPointerCapture(e.pointerId);lastPoint=p;if(tool==='pen'){const id='s-'+uuid();drawing={id,anchorId:svg.dataset.anchor,authorId:participantId,name:participantName,color:$('toolColor').value,width:+$('toolWidth').value,points:[p],done:false,epoch:boardEpoch,rev:1,updatedAt:Date.now()};localRev.set(id,1);boardCache[id]=clone(drawing);renderBoards();set(ref(strokesRef(),id),drawing).catch(()=>{});}else if(tool==='eraser')eraseAt(svg,p,p);e.preventDefault();}
-function boardMove(e){if(!connected||(tool!=='pen'&&tool!=='eraser'))return;const svg=e.currentTarget,p=pointIn(svg,e);if(!(e.buttons&1)&&!drawing)return;if(tool==='pen'&&drawing){const q=drawing.points[drawing.points.length-1],r=svg.getBoundingClientRect();if(Math.hypot((p.x-q.x)*r.width,(p.y-q.y)*r.height)<2)return;drawing.points.push(p);drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);renderBoards();if(performance.now()-lastSend>55){lastSend=performance.now();set(ref(strokesRef(),drawing.id),clone(drawing)).catch(()=>{});}}else if(tool==='eraser'){eraseAt(svg,lastPoint||p,p);}lastPoint=p;e.preventDefault();}
-function boardUp(){if(drawing){drawing.done=true;drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);set(ref(strokesRef(),drawing.id),clone(drawing)).catch(()=>{});drawing=null;}lastPoint=null;}
+function boardDown(e){if(!connected)return;const svg=e.currentTarget,p=pointIn(svg,e);svg.setPointerCapture(e.pointerId);lastPoint=p;if(tool==='pen'){const id='s-'+uuid();drawing={id,anchorId:svg.dataset.anchor,authorId:participantId,name:participantName,color:$('toolColor').value,width:+$('toolWidth').value,points:[p],done:false,epoch:boardEpoch,rev:1,updatedAt:Date.now()};localRev.set(id,1);boardCache[id]=clone(drawing);renderBoards();ink.set(id,drawing).catch(()=>{});}else if(tool==='eraser')eraseAt(svg,p,p);e.preventDefault();}
+function boardMove(e){if(!connected||(tool!=='pen'&&tool!=='eraser'))return;const svg=e.currentTarget,p=pointIn(svg,e);if(!(e.buttons&1)&&!drawing)return;if(tool==='pen'&&drawing){const q=drawing.points[drawing.points.length-1],r=svg.getBoundingClientRect();if(Math.hypot((p.x-q.x)*r.width,(p.y-q.y)*r.height)<2)return;drawing.points.push(p);drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);renderBoards();if(performance.now()-lastSend>55){lastSend=performance.now();ink.set(drawing.id,clone(drawing)).catch(()=>{});}}else if(tool==='eraser'){eraseAt(svg,lastPoint||p,p);}lastPoint=p;e.preventDefault();}
+function boardUp(){if(drawing){drawing.done=true;drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);ink.set(drawing.id,clone(drawing)).catch(()=>{});drawing=null;}lastPoint=null;}
 function applyPads(pads){const epoch=+pads.boardEpoch||0;if(epoch!==boardEpoch){boardEpoch=epoch;drawing=null;}const incoming=pads.strokes||{},merged={};for(const[id,s]of Object.entries(incoming)){if(!s||+s.epoch!==boardEpoch)continue;const lr=localRev.get(id)||0;if(s.authorId===participantId&&lr>(+s.rev||0)&&boardCache[id])merged[id]=boardCache[id];else merged[id]=s;}for(const[id,s]of Object.entries(boardCache)){if(s&&s.authorId===participantId&&+s.epoch===boardEpoch&&(localRev.get(id)||0)>(+(incoming[id]?.rev||0)))merged[id]=s;}boardCache=merged;renderBoards();}
 function renderBoards(){layers.forEach((svg,anchorId)=>{const r=svg.getBoundingClientRect();svg.innerHTML='';for(const s of Object.values(boardCache)){if(!s||s.anchorId!==anchorId||+s.epoch!==boardEpoch||!Array.isArray(s.points)||!s.points.length)continue;const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.dataset.stroke=s.id;path.setAttribute('stroke',s.color||'#e8551e');path.setAttribute('stroke-width',String(s.width||4));path.setAttribute('d',s.points.map((p,i)=>(i?'L':'M')+(p.x*r.width).toFixed(1)+' '+(p.y*r.height).toFixed(1)).join(' '));svg.appendChild(path);}})}
 window.addEventListener('resize',renderBoards);
 function distPointSeg(px,py,ax,ay,bx,by){const vx=bx-ax,vy=by-ay,wx=px-ax,wy=py-ay,c1=vx*wx+vy*wy;if(c1<=0)return Math.hypot(px-ax,py-ay);const c2=vx*vx+vy*vy;if(c2<=c1)return Math.hypot(px-bx,py-by);const t=c1/c2,qx=ax+t*vx,qy=ay+t*vy;return Math.hypot(px-qx,py-qy)}
-function eraseAt(svg,a,b){const r=svg.getBoundingClientRect(),radius=14,steps=Math.max(1,Math.ceil(Math.hypot((b.x-a.x)*r.width,(b.y-a.y)*r.height)/(radius*.55))),samples=[];for(let i=0;i<=steps;i++){const t=i/steps;samples.push({x:(a.x+(b.x-a.x)*t)*r.width,y:(a.y+(b.y-a.y)*t)*r.height})}const victims=[];for(const[id,s]of Object.entries(boardCache)){if(!s||s.anchorId!==svg.dataset.anchor||+s.epoch!==boardEpoch||!s.points?.length)continue;let hit=false;for(let j=1;j<s.points.length&&!hit;j++){const p=s.points[j-1],q=s.points[j],ax=p.x*r.width,ay=p.y*r.height,bx=q.x*r.width,by=q.y*r.height;for(const z of samples){if(distPointSeg(z.x,z.y,ax,ay,bx,by)<=radius+(+s.width||4)/2){hit=true;break}}}if(hit)victims.push(id)}victims.forEach(id=>{const backup=boardCache[id];delete boardCache[id];renderBoards();remove(ref(strokesRef(),id)).catch(()=>{boardCache[id]=backup;renderBoards()})});}
-$('toolUndo').onclick=()=>{const own=Object.values(boardCache).filter(s=>s&&s.authorId===participantId&&+s.epoch===boardEpoch).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));if(own[0])remove(ref(strokesRef(),own[0].id)).catch(()=>{})};
-$('toolClear').onclick=async()=>{if(role!=='teacher')return;await runTransaction(epochRef(),v=>(+v||0)+1)};
+function eraseAt(svg,a,b){const r=svg.getBoundingClientRect(),radius=14,steps=Math.max(1,Math.ceil(Math.hypot((b.x-a.x)*r.width,(b.y-a.y)*r.height)/(radius*.55))),samples=[];for(let i=0;i<=steps;i++){const t=i/steps;samples.push({x:(a.x+(b.x-a.x)*t)*r.width,y:(a.y+(b.y-a.y)*t)*r.height})}const victims=[];for(const[id,s]of Object.entries(boardCache)){if(!s||s.anchorId!==svg.dataset.anchor||+s.epoch!==boardEpoch||!s.points?.length)continue;let hit=false;for(let j=1;j<s.points.length&&!hit;j++){const p=s.points[j-1],q=s.points[j],ax=p.x*r.width,ay=p.y*r.height,bx=q.x*r.width,by=q.y*r.height;for(const z of samples){if(distPointSeg(z.x,z.y,ax,ay,bx,by)<=radius+(+s.width||4)/2){hit=true;break}}}if(hit)victims.push(id)}victims.forEach(id=>{const backup=boardCache[id];delete boardCache[id];renderBoards();ink.remove(id).catch(()=>{boardCache[id]=backup;renderBoards()})});}
+$('toolUndo').onclick=()=>{const own=Object.values(boardCache).filter(s=>s&&s.authorId===participantId&&+s.epoch===boardEpoch).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));if(own[0])ink.remove(own[0].id).catch(()=>{})};
+$('toolClear').onclick=async()=>{if(role!=='teacher')return;await transport.transaction(epochPath,v=>(+v||0)+1)};
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&connected){e.preventDefault();$('toolUndo').click()}});
 
 /* ---------- Панель доски локальна ---------- */
@@ -1103,7 +1203,11 @@ const toolbar=$('boardToolbar'),handle=$('boardHandle');let dragBar=null;functio
 handle.addEventListener('pointerdown',e=>{if(e.target.tagName==='BUTTON')return;const r=toolbar.getBoundingClientRect();dragBar={dx:e.clientX-r.left,dy:e.clientY-r.top};handle.setPointerCapture(e.pointerId)});handle.addEventListener('pointermove',e=>{if(!dragBar)return;toolbar.style.left=Math.max(4,Math.min(innerWidth-toolbar.offsetWidth-4,e.clientX-dragBar.dx))+'px';toolbar.style.top=Math.max(4,Math.min(innerHeight-toolbar.offsetHeight-4,e.clientY-dragBar.dy))+'px';toolbar.style.bottom='auto'});handle.addEventListener('pointerup',()=>{dragBar=null;saveToolbar()});$('boardCollapse').onclick=()=>{toolbar.classList.toggle('collapsed');$('boardCollapse').textContent=toolbar.classList.contains('collapsed')?'+':'−';saveToolbar()};
 
 /* ---------- Курсор только учителя ---------- */
-document.addEventListener('pointermove',e=>{if(!connected||role!=='teacher'||tool==='pen'||tool==='eraser')return;const anchor=e.target.closest&&e.target.closest('[data-board-anchor]');if(!anchor)return;const r=anchor.getBoundingClientRect(),payload={anchorId:anchor.dataset.boardAnchor,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,at:Date.now()};if(performance.now()-cursorTimer>75){cursorTimer=performance.now();set(cursorRef(),payload).catch(()=>{})}});
+function cursorPayload(e){
+ const anchor=e.target.closest?.('[data-board-anchor]');if(!anchor)return null;
+ const r=anchor.getBoundingClientRect();
+ return {anchorId:anchor.dataset.boardAnchor,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,at:Date.now()};
+}
 function renderTeacherCursor(c){hideAllCursors();if(!c||!c.anchorId||Date.now()-(c.at||0)>2500)return;const el=cursorEls.get(c.anchorId);if(!el)return;el.style.left=(Math.max(0,Math.min(1,c.x))*100)+'%';el.style.top=(Math.max(0,Math.min(1,c.y))*100)+'%';el.classList.remove('hidden');clearTimeout(renderTeacherCursor.timer);renderTeacherCursor.timer=setTimeout(()=>el.classList.add('hidden'),1600)}function hideAllCursors(){cursorEls.forEach(e=>e.classList.add('hidden'))}
 setBoardTool('off');
 </script>
