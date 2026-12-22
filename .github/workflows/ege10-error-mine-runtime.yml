@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'EGA/10/найди14.html'
+      - 'EGA/10/найди59.html'
       - 'scripts/ege10-error-mine-runtime-browser.mjs'
       - '.github/workflows/ege10-error-mine-runtime.yml'
   workflow_dispatch:
@@ -10,6 +11,10 @@ permissions:
   contents: read
 jobs:
   browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -37,4 +42,4 @@ jobs:
           HASHES
       - name: Verify Error Mine in isolated Chromium
         run: |
-          node scripts/ege10-error-mine-runtime-browser.mjs "$RUNNER_TEMP"
+          node scripts/ege10-error-mine-runtime-browser.mjs "$RUNNER_TEMP" "${{ matrix.part }}"
