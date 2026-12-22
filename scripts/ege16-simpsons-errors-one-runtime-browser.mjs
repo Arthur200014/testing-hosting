@@ -118,6 +118,26 @@ try{
     await p.locator('#sessionPanel.show').waitFor();
     if(wait)await p.locator('#sessionName').getByText(profile.name+' · ✓ подтверждён',{exact:true}).waitFor();
   }
+  async function chooseRepair(p,option){
+    await option.waitFor({state:'visible'});
+    assert(await option.isEnabled());
+    await option.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    for(let i=0;i<20;i++){
+      const point=await option.evaluate(el=>{
+        const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+        return el.contains(document.elementFromPoint(x,y))?{x,y}:null;
+      });
+      if(point){
+        await p.mouse.move(point.x,point.y);
+        if(await option.evaluate((el,{x,y})=>el.contains(document.elementFromPoint(x,y)),point)){
+          await p.mouse.click(point.x,point.y);
+          return;
+        }
+      }
+      await sleep(50);
+    }
+    throw new Error('The rendered repair option never became an actual pointer target');
+  }
   async function playOne(p,pk,{wrong=false}={}){
     const g=await game(),q=questions[g.decks[pk][g.indexes[pk]]];
     assert.equal(g.turnKey,pk);assert(q);
@@ -132,10 +152,10 @@ try{
         const opts=p.locator('#repairOptions [data-opt]');
         if(inject){
           const bad=block.options.find(x=>norm(x)!==norm(block.correct));assert(bad);
-          await opts.and(p.locator('[data-opt="'+encodeURIComponent(bad)+'"]')).click();
+          await chooseRepair(p,opts.and(p.locator('[data-opt="'+encodeURIComponent(bad)+'"]')));
           await p.locator('#repairMsg').getByText(/вариант неверный/).waitFor();inject=false;
         }
-        await opts.and(p.locator('[data-opt="'+encodeURIComponent(block.correct)+'"]')).click();
+        await chooseRepair(p,opts.and(p.locator('[data-opt="'+encodeURIComponent(block.correct)+'"]')));
         await p.locator('#repairBack').waitFor({state:'hidden'});
       }
       if(i+1<q.steps.length)await p.locator('#advanceSolutionStep:enabled').click();
