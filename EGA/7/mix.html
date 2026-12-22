@@ -383,8 +383,6 @@ body{font-family:var(--fr);-webkit-user-select:none;user-select:none;touch-actio
 </div>
 
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
-import { getDatabase, ref, get, set, update, remove, onValue, onDisconnect, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
 const firebaseConfig={
   apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo",
   authDomain:"ega-mathematica.firebaseapp.com",
@@ -395,11 +393,9 @@ const firebaseConfig={
   appId:"1:177632223541:web:fbc532216359e34665ec7c",
   measurementId:"G-K9FZYGKPZS"
 };
-const database=getDatabase(initializeApp(firebaseConfig));
 const $=id=>document.getElementById(id);
 const K=(el,t,display=false)=>{try{katex.render(display?'\\displaystyle '+t:t,el,{throwOnError:false,displayMode:display,trust:true});}catch(e){el.textContent=t;}};
 const rnd=(a,b)=>a+Math.random()*(b-a);
-const API_URL='https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec';
 const APP_ID='EGE-07-SHREK-SWAMP-MIX24-SHARED';
 const TEST_META=Object.freeze({
   testId:'EGE-07-TOP-ZADACH-SWAMP-ARCADE',
@@ -409,7 +405,6 @@ const TEST_META=Object.freeze({
   taskNumber:7,
   schemaVersion:2
 });
-const TEACHER_CODE_HASH='b0a83a3919eba1d2a99034f2d94e5a47590f1710595c04bd64b5c8f21456a7c6';
 const PENDING_RESULTS_KEY=`${APP_ID}:pendingTestResults`;
 const SESSION_ROLE_KEY=`${APP_ID}:role`;
 const STUDENT_SAVE_KEY=`${APP_ID}:student`;
@@ -663,12 +658,27 @@ function hideDonkey(){$('donkey').classList.remove('up');}
 /* ═══════ СОВМЕСТНАЯ ИГРА · ОБНОВЛЁННАЯ СИСТЕМА ═══════ */
 const FIXED_SESSION_ID='currentSession',SCHEMA_VERSION=2;
 const browserClientId=(()=>{let id=sessionStorage.getItem(CLIENT_ID_KEY);if(!id){id='client_'+Math.random().toString(36).slice(2)+Date.now().toString(36);sessionStorage.setItem(CLIENT_ID_KEY,id)}return id})();
-const lessonRoot=()=>`sharedInteractives/${APP_ID}/${FIXED_SESSION_ID}`;
-const sessionRef=()=>ref(database,lessonRoot());
-const stateRef=()=>ref(database,`${lessonRoot()}/state`);
-const membersRef=()=>ref(database,`${lessonRoot()}/members`);
-const strokesRef=()=>ref(database,`${lessonRoot()}/state/strokes`);
-const teacherCursorRef=()=>ref(database,`${lessonRoot()}/messages/teacherCursor`);
+const statePath='state',membersPath='members',cursorPath='messages/teacherCursor';
+let lessonPromise=null,dataLayer=null,realtime=null,transport=null,ink=null,queue=null,presence=null;
+function prepareLesson(){
+  if(!lessonPromise){
+    const base=location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
+    lessonPromise=import(base+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
+      const lesson=createInteractiveLessonRuntime({ui:false,results:false,data:{identity:{
+        key:STUDENT_SAVE_KEY,extraLegacyKeys:['egeStudentVerified'],decode:storedStudentCodec,
+        legacyProjection:value=>({egeStudentCode:value.code,egeStudentId:value.studentId||value.verifiedStudentId,
+          egeStudentName:value.name,egeStudentVerified:value.verified?'1':null})
+      }},realtime:{config:firebaseConfig,namespace:'sharedInteractives',appId:APP_ID,sessionId:FIXED_SESSION_ID}});
+      dataLayer=lesson.data;realtime=lesson.realtime;transport=realtime.transport;
+      ink=realtime.createDrawing({path:'state/strokes'});
+      queue=dataLayer.createResultQueue({key:PENDING_RESULTS_KEY,format:'nested',
+        getItem:key=>JSON.stringify(JSON.parse(localStorage.getItem(key)||'[]').map(payload=>({payload}))),
+        setItem:(key,value)=>localStorage.setItem(key,JSON.stringify(JSON.parse(value).map(({payload})=>payload)))
+      });
+    }).catch(()=>{lessonPromise=null;throw Error('Не удалось подключиться. Проверьте интернет и обновите страницу.')});
+  }
+  return lessonPromise;
+}
 const clone=v=>JSON.parse(JSON.stringify(v));
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uuid=()=>window.crypto&&typeof crypto.randomUUID==='function'?crypto.randomUUID():'evt-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
@@ -681,7 +691,7 @@ const blankStats=()=>({points:0,completed:0,firstTryCorrect:0,streak:0,best:0,br
 let currentStudent=null,participantRole='',participantId='',participantName='',participantPlayerKey='',participantColor='#fff',verificationRun=0,verificationStatus='';
 let latestState=null,membersSnapshot={},studentJoined=false,joinInFlight=false,handledFinishedSession='',lastFeedbackToken='',lastQuestionIndex=-1,advanceTimer=null,advanceScheduledIndex=-1,lastRenderedVersion=-1;
 let sessionUnsub=null,membersUnsub=null,cursorUnsub=null,connectionUnsub=null,strokesUnsub=null;
-let boardTool='cursor',drawingStroke=null,toolbarDrag=null,cursorLastSent=0,lastStrokePush=0,eraserActive=false,lastEraserPoint=null,optimisticallyErased=new Set(),backupTimer=null,unloadHandled=false;
+let boardTool='cursor',drawingStroke=null,toolbarDrag=null,cursorLastSent=0,lastStrokePush=0,eraserActive=false,lastEraserPoint=null,optimisticallyErased=new Set(),backupTimer=null;
 
 function normalizeState(s){
   if(!s||typeof s!=='object')return null;
@@ -721,66 +731,98 @@ function showTeacherDecision(){showModal('Что открыть?','<p>Продо
 function showModeChoice(){showModal('Новая игра','<p>Сколько учеников участвует? Каждый получит ровно <b>10 заданий</b>.</p>',[{label:'1 ученик · 10 заданий',onClick:()=>createFreshSession(1)},{label:'2 ученика · по 10 каждому',onClick:()=>createFreshSession(2)},{label:'Назад',kind:'secondary',onClick:()=>participantRole==='teacher'?showTeacherDecision():closeModal()}])}
 
 /* ───── Личная идентификация ───── */
-function savedStudent(){
-  const code=localStorage.getItem('egeStudentCode')||'',studentId=localStorage.getItem('egeStudentId')||'',name=localStorage.getItem('egeStudentName')||'',globalVerified=localStorage.getItem('egeStudentVerified')==='1';let local=null;try{local=JSON.parse(localStorage.getItem(STUDENT_SAVE_KEY)||'null')}catch{}
-  const finalCode=code||local?.code||'';if(!finalCode)return null;const finalId=studentId||local?.verifiedStudentId||local?.studentId||'',finalName=name||local?.name||'',verified=globalVerified||local?.verified===true||!!(finalId&&finalName&&!/^Ученик(?:\s+[12])?$/.test(finalName));
+function storedStudentCodec(local,{code,studentId,name}){
+  const stored=code&&local?.code!==code?null:local;
+  const finalCode=code||stored?.code||'';if(!finalCode)return null;
+  const finalId=studentId||stored?.verifiedStudentId||stored?.studentId||'',finalName=name||stored?.name||'';
+  const verified=!!(finalId&&finalName)&&(localStorage.getItem('egeStudentVerified')==='1'||stored?.verified===true||!/^Ученик(?:\s+[12])?$/.test(finalName));
   return{studentId:verified?String(finalId):'',verifiedStudentId:verified?String(finalId):'',name:verified?String(finalName):'',code:String(finalCode),verified};
 }
-function saveStudent(s){const code=String(s?.code||'').trim(),studentId=String(s?.verifiedStudentId||s?.studentId||'').trim(),name=String(s?.name||'').trim();if(code)localStorage.setItem('egeStudentCode',code);if(studentId)localStorage.setItem('egeStudentId',studentId);if(name)localStorage.setItem('egeStudentName',name);if(studentId&&name)localStorage.setItem('egeStudentVerified','1');localStorage.setItem(STUDENT_SAVE_KEY,JSON.stringify({...s,studentId,verifiedStudentId:studentId,verified:!!(studentId&&name),updatedAt:Date.now()}));currentStudent={...s,studentId,verifiedStudentId:studentId,verified:!!(studentId&&name)}}
-function savePendingStudentCode(code){const clean=String(code||'').trim();if(!clean)return;const old=localStorage.getItem('egeStudentCode')||'';if(old&&old!==clean){localStorage.removeItem('egeStudentId');localStorage.removeItem('egeStudentName');localStorage.removeItem('egeStudentVerified')}localStorage.setItem('egeStudentCode',clean);localStorage.setItem(STUDENT_SAVE_KEY,JSON.stringify({code:clean,verified:false,updatedAt:Date.now()}))}
-function clearStudent(){['egeStudentId','egeStudentName','egeStudentCode','egeStudentVerified',STUDENT_SAVE_KEY].forEach(k=>localStorage.removeItem(k));currentStudent=null;stopBackgroundValidation()}
+function savedStudent(){
+  if(dataLayer)return dataLayer.identity.load();
+  let local=null;try{local=JSON.parse(localStorage.getItem(STUDENT_SAVE_KEY)||'null')}catch{}
+  return storedStudentCodec(local,{code:localStorage.getItem('egeStudentCode')||'',studentId:localStorage.getItem('egeStudentId')||'',name:localStorage.getItem('egeStudentName')||''});
+}
+function saveStudent(s){
+  const studentId=String(s?.verifiedStudentId||s?.studentId||'').trim(),name=String(s?.name||'').trim();
+  currentStudent={...s,code:String(s?.code||'').trim(),name,studentId,verifiedStudentId:studentId,verified:!!(studentId&&name)};
+  dataLayer.identity.save({...currentStudent,updatedAt:Date.now()});
+}
+function savePendingStudentCode(code){dataLayer.identity.save({code:String(code).trim(),verified:false,updatedAt:Date.now()})}
+function clearStudent(){dataLayer.identity.clear();currentStudent=null;stopBackgroundValidation()}
 function parseStudent(data,code){const src=(data&&(data.student||data.data||data.result))||data||{},studentId=src.studentId??src.id??data?.studentId,name=src.studentName??src.name??src.fullName??data?.studentName??data?.name,bad=data&&(data.success===false||data.valid===false||data.ok===false);if(bad||studentId===undefined||studentId===null||studentId===''){const e=new Error((data&&(data.message||data.error))||'Личный код не найден');e.terminal=true;throw e}return{studentId:String(studentId),verifiedStudentId:String(studentId),name:String(name||'Ученик'),code:String(code),verified:true}}
-function validateStudent(code){return new Promise((resolve,reject)=>{const cb='egeShrek_'+Date.now()+'_'+Math.random().toString(36).slice(2),s=document.createElement('script');let done=false;const clean=()=>{clearTimeout(timer);try{delete window[cb]}catch{window[cb]=undefined}s.remove()},finish=(err,val)=>{if(done)return;done=true;clean();err?reject(err):resolve(val)},timer=setTimeout(()=>{const e=new Error('Сервер не ответил');e.terminal=false;finish(e)},60000);window[cb]=data=>{try{finish(null,parseStudent(data,code))}catch(e){e.terminal=true;finish(e)}};s.onerror=()=>{const e=new Error('Не удалось связаться с сервером');e.terminal=false;finish(e)};s.src=API_URL+'?'+new URLSearchParams({action:'validateStudent',code,callback:cb}).toString();document.head.appendChild(s)})}
+function validateStudent(code){return dataLayer.studentAuth({code,cacheBust:false,timeoutError:()=>Error('Сервер не ответил'),networkError:()=>Error('Не удалось связаться с сервером'),parseResponse:value=>parseStudent(value,code)})}
 function stopBackgroundValidation(){verificationRun++}
 function setVerificationStatus(t){verificationStatus=t||'';showConnectedPanel();updateStudentUI()}
-async function applyVerifiedStudent(verified){if(participantRole!=='student'||!currentStudent||String(currentStudent.code)!==String(verified.code))return;currentStudent={...currentStudent,...verified,verified:true};saveStudent(currentStudent);participantName=currentStudent.name;if(latestState&&participantPlayerKey){const initial=clone(latestState);try{const res=await runTransaction(stateRef(),current=>{const state=normalizeState(current||clone(initial));if(!state)return;const g=state.game;let key=participantPlayerKey;if(!g.players[key])key=Object.keys(g.players).find(k=>String(g.players[k]?.studentCode||'')===String(currentStudent.code))||'';if(!key||!g.players[key])return state;Object.assign(g.players[key],{name:currentStudent.name,studentCode:currentStudent.code,studentId:currentStudent.studentId,verifiedStudentId:currentStudent.studentId,lastSeenAtMs:Date.now()});state.version++;return state});if(res.committed)latestState=normalizeState(res.snapshot.val())}catch{}}await registerPresence();setVerificationStatus('✓ подтверждён');renderSharedState()}
-async function startBackgroundValidation(code){if(!code||currentStudent?.verified)return;const token=++verificationRun;let attempt=0;while(token===verificationRun&&participantRole==='student'&&currentStudent&&String(currentStudent.code)===String(code)&&!currentStudent.verified){attempt++;setVerificationStatus(`проверяем имя · попытка ${attempt}`);try{const verified=await validateStudent(code);if(token!==verificationRun)return;await applyVerifiedStudent(verified);return}catch(err){if(token!==verificationRun)return;if(err?.terminal){setVerificationStatus('код не найден · игра продолжается');return}setVerificationStatus('сервер не ответил · повторяем');await new Promise(r=>setTimeout(r,1500))}}}
-async function sha256(text){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')}
-async function loginTeacher(){const code=$('teacherCodeInput')?.value.trim()||'';if(!code){modalError('Введите код учителя');return}try{if(await sha256(code)!==TEACHER_CODE_HASH){modalError('Неверный код учителя');return}participantRole='teacher';participantId='teacher';participantName='Учитель';participantPlayerKey='';participantColor='#f0c04a';sessionStorage.setItem(SESSION_ROLE_KEY,'teacher');showTeacherDecision()}catch(e){modalError(e.message||'Не удалось войти')}}
-async function loginStudentCode(){const code=$('studentCodeInput')?.value.trim()||'';if(!code){modalError('Введите личный код');return}savePendingStudentCode(code);currentStudent={studentId:'',verifiedStudentId:'',name:'',code,verified:false};$('lessonModalMessage').textContent='Подключаемся…';await loginSavedStudent()}
-async function loginSavedStudent(){currentStudent=currentStudent||savedStudent();if(!currentStudent?.code){showStudentCodeForm();return}participantRole='student';participantPlayerKey='';participantId=playerKey('code-'+currentStudent.code);participantName=currentStudent.name||'Ученик';participantColor='#9db44a';verificationStatus=currentStudent.verified?'✓ подтверждён':'';sessionStorage.setItem(SESSION_ROLE_KEY,'student');closeModal();await connectParticipant();await attemptJoinStudent()}
+async function applyVerifiedStudent(verified,token){
+  const key=participantPlayerKey,sessionId=latestState?.game?.sessionId;
+  if(!key||!sessionId||participantRole!=='student'||currentStudent?.code!==verified.code)return;
+  const result=await transport.transaction(statePath,current=>{
+    const game=current?.game,player=game?.players?.[key];
+    if(game?.sessionId!==sessionId||player?.studentCode!==verified.code)return;
+    Object.assign(player,{name:verified.name,studentId:verified.studentId,verifiedStudentId:verified.studentId,lastSeenAtMs:Date.now()});
+    current.version=(Number(current.version)||0)+1;return current;
+  },{applyLocally:false});
+  if(token!==verificationRun||participantRole!=='student'||participantPlayerKey!==key||latestState?.game?.sessionId!==sessionId)return;
+  if(!result.committed)throw Error('Состояние занятия ещё не обновилось');
+  saveStudent({...currentStudent,...verified,playerKey:key,sessionId});
+  participantName=currentStudent.name;latestState=normalizeState(result.snapshot.val());
+  await registerPresence();setVerificationStatus('✓ подтверждён');renderSharedState();
+}
+async function startBackgroundValidation(code){if(!code||currentStudent?.verified)return;const token=++verificationRun;let attempt=0;while(token===verificationRun&&participantRole==='student'&&currentStudent&&String(currentStudent.code)===String(code)&&!currentStudent.verified){attempt++;setVerificationStatus(`проверяем имя · попытка ${attempt}`);try{const verified=await validateStudent(code);if(token!==verificationRun)return;await applyVerifiedStudent(verified,token);return}catch(err){if(token!==verificationRun)return;if(err?.terminal){setVerificationStatus('код не найден · игра продолжается');return}setVerificationStatus('сервер не ответил · повторяем');await new Promise(r=>setTimeout(r,1500))}}}
+async function loginTeacher(){const code=$('teacherCodeInput')?.value.trim()||'';if(!code){modalError('Введите код учителя');return}try{await prepareLesson();if(!await dataLayer.verifyTeacher(code)){modalError('Неверный код учителя');return}participantRole='teacher';participantId='teacher';participantName='Учитель';participantPlayerKey='';participantColor='#f0c04a';sessionStorage.setItem(SESSION_ROLE_KEY,'teacher');showTeacherDecision()}catch(e){modalError(e.message||'Не удалось войти')}}
+async function loginStudentCode(){const code=$('studentCodeInput')?.value.trim()||'';if(!code){modalError('Введите личный код');return}try{await prepareLesson()}catch(e){modalError(e.message);return}savePendingStudentCode(code);currentStudent={studentId:'',verifiedStudentId:'',name:'',code,verified:false};$('lessonModalMessage').textContent='Подключаемся…';await loginSavedStudent()}
+async function loginSavedStudent(){currentStudent=currentStudent||savedStudent();if(!currentStudent?.code){showStudentCodeForm();return}try{await prepareLesson()}catch(e){modalError(e.message);return}participantRole='student';participantPlayerKey='';participantId=playerKey('code-'+currentStudent.code);participantName=currentStudent.name||'Ученик';participantColor='#9db44a';verificationStatus=currentStudent.verified?'✓ подтверждён':'';sessionStorage.setItem(SESSION_ROLE_KEY,'student');closeModal();await connectParticipant();await attemptJoinStudent()}
 
 /* ───── Firebase: сессия, присутствие, восстановление ───── */
 async function createFreshSession(limit){
-  const state=newGameState(limit),fresh={meta:{sessionId:state.game.sessionId,appId:APP_ID,schemaVersion:SCHEMA_VERSION,openedAt:serverTimestamp()},state,pads:{},interactions:{},members:{},messages:{}};
-  try{await set(sessionRef(),fresh);latestState=state;closeModal();await connectParticipant();renderSharedState()}catch(e){modalError('Не удалось создать занятие')}
+  const state=newGameState(limit),fresh={meta:{sessionId:state.game.sessionId,appId:APP_ID,schemaVersion:SCHEMA_VERSION,openedAt:realtime.timestamp()},state,pads:{},interactions:{},members:{},messages:{}};
+  try{await transport.set("",fresh);latestState=state;closeModal();await connectParticipant();renderSharedState()}catch(e){modalError('Не удалось создать занятие')}
 }
-async function restoreTeacherSession(){closeModal();try{await connectParticipant();const snap=await get(sessionRef());if(!snap.exists()){showModal('Нет прошлой игры','<p>Сохранённой совместной игры для этого интерактива нет.</p>',[{label:'Начать новую',onClick:showModeChoice},{label:'Закрыть',kind:'secondary',onClick:closeModal}]);return}const raw=snap.val(),state=normalizeState(raw?.state);if(!state||Number(state.schemaVersion)!==SCHEMA_VERSION){showModal('Нельзя восстановить','<p>Старая игра имеет несовместимую структуру. Начните новую.</p>',[{label:'Начать новую',onClick:showModeChoice}]);return}latestState=state;renderSharedState()}catch(e){showModal('Не удалось восстановить','<p>Проверьте соединение и повторите попытку.</p>',[{label:'Повторить',onClick:restoreTeacherSession},{label:'Назад',kind:'secondary',onClick:showTeacherDecision}])}}
+async function restoreTeacherSession(){closeModal();try{await connectParticipant();const snap=await transport.get("");if(!snap.exists()){showModal('Нет прошлой игры','<p>Сохранённой совместной игры для этого интерактива нет.</p>',[{label:'Начать новую',onClick:showModeChoice},{label:'Закрыть',kind:'secondary',onClick:closeModal}]);return}const raw=snap.val(),state=normalizeState(raw?.state);if(!state||Number(state.schemaVersion)!==SCHEMA_VERSION){showModal('Нельзя восстановить','<p>Старая игра имеет несовместимую структуру. Начните новую.</p>',[{label:'Начать новую',onClick:showModeChoice}]);return}latestState=state;renderSharedState()}catch(e){showModal('Не удалось восстановить','<p>Проверьте соединение и повторите попытку.</p>',[{label:'Повторить',onClick:restoreTeacherSession},{label:'Назад',kind:'secondary',onClick:showTeacherDecision}])}}
 function showConnectedPanel(){if(!participantRole)return;$('lessonLauncher').classList.add('sys-hidden');$('sessionPanel').style.display='flex';$('sessionRole').textContent=participantRole==='teacher'?'Учитель':`${participantName||'Ученик'}${verificationStatus?' · '+verificationStatus:''}`;$('newSessionBtn').classList.toggle('sys-hidden',participantRole!=='teacher'||latestState?.game?.status==='playing');$('finishEarlyBtn').classList.toggle('sys-hidden',!(participantRole==='teacher'&&latestState?.game?.status==='playing'));$('switchStudentBtn').classList.toggle('sys-hidden',participantRole!=='student'||latestState?.game?.status==='playing');$('clearBoardBtn').classList.toggle('sys-hidden',participantRole!=='teacher');$('clearBoardBtnTop').classList.toggle('sys-hidden',participantRole!=='teacher');$('boardToolbar').classList.toggle('sys-hidden',!latestState||latestState.game.status!=='playing');updateStudentUI()}
 function updateConnection(online){$('connectionDot').classList.toggle('online',!!online);$('connectionText').textContent=online?'онлайн':'нет сети';$('offlineBanner').classList.toggle('sys-hidden',!!online)}
 function renderParticipants(){const host=$('sessionParticipants');if(!host)return;const seen=new Map();Object.values(membersSnapshot||{}).forEach(m=>{if(!m?.userId)return;const key=String(m.userId);const prev=seen.get(key);if(!prev||Number(m.lastSeen||0)>Number(prev.lastSeen||0))seen.set(key,m)});host.innerHTML=[...seen.values()].map(m=>`<span class="sys-person ${m.online?'':'offline'}">${esc(m.name||m.role||'Участник')}</span>`).join('')}
-async function registerPresence(){if(!participantRole)return;const userId=participantRole==='teacher'?'teacher':(participantPlayerKey||participantId||playerKey('code-'+(currentStudent?.code||browserClientId)));participantId=userId;const memberRef=ref(database,`${lessonRoot()}/members/${browserClientId}`),data={id:browserClientId,userId,studentId:currentStudent?.verifiedStudentId||currentStudent?.studentId||'',name:participantRole==='teacher'?'Учитель':(participantName||currentStudent?.name||'Ученик'),role:participantRole,color:participantColor,online:true,lastSeen:serverTimestamp()};await set(memberRef,data);try{await onDisconnect(memberRef).update({online:false,lastSeen:serverTimestamp()})}catch{}}
-function subscribeSession(){
-  if(!sessionUnsub)sessionUnsub=onValue(stateRef(),snap=>{const oldSession=latestState?.game?.sessionId||'',oldStatus=latestState?.game?.status||'',oldVersion=latestState?.version??-1;const next=normalizeState(snap.val());if(next){if(latestState?.strokes&&!next.strokes)next.strokes=latestState.strokes;latestState=next}else latestState=null;if(participantRole==='student'&&latestState?.game?.sessionId&&oldSession&&latestState.game.sessionId!==oldSession){studentJoined=false;participantPlayerKey='';participantId=playerKey('code-'+(currentStudent?.code||browserClientId))}if(participantRole==='student'&&latestState&&!studentJoined)attemptJoinStudent();const changed=!latestState||oldSession!==latestState.game.sessionId||oldVersion!==latestState.version;if(changed){renderSharedState();lastRenderedVersion=latestState?.version??-1}else{renderBoard();renderParticipants();showConnectedPanel();renderSubmissionStatus()}if(latestState?.game?.status==='finished'&&(oldStatus!=='finished'||handledFinishedSession!==latestState.game.sessionId))handleFinishedState();scheduleAdvanceIfNeeded()});
-  if(!membersUnsub)membersUnsub=onValue(membersRef(),snap=>{membersSnapshot=snap.val()||{};renderParticipants();if(latestState?.game?.status==='lobby')renderSharedState()});
-  if(!strokesUnsub)strokesUnsub=onValue(strokesRef(),snap=>{if(latestState){latestState.strokes=snap.val()||{};renderBoard()}});
-  if(!cursorUnsub)cursorUnsub=onValue(teacherCursorRef(),snap=>renderTeacherCursor(snap.val()));
-  if(!connectionUnsub)connectionUnsub=onValue(ref(database,'.info/connected'),snap=>{const online=!!snap.val();updateConnection(online);if(online)registerPresence().catch(()=>{});if(online)flushPending().catch(()=>{})});
+async function registerPresence(){
+  if(!participantRole)return;
+  const userId=participantRole==='teacher'?'teacher':(participantPlayerKey||participantId||playerKey('code-'+(currentStudent?.code||browserClientId)));
+  participantId=userId;
+  presence??=realtime.createPresence(browserClientId);const handle=presence;
+  await transport.set(`members/${browserClientId}`,{id:browserClientId,userId,studentId:currentStudent?.verifiedStudentId||currentStudent?.studentId||'',
+    name:participantRole==='teacher'?'Учитель':(participantName||currentStudent?.name||'Ученик'),role:participantRole,color:participantColor,online:true,lastSeen:realtime.timestamp()});
+  try{if(presence===handle&&participantRole)await handle.afterWrite()}catch{}
 }
-async function connectParticipant(){showConnectedPanel();subscribeSession();try{await registerPresence()}catch{}renderParticipants()}
-async function disconnectParticipant(){stopBackgroundValidation();try{await update(ref(database,`${lessonRoot()}/members/${browserClientId}`),{online:false,lastSeen:serverTimestamp()})}catch{}sessionStorage.removeItem(SESSION_ROLE_KEY);participantRole='';participantId='';participantName='';participantPlayerKey='';verificationStatus='';studentJoined=false;[sessionUnsub,membersUnsub,cursorUnsub,connectionUnsub,strokesUnsub].forEach(fn=>{try{fn&&fn()}catch{}});sessionUnsub=membersUnsub=cursorUnsub=connectionUnsub=strokesUnsub=null;latestState=null;membersSnapshot={};$('sessionPanel').style.display='none';$('lessonLauncher').classList.remove('sys-hidden');$('boardToolbar').classList.add('sys-hidden');renderLanding()}
+function subscribeSession(){
+  if(!sessionUnsub)sessionUnsub=realtime.subscribe(statePath,snap=>{const oldSession=latestState?.game?.sessionId||'',oldVersion=latestState?.version??-1;const next=normalizeState(snap.val());if(next){if(latestState?.strokes&&!next.strokes)next.strokes=latestState.strokes;latestState=next}else latestState=null;if(oldSession&&oldSession!==latestState?.game?.sessionId){clearTimeout(advanceTimer);advanceTimer=null;advanceScheduledIndex=-1}if(participantRole==='student'&&latestState?.game?.sessionId&&oldSession&&latestState.game.sessionId!==oldSession){studentJoined=false;participantPlayerKey='';participantId=playerKey('code-'+(currentStudent?.code||browserClientId))}if(participantRole==='student'&&latestState&&!studentJoined)attemptJoinStudent();const changed=!latestState||oldSession!==latestState.game.sessionId||oldVersion!==latestState.version;if(changed){renderSharedState();lastRenderedVersion=latestState?.version??-1}else{renderBoard();renderParticipants();showConnectedPanel();renderSubmissionStatus()}if(latestState?.game?.status==='finished')handleFinishedState();scheduleAdvanceIfNeeded()});
+  if(!membersUnsub)membersUnsub=realtime.subscribe(membersPath,snap=>{membersSnapshot=snap.val()||{};renderParticipants();if(latestState?.game?.status==='lobby')renderSharedState()});
+  if(!strokesUnsub)strokesUnsub=ink.subscribeSnapshot(snap=>{if(latestState){latestState.strokes=snap.val()||{};renderBoard()}});
+  if(!cursorUnsub)cursorUnsub=realtime.subscribe(cursorPath,snap=>renderTeacherCursor(snap.val()));
+  if(!connectionUnsub)connectionUnsub=transport.subscribeConnection(snap=>{const online=!!snap.val();updateConnection(online);if(online)registerPresence().catch(()=>{});if(online)flushPending().catch(()=>{})});
+}
+async function connectParticipant(){await prepareLesson();showConnectedPanel();subscribeSession();try{await registerPresence()}catch{}renderParticipants()}
+async function disconnectParticipant(){stopBackgroundValidation();try{await presence?.stop()}catch{}presence=null;clearTimeout(backupTimer);handledFinishedSession='';sessionStorage.removeItem(SESSION_ROLE_KEY);participantRole='';participantId='';participantName='';participantPlayerKey='';verificationStatus='';studentJoined=false;[sessionUnsub,membersUnsub,cursorUnsub,connectionUnsub,strokesUnsub].forEach(fn=>{try{fn&&fn()}catch{}});sessionUnsub=membersUnsub=cursorUnsub=connectionUnsub=strokesUnsub=null;latestState=null;membersSnapshot={};$('sessionPanel').style.display='none';$('lessonLauncher').classList.remove('sys-hidden');$('boardToolbar').classList.add('sys-hidden');renderLanding()}
 function activeStudentIds(){return new Set(Object.values(membersSnapshot).filter(m=>m?.online&&m.role==='student'&&m.userId).map(m=>String(m.userId)))}
 async function attemptJoinStudent(){
   if(participantRole!=='student'||!currentStudent?.code||joinInFlight||studentJoined)return;joinInFlight=true;
   try{
-    const initialSnap=await get(stateRef());if(!initialSnap.exists()){renderWaiting();return}const serverState=normalizeState(initialSnap.val()),memberSnap=await get(membersRef());membersSnapshot=memberSnap.val()||{};const activeKeys=activeStudentIds(),preferredKey=participantPlayerKey||playerKey(currentStudent.verified?('student-'+currentStudent.studentId):('code-'+currentStudent.code)),candidateEventId=uuid(),now=Date.now();
-    const result=await runTransaction(stateRef(),current=>{const state=normalizeState(current||clone(serverState));if(!state)return;const g=state.game;let existingKey=Object.keys(g.players).find(k=>k===participantPlayerKey||String(g.players[k]?.studentCode||'')===String(currentStudent.code)||(currentStudent.verified&&String(g.players[k]?.verifiedStudentId||g.players[k]?.studentId||'')===String(currentStudent.studentId)));
+    const initialSnap=await transport.get(statePath);if(!initialSnap.exists()){renderWaiting();return}const serverState=normalizeState(initialSnap.val()),memberSnap=await transport.get(membersPath);membersSnapshot=memberSnap.val()||{};const activeKeys=activeStudentIds(),preferredKey=participantPlayerKey||playerKey(currentStudent.verified?('student-'+currentStudent.studentId):('code-'+currentStudent.code)),candidateEventId=uuid(),now=Date.now();
+    const result=await transport.transaction(statePath,current=>{const state=normalizeState(current||clone(serverState));if(!state)return;const g=state.game;let existingKey=Object.keys(g.players).find(k=>k===participantPlayerKey||String(g.players[k]?.studentCode||'')===String(currentStudent.code)||(currentStudent.verified&&String(g.players[k]?.verifiedStudentId||g.players[k]?.studentId||'')===String(currentStudent.studentId)));
       if(existingKey){const p=g.players[existingKey];p.studentCode=currentStudent.code;if(currentStudent.verified){p.name=currentStudent.name;p.studentId=currentStudent.studentId;p.verifiedStudentId=currentStudent.studentId}p.lastSeenAtMs=now;g.stats[existingKey]={...blankStats(),...(g.stats[existingKey]||{})};g.attempts[existingKey]=g.attempts[existingKey]||{};g.eventIds[existingKey]=g.eventIds[existingKey]||candidateEventId;state.version++;return state}
       if(g.status!=='lobby')return;Object.entries(g.players).forEach(([pk,p])=>{if(activeKeys.has(String(pk)))return;if(now-Number(p.lastSeenAtMs||p.joinedAtMs||0)>10000){delete g.players[pk];delete g.stats[pk];delete g.attempts[pk];delete g.eventIds[pk];delete g.submissions[pk]}});if(Object.keys(g.players).length>=g.studentLimit)return;const used=new Set(Object.values(g.players).map(p=>Number(p.slot)));let slot=1;while(used.has(slot)&&slot<=g.studentLimit)slot++;if(slot>g.studentLimit)return;g.players[preferredKey]={studentId:currentStudent.verified?String(currentStudent.studentId):String(currentStudent.code),verifiedStudentId:currentStudent.verified?String(currentStudent.studentId):'',name:currentStudent.verified?currentStudent.name:`Ученик ${slot}`,studentCode:currentStudent.code,slot,joinedAtMs:now,lastSeenAtMs:now};g.stats[preferredKey]=blankStats();g.attempts[preferredKey]={};g.eventIds[preferredKey]=candidateEventId;g.playerOrder=Object.entries(g.players).sort((a,b)=>Number(a[1].slot)-Number(b[1].slot)).map(([pk])=>pk);state.version++;return state});
-    const finalSnap=result.committed?result.snapshot:await get(stateRef());if(!finalSnap.exists()){renderWaiting();return}const fresh=normalizeState(finalSnap.val()),found=Object.keys(fresh.game.players).find(k=>k===participantPlayerKey||String(fresh.game.players[k]?.studentCode||'')===String(currentStudent.code)||(currentStudent.verified&&String(fresh.game.players[k]?.verifiedStudentId||fresh.game.players[k]?.studentId||'')===String(currentStudent.studentId)));
+    const finalSnap=result.committed?result.snapshot:await transport.get(statePath);if(!finalSnap.exists()){renderWaiting();return}const fresh=normalizeState(finalSnap.val()),found=Object.keys(fresh.game.players).find(k=>k===participantPlayerKey||String(fresh.game.players[k]?.studentCode||'')===String(currentStudent.code)||(currentStudent.verified&&String(fresh.game.players[k]?.verifiedStudentId||fresh.game.players[k]?.studentId||'')===String(currentStudent.studentId)));
     if(found){participantPlayerKey=found;participantId=found;studentJoined=true;latestState=fresh;const p=fresh.game.players[found];participantName=p?.name||currentStudent.name||'Ученик';if(!currentStudent.verified)currentStudent={...currentStudent,name:participantName};localStorage.setItem(STUDENT_SAVE_KEY,JSON.stringify({...currentStudent,playerKey:found,sessionId:fresh.game.sessionId,updatedAt:Date.now()}));await registerPresence();renderSharedState();if(!currentStudent.verified)startBackgroundValidation(currentStudent.code).catch(()=>{});return}
     if(fresh.game.status!=='lobby')showModal('Игра уже началась','<p>Новый ученик не может занять место после старта.</p>',[{label:'Закрыть',kind:'secondary',onClick:closeModal}]);else if(Object.keys(fresh.game.players||{}).length>=Number(fresh.game.studentLimit||1))showModal('Все места заняты','<p>Лимит учеников уже достигнут.</p>',[{label:'Закрыть',kind:'secondary',onClick:closeModal}]);else modalError('Вход не завершён. Повторите подключение.');
   }finally{joinInFlight=false}
 }
 
 /* ───── Игровые транзакции ───── */
-async function startGame(){if(participantRole!=='teacher'||!latestState)return;const active=activeStudentIds(),joined=Object.entries(latestState.game.players||{});if(joined.length!==Number(latestState.game.studentLimit)||!joined.every(([pk])=>active.has(String(pk))))return;await runTransaction(stateRef(),current=>{const state=normalizeState(current);if(!state||state.game.status!=='lobby')return;const g=state.game,order=Object.entries(g.players).sort((a,b)=>Number(a[1].slot)-Number(b[1].slot)).map(([k])=>k);if(order.length!==g.studentLimit)return;g.playerOrder=order;g.deck=makeDeck(order);g.index=0;g.turnKey=g.deck[0]?.playerKey||order[0];g.feedback=null;g.status='playing';g.startedAt=Date.now();g.finishedAt=0;g.endedEarly=false;g.submissions={};order.forEach(k=>{g.stats[k]=blankStats();g.attempts[k]={};g.eventIds[k]=g.eventIds[k]||uuid()});state.ui.screen='game';state.version++;return state})}
-async function chooseAnswer(optionIndex){if(!latestState||latestState.game.status!=='playing'||!canCurrentStudentAct(latestState.game))return;const viewer=currentViewerKey(),oi=Number(optionIndex);await runTransaction(stateRef(),current=>{const state=normalizeState(current);if(!state||state.game.status!=='playing')return;const g=state.game,entry=g.deck[g.index];if(!entry||g.turnKey!==viewer||entry.playerKey!==viewer)return;const item=Q[entry.qIndex];if(!item||oi<0||oi>=item.o.length)return;g.attempts[viewer]=g.attempts[viewer]||{};const at={...blankAttempt(),...(g.attempts[viewer][g.index]||{})};if(at.resolved||at.wrongChoices.includes(oi))return;const st={...blankStats(),...(g.stats[viewer]||{})},correct=oi===Number(item.a),first=!at.attempted;at.attempted=true;at.lastChoice=oi;at.lastCorrect=correct;at.updatedAtMs=Date.now();st.answers=Number(st.answers||0)+1;if(at.firstTryCorrect===null)at.firstTryCorrect=correct;
+async function startGame(){if(participantRole!=='teacher'||!latestState)return;const active=activeStudentIds(),joined=Object.entries(latestState.game.players||{});if(joined.length!==Number(latestState.game.studentLimit)||!joined.every(([pk])=>active.has(String(pk))))return;await transport.transaction(statePath,current=>{const state=normalizeState(current);if(!state||state.game.status!=='lobby')return;const g=state.game,order=Object.entries(g.players).sort((a,b)=>Number(a[1].slot)-Number(b[1].slot)).map(([k])=>k);if(order.length!==g.studentLimit)return;g.playerOrder=order;g.deck=makeDeck(order);g.index=0;g.turnKey=g.deck[0]?.playerKey||order[0];g.feedback=null;g.status='playing';g.startedAt=Date.now();g.finishedAt=0;g.endedEarly=false;g.submissions={};order.forEach(k=>{g.stats[k]=blankStats();g.attempts[k]={};g.eventIds[k]=g.eventIds[k]||uuid()});state.ui.screen='game';state.version++;return state})}
+async function chooseAnswer(optionIndex){if(!latestState||latestState.game.status!=='playing'||!canCurrentStudentAct(latestState.game))return;const viewer=currentViewerKey(),oi=Number(optionIndex);await transport.transaction(statePath,current=>{const state=normalizeState(current);if(!state||state.game.status!=='playing')return;const g=state.game,entry=g.deck[g.index];if(!entry||g.turnKey!==viewer||entry.playerKey!==viewer)return;const item=Q[entry.qIndex];if(!item||oi<0||oi>=item.o.length)return;g.attempts[viewer]=g.attempts[viewer]||{};const at={...blankAttempt(),...(g.attempts[viewer][g.index]||{})};if(at.resolved||at.wrongChoices.includes(oi))return;const st={...blankStats(),...(g.stats[viewer]||{})},correct=oi===Number(item.a),first=!at.attempted;at.attempted=true;at.lastChoice=oi;at.lastCorrect=correct;at.updatedAtMs=Date.now();st.answers=Number(st.answers||0)+1;if(at.firstTryCorrect===null)at.firstTryCorrect=correct;
   if(correct){at.resolved=true;st.completed=Number(st.completed||0)+1;if(first){st.firstTryCorrect=Number(st.firstTryCorrect||0)+1;st.streak=Number(st.streak||0)+1;st.best=Math.max(Number(st.best||0),st.streak);st.points=Number(st.points||0)+100+st.streak*10}else{st.streak=0;st.points=Number(st.points||0)+40}}else{at.wrongChoices=[...at.wrongChoices,oi];st.streak=0;st.brays=Number(st.brays||0)+1;st.points=Math.max(0,Number(st.points||0)-25)}
   g.attempts[viewer][g.index]=at;g.stats[viewer]=st;g.feedback={kind:correct?'ok':'bad',index:g.index,playerKey:viewer,optionIndex:oi,atMs:Date.now()};state.version++;return state})}
-function scheduleAdvanceIfNeeded(){if(!latestState||latestState.game.status!=='playing'){clearTimeout(advanceTimer);advanceTimer=null;advanceScheduledIndex=-1;return}const g=latestState.game,entry=g.deck[g.index];if(!entry)return;const at=getAttempt(g,entry.playerKey,g.index);if(!at.resolved){if(advanceScheduledIndex!==-1){clearTimeout(advanceTimer);advanceTimer=null;advanceScheduledIndex=-1}return}if(advanceScheduledIndex===g.index)return;const expected=g.index;advanceScheduledIndex=expected;advanceTimer=setTimeout(()=>{advanceScheduledIndex=-1;advanceTimer=null;advanceQuestion(expected).catch(()=>{})},1500)}
-async function advanceQuestion(expectedIndex){await runTransaction(stateRef(),current=>{const state=normalizeState(current);if(!state||state.game.status!=='playing'||state.game.index!==expectedIndex)return;const g=state.game,entry=g.deck[g.index];if(!entry)return;const at=getAttempt(g,entry.playerKey,g.index);if(!at.resolved)return;if(g.index>=g.deck.length-1){g.status='finished';g.finishedAt=Date.now();g.endedEarly=false;state.ui.screen='result'}else{g.index++;g.turnKey=g.deck[g.index].playerKey;g.feedback=null}state.version++;return state})}
-async function finishEarly(){if(participantRole!=='teacher'||latestState?.game?.status!=='playing')return;showModal('Завершить занятие?','<p>Для каждого ученика сохранится только уже выполненный прогресс. Незавершённая текущая задача в знаменатель не попадёт.</p>',[{label:'Завершить для всех',onClick:async()=>{await runTransaction(stateRef(),current=>{const state=normalizeState(current);if(!state||state.game.status!=='playing')return;state.game.status='finished';state.game.finishedAt=Date.now();state.game.endedEarly=true;state.ui.screen='result';state.version++;return state});closeModal()}},{label:'Отмена',kind:'secondary',onClick:closeModal}])}
+function scheduleAdvanceIfNeeded(){if(!latestState||latestState.game.status!=='playing'){clearTimeout(advanceTimer);advanceTimer=null;advanceScheduledIndex=-1;return}const g=latestState.game,entry=g.deck[g.index];if(!entry)return;const at=getAttempt(g,entry.playerKey,g.index);if(!at.resolved){if(advanceScheduledIndex!==-1){clearTimeout(advanceTimer);advanceTimer=null;advanceScheduledIndex=-1}return}if(advanceScheduledIndex===g.index)return;const expected=g.index,sessionId=g.sessionId;advanceScheduledIndex=expected;advanceTimer=setTimeout(()=>{advanceScheduledIndex=-1;advanceTimer=null;advanceQuestion(expected,sessionId).catch(()=>{})},1500)}
+async function advanceQuestion(expectedIndex,sessionId){await transport.transaction(statePath,current=>{const state=normalizeState(current);if(!state||state.game.sessionId!==sessionId||state.game.status!=='playing'||state.game.index!==expectedIndex)return;const g=state.game,entry=g.deck[g.index];if(!entry)return;const at=getAttempt(g,entry.playerKey,g.index);if(!at.resolved)return;if(g.index>=g.deck.length-1){g.status='finished';g.finishedAt=Date.now();g.endedEarly=false;state.ui.screen='result'}else{g.index++;g.turnKey=g.deck[g.index].playerKey;g.feedback=null}state.version++;return state})}
+async function finishEarly(){if(participantRole!=='teacher'||latestState?.game?.status!=='playing')return;showModal('Завершить занятие?','<p>Для каждого ученика сохранится только уже выполненный прогресс. Незавершённая текущая задача в знаменатель не попадёт.</p>',[{label:'Завершить для всех',onClick:async()=>{await transport.transaction(statePath,current=>{const state=normalizeState(current);if(!state||state.game.status!=='playing')return;state.game.status='finished';state.game.finishedAt=Date.now();state.game.endedEarly=true;state.ui.screen='result';state.version++;return state});closeModal()}},{label:'Отмена',kind:'secondary',onClick:closeModal}])}
 
 /* ───── Отрисовка поверх сохранённого болотного интерфейса ───── */
 function resetBoardVisual(){$('board').classList.remove('up','sink');$('answers').innerHTML='';hideDonkey();lastQuestionIndex=-1}
@@ -800,35 +842,102 @@ function renderSharedState(){if(!participantRole){renderLanding();return}if(!lat
 function updateStudentUI(){if(!participantRole){$('studentHud').textContent='';return}if(latestState?.game?.status!=='playing')$('studentHud').textContent=participantRole==='teacher'?'Учитель':`${participantName||'Ученик'}${verificationStatus?' · '+verificationStatus:''}`}
 
 /* ───── Результаты и очередь ───── */
-function readQueue(){try{const q=JSON.parse(localStorage.getItem(PENDING_RESULTS_KEY)||'[]');return Array.isArray(q)?q:[]}catch{return[]}}
-function writeQueue(q){localStorage.setItem(PENDING_RESULTS_KEY,JSON.stringify(q))}
-function queueResult(p){const q=readQueue();if(!q.some(x=>x?.eventId===p.eventId))q.push(p);writeQueue(q)}
-function removeQueued(id){writeQueue(readQueue().filter(x=>x?.eventId!==id))}
-async function postResult(payload){const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...payload,action:'submitTest',programId:'EGE_MATH'})});let answer;try{answer=await r.json()}catch{throw new Error('Система результатов не ответила.')}if(!r.ok||!answer?.ok)throw new Error(answer?.error||'Результат не принят.');return answer}
-async function flushPending(){if(!navigator.onLine)return;for(const p of readQueue()){try{await postResult(p);removeQueued(p.eventId);if(latestState){const key=Object.keys(latestState.game.eventIds||{}).find(k=>latestState.game.eventIds[k]===p.eventId);if(key)await set(ref(database,`${lessonRoot()}/state/game/submissions/${key}`),{status:'saved',eventId:p.eventId,updatedAtMs:Date.now()})}}catch{}}}
+const sending=new Set();
+async function postResult(payload){
+  const ack=await dataLayer.submitResult({...payload,action:'submitTest',programId:'EGE_MATH'});
+  if(ack.eventId!=null&&ack.eventId!==payload.eventId)throw Error('Сервер не подтвердил этот результат');
+  return ack;
+}
+let flushInFlight=null;
+async function flushPending(){
+  if(flushInFlight)return flushInFlight;
+  if(!navigator.onLine||!localStorage.getItem(PENDING_RESULTS_KEY))return;
+  flushInFlight=prepareLesson().then(()=>queue.flush({
+    submit:async payload=>{
+      if(!payload?.eventId||sending.has(payload.eventId))throw Error('Результат ещё отправляется');
+      sending.add(payload.eventId);try{return await postResult(payload)}finally{sending.delete(payload.eventId)}
+    },
+    onSaved:async({payload})=>{
+      const snap=await transport.get(statePath).catch(()=>null),g=snap?.val()?.game;
+      const key=Object.keys(g?.eventIds||{}).find(k=>g.eventIds[k]===payload.eventId);
+      if(key&&g.status==='finished'&&Number(g.finishedAt)===Date.parse(payload.finishedAt))
+        await markResult(key,g.sessionId,payload.eventId,'saved');
+    }
+  })).finally(()=>{flushInFlight=null});
+  return flushInFlight;
+}
 function buildResultPayload(state,key,partial=false){const g=state.game,p=g.players[key];if(!p)return null;const st={...blankStats(),...(g.stats[key]||{})},score=Number(st.firstTryCorrect||0),completed=Number(st.completed||0),percent=completed?Math.round(score/completed*100):0,finishedAt=g.finishedAt||Date.now(),durationSec=g.startedAt?Math.max(0,Math.floor((finishedAt-g.startedAt)/1000)):0;return{action:'submitTest',programId:'EGE_MATH',eventId:g.eventIds[key]||uuid(),studentId:String(p.verifiedStudentId||p.studentId||p.studentCode||''),studentName:p.name||'Ученик',studentCode:p.studentCode||'',testId:TEST_META.testId,testName:TEST_META.testName,topicId:TEST_META.topicId,topicName:TEST_META.topicName,taskNumber:TEST_META.taskNumber,testDate:localDate(),score,maxScore:completed,percent,durationSec,startedAt:g.startedAt?new Date(g.startedAt).toISOString():'',finishedAt:new Date(finishedAt).toISOString(),completedAt:new Date(finishedAt).toISOString(),answersCount:Number(st.answers||0),attemptsCount:Number(st.answers||0),mode:g.studentLimit,studentLimit:g.studentLimit,endedEarly:!!g.endedEarly||partial,scorePercent:percent,durationSeconds:durationSec,correctCount:score,totalQuestions:completed,schemaVersion:TEST_META.schemaVersion}}
-async function claimSubmission(key,allowStale=true){const sr=ref(database,`${lessonRoot()}/state/game/submissions/${key}`);const result=await runTransaction(sr,current=>{if(current?.status==='saved')return;const stale=current?.status==='sending'&&Date.now()-Number(current.updatedAtMs||0)>5000;if(current?.status==='sending'&&!stale&&!allowStale)return;return{status:'sending',eventId:latestState?.game?.eventIds?.[key]||'',sendingBy:browserClientId,updatedAtMs:Date.now()}});return result.committed}
-async function sendPlayerResult(key,backup=false){if(!latestState)return;const payload=buildResultPayload(latestState,key);if(!payload)return;try{if(!await claimSubmission(key,backup))return;await postResult(payload);removeQueued(payload.eventId);await set(ref(database,`${lessonRoot()}/state/game/submissions/${key}`),{status:'saved',eventId:payload.eventId,updatedAtMs:Date.now()})}catch{queueResult(payload);try{await set(ref(database,`${lessonRoot()}/state/game/submissions/${key}`),{status:'queued',eventId:payload.eventId,updatedAtMs:Date.now()})}catch{}}}
-function handleFinishedState(){if(!latestState||latestState.game.status!=='finished')return;handledFinishedSession=latestState.game.sessionId;if(participantRole==='student'){const key=currentViewerKey();if(key)sendPlayerResult(key,false)}if(participantRole==='teacher'){clearTimeout(backupTimer);backupTimer=setTimeout(()=>{if(!latestState)return;Object.keys(latestState.game.players).forEach(k=>{if(latestState.game.submissions[k]?.status!=='saved')sendPlayerResult(k,true)})},4000)}}
+function currentFinished(value,key,sessionId,eventId){
+  const game=value?.game;
+  return game?.status==='finished'&&game.sessionId===sessionId&&game.eventIds?.[key]===eventId&&game.players?.[key]?.verifiedStudentId?game:null;
+}
+async function claimSubmission(key,sessionId,eventId){
+  const result=await transport.transaction(statePath,current=>{
+    const game=currentFinished(current,key,sessionId,eventId);if(!game)return;
+    const prev=game.submissions?.[key],now=Date.now();
+    if(prev?.status==='saved'||(prev?.status==='sending'&&now-Number(prev.updatedAtMs||0)<=5000))return;
+    game.submissions??={};game.submissions[key]={status:'sending',eventId,sendingBy:browserClientId,updatedAtMs:now};return current;
+  },{applyLocally:false});
+  return result.committed;
+}
+async function markResult(key,sessionId,eventId,status){
+  await transport.transaction(statePath,current=>{
+    const g=currentFinished(current,key,sessionId,eventId);
+    if(!g||g.submissions?.[key]?.status==='saved')return;
+    g.submissions??={};g.submissions[key]={status,eventId,updatedAtMs:Date.now()};return current;
+  },{applyLocally:false}).catch(()=>{});
+}
+async function sendPlayerResult(key,sessionId,eventId){
+  if(!eventId||!currentFinished(latestState,key,sessionId,eventId)||!participantRole||sending.has(eventId))return;
+  if(participantRole==='student'&&currentViewerKey()!==key)return;
+  const payload=buildResultPayload(latestState,key);if(!payload)return;
+  sending.add(eventId);
+  try{
+    if(!await claimSubmission(key,sessionId,eventId))return;
+    try{await postResult(payload)}
+    catch{queue.queue(payload);await markResult(key,sessionId,eventId,'queued');return}
+    queue.remove(eventId);await markResult(key,sessionId,eventId,'saved');
+  }finally{sending.delete(eventId)}
+}
+function handleFinishedState(){
+  const g=latestState?.game;
+  if(!g||g.status!=='finished')return;
+  const keys=(participantRole==='teacher'?Object.keys(g.players):[currentViewerKey()]).filter(k=>g.players[k]?.verifiedStudentId);
+  if(!keys.length)return;
+  const marker=g.sessionId+'|'+participantRole+'|'+keys.join(',');
+  if(handledFinishedSession===marker)return;handledFinishedSession=marker;
+  const retry=()=>keys.forEach(k=>sendPlayerResult(k,g.sessionId,g.eventIds[k]).catch(()=>{}));
+  if(participantRole==='student')retry();
+  if(participantRole==='teacher'){clearTimeout(backupTimer);backupTimer=setTimeout(retry,5500)}
+}
 function renderSubmissionStatus(){const el=$('saveStatus');if(!el||!latestState)return;const vals=Object.keys(latestState.game.players).map(k=>latestState.game.submissions[k]?.status||'');if(vals.length&&vals.every(v=>v==='saved')){el.className='saveStatus';el.textContent='✓ Результаты сохранены'}else if(vals.some(v=>v==='queued')){el.className='saveStatus offline';el.textContent='Нет связи: результат в очереди на отправку'}else{el.className='saveStatus';el.textContent='Сохраняем результаты…'}}
-function unloadSubmit(){if(unloadHandled||!latestState||participantRole!=='student'||latestState.game.status==='lobby')return;unloadHandled=true;const key=currentViewerKey();if(!key||latestState.game.submissions[key]?.status==='saved')return;const payload=buildResultPayload(latestState,key,latestState.game.status!=='finished');if(!payload||payload.maxScore===0)return;queueResult(payload);try{const blob=new Blob([JSON.stringify(payload)],{type:'text/plain;charset=utf-8'});if(navigator.sendBeacon)navigator.sendBeacon(API_URL,blob);else fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload),keepalive:true}).catch(()=>{})}catch{}}
+const exitEvents=new Set();
+function unloadSubmit(){
+  if(!latestState||participantRole!=='student'||latestState.game.status==='lobby')return;
+  const g=latestState.game,key=currentViewerKey(),id=g.eventIds[key];
+  if(!id||exitEvents.has(id)||!g.players[key]?.verifiedStudentId||g.submissions[key]?.status==='saved')return;
+  const payload=buildResultPayload(latestState,key,g.status!=='finished');
+  if(!payload||payload.maxScore===0)return;
+  exitEvents.add(id);queue.queue(payload);
+  try{dataLayer.sendResultOnExit(payload)}catch{}
+}
 
 /* ───── Общая доска: живая линия, настоящий ластик, Ctrl/Cmd+Z ───── */
 function renderBoard(){const svgEl=$('boardLayer');if(!svgEl||!latestState)return;const epoch=Number(latestState.boardEpoch||0);for(const id of [...optimisticallyErased])if(!latestState.strokes?.[id])optimisticallyErased.delete(id);const map=new Map(Object.entries(latestState.strokes||{}).filter(([id,s])=>s&&Number(s.epoch)===epoch&&s.anchorId==='game-screen'&&!optimisticallyErased.has(id)));if(drawingStroke&&Number(drawingStroke.epoch)===epoch)map.set(drawingStroke.id,drawingStroke);svgEl.innerHTML=[...map.values()].map(s=>`<polyline data-stroke-id="${esc(s.id)}" points="${(s.points||[]).map(p=>`${Number(p[0])*1000},${Number(p[1])*1000}`).join(' ')}" stroke="${esc(s.color||'#f0c04a')}" stroke-width="${Math.max(2,Number(s.width)||6)}"/>`).join('');svgEl.classList.toggle('active',boardTool!=='cursor');svgEl.classList.toggle('eraser',boardTool==='eraser')}
 function bindBoardAnchor(){const svgEl=$('boardLayer');if(!svgEl)return;svgEl.classList.toggle('active',boardTool!=='cursor');const point=e=>{const r=svgEl.getBoundingClientRect();return[Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]};svgEl.onpointerdown=e=>{if(!participantRole||!latestState||latestState.game.status!=='playing'||boardTool==='cursor')return;e.preventDefault();const pt=point(e);svgEl.setPointerCapture(e.pointerId);if(boardTool==='eraser'){eraserActive=true;lastEraserPoint=pt;eraseAlong(lastEraserPoint,pt);return}if(boardTool!=='pencil')return;drawingStroke={id:'stroke-'+uuid(),anchorId:'game-screen',authorId:participantId,authorName:participantName,color:$('boardColor').value,width:Number($('boardWidth').value),points:[pt],done:false,epoch:latestState.boardEpoch,rev:Date.now()};lastStrokePush=Date.now();renderBoard();pushDrawingStroke(clone(drawingStroke))};svgEl.onpointermove=e=>{const pt=point(e);if(boardTool==='eraser'&&eraserActive){eraseAlong(lastEraserPoint||pt,pt);lastEraserPoint=pt;return}if(!drawingStroke||boardTool!=='pencil')return;const last=drawingStroke.points[drawingStroke.points.length-1];if(Math.hypot(pt[0]-last[0],pt[1]-last[1])<.002)return;drawingStroke.points.push(pt);drawingStroke.rev=Date.now();renderBoard();if(Date.now()-lastStrokePush>=55){lastStrokePush=Date.now();pushDrawingStroke(clone(drawingStroke))}};const end=e=>{if(eraserActive){eraserActive=false;lastEraserPoint=null;try{svgEl.releasePointerCapture(e.pointerId)}catch{}return}if(!drawingStroke)return;const finalStroke=clone({...drawingStroke,done:true,rev:Date.now()});drawingStroke=null;renderBoard();pushDrawingStroke(finalStroke);try{svgEl.releasePointerCapture(e.pointerId)}catch{}};svgEl.onpointerup=end;svgEl.onpointercancel=end}
-async function pushDrawingStroke(stroke){if(!stroke||!latestState)return;try{await set(ref(database,`${lessonRoot()}/state/strokes/${stroke.id}`),clone(stroke))}catch{}}
+async function pushDrawingStroke(stroke){if(!stroke||!latestState)return;try{await ink.set(stroke.id,clone(stroke))}catch{}}
 function pointSegmentDistancePx(p,a,b,r){const px=p[0]*r.width,py=p[1]*r.height,ax=a[0]*r.width,ay=a[1]*r.height,bx=b[0]*r.width,by=b[1]*r.height,dx=bx-ax,dy=by-ay,len=dx*dx+dy*dy;if(!len)return Math.hypot(px-ax,py-ay);const u=Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/len)),qx=ax+u*dx,qy=ay+u*dy;return Math.hypot(px-qx,py-qy)}
 function strokeHits(s,p,r){const pts=s?.points||[],radius=13+Math.max(1,Number(s?.width)||6)*1.2;if(!pts.length)return false;if(pts.length===1)return pointSegmentDistancePx(p,pts[0],pts[0],r)<=radius;for(let i=1;i<pts.length;i++)if(pointSegmentDistancePx(p,pts[i-1],pts[i],r)<=radius)return true;return false}
-async function eraseAt(p){if(!latestState)return;const svgEl=$('boardLayer');if(!svgEl)return;const r=svgEl.getBoundingClientRect(),epoch=Number(latestState.boardEpoch||0),ids=[];for(const [id,s] of Object.entries(latestState.strokes||{})){if(!s||Number(s.epoch)!==epoch||s.anchorId!=='game-screen'||optimisticallyErased.has(id))continue;if(strokeHits(s,p,r))ids.push(id)}if(!ids.length)return;ids.forEach(id=>optimisticallyErased.add(id));renderBoard();try{await update(strokesRef(),Object.fromEntries(ids.map(id=>[id,null])))}catch{ids.forEach(id=>optimisticallyErased.delete(id));renderBoard()}}
+async function eraseAt(p){if(!latestState)return;const svgEl=$('boardLayer');if(!svgEl)return;const r=svgEl.getBoundingClientRect(),epoch=Number(latestState.boardEpoch||0),ids=[];for(const [id,s] of Object.entries(latestState.strokes||{})){if(!s||Number(s.epoch)!==epoch||s.anchorId!=='game-screen'||optimisticallyErased.has(id))continue;if(strokeHits(s,p,r))ids.push(id)}if(!ids.length)return;ids.forEach(id=>optimisticallyErased.add(id));renderBoard();try{await ink.updateMany(Object.fromEntries(ids.map(id=>[id,null])))}catch{ids.forEach(id=>optimisticallyErased.delete(id));renderBoard()}}
 function eraseAlong(a,b){const svgEl=$('boardLayer');if(!svgEl)return;const r=svgEl.getBoundingClientRect(),dist=Math.hypot((b[0]-a[0])*r.width,(b[1]-a[1])*r.height),steps=Math.max(1,Math.ceil(dist/8));for(let i=0;i<=steps;i++){const u=i/steps;eraseAt([a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u])}}
-async function undoLastStroke(){if(!latestState||!participantId)return;const epoch=Number(latestState.boardEpoch||0),strokes=Object.values(latestState.strokes||{}).filter(s=>s&&Number(s.epoch)===epoch&&s.anchorId==='game-screen'&&String(s.authorId||'')===String(participantId)&&!optimisticallyErased.has(s.id)).sort((a,b)=>Number(b.rev||0)-Number(a.rev||0));const s=strokes[0];if(!s)return;optimisticallyErased.add(s.id);renderBoard();try{await set(ref(database,`${lessonRoot()}/state/strokes/${s.id}`),null)}catch{optimisticallyErased.delete(s.id);renderBoard()}}
-async function clearBoard(){if(participantRole!=='teacher')return;await runTransaction(stateRef(),current=>{const state=normalizeState(current);if(!state)return;state.boardEpoch++;state.strokes={};state.version++;return state})}
+async function undoLastStroke(){if(!latestState||!participantId)return;const epoch=Number(latestState.boardEpoch||0),strokes=Object.values(latestState.strokes||{}).filter(s=>s&&Number(s.epoch)===epoch&&s.anchorId==='game-screen'&&String(s.authorId||'')===String(participantId)&&!optimisticallyErased.has(s.id)).sort((a,b)=>Number(b.rev||0)-Number(a.rev||0));const s=strokes[0];if(!s)return;optimisticallyErased.add(s.id);renderBoard();try{await ink.remove(s.id)}catch{optimisticallyErased.delete(s.id);renderBoard()}}
+async function clearBoard(){if(participantRole!=='teacher')return;await transport.transaction(statePath,current=>{const state=normalizeState(current);if(!state)return;state.boardEpoch++;state.strokes={};state.version++;return state})}
 function initBoardToolbar(){document.querySelectorAll('[data-board-tool]').forEach(b=>b.onclick=()=>{boardTool=b.dataset.boardTool;document.querySelectorAll('[data-board-tool]').forEach(x=>x.classList.toggle('active',x===b));renderBoard()});$('clearBoardBtn').onclick=clearBoard;$('clearBoardBtnTop').onclick=clearBoard;$('boardCollapseBtn').onclick=()=>{$('boardToolbar').classList.toggle('collapsed');$('boardCollapseBtn').textContent=$('boardToolbar').classList.contains('collapsed')?'+':'−'};let saved=null;try{saved=JSON.parse(localStorage.getItem(TOOLBAR_POSITION_KEY)||'null')}catch{}if(saved){$('boardToolbar').style.left=saved.left+'px';$('boardToolbar').style.top=saved.top+'px';$('boardToolbar').style.bottom='auto';$('boardToolbar').style.right='auto'}$('boardDragHandle').onpointerdown=e=>{if(e.target.closest('button'))return;const tb=$('boardToolbar'),r=tb.getBoundingClientRect();toolbarDrag={dx:e.clientX-r.left,dy:e.clientY-r.top,id:e.pointerId};$('boardDragHandle').setPointerCapture(e.pointerId)};$('boardDragHandle').onpointermove=e=>{if(!toolbarDrag)return;const tb=$('boardToolbar'),x=Math.max(0,Math.min(innerWidth-tb.offsetWidth,e.clientX-toolbarDrag.dx)),y=Math.max(0,Math.min(innerHeight-tb.offsetHeight,e.clientY-toolbarDrag.dy));tb.style.left=x+'px';tb.style.top=y+'px';tb.style.right='auto';tb.style.bottom='auto'};$('boardDragHandle').onpointerup=()=>{if(!toolbarDrag)return;toolbarDrag=null;const r=$('boardToolbar').getBoundingClientRect();localStorage.setItem(TOOLBAR_POSITION_KEY,JSON.stringify({left:r.left,top:r.top}))}}
-function initTeacherCursor(){const stage=document.querySelector('.stage[data-board-anchor]');if(!stage||stage.dataset.cursorBound)return;stage.dataset.cursorBound='1';stage.addEventListener('pointermove',e=>{if(participantRole!=='teacher'||!latestState||latestState.game.status!=='playing'||boardTool!=='cursor')return;const now=Date.now();if(now-cursorLastSent<75)return;cursorLastSent=now;const r=stage.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;set(teacherCursorRef(),{anchorId:'game-screen',x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y)),at:now}).catch(()=>{})})}
+function initTeacherCursor(){const stage=document.querySelector('.stage[data-board-anchor]');if(!stage||stage.dataset.cursorBound)return;stage.dataset.cursorBound='1';stage.addEventListener('pointermove',e=>{if(participantRole!=='teacher'||!latestState||latestState.game.status!=='playing'||boardTool!=='cursor')return;const now=Date.now();if(now-cursorLastSent<75)return;cursorLastSent=now;const r=stage.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;transport.set(cursorPath,{anchorId:'game-screen',x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y)),at:now}).catch(()=>{})})}
 function renderTeacherCursor(data){const c=$('teacherCursor'),stage=document.querySelector('.stage[data-board-anchor]');if(!c||!stage||participantRole==='teacher'||!data||data.anchorId!=='game-screen'||Date.now()-Number(data.at||0)>2000){if(c)c.classList.remove('show');return}c.style.left=(Number(data.x||0)*100)+'%';c.style.top=(Number(data.y||0)*100)+'%';c.classList.add('show')}
 
 /* ───── Смена ученика ───── */
-async function switchStudent(){if(latestState?.game?.status==='playing'){showModal('Игра уже идёт','<p>Сменить ученика можно до старта или после завершения занятия.</p>',[{label:'Закрыть',kind:'secondary',onClick:closeModal}]);return}stopBackgroundValidation();const oldKey=currentViewerKey();if(participantRole==='student'&&oldKey&&latestState?.game?.status==='lobby'){try{await runTransaction(stateRef(),current=>{const state=normalizeState(current);if(!state||state.game.status!=='lobby'||!state.game.players[oldKey])return state;delete state.game.players[oldKey];delete state.game.stats[oldKey];delete state.game.attempts[oldKey];delete state.game.eventIds[oldKey];delete state.game.submissions[oldKey];state.game.playerOrder=Object.entries(state.game.players).sort((a,b)=>Number(a[1].slot)-Number(b[1].slot)).map(([k])=>k);state.version++;return state})}catch{}}await disconnectParticipant();participantPlayerKey='';verificationStatus='';clearStudent();showStudentCodeForm()}
+async function switchStudent(){if(latestState?.game?.status==='playing'){showModal('Игра уже идёт','<p>Сменить ученика можно до старта или после завершения занятия.</p>',[{label:'Закрыть',kind:'secondary',onClick:closeModal}]);return}stopBackgroundValidation();const oldKey=currentViewerKey();if(participantRole==='student'&&oldKey&&latestState?.game?.status==='lobby'){try{await transport.transaction(statePath,current=>{const state=normalizeState(current);if(!state||state.game.status!=='lobby'||!state.game.players[oldKey])return state;delete state.game.players[oldKey];delete state.game.stats[oldKey];delete state.game.attempts[oldKey];delete state.game.eventIds[oldKey];delete state.game.submissions[oldKey];state.game.playerOrder=Object.entries(state.game.players).sort((a,b)=>Number(a[1].slot)-Number(b[1].slot)).map(([k])=>k);state.version++;return state})}catch{}}await disconnectParticipant();participantPlayerKey='';verificationStatus='';clearStudent();showStudentCodeForm()}
 
 /* ───── Привязка кнопок и старт ───── */
 $('lessonLauncher').onclick=showRoleChoice;$('newSessionBtn').onclick=showModeChoice;$('finishEarlyBtn').onclick=finishEarly;$('switchStudentBtn').onclick=switchStudent;$('leaveSessionBtn').onclick=disconnectParticipant;$('btnStart').onclick=startGame;$('btnAgain').onclick=showModeChoice;$('btnSwitchStart').onclick=switchStudent;$('btnSwitchEnd').onclick=switchStudent;$('bubble').onclick=hideDonkey;
