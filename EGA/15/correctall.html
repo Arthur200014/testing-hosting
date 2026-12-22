@@ -155,7 +155,7 @@ async function joinStudent(){
   finally{if(btn)btn.disabled=false}
 }
 async function activePlayerKeys(){try{const snap=await transport.get(membersPath),m=snap.val()||{};return new Set(Object.values(m).filter(x=>x&&x.online&&x.role==='student'&&x.playerKey).map(x=>x.playerKey))}catch{return new Set()}}
-async function claimPlace(serverState){const active=await activePlayerKeys(),ident=student.studentId||student.code,now=Date.now();const tx=await transport.transaction(statePath,cur=>{let st=cloneState(cur||serverState);if(!st?.game)return;let players=st.game.players||{};const existing=Object.entries(players).find(([,p])=>p.studentCode===student.code||(student.studentId&&(p.verifiedStudentId===student.studentId||p.identity===student.studentId)));if(existing)return st;if(st.game.status!=='lobby')return;for(const[k,p]of Object.entries(players)){if(!active.has(k)&&now-Number(p.joinedAt||0)>10000)delete players[k]}const keys=['p1','p2'],free=keys.find(k=>!players[k]);if(!free||Object.keys(players).length>=st.game.studentLimit)return;players[free]={identity:ident,studentCode:student.code,verifiedStudentId:student.studentId||'',name:student.name||(free==='p1'?'Ученик 1':'Ученик 2'),joinedAt:now};st.game.players=players;st.game.playerOrder=keys.filter(k=>players[k]);st.version=(st.version||0)+1;return st},{applyLocally:false});let after=tx?.snapshot?.val?.()||null;if(!after)after=(await transport.get(statePath)).val();if(!after){setJointStatus('Учитель ещё не открыл занятие');return}const entries=Object.entries(after.game?.players||{});let ex=entries.find(([,p])=>p.studentCode===student.code);if(!ex&&student.studentId)ex=entries.find(([,p])=>p.verifiedStudentId===student.studentId||p.identity===student.studentId);if(!ex){if(after.game?.status!=='lobby')return setJointStatus('Игра уже началась','bad');if(Object.keys(after.game?.players||{}).length>=after.game?.studentLimit)return setJointStatus('Все места заняты','bad');return setJointStatus('Не удалось занять место. Повторите.','bad')}playerKey=ex[0];role='student';participantId='student-'+playerKey+'-'+clientId;localState=after;await connectPresence(after.game.players[playerKey]?.name||(playerKey==='p1'?'Ученик 1':'Ученик 2'));subscribeState();connectedUI(after.game.players[playerKey]?.name||(playerKey==='p1'?'Ученик 1':'Ученик 2'));$('jointModal').classList.add('hidden');renderShared(after);if(student.verified&&student.name){await applyVerifiedStudent();updateVerifyLabel('✓ подтверждён')}else validateInBackground(student.code)}
+async function claimPlace(serverState){const active=await activePlayerKeys(),ident=student.studentId||student.code,now=Date.now();const tx=await transport.transaction(statePath,cur=>{let st=cloneState(cur||serverState);if(!st?.game)return;let players=st.game.players||{};const existing=Object.entries(players).find(([,p])=>p.studentCode===student.code||(student.studentId&&(p.verifiedStudentId===student.studentId||p.identity===student.studentId)));if(existing)return st;if(st.game.status!=='lobby')return;for(const[k,p]of Object.entries(players)){if(!active.has(k)&&now-Number(p.joinedAt||0)>10000)delete players[k]}const keys=['p1','p2'],free=keys.find(k=>!players[k]);if(!free||Object.keys(players).length>=st.game.studentLimit)return;players[free]={identity:ident,studentCode:student.code,verifiedStudentId:student.studentId||'',name:student.name||(free==='p1'?'Ученик 1':'Ученик 2'),joinedAt:now};st.game.players=players;st.game.playerOrder=keys.filter(k=>players[k]);st.version=(st.version||0)+1;return st},{applyLocally:false});let after=tx?.snapshot?.val?.()||null;if(!after)after=(await transport.get(statePath)).val();if(!after){setJointStatus('Учитель ещё не открыл занятие');return}const entries=Object.entries(after.game?.players||{});let ex=entries.find(([,p])=>p.studentCode===student.code);if(!ex&&student.studentId)ex=entries.find(([,p])=>p.verifiedStudentId===student.studentId||p.identity===student.studentId);if(!ex){if(after.game?.status!=='lobby')return setJointStatus('Игра уже началась','bad');if(Object.keys(after.game?.players||{}).length>=after.game?.studentLimit)return setJointStatus('Все места заняты','bad');return setJointStatus('Не удалось занять место. Повторите.','bad')}playerKey=ex[0];role='student';participantId='student-'+playerKey+'-'+clientId;localState=after;await connectPresence(after.game.players[playerKey]?.name||(playerKey==='p1'?'Ученик 1':'Ученик 2'));subscribeState();connectedUI(after.game.players[playerKey]?.name||(playerKey==='p1'?'Ученик 1':'Ученик 2'));$('jointModal').classList.add('hidden');renderShared(after);if(student.verified&&student.name){const saved=await applyVerifiedStudent();updateVerifyLabel(saved?'✓ подтверждён':'занятие изменилось · подключитесь снова')}else validateInBackground(student.code)}
 function normalizeStudent(d){if(!d||d.ok===false||d.valid===false)throw Error('Код не найден');const r=d.student||(d.data&&d.data.student)||d.data||d,id=r.studentId||r.id,name=r.name||r.studentName;if(!id)throw Error('Код не найден');return{studentId:String(id),name:String(name||'Ученик')}}
 function validateStudentCode(code,timeout){
   return data.studentAuth({code,timeout,cacheBust:false,callbackNamePrefix:'egeV',parseResponse:normalizeStudent});
@@ -170,8 +170,9 @@ async function validateInBackground(code,attempt=1){
       const d=await validateStudentCode(code,60000);
       if(!current())return;
       const profile={studentId:d.studentId,name:d.name,code,verified:true};
-      student=profile;saveIdentity();await applyVerifiedStudent(profile,current);
-      if(current()){updateVerifyLabel('✓ подтверждён');$('lessonWho').textContent=profile.name}
+      student=profile;saveIdentity();
+      const saved=await applyVerifiedStudent(profile,current);
+      if(current()){updateVerifyLabel(saved?'✓ подтверждён':'занятие изменилось · подключитесь снова');if(saved)$('lessonWho').textContent=profile.name}
     }catch(e){
       if(!current())return;
       if(String(e.message).includes('Код не найден')){updateVerifyLabel('код не найден · игра продолжается');return}
@@ -181,15 +182,21 @@ async function validateInBackground(code,attempt=1){
   await loop(attempt);
 }
 async function applyVerifiedStudent(profile=student,current=()=>student.code===profile.code){
-  const key=playerKey;
-  if(!key)return;
-  await transport.transaction(statePath,st=>{
-    if(!current()||!st?.game?.players?.[key])return;
-    const p=st.game.players[key];if(p.studentCode!==profile.code)return;
-    p.verifiedStudentId=profile.studentId;p.name=profile.name;p.identity=profile.studentId||p.identity;
+  const key=playerKey,sessionId=localState?.game?.sessionId;
+  if(!key||!sessionId||!profile.studentId)return false;
+  const receipt=await transport.transaction(statePath,st=>{
+    if(!current())return;
+    // Ask Firebase to compare a cold null snapshot with the server, without recreating a removed lesson.
+    if(st===null)return null;
+    if(st?.game?.sessionId!==sessionId)return;
+    const p=st.game.players?.[key];if(p?.studentCode!==profile.code)return;
+    p.verifiedStudentId=profile.studentId;p.name=profile.name;p.identity=profile.studentId;
     st.version=(st.version||0)+1;return st;
   },{applyLocally:false});
-  if(current())await transport.update(memberPath(),{studentId:profile.studentId,name:profile.name}).catch(()=>{});
+  const g=receipt.snapshot?.val()?.game;
+  if(!current()||!receipt.committed||g?.sessionId!==sessionId||g?.players?.[key]?.verifiedStudentId!==profile.studentId)return false;
+  await transport.update(memberPath(),{studentId:profile.studentId,name:profile.name}).catch(()=>{});
+  return true;
 }
 function updateVerifyLabel(t){if(role==='student')$('lessonConn').textContent=t}
 async function connectPresence(name){
