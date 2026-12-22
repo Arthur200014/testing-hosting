@@ -9,13 +9,19 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 const {chromium}=createRequire(import.meta.url)('playwright');
-const deps=process.argv[2],port=19080,emulatorBase='http://127.0.0.1:'+port,subpath='/testing-hosting/',file='EGA/16/найди1.html';
+const part=Number(process.argv[3]??1);assert([1,2].includes(part));
+const deps=process.argv[2],port=19079+part,emulatorBase='http://127.0.0.1:'+port,subpath='/testing-hosting/',file='EGA/16/найди'+part+'.html';
 const project='demo-ega16err-'+randomUUID().slice(0,8),teacherCode='EGE16-'+randomUUID().slice(0,8).toUpperCase();
 const alpha={code:'ERRORSA',studentId:'fixture-alpha',name:'Фикстура Альфа'},beta={code:'ERRORSB',studentId:'fixture-beta',name:'Фикстура Бета'};
-const appId='ege16-simpsons-error-find-v4-holds',testId='EGE-16-SIMPSONS-ERROR-FIND-V4-HOLDS';
+const {appId,testId,schema,bankHash,otherAppId}={
+  1:{appId:'ege16-simpsons-error-find-v4-holds',testId:'EGE-16-SIMPSONS-ERROR-FIND-V4-HOLDS',schema:7,
+    bankHash:'76d68aaa80138b32bdc924dfd3115f300a100bd6f8c8113d41f289b0f5f3fc99',otherAppId:'ege16-simpsons-error-find-part2-v3-ap-holds'},
+  2:{appId:'ege16-simpsons-error-find-part2-v3-ap-holds',testId:'EGE-16-SIMPSONS-ERROR-FIND-PART2-V3-AP-HOLDS',schema:8,
+    bankHash:'d923c11f8cbee9d59fbe699f6972383794fccadec33cd70df2075901958f892a',otherAppId:'ege16-simpsons-error-find-v4-holds'}
+}[part];
 const room='sharedInteractives/'+appId+'/currentSession', queue=appId+':pendingTestResults';
 const raw=await readFile(file,'utf8'),bank=raw.slice(raw.indexOf('const QUESTIONS='),raw.indexOf('const TYPE_META='));
-assert.equal(createHash('sha256').update(bank).digest('hex'),'76d68aaa80138b32bdc924dfd3115f300a100bd6f8c8113d41f289b0f5f3fc99');
+assert.equal(createHash('sha256').update(bank).digest('hex'),bankHash);
 const cards=JSON.parse(bank.slice('const QUESTIONS='.length).trim().replace(/;$/,''));
 const questions=Object.fromEntries(cards.map(q=>[q.id,q]));assert.equal(cards.length,10);
 assert(!/gstatic\.com\/firebasejs|script\.google\.com\/macros/.test(raw));
@@ -168,7 +174,7 @@ try{
   const disk=await visit({disk:true});
   await disk.locator('#homeJoin').waitFor();assert.equal(modules.size,0,'downloaded opening screen does not connect');
   await disk.context().close();
-  const t=await visit({legacy:true}),a=await visit(),b=await visit();
+  const t=await visit({legacy:true}),b=await visit();let a=await visit();
   await until(()=>posts.length===1,'historical record replayed');
   const {_playerKey,...old}=historical;assert.deepEqual(posts[0],{...old,action:'submitTest'});
   await student(a,alpha,{wait:false});assert.equal(await db(room+'/state'),null);
@@ -177,12 +183,28 @@ try{
     console.error({sessionName:await a.locator('#sessionName').textContent(),hint:await a.locator('#lobbyHint').textContent(),auth,errors,unexpected,players:(await game())?.players});throw e;
   });await student(b,beta);
   await until(async()=>Object.keys((await game())?.players||{}).length===2,'pair roster');
-  assert.equal((await db(room+'/state')).schemaVersion,7);const oldSession=(await game()).sessionId;
+  assert.equal((await db(room+'/state')).schemaVersion,schema);const oldSession=(await game()).sessionId;
   await go(t,'startGame');await until(async()=>(await game())?.status==='playing','first game started');
   const pair=await game(),[ak,bk]=pair.playerOrder;
   assert.equal(pair.players[ak].studentId,alpha.studentId);assert.equal(pair.players[bk].studentId,beta.studentId);
   assert(pair.playerOrder.every(pk=>pair.decks[pk].length===10&&new Set(pair.decks[pk]).size===10));
   await playOne(a,ak,{wrong:true});await playOne(b,bk);
+  if(part===2){
+    // Disconnect a real browser mid-hold: the teacher sees the transient
+    // preview, the scoped disconnect cleanup removes it, and progress resumes.
+    assert.equal((await game()).turnKey,ak);
+    const target=a.locator('.mine-block:enabled').first();
+    await target.scrollIntoViewIfNeeded();
+    const box=await target.boundingBox();assert(box);
+    await a.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await a.mouse.down();
+    await t.locator('.mine-block.remote-holding').first().waitFor({timeout:650});
+    await a.context().close();
+    await until(async()=>await db(room+'/messages/holds/'+ak)===null,'disconnect removed preview');
+    await t.locator('.mine-block.remote-holding').waitFor({state:'detached'});
+    a=await visit();await student(a,alpha);
+    assert.equal((await game()).indexes[ak],1);assert.equal((await game()).turnKey,ak);
+  }
   await t.locator('[data-tool="pen"]').click();
   await t.mouse.move(820,330);await t.mouse.down();await t.mouse.move(970,375,{steps:10});await t.mouse.up();
   await until(async()=>Object.values((await db(room+'/strokes'))||{}).some(s=>s.done&&s.points.length>2),'line persisted');
@@ -214,10 +236,11 @@ try{
   await until(async()=>(await game())?.submissions?.[pk]?.status==='saved','single pupil result saved');
   const solo=posts.filter(p=>p.eventId===single.eventIds[pk]);
   assert.equal(solo.length,1);assert.equal(solo[0].scorePercent,90);assert.equal(solo[0].totalCount,10);assert.equal(solo[0].studentMode,1);
-  assert.deepEqual(auth.sort(),[alpha.code,alpha.code,beta.code].sort());
+  assert.deepEqual(auth.sort(),[alpha.code,alpha.code,beta.code,...(part===2?[alpha.code]:[])].sort());
+  assert.equal(await db('sharedInteractives/'+otherAppId),null,'other part room untouched');
   assert(modules.has('host:shared/interactive/v1/interactive-lesson-runtime.js'));
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
-  console.log('PASS EGE 16 Error Lab: pair, real holds and corrections, drawing/cursor/restore, old queue, exact early receipt retry and all ten solo tasks');
+  console.log('PASS EGE 16 Error Lab part '+part+': pair, real holds'+(part===2?' and disconnect cleanup':'')+', corrections, drawing/cursor/restore, old queue, exact early receipt retry and all ten solo tasks');
 }finally{
   await browser?.close();emulator.kill('SIGTERM');
   await new Promise(resolve=>provider.close(resolve));
