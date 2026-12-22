@@ -10,14 +10,21 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 const {chromium}=createRequire(import.meta.url)('playwright');
-const deps=process.argv[2],port=19094,emulatorBase='http://127.0.0.1:'+port,subpath='/testing-hosting/',file='EGA/1/correct12.html';
+const gameVersion=Number(process.argv[3]??12);
+assert([12,35].includes(gameVersion));
+const deps=process.argv[2],port=gameVersion===35?19095:19094,emulatorBase='http://127.0.0.1:'+port,subpath='/testing-hosting/',file='EGA/1/correct'+gameVersion+'.html';
 const project='demo-ega01penguin-'+randomUUID().slice(0,8),teacherCode='EGE01-'+randomUUID().slice(0,8).toUpperCase();
 const alpha={code:'PENGUIN-A',studentId:'fixture-alpha',name:'Фикстура Альфа'},beta={code:'PENGUIN-B',studentId:'fixture-beta',name:'Фикстура Бета'};
-const appId='ege01-penguin-bridge-basic-planimetry-v3',testId='EGE-01-PENGUIN-BRIDGE-BASIC-FACTS';
+const {appId,testId,topicName,headerHash,otherAppId}={
+  12:{appId:'ege01-penguin-bridge-basic-planimetry-v3',testId:'EGE-01-PENGUIN-BRIDGE-BASIC-FACTS',
+    topicName:'Планиметрия: базовые факты',headerHash:'1739ee32c825070a1499466b4d49e87e9d255edb7848b07e843bf793fba7dfd1',otherAppId:'ege01-penguin-bridge-basic-planimetry-game-35-v1'},
+  35:{appId:'ege01-penguin-bridge-basic-planimetry-game-35-v1',testId:'EGE-01-PENGUIN-BRIDGE-BASIC-FACTS-GAME-35',
+    topicName:'Планиметрия: базовые факты (игра 3–5)',headerHash:'9bb3c8cf3d94d8b81bf1397c4d57db0be194797d806c50ebd27f2a56ecb3dab8',otherAppId:'ege01-penguin-bridge-basic-planimetry-v3'}
+}[gameVersion];
 const room='sharedInteractives/'+appId+'/currentSession', queue=appId+':pendingTestResults';
 const raw=await readFile(file,'utf8'),bank=raw.slice(raw.indexOf('  const facts=['),raw.indexOf('  function uuid('));
 assert.equal(createHash('sha256').update(bank).digest('hex'),'9f098f9c4468b791820c02b5e41da901db6a0497009b6427606cac482df2a352');
-assert.equal(createHash('sha256').update(raw.split('<script type="module">')[0]).digest('hex'),'1739ee32c825070a1499466b4d49e87e9d255edb7848b07e843bf793fba7dfd1');
+assert.equal(createHash('sha256').update(raw.split('<script type="module">')[0]).digest('hex'),headerHash);
 const source=bank.slice(bank.indexOf('=[')+1,bank.indexOf('].map(')+1);
 const facts=Array.from(runInNewContext(source,Object.create(null),{timeout:1000}),([id,chapter,truth,text,formula])=>({id,chapter,truth,text,formula}));
 assert.equal(facts.length,20);
@@ -27,7 +34,7 @@ const fixture=raw.replace(/const firebaseConfig\s*=\s*\{[^;]*\};/,'const firebas
 })+';').replace(/const TEACHER_CODE='[^']+'/,'const TEACHER_CODE="'+teacherCode+'"');
 assert(!fixture.includes('.firebasedatabase.app')&&fixture.includes('const TEACHER_CODE="'+teacherCode+'"'));
 const historical={key:'',payload:{action:'submitTest',eventId:'fixture-old-attempt',studentId:'fictional-earlier',studentName:'Старый тест',
-  studentCode:'OLD-FIXTURE',testId,testDate:'2026-12-22',topicId:'task-01',topicName:'Планиметрия: базовые факты',
+  studentCode:'OLD-FIXTURE',testId,testDate:'2026-12-22',topicId:'task-01',topicName,
   taskNumber:1,scorePercent:80,answeredCount:10,durationSeconds:34,schemaVersion:3,programId:'EGE_MATH'}};
 const posts=[],auth=[],errors=[],unexpected=[],modules=new Set();let refused='';
 const provider=createServer(async (req,res)=>{
@@ -38,7 +45,7 @@ const provider=createServer(async (req,res)=>{
     .end(JSON.stringify({ok:true,saved:true,eventId:p.eventId===refused?'wrong-receipt':p.eventId}));
 });
 await new Promise((ok,reject)=>provider.once('error',reject).listen(0,'127.0.0.1',ok));
-const origin='http://127.0.0.1:'+provider.address().port,temp=await mkdtemp(join(tmpdir(),'ega01-penguin-')),standalone=join(temp,'correct12.html');
+const origin='http://127.0.0.1:'+provider.address().port,temp=await mkdtemp(join(tmpdir(),'ega01-penguin-')),standalone=join(temp,'correct'+gameVersion+'.html');
 await writeFile(standalone,fixture);
 const api=(await readFile('shared/interactive/v1/platform-api.js','utf8'))
   .replace(/url: 'https:\/\/script\.google\.com\/[^']+'/, "url: '"+origin+"/student'");
@@ -159,6 +166,7 @@ try{
 
   const disk=await visit({disk:true});
   await disk.locator('#lessonLaunch').waitFor();assert.equal(modules.size,0,'downloaded shell starts without network');
+  if(gameVersion===35){assert.match(await disk.title(),/игра 3–5/);await disk.locator('#app').getByText('Базовые факты · игра 3–5',{exact:true}).waitFor();}
   await disk.context().close();
   const t=await visit({legacy:true}),a=await visit(),b=await visit();
   await until(()=>posts.length===1,'old nested record replayed');
@@ -203,7 +211,7 @@ try{
   const earlyA=posts.find(p=>p.eventId===pair.eventIds[ak]&&p.finishedAt===finishedAt),earlyB=posts.find(p=>p.eventId===pair.eventIds[bk]&&p.finishedAt===finishedAt);
   assert.equal(earlyA?.scorePercent,0);assert.equal(earlyB?.scorePercent,100);assert.equal(earlyB?.maxScore,1);
   assert.equal(earlyA?.studentId,alpha.studentId);assert.equal(earlyB?.studentId,beta.studentId);
-  assert.equal(earlyA?.testId,testId);assert.equal(earlyA?.programId,'EGE_MATH');assert.equal(earlyA?.taskNumber,1);
+  assert.equal(earlyA?.testId,testId);assert.equal(earlyA?.topicName,topicName);assert.equal(earlyA?.programId,'EGE_MATH');assert.equal(earlyA?.taskNumber,1);
   assert.equal(earlyA?.schemaVersion,3);assert.equal(earlyA?.action,'submitTest');assert.equal(earlyB?.studentMode,'2_students');
   assert.equal(posts.filter(p=>p.eventId===refused).length,1);refused='';
   const owners=[];
@@ -230,8 +238,9 @@ try{
   assert.equal(full[0].maxScore,10);assert.equal(full[0].score,9);assert.equal(full[0].studentMode,'1_student');
   assert.deepEqual(auth.sort(),[alpha.code,alpha.code,beta.code].sort());
   assert(modules.has('host:shared/interactive/v1/interactive-lesson-runtime.js'));
+  assert.equal(await db('sharedInteractives/'+otherAppId),null,'other Penguin Bridge variant remains independent');
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
-  console.log('PASS EGE 1 Penguin Bridge: intact illustrated bank, two pupils and alternating turns, correction and all ten solo cards, restored board/cursor, partial-on-close, original nested queue and matching receipt retry');
+  console.log('PASS EGE 1 Penguin Bridge game '+gameVersion+': intact illustrated bank, two pupils and alternating turns, correction and all ten solo cards, restored board/cursor, partial-on-close, original nested queue and matching receipt retry');
 }finally{
   await browser?.close();emulator.kill('SIGTERM');
   await new Promise(resolve=>provider.close(resolve));
