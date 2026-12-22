@@ -35,6 +35,7 @@ const temp=await mkdtemp(join(tmpdir(),'ega9-guide-'));
 const standalone=join(temp,'solo-guide.html');
 await writeFile(standalone,fixture);
 const posts=[], requests=[], auth=[], errors=[], unexpected=[];
+let failDiskModule=false;
 async function db(path=''){
   const res=await fetch(base+'/'+path+'.json?ns='+project,{signal:AbortSignal.timeout(3000)});
   assert.equal(res.status,200);
@@ -63,6 +64,7 @@ try{
         /^shared\/interactive\/v1\/[a-z0-9-]+\.m?js$/.test(name);
       if(ownModule){
         requests.push({disk,name,hostname:u.hostname});
+        if(disk&&failDiskModule&&name==='shared/interactive/v1/interactive-lesson-runtime.js')return r.abort();
         if(name==='shared/interactive/v1/platform-api.js')return js(api);
         return js(await readFile(name));
       }
@@ -165,6 +167,12 @@ try{
   assert.equal(await disk.locator('#practice-log .practice-condition').count(),4);
   assert(requests.every(x=>!x.disk),'offline file does not look for adjacent runtime');
   await ctx.setOffline(false);
+  failDiskModule=true;
+  await disk.locator('#collabLauncher').click();
+  await disk.getByText('Для совместного урока нужен интернет.',{exact:false}).waitFor();
+  failDiskModule=false;
+  await Promise.all([disk.waitForEvent('load'),disk.locator('#reloadSharedLesson').click()]);
+  await disk.waitForURL(/#log$/);
   await openRole(disk,'teacher');
   assert(requests.some(r=>r.disk&&r.hostname==='arthur200014.github.io'&&r.name==='shared/interactive/v1/interactive-lesson-runtime.js'));
   assert.equal((await db(room+'/meta')).sessionId,meta.sessionId);

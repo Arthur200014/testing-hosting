@@ -791,7 +791,7 @@ function prepareSharedLesson(){
 async function requestSharedLesson(){
   setModal('<h2>Совместный урок</h2><p>Загружаем подключение…</p>');$('collabModalBack').classList.add('open');
   try{await prepareSharedLesson();renderModal()}
-  catch(_){setModal('<h2>Не удалось подключиться</h2><p>Для совместного урока нужен интернет. Гайд можно продолжить самостоятельно.</p><div class="collab-actions"><button class="system-btn primary" id="retrySharedLesson">Повторить</button></div>');$('retrySharedLesson').onclick=requestSharedLesson}
+  catch(_){setModal('<h2>Не удалось подключиться</h2><p>Для совместного урока нужен интернет. Гайд можно продолжить самостоятельно.</p><div class="collab-actions"><button class="system-btn primary" id="reloadSharedLesson">Обновить страницу</button></div>');$('reloadSharedLesson').onclick=()=>location.reload()}
 }
 const $=id=>document.getElementById(id), clone=o=>JSON.parse(JSON.stringify(o));
 let browserClientId=sessionStorage.getItem(CLIENT_ID_KEY);if(!browserClientId){browserClientId=`browser-${crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)}`;sessionStorage.setItem(CLIENT_ID_KEY,browserClientId)}
