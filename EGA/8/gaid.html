@@ -646,7 +646,24 @@ window.MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']],proc
 </aside>
 
 <script>
-const API_URL = "https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec";
+const PVZ_GUIDE_APP_ID='ege08-pvz-derivative-theory-full-actions-v97';
+function pvzRuntimeBase(){
+ return location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
+}
+let pvzDataPromise=null,pvzControlIdentity=null,pvzSharedIdentity=null,pvzResultQueue=null;
+function preparePVZData(){
+ if(!pvzDataPromise){
+  pvzDataPromise=import(pvzRuntimeBase()+'platform-data.js').then(({createPlatformData})=>{
+   const data=createPlatformData();
+   const project=identity=>identity.verified?{egeStudentId:identity.id,egeStudentName:identity.name||'Ученик',egeStudentCode:identity.code}:{};
+   pvzControlIdentity=data.createIdentity({legacyProjection:project});
+   pvzSharedIdentity=data.createIdentity({key:PVZ_GUIDE_APP_ID+':student',legacyProjection:project});
+   pvzResultQueue=data.createResultQueue({key:STUDENT_KEYS.queue,format:'flat',limit:Number.MAX_SAFE_INTEGER});
+   return data;
+  }).catch(()=>{pvzDataPromise=null;throw new Error('Для входа и сохранения результата нужен интернет.')});
+ }
+ return pvzDataPromise;
+}
 const TEST_COMMON = {
   taskNumber: 8,
   topicId: "task-08",
@@ -684,16 +701,20 @@ function currentResultStudent(){
   const name=localStorage.getItem(STUDENT_KEYS.name)||student?.name||"Ученик";
   return {id:id||code,verifiedId:id,name,code,verified:!!id};
 }
-function saveStudent(s){
-  student=s;
-  localStorage.setItem(STUDENT_KEYS.id,s.id);
-  localStorage.setItem(STUDENT_KEYS.name,s.name||"Ученик");
-  localStorage.setItem(STUDENT_KEYS.code,s.code);
-  renderStudent();
+async function saveStudent(identity){
+  await preparePVZData();
+  student=pvzControlIdentity.save(identity);renderStudent();
+}
+function storePendingControlCode(code){
+  if(localStorage.getItem(STUDENT_KEYS.code)!==code){
+    localStorage.removeItem(STUDENT_KEYS.id);localStorage.removeItem(STUDENT_KEYS.name);
+  }
+  localStorage.setItem(STUDENT_KEYS.code,code);
 }
 function clearStudent(){
-  student=null;
-  [STUDENT_KEYS.id,STUDENT_KEYS.name,STUDENT_KEYS.code].forEach(k=>localStorage.removeItem(k));
+  controlValidationRun++;student=null;
+  if(pvzControlIdentity)pvzControlIdentity.clear();
+  else [STUDENT_KEYS.id,STUDENT_KEYS.name,STUDENT_KEYS.code].forEach(k=>localStorage.removeItem(k));
   renderStudent();
 }
 function renderStudent(){
@@ -720,37 +741,25 @@ function renderStudent(){
 function escapeHTML(value){
   return String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 }
-function jsonp(params){
-  return new Promise((resolve,reject)=>{
-    const cb="pvzCb_"+Date.now()+"_"+Math.random().toString(36).slice(2);
-    const script=document.createElement("script");
-    const timeout=setTimeout(()=>finish(new Error("Сервер не ответил")),60000);
-    function finish(value){
-      clearTimeout(timeout); delete window[cb]; script.remove();
-      value instanceof Error?reject(value):resolve(value);
-    }
-    window[cb]=data=>finish(data);
-    script.onerror=()=>finish(new Error("Не удалось связаться с сервером"));
-    script.src=API_URL+"?"+new URLSearchParams({...params,callback:cb});
-    document.head.appendChild(script);
-  });
-}
 async function validateStudentCode(code){
-  const data=await jsonp({action:"validateStudent",code});
-  const src=data&&data.student?data.student:data;
-  const id=src&&(src.studentId||src.id);
-  const name=src&&(src.studentName||src.name);
-  if(!id||data&&(data.ok===false||data.valid===false||data.success===false)){
-    const e=new Error(data&&(data.message||data.error)||"Код ученика не найден");e.terminal=true;throw e;
-  }
-  return {id:String(id),name:String(name||"Ученик"),code,verified:true};
+  const runtime=await preparePVZData();
+  return runtime.studentAuth({code,cacheBust:false,callbackNamePrefix:'pvzCb',
+   timeoutError:()=>new Error("Сервер не ответил"),networkError:()=>new Error("Не удалось связаться с сервером"),
+   parseResponse:data=>{
+    const src=data?.student||data,id=src?.studentId||src?.id,name=src?.studentName||src?.name;
+    if(!id||data&&(data.ok===false||data.valid===false||data.success===false)){
+     const error=new Error(data?.message||data?.error||"Код ученика не найден");error.terminal=true;throw error;
+    }
+    return {id:String(id),name:String(name||"Ученик"),code,verified:true};
+   }
+  });
 }
 let controlValidationRun=0;
 async function verifyControlStudentInBackground(code){
   if(!code)return;const run=++controlValidationRun;let attempt=0;
   while(run===controlValidationRun && (localStorage.getItem(STUDENT_KEYS.code)||"")===code){
     attempt++;
-    try{const v=await validateStudentCode(code);if(run!==controlValidationRun)return;saveStudent(v);return;}
+    try{const v=await validateStudentCode(code);if(run!==controlValidationRun)return;await saveStudent(v);return;}
     catch(e){if(run!==controlValidationRun)return;if(e.terminal)return;await new Promise(r=>setTimeout(r,1500));}
   }
 }
@@ -766,28 +775,14 @@ function eventId(){
   return globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID():
     "pvz-"+Date.now()+"-"+Math.random().toString(36).slice(2);
 }
-function readQueue(){
-  try{return JSON.parse(localStorage.getItem(STUDENT_KEYS.queue)||"[]")}catch(e){return[]}
-}
-function writeQueue(items){localStorage.setItem(STUDENT_KEYS.queue,JSON.stringify(items))}
 function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
-function withTimeoutPromise(promise,ms,message){
-  return Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(message||'Превышено время ожидания.')),ms))]);
-}
-function jsonpResult(params,timeout=15000){
-  return new Promise((resolve,reject)=>{
-    const cb='pvzResultCheck_'+Date.now()+'_'+Math.random().toString(36).slice(2),script=document.createElement('script');
-    let settled=false;
-    const timer=setTimeout(()=>finish(new Error('Сервер не подтвердил результат.')),timeout);
-    function finish(err,value){if(settled)return;settled=true;clearTimeout(timer);try{delete window[cb]}catch{}script.remove();err?reject(err):resolve(value)}
-    window[cb]=data=>finish(null,data);
-    script.onerror=()=>finish(new Error('Не удалось проверить сохранение результата.'));
-    script.src=API_URL+'?'+new URLSearchParams({...params,callback:cb,requestId:Date.now()});
-    document.head.appendChild(script);
-  });
+async function confirmPortableResult(params){
+ const runtime=await preparePVZData();
+ return runtime.studentAuth({params:{...params,requestId:Date.now()},timeout:15000,cacheBust:false,callbackNamePrefix:'pvzResultCheck',
+  timeoutError:()=>new Error('Сервер не подтвердил результат.'),networkError:()=>new Error('Не удалось проверить сохранение результата.')});
 }
 async function confirmTestSubmission(payload){
-  const data=await jsonpResult({
+  const data=await confirmPortableResult({
     action:'checkTestSubmission',
     eventId:payload.eventId,
     studentId:payload.studentId||payload.studentCode||'',
@@ -796,21 +791,23 @@ async function confirmTestSubmission(payload){
     testDate:payload.testDate||'',
     scorePercent:payload.scorePercent,
     durationSeconds:payload.durationSeconds
-  },15000);
+  });
   if(data?.ok===false)throw new Error(data.error||'Сервер отклонил проверку результата.');
-  return data?.confirmed===true?data:null;
+  return data?.confirmed===true&&(data.eventId==null||data.eventId===payload.eventId)?data:null;
 }
 async function postResult(payload){
-  const send={...payload,action:'submitTest',programId:'EGE_MATH'};
+  const {_playerKey,...result}=payload;
+  const runtime=await preparePVZData();
+  const send={...result,action:'submitTest',programId:'EGE_MATH'};
   let sendError=null;
   try{
     // Локальные HTML часто не могут прочитать ответ Apps Script из-за CORS/redirect.
     // Сам POST отправляем без ожидания читаемого ответа, а сохранение подтверждаем JSONP-проверкой по таблице.
-    await withTimeoutPromise(fetch(API_URL,{
+    await fetch(runtime.url,{
       method:'POST',mode:'no-cors',redirect:'follow',
       headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body:JSON.stringify(send)
-    }),15000,'Сервер долго принимает результат.');
+      body:JSON.stringify(send),signal:AbortSignal.timeout(15000)
+    });
   }catch(e){sendError=e}
   for(const pause of [250,650,1400,2600]){
     await sleep(pause);
@@ -824,23 +821,42 @@ async function postResult(payload){
   }
   throw sendError||new Error('Сервер пока не подтвердил сохранение результата.');
 }
+const pendingResultsInFlight=new Map();
 async function submitTestResult(payload){
+ const id=payload.eventId;
+ if(pendingResultsInFlight.has(id))return pendingResultsInFlight.get(id);
+ const delivery=(async()=>{
   try{
-    const result=await postResult(payload);
-    const queue=readQueue().filter(x=>!x||x.eventId!==payload.eventId);writeQueue(queue);
-    return {ok:true,result};
-  }catch(e){
-    const queue=readQueue();
-    const i=queue.findIndex(x=>x&&x.eventId===payload.eventId);
-    if(i<0)queue.push(payload);else queue[i]=payload;
-    writeQueue(queue);return {ok:false,queued:true,error:e.message};
+   await preparePVZData();
+   const queued=pvzResultQueue.read().find(item=>item?.eventId===id);
+   if(!queued)pvzResultQueue.queue(payload);
+   const result=await postResult(queued||payload);
+   pvzResultQueue.remove(id);
+   return {ok:true,result};
+  }catch(error){
+   // Import failure can happen before the common queue is available (downloaded
+   // file offline). Keep the original plain queue shape until it can load.
+   if(!pvzResultQueue){
+    try{
+     const items=JSON.parse(localStorage.getItem(STUDENT_KEYS.queue)||'[]');
+     const queue=Array.isArray(items)?items:[];
+     if(!queue.some(item=>item?.eventId===id))localStorage.setItem(STUDENT_KEYS.queue,JSON.stringify([...queue,payload]));
+    }catch{}
+   }
+   return {ok:false,queued:true,error:error.message};
   }
+ })().finally(()=>pendingResultsInFlight.delete(id));
+ pendingResultsInFlight.set(id,delivery);return delivery;
 }
-async function flushResultQueue(){
-  if(!navigator.onLine)return;
-  const queue=readQueue(),left=[];
-  for(const item of queue){try{await postResult(item)}catch(e){left.push(item)}}
-  writeQueue(left);
+let pvzFlush=null;
+function flushResultQueue(){
+ if(pvzFlush)return pvzFlush;
+ const stored=localStorage.getItem(STUDENT_KEYS.queue);
+ if(!navigator.onLine||!stored||stored==='[]')return Promise.resolve();
+ pvzFlush=preparePVZData().then(async()=>{
+  for(const entry of pvzResultQueue.read())if(entry?.eventId)await submitTestResult(entry);
+ }).catch(()=>{}).finally(()=>{pvzFlush=null});
+ return pvzFlush;
 }
 addEventListener('online',flushResultQueue);
 setInterval(flushResultQueue,60000);
@@ -1468,7 +1484,7 @@ $('#btnLogin').onclick=()=>{
   const err=$('#loginError'),btn=$('#btnLogin');
   if(!code){err.textContent='Введите код ученика.';return}
   btn.disabled=false;err.textContent='';
-  localStorage.setItem(STUDENT_KEYS.code,code);
+  storePendingControlCode(code);
   student=currentResultStudent()||{id:code,name:'Ученик',code,verified:false};
   renderStudent();
   const ret=loginReturn;
@@ -3801,53 +3817,76 @@ if(codeFromUrl&&!student){
 </script>
 
 <script type="module">
-const E=id=>document.getElementById(id), APP_ID='ege08-pvz-derivative-theory-full-actions-v97', SCHEMA=3;
-const API_URL_SHARED='https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec';
+const E=id=>document.getElementById(id), APP_ID=PVZ_GUIDE_APP_ID, SCHEMA=3;
 const FIREBASE_CONFIG={apiKey:'AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo',authDomain:'ega-mathematica.firebaseapp.com',databaseURL:'https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app',projectId:'ega-mathematica',storageBucket:'ega-mathematica.firebasestorage.app',messagingSenderId:'177632223541',appId:'1:177632223541:web:fbc532216359e34665ec7c',measurementId:'G-K9FZYGKPZS'};
-const TEACHER_HASH='b0a83a3919eba1d2a99034f2d94e5a47590f1710595c04bd64b5c8f21456a7c6';
 const clone=v=>v==null?v:JSON.parse(JSON.stringify(v)),uid=()=>globalThis.crypto?.randomUUID?.()||('id-'+Date.now().toString(36)+Math.random().toString(36).slice(2));
-let F=null,db=null,connected=false,role='',participantId='',participantName='',memberRef=null,unsubs=[],members={},participants={},validationRun=0,seenActions=new Set(),currentRun='';
-const clientKey=APP_ID+':client', studentKey=APP_ID+':student';let clientId=sessionStorage.getItem(clientKey)||('client-'+uid());sessionStorage.setItem(clientKey,clientId);
-async function ensureFirebase(){if(F)return F;const [{initializeApp},{getDatabase,ref,get,set,update,remove,onValue,onChildAdded,onDisconnect,runTransaction,serverTimestamp}]=await Promise.all([import('https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js'),import('https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js')]);const app=initializeApp(FIREBASE_CONFIG);db=getDatabase(app);F={ref,get,set,update,remove,onValue,onChildAdded,onDisconnect,runTransaction,serverTimestamp};return F}
+let transport=null,realtime=null,ink=null,cursor=null,presence=null,sharedRuntimePromise=null,connected=false,role='',participantId='',participantName='',verifiedMemberId='',unsubs=[],members={},participants={},validationRun=0,seenActions=new Set(),currentRun='';
+const clientKey=APP_ID+':client';let clientId=sessionStorage.getItem(clientKey)||('client-'+uid());sessionStorage.setItem(clientKey,clientId);
+function preparePVZRealtime(){
+ if(!sharedRuntimePromise){
+  sharedRuntimePromise=import(pvzRuntimeBase()+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
+   const lesson=createInteractiveLessonRuntime({ui:false,results:false,data:false,
+    realtime:{config:FIREBASE_CONFIG,namespace:'sharedGuides',appId:APP_ID,sessionId:'currentSession',
+     onReconnect:()=>{if(connected)return publishPresence()}}});
+   realtime=lesson.realtime;transport=realtime.transport;
+   ink=realtime.createDrawing({path:'pads/strokes'});
+   cursor=realtime.createTeacherCursor({path:cursorPath,element:()=>null,getRole:()=>role,hasSession:()=>connected&&tool==='off',
+    makePayload:cursorPayload,renderCursor:(_el,value)=>renderTeacherCursor(value),
+    publish:value=>value?transport.set(cursorPath,value):undefined});
+  }).catch(()=>{sharedRuntimePromise=null;throw new Error('Для совместного урока нужен интернет. Можно продолжить самостоятельно или обновить страницу.')});
+ }
+ return sharedRuntimePromise;
+}
 function fbTimeout(p,ms,label){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(label||'Firebase не ответил вовремя.')),ms))])}
-function watchFirebaseConnected(){try{return F.onValue(F.ref(db,'.info/connected'),s=>{window.__PVZ_FIREBASE_CONNECTED__=s.val()===true})}catch{return()=>{}}}
+function watchFirebaseConnected(){return transport.subscribeConnection(snapshot=>{window.__PVZ_FIREBASE_CONNECTED__=snapshot.val()===true})}
 async function ensureFirebaseReady(){
   // Не блокируем вход ожиданием .info/connected: в некоторых браузерах (в т.ч. Яндекс)
   // WebSocket может переключаться на long-polling дольше 10 секунд. Реальную доступность
   // проверяют следующие get/set/runTransaction с собственными таймаутами.
-  await fbTimeout(ensureFirebase(),15000,'Не удалось загрузить Firebase.');
+  await fbTimeout(preparePVZRealtime(),15000,'Не удалось загрузить Firebase.');
   if(!window.__PVZ_FB_WATCH_STARTED__){window.__PVZ_FB_WATCH_STARTED__=true;watchFirebaseConnected()}
-  return F
+  return transport
 }
 let waitingSessionOff=null,joinSerial=0;function stopWaitingSession(){if(waitingSessionOff){try{waitingSessionOff()}catch{}waitingSessionOff=null}}
-const rootPath=()=>`sharedGuides/${APP_ID}/currentSession`,rootRef=()=>F.ref(db,rootPath()),stateRef=()=>F.ref(db,rootPath()+'/state'),navRef=()=>F.ref(db,rootPath()+'/state/nav'),progressRef=()=>F.ref(db,rootPath()+'/state/progress'),actionsRef=()=>F.ref(db,rootPath()+'/state/actions'),participantsRef=()=>F.ref(db,rootPath()+'/state/participants'),membersRef=()=>F.ref(db,rootPath()+'/members'),padsRef=()=>F.ref(db,rootPath()+'/pads'),cursorRef=()=>F.ref(db,rootPath()+'/messages/teacherCursor'),scrollPullRef=()=>F.ref(db,rootPath()+'/messages/scrollPull');
+const navPath='state/nav',progressPath='state/progress',actionsPath='state/actions',participantsPath='state/participants',
+ membersPath='members',padsPath='pads',cursorPath='messages/teacherCursor',scrollPullPath='messages/scrollPull';
 function freshState(){return{nav:{screen:'home',stationId:0,gameId:0,key:'',runId:'',resultHTML:'',ownerClient:'',ownerName:'',ownerSavesResult:false,startedAt:0,early:false},progress:{stars:{},gstars:{},done:{},ok:0,bad:0},theme:document.body.dataset.theme||'day',notes:'',participants:{},actions:{}}}
 const modal=E('lessonModal'),mbody=E('lessonModalBody'),mactions=E('lessonModalActions');
 function openModal(){modal.classList.remove('hidden')}function closeModal(){modal.classList.add('hidden')}function msg(t,bad=false){const x=E('lessonModalMsg');x.textContent=t||'';x.classList.toggle('bad',!!bad)}function modalView(title,html){E('lessonModalTitle').textContent=title;mbody.innerHTML=html;mactions.innerHTML='';msg('');openModal()}function addAction(label,fn,ghost=false){const b=document.createElement('button');b.textContent=label;if(ghost)b.classList.add('ghost');b.onclick=fn;mactions.appendChild(b)}
-async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function roleHome(){modalView('Совместный урок','<p>Гайд работает и без входа. В совместном уроке синхронизируются все действия и переходы. Обычная прокрутка у каждого своя; учитель может разово нажать «СКРОЛЛ СЮДА», чтобы переместить учеников на свой уровень.</p>');addAction('Я учитель',teacherLogin);addAction('Я ученик',studentEntry);addAction('Закрыть',closeModal,true)}
-function teacherLogin(){modalView('Вход учителя','<input class="lesson-modal-input" id="teacherCodeShared" type="password" placeholder="КОД УЧИТЕЛЯ">');addAction('Войти',async()=>{if(await sha(E('teacherCodeShared').value)!==TEACHER_HASH){msg('Неверный код.',true);return}role='teacher';participantId='teacher';participantName='Учитель';teacherDecision()});addAction('Назад',roleHome,true)}
+function teacherLogin(){modalView('Вход учителя','<input class="lesson-modal-input" id="teacherCodeShared" type="password" placeholder="КОД УЧИТЕЛЯ">');addAction('Войти',async()=>{const code=E('teacherCodeShared').value;try{const data=await preparePVZData();if(code!==code.trim()||!await data.verifyTeacher(code)){msg('Неверный код.',true);return}role='teacher';participantId='teacher';participantName='Учитель';teacherDecision()}catch(e){msg(e.message,true)}});addAction('Назад',roleHome,true)}
 function teacherDecision(){modalView('Совместный урок','<p>Восстановить прошлый совместный урок или начать новый чистый сеанс?</p>');addAction('Восстановить прошлый урок',restoreTeacher);addAction('Начать новый урок',newTeacher);addAction('Назад',roleHome,true)}
-async function newTeacher(){msg('Подключаемся…');try{await ensureFirebaseReady();const fresh={meta:{appId:APP_ID,schemaVersion:SCHEMA,createdAt:Date.now()},state:freshState(),pads:{boardEpoch:0,strokes:{}},members:{},messages:{}};msg('Открываем новый урок…');await fbTimeout(F.set(rootRef(),fresh),15000,'Firebase не подтвердил создание урока.');window.PVZBridge?.applyProgress(fresh.state.progress);window.PVZBridge?.applyNav(fresh.state.nav);connectAs('teacher','teacher','Учитель',fresh.state);closeModal()}catch(e){msg('Не удалось открыть урок: '+(e.message||e),true)}}
-async function restoreTeacher(){msg('Подключаемся…');try{await ensureFirebaseReady();const s=await fbTimeout(F.get(rootRef()),15000,'Firebase не ответил при восстановлении.');if(!s.exists()){msg('Прошлого урока нет. Создайте новый.',true);return}const v=s.val();if(v.meta?.schemaVersion!==SCHEMA){msg('Прошлый урок создан другой версией. Начните новый.',true);return}connectAs('teacher','teacher','Учитель',v.state||freshState());closeModal()}catch(e){msg('Не удалось восстановить урок: '+(e.message||e),true)}}
-function savedStudent(){try{return JSON.parse(localStorage.getItem(studentKey)||'null')}catch{return null}}function normalizeCode(v){return String(v||'').trim().toUpperCase()}function tempKey(code){return'code_'+normalizeCode(code).replace(/[^A-Z0-9_-]/g,'').slice(0,80)}
-function studentEntry(){const s=savedStudent();if(s?.code){modalView('Вход ученика',`<p>Продолжить как <b>${esc(s.name||'Ученик')}</b>?</p>`);addAction('Подключиться',()=>joinStudent(s.code,s));addAction('Другой ученик',studentCode,true);addAction('Назад',roleHome,true)}else studentCode()}
-function studentCode(){modalView('Вход ученика','<p>Введите личный код. Совместный урок откроется сразу после подключения к текущему сеансу; имя проверится в фоне.</p><input class="lesson-modal-input" id="studentCodeShared" placeholder="ЛИЧНЫЙ КОД">');addAction('Подключиться',async()=>{const code=normalizeCode(E('studentCodeShared').value);if(!code){msg('Введите код.',true);return}localStorage.setItem('egeStudentCode',code);localStorage.setItem(studentKey,JSON.stringify({code,name:'Ученик',verified:false}));await joinStudent(code,null)});addAction('Назад',roleHome,true)}
+async function newTeacher(){msg('Подключаемся…');try{await ensureFirebaseReady();const fresh={meta:{appId:APP_ID,schemaVersion:SCHEMA,createdAt:Date.now()},state:freshState(),pads:{boardEpoch:0,strokes:{}},members:{},messages:{}};msg('Открываем новый урок…');await fbTimeout(transport.set('',fresh),15000,'Firebase не подтвердил создание урока.');window.PVZBridge?.applyProgress(fresh.state.progress);window.PVZBridge?.applyNav(fresh.state.nav);connectAs('teacher','teacher','Учитель',fresh.state);closeModal()}catch(e){msg('Не удалось открыть урок: '+(e.message||e),true)}}
+async function restoreTeacher(){msg('Подключаемся…');try{await ensureFirebaseReady();const s=await fbTimeout(transport.get(''),15000,'Firebase не ответил при восстановлении.');if(!s.exists()){msg('Прошлого урока нет. Создайте новый.',true);return}const v=s.val();if(v.meta?.schemaVersion!==SCHEMA){msg('Прошлый урок создан другой версией. Начните новый.',true);return}connectAs('teacher','teacher','Учитель',v.state||freshState());closeModal()}catch(e){msg('Не удалось восстановить урок: '+(e.message||e),true)}}
+function savedStudent(){try{return pvzSharedIdentity.load()}catch{return null}}function normalizeCode(v){return String(v||'').trim().toUpperCase()}function tempKey(code){return'code_'+normalizeCode(code).replace(/[^A-Z0-9_-]/g,'').slice(0,80)}
+async function studentEntry(){try{await preparePVZData()}catch(e){msg(e.message,true);return}const s=savedStudent();if(s?.code){modalView('Вход ученика',`<p>Продолжить как <b>${esc(s.name||'Ученик')}</b>?</p>`);addAction('Подключиться',()=>joinStudent(s.code,s));addAction('Другой ученик',studentCode,true);addAction('Назад',roleHome,true)}else studentCode()}
+function studentCode(){modalView('Вход ученика','<p>Введите личный код. Совместный урок откроется сразу после подключения к текущему сеансу; имя проверится в фоне.</p><input class="lesson-modal-input" id="studentCodeShared" placeholder="ЛИЧНЫЙ КОД">');addAction('Подключиться',async()=>{const code=normalizeCode(E('studentCodeShared').value);if(!code){msg('Введите код.',true);return}storePendingControlCode(code);pvzSharedIdentity.save({code,name:'Ученик',verified:false});await joinStudent(code,null)});addAction('Назад',roleHome,true)}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function validate(code){return new Promise((resolve,reject)=>{const cb='__pvzGuide_'+Date.now()+'_'+Math.random().toString(36).slice(2),sc=document.createElement('script');let settled=false;const timer=setTimeout(()=>done(new Error('Сервер не ответил')),60000);function done(err,val){if(settled)return;settled=true;clearTimeout(timer);try{delete window[cb]}catch{}sc.remove();err?reject(err):resolve(val)}window[cb]=d=>{const src=d?.student||d?.data||d?.result||d||{},id=src.studentId??src.id??d?.studentId??d?.id,name=src.studentName??src.name??d?.studentName??d?.name;if(d&&(d.ok===false||d.valid===false||d.success===false)||id==null||id===''){const e=new Error(d?.message||d?.error||'Код не найден');e.terminal=true;return done(e)}done(null,{id:String(id),name:String(name||'Ученик'),code})};sc.onerror=()=>done(new Error('Не удалось связаться с сервером'));sc.src=API_URL_SHARED+'?'+new URLSearchParams({action:'validateStudent',code,callback:cb});document.head.appendChild(sc)})}
+async function validate(code){
+ const data=await preparePVZData();
+ return data.studentAuth({code,cacheBust:false,callbackNamePrefix:'__pvzGuide',
+  timeoutError:()=>new Error('Сервер не ответил'),networkError:()=>new Error('Не удалось связаться с сервером'),
+  parseResponse:d=>{
+   const src=d?.student||d?.data||d?.result||d||{},id=src.studentId??src.id??d?.studentId??d?.id,name=src.studentName??src.name??d?.studentName??d?.name;
+   if(d&&(d.ok===false||d.valid===false||d.success===false)||id==null||id===''){
+    const e=new Error(d?.message||d?.error||'Код не найден');e.terminal=true;throw e;
+   }
+   return{id:String(id),name:String(name||'Ученик'),code};
+  }});
+}
 async function joinStudent(raw,cached){
   const code=normalizeCode(raw);if(!code)return;
   const serial=++joinSerial;stopWaitingSession();msg('Подключаемся к уроку…');
   try{
     await ensureFirebaseReady();if(serial!==joinSerial)return;
-    const root=await fbTimeout(F.get(rootRef()),15000,'Firebase не ответил при входе.');if(serial!==joinSerial)return;
+    const root=await fbTimeout(transport.get(''),15000,'Firebase не ответил при входе.');if(serial!==joinSerial)return;
     if(!root.exists()){
       msg('Учитель ещё не открыл урок. Ожидаем…');
-      waitingSessionOff=F.onValue(rootRef(),s=>{if(!s.exists()||serial!==joinSerial)return;stopWaitingSession();joinStudent(code,cached)});
+      waitingSessionOff=realtime.subscribe('',s=>{if(!s.exists()||serial!==joinSerial)return;stopWaitingSession();joinStudent(code,cached)});
       return;
     }
     const serverState=root.val()?.state||freshState(),serverParticipants=clone(serverState.participants||{}),key=tempKey(code);let assignedName=cached?.name||'';
-    const tr=await fbTimeout(F.runTransaction(participantsRef(),cur=>{
+    const tr=await fbTimeout(transport.transaction(participantsPath,cur=>{
       const x=clone(cur||serverParticipants||{});let existing=x[key];
       if(existing){assignedName=existing.name||assignedName||'Ученик';return x}
       
@@ -3857,16 +3896,29 @@ async function joinStudent(raw,cached){
     }),15000,'Firebase не подтвердил место ученика.');
     if(serial!==joinSerial)return;
     if(!tr.committed){
-      const again=await fbTimeout(F.get(participantsRef()),12000,'Не удалось проверить место ученика.'),x=again.val()||{};
+      const again=await fbTimeout(transport.get(participantsPath),12000,'Не удалось проверить место ученика.'),x=again.val()||{};
       if(!x[key]){msg('Не удалось занять место. Нажмите подключиться ещё раз.',true);return}
       assignedName=x[key].name||assignedName||'Ученик';
     }
-    role='student';participantId=key;participantName=assignedName;connectAs('student',key,assignedName,serverState);closeModal();applyStudentApproval();
-    if(cached?.verified&&cached?.id&&cached?.name){F.update(F.ref(db,rootPath()+'/state/participants/'+key),{name:cached.name,verified:true,verifiedStudentId:cached.id}).catch(()=>{});participantName=cached.name;applyStudentApproval();return}
+    role='student';participantId=key;participantName=assignedName;verifiedMemberId=cached?.verified?cached.id||'':'';connectAs('student',key,assignedName,serverState);closeModal();applyStudentApproval();
+    if(cached?.verified&&cached?.id&&cached?.name){transport.update(`state/participants/${key}`,{name:cached.name,verified:true,verifiedStudentId:cached.id}).catch(()=>{});participantName=cached.name;applyStudentApproval();return}
     setTimeout(()=>validateLoop(code,key),0);
   }catch(e){if(serial!==joinSerial)return;msg('Не удалось подключиться к уроку: '+(e.message||e),true)}
 }
-async function validateLoop(code,key){const run=++validationRun;let attempt=0;while(run===validationRun&&connected&&role==='student'){attempt++;paintWho('проверяем имя · попытка '+attempt);try{const v=await validate(code);if(run!==validationRun)return;participantName=v.name;localStorage.setItem('egeStudentId',v.id);localStorage.setItem('egeStudentName',v.name);localStorage.setItem('egeStudentCode',code);localStorage.setItem(studentKey,JSON.stringify({code,id:v.id,name:v.name,verified:true}));await F.update(F.ref(db,rootPath()+'/state/participants/'+key),{name:v.name,verified:true,verifiedStudentId:v.id});if(memberRef)F.update(memberRef,{name:v.name,studentId:v.id}).catch(()=>{});applyStudentApproval();return}catch(e){if(run!==validationRun)return;if(e.terminal){paintWho('код не найден · урок продолжается');return}paintWho('сервер не ответил · повторяем');await new Promise(r=>setTimeout(r,1500))}}}
+async function validateLoop(code,key){
+ const run=++validationRun;let attempt=0;
+ while(run===validationRun&&connected&&role==='student'){
+  attempt++;paintWho('проверяем имя · попытка '+attempt);
+  try{
+   const identity=await validate(code);
+   if(run!==validationRun||participantId!==key)return;
+   participantName=identity.name;verifiedMemberId=identity.id;pvzSharedIdentity.save({...identity,verified:true});
+   await transport.update(`${participantsPath}/${key}`,{name:identity.name,verified:true,verifiedStudentId:identity.id});
+   if(connected&&run===validationRun)await publishPresence();
+   applyStudentApproval();return;
+  }catch(e){if(run!==validationRun)return;if(e.terminal){paintWho('код не найден · урок продолжается');return}paintWho('сервер не ответил · повторяем');await new Promise(r=>setTimeout(r,1500))}
+ }
+}
 function paintWho(status=''){E('lessonWho').textContent=(participantName||'Участник')+(status?' · '+status:'')}
 
 let studentApproved=false;
@@ -3890,13 +3942,13 @@ function applyStudentApproval(){
  }else if(connected)window.__PVZ_SHARED_ACTIVE=true;
 }
 async function setStudentAccess(key,allow){
- if(!connected||role!=='teacher'||!F||!participants?.[key])return;
+ if(!connected||role!=='teacher'||!transport||!participants?.[key])return;
  try{
-  await F.update(F.ref(db,rootPath()+'/state/participants/'+key),{
+  await transport.update(`state/participants/${key}`,{
    approved:!!allow,decision:allow?'approved':'denied',decidedAt:Date.now()
   });
   if(!allow){
-   await F.runTransaction(navRef(),nav=>{
+   await transport.transaction(navPath,nav=>{
     if(!nav||nav.screen!=='station'||nav.key!=='B'||!Array.isArray(nav.controlPlayers))return;
     const before=nav.controlPlayers;
     const remaining=before.filter(p=>String(p?.participantId||'')!==String(key));
@@ -3981,21 +4033,26 @@ function applyScrollPull(p){
   }));
 }
 async function teacherPullScroll(){
-  if(!connected||role!=='teacher'||!F)return;
+  if(!connected||role!=='teacher'||!transport)return;
   const payload=makeScrollPullPayload();
-  try{await F.set(scrollPullRef(),payload)}catch(e){console.warn('scroll pull failed',e)}
+  try{await transport.set(scrollPullPath,payload)}catch(e){console.warn('scroll pull failed',e)}
 }
-async function connectAs(r,id,name,initial){connected=true;role=r;participantId=id;participantName=name;participants=clone(initial?.participants||{});studentApproved=false;window.__PVZ_SHARED_ACTIVE=r==='teacher';applyStudentApproval();clearSubs();applySharedState(initial||freshState());memberRef=F.ref(db,rootPath()+'/members/'+clientId);F.set(memberRef,{id:clientId,userId:id,studentId:'',name,role:r,online:true,lastSeen:F.serverTimestamp()}).catch(()=>{});try{F.onDisconnect(memberRef).update({online:false,lastSeen:F.serverTimestamp()}).catch(()=>{})}catch{}
-  unsubs.push(F.onValue(navRef(),s=>{if(s.exists())window.PVZBridge?.applyNav(s.val())}));
-  unsubs.push(F.onValue(progressRef(),s=>{if(s.exists())window.PVZBridge?.applyProgress(s.val())}));
-  unsubs.push(F.onValue(F.ref(db,rootPath()+'/state/theme'),s=>{if(s.exists())window.PVZBridge?.applyTheme(s.val())}));
-  unsubs.push(F.onValue(F.ref(db,rootPath()+'/state/notes'),s=>{if(s.exists())window.PVZBridge?.applyNotes(s.val())}));
-  unsubs.push(F.onValue(participantsRef(),s=>{participants=s.val()||{};applyStudentApproval();renderPresence()}));
-  unsubs.push(F.onValue(membersRef(),s=>{members=s.val()||{};renderPresence()}));
-  seenActions.clear();unsubs.push(F.onChildAdded(actionsRef(),snap=>{const a=snap.val();if(!a||seenActions.has(snap.key))return;seenActions.add(snap.key);if(a.authorClient===clientId)return;window.PVZBridge?.queueReplay?.(a,snap.key)}));
-  unsubs.push(F.onValue(padsRef(),s=>applyPads(s.val()||{})));unsubs.push(F.onValue(cursorRef(),s=>renderTeacherCursor(s.val())));
+async function publishPresence(){
+ if(!connected)return;
+ await transport.set(`${membersPath}/${clientId}`,{id:clientId,userId:participantId,studentId:role==='student'?verifiedMemberId:'',name:participantName,role,online:true,lastSeen:realtime.timestamp()});
+ presence??=realtime.createPresence(clientId);await presence.afterWrite();
+}
+async function connectAs(r,id,name,initial){connected=true;role=r;participantId=id;participantName=name;participants=clone(initial?.participants||{});studentApproved=false;window.__PVZ_SHARED_ACTIVE=r==='teacher';applyStudentApproval();clearSubs();applySharedState(initial||freshState());publishPresence().catch(()=>{});
+  unsubs.push(realtime.subscribe(navPath,s=>{if(s.exists())window.PVZBridge?.applyNav(s.val())}));
+  unsubs.push(realtime.subscribe(progressPath,s=>{if(s.exists())window.PVZBridge?.applyProgress(s.val())}));
+  unsubs.push(realtime.subscribe('state/theme',s=>{if(s.exists())window.PVZBridge?.applyTheme(s.val())}));
+  unsubs.push(realtime.subscribe('state/notes',s=>{if(s.exists())window.PVZBridge?.applyNotes(s.val())}));
+  unsubs.push(realtime.subscribe(participantsPath,s=>{participants=s.val()||{};applyStudentApproval();renderPresence()}));
+  unsubs.push(realtime.subscribe(membersPath,s=>{members=s.val()||{};renderPresence()}));
+  seenActions.clear();unsubs.push(realtime.subscribeChildAdded(actionsPath,snap=>{const a=snap.val();if(!a||seenActions.has(snap.key))return;seenActions.add(snap.key);if(a.authorClient===clientId)return;window.PVZBridge?.queueReplay?.(a,snap.key)}));
+  unsubs.push(realtime.subscribe(padsPath,s=>applyPads(s.val()||{})));cursor.start();unsubs.push(()=>cursor.stop());
   scrollPullPrimed=false;lastScrollPullId='';
-  unsubs.push(F.onValue(scrollPullRef(),snap=>{const p=snap.val()||null,id=String(p?.id||'');if(!scrollPullPrimed){scrollPullPrimed=true;lastScrollPullId=id;return}if(!id||id===lastScrollPullId)return;lastScrollPullId=id;if(p?.authorClient===clientId)return;applyScrollPull(p)}));
+  unsubs.push(realtime.subscribe(scrollPullPath,snap=>{const p=snap.val()||null,id=String(p?.id||'');if(!scrollPullPrimed){scrollPullPrimed=true;lastScrollPullId=id;return}if(!id||id===lastScrollPullId)return;lastScrollPullId=id;if(p?.authorClient===clientId)return;applyScrollPull(p)}));
   E('lessonFab').classList.add('hidden');E('lessonMini').classList.remove('hidden');E('boardToolbar').classList.add('connected');paintWho();renderPresence();updateBoardPermissions();return true}
 function applySharedState(st){window.PVZBridge?.applyProgress(st?.progress||{});window.PVZBridge?.applyTheme(st?.theme||'day');window.PVZBridge?.applyNotes(st?.notes||'');window.PVZBridge?.applyNav(st?.nav||{screen:'home',stationId:0,gameId:0,key:'',runId:'',resultHTML:'',ownerClient:'',ownerName:'',ownerSavesResult:false,startedAt:0,early:false});currentRun=st?.nav?.runId||''}
 function applyActionWhenReady(a){window.PVZBridge?.queueReplay?.(a,a?.id||'')}
@@ -4040,7 +4097,15 @@ function participantsView(){
  };
  fillParticipants();addAction('Закрыть',closeModal,true);
 }
-async function disconnect(removeParticipant=false){validationRun++;joinSerial++;stopWaitingSession();clearSubs();window.PVZBridge?.resetActionQueue?.();window.__PVZ_SHARED_ACTIVE=false;if(memberRef)try{await F.update(memberRef,{online:false,lastSeen:F.serverTimestamp()})}catch{}if(removeParticipant&&role==='student'&&participantId)try{await F.remove(F.ref(db,rootPath()+'/state/participants/'+participantId))}catch{}connected=false;role='';participantId='';participantName='';memberRef=null;studentApproved=false;approvalOverlay.classList.add('hidden');E('lessonMini').classList.add('hidden');E('lessonFab').classList.remove('hidden');E('boardToolbar').classList.remove('connected');hideCursors();updateBoardPermissions()}
+async function disconnect(removeParticipant=false){
+ validationRun++;joinSerial++;stopWaitingSession();clearSubs();realtime?.session.stop();
+ window.PVZBridge?.resetActionQueue?.();window.__PVZ_SHARED_ACTIVE=false;connected=false;
+ await presence?.stop();
+ if(removeParticipant&&role==='student'&&participantId)try{await transport.remove(`${participantsPath}/${participantId}`)}catch{}
+ role='';participantId='';participantName='';verifiedMemberId='';studentApproved=false;
+ approvalOverlay.classList.add('hidden');E('lessonMini').classList.add('hidden');E('lessonFab').classList.remove('hidden');
+ E('boardToolbar').classList.remove('connected');hideCursors();updateBoardPermissions();
+}
 function onlineStudents(){
   const byUser=new Map();
   for(const m of Object.values(members||{})){
@@ -4086,23 +4151,23 @@ let actionCounter=0;
 window.PVZSharedAPI={
  getClientId:()=>clientId,getParticipantId:()=>participantId,getParticipantName:()=>participantName,getRole:()=>role,
  getOnlineStudents:()=>onlineStudents(),chooseOnlineStudent,chooseControlPlayers,showTeacherStartsGame:()=>{modalView('Контроль запускает учитель','<p>Учитель выбирает, кто будет отвечать в контроле.</p>');addAction('Закрыть',closeModal,true)},showNoStudent:()=>{modalView('Некому проходить отработку','<p>Сначала подключите хотя бы одного ученика к совместному уроку. Учитель отвечать в отработке прототипов не может.</p>');addAction('Закрыть',closeModal,true)},
- async recordAction(a,fast=false){if(!connected||!F||!permitted()||window.PVZBridge?.isApplying?.())return;const now=Date.now(),id=String(now).padStart(13,'0')+'_'+String(++actionCounter).padStart(6,'0')+'_'+clientId.replace(/[^A-Za-z0-9_-]/g,'').slice(-18),payload={...a,id,authorClient:clientId,author:participantId,authorName:participantName,at:now};seenActions.add(id);try{await F.set(F.ref(db,rootPath()+'/state/actions/'+id),payload)}catch{}},
- async syncNav(n){if(!connected||!F||!permitted())return;currentRun=n?.runId||'';
+ async recordAction(a,fast=false){if(!connected||!transport||!permitted()||window.PVZBridge?.isApplying?.())return;const now=Date.now(),id=String(now).padStart(13,'0')+'_'+String(++actionCounter).padStart(6,'0')+'_'+clientId.replace(/[^A-Za-z0-9_-]/g,'').slice(-18),payload={...a,id,authorClient:clientId,author:participantId,authorName:participantName,at:now};seenActions.add(id);try{await transport.set(`state/actions/${id}`,payload)}catch{}},
+ async syncNav(n){if(!connected||!transport||!permitted())return;currentRun=n?.runId||'';
    try{
     const next=clone(n);
     if(next?.key==='B'&&next.runId&&(next.screen==='station'||next.screen==='result')){
-      await F.runTransaction(navRef(),prev=>{
+      await transport.transaction(navPath,prev=>{
         if(!prev||prev.key!=='B'||String(prev.runId||'')!==String(next.runId))return;
         if((+prev.controlRevision||0)>=(+next.controlRevision||0))return;
         return next;
       },{applyLocally:false});
-    }else await F.set(navRef(),next);
+    }else await transport.set(navPath,next);
    }catch(e){console.warn('Не удалось синхронизировать ход',e)}
   },
- async startSharedGame(n){if(!connected||!F||!permitted())return;currentRun=n?.runId||'';try{await F.set(navRef(),clone(n))}catch{}},
- async syncProgress(p){if(connected&&F&&permitted())F.set(progressRef(),clone(p)).catch(()=>{})},
- async syncTheme(t){if(connected&&F&&permitted())F.set(F.ref(db,rootPath()+'/state/theme'),t).catch(()=>{})},
- syncNotes:(()=>{let t=0;return v=>{clearTimeout(t);t=setTimeout(()=>{if(connected&&F&&permitted())F.set(F.ref(db,rootPath()+'/state/notes'),String(v||'')).catch(()=>{})},180)}})()
+ async startSharedGame(n){if(!connected||!transport||!permitted())return;currentRun=n?.runId||'';try{await transport.set(navPath,clone(n))}catch{}},
+ async syncProgress(p){if(connected&&transport&&permitted())transport.set(progressPath,clone(p)).catch(()=>{})},
+ async syncTheme(t){if(connected&&transport&&permitted())transport.set('state/theme',t).catch(()=>{})},
+ syncNotes:(()=>{let t=0;return v=>{clearTimeout(t);t=setTimeout(()=>{if(connected&&transport&&permitted())transport.set('state/notes',String(v||'')).catch(()=>{})},180)}})()
 };
 E('lessonFab').onclick=roleHome;E('lessonPeople').onclick=participantsView;E('lessonScrollHere').onclick=teacherPullScroll;
 E('lessonFinishGame').onclick=async()=>{
@@ -4117,7 +4182,7 @@ E('lessonFinishGame').onclick=async()=>{
   }
   setTimeout(updateTeacherFinishButton,150);
 };
-E('lessonEnd').onclick=()=>disconnect(false);E('lessonIdentity').onclick=async()=>{const wasStudent=role==='student';await disconnect(wasStudent);if(wasStudent){localStorage.removeItem(studentKey);localStorage.removeItem('egeStudentId');localStorage.removeItem('egeStudentName');localStorage.removeItem('egeStudentCode')}roleHome()};E('lessonModal').addEventListener('click',e=>{if(e.target===E('lessonModal'))closeModal()});
+E('lessonEnd').onclick=()=>disconnect(false);E('lessonIdentity').onclick=async()=>{const wasStudent=role==='student';await disconnect(wasStudent);if(wasStudent){pvzSharedIdentity?.clear();controlValidationRun++;student=null;renderStudent()}roleHome()};E('lessonModal').addEventListener('click',e=>{if(e.target===E('lessonModal'))closeModal()});
 setInterval(updateTeacherFinishButton,300);updateTeacherFinishButton();
 
 /* ===== Общая доска v98: рисование по всему экрану + адаптивные семантические координаты ===== */
@@ -4292,7 +4357,7 @@ function scheduleLocalStrokeRender(){
   drawRAF=requestAnimationFrame(()=>{drawRAF=0;if(drawing)renderStroke(drawing)});
 }
 function queueStrokeWrite(s){
-  if(!connected||!F||!s||!permitted())return;
+  if(!connected||!transport||!s||!permitted())return;
   pendingStrokeWrites.set(s.id,clone(s));
   if(activeStrokeWrites.has(s.id))return;
   activeStrokeWrites.add(s.id);
@@ -4300,7 +4365,7 @@ function queueStrokeWrite(s){
     try{
       while(pendingStrokeWrites.has(s.id)){
         const latest=pendingStrokeWrites.get(s.id);pendingStrokeWrites.delete(s.id);
-        await F.set(F.ref(db,rootPath()+'/pads/strokes/'+s.id),latest).catch(()=>{});
+        await ink.set(s.id,latest).catch(()=>{});
       }
     }finally{
       activeStrokeWrites.delete(s.id);
@@ -4367,7 +4432,7 @@ function eraseClientSegment(root,a,b){
   }
   for(const id of victims){
     const backup=boardCache[id];optimisticDeleted.add(id);delete boardCache[id];pendingStrokeWrites.delete(id);removeStrokeDom(id);
-    if(connected&&F)F.remove(F.ref(db,rootPath()+'/pads/strokes/'+id)).then(()=>optimisticDeleted.delete(id)).catch(()=>{optimisticDeleted.delete(id);boardCache[id]=backup;renderStroke(backup)});
+    if(connected&&transport)ink.remove(id).then(()=>optimisticDeleted.delete(id)).catch(()=>{optimisticDeleted.delete(id);boardCache[id]=backup;renderStroke(backup)});
     else optimisticDeleted.delete(id);
   }
 }
@@ -4375,7 +4440,7 @@ function undoMine(){
   const author=participantId||('local-'+clientId),own=Object.values(boardCache).filter(s=>s&&s.authorId===author&&+s.epoch===boardEpoch&&!optimisticDeleted.has(s.id)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
   if(!own[0])return;
   const id=own[0].id,backup=boardCache[id];optimisticDeleted.add(id);delete boardCache[id];pendingStrokeWrites.delete(id);removeStrokeDom(id);
-  if(connected&&F)F.remove(F.ref(db,rootPath()+'/pads/strokes/'+id)).then(()=>optimisticDeleted.delete(id)).catch(()=>{optimisticDeleted.delete(id);boardCache[id]=backup;renderStroke(backup)});
+  if(connected&&transport)ink.remove(id).then(()=>optimisticDeleted.delete(id)).catch(()=>{optimisticDeleted.delete(id);boardCache[id]=backup;renderStroke(backup)});
   else optimisticDeleted.delete(id);
 }
 E('toolUndo').onclick=undoMine;
@@ -4387,11 +4452,13 @@ E('toolClear').onclick=async()=>{
   finishStroke();
   if(!connected){boardCache={};boardEpoch++;renderBoards();return}
   if(role!=='teacher'){alert('В совместном уроке очистить всё может только учитель.');return}
-  await F.runTransaction(F.ref(db,rootPath()+'/pads/boardEpoch'),v=>(+v||0)+1);await F.set(F.ref(db,rootPath()+'/pads/strokes'),null);
+  await transport.transaction('pads/boardEpoch',v=>(+v||0)+1);await ink.clear();
 };
 async function autoClearBoard(){
+  // Receiving a nav snapshot (including restoration) is not a new local action.
+  if(window.PVZBridge?.isApplying?.())return;
   finishStroke();boardCache={};renderBoards();
-  if(connected&&role==='teacher'&&F){try{await F.runTransaction(F.ref(db,rootPath()+'/pads/boardEpoch'),v=>(+v||0)+1);await F.set(F.ref(db,rootPath()+'/pads/strokes'),null)}catch{}}
+  if(connected&&role==='teacher'&&transport){try{await transport.transaction('pads/boardEpoch',v=>(+v||0)+1);await ink.clear()}catch{}}
   else if(!connected)boardEpoch++;
 }
 window.__PVZ_RESET_BOARD__=()=>{autoClearBoard().catch(()=>{})};
@@ -4420,15 +4487,13 @@ function applyPads(pads){
   }
   boardCache=merged;renderBoards();
 }
-let cursorLast=0;
-document.addEventListener('pointermove',e=>{
-  if(!connected||role!=='teacher'||tool!=='off'||performance.now()-cursorLast<75)return;
-  const root=e.target.closest?.('.screen,#theoryOverlayRoot');if(!root)return;
-  const svg=directBoardLayer(root);if(!svg)return;
-  const a=underlyingAnchor(root,svg,e.clientX,e.clientY);if(!a)return;
-  cursorLast=performance.now();const r=a.getBoundingClientRect();
-  F.set(cursorRef(),{anchorId:a.dataset.inkAnchor,x:(e.clientX-r.left)/Math.max(1,r.width),y:(e.clientY-r.top)/Math.max(1,r.height),at:Date.now()}).catch(()=>{});
-});
+function cursorPayload(e){
+ const root=e.target.closest?.('.screen,#theoryOverlayRoot');if(!root)return null;
+ const svg=directBoardLayer(root);if(!svg)return null;
+ const a=underlyingAnchor(root,svg,e.clientX,e.clientY);if(!a)return null;
+ const r=a.getBoundingClientRect();
+ return {anchorId:a.dataset.inkAnchor,x:(e.clientX-r.left)/Math.max(1,r.width),y:(e.clientY-r.top)/Math.max(1,r.height),at:Date.now()};
+}
 function renderTeacherCursor(c,fromGeometry=false){
   if(!fromGeometry)lastTeacherCursorData=c;
   hideCursors();if(role==='teacher'||!c||Date.now()-(c.at||0)>2500)return;
