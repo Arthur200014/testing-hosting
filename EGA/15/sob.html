@@ -130,6 +130,8 @@
   <script>
   (async()=>{
     'use strict';
+    const startControl=document.getElementById('startBtn');
+    startControl.disabled=true;
     let entry='../../shared/interactive/v1/';
     if(location.protocol==='file:'){
       const packed=document.getElementById('egeResultsModules').textContent.trim();
@@ -221,7 +223,7 @@
 
     function finish(){clearInterval(timer);const sec=Math.round((Date.now()-startAt)/1000),percent=Math.round(points/30*100),rank=percent===100?'Супердетектив':percent>=80?'Детектив':percent>=60?'Навигатор':'Стажёр';$('#resultPercent').textContent=percent+'%';$('#resultCorrect').textContent=points+'/30';$('#resultTime').textContent=fmt(sec);$('#resultRank').textContent=rank;$('#mistakeList').innerHTML=issues.length?'<li><b>Нужно повторить:</b></li>'+issues.map(x=>'<li>'+x+'</li>').join(''):'<li>Все методы и маршруты выбраны с первой попытки!</li>';$('#resultOverlay').classList.remove('hidden');$('#sendState').textContent='Отправляем результат…';for(let i=0;i<5;i++)setTimeout(()=>burst(innerWidth*(.2+i*.15),innerHeight*.35),i*120);send(percent,sec)}
     key.addEventListener('pointerdown',keyDown);window.addEventListener('pointermove',keyMove,{passive:false});window.addEventListener('pointerup',keyUp);$('#checkRoute').addEventListener('click',checkRoute);$('#startBtn').addEventListener('click',start);$('#studentCode').addEventListener('keydown',e=>{if(e.key==='Enter')start()});$('#restartBtn').addEventListener('click',()=>location.reload());$('#soundBtn').addEventListener('click',()=>{sound=!sound;$('#soundBtn').textContent=sound?'🔊':'🔇';if(sound)tone(620,.1)});
-    $('#studentCode').value=data.identity.load().code;stars();render();
+    $('#studentCode').value=data.identity.load().code;stars();render();startControl.disabled=false;
   })();
   </script>
 </body>

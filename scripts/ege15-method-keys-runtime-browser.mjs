@@ -89,6 +89,8 @@ try {
   const selectStep=(page,n)=>page.locator(`#routeBank .routeCard[data-step="${n}"]`);
   const order=async(page,steps)=>{for(const n of steps)await selectStep(page,n).click()};
   const authAs=async (page,code)=>{
+    // The form markup is present before the async bundled adapters bind submit.
+    await page.waitForFunction(()=>document.querySelectorAll('#doors .doorUnit').length===3);
     await page.locator('#studentCode').fill(code.toLowerCase());
     await page.locator('#studentCode').press('Enter');
   };
