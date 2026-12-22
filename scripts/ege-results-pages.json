@@ -23,5 +23,6 @@
   "EGA/15/ogr.html": ["personal-game-results.js", "platform-data.js", "identity-store.js"],
   "EGA/15/obr.html": ["personal-game-results.js", "platform-data.js", "identity-store.js"],
   "EGA/5/флэшбэк12.html": ["personal-game-results.js"],
-  "EGA/9/флэшбэк6.html": ["personal-game-results.js"]
+  "EGA/9/флэшбэк6.html": ["personal-game-results.js"],
+  "EGA/1/флэшбэк2.html": ["personal-game-results.js"]
 }
