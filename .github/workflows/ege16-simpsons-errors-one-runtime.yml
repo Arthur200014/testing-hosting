@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'EGA/16/найди1.html'
+      - 'EGA/16/найди2.html'
       - 'scripts/ege16-simpsons-errors-one-runtime-browser.mjs'
       - '.github/workflows/ege16-simpsons-errors-one-runtime.yml'
   workflow_dispatch:
@@ -12,6 +13,10 @@ jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,5 +40,5 @@ jobs:
           2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a  firebase-app.js
           3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6  firebase-database.js
           HASHES
-      - name: Verify the first Simpsons Error Lab in isolated Chromium
-        run: node scripts/ege16-simpsons-errors-one-runtime-browser.mjs "$RUNNER_TEMP"
+      - name: Verify Simpsons Error Lab part ${{ matrix.part }} in isolated Chromium
+        run: node scripts/ege16-simpsons-errors-one-runtime-browser.mjs "$RUNNER_TEMP" "${{ matrix.part }}"
