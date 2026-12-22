@@ -14,12 +14,14 @@ const deps=process.argv[2],port=19067,base='http://127.0.0.1:'+port;
 const resultServer=createServer();
 await new Promise((resolve,reject)=>resultServer.once('error',reject).listen(0,'127.0.0.1',resolve));
 const origin='http://127.0.0.1:'+resultServer.address().port;
-const project='demo-ega10-mine-'+randomUUID().slice(0,8),file='EGA/10/найди14.html',prefix='/testing-hosting/';
-const appId='ege10-minecraft-error-mine-v1',room=`sharedInteractives/${appId}/currentSession`,queueKey=appId+':pendingTestResults';
-const testId='EGE-10-MINECRAFT-ERROR-MINE-PROTOTYPES-1-4',teacherCode='MINE-FIXTURE-'+randomUUID().toUpperCase();
+const part=Number(process.argv[3]||1);assert([1,2].includes(part));
+const labels=part===1?'1-4':'5-9';
+const project='demo-ega10-mine-'+randomUUID().slice(0,8),file=`EGA/10/найди${part===1?'14':'59'}.html`,prefix='/testing-hosting/';
+const appId=`ege10-minecraft-error-mine${part===1?'':'-part2'}-v1`,room=`sharedInteractives/${appId}/currentSession`,queueKey=appId+':pendingTestResults';
+const testId=`EGE-10-MINECRAFT-ERROR-MINE-PROTOTYPES-${labels}`,teacherCode='MINE-FIXTURE-'+randomUUID().toUpperCase();
 const raw=await readFile(file,'utf8'),normalized=raw.replace(/\r\n/g,'\n');
 const bank=normalized.split('const QUESTIONS=')[1].split('function freshState')[0];
-assert.equal(createHash('sha256').update(bank).digest('hex'),'09049bac833069bcc197f8463e1af1d0056c5a4d4200a50566752d766455b671');
+assert.equal(createHash('sha256').update(bank).digest('hex'),part===1?'09049bac833069bcc197f8463e1af1d0056c5a4d4200a50566752d766455b671':'649dfe5e26de64dd4031c5c7a8daf5e44645e1b97f727bb639f019a6d9a46d2a');
 const pool=JSON.parse(bank.split(';\nconst TYPE_META=')[0]),byId=Object.fromEntries(pool.map(q=>[q.id,q]));
 assert(!raw.includes('www.gstatic.com/firebasejs')&&!raw.includes('script.google.com')&&!raw.includes('const TEACHER_CODE='));
 const fixture=raw.replace(/const firebaseConfig=\{[^;]*\};/,'const firebaseConfig='+JSON.stringify({
@@ -170,7 +172,11 @@ try{
   for(const key of [ka,kb]){
     assert.equal(started.decks[key].length,12);
     const counts={};for(const id of started.decks[key])counts[byId[id].type]=(counts[byId[id].type]||0)+1;
-    assert.deepEqual(counts,{percent:3,mix:3,alloy:3,move:3});
+    if(part===1)assert.deepEqual(counts,{percent:3,mix:3,alloy:3,move:3});
+    else{
+      assert.deepEqual(Object.keys(counts).sort(),['complex','joint','productivity','train','water']);
+      assert.deepEqual(Object.values(counts).sort(),[2,2,2,3,3]);
+    }
     assert.equal(new Set(started.decks[key]).size,12);
   }
   await teacher.mouse.move(840,340);await pairA.locator('#teacherCursor').waitFor();
@@ -210,9 +216,9 @@ try{
   await partial.goto(origin+'/departure');await until(()=>accepted.has(partialId),'partial result sent on actual same-origin navigation');
   assert.equal(posts.filter(({p})=>p.eventId===partialId).length,1);assert.equal(accepted.get(partialId).totalCount,1);
 
-  const disk=await visit('disk',{disk:true});await disk.getByRole('heading',{name:/ШАХТА\s*ОШИБОК/}).waitFor();
+  const disk=await visit('disk',{disk:true});await disk.getByRole('heading',{name:part===1?/^ШАХТА\s*ОШИБОК$/:/^ШАХТА\s*ОШИБОК II$/}).waitFor();
   await disk.locator('#howBtn').click();await disk.locator('#howBox').waitFor();
   assert(requests.every(x=>x.client!=='disk'),'idle local download makes no core request');
   assert.deepEqual(new Set(auth),new Set(Object.keys(profiles)));assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
-  console.log('EGE 10 Error Mine part 1 Chromium PASS: 12 problems per pupil, 4 prototypes, real hold/repair/steps, turn, pointer/ink/restore, old and same-ID scores, solo 12, one exit score, standalone.');
+  console.log(`EGE 10 Error Mine part ${part} Chromium PASS: 12 problems per pupil, prototypes ${labels}, real hold/repair/steps, turn, pointer/ink/restore, old and same-ID scores, solo 12, one exit score, standalone.`);
 } finally {await browser?.close();emulator.kill();resultServer.closeAllConnections();resultServer.close();await rm(temp,{recursive:true,force:true});}
