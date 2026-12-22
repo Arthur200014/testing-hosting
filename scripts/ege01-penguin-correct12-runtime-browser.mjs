@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createHash,randomUUID} from 'node:crypto';
+import {createServer} from 'node:http';
+import {createRequire} from 'node:module';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {runInNewContext} from 'node:vm';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {setTimeout as sleep} from 'node:timers/promises';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const deps=process.argv[2],port=19094,emulatorBase='http://127.0.0.1:'+port,subpath='/testing-hosting/',file='EGA/1/correct12.html';
+const project='demo-ega01penguin-'+randomUUID().slice(0,8),teacherCode='EGE01-'+randomUUID().slice(0,8).toUpperCase();
+const alpha={code:'PENGUIN-A',studentId:'fixture-alpha',name:'Фикстура Альфа'},beta={code:'PENGUIN-B',studentId:'fixture-beta',name:'Фикстура Бета'};
+const appId='ege01-penguin-bridge-basic-planimetry-v3',testId='EGE-01-PENGUIN-BRIDGE-BASIC-FACTS';
+const room='sharedInteractives/'+appId+'/currentSession', queue=appId+':pendingTestResults';
+const raw=await readFile(file,'utf8'),bank=raw.slice(raw.indexOf('  const facts=['),raw.indexOf('  function uuid('));
+assert.equal(createHash('sha256').update(bank).digest('hex'),'9f098f9c4468b791820c02b5e41da901db6a0497009b6427606cac482df2a352');
+assert.equal(createHash('sha256').update(raw.split('<script type="module">')[0]).digest('hex'),'1739ee32c825070a1499466b4d49e87e9d255edb7848b07e843bf793fba7dfd1');
+const source=bank.slice(bank.indexOf('=[')+1,bank.indexOf('].map(')+1);
+const facts=Array.from(runInNewContext(source,Object.create(null),{timeout:1000}),([id,chapter,truth,text,formula])=>({id,chapter,truth,text,formula}));
+assert.equal(facts.length,20);
+assert(!/gstatic\.com\/firebasejs|script\.google\.com\/macros/.test(raw));
+const fixture=raw.replace(/const firebaseConfig\s*=\s*\{[^;]*\};/,'const firebaseConfig='+JSON.stringify({
+  projectId:project,apiKey:'demo',appId:'demo',databaseURL:'https://'+project+'.firebaseio.com'
+})+';').replace(/const TEACHER_CODE='[^']+'/,'const TEACHER_CODE="'+teacherCode+'"');
+assert(!fixture.includes('.firebasedatabase.app')&&fixture.includes('const TEACHER_CODE="'+teacherCode+'"'));
+const historical={key:'',payload:{action:'submitTest',eventId:'fixture-old-attempt',studentId:'fictional-earlier',studentName:'Старый тест',
+  studentCode:'OLD-FIXTURE',testId,testDate:'2026-12-22',topicId:'task-01',topicName:'Планиметрия: базовые факты',
+  taskNumber:1,scorePercent:80,answeredCount:10,durationSeconds:34,schemaVersion:3,programId:'EGE_MATH'}};
+const posts=[],auth=[],errors=[],unexpected=[],modules=new Set();let refused='';
+const provider=createServer(async (req,res)=>{
+  assert.equal(req.method,'POST');assert.match(req.headers['content-type'],/^text\/plain/i);
+  let body='';for await(const chunk of req)body+=chunk;
+  const p=JSON.parse(body);posts.push(p);
+  res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'})
+    .end(JSON.stringify({ok:true,saved:true,eventId:p.eventId===refused?'wrong-receipt':p.eventId}));
+});
+await new Promise((ok,reject)=>provider.once('error',reject).listen(0,'127.0.0.1',ok));
+const origin='http://127.0.0.1:'+provider.address().port,temp=await mkdtemp(join(tmpdir(),'ega01-penguin-')),standalone=join(temp,'correct12.html');
+await writeFile(standalone,fixture);
+const api=(await readFile('shared/interactive/v1/platform-api.js','utf8'))
+  .replace(/url: 'https:\/\/script\.google\.com\/[^']+'/, "url: '"+origin+"/student'");
+assert(api.includes(origin+'/student'));
+async function db(path=''){
+  const output=await fetch(emulatorBase+'/'+path+'.json?ns='+project,{signal:AbortSignal.timeout(3000)});
+  assert.equal(output.status,200);return output.json();
+}
+const game=()=>db(room+'/state/game');
+async function until(fn,label){
+  for(let i=0;i<100;i++){if(await fn())return;await sleep(100)}
+  throw new Error('Timed out: '+label);
+}
+const emulator=spawn('java',['-jar',join(deps,'firebase-database-emulator-v4.11.2.jar'),'--host','127.0.0.1','--port',String(port)],{stdio:'inherit'});
+let browser;
+try{
+  await until(async()=>{assert.equal(emulator.exitCode,null);try{return await db()===null}catch{return false}},'emulator');
+  browser=await chromium.launch({executablePath:process.env.EGE01_CHROMIUM||undefined,
+    args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  async function visit({disk=false,legacy=false}={}){
+    const c=await browser.newContext({serviceWorkers:'block',viewport:{width:1360,height:840},reducedMotion:'reduce'});
+    c.setDefaultTimeout(15000);
+    await c.addInitScript(port=>{window.__INTERACTIVE_RTDB_EMULATOR__={host:'127.0.0.1',port}},port);
+    if(legacy)await c.addInitScript(({queue,historical})=>{
+      if(!localStorage.getItem('fixture-seeded')){localStorage.setItem(queue,JSON.stringify([historical]));localStorage.setItem('fixture-seeded','yes')}
+    },{queue,historical});
+    await c.route('**/*',async r=>{
+      const req=r.request(),u=new URL(req.url()),name=decodeURIComponent(u.pathname.slice(subpath.length));
+      const js=body=>r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
+      if(u.protocol==='file:'||u.origin===emulatorBase)return r.continue();
+      if(u.origin===origin&&name===file)return r.fulfill({contentType:'text/html',body:fixture});
+      const ownModule=(u.origin===origin||(disk&&u.hostname==='arthur200014.github.io'))&&
+        /^shared\/interactive\/v1\/[a-z0-9-]+\.m?js$/.test(name);
+      if(ownModule){
+        modules.add((disk?'disk:':'host:')+name);
+        if(name==='shared/interactive/v1/platform-api.js')return js(api);
+        return js(await readFile(name));
+      }
+      if(u.origin===origin&&u.pathname==='/student'){
+        if(req.method()==='POST')return r.continue();
+        const callback=u.searchParams.get('callback'),code=u.searchParams.get('code');
+        assert.equal(u.searchParams.get('action'),'validateStudent');assert.match(u.searchParams.get('_'),/^\d+$/);
+        assert.match(callback,/^egeValidate_\d+_\w+$/);auth.push(code);
+        const profile=[alpha,beta].find(p=>p.code===code);
+        const res=profile?{ok:true,studentId:profile.studentId,studentName:profile.name}:{ok:false,error:'Тестовый отказ'};
+        return js(callback+'('+JSON.stringify(res)+');');
+      }
+      if(/^https:\/\/www\.gstatic\.com\/firebasejs\/12\.18\.0\/firebase-(app|database)\.js$/.test(u.href))
+        return js(await readFile(join(deps,u.pathname.split('/').pop())));
+      if(u.hostname==='fonts.googleapis.com')return r.fulfill({contentType:'text/css',body:''});
+      if(u.hostname==='fonts.gstatic.com'||req.resourceType()==='image'||req.resourceType()==='media')return r.abort();
+      unexpected.push(req.method()+' '+u.hostname+u.pathname);return r.abort();
+    });
+    const page=await c.newPage();
+    page.on('dialog',dialog=>dialog.accept());page.on('pageerror',err=>errors.push(err.message));
+    page.on('websocket',ws=>{if(!ws.url().startsWith('ws://127.0.0.1:'+port+'/'))unexpected.push('non-emulator websocket')});
+    await page.goto(disk?pathToFileURL(standalone).href:origin+subpath+encodeURI(file));
+    return page;
+  }
+  const go=(p,id)=>p.locator('#'+id).click();
+  async function teacher(p,{limit=2,restore=false,invalid=false}={}){
+    await go(p,'lessonLaunch');await go(p,'asTeacher');
+    if(invalid){
+      await p.locator('#teacherCode').fill('WRONG-FIXTURE');
+      await p.locator('#teacherForm button').click();
+      await p.locator('#teacherStatus').getByText('Неверный код учителя',{exact:true}).waitFor();
+      assert.equal(await db(room+'/state'),null);
+    }
+    await p.locator('#teacherCode').fill(teacherCode);await p.locator('#teacherForm button').click();
+    if(restore)await go(p,'restoreLesson');
+    else{await go(p,'newLesson');await p.locator('[data-limit="'+limit+'"]').click();}
+    await p.locator('#lessonPanel.show #participantLabel').getByText('Учитель',{exact:true}).waitFor();
+  }
+  async function student(p,profile,{saved=false,wait=true,invalid=false}={}){
+    await go(p,'lessonLaunch');await go(p,'asStudent');
+    if(saved){
+      await p.locator('#lessonModal').getByText(profile.name,{exact:true}).waitFor();
+      await go(p,'useSaved');
+    }else{
+      if(invalid){
+        await p.locator('#studentCode').fill(teacherCode);await p.locator('#studentForm button').click();
+        await p.locator('#studentStatus').getByText('Код учителя нельзя использовать для входа ученика',{exact:true}).waitFor();
+        assert.equal(await db(room+'/state'),null);
+      }
+      await p.locator('#studentCode').fill(profile.code);await p.locator('#studentForm button').click();
+    }
+    if(wait){
+      await p.locator('#lessonPanel.show #participantLabel').getByText(profile.name,{exact:true}).waitFor().catch(async e=>{
+        console.error({profile,session:await p.locator('#lessonPanel').textContent(),auth,errors,unexpected,players:(await game())?.players});throw e;
+      });
+      await p.locator('#verificationText').getByText('✓ подтверждён',{exact:true}).waitFor();
+    }
+  }
+  function assertDeck(g,n){
+    assert.equal(g.deck.length,10*n);
+    assert.equal(new Set(g.deck).size,10*n);
+    const ids=g.deck.map(i=>facts[i].id);assert.equal(new Set(ids).size,10);
+    if(n===2)for(const id of new Set(ids))assert.equal(ids.filter(i=>i===id).length,2);
+  }
+  async function solve(p,pk,{wrong=false,spectator=null}={}){
+    const g=await game(),i=g.index,q=facts[g.deck[i]];
+    assert.equal(g.turnKey,pk);assert(q);
+    await p.locator('.statement').getByText(q.text,{exact:true}).waitFor();
+    assert.equal(await p.locator('.diagram img').evaluate(img=>img.complete&&img.naturalWidth===780),true);
+    if(wrong){
+      await p.locator('.answer[data-value="'+(!q.truth)+'"]:enabled').click();
+      await p.locator('#feedback').getByText('Ответ пока неверный',{exact:true}).waitFor();
+      if(spectator)await spectator.locator('#feedback').getByText('Ответ пока неверный',{exact:true}).waitFor();
+      assert.equal((await game()).turnKey,pk);
+      await go(p,'retryBtn');
+      await p.locator('#retryBtn').waitFor({state:'detached'});
+    }
+    await p.locator('.answer[data-value="'+q.truth+'"]:enabled').click();
+    await p.locator('#feedback .formula').getByText(q.formula,{exact:true}).waitFor();
+    await until(async()=>{const r=await game();return r.index>i||r.status==='finished'},'next task');
+    assert.equal((await game()).stats[pk].firstTryCorrect,g.stats[pk].firstTryCorrect+(wrong?0:1));
+  }
+
+  const disk=await visit({disk:true});
+  await disk.locator('#lessonLaunch').waitFor();assert.equal(modules.size,0,'downloaded shell starts without network');
+  await disk.context().close();
+  const t=await visit({legacy:true}),a=await visit(),b=await visit();
+  await until(()=>posts.length===1,'old nested record replayed');
+  assert.deepEqual(posts[0],historical.payload);
+  await student(a,alpha,{wait:false,invalid:true});
+  await a.locator('#lessonModal').getByText('Учитель ещё не открыл занятие',{exact:true}).waitFor();
+  assert.equal(await db(room+'/state'),null);assert.deepEqual(auth,[]);
+  await teacher(t,{limit:2,invalid:true});
+  await a.locator('#participantLabel').getByText(alpha.name,{exact:true}).waitFor();
+  await a.locator('#verificationText').getByText('✓ подтверждён',{exact:true}).waitFor();
+  assert.equal(await t.locator('#startSharedBtn').isDisabled(),true);
+  await student(b,beta);
+  await t.locator('#startSharedBtn:enabled').waitFor();
+  assert.equal((await db(room+'/state')).schemaVersion,3);
+  await go(t,'startSharedBtn');await until(async()=>(await game())?.status==='playing','pair game started');
+  const pair=await game(),[ak,bk]=pair.playerOrder;
+  assert.equal(pair.players[ak].verifiedStudentId,alpha.studentId);assert.equal(pair.players[bk].verifiedStudentId,beta.studentId);
+  assertDeck(pair,2);
+  await b.locator('.answer:disabled').first().waitFor();
+  assert.equal(await b.locator('.answer:enabled').count(),0,'other learner cannot answer the turn');
+  await t.locator('[data-tool="pencil"]').click();
+  await t.mouse.move(900,280);await t.mouse.down();await t.mouse.move(980,320,{steps:10});await t.mouse.up();
+  await until(async()=>Object.values((await db(room+'/state/strokes'))||{}).some(s=>s.done&&s.points.length>2),'line persisted on original path');
+  await a.locator('#boardLayer polyline').first().waitFor();
+  await t.reload();await teacher(t,{restore:true});
+  assert.equal((await game()).sessionId,pair.sessionId);assert.equal((await game()).turnKey,ak);
+  await t.locator('#boardLayer polyline').first().waitFor();
+  await t.mouse.move(850,260,{steps:10});await a.locator('#teacherCursor.show').waitFor();
+  await go(t,'clearBoard');await a.locator('#boardLayer polyline').first().waitFor({state:'detached'});
+  await solve(a,ak,{wrong:true,spectator:t});
+  await a.reload();await student(a,alpha,{saved:true});assert.equal((await game()).turnKey,bk);
+  await until(()=>posts.some(p=>p.eventId===pair.eventIds[ak]&&p.answeredCount===1),'native tab-exit progress');
+  const partial=posts.find(p=>p.eventId===pair.eventIds[ak]&&p.answeredCount===1);
+  assert.equal(partial.scorePercent,0);
+  assert.notEqual((await game()).submissions?.[ak]?.status,'saved','partial receipt never closes unfinished game');
+  await solve(b,bk);
+  await until(async()=>(await game())?.turnKey===ak,'turn alternates after correct choice');
+  await t.locator('#panelToggle').click();
+  refused=pair.eventIds[bk];await go(t,'earlyFinishBtn');
+  await until(async()=>(await game())?.submissions?.[ak]?.status==='saved'&&(await game())?.submissions?.[bk]?.status==='queued','wrong receipt was not accepted');
+  const finishedAt=new Date((await game()).finishedAt).toISOString();
+  const earlyA=posts.find(p=>p.eventId===pair.eventIds[ak]&&p.finishedAt===finishedAt),earlyB=posts.find(p=>p.eventId===pair.eventIds[bk]&&p.finishedAt===finishedAt);
+  assert.equal(earlyA?.scorePercent,0);assert.equal(earlyB?.scorePercent,100);assert.equal(earlyB?.maxScore,1);
+  assert.equal(earlyA?.studentId,alpha.studentId);assert.equal(earlyB?.studentId,beta.studentId);
+  assert.equal(earlyA?.testId,testId);assert.equal(earlyA?.programId,'EGE_MATH');assert.equal(earlyA?.taskNumber,1);
+  assert.equal(earlyA?.schemaVersion,3);assert.equal(earlyA?.action,'submitTest');assert.equal(earlyB?.studentMode,'2_students');
+  assert.equal(posts.filter(p=>p.eventId===refused).length,1);refused='';
+  const owners=[];
+  for(const p of [t,a,b]){
+    if(await p.evaluate(({key,eventId,playerKey})=>JSON.parse(localStorage.getItem(key)||'[]').some(x=>x.key===playerKey&&x.payload?.eventId===eventId),{key:queue,eventId:earlyB.eventId,playerKey:bk}))owners.push(p);
+  }
+  assert.equal(owners.length,1,'legacy {payload,key} queue retains one result owner');
+  const owner=owners[0];await owner.reload();
+  if(owner===t)await teacher(owner,{restore:true});
+  else await student(owner,owner===a?alpha:beta,{saved:true});
+  await until(()=>posts.filter(p=>p.eventId===earlyB.eventId).length===2,'same event retried once');
+  assert.deepEqual(posts.filter(p=>p.eventId===earlyB.eventId),[earlyB,earlyB]);
+  await until(async()=>(await game())?.submissions?.[bk]?.status==='saved','matching receipt observed');
+  for(const p of [a,b])await p.locator('.final-player .save-pill').getByText('✓ Результат сохранён',{exact:true}).nth(1).waitFor();
+  await a.context().close();await b.context().close();await t.context().close();
+
+  const soloT=await visit(),soloP=await visit();await teacher(soloT,{limit:1});await student(soloP,alpha);
+  await go(soloT,'startSharedBtn');await until(async()=>(await game())?.status==='playing','single pupil game started');
+  const single=await game(),pk=single.playerOrder[0];assert.notEqual(single.sessionId,pair.sessionId);assertDeck(single,1);
+  for(let i=0;i<10;i++)await solve(soloP,pk,{wrong:i===0});
+  await until(async()=>(await game())?.submissions?.[pk]?.status==='saved','all ten tasks saved');
+  const full=posts.filter(p=>p.eventId===single.eventIds[pk]);
+  assert.equal(full.length,1);assert.equal(full[0].scorePercent,90);
+  assert.equal(full[0].maxScore,10);assert.equal(full[0].score,9);assert.equal(full[0].studentMode,'1_student');
+  assert.deepEqual(auth.sort(),[alpha.code,alpha.code,beta.code].sort());
+  assert(modules.has('host:shared/interactive/v1/interactive-lesson-runtime.js'));
+  assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+  console.log('PASS EGE 1 Penguin Bridge: intact illustrated bank, two pupils and alternating turns, correction and all ten solo cards, restored board/cursor, partial-on-close, original nested queue and matching receipt retry');
+}finally{
+  await browser?.close();emulator.kill('SIGTERM');
+  await new Promise(resolve=>provider.close(resolve));
+  await rm(temp,{recursive:true,force:true});
+}
