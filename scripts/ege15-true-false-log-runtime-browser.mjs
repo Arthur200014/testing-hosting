@@ -31,6 +31,19 @@ const api=(await readFile('shared/interactive/v1/platform-api.js','utf8'))
   .replace(/teacherCodeHash: '[a-f0-9]+'/,"teacherCodeHash: '"+digest(teacherCode)+"'")
   .replace(/url: 'https:\/\/script\.google\.com\/[^']+'/,"url: '"+origin+"/student'");
 assert(api.includes(digest(teacherCode))&&api.includes(origin+'/student'));
+const dbTransport=(await readFile('shared/interactive/v1/firebase-transport.js','utf8')).replace(
+  'transaction: (path, change, options) => runTransaction(at(path), change, options),',
+  `transaction: async (path, change, options) => {
+    // Reproduce an SDK cold cache: before a server compare/retry, the first update callback sees null.
+    if(path==='state'&&window.__fixtureColdVerification){
+      window.__fixtureColdVerification=false;
+      window.__fixtureColdVerificationProbes=(window.__fixtureColdVerificationProbes||0)+1;
+      if(change(null)===undefined)return {committed:false,snapshot:await get(at(path))};
+    }
+    return runTransaction(at(path), change, options);
+  },`);
+assert(dbTransport.includes('__fixtureColdVerificationProbes'));
+
 const temp=await mkdtemp(join(tmpdir(),'ega15-truefalse-log-'));
 const standalone=join(temp,'correctlog.html');
 await writeFile(standalone,fixture);
@@ -86,6 +99,7 @@ try{
         modules.add((disk?'disk:':'host:')+name);
         if(disk&&stopDiskModule)return r.abort();
         if(name==='shared/interactive/v1/platform-api.js')return js(api);
+        if(name==='shared/interactive/v1/firebase-transport.js')return js(dbTransport);
         return js(await readFile(name));
       }
       if(u.origin===origin&&u.pathname==='/student'&&req.method()==='GET'){
@@ -93,7 +107,8 @@ try{
         assert.equal(u.searchParams.get('action'),'validateStudent');assert(!u.searchParams.has('_'));
         assert.match(callback,/^egeV_\w+$/);auth.push(code);
         if(code==='SYNTHETICB')await secondGate;
-        return js(callback+'('+JSON.stringify(pupils[code]?{ok:true,data:{student:pupils[code]}}:{ok:false,error:'Тестовый отказ'})+');');
+        const cold=code==='SYNTHETICA'?'window.__fixtureColdVerification=true;':'';
+        return js(cold+callback+'('+JSON.stringify(pupils[code]?{ok:true,data:{student:pupils[code]}}:{ok:false,error:'Тестовый отказ'})+');');
       }
       if(u.origin===origin&&u.pathname==='/student'&&req.method()==='POST'){
         const result=req.postDataJSON();
@@ -156,8 +171,13 @@ try{
   assert.equal(await db(app),null);assert.deepEqual(auth,[]);
   await teacher(host);
   await until(async()=>{
-    const g=await game();return (await text(a,'lessonConn')).includes('подтверждён')&&g?.players?.p1?.name===pupils.SYNTHETICA.name;
-  },'first fictional pupil is verified');
+    const g=await game(),verified=(await text(a,'lessonConn')).includes('подтверждён');
+    if(!verified)return false;
+    assert.equal(g?.players?.p1?.verifiedStudentId,pupils.SYNTHETICA.studentId,'successful label requires a committed verified identity');
+    assert.equal(g?.players?.p1?.name,pupils.SYNTHETICA.name);
+    return true;
+  },'first fictional pupil is verified after cold-cache retry');
+  assert.equal(await a.evaluate(()=>window.__fixtureColdVerificationProbes),1,'cold cache was exercised exactly once');
   assert(await host.locator('#startBtn').isDisabled());
   await student(b,'SYNTHETICB');
   await until(()=>auth.includes('SYNTHETICB'),'second pupil asks for verification');
