@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
 import {createHash,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -48,6 +49,23 @@ async function until(fn,label){
   for(let i=0;i<170;i++){const value=await fn();if(value)return value;await sleep(85)}
   throw Error('Timed out: '+label);
 }
+// Keep the real unload transport off Playwright routing: the old page/frame
+// may be gone before its browser keepalive request reaches an interceptor.
+const exitServer=createServer(async(req,res)=>{
+  if(req.url==='/fixture-exit'&&req.method==='GET'){
+    res.writeHead(200,{'Content-Type':'text/html'}).end('<title>Fixture exit</title>');return;
+  }
+  if(req.url!=='/result'||req.method!=='POST'){res.writeHead(404).end();return}
+  const chunks=[];for await(const chunk of req)chunks.push(chunk);
+  const p=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  assert.equal(p.action,'submitTest');assert.equal(p.programId,'EGE_MATH');
+  assert.equal(p.testId,testId);assert.equal(p.studentId,'fixture-p');assert.equal(p._playerKey,'p1');
+  posts.push({client:'partial',p});
+  accepted.set(p.eventId,p);
+  res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'})
+    .end(JSON.stringify({ok:true,eventId:p.eventId}));
+});
+await new Promise((ok,reject)=>exitServer.once('error',reject).listen(Number(new URL(origin).port),'127.0.0.1',ok));
 const emulator=spawn('java',['-jar',join(deps,'firebase-database-emulator-v4.11.2.jar'),'--host','127.0.0.1','--port',String(port)],{stdio:'inherit'});
 let browser;
 try{
@@ -66,7 +84,7 @@ try{
     await c.route('**/*',async r=>{
       const req=r.request(),u=new URL(req.url()),name=decodeURIComponent(u.pathname.slice(subpath.length));
       const js=body=>r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
-      if(u.protocol==='file:'||u.origin===base)return r.continue();
+      if(u.protocol==='file:'||u.origin===base||u.origin===origin&&u.pathname==='/fixture-exit')return r.continue();
       if(u.origin===origin&&name===file)return r.fulfill({contentType:'text/html',body:fixture});
       const ownModule=(u.origin===origin||(disk&&u.hostname==='arthur200014.github.io'))&&
         /^shared\/interactive\/v1\/[a-z0-9-]+\.m?js$/.test(name);
@@ -81,6 +99,7 @@ try{
         return js(callback+'('+JSON.stringify({ok:true,data:profiles[code]})+');');
       }
       if(u.origin===origin&&u.pathname==='/result'&&req.method()==='POST'){
+        if(client==='partial')return r.continue();
         const p=req.postDataJSON();posts.push({client,p});
         assert.equal(p.action,'submitTest');assert.equal(p.testId,testId);assert.equal(p.schemaVersion,3);
         assert.equal(p.taskNumber,11);assert.equal(p.programId,'EGE_MATH');assert.equal(p.topicId,'task-11');
@@ -236,15 +255,18 @@ try{
   await until(async()=> (await game())?.status==='playing','partial game starts');
   await play(partial,'p1');
   const partialId=(await game()).eventIds.p1;
-  await partial.goto('about:blank');
+  await partial.goto(origin+'/fixture-exit');
   await until(()=>accepted.has(partialId),'partial progress sent at actual page exit');
   assert.equal(posts.filter(({p})=>p.eventId===partialId).length,1);
   assert.equal(accepted.get(partialId).maxScore,1);
+  const persisted=await partial.evaluate(key=>JSON.parse(localStorage.getItem(key)||'[]'),queueKey);
+  assert.equal(persisted.filter(p=>p.eventId===partialId).length,1);
   assert.deepEqual(auth.sort(),['PUPILA','PUPILB','PUPILP','PUPILS']);
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
   console.log('PASS EGE 11 coefficients: waiting/pair graphs and ink, 15 solo, legacy queue and exact receipt, early/natural/exit, room restoration and downloaded entry');
 }finally{
   await browser?.close();
   emulator.kill('SIGTERM');
+  await new Promise(resolve=>exitServer.close(resolve));
   await rm(temp,{recursive:true,force:true});
 }
