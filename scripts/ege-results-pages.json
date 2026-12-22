@@ -5,6 +5,7 @@
   "EGA/12/formula.html": ["platform-data.js", "realtime-result-queue.js"],
   "EGA/12/mix.html": ["personal-game-results.js"],
   "EGA/12/выбрать утверждение.html": ["personal-game-results.js"],
+  "EGA/12/найди ошибку.html": ["personal-game-results.js"],
   "EGA/12/флэшбэк.html": ["personal-game-results.js"],
   "EGA/12/флэшбэк11.html": ["personal-game-results.js"],
   "EGA/5/флэшбэк12.html": ["personal-game-results.js"],
