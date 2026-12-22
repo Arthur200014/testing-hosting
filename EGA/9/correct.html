@@ -276,12 +276,31 @@ body.teacher-role .board-tools .teacher-only{display:inline-flex}
 </div>
 <div class="connection-toast" id="connectionToast"></div>
 <script type="module">
-import {initializeApp} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";import {getDatabase,ref,get,set,update,remove,onValue,onDisconnect,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
 const $=(s,c=document)=>c.querySelector(s),$$=(s,c=document)=>[...c.querySelectorAll(s)];
 const firebaseConfig={apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo",authDomain:"ega-mathematica.firebaseapp.com",databaseURL:"https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app",projectId:"ega-mathematica",storageBucket:"ega-mathematica.firebasestorage.app",messagingSenderId:"177632223541",appId:"1:177632223541:web:fbc532216359e34665ec7c",measurementId:"G-K9FZYGKPZS"};
-const API_URL="https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec",TEACHER_CODE="A7K4P9",APP_ID="ege09-marine-applied-theory-shared-v1",FIXED_SESSION_ID="currentSession",SCHEMA_VERSION=9,TOTAL=15,PROGRAM_ID="EGE_MATH",TEST_ID="EGE-09-MARINE-FORMULA-THEORY-V2";
+const APP_ID="ege09-marine-applied-theory-shared-v1",FIXED_SESSION_ID="currentSession",SCHEMA_VERSION=9,TOTAL=15,PROGRAM_ID="EGE_MATH",TEST_ID="EGE-09-MARINE-FORMULA-THEORY-V2";
+const statePath='state',membersPath='members',cardDragPath='interactions/cardDrag',feedbackPath='interactions/feedbackEvent';
+const pendingKey=`${APP_ID}:pendingResults`;
+let lessonPromise=null,data=null,realtime=null,transport=null,ink=null,queue=null,presence=null;
+function prepareLesson(){
+  if(!lessonPromise){
+    const base=location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
+    lessonPromise=import(base+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
+      const lesson=createInteractiveLessonRuntime({ui:false,results:false,data:{identity:{
+        extraLegacyKeys:['egeStudentProgramId','egeStudentVerified'],
+        decode:(_, {studentId,name,code})=>studentId&&code&&name&&(localStorage.getItem('egeStudentVerified')==='1'||name!=='Ученик')?
+          {studentId,studentName:name,code,programId:localStorage.getItem('egeStudentProgramId')||PROGRAM_ID}:null,
+        legacyProjection:value=>({egeStudentCode:value.code,egeStudentId:value.studentId,egeStudentName:value.studentName,
+          egeStudentProgramId:value.programId,egeStudentVerified:'1'})
+      }},realtime:{config:firebaseConfig,namespace:'sharedInteractives',appId:APP_ID,sessionId:FIXED_SESSION_ID}});
+      data=lesson.data;realtime=lesson.realtime;transport=realtime.transport;
+      ink=realtime.createDrawing({path:'strokes'});
+      queue=data.createResultQueue({key:pendingKey,format:'flat',limit:20});
+    }).catch(()=>{lessonPromise=null;throw new Error('Не удалось подключить урок. Проверьте интернет и обновите страницу.')});
+  }
+  return lessonPromise;
+}
 const CATS={"transform":"Преобразование формул","fractions":"Дробные формулы","powers":"Степени и корни","units":"Единицы измерения","meaning":"Неравенства и смысл ответа"},POOL=[{"id":"tr1","cat":"transform","t":"Дана формула E = mv²/2. Чтобы выразить v, можно записать v = √(2E/m).","ok":true,"why":"Умножаем на 2, делим на m: v² = 2E/m. Так как v — скорость, берём неотрицательный корень: v = √(2E/m)."},{"id":"tr2","cat":"transform","t":"Из формулы E = mv²/2 следует v = 2E/m.","ok":false,"why":"После переноса множителей получаем v² = 2E/m. Нужно ещё извлечь квадратный корень."},{"id":"tr3","cat":"transform","t":"Дана формула S = ab·sinα/2. Чтобы найти sinα, верно записать sinα = 2S/(ab).","ok":true,"why":"Умножаем обе части на 2 и делим на ab: sinα = 2S/(ab)."},{"id":"tr4","cat":"transform","t":"Из формулы S = ab·sinα/2 можно выразить a так: a = S/(2b·sinα).","ok":false,"why":"Правильно: 2S = ab·sinα, поэтому a = 2S/(b·sinα)."},{"id":"tr5","cat":"transform","t":"Дана формула T = 2π√(l/g). После деления на 2π получаем T/(2π) = √(l/g).","ok":true,"why":"Делим обе части равенства на один и тот же ненулевой множитель 2π. Переход верный."},{"id":"tr6","cat":"transform","t":"Из T = 2π√(l/g) следует l = gT²/(2π).","ok":false,"why":"После деления на 2π нужно возвести в квадрат: T²/(4π²) = l/g, поэтому l = gT²/(4π²)."},{"id":"fr1","cat":"fractions","t":"Дана формула Q = cm(t₂ − t₁). Чтобы выразить c, нужно разделить Q на m(t₂ − t₁).","ok":true,"why":"c является множителем, поэтому c = Q/[m(t₂−t₁)]."},{"id":"fr2","cat":"fractions","t":"В формуле Q = cm(t₂ − t₁) разность t₂ − t₁ можно заменить на t₁ − t₂ без изменения результата.","ok":false,"why":"При перестановке уменьшаемого и вычитаемого знак разности меняется, поэтому изменится и значение правой части."},{"id":"fr3","cat":"fractions","t":"Дана формула p = F/S. Чтобы выразить площадь S, верно записать S = F/p.","ok":true,"why":"Из pS = F получаем S = F/p."},{"id":"fr4","cat":"fractions","t":"Из формулы p = F/S следует F = p/S.","ok":false,"why":"Умножаем обе части на S: F = pS, а не p/S."},{"id":"fr5","cat":"fractions","t":"Дана формула I = U/R. Чтобы найти сопротивление, верно записать R = U/I.","ok":true,"why":"Из IR = U получаем R = U/I."},{"id":"fr6","cat":"fractions","t":"Из формулы I = U/R можно получить U = I/R.","ok":false,"why":"Умножаем обе части на R: U = IR."},{"id":"pow1","cat":"powers","t":"Дана формула P = A/t. Чтобы найти работу A, нужно умножить мощность на время: A = Pt.","ok":true,"why":"Из P = A/t после умножения на t получаем A = Pt."},{"id":"pow2","cat":"powers","t":"Из формулы P = A/t следует t = P/A.","ok":false,"why":"Из Pt = A получаем t = A/P."},{"id":"pow3","cat":"powers","t":"Дана формула F = mv²/R. Чтобы выразить скорость, сначала можно получить v² = FR/m.","ok":true,"why":"Умножаем на R и делим на m: v² = FR/m."},{"id":"pow4","cat":"powers","t":"Из формулы F = mv²/R следует v = FR/m.","ok":false,"why":"FR/m равно v². Для скорости нужно извлечь корень: v = √(FR/m)."},{"id":"pow5","cat":"powers","t":"Если после преобразования получилось v² = 25, а v обозначает скорость, в прикладной задаче выбирают v = 5.","ok":true,"why":"Алгебраически есть ±5, но скорость как модуль физической величины неотрицательна, поэтому подходит 5."},{"id":"pow6","cat":"powers","t":"Если v — скорость и получилось v² = 25, в ответ обязательно нужно записать два значения: 5 и −5.","ok":false,"why":"Отрицательное значение скорости как модуля не подходит. В ответе остаётся v = 5."},{"id":"un1","cat":"units","t":"Если в формулу длина должна подставляться в метрах, то 40 см нужно подставить как 0,4 м.","ok":true,"why":"В одном метре 100 сантиметров: 40 см = 40/100 м = 0,4 м."},{"id":"un2","cat":"units","t":"Если в формулу нужно подставить площадь в м², то 300 см² = 3 м².","ok":false,"why":"1 м² = 10 000 см², поэтому 300 см² = 0,03 м²."},{"id":"un3","cat":"units","t":"Верный перевод: 2 км = 2000 м.","ok":true,"why":"1 км = 1000 м, поэтому 2 км = 2000 м."},{"id":"un4","cat":"units","t":"Верный перевод: 72 км/ч = 72 м/с.","ok":false,"why":"Для перехода из км/ч в м/с делим на 3,6: 72 км/ч = 20 м/с."},{"id":"un5","cat":"units","t":"Чтобы перевести скорость из км/ч в м/с, можно разделить её числовое значение на 3,6.","ok":true,"why":"1 м/с = 3,6 км/ч, поэтому обратный перевод выполняется делением на 3,6."},{"id":"un6","cat":"units","t":"Чтобы перевести скорость из м/с в км/ч, нужно разделить её на 3,6.","ok":false,"why":"Из м/с в км/ч переходят умножением на 3,6."},{"id":"mn1","cat":"meaning","t":"Если в условии сказано, что величина должна быть не менее a, то записывают x ≥ a.","ok":true,"why":"«Не менее a» означает «a или больше», поэтому граница включается."},{"id":"mn2","cat":"meaning","t":"Фраза «величина не превышает a» означает x > a.","ok":false,"why":"«Не превышает a» означает x ≤ a."},{"id":"mn3","cat":"meaning","t":"Если после решения получилось n ≥ 6,3, а n — количество одинаковых деталей, то минимально возможное значение n равно 7.","ok":true,"why":"Количество деталей целое. Первое целое число, удовлетворяющее n ≥ 6,3, — это 7."},{"id":"mn4","cat":"meaning","t":"Если получилось n ≥ 6,3, то минимальное целое значение можно получить обычным округлением: n = 6.","ok":false,"why":"Нужно не округлять к ближайшему, а выбрать целое число, которое удовлетворяет неравенству. Это 7."},{"id":"mn5","cat":"meaning","t":"Если формула содержит √x, то значение x должно удовлетворять условию x ≥ 0.","ok":true,"why":"Под квадратным корнем в действительных числах должно стоять неотрицательное выражение."},{"id":"mn6","cat":"meaning","t":"Если после решения формулы получено значение, при котором её знаменатель обращается в ноль, это значение всё равно можно взять в ответ, если оно положительное.","ok":false,"why":"Деление на ноль невозможно. Такое значение недопустимо независимо от его знака."}],byId=Object.fromEntries(POOL.map(x=>[x.id,x]));
-const app=initializeApp(firebaseConfig),db=getDatabase(app),root=()=>`sharedInteractives/${APP_ID}/${FIXED_SESSION_ID}`,sessionRef=()=>ref(db,root()),stateRef=()=>ref(db,`${root()}/state`),membersRef=()=>ref(db,`${root()}/members`),strokesRef=()=>ref(db,`${root()}/strokes`),interactionsRef=()=>ref(db,`${root()}/interactions`),cardDragRef=()=>ref(db,`${root()}/interactions/cardDrag`),feedbackEventRef=()=>ref(db,`${root()}/interactions/feedbackEvent`);
 const clone=o=>JSON.parse(JSON.stringify(o)),uid=(p="id")=>`${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,9)}`,rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function buildDeck(exclude=[]){
   const ex=new Set(exclude),cats=Object.keys(CATS);
@@ -375,11 +394,11 @@ function publishCardDrag(force=false){
     return;
   }
   lastDragWrite=now;
-  update(cardDragRef(),dragPayload()).catch(()=>{});
+  transport.update(cardDragPath,dragPayload()).catch(()=>{});
 }
 function clearCardDrag(){
   clearTimeout(dragWriteTimer);dragWriteTimer=0;
-  if(activeCanPlay())remove(cardDragRef()).catch(()=>{});
+  if(activeCanPlay())transport.remove(cardDragPath).catch(()=>{});
 }
 function applyRemoteCardDrag(data){
   if(activeCanPlay()||dragging)return;
@@ -421,11 +440,11 @@ card.addEventListener("pointercancel",e=>{if(!dragging)return;dragging=false;cle
 function snapBack(){card.classList.add("snap");card.style.left=homeX+"px";card.style.top=homeY+"px";setTimeout(resetCard,260)}
 function emitSharedFeedback(good){
   const id=uid("fb");lastFeedbackEventId=id;feedback(good);
-  set(feedbackEventRef(),{id,good:!!good,playerKey:state?.game?.turnKey||"",at:Date.now()}).catch(()=>{});
+  transport.set(feedbackPath,{id,good:!!good,playerKey:state?.game?.turnKey||"",at:Date.now()}).catch(()=>{});
 }
-function connectInteractionListeners(){if(!unsubCardDrag)unsubCardDrag=onValue(cardDragRef(),snap=>{remoteCardDrag=snap.val()||null;if(state?.game?.status==="playing"&&!activeCanPlay())applyRemoteCardDrag(remoteCardDrag)});if(!unsubFeedback)unsubFeedback=onValue(feedbackEventRef(),snap=>{const ev=snap.val();if(!ev?.id||ev.id===lastFeedbackEventId)return;lastFeedbackEventId=ev.id;if(state?.game?.status==="playing")feedback(!!ev.good)})}
-async function chooseAnswer(answer){if(busy||role!=="student"||state.game.turnKey!==playerKey)return;const pk=playerKey,q=qFor(pk),qs=qState(pk);if(!q||qs.resolved)return;const correct=answer===q.ok;if(!correct){emitSharedFeedback(false);await runTransaction(stateRef(),cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="playing"||cur.game.turnKey!==pk)return cur;const s=setupQuestion(cur,pk);s.firstAttempt=false;s.wrong=(s.wrong||0)+1;cur.game.stats[pk]??={score:0,completed:0,wrong:0,activeMs:0};cur.game.stats[pk].wrong=(cur.game.stats[pk].wrong||0)+1;cur.version++;return cur});$("#prompt").textContent="✘ Есть ошибка — попробуй ещё";snapBack();return}busy=true;emitSharedFeedback(true);const d=(answer?dockYes:dockNo).getBoundingClientRect();card.classList.add("snap","dragging");card.style.left=(d.left+d.width/2-card.offsetWidth/2)+"px";card.style.top=(d.top-card.offsetHeight*.35)+"px";card.style.transform="scale(.2) rotate(8deg)";card.style.opacity="0";setTimeout(async()=>{await runTransaction(stateRef(),cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="playing"||cur.game.turnKey!==pk)return cur;const s=setupQuestion(cur,pk);s.resolved=true;s.choice=answer;cur.version++;return cur});busy=false;resetCard()},240)}
-$("#nextBtn").onclick=async()=>{if(role!=="student"||!playerKey||state.game.turnKey!==playerKey)return;const pk=playerKey;let playerFinished=false,allFinished=false;const tx=await runTransaction(stateRef(),cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="playing"||cur.game.turnKey!==pk)return cur;const qs=setupQuestion(cur,pk),idx=cur.game.indexes[pk]||0;if(!qs.resolved||qs.completed)return cur;qs.completed=true;const st=cur.game.stats[pk]??={score:0,completed:0,wrong:0,activeMs:0};st.completed++;if(qs.firstAttempt)st.score++;st.activeMs=(st.activeMs||0)+Math.max(0,Date.now()-(qs.shownAt||Date.now()));if(idx<TOTAL-1)cur.game.indexes[pk]=idx+1;else{cur.game.indexes[pk]=TOTAL;playerFinished=true}const unfinished=cur.game.playerOrder.filter(k=>(cur.game.indexes[k]||0)<TOTAL);if(!unfinished.length){cur.game.status="finished";cur.game.finishedAt=Date.now();allFinished=true}else{const pos=cur.game.playerOrder.indexOf(pk);let next="";for(let i=1;i<=cur.game.playerOrder.length;i++){const cand=cur.game.playerOrder[(pos+i)%cur.game.playerOrder.length];if((cur.game.indexes[cand]||0)<TOTAL){next=cand;break}}cur.game.turnKey=next||unfinished[0];setupQuestion(cur,cur.game.turnKey)}cur.version++;return cur});if(tx.committed&&tx.snapshot.exists())state=normalizeStateShape(tx.snapshot.val());if(playerFinished)setTimeout(()=>sendResult(pk),120);if(allFinished)setTimeout(sendAllResults,250)};
+function connectInteractionListeners(){if(!unsubCardDrag)unsubCardDrag=realtime.subscribe(cardDragPath,snap=>{remoteCardDrag=snap.val()||null;if(state?.game?.status==="playing"&&!activeCanPlay())applyRemoteCardDrag(remoteCardDrag)});if(!unsubFeedback)unsubFeedback=realtime.subscribe(feedbackPath,snap=>{const ev=snap.val();if(!ev?.id||ev.id===lastFeedbackEventId)return;lastFeedbackEventId=ev.id;if(state?.game?.status==="playing")feedback(!!ev.good)})}
+async function chooseAnswer(answer){if(busy||role!=="student"||state.game.turnKey!==playerKey)return;const pk=playerKey,q=qFor(pk),qs=qState(pk);if(!q||qs.resolved)return;const correct=answer===q.ok;if(!correct){emitSharedFeedback(false);await transport.transaction(statePath,cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="playing"||cur.game.turnKey!==pk)return cur;const s=setupQuestion(cur,pk);s.firstAttempt=false;s.wrong=(s.wrong||0)+1;cur.game.stats[pk]??={score:0,completed:0,wrong:0,activeMs:0};cur.game.stats[pk].wrong=(cur.game.stats[pk].wrong||0)+1;cur.version++;return cur});$("#prompt").textContent="✘ Есть ошибка — попробуй ещё";snapBack();return}busy=true;emitSharedFeedback(true);const d=(answer?dockYes:dockNo).getBoundingClientRect();card.classList.add("snap","dragging");card.style.left=(d.left+d.width/2-card.offsetWidth/2)+"px";card.style.top=(d.top-card.offsetHeight*.35)+"px";card.style.transform="scale(.2) rotate(8deg)";card.style.opacity="0";setTimeout(async()=>{await transport.transaction(statePath,cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="playing"||cur.game.turnKey!==pk)return cur;const s=setupQuestion(cur,pk);s.resolved=true;s.choice=answer;cur.version++;return cur});busy=false;resetCard()},240)}
+$("#nextBtn").onclick=async()=>{if(role!=="student"||!playerKey||state.game.turnKey!==playerKey)return;const pk=playerKey;let playerFinished=false,allFinished=false;const tx=await transport.transaction(statePath,cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="playing"||cur.game.turnKey!==pk)return cur;const qs=setupQuestion(cur,pk),idx=cur.game.indexes[pk]||0;if(!qs.resolved||qs.completed)return cur;qs.completed=true;const st=cur.game.stats[pk]??={score:0,completed:0,wrong:0,activeMs:0};st.completed++;if(qs.firstAttempt)st.score++;st.activeMs=(st.activeMs||0)+Math.max(0,Date.now()-(qs.shownAt||Date.now()));if(idx<TOTAL-1)cur.game.indexes[pk]=idx+1;else{cur.game.indexes[pk]=TOTAL;playerFinished=true}const unfinished=cur.game.playerOrder.filter(k=>(cur.game.indexes[k]||0)<TOTAL);if(!unfinished.length){cur.game.status="finished";cur.game.finishedAt=Date.now();allFinished=true}else{const pos=cur.game.playerOrder.indexOf(pk);let next="";for(let i=1;i<=cur.game.playerOrder.length;i++){const cand=cur.game.playerOrder[(pos+i)%cur.game.playerOrder.length];if((cur.game.indexes[cand]||0)<TOTAL){next=cand;break}}cur.game.turnKey=next||unfinished[0];setupQuestion(cur,cur.game.turnKey)}cur.version++;return cur},{applyLocally:false});if(tx.committed&&tx.snapshot.exists())state=normalizeStateShape(tx.snapshot.val());if(tx.committed&&tx.snapshot.exists()){const sessionId=tx.snapshot.val()?.game?.sessionId;if(playerFinished)setTimeout(()=>sendResult(pk,sessionId),120);if(allFinished)setTimeout(()=>sendAllResults(sessionId),250)}};
 function setLoginStatus(kind,text,state=""){
   const msg=$("#"+kind+"Msg"),stage=$("#"+kind+"Stage");
   if(msg){msg.textContent=text;msg.className="auth-msg"+(state?" "+state:"");}
@@ -437,10 +456,16 @@ function connectionToast(text,ms=2200){
   clearTimeout(toastTimer);el.textContent=text;el.classList.add("show");
   toastTimer=setTimeout(()=>el.classList.remove("show"),ms);
 }
-function cachedStudent(code){const sc=localStorage.getItem("egeStudentCode")||"",sid=localStorage.getItem("egeStudentId")||"",sn=localStorage.getItem("egeStudentName")||"",sp=localStorage.getItem("egeStudentProgramId")||PROGRAM_ID,flag=localStorage.getItem("egeStudentVerified")==="1";return sc===code&&sid&&sn&&(flag||sn!=="Ученик")?{studentId:sid,studentName:sn,programId:sp}:null}
-function validateStudentOnce(code){return new Promise((resolve,reject)=>{const cb=`__egeCb_${Date.now()}_${Math.random().toString(36).slice(2)}`,script=document.createElement("script");let done=false;const finish=(err,data)=>{if(done)return;done=true;clearTimeout(timer);try{delete window[cb]}catch{}script.remove();err?reject(err):resolve(data)},timer=setTimeout(()=>finish(new Error("Сервер не ответил")),60000);window[cb]=data=>{if(data?.ok||data?.valid)return finish(null,data);const e=new Error(data?.error||"Код не найден");e.terminal=true;finish(e)};script.onerror=()=>finish(new Error("Не удалось подключиться к серверу"));script.src=API_URL+"?"+new URLSearchParams({action:"validateStudent",code,callback:cb}).toString();document.head.appendChild(script)})}
-async function publishVerification(status,attempt=0){verificationStatus=status==="verified"?"✓ подтверждён":status==="checking"?`проверяем имя · попытка ${attempt}`:status==="retrying"?"сервер не ответил · повторяем":status==="invalid"?"код не найден · игра продолжается":"";if(state?.game?.players?.[playerKey]){await update(ref(db,`${root()}/state/game/players/${playerKey}`),{verificationStatus:status,verificationAttempt:attempt}).catch(()=>{});state.game.players[playerKey].verificationStatus=status;state.game.players[playerKey].verificationAttempt=attempt;render()}else if(role==="student"){$("#sessionChip").classList.add("show");$("#sessionChip").textContent=`${participantName} · ${verificationStatus}`}}
-async function verifyStudentInBackground(token){let attempt=0;while(token===validationRun&&role==="student"){attempt++;await publishVerification("checking",attempt);try{const data=await validateStudentOnce(studentCode);if(token!==validationRun)return;const program=String(data.programId||PROGRAM_ID);if(program!==PROGRAM_ID){await publishVerification("invalid",attempt);return}studentId=String(data.studentId||data.id||data.userId||studentCode);participantName=String(data.studentName||data.name||"Ученик");studentProgramId=program;localStorage.setItem("egeStudentCode",studentCode);localStorage.setItem("egeStudentId",studentId);localStorage.setItem("egeStudentName",participantName);localStorage.setItem("egeStudentProgramId",studentProgramId);localStorage.setItem("egeStudentVerified","1");if(state?.game?.players?.[playerKey])await update(ref(db,`${root()}/state/game/players/${playerKey}`),{studentId,name:participantName,studentCode,programId:studentProgramId,verificationStatus:"verified",verificationAttempt:attempt}).catch(()=>{});if(presenceRef)await update(presenceRef,{studentId,name:participantName}).catch(()=>{});await publishVerification("verified",attempt);connectionToast(`✓ ${participantName}: имя подтверждено`,2600);return}catch(e){if(token!==validationRun)return;if(e?.terminal){await publishVerification("invalid",attempt);return}await publishVerification("retrying",attempt);await new Promise(r=>setTimeout(r,1500))}}}
+function cachedStudent(code){const saved=data.identity.load();return saved?.code===code?saved:null}
+function validateStudentOnce(code){return data.studentAuth({
+  code,cacheBust:false,callbackNamePrefix:'__egeCb',
+  timeoutError:()=>new Error("Сервер не ответил"),
+  networkError:()=>new Error("Не удалось подключиться к серверу"),
+  parseResponse:response=>{if(response?.ok||response?.valid)return response;
+    const error=new Error(response?.error||"Код не найден");error.terminal=true;throw error}
+})}
+async function publishVerification(status,attempt=0){verificationStatus=status==="verified"?"✓ подтверждён":status==="checking"?`проверяем имя · попытка ${attempt}`:status==="retrying"?"сервер не ответил · повторяем":status==="invalid"?"код не найден · игра продолжается":"";if(state?.game?.players?.[playerKey]){await transport.update(`state/game/players/${playerKey}`,{verificationStatus:status,verificationAttempt:attempt}).catch(()=>{});state.game.players[playerKey].verificationStatus=status;state.game.players[playerKey].verificationAttempt=attempt;render()}else if(role==="student"){$("#sessionChip").classList.add("show");$("#sessionChip").textContent=`${participantName} · ${verificationStatus}`}}
+async function verifyStudentInBackground(token){let attempt=0;while(token===validationRun&&role==="student"){attempt++;await publishVerification("checking",attempt);try{const response=await validateStudentOnce(studentCode);if(token!==validationRun)return;const program=String(response.programId||PROGRAM_ID);if(program!==PROGRAM_ID){await publishVerification("invalid",attempt);return}studentId=String(response.studentId||response.id||response.userId||studentCode);participantName=String(response.studentName||response.name||"Ученик");studentProgramId=program;data.identity.save({code:studentCode,studentId,studentName:participantName,programId:studentProgramId});if(state?.game?.players?.[playerKey])await transport.update(`state/game/players/${playerKey}`,{studentId,name:participantName,studentCode,programId:studentProgramId,verificationStatus:"verified",verificationAttempt:attempt}).catch(()=>{});if(presenceRef)await transport.update(presenceRef,{studentId,name:participantName}).catch(()=>{});await publishVerification("verified",attempt);connectionToast(`✓ ${participantName}: имя подтверждено`,2600);return}catch(e){if(token!==validationRun)return;if(e?.terminal){await publishVerification("invalid",attempt);return}await publishVerification("retrying",attempt);await new Promise(r=>setTimeout(r,1500))}}}
 $("#roleTeacher").onclick=()=>{
   $("#teacherForm").style.display="block";$("#teacherChoice").style.display="none";$("#studentForm").style.display="none";
   setLoginStatus("teacher","Режим учителя выбран. Введите код.","ok");
@@ -456,23 +481,25 @@ $("#teacherLogin").onclick=async()=>{
   const btn=$("#teacherLogin"),old=btn.textContent;
   btn.disabled=true;btn.textContent="Проверка…";
   try{
-    if($("#teacherCode").value.trim()!==TEACHER_CODE)throw new Error("Неверный код учителя.");
+    await prepareLesson();
+    if(!await data.verifyTeacher($("#teacherCode").value.trim()))throw new Error("Неверный код учителя.");
     role="teacher";participantName="Учитель";document.body.classList.add("teacher-role");
     $("#teacherForm").style.display="none";$("#studentForm").style.display="none";$("#roleActions").style.display="none";$("#teacherChoice").style.display="block";
   }catch(e){
     setLoginStatus("teacher",e.message||"Ошибка входа.","error");
   }finally{btn.disabled=false;btn.textContent=old;}
 };
-$("#restoreSessionBtn").onclick=async()=>{const btn=$("#restoreSessionBtn");btn.disabled=true;$("#teacherChoiceMsg").textContent="Загружаем прошлую игру…";try{const snap=await get(stateRef());if(!snap.exists()){$("#teacherChoiceMsg").textContent="Прошлая игра не найдена. Начните новую.";return}state=normalizeStateShape(snap.val());selectedLimit=state.game.studentLimit;await connectPresence();connectListeners();render();connectionToast("✓ Прошлая игра восстановлена")}catch(e){$("#teacherChoiceMsg").textContent=e.message||"Не удалось восстановить игру."}finally{btn.disabled=false}};
-$("#createSessionBtn").onclick=async()=>{const btn=$("#createSessionBtn");btn.disabled=true;state=freshState(1);selectedLimit=1;show($("#authScr"),false);render();try{await set(sessionRef(),{meta:{APP_ID,schemaVersion:SCHEMA_VERSION,openedAt:Date.now()},state,members:{},strokes:{}});await connectPresence();connectListeners();connectionToast("✓ Новая игра создана")}catch(e){show($("#authScr"),true);$("#teacherChoiceMsg").textContent=e.message||"Не удалось создать игру."}finally{btn.disabled=false}};
+$("#restoreSessionBtn").onclick=async()=>{const btn=$("#restoreSessionBtn");btn.disabled=true;$("#teacherChoiceMsg").textContent="Загружаем прошлую игру…";try{const snap=await transport.get(statePath);if(!snap.exists()){$("#teacherChoiceMsg").textContent="Прошлая игра не найдена. Начните новую.";return}state=normalizeStateShape(snap.val());selectedLimit=state.game.studentLimit;await connectPresence();connectListeners();render();connectionToast("✓ Прошлая игра восстановлена")}catch(e){$("#teacherChoiceMsg").textContent=e.message||"Не удалось восстановить игру."}finally{btn.disabled=false}};
+$("#createSessionBtn").onclick=async()=>{const btn=$("#createSessionBtn");btn.disabled=true;state=freshState(1);selectedLimit=1;show($("#authScr"),false);render();try{await transport.set("",{meta:{APP_ID,schemaVersion:SCHEMA_VERSION,openedAt:Date.now()},state,members:{},strokes:{}});await connectPresence();connectListeners();connectionToast("✓ Новая игра создана")}catch(e){show($("#authScr"),true);$("#teacherChoiceMsg").textContent=e.message||"Не удалось создать игру."}finally{btn.disabled=false}};
 $("#studentLogin").onclick=async()=>{
   const btn=$("#studentLogin"),old=btn.textContent;
   btn.disabled=true;btn.textContent="Подключение…";
   try{
     studentCode=$("#studentCode").value.trim().toUpperCase();
     if(!studentCode)throw new Error("Введите личный код.");
+    await prepareLesson();
     const saved=cachedStudent(studentCode);studentId=String(saved?.studentId||studentCode);participantName=String(saved?.studentName||"Ученик");studentProgramId=String(saved?.programId||PROGRAM_ID);playerKey=playerKeyOf(studentCode);role="student";verificationStatus=saved?"✓ подтверждён":"проверяем имя · попытка 1";
-    localStorage.setItem("egeStudentCode",studentCode);if(!saved){localStorage.removeItem("egeStudentVerified");localStorage.removeItem("egeStudentId");localStorage.removeItem("egeStudentName")}
+    if(!saved){data.identity.clear();localStorage.setItem("egeStudentCode",studentCode)}
     setLoginStatus("student","Занимаем место…","loading");
     const joined=await joinAsStudent();
     await connectPresence();connectListeners();
@@ -494,10 +521,11 @@ $("#studentLogin").onclick=async()=>{
     setLoginStatus("student",e.message||"Ошибка входа.","error");
   }finally{btn.disabled=false;btn.textContent=old;}
 };
-async function joinAsStudent(){const saved=!!cachedStudent(studentCode);const tx=await runTransaction(stateRef(),cur=>{if(!cur)return;let s=normalizeStateShape(clone(cur));if(s.game.status!=="lobby"&&!s.game.players[playerKey])return;if(s.game.players[playerKey]){const p=s.game.players[playerKey];p.studentCode=studentCode;if(saved){p.studentId=studentId;p.name=participantName;p.programId=studentProgramId;p.verificationStatus="verified"}return s}const taken=new Set(Object.values(s.game.players).map(p=>Number(p.slot)));let slot=0;for(let i=1;i<=s.game.studentLimit;i++)if(!taken.has(i)){slot=i;break}if(!slot)return;s.game.players[playerKey]={studentId:studentId||studentCode,name:saved?participantName:`Ученик ${slot}`,studentCode,programId:studentProgramId||PROGRAM_ID,slot,joinedAt:Date.now(),verificationStatus:saved?"verified":"checking",verificationAttempt:saved?0:1};s.game.stats[playerKey]={score:0,completed:0,wrong:0,activeMs:0};s.game.indexes[playerKey]=0;s.game.question[playerKey]??={};s.game.eventIds[playerKey]=s.game.eventIds[playerKey]||uid("EVT-TEST");s.version++;return s});if(tx.snapshot?.exists())state=normalizeStateShape(tx.snapshot.val());if(!tx.committed){if(!tx.snapshot?.exists())return false;const s=normalizeStateShape(tx.snapshot.val());if(s.game.players?.[playerKey])return true;if(s.game.status!=="lobby")throw new Error("Игра уже началась");if(Object.keys(s.game.players||{}).length>=s.game.studentLimit)throw new Error("Все места заняты");throw new Error("Не удалось занять место")}participantName=state.game.players?.[playerKey]?.name||participantName;return true}
-async function connectPresence(){presenceRef=ref(db,`${root()}/members/${browserClientId}`);await set(presenceRef,{id:browserClientId,role,studentId:studentId||"",name:participantName,online:true,lastSeen:serverTimestamp()});await onDisconnect(presenceRef).update({online:false,lastSeen:serverTimestamp()})}function connectListeners(){
+async function joinAsStudent(){const saved=!!cachedStudent(studentCode);const tx=await transport.transaction(statePath,cur=>{if(!cur)return;let s=normalizeStateShape(clone(cur));if(s.game.status!=="lobby"&&!s.game.players[playerKey])return;if(s.game.players[playerKey]){const p=s.game.players[playerKey];p.studentCode=studentCode;if(saved){p.studentId=studentId;p.name=participantName;p.programId=studentProgramId;p.verificationStatus="verified"}return s}const taken=new Set(Object.values(s.game.players).map(p=>Number(p.slot)));let slot=0;for(let i=1;i<=s.game.studentLimit;i++)if(!taken.has(i)){slot=i;break}if(!slot)return;s.game.players[playerKey]={studentId:studentId||studentCode,name:saved?participantName:`Ученик ${slot}`,studentCode,programId:studentProgramId||PROGRAM_ID,slot,joinedAt:Date.now(),verificationStatus:saved?"verified":"checking",verificationAttempt:saved?0:1};s.game.stats[playerKey]={score:0,completed:0,wrong:0,activeMs:0};s.game.indexes[playerKey]=0;s.game.question[playerKey]??={};s.game.eventIds[playerKey]=s.game.eventIds[playerKey]||uid("EVT-TEST");s.version++;return s});if(tx.snapshot?.exists())state=normalizeStateShape(tx.snapshot.val());if(!tx.committed){if(!tx.snapshot?.exists())return false;const s=normalizeStateShape(tx.snapshot.val());if(s.game.players?.[playerKey])return true;if(s.game.status!=="lobby")throw new Error("Игра уже началась");if(Object.keys(s.game.players||{}).length>=s.game.studentLimit)throw new Error("Все места заняты");throw new Error("Не удалось занять место")}participantName=state.game.players?.[playerKey]?.name||participantName;return true}
+async function connectPresence(){presenceRef=`members/${browserClientId}`;await transport.set(presenceRef,{id:browserClientId,role,studentId:studentId||"",name:participantName,online:true,lastSeen:realtime.timestamp()});presence??=realtime.createPresence(browserClientId);await presence.afterWrite()}
+function connectListeners(){
   if(unsubState)unsubState();
-  unsubState=onValue(stateRef(),snap=>{
+  unsubState=realtime.subscribe(statePath,snap=>{
     if(!snap.exists()){
       if(role==="student"){
         show($("#authScr"),false);show($("#lobbyScr"),true);
@@ -507,7 +535,7 @@ async function connectPresence(){presenceRef=ref(db,`${root()}/members/${browser
       return;
     }
     const prev=lastStatus;state=normalizeStateShape(snap.val());lastStatus=state.game.status;selectedLimit=state.game.studentLimit;render();
-    if(role==="teacher"&&state.game.status==="finished"&&prev!=="finished")setTimeout(sendAllResults,800);
+    if(role==="teacher"&&state.game.status==="finished"&&prev!=="finished"){const sessionId=state.game.sessionId;setTimeout(()=>sendAllResults(sessionId),800)}
     if(role==="student"&&playerKey&&!state.game.players?.[playerKey]&&state.game.status==="lobby"&&!autoJoining){
       autoJoining=true;
       connectionToast("Учитель открыл занятие · подключаем место…",2200);
@@ -519,11 +547,11 @@ async function connectPresence(){presenceRef=ref(db,`${root()}/members/${browser
     }
   });
   if(unsubMembers)unsubMembers();
-  unsubMembers=onValue(membersRef(),snap=>{localMembers=snap.val()||{};if(state?.game?.status==="lobby")renderLobby()});
+  unsubMembers=realtime.subscribe(membersPath,snap=>{localMembers=snap.val()||{};if(state?.game?.status==="lobby")renderLobby()});
   connectInteractionListeners();connectBoardListener();
 }
-$("#switchStudentBtn").onclick=async()=>{if(role!=="student")return;if(state?.game?.status&&state.game.status!=="lobby")return connectionToast("Сменить ученика можно до начала игры",2600);validationRun++;try{if(presenceRef)await update(presenceRef,{online:false,lastSeen:serverTimestamp()});if(state?.game?.players?.[playerKey])await runTransaction(stateRef(),cur=>{if(!cur)return cur;const s=normalizeStateShape(clone(cur));if(s.game.status!=="lobby")return s;delete s.game.players[playerKey];delete s.game.stats[playerKey];delete s.game.indexes[playerKey];delete s.game.question[playerKey];delete s.game.eventIds[playerKey];delete s.game.submissions[playerKey];s.version++;return s})}catch{}["egeStudentCode","egeStudentId","egeStudentName","egeStudentProgramId","egeStudentVerified"].forEach(k=>localStorage.removeItem(k));location.reload()};
-$$('[data-limit]').forEach(b=>b.onclick=async()=>{if(role!=="teacher")return;const limit=Number(b.dataset.limit);await runTransaction(stateRef(),cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="lobby"||Object.keys(cur.game.players).length>limit)return cur;cur.game.studentLimit=limit;cur.version++;return cur})});$("#startBtn").onclick=async()=>{if(role!=="teacher")return;await runTransaction(stateRef(),cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="lobby")return cur;const pks=Object.keys(cur.game.players).sort((a,b)=>(cur.game.players[a].slot||0)-(cur.game.players[b].slot||0));if(pks.length<cur.game.studentLimit)return cur;cur.game.playerOrder=pks;cur.game.decks={};cur.game.indexes={};cur.game.question={};cur.game.submissions={};let used=[];for(const pk of pks){const deck=buildDeck(used);cur.game.decks[pk]=deck;used.push(...deck);cur.game.indexes[pk]=0;cur.game.stats[pk]={score:0,completed:0,wrong:0,activeMs:0};cur.game.eventIds[pk]=cur.game.eventIds[pk]||uid("EVT-TEST");setupQuestion(cur,pk)}cur.game.turnKey=pks[0];cur.game.status="playing";cur.game.startedAt=Date.now();cur.version++;return cur})};async function resetSession(){if(role!=="teacher")return;await set(sessionRef(),{meta:{APP_ID,schemaVersion:SCHEMA_VERSION,openedAt:Date.now()},state:freshState(selectedLimit),members:{},strokes:{}})}$("#newSessionBtn").onclick=()=>{if(confirm("Начать новое занятие?"))resetSession()};$("#finalNewBtn").onclick=resetSession;$("#endBoardBtn").onclick=()=>$("#endBtn").click();$("#endBtn").onclick=async()=>{
+$("#switchStudentBtn").onclick=async()=>{if(role!=="student")return;if(state?.game?.status&&state.game.status!=="lobby")return connectionToast("Сменить ученика можно до начала игры",2600);validationRun++;try{if(presenceRef)await presence?.stop();if(state?.game?.players?.[playerKey])await transport.transaction(statePath,cur=>{if(!cur)return cur;const s=normalizeStateShape(clone(cur));if(s.game.status!=="lobby")return s;delete s.game.players[playerKey];delete s.game.stats[playerKey];delete s.game.indexes[playerKey];delete s.game.question[playerKey];delete s.game.eventIds[playerKey];delete s.game.submissions[playerKey];s.version++;return s})}catch{}data.identity.clear();location.reload()};
+$$('[data-limit]').forEach(b=>b.onclick=async()=>{if(role!=="teacher")return;const limit=Number(b.dataset.limit);await transport.transaction(statePath,cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="lobby"||Object.keys(cur.game.players).length>limit)return cur;cur.game.studentLimit=limit;cur.version++;return cur})});$("#startBtn").onclick=async()=>{if(role!=="teacher")return;await transport.transaction(statePath,cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));if(cur.game.status!=="lobby")return cur;const pks=Object.keys(cur.game.players).sort((a,b)=>(cur.game.players[a].slot||0)-(cur.game.players[b].slot||0));if(pks.length<cur.game.studentLimit)return cur;cur.game.playerOrder=pks;cur.game.decks={};cur.game.indexes={};cur.game.question={};cur.game.submissions={};let used=[];for(const pk of pks){const deck=buildDeck(used);cur.game.decks[pk]=deck;used.push(...deck);cur.game.indexes[pk]=0;cur.game.stats[pk]={score:0,completed:0,wrong:0,activeMs:0};cur.game.eventIds[pk]=cur.game.eventIds[pk]||uid("EVT-TEST");setupQuestion(cur,pk)}cur.game.turnKey=pks[0];cur.game.status="playing";cur.game.startedAt=Date.now();cur.version++;return cur})};async function resetSession(){if(role!=="teacher")return;await transport.set("",{meta:{APP_ID,schemaVersion:SCHEMA_VERSION,openedAt:Date.now()},state:freshState(selectedLimit),members:{},strokes:{}})}$("#newSessionBtn").onclick=()=>{if(confirm("Начать новое занятие?"))resetSession()};$("#finalNewBtn").onclick=resetSession;$("#endBoardBtn").onclick=()=>$("#endBtn").click();$("#endBtn").onclick=async()=>{
   if(role!=="teacher")return;
   if(!confirm("Завершить занятие сейчас? Фактический прогресс каждого ученика будет сохранён."))return;
   await finishEarly();
@@ -531,17 +559,19 @@ $$('[data-limit]').forEach(b=>b.onclick=async()=>{if(role!=="teacher")return;con
 async function finishEarly(){
   const btn=$("#endBtn");btn.disabled=true;btn.classList.add("working");const old=btn.textContent;btn.textContent="Завершаем…";
   connectionToast("Завершаем занятие и фиксируем прогресс…",3000);
+  const sessionId=state?.game?.sessionId;
   try{
-    await runTransaction(stateRef(),cur=>{
-      if(!cur)return cur;cur=normalizeStateShape(clone(cur));
+    const finished=await transport.transaction(statePath,cur=>{
+      if(!cur||cur.game?.sessionId!==sessionId)return;cur=normalizeStateShape(clone(cur));
       if(cur.game.status==="playing"&&cur.game.turnKey){
         const pk=cur.game.turnKey,qs=setupQuestion(cur,pk),st=cur.game.stats[pk];
         if(qs&&!qs.completed&&qs.shownAt){st.activeMs=(st.activeMs||0)+Math.max(0,Date.now()-qs.shownAt);qs.shownAt=Date.now();}
       }
       cur.game.status="finished";cur.game.finishedAt=Date.now();cur.version++;return cur;
-    });
+    },{applyLocally:false});
+    if(!finished.committed)return;
     await new Promise(r=>setTimeout(r,120));
-    await sendAllResults();
+    await sendAllResults(sessionId);
     connectionToast("✓ Занятие завершено · результаты зафиксированы",3200);
   }finally{
     btn.disabled=false;btn.classList.remove("working");btn.textContent=old;
@@ -550,13 +580,78 @@ async function finishEarly(){
 function resultKeys(){if(!state?.game)return[];const g=state.game;const keys=(g.playerOrder&&g.playerOrder.length)?[...g.playerOrder]:Object.keys(g.players||{}).sort((a,b)=>(g.players[a]?.slot||0)-(g.players[b]?.slot||0));return keys.filter(pk=>g.players?.[pk]?.studentId)}
 function payloadFor(pk){state=normalizeStateShape(state);const g=state.game,p=g.players[pk],s=g.stats[pk]||{score:0,completed:0,activeMs:0},completed=s.completed||0;if(!p?.studentId&&!p?.studentCode)throw new Error("Не найден код ученика для результата.");const pct=completed?Math.round((s.score||0)*100/completed):0;let activeMs=s.activeMs||0;if(g.status==="playing"&&g.turnKey===pk){const qs=qState(pk);if(qs?.shownAt&&!qs.completed)activeMs+=Math.max(0,Date.now()-qs.shownAt)}const eventId=g.eventIds[pk]||uid("EVT-TEST");return{action:"submitTest",eventId,studentCode:p.studentCode||"",studentId:p.studentId||p.studentCode,testId:TEST_ID,testDate:new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()),topicId:"task-09",topicName:"Вычисления по формуле",taskNumber:9,scorePercent:Math.max(0,Math.min(100,pct)),durationSeconds:Math.max(1,Math.min(86400,Math.round(activeMs/1000)||1)),schemaVersion:1,programId:PROGRAM_ID}}
 function validateResultPayload(p){const errs=[];if(!/^[A-Za-z0-9._:-]{8,120}$/.test(String(p.eventId||"")))errs.push("eventId");if(!p.studentId)errs.push("studentId");if(!p.testId)errs.push("testId");if(!/^\d{4}-\d{2}-\d{2}$/.test(String(p.testDate||"")))errs.push("testDate");if(p.topicId!=="task-09")errs.push("topicId");if(Number(p.taskNumber)!==9)errs.push("taskNumber");if(!Number.isFinite(Number(p.scorePercent))||p.scorePercent<0||p.scorePercent>100)errs.push("scorePercent");if(!Number.isFinite(Number(p.durationSeconds))||p.durationSeconds<1||p.durationSeconds>86400)errs.push("durationSeconds");if(p.programId!=="EGE_MATH")errs.push("programId");if(errs.length)throw new Error("Некорректные поля результата: "+errs.join(", "));return p}
-async function postResult(payload){const clean=validateResultPayload({...payload}),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);let r;try{r=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(clean),redirect:"follow",signal:controller.signal})}catch(e){if(e?.name==="AbortError")throw new Error("Сервер результатов не ответил за 60 секунд");throw e}finally{clearTimeout(timer)}let data;try{data=await r.json()}catch{throw new Error("Сервер результатов не вернул JSON")}if(!r.ok||!data?.ok)throw new Error(data?.error||"Результат не принят");return data}
-function pendingKey(){return `${APP_ID}:pendingResults`}
-function queueResult(p,pk=""){let q=[];try{q=JSON.parse(localStorage.getItem(pendingKey())||"[]")}catch{}const item={...p,_playerKey:pk||p._playerKey||""};const i=q.findIndex(x=>x.eventId===item.eventId);if(i>=0)q[i]=item;else q.push(item);localStorage.setItem(pendingKey(),JSON.stringify(q.slice(-20)))}
-async function sendResult(pk){if(!state?.game?.players?.[pk])return{ok:false,reason:"no-player"};let p;try{p=validateResultPayload(payloadFor(pk))}catch(e){const path=ref(db,`${root()}/state/game/submissions/${pk}`);await update(path,{status:"queued",updatedAt:Date.now(),error:String(e.message||e).slice(0,180)}).catch(()=>{});return{ok:false,error:e}}const path=ref(db,`${root()}/state/game/submissions/${pk}`);const tx=await runTransaction(path,cur=>{if(cur?.status==="saved"&&cur?.eventId===p.eventId)return;return{status:"sending",eventId:p.eventId,updatedAt:Date.now()}});if(!tx.committed)return{ok:true,skipped:true};try{const a=await postResult(p);await update(path,{status:"saved",eventId:p.eventId,updatedAt:Date.now(),keptBest:!!a.keptBest,serverSaved:a.saved!==false,serverScorePercent:Number.isFinite(Number(a.scorePercent))?Number(a.scorePercent):p.scorePercent,serverEventId:String(a.eventId||p.eventId),error:null});return{ok:true,response:a,payload:p}}catch(e){queueResult(p,pk);await update(path,{status:"queued",eventId:p.eventId,updatedAt:Date.now(),error:String(e.message||e).slice(0,180)});return{ok:false,error:e,payload:p}}}
-async function sendAllResults(){if(!state?.game)return[];if(role==="student"&&playerKey)return[await sendResult(playerKey)];if(role==="teacher"){const out=[];for(const pk of resultKeys())out.push(await sendResult(pk));return out}return[]}
-async function flushPending(){let q=[];try{q=JSON.parse(localStorage.getItem(pendingKey())||"[]")}catch{}const left=[];for(const raw of q){const p={...raw};delete p._playerKey;try{const a=await postResult(p);const pk=raw._playerKey||resultKeys().find(k=>state?.game?.eventIds?.[k]===p.eventId)||"";if(pk&&state?.game?.players?.[pk])await update(ref(db,`${root()}/state/game/submissions/${pk}`),{status:"saved",eventId:p.eventId,updatedAt:Date.now(),keptBest:!!a.keptBest,serverSaved:a.saved!==false,error:null}).catch(()=>{})}catch{left.push(raw)}}localStorage.setItem(pendingKey(),JSON.stringify(left))}
-window.addEventListener("online",flushPending);flushPending();setInterval(flushPending,60000);window.addEventListener("pagehide",()=>{if(role==="student"&&playerKey&&state?.game?.players?.[playerKey]){try{const p=validateResultPayload(payloadFor(playerKey));queueResult(p,playerKey);navigator.sendBeacon(API_URL,new Blob([JSON.stringify(p)],{type:"text/plain;charset=utf-8"}))}catch{}}});
+async function postResult(payload){
+  const result=await data.submitResult(validateResultPayload({...payload}));
+  if(result?.eventId!=null&&result.eventId!==payload.eventId)throw new Error("Сервер не подтвердил этот результат");
+  return result
+}
+function eligibleGame(value,pk,sessionId,eventId){const game=value?.game;
+  return game?.sessionId===sessionId&&game.eventIds?.[pk]===eventId&&(game.status==="finished"||(game.indexes?.[pk]||0)>=TOTAL)?game:null}
+async function claimSubmission(pk,sessionId,eventId){
+  const tx=await transport.transaction(statePath,current=>{
+    const game=eligibleGame(current,pk,sessionId,eventId);if(!game)return;
+    const prev=game.submissions?.[pk];
+    if(prev?.status==="saved"||(prev?.status==="sending"&&Date.now()-(Number(prev.updatedAt)||0)<8000))return;
+    game.submissions??={};game.submissions[pk]={status:"sending",eventId,updatedAt:Date.now()};
+    current.version=(Number(current.version)||0)+1;return current
+  },{applyLocally:false});
+  return tx.committed
+}
+async function markSubmission(pk,sessionId,p,status,details){
+  try{await transport.transaction(statePath,current=>{
+    const game=eligibleGame(current,pk,sessionId,p.eventId);if(!game||game.submissions?.[pk]?.status==="saved")return;
+    game.submissions??={};game.submissions[pk]={status,eventId:p.eventId,updatedAt:Date.now(),...details};
+    current.version=(Number(current.version)||0)+1;return current
+  },{applyLocally:false})}catch{}
+}
+const receiptDetails=(answer,p)=>({keptBest:!!answer.keptBest,serverSaved:answer.saved!==false,
+  serverScorePercent:Number.isFinite(Number(answer.scorePercent))?Number(answer.scorePercent):p.scorePercent,
+  serverEventId:String(answer.eventId||p.eventId)});
+const inFlight=new Set();
+async function sendResult(pk,sessionId=state?.game?.sessionId){
+  const game=state?.game,eventId=game?.eventIds?.[pk];
+  if(!eventId||!game?.players?.[pk]||!eligibleGame(state,pk,sessionId,eventId)||inFlight.has(eventId))return{ok:false,reason:"not-ready"};
+  let p;try{p=validateResultPayload(payloadFor(pk))}catch(e){return{ok:false,error:e}}
+  inFlight.add(eventId);
+  try{
+    if(!await claimSubmission(pk,sessionId,eventId))return{ok:true,skipped:true};
+    const answer=await postResult(p);queue.remove(eventId);
+    await markSubmission(pk,sessionId,p,"saved",receiptDetails(answer,p));
+    return{ok:true,response:answer,payload:p}
+  }catch(e){queue.queue(p,pk);await markSubmission(pk,sessionId,p,"queued",{error:String(e.message||e).slice(0,180)});return{ok:false,error:e,payload:p}}
+  finally{inFlight.delete(eventId)}
+}
+async function sendAllResults(sessionId=state?.game?.sessionId){
+  if(!state?.game||state.game.sessionId!==sessionId)return[];
+  if(role==="student"&&playerKey)return[await sendResult(playerKey,sessionId)];
+  if(role==="teacher"){const out=[];for(const pk of resultKeys())out.push(await sendResult(pk,sessionId));return out}return[]
+}
+let flushInFlight=null;
+function flushPending(){
+  if(flushInFlight)return flushInFlight;
+  const stored=localStorage.getItem(pendingKey);
+  if(!navigator.onLine||(!queue&&(!stored||stored==="[]")))return Promise.resolve();
+  flushInFlight=prepareLesson().then(async()=>{
+    for(const entry of queue.read()){
+      const {_playerKey:storedKey,...p}=entry||{};
+      if(inFlight.has(p.eventId))continue;
+      try{
+        const answer=await postResult(p);queue.remove(p.eventId);
+        const pk=storedKey||resultKeys().find(k=>state?.game?.eventIds?.[k]===p.eventId);
+        if(pk&&state?.game?.eventIds?.[pk]===p.eventId)
+          await markSubmission(pk,state.game.sessionId,p,"saved",receiptDetails(answer,p))
+      }catch{}
+    }
+  }).catch(()=>{}).finally(()=>{flushInFlight=null});
+  return flushInFlight
+}
+window.addEventListener("online",flushPending);flushPending();setInterval(flushPending,60000);
+window.addEventListener("pagehide",()=>{
+  const game=state?.game,pk=playerKey,eventId=game?.eventIds?.[pk];
+  if(role!=="student"||game?.status!=="playing"||!eventId||!game.players?.[pk]||
+     !(game.stats?.[pk]?.completed>0)||(game.indexes?.[pk]||0)>=TOTAL)return;
+  try{const p=validateResultPayload(payloadFor(pk));queue.queue(p,pk);data.sendResultOnExit(p)}catch{}
+});
 const boardPanel=$("#boardTools"),boardDragHandle=$("#boardDragHandle"),boardPanelPosKey=`${APP_ID}:boardPanelPos`;let boardPanelDrag=null;
 function clampBoardPanelPosition(x,y){const r=boardPanel.getBoundingClientRect(),pad=6;return[Math.max(pad,Math.min(innerWidth-r.width-pad,x)),Math.max(pad,Math.min(innerHeight-r.height-pad,y))]}
 function setBoardPanelPosition(x,y,save=true){boardPanel.style.right="auto";boardPanel.style.bottom="auto";const [cx,cy]=clampBoardPanelPosition(x,y);boardPanel.style.left=`${cx}px`;boardPanel.style.top=`${cy}px`;if(save)localStorage.setItem(boardPanelPosKey,JSON.stringify({x:cx,y:cy}))}
@@ -584,7 +679,7 @@ function setBoardTool(tool){
 $$("[data-board-tool]").forEach(b=>b.onclick=()=>setBoardTool(b.dataset.boardTool));
 $("#boardColor").oninput=e=>{boardColor=e.target.value;localStorage.setItem(`${APP_ID}:color`,boardColor)};
 $("#boardWidth").oninput=e=>{boardWidth=Math.min(14,Math.max(2,Number(e.target.value)||4));$("#boardWidthOut").textContent=String(boardWidth);localStorage.setItem(`${APP_ID}:width`,String(boardWidth))};
-$("#clearBoard").onclick=async()=>{if(role!=="teacher")return;if(!confirm("Очистить все рисунки у участников?"))return;await runTransaction(stateRef(),cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));cur.boardEpoch=(cur.boardEpoch||0)+1;cur.version++;return cur});await remove(strokesRef())};
+$("#clearBoard").onclick=async()=>{if(role!=="teacher")return;if(!confirm("Очистить все рисунки у участников?"))return;await transport.transaction(statePath,cur=>{if(!cur)return cur;cur=normalizeStateShape(clone(cur));cur.boardEpoch=(cur.boardEpoch||0)+1;cur.version++;return cur});await ink.clear()};
 
 function boardPoint(e){const r=svg.getBoundingClientRect();return[Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]}
 function boardPath(pts){return pts.map((p,i)=>`${i?"L":"M"}${p[0]*1000},${p[1]*1000}`).join(" ")}
@@ -604,7 +699,7 @@ function scheduleStrokeWrite(force=false){
   if(!force&&wait>0){if(!boardWriteTimer)boardWriteTimer=setTimeout(()=>{boardWriteTimer=0;scheduleStrokeWrite(true)},wait);return}
   lastBoardWrite=now;
   const st={...currentStroke,points:currentStroke.points.map(p=>[p[0],p[1]]),rev:Date.now(),done:false};
-  set(ref(db,`${root()}/strokes/${st.id}`),st).catch(()=>{});
+  ink.set(st.id,st).catch(()=>{});
 }
 function segDist(px,py,ax,ay,bx,by){const vx=bx-ax,vy=by-ay,wx=px-ax,wy=py-ay,c1=vx*wx+vy*wy;if(c1<=0)return Math.hypot(px-ax,py-ay);const c2=vx*vx+vy*vy;if(c2<=c1)return Math.hypot(px-bx,py-by);const t=c1/c2,cx=ax+t*vx,cy=ay+t*vy;return Math.hypot(px-cx,py-cy)}
 function eraseAtPx(px,py){
@@ -621,7 +716,7 @@ function eraseAtPx(px,py){
   }
   for(const [id,st] of hits){
     eraseBusy.add(id);delete strokeCache[id];renderBoard();
-    remove(ref(db,`${root()}/strokes/${id}`)).catch(()=>{strokeCache[id]=st;renderBoard()}).finally(()=>eraseBusy.delete(id));
+    ink.remove(id).catch(()=>{strokeCache[id]=st;renderBoard()}).finally(()=>eraseBusy.delete(id));
   }
 }
 function eraseAlong(e){
@@ -657,10 +752,10 @@ async function finishStroke(e){
   clearTimeout(boardWriteTimer);boardWriteTimer=0;
   const st={...currentStroke,points:currentStroke.points.map(p=>[p[0],p[1]]),rev:Date.now(),done:true};
   strokeCache[st.id]=st;currentStroke=null;renderBoard();
-  await set(ref(db,`${root()}/strokes/${st.id}`),st).catch(()=>{});
+  await ink.set(st.id,st).catch(()=>{});
 }
 svg.addEventListener("pointerup",finishStroke);
 svg.addEventListener("pointercancel",finishStroke);
-function connectBoardListener(){if(unsubStrokes)return;unsubStrokes=onValue(strokesRef(),snap=>{const incoming=snap.val()||{};if(currentStroke&&incoming[currentStroke.id]&&Number(incoming[currentStroke.id].rev||0)>Number(currentStroke.rev||0)){currentStroke={...incoming[currentStroke.id],points:(incoming[currentStroke.id].points||[]).map(p=>[Number(p[0]),Number(p[1])])}}strokeCache=incoming;renderBoard()})}
+function connectBoardListener(){if(unsubStrokes)return;unsubStrokes=ink.subscribeSnapshot(snap=>{const incoming=snap.val()||{};if(currentStroke&&incoming[currentStroke.id]&&Number(incoming[currentStroke.id].rev||0)>Number(currentStroke.rev||0)){currentStroke={...incoming[currentStroke.id],points:(incoming[currentStroke.id].points||[]).map(p=>[Number(p[0]),Number(p[1])])}}strokeCache=incoming;renderBoard()})}
 setBoardTool("cursor");$("#teacherCode").addEventListener("keydown",e=>{if(e.key==="Enter")$("#teacherLogin").click()});$("#studentCode").addEventListener("keydown",e=>{if(e.key==="Enter")$("#studentLogin").click()});$("#muteBtn").onclick=function(){muted=!muted;Audio8.setMuted(muted);this.textContent=muted?'🔇':'🔊'};buildBG();show($("#authScr"),true);show($("#lobbyScr"),false);show($("#finalScr"),false);$("#boardTools").classList.remove("show");
 </script></body></html>
