@@ -171,7 +171,9 @@ try {
     localStorage.setItem('egeStudentCode','FAKE-OLD-CODE');
   });
   await authAs(localPage,'FAKE-NEW-CODE');
-  await localPage.getByText('Код FAKE-NEW-CODE',{exact:true}).waitFor();
+  localPage.setDefaultTimeout(7500);
+  await localPage.locator('#loginOverlay').waitFor({state:'hidden'});
+  assert.equal(await localPage.locator('#studentLabel').textContent(),'Код FAKE-NEW-CODE');
   assert.deepEqual(await localPage.evaluate(()=>['egeStudentId','egeStudentName','egeStudentCode'].map(k=>localStorage.getItem(k))),[null,null,'FAKE-NEW-CODE']);
   await pick(localPage,'t',cases[0].valid).click();
   await pick(localPage,'x',cases[0].x).click();
