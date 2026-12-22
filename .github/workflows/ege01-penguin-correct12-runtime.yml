@@ -1,22 +1,46 @@
-name: EGE 1 Penguin Bridge shared runtime
+name: EGE 1 basic facts shared runtime
 on:
   pull_request:
     paths:
       - 'EGA/1/correct12.html'
       - 'EGA/1/correct35.html'
+      - 'EGA/1/correct67.html'
       - 'scripts/ege01-penguin-correct12-runtime-browser.mjs'
       - '.github/workflows/ege01-penguin-correct12-runtime.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      games: ${{ steps.pick.outputs.games }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          games='[12,35,67]'
+          if [ "$EVENT" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            if grep -Fqx 'EGA/1/correct67.html' <<<"$files" && ! grep -Fqx 'EGA/1/correct12.html' <<<"$files"; then
+              games='[35,67]'
+            elif ! grep -Fqx 'EGA/1/correct67.html' <<<"$files" && grep -Eq '^EGA/1/correct(12|35)[.]html$' <<<"$files"; then
+              games='[12,35]'
+            fi
+          fi
+          echo "games=$games" >> "$GITHUB_OUTPUT"
   browser:
+    needs: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        game: [12, 35]
+        game: ${{ fromJSON(needs.scope.outputs.games) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,5 +64,5 @@ jobs:
           2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a  firebase-app.js
           3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6  firebase-database.js
           HASHES
-      - name: Verify EGE 1 Penguin Bridge game ${{ matrix.game }} in isolated Chromium
+      - name: Verify EGE 1 basic facts game ${{ matrix.game }} in isolated Chromium
         run: node scripts/ege01-penguin-correct12-runtime-browser.mjs "$RUNNER_TEMP" "${{ matrix.game }}"
