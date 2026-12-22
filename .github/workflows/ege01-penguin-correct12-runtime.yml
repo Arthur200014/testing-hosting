@@ -5,6 +5,7 @@ on:
       - 'EGA/1/correct12.html'
       - 'EGA/1/correct35.html'
       - 'EGA/1/correct67.html'
+      - 'EGA/1/correct89.html'
       - 'scripts/ege01-penguin-correct12-runtime-browser.mjs'
       - '.github/workflows/ege01-penguin-correct12-runtime.yml'
   workflow_dispatch:
@@ -23,12 +24,14 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          games='[12,35,67]'
+          games='[12,35,67,89]'
           if [ "$EVENT" = pull_request ]; then
             files="$(git diff --name-only HEAD^1 HEAD)"
-            if grep -Fqx 'EGA/1/correct67.html' <<<"$files" && ! grep -Fqx 'EGA/1/correct12.html' <<<"$files"; then
+            if grep -Fqx 'EGA/1/correct89.html' <<<"$files" && ! grep -Eq '^EGA/1/correct(12|35)[.]html$' <<<"$files"; then
+              games='[67,89]'
+            elif ! grep -Fqx 'EGA/1/correct89.html' <<<"$files" && grep -Fqx 'EGA/1/correct67.html' <<<"$files" && ! grep -Fqx 'EGA/1/correct12.html' <<<"$files"; then
               games='[35,67]'
-            elif ! grep -Fqx 'EGA/1/correct67.html' <<<"$files" && grep -Eq '^EGA/1/correct(12|35)[.]html$' <<<"$files"; then
+            elif ! grep -Eq '^EGA/1/correct(67|89)[.]html$' <<<"$files" && grep -Eq '^EGA/1/correct(12|35)[.]html$' <<<"$files"; then
               games='[12,35]'
             fi
           fi
