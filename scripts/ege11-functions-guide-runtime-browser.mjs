@@ -116,15 +116,18 @@ try{
   const task=(p,slot)=>p.locator('[data-new-task="linear"]'+slotSelect(slot));
   const reveal=(p,slot)=>p.locator('[data-reveal-next="linear"]'+slotSelect(slot));
   const check=(p,slot)=>p.locator('[data-check="linear"]'+slotSelect(slot));
+  const center=el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+  async function clickContent(control){await control.evaluate(center);await control.click()}
+  async function fillContent(control,value){await control.evaluate(center);await control.fill(value)}
   const canvasPainted=(p,id)=>p.waitForFunction(value=>{const el=document.getElementById(value);return el?.getContext('2d').getImageData(0,0,el.width,el.height).data.some(x=>x!==0)},id);
   const a=await visit(),b=await visit(),teacher=await visit();
   assert.equal(await teacher.locator('#protoNav .nav-chip').count(),11);
   assert.equal(await teacher.locator('input[id^="answer-"]').count(),22);
   await canvasPainted(teacher,'model-linear');
   const soloGraph=await teacher.locator('#practice-canvas-linear-b').evaluate(el=>el.toDataURL());
-  await task(teacher,'b').click();
+  await clickContent(task(teacher,'b'));
   assert.notEqual(await teacher.locator('#practice-canvas-linear-b').evaluate(el=>el.toDataURL()),soloGraph);
-  await reveal(teacher,'b').click();
+  await clickContent(reveal(teacher,'b'));
   await teacher.locator('#solution-linear-b .solution-line').first().waitFor();
   await teacher.locator('#protoNav [data-proto="log"]').click();
   await teacher.locator('#protoNav [data-proto="log"].active').waitFor();
@@ -146,14 +149,14 @@ try{
   await teacher.locator('#participantsList').getByText('Ученик Бета',{exact:true}).waitFor();
   await action(teacher,'Закрыть').click();
   await teacher.locator('#protoNav [data-proto="linear"]').click();
-  await teacher.locator('#sl-linear-k').fill('3');
+  await fillContent(teacher.locator('#sl-linear-k'),'3');
   await b.waitForFunction(()=>document.querySelector('#sl-linear-k').value==='3');
   assert.equal(await db(room+'/state/ui/models/linear/k'),3);
 
   const first=(await db(room+'/state/ui/practice/linear')).task;
   const second=(await db(room+'/state/ui/practicePair/linear')).task;
   assert.notDeepEqual(first.p,second.p);
-  await task(teacher,'a').click();
+  await clickContent(task(teacher,'a'));
   await until(async()=>{
     assert.deepEqual(await teacher.evaluate(()=>window.fixtureNotices),[], 'unexpected guide notice');
     const row=await db(room+'/state/ui/practice/linear');
@@ -165,13 +168,13 @@ try{
     await p.locator('#question-linear').getByText(next.q,{exact:true}).waitFor();
     await canvasPainted(p,'practice-canvas-linear');
   }
-  await a.locator('#answer-linear').fill('9999');await check(a,'a').click();
+  await fillContent(a.locator('#answer-linear'),'9999');await clickContent(check(a,'a'));
   await b.locator('#feedback-linear.bad').waitFor();
-  await b.locator('#answer-linear').fill(String(next.answer));await b.locator('#answer-linear').press('Enter');
+  await fillContent(b.locator('#answer-linear'),String(next.answer));await b.locator('#answer-linear').press('Enter');
   for(const p of [teacher,a,b])await p.locator('#feedback-linear.good').waitFor();
   assert.equal(await db(room+'/state/ui/practice/linear/answerText'),String(next.answer));
   assert.equal(await reveal(b,'a').isDisabled(),true);
-  await reveal(teacher,'a').click();
+  await clickContent(reveal(teacher,'a'));
   await b.locator('#solution-linear .solution-line').first().waitFor();
   assert.equal(await db(room+'/state/ui/practice/linear/reveal'),1);
 
@@ -218,13 +221,16 @@ try{
   await teacher.waitForFunction(ownedPoint);
   const hits=await teacher.evaluate(ownedPoint);
   assert(hits,'the pointer lands on the actual model, not the fixed toolbar, sticky bar or page overlay');
-  await teacher.mouse.move(110,40);await sleep(75);await teacher.mouse.move(hits.x,hits.y);
-  await until(async()=> (await db(room+'/messages/teacherCursor'))?.anchorId==='model-linear','cursor published for model');
-  await b.locator('[data-board-anchor="model-linear"] .teacher-cursor:not(.hidden)').waitFor({state:'attached'});
+  await teacher.mouse.move(110,40);await sleep(75);
+  await Promise.all([
+    b.locator('[data-board-anchor="model-linear"] .teacher-cursor:not(.hidden)').waitFor({state:'attached'}),
+    until(async()=> (await db(room+'/messages/teacherCursor'))?.anchorId==='model-linear','cursor published for model'),
+    teacher.mouse.move(hits.x,hits.y)
+  ]);
 
   const disk=await visit({disk:true});
   await canvasPainted(disk,'model-log');
-  await task(disk,'a').click();
+  await clickContent(task(disk,'a'));
   assert.equal(requests.filter(x=>x.disk).length,0);
   await disk.context().setOffline(false);failDiskModule=true;
   await disk.locator('#lessonFab').click();await action(disk,'Я учитель').click();
