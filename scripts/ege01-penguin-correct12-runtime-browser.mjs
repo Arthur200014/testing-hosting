@@ -11,19 +11,21 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const gameVersion=Number(process.argv[3]??12);
-assert([12,35].includes(gameVersion));
-const deps=process.argv[2],port=gameVersion===35?19095:19094,emulatorBase='http://127.0.0.1:'+port,subpath='/testing-hosting/',file='EGA/1/correct'+gameVersion+'.html';
+assert([12,35,67].includes(gameVersion));
+const deps=process.argv[2],port={12:19094,35:19095,67:19096}[gameVersion],emulatorBase='http://127.0.0.1:'+port,subpath='/testing-hosting/',file='EGA/1/correct'+gameVersion+'.html';
 const project='demo-ega01penguin-'+randomUUID().slice(0,8),teacherCode='EGE01-'+randomUUID().slice(0,8).toUpperCase();
 const alpha={code:'PENGUIN-A',studentId:'fixture-alpha',name:'Фикстура Альфа'},beta={code:'PENGUIN-B',studentId:'fixture-beta',name:'Фикстура Бета'};
-const {appId,testId,topicName,headerHash,otherAppId}={
+const {appId,testId,topicName,headerHash,otherAppId,bankHash='9f098f9c4468b791820c02b5e41da901db6a0497009b6427606cac482df2a352',schema=3}={
   12:{appId:'ege01-penguin-bridge-basic-planimetry-v3',testId:'EGE-01-PENGUIN-BRIDGE-BASIC-FACTS',
     topicName:'Планиметрия: базовые факты',headerHash:'1739ee32c825070a1499466b4d49e87e9d255edb7848b07e843bf793fba7dfd1',otherAppId:'ege01-penguin-bridge-basic-planimetry-game-35-v1'},
   35:{appId:'ege01-penguin-bridge-basic-planimetry-game-35-v1',testId:'EGE-01-PENGUIN-BRIDGE-BASIC-FACTS-GAME-35',
-    topicName:'Планиметрия: базовые факты (игра 3–5)',headerHash:'9bb3c8cf3d94d8b81bf1397c4d57db0be194797d806c50ebd27f2a56ecb3dab8',otherAppId:'ege01-penguin-bridge-basic-planimetry-v3'}
+    topicName:'Планиметрия: базовые факты (игра 3–5)',headerHash:'9bb3c8cf3d94d8b81bf1397c4d57db0be194797d806c50ebd27f2a56ecb3dab8',otherAppId:'ege01-penguin-bridge-basic-planimetry-v3'},
+  67:{appId:'ege01-julien-basefacts-6-7-v1',testId:'EGE-01-MADAGASCAR-JULIEN-BASEFACTS-6-7',schema:2,
+    topicName:'Планиметрия: базовые факты 6–7',headerHash:'bef8d83a81f22fb496b852a78ab81eb178772559906994f24c51e80279d926f7',bankHash:'8dc4d5deec67fe18aaf2f6734a818cfc0f2a4dea0058266f07846466d33946a8',otherAppId:'ege01-penguin-bridge-basic-planimetry-game-35-v1'}
 }[gameVersion];
 const room='sharedInteractives/'+appId+'/currentSession', queue=appId+':pendingTestResults';
 const raw=await readFile(file,'utf8'),bank=raw.slice(raw.indexOf('  const facts=['),raw.indexOf('  function uuid('));
-assert.equal(createHash('sha256').update(bank).digest('hex'),'9f098f9c4468b791820c02b5e41da901db6a0497009b6427606cac482df2a352');
+assert.equal(createHash('sha256').update(bank).digest('hex'),bankHash);
 assert.equal(createHash('sha256').update(raw.split('<script type="module">')[0]).digest('hex'),headerHash);
 const source=bank.slice(bank.indexOf('=[')+1,bank.indexOf('].map(')+1);
 const facts=Array.from(runInNewContext(source,Object.create(null),{timeout:1000}),([id,chapter,truth,text,formula])=>({id,chapter,truth,text,formula}));
@@ -35,7 +37,7 @@ const fixture=raw.replace(/const firebaseConfig\s*=\s*\{[^;]*\};/,'const firebas
 assert(!fixture.includes('.firebasedatabase.app')&&fixture.includes('const TEACHER_CODE="'+teacherCode+'"'));
 const historical={key:'',payload:{action:'submitTest',eventId:'fixture-old-attempt',studentId:'fictional-earlier',studentName:'Старый тест',
   studentCode:'OLD-FIXTURE',testId,testDate:'2026-12-22',topicId:'task-01',topicName,
-  taskNumber:1,scorePercent:80,answeredCount:10,durationSeconds:34,schemaVersion:3,programId:'EGE_MATH'}};
+  taskNumber:1,scorePercent:80,answeredCount:10,durationSeconds:34,schemaVersion:schema,programId:'EGE_MATH'}};
 const posts=[],auth=[],errors=[],unexpected=[],modules=new Set();let refused='';
 const provider=createServer(async (req,res)=>{
   assert.equal(req.method,'POST');assert.match(req.headers['content-type'],/^text\/plain/i);
@@ -145,20 +147,35 @@ try{
     const ids=g.deck.map(i=>facts[i].id);assert.equal(new Set(ids).size,10);
     if(n===2)for(const id of new Set(ids))assert.equal(ids.filter(i=>i===id).length,2);
   }
-  async function solve(p,pk,{wrong=false,spectator=null}={}){
+  async function swipe(p,law){
+    const card=p.locator('#claim.turn');await card.scrollIntoViewIfNeeded();
+    const box=await card.boundingBox();assert(box);
+    const x=box.x+box.width/2,y=box.y+box.height/2;
+    await p.mouse.move(x,y);await p.mouse.down();
+    await p.mouse.move(x+(law?150:-150),y,{steps:10});await p.mouse.up();
+  }
+  async function solve(p,pk,{wrong=false,spectator=null,swipeCorrect=false}={}){
     const g=await game(),i=g.index,q=facts[g.deck[i]];
     assert.equal(g.turnKey,pk);assert(q);
-    await p.locator('.statement').getByText(q.text,{exact:true}).waitFor();
-    assert.equal(await p.locator('.diagram img').evaluate(img=>img.complete&&img.naturalWidth===780),true);
+    const court=gameVersion===67,wrongText=court?'Вердикт пока неверный':'Ответ пока неверный';
+    await p.locator(court?'#claim':'.statement').getByText(q.text,{exact:true}).waitFor();
+    if(court){
+      const shape=p.locator('.diagram svg[role="img"]');
+      await shape.waitFor();assert(await shape.locator('path,circle,polygon').count()>0);
+    }else{
+      await p.waitForFunction(()=>Array.from(document.querySelectorAll('.diagram img')).some(img=>img.complete&&img.naturalWidth===780));
+    }
     if(wrong){
-      await p.locator('.answer[data-value="'+(!q.truth)+'"]:enabled').click();
-      await p.locator('#feedback').getByText('Ответ пока неверный',{exact:true}).waitFor();
-      if(spectator)await spectator.locator('#feedback').getByText('Ответ пока неверный',{exact:true}).waitFor();
+      if(court)await swipe(p,!q.truth);
+      else await p.locator('.answer[data-value="'+(!q.truth)+'"]:enabled').click();
+      await p.locator('#feedback').getByText(wrongText,{exact:true}).waitFor();
+      if(spectator)await spectator.locator('#feedback').getByText(wrongText,{exact:true}).waitFor();
       assert.equal((await game()).turnKey,pk);
       await go(p,'retryBtn');
       await p.locator('#retryBtn').waitFor({state:'detached'});
     }
-    await p.locator('.answer[data-value="'+q.truth+'"]:enabled').click();
+    if(court&&swipeCorrect)await swipe(p,q.truth);
+    else await p.locator('.answer[data-value="'+q.truth+'"]:enabled').click();
     await p.locator('#feedback .formula').getByText(q.formula,{exact:true}).waitFor();
     await until(async()=>{const r=await game();return r.index>i||r.status==='finished'},'next task');
     assert.equal((await game()).stats[pk].firstTryCorrect,g.stats[pk].firstTryCorrect+(wrong?0:1));
@@ -167,6 +184,7 @@ try{
   const disk=await visit({disk:true});
   await disk.locator('#lessonLaunch').waitFor();assert.equal(modules.size,0,'downloaded shell starts without network');
   if(gameVersion===35){assert.match(await disk.title(),/игра 3–5/);await disk.locator('#app').getByText('Базовые факты · игра 3–5',{exact:true}).waitFor();}
+  if(gameVersion===67){assert.match(await disk.title(),/Суд Джулиана/);await disk.locator('#app').getByText('Базовые факты 6–7',{exact:true}).waitFor();}
   await disk.context().close();
   const t=await visit({legacy:true}),a=await visit(),b=await visit();
   await until(()=>posts.length===1,'old nested record replayed');
@@ -180,7 +198,7 @@ try{
   assert.equal(await t.locator('#startSharedBtn').isDisabled(),true);
   await student(b,beta);
   await t.locator('#startSharedBtn:enabled').waitFor();
-  assert.equal((await db(room+'/state')).schemaVersion,3);
+  assert.equal((await db(room+'/state')).schemaVersion,schema);
   await go(t,'startSharedBtn');await until(async()=>(await game())?.status==='playing','pair game started');
   const pair=await game(),[ak,bk]=pair.playerOrder;
   assert.equal(pair.players[ak].verifiedStudentId,alpha.studentId);assert.equal(pair.players[bk].verifiedStudentId,beta.studentId);
@@ -202,7 +220,7 @@ try{
   const partial=posts.find(p=>p.eventId===pair.eventIds[ak]&&p.answeredCount===1);
   assert.equal(partial.scorePercent,0);
   assert.notEqual((await game()).submissions?.[ak]?.status,'saved','partial receipt never closes unfinished game');
-  await solve(b,bk);
+  await solve(b,bk,{swipeCorrect:true});
   await until(async()=>(await game())?.turnKey===ak,'turn alternates after correct choice');
   await t.locator('#panelToggle').click();
   refused=pair.eventIds[bk];await go(t,'earlyFinishBtn');
@@ -212,7 +230,7 @@ try{
   assert.equal(earlyA?.scorePercent,0);assert.equal(earlyB?.scorePercent,100);assert.equal(earlyB?.maxScore,1);
   assert.equal(earlyA?.studentId,alpha.studentId);assert.equal(earlyB?.studentId,beta.studentId);
   assert.equal(earlyA?.testId,testId);assert.equal(earlyA?.topicName,topicName);assert.equal(earlyA?.programId,'EGE_MATH');assert.equal(earlyA?.taskNumber,1);
-  assert.equal(earlyA?.schemaVersion,3);assert.equal(earlyA?.action,'submitTest');assert.equal(earlyB?.studentMode,'2_students');
+  assert.equal(earlyA?.schemaVersion,schema);assert.equal(earlyA?.action,'submitTest');assert.equal(earlyB?.studentMode,'2_students');
   assert.equal(posts.filter(p=>p.eventId===refused).length,1);refused='';
   const owners=[];
   for(const p of [t,a,b]){
@@ -240,7 +258,7 @@ try{
   assert(modules.has('host:shared/interactive/v1/interactive-lesson-runtime.js'));
   assert.equal(await db('sharedInteractives/'+otherAppId),null,'other Penguin Bridge variant remains independent');
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
-  console.log('PASS EGE 1 Penguin Bridge game '+gameVersion+': intact illustrated bank, two pupils and alternating turns, correction and all ten solo cards, restored board/cursor, partial-on-close, original nested queue and matching receipt retry');
+  console.log('PASS EGE 1 basic facts game '+gameVersion+': intact illustrated bank, two pupils and alternating turns, correction and all ten solo cards, restored board/cursor, partial-on-close, original nested queue and matching receipt retry');
 }finally{
   await browser?.close();emulator.kill('SIGTERM');
   await new Promise(resolve=>provider.close(resolve));
