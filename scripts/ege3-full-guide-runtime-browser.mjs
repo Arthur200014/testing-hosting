@@ -147,6 +147,7 @@ try{
   await until(async()=>/Подключение произойдёт автоматически/.test(await text(a,'cbStudentReadyMessage')),'pupil waits without writes');
   assert.equal(await db(app),null);assert.deepEqual(auth,[]);
   await teacher(host,false,true);
+  await until(async()=>Boolean(await db(app+'/meta/sessionId')),'teacher room write has completed');
   const old=await db(app+'/meta/sessionId');
   assert.match(old,/^lesson-\d+-[A-Z0-9]+$/);
   await until(async()=>/Фикстура Альфа.*подтверждён/.test(await text(a,'cbIdentity')),'waiting pupil verifies when teacher opens');
@@ -176,6 +177,7 @@ try{
   await a.locator('#trainer .cb-teacher-cursor.show').waitFor();
   await touchBoard(host,{draw:true});
   await until(async()=>await a.locator(boardSelector+' path').count()===1&&await b.locator(boardSelector+' path').count()===1,'shared stroke');
+  await until(async()=>Object.values((await state()).strokes||{}).some(stroke=>stroke.done===true),'final stroke persisted');
   const before=await state();
   const board=before.strokes;
   assert.equal(Object.values(board)[0].done,true);
