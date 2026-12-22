@@ -983,7 +983,7 @@ body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-2;bac
 })();
 
 const $=id=>document.getElementById(id),clone=v=>v==null?v:JSON.parse(JSON.stringify(v)),uid=()=>crypto.randomUUID?.()||("id-"+Date.now().toString(36)+Math.random().toString(36).slice(2));
-const APP_ID='ege11-graph-holocron-shared-guide-v1',GUIDE_SCHEMA_VERSION=1,API_URL='https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec';window.APP_ID=APP_ID;window.GUIDE_SCHEMA_VERSION=GUIDE_SCHEMA_VERSION;
+const APP_ID='ege11-graph-holocron-shared-guide-v1',GUIDE_SCHEMA_VERSION=1;window.APP_ID=APP_ID;window.GUIDE_SCHEMA_VERSION=GUIDE_SCHEMA_VERSION;
 const PROTOS=[{"id": "linear", "n": 1, "title": "Линейная функция"}, {"id": "reciprocal", "n": 2, "title": "Обратная пропорциональность"}, {"id": "exponential", "n": 3, "title": "Показательная функция"}, {"id": "root", "n": 4, "title": "Корневая функция"}, {"id": "log", "n": 5, "title": "Логарифмическая функция"}, {"id": "quadratic", "n": 6, "title": "Квадратичная функция"}, {"id": "line-line", "n": 7, "title": "Пересечение двух прямых"}, {"id": "parabola-line", "n": 8, "title": "Пересечение параболы и прямой"}, {"id": "hyperbola-line", "n": 9, "title": "Пересечение гиперболы и прямой"}, {"id": "exp-line", "n": 10, "title": "Пересечение показательной функции и прямой"}, {"id": "mixed", "n": 11, "title": "Пересечение двух парабол"}];
 const MODEL_CONFIG={
  linear:{sliders:{k:{min:-4,max:4,step:.25,val:2},b:{min:-5,max:5,step:.5,val:1}}},
@@ -1243,9 +1243,16 @@ function freshUi(){
  }
  return{activeProto:PROTOS[0].id,models,practice,practicePair,taskHistory:history};
 }
-let ui=freshUi(),applyingShared=false,connected=false,role='',participantId='',participantName='',db=null,fb=null,unsubs=[],activeMembers={},memberRef=null,fastSeen='';
+let ui=freshUi(),connected=false,role='',participantId='',participantName='',unsubs=[],activeMembers={},memberRef=null,fastSeen='';
+let transport,realtime,ink,roomStamp=null;
+function lessonStamp(room){return room?.meta?.appId===APP_ID&&Number(room.meta.schemaVersion)===GUIDE_SCHEMA_VERSION&&room.state?.ui?room.meta.createdAt??null:null}
 function setDeep(obj,path,value){const parts=path.split('/');let x=obj;for(let i=0;i<parts.length-1;i++)x=x[parts[i]]||(x[parts[i]]={});x[parts.at(-1)]=clone(value)}
-function localPatch(path,value,{fast=true}={}){setDeep(ui,path,value);renderPath(path);if(connected&&fb){fb.set(fb.ref(db,`sharedGuides/${APP_ID}/currentSession/state/ui/${path}`),value).catch(()=>{});if(fast){const id=uid();fastSeen=id;fb.set(fb.ref(db,`sharedGuides/${APP_ID}/currentSession/messages/fastAction`),{id,path,value,origin:participantId,at:Date.now()}).catch(()=>{})}}}
+function localPatch(path,value,{fast=true}={}){
+ setDeep(ui,path,value);renderPath(path);
+ if(!connected)return;
+ transport.set('state/ui/'+path,value).catch(()=>{});
+ if(fast){const id=uid();fastSeen=id;transport.set('messages/fastAction',{id,path,value,origin:participantId,at:Date.now()}).catch(()=>{})}
+}
 function renderPath(path){if(path==='activeProto'){renderNav();return}const parts=path.split('/');if(parts[0]==='models')renderModel(parts[1]);if(parts[0]==='practice')renderPractice(parts[1],'a');if(parts[0]==='practicePair')renderPractice(parts[1],'b')}
 function renderAll(){renderNav();for(const p of PROTOS){renderModel(p.id);renderPractice(p.id,'a');renderPractice(p.id,'b')}}
 function renderNav(){document.querySelectorAll('.nav-chip').forEach(b=>b.classList.toggle('active',b.dataset.proto===ui.activeProto))}
@@ -1519,20 +1526,22 @@ function clearTaskVisuals(id,slot='a'){
 }
 async function newTask(id,slot='a'){
  const aRoot=pairRoot(slot),bRoot=pairRoot(slot==='a'?'b':'a');
- if(!connected||!fb){
+ if(!connected){
   const own=pairState(id,slot),peer=pairState(id,slot==='a'?'b':'a')?.task;
   if(!own?.task)return;
   const h=taskHistory(ui),next=makePairTask(id,peer,own.task,h[id]);h[id].push(taskSignature(next));
   clearTaskVisuals(id,slot);clearTaskInk(id,slot);
   localPatch(aRoot+'/'+id,{task:next,answerText:'',checked:null,reveal:0});return;
  }
- const ref=fb.ref(db,'sharedGuides/'+APP_ID+'/currentSession/state/ui');
- const result=await fb.runTransaction(ref,current=>{
-  const own=current?.[aRoot]?.[id],peer=current?.[bRoot]?.[id]?.task;if(!own?.task)return;
+ const expectedRoom=roomStamp;
+ const result=await transport.transaction('',session=>{
+   if(!session)return null;
+   if(lessonStamp(session)!==expectedRoom)return;
+   const current=session.state?.ui,own=current?.[aRoot]?.[id],peer=current?.[bRoot]?.[id]?.task;if(!own?.task)return;
   const h=taskHistory(current),next=makePairTask(id,peer,own.task,h[id]);h[id].push(taskSignature(next));
-  current[aRoot][id]={task:next,answerText:'',checked:null,reveal:0};return current;
+  current[aRoot][id]={task:next,answerText:'',checked:null,reveal:0};return session;
  },{applyLocally:false});
- if(!result.committed)throw Error('Не удалось сохранить уникальную задачу');
+ if(!result.committed||lessonStamp(result.snapshot.val())!==expectedRoom||roomStamp!==expectedRoom)throw Error('Не удалось сохранить уникальную задачу');
  clearTaskInk(id,slot);
 }
 function practiceFx(ok){
@@ -1584,8 +1593,8 @@ function clearTaskInk(id,slot=null){
   const backups={};
   for(const sid of victims){backups[sid]=boardCache[sid];optimisticDeleted.add(sid);delete boardCache[sid]}
   renderBoards();
-  if(connected&&fb){
-    Promise.allSettled(victims.map(sid=>fb.remove(fb.ref(db,`sharedGuides/${APP_ID}/currentSession/pads/strokes/${sid}`)))).then(results=>{
+  if(connected){
+    Promise.allSettled(victims.map(sid=>ink.remove(sid))).then(results=>{
       results.forEach((res,i)=>{
         const sid=victims[i];
         optimisticDeleted.delete(sid);
@@ -1600,7 +1609,7 @@ function setBoardTool(t){tool=t;layers.forEach(svg=>svg.classList.toggle('active
 function pointIn(svg,e){const r=svg.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
 function smoothStrokePath(s,r){const pts=(s.points||[]).map(p=>({x:p.x*r.width,y:p.y*r.height}));if(!pts.length)return'';if(pts.length===1)return`M${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;let d=`M${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;for(let i=1;i<pts.length-1;i++){const xc=((pts[i].x+pts[i+1].x)/2).toFixed(1),yc=((pts[i].y+pts[i+1].y)/2).toFixed(1);d+=` Q${pts[i].x.toFixed(1)} ${pts[i].y.toFixed(1)} ${xc} ${yc}`}const last=pts[pts.length-1],prev=pts[pts.length-2];d+=` Q${prev.x.toFixed(1)} ${prev.y.toFixed(1)} ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;return d}
 function renderBoards(){layers.forEach((svg,anchorId)=>{const r=svg.getBoundingClientRect();svg.innerHTML='';for(const s of Object.values(boardCache)){if(!s||optimisticDeleted.has(s.id)||s.anchorId!==anchorId||+s.epoch!==boardEpoch||!s.points?.length)continue;const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('fill','none');path.setAttribute('stroke',s.color||'#2d83ff');path.setAttribute('stroke-width',String(s.width||4));path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');path.setAttribute('vector-effect','non-scaling-stroke');path.setAttribute('d',smoothStrokePath(s,r));svg.appendChild(path)}})}
-function boardDown(e){if(tool==='off')return;const svg=e.currentTarget,p=pointIn(svg,e);svg.setPointerCapture(e.pointerId);lastPoint=p;if(tool==='pen'){const id='s-'+uid();drawing={id,anchorId:svg.dataset.anchor,authorId:participantId||'local',name:participantName||'Локально',color:$('toolColor').value,width:+$('toolWidth').value,points:[p],done:false,epoch:boardEpoch,rev:1,updatedAt:Date.now()};localRev.set(id,1);boardCache[id]=clone(drawing);renderBoards();if(connected&&fb)fb.set(fb.ref(db,`sharedGuides/${APP_ID}/currentSession/pads/strokes/${id}`),drawing).catch(()=>{})}else eraseAt(svg,p,p);e.preventDefault()}
+function boardDown(e){if(tool==='off')return;const svg=e.currentTarget,p=pointIn(svg,e);svg.setPointerCapture(e.pointerId);lastPoint=p;if(tool==='pen'){const id='s-'+uid();drawing={id,anchorId:svg.dataset.anchor,authorId:participantId||'local',name:participantName||'Локально',color:$('toolColor').value,width:+$('toolWidth').value,points:[p],done:false,epoch:boardEpoch,rev:1,updatedAt:Date.now()};localRev.set(id,1);boardCache[id]=clone(drawing);renderBoards();if(connected)ink.set(id,drawing).catch(()=>{})}else eraseAt(svg,p,p);e.preventDefault()}
 function boardMove(e){if(tool==='off')return;const svg=e.currentTarget;if(!(e.buttons&1)&&!drawing)return;
   const events=(typeof e.getCoalescedEvents==='function'&&e.getCoalescedEvents().length)?e.getCoalescedEvents():[e];
   if(tool==='pen'&&drawing){
@@ -1613,76 +1622,173 @@ function boardMove(e){if(tool==='off')return;const svg=e.currentTarget;if(!(e.bu
       lastPoint=p;
     }
     drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);renderBoards();
-    if(connected&&fb&&performance.now()-lastSend>14){lastSend=performance.now();fb.set(fb.ref(db,`sharedGuides/${APP_ID}/currentSession/pads/strokes/${drawing.id}`),clone(drawing)).catch(()=>{})}
+    if(connected&&performance.now()-lastSend>14){lastSend=performance.now();ink.set(drawing.id,clone(drawing)).catch(()=>{})}
   }else if(tool==='eraser'){
     const p=pointIn(svg,e);eraseAt(svg,lastPoint||p,p);lastPoint=p;
   }
   e.preventDefault()
 }
-function boardUp(){if(drawing){drawing.done=true;drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);renderBoards();if(connected&&fb)fb.set(fb.ref(db,`sharedGuides/${APP_ID}/currentSession/pads/strokes/${drawing.id}`),clone(drawing)).catch(()=>{});drawing=null}lastPoint=null}
+function boardUp(){if(drawing){drawing.done=true;drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);renderBoards();if(connected)ink.set(drawing.id,clone(drawing)).catch(()=>{});drawing=null}lastPoint=null}
 function distPointSeg(px,py,ax,ay,bx,by){const vx=bx-ax,vy=by-ay,wx=px-ax,wy=py-ay,c1=vx*wx+vy*wy;if(c1<=0)return Math.hypot(px-ax,py-ay);const c2=vx*vx+vy*vy;if(c2<=c1)return Math.hypot(px-bx,py-by);const t=c1/c2;return Math.hypot(px-(ax+t*vx),py-(ay+t*vy))}
-function eraseAt(svg,a,b){const r=svg.getBoundingClientRect(),radius=14,steps=Math.max(1,Math.ceil(Math.hypot((b.x-a.x)*r.width,(b.y-a.y)*r.height)/(radius*.55))),samples=[];for(let i=0;i<=steps;i++){const t=i/steps;samples.push({x:(a.x+(b.x-a.x)*t)*r.width,y:(a.y+(b.y-a.y)*t)*r.height})}const victims=[];for(const[id,s]of Object.entries(boardCache)){if(!s||optimisticDeleted.has(id)||s.anchorId!==svg.dataset.anchor||+s.epoch!==boardEpoch||!s.points?.length)continue;let hit=false;for(let j=1;j<s.points.length&&!hit;j++){const p=s.points[j-1],q=s.points[j],ax=p.x*r.width,ay=p.y*r.height,bx=q.x*r.width,by=q.y*r.height;for(const z of samples)if(distPointSeg(z.x,z.y,ax,ay,bx,by)<=radius+(+s.width||4)/2){hit=true;break}}if(hit)victims.push(id)}for(const id of victims){const backup=boardCache[id];optimisticDeleted.add(id);delete boardCache[id];renderBoards();if(connected&&fb)fb.remove(fb.ref(db,`sharedGuides/${APP_ID}/currentSession/pads/strokes/${id}`)).then(()=>optimisticDeleted.delete(id)).catch(()=>{optimisticDeleted.delete(id);boardCache[id]=backup;renderBoards()});else optimisticDeleted.delete(id)}}
-function undoMine(){const author=participantId||'local',own=Object.values(boardCache).filter(s=>s&&s.authorId===author&&+s.epoch===boardEpoch&&!optimisticDeleted.has(s.id)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));if(!own[0])return;const id=own[0].id,backup=boardCache[id];optimisticDeleted.add(id);delete boardCache[id];renderBoards();if(connected&&fb)fb.remove(fb.ref(db,`sharedGuides/${APP_ID}/currentSession/pads/strokes/${id}`)).then(()=>optimisticDeleted.delete(id)).catch(()=>{optimisticDeleted.delete(id);boardCache[id]=backup;renderBoards()});else optimisticDeleted.delete(id)}$('toolUndo').onclick=undoMine;document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName||'')){e.preventDefault();undoMine()}});
-$('toolClear').onclick=async()=>{if(!connected){boardCache={};boardEpoch++;renderBoards();return}if(role!=='teacher'){alert('В совместном уроке очистить всё может только учитель.');return}await fb.runTransaction(fb.ref(db,`sharedGuides/${APP_ID}/currentSession/pads/boardEpoch`),v=>(+v||0)+1)};window.addEventListener('resize',renderBoards);setBoardTool('off');
+function eraseAt(svg,a,b){const r=svg.getBoundingClientRect(),radius=14,steps=Math.max(1,Math.ceil(Math.hypot((b.x-a.x)*r.width,(b.y-a.y)*r.height)/(radius*.55))),samples=[];for(let i=0;i<=steps;i++){const t=i/steps;samples.push({x:(a.x+(b.x-a.x)*t)*r.width,y:(a.y+(b.y-a.y)*t)*r.height})}const victims=[];for(const[id,s]of Object.entries(boardCache)){if(!s||optimisticDeleted.has(id)||s.anchorId!==svg.dataset.anchor||+s.epoch!==boardEpoch||!s.points?.length)continue;let hit=false;for(let j=1;j<s.points.length&&!hit;j++){const p=s.points[j-1],q=s.points[j],ax=p.x*r.width,ay=p.y*r.height,bx=q.x*r.width,by=q.y*r.height;for(const z of samples)if(distPointSeg(z.x,z.y,ax,ay,bx,by)<=radius+(+s.width||4)/2){hit=true;break}}if(hit)victims.push(id)}for(const id of victims){const backup=boardCache[id];optimisticDeleted.add(id);delete boardCache[id];renderBoards();if(connected)ink.remove(id).then(()=>optimisticDeleted.delete(id)).catch(()=>{optimisticDeleted.delete(id);boardCache[id]=backup;renderBoards()});else optimisticDeleted.delete(id)}}
+function undoMine(){const author=participantId||'local',own=Object.values(boardCache).filter(s=>s&&s.authorId===author&&+s.epoch===boardEpoch&&!optimisticDeleted.has(s.id)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));if(!own[0])return;const id=own[0].id,backup=boardCache[id];optimisticDeleted.add(id);delete boardCache[id];renderBoards();if(connected)ink.remove(id).then(()=>optimisticDeleted.delete(id)).catch(()=>{optimisticDeleted.delete(id);boardCache[id]=backup;renderBoards()});else optimisticDeleted.delete(id)}$('toolUndo').onclick=undoMine;document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName||'')){e.preventDefault();undoMine()}});
+$('toolClear').onclick=async()=>{if(!connected){boardCache={};boardEpoch++;renderBoards();return}if(role!=='teacher'){alert('В совместном уроке очистить всё может только учитель.');return}const expected=roomStamp;await transport.transaction('',session=>{
+ if(!session)return null;
+ if(lessonStamp(session)!==expected)return;
+ session.pads??={};session.pads.boardEpoch=(Number(session.pads.boardEpoch)||0)+1;return session;
+},{applyLocally:false})};window.addEventListener('resize',renderBoards);setBoardTool('off');
 /* toolbar drag local */const toolbar=$('boardToolbar'),handle=$('boardHandle'),TBKEY=APP_ID+':toolbar';let dragBar=null;try{const p=JSON.parse(localStorage.getItem(TBKEY)||'null');if(p){if(p.left)toolbar.style.left=p.left;if(p.top){toolbar.style.top=p.top;toolbar.style.bottom='auto'}if(p.collapsed)toolbar.classList.add('collapsed')}}catch{}handle.addEventListener('pointerdown',e=>{if(e.target.tagName==='BUTTON')return;const r=toolbar.getBoundingClientRect();dragBar={dx:e.clientX-r.left,dy:e.clientY-r.top};handle.setPointerCapture(e.pointerId)});handle.addEventListener('pointermove',e=>{if(!dragBar)return;toolbar.style.left=Math.max(4,Math.min(innerWidth-toolbar.offsetWidth-4,e.clientX-dragBar.dx))+'px';toolbar.style.top=Math.max(4,Math.min(innerHeight-toolbar.offsetHeight-4,e.clientY-dragBar.dy))+'px';toolbar.style.bottom='auto'});handle.addEventListener('pointerup',()=>{dragBar=null;localStorage.setItem(TBKEY,JSON.stringify({left:toolbar.style.left,top:toolbar.style.top,collapsed:toolbar.classList.contains('collapsed')}))});$('boardCollapse').onclick=()=>{toolbar.classList.toggle('collapsed');$('boardCollapse').textContent=toolbar.classList.contains('collapsed')?'+':'−'};
 </script>
 <script type="module">
-import{initializeApp}from"https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";import{getDatabase,ref,get,set,update,remove,onValue,onDisconnect,runTransaction,serverTimestamp}from"https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
+
 const firebaseConfig={apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo",authDomain:"ega-mathematica.firebaseapp.com",databaseURL:"https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app",projectId:"ega-mathematica",storageBucket:"ega-mathematica.firebasestorage.app",messagingSenderId:"177632223541",appId:"1:177632223541:web:fbc532216359e34665ec7c",measurementId:"G-K9FZYGKPZS"};
-const app=initializeApp(firebaseConfig);db=getDatabase(app);fb={ref,get,set,update,remove,onValue,onDisconnect,runTransaction,serverTimestamp};
-const SESSION='currentSession',rootPath=()=>`sharedGuides/${APP_ID}/${SESSION}`,rootRef=()=>ref(db,rootPath()),uiRef=()=>ref(db,rootPath()+'/state/ui'),membersRef=()=>ref(db,rootPath()+'/members'),padsRef=()=>ref(db,rootPath()+'/pads'),cursorRef=()=>ref(db,rootPath()+'/messages/teacherCursor'),fastRef=()=>ref(db,rootPath()+'/messages/fastAction');
-const TEACHER_HASH='b0a83a3919eba1d2a99034f2d94e5a47590f1710595c04bd64b5c8f21456a7c6',CLIENTKEY=APP_ID+':client',STUDENTKEY=APP_ID+':student';let clientId=sessionStorage.getItem(CLIENTKEY)||('client-'+uid());sessionStorage.setItem(CLIENTKEY,clientId);
+
+const SESSION='currentSession',CLIENTKEY=APP_ID+':client',STUDENTKEY=APP_ID+':student';
+let clientId=sessionStorage.getItem(CLIENTKEY)||('client-'+uid());sessionStorage.setItem(CLIENTKEY,clientId);
+let lessonPromise,data,presence;
+function prepareLesson(){
+ if(!lessonPromise){
+  const base=location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
+  lessonPromise=import(base+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
+   const lesson=createInteractiveLessonRuntime({ui:false,results:false,data:{identity:{
+    key:STUDENTKEY,decode:saved=>saved?.code?saved:null,
+    legacyProjection:v=>({egeStudentCode:v.code,...(v.verified&&v.id?{egeStudentId:v.id,egeStudentName:v.name}:{})})
+   }},realtime:{config:firebaseConfig,namespace:'sharedGuides',appId:APP_ID,sessionId:SESSION}});
+   data=lesson.data;realtime=lesson.realtime;transport=realtime.transport;ink=realtime.createDrawing({path:'pads/strokes'});
+  }).catch(()=>{lessonPromise=null;throw new Error('Для совместного урока нужен интернет. Гайд можно продолжить самостоятельно.')});
+ }
+ return lessonPromise;
+}
+
+
 const modal=$('lessonModal'),mbody=$('lessonModalBody'),mactions=$('lessonModalActions');function openModal(){modal.classList.remove('hidden')}function closeModal(){modal.classList.add('hidden')}function setMsg(x,bad=false){$('lessonModalMsg').textContent=x||'';$('lessonModalMsg').style.color=bad?'#ff9bad':'#9edcf3'}function actionBtn(label,fn,cls=''){const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;mactions.appendChild(b)}function modalView(title,body){$('lessonModalTitle').textContent=title;mbody.innerHTML=body;mactions.innerHTML='';setMsg('');openModal()}
 function roleHome(){modalView('Совместный урок','<p>Сам гайд и вся практика доступны без входа. Подключай совместный режим только когда нужно работать вместе в реальном времени.</p>');actionBtn('Я учитель',teacherLogin,'primary');actionBtn('Я ученик',studentEntry)}
-async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-function teacherLogin(){modalView('Вход учителя','<input class="modal-input" id="teacherCode" type="password" placeholder="КОД УЧИТЕЛЯ">');actionBtn('Войти',async()=>{if(await sha($('teacherCode').value)!==TEACHER_HASH){setMsg('Неверный код',true);return}role='teacher';participantId='teacher';participantName='Учитель';teacherDecision()},'primary');actionBtn('Назад',roleHome)}
+
+function teacherLogin(){modalView('Вход учителя','<input class="modal-input" id="teacherCode" type="password" placeholder="КОД УЧИТЕЛЯ">');actionBtn('Войти',async()=>{try{await prepareLesson();if(!await data.verifyTeacher($('teacherCode').value)){setMsg('Неверный код',true);return}}catch(e){setMsg(e.message,true);return}role='teacher';participantId='teacher';participantName='Учитель';teacherDecision()},'primary');actionBtn('Назад',roleHome)}
 function teacherDecision(){modalView('Совместный урок','<p>Восстановить текущий урок или создать чистый новый?</p>');actionBtn('Восстановить прошлый урок',restoreTeacher,'primary');actionBtn('Начать новый урок',newTeacher);actionBtn('Назад',roleHome)}
-async function newTeacher(){setMsg('Создаём новый урок…');const fresh={meta:{appId:APP_ID,schemaVersion:GUIDE_SCHEMA_VERSION,createdAt:Date.now()},state:{ui:freshUi(),participants:{}},pads:{boardEpoch:0,strokes:{}},members:{},messages:{}};try{await set(rootRef(),fresh);ui=clone(fresh.state.ui);renderAll();await connectAs('teacher','teacher','Учитель');closeModal()}catch(e){setMsg('Не удалось создать урок: '+(e.message||e),true)}}
-async function restoreTeacher(){setMsg('Загружаем прошлый урок…');try{const s=await get(rootRef());if(!s.exists()){setMsg('Прошлого урока нет. Создай новый.',true);return}const v=s.val();if(v.state?.ui){ui=clone(v.state.ui);if(!ui.practicePair){ui.practicePair={};for(const p of PROTOS)ui.practicePair[p.id]={task:makePairTask(p.id,ui.practice?.[p.id]?.task),answerText:'',checked:null,reveal:0}}ui.taskHistory=taskHistory(ui);await update(uiRef(),{practicePair:ui.practicePair,taskHistory:ui.taskHistory});renderAll()}await connectAs('teacher','teacher','Учитель');closeModal()}catch(e){setMsg('Не удалось восстановить: '+e.message,true)}}
-function savedStudent(){try{return JSON.parse(localStorage.getItem(STUDENTKEY)||'null')}catch{return null}}
+async function newTeacher(){setMsg('Создаём новый урок…');const fresh={meta:{appId:APP_ID,schemaVersion:GUIDE_SCHEMA_VERSION,createdAt:Date.now()},state:{ui:freshUi(),participants:{}},pads:{boardEpoch:0,strokes:{}},members:{},messages:{}};try{await transport.set('',fresh);ui=clone(fresh.state.ui);renderAll();await connectAs('teacher','teacher','Учитель',lessonStamp(fresh));closeModal()}catch(e){setMsg('Не удалось создать урок: '+(e.message||e),true)}}
+async function restoreTeacher(){
+ setMsg('Загружаем прошлый урок…');
+ try{
+  const snapshot=await transport.get(''),room=snapshot.val(),stamp=lessonStamp(room);
+  if(stamp===null){setMsg('Прошлого урока нет. Создай новый.',true);return}
+  ui=clone(room.state.ui);
+  if(!ui.practicePair){
+   const tx=await transport.transaction('',current=>{
+    if(!current)return null;
+    if(lessonStamp(current)!==stamp)return;
+    const saved=current.state.ui;
+    if(!saved.practicePair){
+     saved.practicePair={};
+     for(const p of PROTOS)saved.practicePair[p.id]={task:makePairTask(p.id,saved.practice?.[p.id]?.task),answerText:'',checked:null,reveal:0};
+     saved.taskHistory=taskHistory(saved);
+    }
+    return current;
+   },{applyLocally:false});
+   if(!tx.committed||lessonStamp(tx.snapshot.val())!==stamp){setMsg('Урок изменился. Открой его снова.',true);return}
+   ui=clone(tx.snapshot.val().state.ui);
+  }
+  renderAll();await connectAs('teacher','teacher','Учитель',stamp);closeModal();
+ }catch(e){setMsg('Не удалось восстановить: '+e.message,true)}
+}
+function savedStudent(){return data.identity.load()}
 function normalizeStudentCode(code){return String(code||'').trim().toUpperCase()}
 function tempStudentKey(code){const safe=normalizeStudentCode(code).replace(/[^A-Z0-9_-]/g,'');return 'code_'+(safe||uid())}
-function studentEntry(){const s=savedStudent();if(s?.code){modalView('Вход ученика',`<p>Продолжить как <b>${String(s.name||'Ученик').replace(/[<>]/g,'')}</b>?</p>`);actionBtn('Подключиться',()=>fastJoinStudent(s.code,s),'primary');actionBtn('Другой ученик',studentCode)}else studentCode()}
-function studentCode(){modalView('Вход ученика','<p>Введите личный код. Сначала ты сразу войдёшь в совместный урок, а имя проверится в фоне.</p><input class="modal-input" id="studentCode" placeholder="ЛИЧНЫЙ КОД">');actionBtn('Подключиться',async()=>{const code=normalizeStudentCode($('studentCode').value);if(!code){setMsg('Введите код',true);return}localStorage.setItem('egeStudentCode',code);localStorage.setItem(STUDENTKEY,JSON.stringify({code,name:'Ученик',verified:false}));await fastJoinStudent(code,null)},'primary');actionBtn('Назад',roleHome)}
-function validate(code){return new Promise((resolve,reject)=>{const cb='__guide11_'+Date.now()+Math.random().toString(36).slice(2),sc=document.createElement('script'),timer=setTimeout(()=>done(new Error('Сервер долго не отвечает')),60000);function done(err,val){clearTimeout(timer);try{delete window[cb]}catch{}sc.remove();err?reject(err):resolve(val)}window[cb]=d=>{const src=d?.student||d||{},id=src.studentId||src.id||d?.studentId||d?.id,name=src.studentName||src.name||d?.studentName||d?.name;if(d&&(d.ok===false||d.valid===false||d.success===false)||!id){const e=new Error(d?.message||d?.error||'Код не найден');e.terminal=true;return done(e);}done(null,{id:String(id),name:String(name||'Ученик'),code})};sc.onerror=()=>done(new Error('Не удалось связаться с сервером'));sc.src=API_URL+'?action=validateStudent&code='+encodeURIComponent(code)+'&callback='+encodeURIComponent(cb);document.head.appendChild(sc)})}
+async function studentEntry(){try{await prepareLesson()}catch(e){setMsg(e.message,true);return}const s=savedStudent();if(s?.code){modalView('Вход ученика',`<p>Продолжить как <b>${String(s.name||'Ученик').replace(/[<>]/g,'')}</b>?</p>`);actionBtn('Подключиться',()=>fastJoinStudent(s.code,s),'primary');actionBtn('Другой ученик',studentCode)}else studentCode()}
+function studentCode(){modalView('Вход ученика','<p>Введите личный код. Сначала ты сразу войдёшь в совместный урок, а имя проверится в фоне.</p><input class="modal-input" id="studentCode" placeholder="ЛИЧНЫЙ КОД">');actionBtn('Подключиться',async()=>{const code=normalizeStudentCode($('studentCode').value);if(!code){setMsg('Введите код',true);return}data.identity.save({code,name:'Ученик',verified:false});await fastJoinStudent(code,null)},'primary');actionBtn('Назад',roleHome)}
+function validate(code){
+ return data.studentAuth({
+  code,timeout:60000,cacheBust:false,callbackNamePrefix:'__guide11',
+  timeoutError:()=>new Error('Сервер долго не отвечает'),networkError:()=>new Error('Не удалось связаться с сервером'),
+  parseResponse:d=>{
+   const src=d?.student||d?.data||d||{},id=src.studentId||src.id||d?.studentId||d?.id,name=src.studentName||src.name||src.fullName||d?.studentName||d?.name;
+   if(d&&(d.ok===false||d.valid===false||d.success===false)||!id){
+    const err=new Error(d?.message||d?.error||'Код не найден');err.terminal=true;throw err;
+   }
+   return {id:String(id),name:String(name||'Ученик'),code};
+  }
+ });
+}
 let studentValidationRun=0;
 async function fastJoinStudent(rawCode,cached){
  const code=normalizeStudentCode(rawCode);if(!code)return;
  const key=tempStudentKey(code),displayName=cached?.name||'Ученик';setMsg('Входим в урок…');
  try{
-  const root=await get(rootRef());if(!root.exists()){setMsg('Учитель ещё не начал совместный урок.',true);return}
-  const ok=await runTransaction(ref(db,rootPath()+'/state/participants'),cur=>{const x=cur||{},existing=x[key];return{...x,[key]:{...(existing||{}),id:key,studentCode:code,name:displayName,verified:!!cached?.verified,verifiedStudentId:cached?.id||existing?.verifiedStudentId||'',joinedAt:existing?.joinedAt||Date.now()}}});
-  if(!ok.committed){setMsg('Не удалось присоединиться к занятию.',true);return}
-  role='student';participantId=key;participantName=displayName;connectAs('student',key,displayName);closeModal();
-  if(cached?.verified&&cached?.id&&cached?.name){update(ref(db,rootPath()+'/state/participants/'+key),{name:cached.name,verified:true,verifiedStudentId:cached.id}).catch(()=>{});participantName=cached.name;update(memberRef,{name:cached.name,verifiedStudentId:cached.id}).catch(()=>{});return}
-  validateStudentInBackground(code,key);
+  const snapshot=await transport.get(''),stamp=lessonStamp(snapshot.val());
+  if(stamp===null){setMsg('Учитель ещё не начал совместный урок.',true);return}
+  const tx=await transport.transaction('',room=>{
+   if(!room)return null;
+   if(lessonStamp(room)!==stamp)return;
+   const entries=room.state.participants??={},existing=entries[key];
+   entries[key]={...(existing||{}),id:key,studentCode:code,name:displayName,verified:!!cached?.verified,
+    verifiedStudentId:cached?.id||existing?.verifiedStudentId||'',joinedAt:existing?.joinedAt||Date.now()};
+   return room;
+  },{applyLocally:false});
+  if(!tx.committed||lessonStamp(tx.snapshot.val())!==stamp||!tx.snapshot.val()?.state?.participants?.[key]){
+   setMsg('Не удалось присоединиться к занятию.',true);return;
+  }
+  ui=clone(tx.snapshot.val().state.ui);renderAll();
+  await connectAs('student',key,displayName,stamp);closeModal();
+  if(!cached?.verified||!cached?.id||!cached?.name)validateStudentInBackground(code,key,stamp);
  }catch(e){setMsg('Не удалось войти в совместный урок: '+(e.message||e),true)}
 }
-async function validateStudentInBackground(code,key){
+async function validateStudentInBackground(code,key,stamp){
  const run=++studentValidationRun;
  while(run===studentValidationRun&&role==='student'&&participantId===key){
   try{
-   const s=await validate(code);if(run!==studentValidationRun||role!=='student'||participantId!==key)return;
-   const saved={code,id:s.id,name:s.name,verified:true};localStorage.setItem(STUDENTKEY,JSON.stringify(saved));localStorage.setItem('egeStudentId',s.id);localStorage.setItem('egeStudentName',s.name);localStorage.setItem('egeStudentCode',code);participantName=s.name;
-   update(ref(db,rootPath()+'/state/participants/'+key),{name:s.name,verified:true,verifiedStudentId:s.id}).catch(()=>{});if(memberRef)update(memberRef,{name:s.name,verifiedStudentId:s.id}).catch(()=>{});return;
+   const s=await validate(code);if(run!==studentValidationRun||role!=='student'||participantId!==key||roomStamp!==stamp)return;
+   data.identity.save({code,id:s.id,name:s.name,verified:true});participantName=s.name;
+   const fields={name:s.name,verified:true,verifiedStudentId:s.id};
+    await transport.transaction('',room=>{
+     if(!room)return null;
+     if(lessonStamp(room)!==stamp||room.state.participants?.[key]?.studentCode!==code)return;
+     Object.assign(room.state.participants[key],fields);
+     const member=room.members?.[clientId];if(member?.userId===key)Object.assign(member,{name:s.name,verifiedStudentId:s.id});
+     return room;
+    },{applyLocally:false});
+    return;
   }catch(e){
    if(e?.terminal){window.showToast?.('Код не подтверждён. Можно продолжить урок и сменить ученика позже.');return}
    await new Promise(r=>setTimeout(r,1800));
   }
  }
 }
-function connectAs(r,id,name){connected=true;role=r;participantId=id;participantName=name;clearSubs();memberRef=ref(db,rootPath()+'/members/'+clientId);set(memberRef,{id:clientId,userId:id,name,role:r,online:true,lastSeen:serverTimestamp()}).catch(()=>{});try{onDisconnect(memberRef).update({online:false,lastSeen:serverTimestamp()}).catch(()=>{})}catch{}unsubs.push(onValue(uiRef(),s=>{if(!s.exists())return;applyingShared=true;ui=clone(s.val());renderAll();applyingShared=false}));unsubs.push(onValue(membersRef(),s=>{activeMembers=s.val()||{};renderPresence()}));unsubs.push(onValue(padsRef(),s=>applyPads(s.val()||{})));unsubs.push(onValue(cursorRef(),s=>renderTeacherCursor(s.val())));let firstFast=true;unsubs.push(onValue(fastRef(),snap=>{
- const initial=firstFast;firstFast=false;
- const a=snap.val();if(!a||a.id===fastSeen||!a.path)return;fastSeen=a.id;
- if(a.path.startsWith('practicePair/')&&!ui.practicePair)return;
- setDeep(ui,a.path,a.value);renderPath(a.path);
- if(!initial&&/^(practice|practicePair)\/[^/]+\/checked$/.test(a.path)&&a.origin!==participantId&&Date.now()-Number(a.at||0)<4000)practiceFx(!!a.value);
-}));$('lessonFab').classList.add('hidden');$('lessonMini').classList.remove('hidden');renderPresence();updateBoardPermissions();return Promise.resolve()}
+async function connectAs(r,id,name,stamp){
+ connected=true;role=r;participantId=id;participantName=name;roomStamp=stamp;fastSeen='';clearSubs();
+ memberRef='members/'+clientId;const life=realtime.createPresence(clientId);presence=life;
+ await transport.set(memberRef,{id:clientId,userId:id,name,role:r,online:true,lastSeen:realtime.timestamp()});
+ await life.afterWrite();
+ const active=()=>presence===life&&roomStamp===stamp;
+ // Keep a complete room snapshot in the SDK cache for guarded root transactions.
+ // Individual listeners below still render only when their own paths change.
+ await new Promise((resolve,reject)=>{
+  unsubs.push(realtime.subscribe('',s=>{
+   if(!active())return;
+   const meta=s.child('meta').val();
+   if(meta?.appId!==APP_ID||Number(meta.schemaVersion)!==GUIDE_SCHEMA_VERSION||meta.createdAt!==stamp){
+    reject(new Error('Урок изменился. Открой его снова.'));disconnect();return;
+   }
+   resolve();
+  },reject));
+ });
+ unsubs.push(realtime.subscribe('state/ui',s=>{if(active()&&s.exists()){ui=clone(s.val());renderAll()}}));
+ unsubs.push(realtime.subscribe('members',s=>{if(active()){activeMembers=s.val()||{};renderPresence()}}));
+ unsubs.push(realtime.subscribe('pads',s=>{if(active())applyPads(s.val()||{})}));
+ unsubs.push(realtime.subscribe('messages/teacherCursor',s=>{if(active())renderTeacherCursor(s.val())}));
+ let firstFast=true;unsubs.push(realtime.subscribe('messages/fastAction',snap=>{
+  const initial=firstFast;firstFast=false;
+  const a=snap.val();if(!active()||initial||!a||a.id===fastSeen||!a.path)return;fastSeen=a.id;
+  if(a.path.startsWith('practicePair/')&&!ui.practicePair)return;
+  setDeep(ui,a.path,a.value);renderPath(a.path);
+  if(/^(practice|practicePair)\/[^/]+\/checked$/.test(a.path)&&a.origin!==participantId&&Date.now()-Number(a.at||0)<4000)practiceFx(!!a.value);
+ }));
+ $('lessonFab').classList.add('hidden');$('lessonMini').classList.remove('hidden');renderPresence();updateBoardPermissions();
+}
 function clearSubs(){while(unsubs.length){try{unsubs.pop()()}catch{}}}function renderPresence(){const vals=Object.values(activeMembers||{}).filter(m=>m?.online),u=new Map();for(const m of vals)u.set(m.userId||m.id,m);$('lessonOnline').textContent=u.size+' онлайн';if(!modal.classList.contains('hidden')&&$('participantsList'))fillParticipants()}function fillParticipants(){const list=$('participantsList');if(!list)return;const vals=Object.values(activeMembers||{}).filter(Boolean);list.innerHTML=vals.map(m=>`<div class="participant ${m.online?'':'offline'}"><span class="dot"></span><b>${String(m.name||'Участник').replace(/[<>]/g,'')}</b><small>${m.role==='teacher'?'учитель':m.online?'онлайн':'не в сети'}</small></div>`).join('')||'<p>Пока никого.</p>'}function participantsView(){modalView('Участники','<div class="participants" id="participantsList"></div>');fillParticipants();actionBtn('Закрыть',closeModal)}
-async function disconnect(){studentValidationRun++;clearSubs();connected=false;if(memberRef)try{await update(memberRef,{online:false,lastSeen:serverTimestamp()})}catch{}memberRef=null;role='';participantId='';participantName='';$('lessonMini').classList.add('hidden');$('lessonFab').classList.remove('hidden');hideAllCursors();updateBoardPermissions()}function updateBoardPermissions(){$('toolClear').textContent=connected&&role!=='teacher'?'Очистить всё (учитель)':'Очистить всё';document.querySelectorAll('[data-reveal-next]').forEach(btn=>{btn.disabled=connected&&role!=='teacher';btn.title=btn.disabled?'Решение раскрывает учитель для всех':'Показать следующий шаг'})}
+async function disconnect(){studentValidationRun++;clearSubs();connected=false;const life=presence;presence=null;memberRef=null;roomStamp=null;activeMembers={};await life?.stop().catch(()=>{});role='';participantId='';participantName='';$('lessonMini').classList.add('hidden');$('lessonFab').classList.remove('hidden');hideAllCursors();updateBoardPermissions()}function updateBoardPermissions(){$('toolClear').textContent=connected&&role!=='teacher'?'Очистить всё (учитель)':'Очистить всё';document.querySelectorAll('[data-reveal-next]').forEach(btn=>{btn.disabled=connected&&role!=='teacher';btn.title=btn.disabled?'Решение раскрывает учитель для всех':'Показать следующий шаг'})}
 function applyPads(pads){const ep=+pads.boardEpoch||0;if(ep!==boardEpoch){boardEpoch=ep;drawing=null;boardCache={}}const incoming=pads.strokes||{},merged={};for(const[id,s]of Object.entries(incoming)){if(!s||+s.epoch!==boardEpoch)continue;const lr=localRev.get(id)||0;if(s.authorId===participantId&&lr>(+s.rev||0)&&boardCache[id])merged[id]=boardCache[id];else merged[id]=s}for(const[id,s]of Object.entries(boardCache)){if(s&&s.authorId===participantId&&+s.epoch===boardEpoch&&(localRev.get(id)||0)>(+(incoming[id]?.rev||0)))merged[id]=s}boardCache=merged;renderBoards()}
-document.addEventListener('pointermove',e=>{if(!connected||role!=='teacher'||tool!=='off')return;const anchor=e.target.closest?.('[data-board-anchor]');if(!anchor)return;const r=anchor.getBoundingClientRect(),payload={anchorId:anchor.dataset.boardAnchor,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,at:Date.now()};if(performance.now()-cursorTimer>45){cursorTimer=performance.now();set(cursorRef(),payload).catch(()=>{})}});function renderTeacherCursor(c){hideAllCursors();if(role==='teacher'||!c||Date.now()-(c.at||0)>2500)return;const el=cursorEls.get(c.anchorId);if(!el)return;el.style.left=Math.max(0,Math.min(1,c.x))*100+'%';el.style.top=Math.max(0,Math.min(1,c.y))*100+'%';el.classList.remove('hidden');clearTimeout(renderTeacherCursor.t);renderTeacherCursor.t=setTimeout(()=>el.classList.add('hidden'),1600)}function hideAllCursors(){cursorEls.forEach(e=>e.classList.add('hidden'))}
-$('lessonFab').onclick=()=>{roleHome();openModal()};$('lessonPeople').onclick=participantsView;$('lessonIdentity').onclick=async()=>{if(role==='student'){localStorage.removeItem(STUDENTKEY);localStorage.removeItem('egeStudentId');localStorage.removeItem('egeStudentName');localStorage.removeItem('egeStudentCode')}await disconnect();roleHome();openModal()};$('lessonEnd').onclick=disconnect;updateBoardPermissions();
+document.addEventListener('pointermove',e=>{if(!connected||role!=='teacher'||tool!=='off')return;const anchor=e.target.closest?.('[data-board-anchor]');if(!anchor)return;const r=anchor.getBoundingClientRect(),payload={anchorId:anchor.dataset.boardAnchor,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,at:Date.now()};if(performance.now()-cursorTimer>45){cursorTimer=performance.now();transport.set('messages/teacherCursor',payload).catch(()=>{})}});function renderTeacherCursor(c){hideAllCursors();if(role==='teacher'||!c||Date.now()-(c.at||0)>2500)return;const el=cursorEls.get(c.anchorId);if(!el)return;el.style.left=Math.max(0,Math.min(1,c.x))*100+'%';el.style.top=Math.max(0,Math.min(1,c.y))*100+'%';el.classList.remove('hidden');clearTimeout(renderTeacherCursor.t);renderTeacherCursor.t=setTimeout(()=>el.classList.add('hidden'),1600)}function hideAllCursors(){cursorEls.forEach(e=>e.classList.add('hidden'))}
+$('lessonFab').onclick=()=>{roleHome();openModal()};$('lessonPeople').onclick=participantsView;$('lessonIdentity').onclick=async()=>{if(role==='student'){data.identity.clear()}await disconnect();roleHome();openModal()};$('lessonEnd').onclick=disconnect;updateBoardPermissions();
 </script>
 <canvas id="hyperspaceCanvas"></canvas>
 <div class="battle-fx" id="battleFx"></div>
