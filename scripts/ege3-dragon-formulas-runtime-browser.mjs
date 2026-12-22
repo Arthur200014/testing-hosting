@@ -42,7 +42,7 @@ const old={eventId:'legacy-chain-event',studentId:'fixture-old',studentCode:'FIX
 const oldQueue=old;
 const profiles={PUPILA:{id:'fixture-a',fullName:'Ученица Альфа'},PUPILB:{studentId:'fixture-b',name:'Ученик Бета'},
   PUPILS:{studentId:'fixture-s',studentName:'Ученик Соло'},PUPILP:{id:'fixture-p',name:'Ученик Частично'}};
-let refuseId='';
+let refuseId='', retryOwnerEvent='';
 async function db(path=''){
   const r=await fetch(base+'/'+room+path+'.json?ns='+project,{signal:AbortSignal.timeout(3000)});
   assert.equal(r.status,200);return r.json();
@@ -111,7 +111,7 @@ try{
         assert.equal(p.mode,p.studentLimit);assert.equal(p.answersCount,p.maxScore);assert.equal(p.attemptsCount,p.maxScore);
         assert.equal(p.correctCount,p.score);assert.equal(p.totalQuestions,p.maxScore);assert.equal(p.completedAt,p.finishedAt);
         assert.equal(Object.hasOwn(p,'_playerKey'),false,'no local routing key is sent to the provider');
-        if(p.eventId===refuseId)return r.fulfill({json:{ok:true,eventId:'unrelated-receipt'}});
+        if(p.eventId===refuseId||(p.eventId===retryOwnerEvent&&client!=='alpha'&&!accepted.has(p.eventId)))return r.fulfill({json:{ok:true,eventId:'unrelated-receipt'}});
         const duplicate=accepted.has(p.eventId);if(!duplicate)accepted.set(p.eventId,p);
         return r.fulfill({json:{ok:true,eventId:p.eventId,duplicate}});
       }
@@ -223,12 +223,15 @@ try{
   assert.equal(queued._playerKey,ka);
   assert.equal(queued.score,14);assert.equal(queued.maxScore,15);assert.equal(queued.percent,93);
   assert.equal(queued.endedEarly,false);
-  const blockedId=refuseId;refuseId='';await a.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await a.locator('#saveStatus.bad').waitFor();
+  const blockedId=refuseId;retryOwnerEvent=blockedId;refuseId='';
+  await a.context().setOffline(true);await a.context().setOffline(false);
   const bid=(await game()).eventIds[kb];
   await until(()=>accepted.has(blockedId)&&accepted.has(bid),'both historical result IDs accepted');
   await a.waitForFunction(key=>localStorage.getItem(key)==='[]',queueKey);
   const { _playerKey, ...originalPayload }=queued;
   assert.deepEqual(accepted.get(blockedId),originalPayload);
+  assert(posts.filter(({client,p})=>client==='alpha'&&p.eventId===blockedId).length>=2,'the originally rejected browser retried its own exact payload');
   assert.equal(accepted.get(bid).score,15);assert.equal(accepted.get(bid).maxScore,15);assert.equal(accepted.get(bid).percent,100);
   await teacher.locator('#saveStatus.ok').waitFor();
   await a.context().close();await b.context().close();
