@@ -1,0 +1,39 @@
+name: EGE 13 restrictions scanner shared runtime
+on:
+  pull_request:
+    paths:
+      - 'EGA/13/огр.html'
+      - 'scripts/ege13-restrictions-scanner-runtime-browser.mjs'
+      - '.github/workflows/ege13-restrictions-scanner-runtime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Chromium and pinned Firebase fixtures
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps --only-shell chromium
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O https://storage.googleapis.com/firebase-preview-drop/emulator/firebase-database-emulator-v4.11.2.jar
+          for file in firebase-app.js firebase-database.js; do
+            curl -fsSL --retry 3 -O "https://www.gstatic.com/firebasejs/12.18.0/$file"
+          done
+          sha256sum --check <<'HASHES'
+          b70d99344caf17c98b6f910fa8f6edf32a7c016cb1035e8915f70d38901eb97f  firebase-database-emulator-v4.11.2.jar
+          2fddac0600772c36b848b6b9651e52d00eb8f0a3656b5c24246cd8380b0e452a  firebase-app.js
+          3901ffc5c5e73d984da3b38c6246cfb2adb5fcd6377dc4b62c0b60ed997198d6  firebase-database.js
+          HASHES
+      - name: Verify restrictions scanner, participant isolation and exact result receipts
+        run: node scripts/ege13-restrictions-scanner-runtime-browser.mjs "$RUNNER_TEMP"
